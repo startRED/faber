@@ -53,7 +53,7 @@ npm ci
 npm run dev
 ```
 
-The [README](README.md#build-from-source) has the Linux packages and the full list of proof commands.
+The [README](README.md#for-developers-and-ai-agents) has, under Build from source, the Linux packages and the full list of proof commands.
 
 ## Pull requests
 
