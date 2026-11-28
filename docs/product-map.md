@@ -8,6 +8,11 @@ The map names files and keys, never line numbers. `engine/tests/product_map.rs` 
 a shell command or a browser storage key is missing from it; words, flows and features stay true because the commit
 that changes them updates this page too. Last full audit: 2026-10-16.
 
+The [orchestration design](product/orchestration.md) plans four extensions (R590). Delegation extends the helper and
+the conversation started by the agent, schedules reuse the standing-goal clock, workflows combine conversation
+plans with Keep going and Follow, and Usage extends Accounts and limits with the Results ledger's accounting.
+The shipped behavior remains recorded in the entries below.
+
 ## Words
 
 | Word | What it means | Where it lives |
