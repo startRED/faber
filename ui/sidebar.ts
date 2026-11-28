@@ -84,6 +84,14 @@ export function lineReading(quotas: Quotas, vendor: Vendor, now: number): QuotaR
   return expired(weekly, now) ? undefined : weekly;
 }
 
+export function weeklyAvailable(q: QuotaReading, now: number): number | undefined {
+  if (!/^seven_day(?:_|$)/.test(q.window) || !Number.isFinite(q.used) || !Number.isFinite(q.resetsAt)) return;
+  const day = 86_400;
+  const start = q.resetsAt - 7 * day;
+  const days = Math.floor((now / 1000 - start) / day) + 1;
+  if (days >= 1 && days <= 7 && q.resetsAt > 0) return Math.max(0, days / 7 - q.used);
+}
+
 /** The vendor's live readings other than `shown`, short windows first: the tooltip lists them so nothing is lost. */
 export function otherReadings(quotas: Quotas, vendor: Vendor, now: number, shown?: QuotaReading): QuotaReading[] {
   const rank = (window: string) => (WINDOW_ORDER.includes(window) ? WINDOW_ORDER.indexOf(window) : WINDOW_ORDER.length);

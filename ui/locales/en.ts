@@ -704,6 +704,7 @@ export const en = {
   'quota.counting': 'still counting',
   "quota.atLeast": "at least {share}",
   'quota.used': 'used',
+  'quota.availableToday': '{share} available today',
   'quota.countingNote': 'The number may still rise: the provider counts with a delay, and Faber’s recent work may not be in it yet.',
   "quota.uncounted": "about {share} more not counted yet",
   'quota.uncountedShort': '+~{share}',

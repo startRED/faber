@@ -1,3 +1,4 @@
+use faber_engine::budget::{Shape, Window, window_m};
 use faber_engine::model::Vendor;
 use faber_engine::route::{Asked, Factor, PROFILES, Profile, Reading, asked, candidates, choose, choose_paced, read_cost};
 
@@ -76,6 +77,18 @@ fn a_vendor_ahead_of_its_daily_line_is_priced_up_and_the_answer_says_it_is_fast_
     let (m, _, pace) = paced("chat", "easy", &all(), &by_vendor(1.0, 25.0));
     assert_eq!(m, "claude-haiku-5-5");
     assert_eq!(pace, None, "easy already used Haiku before quota changed");
+}
+
+#[test]
+fn the_weekly_allowance_keeps_the_task_fit_until_the_account_runs_fast() {
+    let day = 86_400.0;
+    let now = day;
+    let price = |used| {
+        let week = Window { used, resets_at: 7.0 * day, read_at: now, length: 7.0 * day };
+        by_vendor(1.0, window_m(&week, now, &Shape::uniform(), 0, false))
+    };
+    assert_eq!(paced("code", "medium", &all(), &price(0.24)), (SOL_MEDIUM.0, SOL_MEDIUM.1, None));
+    assert_eq!(paced("code", "medium", &all(), &price(0.28)), (SONNET_HIGH.0, SONNET_HIGH.1, Some(("fast".into(), Vendor::Codex))));
 }
 
 #[test]

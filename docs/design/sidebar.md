@@ -79,6 +79,7 @@ remain usable from the keyboard in both areas.
   small size. Nothing on the line wraps: the bar gives way. The window, the reset, the other windows with their shares (the five-hour one), how old the reading is and the not-yet-counted estimate are its tooltip. The share is
   shown as read ("44% used") while its reading is recent (9 minutes on the screen’s clock, which moves once a minute, so never past 10 minutes old); while use is still being counted the tooltip says so,
   and only a reading still counting that is older than that (or has no time, or is more than a minute ahead of the screen’s clock) reads "at least 44% used" (the real share can only be higher; C010, R580). The bar is amber only when the engine says the quota is nearly used. The line opens Settings > Accounts and limits.
+  A weekly reading with a known reset also says how much is available today in the tooltip and for assistive technology. Each day started adds one seventh of the quota, and unused days carry over until reset (R592).
   A vendor with no current reading shows no bar: under its name, on a second line (the one place the line wraps), "Usage shows once the subscription reports it", and its tooltip says to check the limits with the provider. The version is not on the sidebar: it is the
   tooltip of the Settings button.
 - Search filters titles and project names, then message text, and opens the message ([search.md](search.md#sidebar-search)). The percentage and "stopped" tails

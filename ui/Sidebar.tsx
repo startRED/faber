@@ -17,7 +17,7 @@ import { vendorName } from './models.ts';
 import { forgetProject } from './projects.ts';
 import { type Place, stateWords, waitNeedsAttention, waitWords } from './running.ts';
 import { planWords } from './Plan.tsx';
-import { ageOf, floorOnly, freshness, groupChats, lineReading, matches, nest, otherReadings, pinned, type Quotas, showsChats, tailOf } from './sidebar.ts';
+import { ageOf, floorOnly, freshness, groupChats, lineReading, matches, nest, otherReadings, pinned, type Quotas, showsChats, tailOf, weeklyAvailable } from './sidebar.ts';
 
 /** What was typed in each open rename box, by what it renames: a row rebuilt while its box is open (its conversation changed,
  * say a reply ended) opens the box again with these words instead of losing them. */
@@ -716,10 +716,16 @@ export function Sidebar(props: Props) {
               // The share as read; "at least 44%" only when use is still being counted on a reading that is no longer recent (C010).
               const share = () => (!q() ? '' : floorOnly(fresh(), props.now) ? t('quota.atLeast', { share: percent(q()!.used) }) : percent(q()!.used));
               const low = () => props.usage?.find((u) => u.vendor === v)?.state === 'low';
+              const today = () => {
+                const reading = q();
+                const available = reading && weeklyAvailable(reading, props.now);
+                return available === undefined ? '' : t('quota.availableToday', { share: percent(available, 2) });
+              };
               const details = () =>
                 q()
                   ? [
                       `${t('quota.window', { window: windowName(q()!.window) })} · ${untilReset(q()!.resetsAt)}`,
+                      today(),
                       ...otherReadings(props.quotas, v, props.now, q()).map((o) => `${t('quota.window', { window: windowName(o.window) })}: ${percent(o.used)}`),
                       fresh().uncountedPoints ? t('quota.uncounted', { share: `${fresh().uncountedPoints}%` }) : '',
                       fresh().readAt !== undefined ? t('quota.read', { when: ageWords(fresh().readAt!, props.now) }) : '',
@@ -742,6 +748,7 @@ export function Sidebar(props: Props) {
                   <Show when={q() && fresh().counting}>
                     <span class="sr">{t('quota.counting')}</span>
                   </Show>
+                  <Show when={today()}>{(value) => <span class="sr">{value()}</span>}</Show>
                   <Show when={!q()}><span class="unavailable">{t('side.usage')}</span></Show>
                 </button>
               );

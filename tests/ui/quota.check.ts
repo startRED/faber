@@ -4,7 +4,7 @@ import { api, type Message, type VendorUsage } from '../../ui/api.ts';
 import { percent, t, useLanguage, type Lang } from '../../ui/i18n.ts';
 import { Settings } from '../../ui/Settings.tsx';
 import { Sidebar, windowName } from '../../ui/Sidebar.tsx';
-import { ageOf, floorOnly, freshness, lineReading, seedQuotas } from '../../ui/sidebar.ts';
+import { ageOf, floorOnly, freshness, lineReading, seedQuotas, weeklyAvailable } from '../../ui/sidebar.ts';
 import { Thread } from '../../ui/Thread.tsx';
 import { check, deepEqual, equal, ok } from './check.ts';
 
@@ -47,6 +47,22 @@ function sidebar(u: VendorUsage[], withQuota = true) {
   const text = () => [host.querySelector('.usage')!.textContent, ...[...host.querySelectorAll<HTMLElement>('.usage .vendor')].map((v) => v.title)].join(' | ');
   return { host, dispose, text };
 }
+
+check('quota: unused days carry over and the sidebar announces what is available today', () => {
+  const reading = { ...quotas['codex:seven_day'], used: 0, resetsAt: at(-6 * 86_400) };
+  equal(weeklyAvailable(reading, NOW - 1), 1 / 7);
+  equal(weeklyAvailable(reading, NOW), 2 / 7);
+  equal(weeklyAvailable({ ...reading, used: 0.30 }, NOW), 0);
+  equal(weeklyAvailable({ ...reading, resetsAt: 0 }, NOW), undefined);
+  equal(weeklyAvailable({ ...reading, window: 'five_hour' }, NOW), undefined);
+  const s = sidebar(usage());
+  try {
+    const words = t('quota.availableToday', { share: percent(0.56, 2) });
+    const line = s.host.querySelector<HTMLElement>('.usage .vendor')!;
+    ok(line.title.includes(words));
+    ok(line.querySelector('.sr')?.textContent === words);
+  } finally { s.dispose(); }
+});
 
 check('quota: a reading says its age in plain words', () => {
   deepEqual(ageOf(at(10), NOW), { key: 'quota.age.now', n: 0 });

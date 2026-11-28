@@ -703,6 +703,7 @@ export const ptBR: Messages = {
   'quota.counting': 'ainda contando',
   "quota.atLeast": "pelo menos {share}",
   'quota.used': 'usado',
+  'quota.availableToday': '{share} disponível hoje',
   'quota.countingNote': 'O número ainda pode subir: o que o Faber usou há pouco talvez ainda não tenha entrado na contagem do provedor.',
   "quota.uncounted": "cerca de {share} a mais ainda sem contar",
   'quota.uncountedShort': '+~{share}',

@@ -293,6 +293,17 @@ async fn a_vendor_running_low_is_left_for_the_other_and_the_answer_says_so() {
 }
 
 #[tokio::test]
+async fn auto_keeps_its_usual_model_within_the_accrued_weekly_allowance() {
+    let dir = support::DataFolder::new();
+    let r = both(&dir, verdicts(vec![("code", "medium")]));
+    r.engine.note_account_events(Vendor::Codex, vec![plan("pro"), quota("seven_day", 0.24, 6 * DAY)]);
+    let id = r.engine.send(auto(CODE)).unwrap();
+    let (reply, went) = r.went(&id, 0).await;
+    assert_eq!((went, reply.pace), (Went::Codex("gpt-6.1-sol"), None));
+    r.engine.shutdown();
+}
+
+#[tokio::test]
 async fn a_vendor_ahead_of_its_line_but_far_from_its_limit_is_left_without_an_alarm() {
     let dir = support::DataFolder::new();
     let r = both(&dir, verdicts(vec![("code", "medium")]));
@@ -422,11 +433,11 @@ async fn an_environment_override_cannot_be_overruled_by_a_subscription_signal() 
 
 #[tokio::test]
 async fn a_week_spent_faster_than_one_seventh_a_day_is_priced_up_on_either_vendor() {
-    // One day of seven gone and a fifth of the week used (the daily line is 14.3%): the vendor is left for the other.
+    // Day two has started and both days' shares are accrued. Thirty percent is already above that allowance.
     for (spent, other) in [(Vendor::Claude, Vendor::Codex), (Vendor::Codex, Vendor::Claude)] {
         let dir = support::DataFolder::new();
         let r = both(&dir, verdicts(vec![("code", "medium")]));
-        r.engine.note_account_events(spent, vec![plan("max"), quota("seven_day", 0.2, 6 * DAY)]);
+        r.engine.note_account_events(spent, vec![plan("max"), quota("seven_day", 0.3, 6 * DAY)]);
         r.engine.note_account_events(other, vec![plan("pro"), quota("seven_day", 0.1, 6 * DAY)]);
         let id = r.engine.send(auto(CODE)).unwrap();
         let (reply, _) = r.went(&id, 0).await;

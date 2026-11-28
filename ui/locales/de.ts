@@ -537,6 +537,7 @@ export const de: Messages = {
   'quota.counting': 'wird noch gezählt',
   "quota.atLeast": "mindestens {share}",
   'quota.used': 'verbraucht',
+  'quota.availableToday': '{share} heute verfügbar',
   'quota.countingNote': 'Die Zahl kann noch steigen: Der Anbieter zählt mit Verzögerung, und die jüngste Arbeit von Faber ist vielleicht noch nicht enthalten.',
   "quota.uncounted": "etwa {share} mehr noch nicht gezählt",
   'quota.uncountedShort': '+~{share}',

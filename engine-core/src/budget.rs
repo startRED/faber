@@ -4,6 +4,10 @@
 
 /// The safe share of a window to reach at its reset is `1 - MARGIN` scaled by the time left (see `m_of`).
 pub const MARGIN: f64 = 0.3;
+/// Weekly pricing starts to rise above its neutral rate at 90% of accrued quota.
+const WEEKLY_MARGIN: f64 = 0.10;
+const DAY_SECS: f64 = 86_400.0;
+const WEEK_SECS: f64 = 7.0 * DAY_SECS;
 /// A window counts as at least this much elapsed, so a burst in its first minutes is not a runaway.
 pub const ELAPSED_FLOOR: f64 = 0.10;
 pub const M_MIN: f64 = 0.1;
@@ -23,34 +27,26 @@ pub const LOW_M: f64 = 4.0;
 /// `m` at or below this is "plenty left" on the screen.
 pub const SPARE_M: f64 = 0.6;
 
-/// The current daily boundary in a weekly window, derived from its reset rather than a second clock.
+/// The current 24-hour day's start within a live weekly window.
 pub fn daily_start(reset: f64, now: f64) -> Option<f64> {
-    let day = 86_400.0;
-    let start = reset - 7.0 * day;
-    (reset.is_finite() && now.is_finite() && now >= start && now < reset).then(|| start + ((now - start) / day).floor() * day)
-}
-
-/// Hard room under the same 1/7 reference line Auto prices against; yesterday's unused share is not today's grant.
-pub fn daily_room(baseline: f64, used: f64, reset: f64, now: f64) -> Option<f64> {
-    let start = daily_start(reset, now)?;
-    if !(0.0..=1.5).contains(&baseline) || !(baseline..=1.5).contains(&used) {
-        return None;
-    }
-    let line = (start + 86_400.0 - (reset - 7.0 * 86_400.0)) / (7.0 * 86_400.0);
-    Some((1.0 / 7.0 - (used - baseline)).min(line - used).max(0.0))
+    let start = reset - WEEK_SECS;
+    (reset.is_finite() && now.is_finite() && now >= start && now < reset).then(|| start + ((now - start) / DAY_SECS).floor() * DAY_SECS)
 }
 
 /// The price multiplier of one window: `p` is the share expected to be used at the reset, `left` the share of the
 /// window still ahead. `p` of 0.7 is the pivot with a full window left (price 1); a window projected far under the pivot
 /// is cheap, one projected over it is dear, and one on the daily line costs 25, with a gradient above the line.
 pub fn m_of(p: f64, left: f64) -> f64 {
+    projected_m(p, MARGIN * left.clamp(0.0, 1.0).sqrt())
+}
+
+fn projected_m(p: f64, margin: f64) -> f64 {
     if p.is_nan() {
         return 1.0;
     }
     if p >= 1.0 {
         return M_MAX * p.min(15.0);
     }
-    let margin = MARGIN * left.clamp(0.0, 1.0).sqrt();
     (margin / (1.0 - p.max(0.0))).powi(2).clamp(M_MIN, M_MAX)
 }
 
@@ -60,7 +56,7 @@ pub fn window_secs(name: &str) -> Option<f64> {
     if name.starts_with("five_hour") {
         Some(18_000.0)
     } else if name.starts_with("seven_day") {
-        Some(604_800.0)
+        Some(WEEK_SECS)
     } else {
         name.strip_suffix("_minutes")?.parse::<f64>().ok().filter(|m| *m > 0.0).map(|m| m * 60.0)
     }
@@ -144,8 +140,29 @@ pub fn window_m(w: &Window, now: f64, shape: &Shape, offset: i64, discount_ok: b
     if !w.live(now) || w.length <= 0.0 {
         return 1.0;
     }
-    let e = elapsed(shape, w.resets_at - w.length, now, w.resets_at, offset);
-    let m = m_of(w.used / e.max(ELAPSED_FLOOR), 1.0 - e);
+    let projected = || {
+        let e = elapsed(shape, w.resets_at - w.length, now, w.resets_at, offset);
+        m_of(w.used / e.max(ELAPSED_FLOOR), 1.0 - e)
+    };
+    let m = if w.length == WEEK_SECS {
+        let Some(start) = daily_start(w.resets_at, now) else {
+            return 1.0;
+        };
+        let accrued = (start + DAY_SECS - (w.resets_at - WEEK_SECS)) / WEEK_SECS;
+        let pace = w.used / accrued;
+        if w.used > STEP_LIMIT {
+            projected_m(pace, WEEKLY_MARGIN).max(projected())
+        } else if pace > 1.0 - WEEKLY_MARGIN {
+            projected_m(pace, WEEKLY_MARGIN)
+        } else if accrued - w.used > 2.0 / 7.0 {
+            // A short-lived lead over the line can disappear in one busy day; reserve upgrades for accumulated spare room.
+            projected().min(1.0)
+        } else {
+            1.0
+        }
+    } else {
+        projected()
+    };
     if discount_ok && (0.0..=STALE_SECS).contains(&(now - w.read_at)) { m } else { m.max(1.0) }
 }
 

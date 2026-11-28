@@ -131,18 +131,18 @@ fn a_reading_that_cannot_be_used_gives_no_information() {
 
 #[test]
 fn the_vendor_takes_its_worst_vendor_wide_window() {
-    let s = snap(vec![five(0.10, 2.5 * HOUR), seven(0.45, 3.5 * DAY)]);
-    near(m(&s), 4.5, 1e-6);
+    let s = snap(vec![five(0.10, 2.5 * HOUR), seven(0.56, 3.5 * DAY)]);
+    near(m(&s), 25.0, 1e-6);
     assert_eq!(m(&snap(vec![])), 1.0, "no reading, no information");
 }
 
 #[test]
 fn a_family_window_prices_only_its_own_family() {
-    let opus = ("seven_day_opus".to_string(), window(0.45, 3.5 * DAY, 7.0 * DAY));
+    let opus = ("seven_day_opus".to_string(), window(0.56, 3.5 * DAY, 7.0 * DAY));
     let s = snap(vec![five(0.10, 2.5 * HOUR), opus]);
     let shape = Shape::uniform();
     assert_eq!(s.vendor_m(&shape, 0, NOW), 0.1);
-    near(s.profile_m(Some("opus"), &shape, 0, NOW), 4.5, 1e-6);
+    near(s.profile_m(Some("opus"), &shape, 0, NOW), 25.0, 1e-6);
     assert_eq!(s.profile_m(Some("sonnet"), &shape, 0, NOW), 0.1);
     assert_eq!(s.profile_m(None, &shape, 0, NOW), 0.1);
 }
@@ -150,7 +150,7 @@ fn a_family_window_prices_only_its_own_family() {
 #[test]
 fn doubt_removes_discounts_but_not_the_warning() {
     let spare = vec![five(0.10, 2.5 * HOUR)];
-    let high = vec![seven(0.45, 3.5 * DAY)];
+    let high = vec![seven(0.56, 3.5 * DAY)];
     for doubt in [
         Snap { jumped: true, ..snap(spare.clone()) },
         Snap { relearning: true, ..snap(spare.clone()) },
@@ -159,7 +159,7 @@ fn doubt_removes_discounts_but_not_the_warning() {
     ] {
         assert_eq!(m(&doubt), 1.0);
     }
-    near(m(&Snap { jumped: true, ..snap(high) }), 4.5, 1e-6); // running low still shows
+    near(m(&Snap { jumped: true, ..snap(high) }), 25.0, 1e-6);
 }
 
 #[test]
@@ -168,7 +168,7 @@ fn the_screen_words_follow_the_multiplier() {
     let state = |s: &Snap| s.state(&shape, 0, NOW);
     assert_eq!(state(&snap(vec![five(0.10, 2.5 * HOUR)])), State::Spare);
     assert_eq!(state(&snap(vec![five(0.40, 2.5 * HOUR)])), State::Normal);
-    assert_eq!(state(&snap(vec![seven(0.45, 3.5 * DAY)])), State::Fast, "ahead of the line is fast, not running low");
+    assert_eq!(state(&snap(vec![seven(0.56, 3.5 * DAY)])), State::Fast, "ahead of the line is fast, not running low");
     assert_eq!(state(&snap(vec![seven(0.92, 6.0 * DAY)])), State::Tight, "less than 10% left");
     assert_eq!(state(&Snap { plan_ok: false, ..snap(vec![five(0.10, 2.5 * HOUR)]) }), State::Normal);
 }
@@ -298,11 +298,22 @@ fn expired_vendor_and_family_windows_do_not_mask_spare_live_quota() {
 
 #[test]
 fn the_daily_line_and_twice_its_rate_have_distinct_prices() {
-    let on_line = snap(vec![seven(1.0 / 7.0, 6.0 * DAY)]);
-    let ahead = snap(vec![seven(2.0 / 7.0, 6.0 * DAY)]);
+    let on_line = snap(vec![seven(1.0 / 7.0, 6.5 * DAY)]);
+    let ahead = snap(vec![seven(2.0 / 7.0, 6.5 * DAY)]);
     near(m(&on_line), 25.0, 1e-9);
     near(m(&ahead), 50.0, 1e-9);
     assert!(m(&ahead) > m(&on_line));
+}
+
+#[test]
+fn weekly_price_uses_days_started_and_rises_above_ninety_percent_of_accrued_quota() {
+    let allowance = 2.0 / 7.0;
+    let before = window(allowance * 0.89, 6.0 * DAY, 7.0 * DAY);
+    let skewed = Shape(std::array::from_fn(|hour| if hour == 47 { 1.0 } else { 0.0 }));
+    assert!(window_m(&before, NOW - 1.0, &skewed, 0, true) > 25.0);
+    near(window_m(&before, NOW, &skewed, 0, true), 1.0, 1e-9);
+    near(window_m(&Window { used: allowance * 0.90, ..before }, NOW, &skewed, 0, true), 1.0, 1e-9);
+    assert!(window_m(&Window { used: allowance * 0.91, ..before }, NOW, &skewed, 0, true) > 1.0);
 }
 
 #[test]

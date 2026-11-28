@@ -26,8 +26,14 @@ price and time. Sources read 2026-11-11: [Anthropic task guide](https://claude.d
 Auto requires billing confirmed as a subscription before any user, router or summary request. The same quota gate
 checks every dispatch and rechecks waiting requests; plan checks spend no quota. Unknown billing is denied. The shell
 starts account watching before Auto, and the screen supplies the local UTC offset on start and each minute. Vendor-wide
-windows pace the whole shared account against approximately one seventh of the weekly quota per day; family windows
-restrict only that family. Paid-fallback evidence survives restart, and missing evidence remains possible. Approval for
+windows pace the whole shared account; family windows restrict only that family. Each 24-hour day started in a weekly
+window adds exactly one seventh of its quota to the cumulative allowance, measured from that window's reset. Unused quota
+on earlier days carries forward until the weekly reset (R592, replacing R88). Auto starts raising prices above neutral
+at 90% of the accrued allowance. Spare-quota upgrades from a weekly window require more than two days' worth of
+unused room, and the learned shape still sizes the discount. Shorter windows still use that shape, and the existing near-limit and
+exhaustion guards still apply. The sidebar tooltip shows today's available share, the accrued allowance less reported use,
+floored at zero, with the existing counting note when the reading is provisional. Paid-fallback evidence survives
+restart, and missing evidence remains possible. Approval for
 paid credits is bound to one conversation, reply and vendor, is consumed by that dispatch, and cannot authorize an
 auxiliary request or bypass unknown billing.
 
@@ -116,7 +122,7 @@ nothing to the number but never takes the known part away. No conversion, no num
 estimate as a floor. The floor is only computed for the primary window (the shortest vendor-wide one: Claude’s five hours,
 Codex’s week); other windows stay as read, so admission on them can run slightly past what a settled reading would allow.
 
-"Running low" is said only when a vendor-wide window is past 90%: under one day of the daily line (R88: 100% / 7 = 14.3%) is
+"Running low" is said only when a vendor-wide window is past 90%: under one day of the daily line (R592: 100% / 7 = 14.3%) is
 left. Being ahead of the line is said as "being used fast this week" and never as running out, in the answer’s note and in
 Settings alike.
 

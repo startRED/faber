@@ -70,7 +70,7 @@ const one = (n: number) => n !== 0 && new Intl.PluralRules(lang()).select(n) ===
 export const amount = (value: number, digits: number) => new Intl.NumberFormat(lang(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
 
 /** A share from 0 to 1 as a whole percentage, written the person's way ("72%", "72 %"). */
-export const percent = (share: number) => new Intl.NumberFormat(lang(), { style: 'percent', maximumFractionDigits: 0 }).format(share);
+export const percent = (share: number, maximumFractionDigits = 0) => new Intl.NumberFormat(lang(), { style: 'percent', maximumFractionDigits }).format(share);
 
 /** A large count in few characters ("22k", "22 mil"), in the person's language. */
 export const compact = (n: number) => new Intl.NumberFormat(lang(), { notation: 'compact', maximumFractionDigits: 1 }).format(n);

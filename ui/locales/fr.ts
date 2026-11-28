@@ -537,6 +537,7 @@ export const fr: Messages = {
   'quota.counting': 'comptage en cours',
   "quota.atLeast": "au moins {share}",
   'quota.used': 'utilisé',
+  'quota.availableToday': '{share} disponible aujourd’hui',
   'quota.countingNote': 'Le chiffre peut encore monter : le fournisseur compte avec du retard et le travail récent de Faber n’y figure peut-être pas encore.',
   "quota.uncounted": "environ {share} de plus pas encore compté",
   'quota.uncountedShort': '+~{share}',
