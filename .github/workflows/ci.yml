@@ -627,10 +627,6 @@ jobs:
           fi
           # A push made with this token starts no workflow, so main's warm run is started by hand (R165).
           gh workflow run ci.yml --ref main -f warm=true
-          # A full base check starts the preview after the checked commit reaches main.
-          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
-            gh workflow run auto-release.yml --ref phase-1-base -f sha="$GITHUB_SHA"
-          fi
 
   revert:
     needs: gate
@@ -734,8 +730,6 @@ jobs:
                 gh workflow run ci.yml --ref main -f warm=true
               fi
               git push origin --delete "$branch"
-              # The same goes for the preview release (R130, R156).
-              gh workflow run auto-release.yml --ref phase-1-base -f sha="$GITHUB_SHA"
               echo "Landed $GITHUB_SHA."; exit 0
             fi
             # Only a base that moved is worth another landing; any other refusal would only repeat itself.

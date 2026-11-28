@@ -245,7 +245,8 @@ test('main accepts a full phase-1-base dispatch after its gate passes', () => {
   assert.match(main, /github\.event_name == 'workflow_dispatch' && !inputs\.warm/);
   assert.match(main, /github\.ref == 'refs\/heads\/phase-1-base'/);
   assert.match(main, /needs\.gate\.result == 'success'/);
-  assert.match(main, /gh workflow run auto-release\.yml --ref phase-1-base -f sha="\$GITHUB_SHA"/);
+  assert.match(main, /git push origin "\$GITHUB_SHA:refs\/heads\/main"/);
+  assert.doesNotMatch(ci, /gh workflow run auto-release\.yml/);
 });
 
 test('a pull request queued again keeps its place: the lowest number rides first, whenever it was queued', () => {

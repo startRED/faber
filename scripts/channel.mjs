@@ -2,7 +2,7 @@
 // agree and the rules can be tested without GitHub.
 //
 //   Stable   vX.Y.Z                 everyone; built weekly from a preview, or by hand for a finished area (minor bump)
-//   Preview  vX.Y.(Z+1)-preview.N   people who opted in; one per green feat, fix or perf commit
+//   Preview  vX.Y.(Z+1)-preview.N   people who opted in; daily when green shipping changes are due, or by hand
 //
 // The version scheme is plain semver, where a pre-release sorts below the release it precedes (0.3.16-preview.9 < 0.3.16),
 // which is what the updater compares. Every bundle Faber builds accepts it: NSIS (Windows) and the Debian package keep the
@@ -12,6 +12,7 @@
 //
 //   node scripts/channel.mjs kind <tag>                  prints stable or preview; exits 1 for any other tag
 //   node scripts/channel.mjs next-preview                prints the tag the next preview takes (reads git tags)
+//   node scripts/channel.mjs due-preview <green-sha>      prints the next tag if this green base needs a preview, else exits 3
 //   node scripts/channel.mjs notes-base <tag>            prints the tag whose "what's new" entries the release notes start after
 //   node scripts/channel.mjs promotion [<preview-tag>]   prints the stable tag to push and the commit; exits 3 when none is due
 //                                                        (reads the releases with `gh`, or the file named by FABER_CHANNEL_RELEASES)
@@ -22,6 +23,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const TAG = /^v(\d+)\.(\d+)\.(\d+)(?:-preview\.(\d+))?$/;
 /** Files whose change a person can see; the same list auto-release.yml has always used. */
@@ -108,6 +110,12 @@ export function pickPreview(candidates, now, minAge = DAY, complete = () => true
 /** Whether any commit subject is a feat, fix or perf. */
 export const userFacing = (subjects) => subjects.some((subject) => USER_FACING.test(subject));
 
+export function duePreview(tags, covered, last, changed) {
+  // A stable can cover the same code. An unrelated tag, or a stable on older code, cannot cover new changes.
+  if (releases(covered).length || !changed(last)) return null;
+  return nextPreview(tags);
+}
+
 /** The tag whose "what's new" entries the notes of `tag` start after (see scripts/release-notes.mjs). */
 export function notesBase(tag, all, nearest) {
   // A stable tells everything since the previous stable, since that is what its people last installed. A preview tells what
@@ -172,6 +180,14 @@ function changedForPeople(from, to) {
   return userFacing(git('log', '--no-merges', '--format=%s', range, '--', ...SHIPS).split('\n'));
 }
 
+function previewChange(last, sha) {
+  if (last) {
+    if (!git('diff', '--name-only', last, sha, '--', ...SHIPS)) return false;
+    return changedForPeople(last, sha);
+  }
+  return userFacing(git('log', '--no-merges', '--format=%s', sha, '--', ...SHIPS).split('\n'));
+}
+
 function need(tag) {
   if (!parse(tag ?? '')) throw new Error(`not a release tag: ${tag}`);
   return tag;
@@ -184,6 +200,18 @@ function main([command, ...args]) {
       return parse(need(args[0])).preview === null ? 'stable' : 'preview';
     case 'next-preview':
       return nextPreview(tags());
+    case 'due-preview': {
+      const sha = args[0];
+      if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('expected a full green base commit SHA');
+      const tagged = (...options) => git('tag', '--list', ...options, 'v*').split('\n').filter(Boolean);
+      const all = tags();
+      const excluded = all.filter((tag) => !parse(tag)).map((tag) => `--exclude=${tag}`);
+      const last = releases(tagged('--merged', sha)).length
+        ? git('describe', '--tags', '--abbrev=0', '--match=v*', ...excluded, sha)
+        : null;
+      const next = duePreview(all, tagged('--contains', sha), last, (last) => previewChange(last, sha));
+      return next ?? process.exit(3);
+    }
     case 'notes-base':
       return notesBase(need(args[0]), tags(), () => {
         try {
@@ -224,7 +252,7 @@ function main([command, ...args]) {
   }
 }
 
-if (process.argv[1]?.endsWith('channel.mjs')) {
+if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
   try {
     const out = main(process.argv.slice(2));
     if (out !== undefined) process.stdout.write(`${out}\n`);

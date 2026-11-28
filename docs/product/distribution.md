@@ -23,13 +23,14 @@ belongs to them.
 - GitHub Releases on every tag, downloaded directly: an `.exe` (NSIS) installer for Windows, one `.dmg` for each Mac
   processor (Apple silicon and Intel), AppImage and `.deb` for Linux. Windows comes first, and macOS and Linux
   compatibility is kept from now on. arm64 Windows and `.rpm` come later.
-- Every user-facing change ships by itself as a preview, and a stable follows weekly (R130, R156). When CI goes green on
-  `phase-1-base` and a `feat`, `fix` or `perf` commit that touches the shipped app (`ui/`, `engine/`, `src-tauri/`,
-  `package.json`, `vite.config.ts`) landed since the last tag, `auto-release.yml` tags `vX.Y.(Z+1)-preview.N` and starts the
+- One preview is scheduled daily and a stable follows weekly (R591). When the newest green `phase-1-base` commit on
+  `main` includes new changes from a `feat`, `fix` or `perf` touching the shipped app since the last release tag,
+  `auto-release.yml` tags `vX.Y.(Z+1)-preview.N` and starts the
   release as a GitHub pre-release. People who turned on "Receive previews" update to it through the built-in updater, from
   the fixed `preview-channel` release's `latest.json`. Every Wednesday `promote-stable.yml` rebuilds the newest preview
   published at least a day ago (with a complete manifest) as `vX.Y.Z`, the release `/releases/latest` points at, which
-  everyone else reads (it can also be run by hand with a preview tag for an urgent fix). A finished area still gets its
+  everyone else reads (it can also be run by hand with a preview tag for an urgent fix). An urgent preview can be
+  dispatched by hand from green code. A finished area still gets its
   minor bump by hand. The tag is the version; the
   release build writes it into `package.json`. Semver pre-releases are accepted by every bundle (NSIS, DMG, AppImage,
   deb); an MSI would reject them and is not built. Every release carries `SHA256SUMS.txt` and build provenance

@@ -29,6 +29,10 @@ moves only to a commit whose `gate` is green (R127), so a red commit never reach
 The ship proof also runs the isolated unused-English-text test when the English locale changes or a removed source line contains an English key, a dynamic key prefix, or a template literal containing `${` under `ui/` outside `ui/locales/`. Other changes do not run it; the checks can conservatively select extra changes. On the maintainer PC (2026-11-09), a first run took 96.2 s including compilation, of which the test itself took 19.44 s.
 
 Main advances only by fast-forward; a competing promotion that already includes the checked commit is success.
+The daily preview (R591) takes the newest green base commit from `main` at 09:37 UTC if a new
+`feat`, `fix` or `perf` changed the shipped app since the last build. For an urgent release, dispatch
+`auto-release.yml` on `main`, leaving the SHA empty for the newest green commit or giving a full SHA on both shared
+branches whose gate passed. If a tag was pushed but its release did not start, dispatch `release.yml` on that tag.
 Test-app jobs and their warm caches build only `dist-test`; independent check jobs still build production assets.
 Electron jobs run its native installer after `npm ci`: its package has no install lifecycle script.
 

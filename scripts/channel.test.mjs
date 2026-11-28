@@ -11,6 +11,7 @@ import {
   PLATFORMS,
   compare,
   completeManifest,
+  duePreview,
   newest,
   nextPreview,
   notesBase,
@@ -52,6 +53,27 @@ test('the next preview counts the previews after the newest stable', () => {
   assert.equal(nextPreview(['v0.3.15']), 'v0.3.16-preview.1');
   assert.equal(nextPreview(['v0.3.15', 'v0.3.16-preview.1', 'v0.3.16-preview.2']), 'v0.3.16-preview.3');
   assert.equal(nextPreview(['v0.3.15', 'v0.3.16-preview.9', 'v0.3.16-preview.10']), 'v0.3.16-preview.11', 'a count, not a text sort');
+});
+
+test('daily previews require fresh shipping changes and never repeat covered code', () => {
+  const tags = ['v0.3.15', 'v0.3.16-preview.9', 'v-tooling'];
+  const previous = 'v0.3.16-preview.9';
+  assert.equal(duePreview(tags, [], previous, () => false), null);
+  assert.equal(duePreview(tags, [previous], previous, () => assert.fail('already covered')), null);
+  assert.equal(duePreview(tags, ['v0.3.16'], previous, () => assert.fail('a stable covers it')), null);
+  assert.equal(duePreview(tags, ['v-tooling'], previous, (last) => last === previous), 'v0.3.16-preview.10');
+  assert.equal(duePreview([], [], null, (last) => last === null), 'v0.0.1-preview.1');
+});
+
+test('preview dispatch is daily or manual and reads only the green base', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/auto-release.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /schedule:\s*\n\s*- cron: '37 9 \* \* \*'/);
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /workflow_run:/);
+  assert.match(workflow, /git merge-base --is-ancestor "\$sha" origin\/main/);
+  assert.match(workflow, /git merge-base --is-ancestor "\$sha" origin\/phase-1-base/);
+  assert.match(workflow, /check-runs\?check_name=gate/);
+  assert.doesNotMatch(readFileSync(new URL('./land.mjs', import.meta.url), 'utf8'), /'auto-release\.yml'/);
 });
 
 test('after a promotion the numbering moves on, and old previews no longer count', () => {

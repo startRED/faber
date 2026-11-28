@@ -188,7 +188,7 @@ checks cancelled by their own re-queue, and `queue/pr-470` looped 23 times in 11
 was changed on the base meanwhile, its squash applies cleanly on the new base, its own files come out byte for byte as
 checked, no workflow is involved, and numbers taken on the base meet none the batch took, the land job puts it on the
 base as it is, then starts one full check of `phase-1-base` (`workflow_dispatch`) instead of moving `main`; the `main`
-job moves `main` and starts the preview release once that check is green. While `main` waits behind the base for
+job moves `main` once that check is green. The daily preview reads from `main` (R591). While `main` waits behind the base for
 such a check, every landing starts one too instead of moving `main`, since a later batch's own check may not cover the
 whole tree. Pending checks of the base replace each
 other, so one run covers every landing made meanwhile. Two changes that are each green but break together show as a red

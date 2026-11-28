@@ -716,7 +716,6 @@ async function landQueued(number, sha, self) {
       git('push', '--quiet', 'origin', `${top}:refs/heads/main`);
       run('gh', ['workflow', 'run', 'ci.yml', '--ref', 'main', '-f', 'warm=true']);
     }
-    run('gh', ['workflow', 'run', 'auto-release.yml', '--ref', BASE, '-f', `sha=${top}`]);
   }
   for (const m of views) drop(m.pr, m.commit);
   // The board follows the landing (docs/dev/workflow.md#board); one that fails to publish never fails the landing.

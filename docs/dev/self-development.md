@@ -30,7 +30,7 @@ from there. Faber's own checks need the Rust paths too, from the project folder'
 | It lands | A pull request queued with `node scripts/land.mjs <number>` (R182) | [workflow](workflow.md#merge-on-green) |
 | A red check wakes it | Follow (a pull request) (R200) | product map, Follow |
 | It goes on while the owner is away | Keep going (R199) | product map, Keep going |
-| The owner gets the new build | A landed `feat`, `fix` or `perf` becomes a patch release (R130) and the installed Faber updates itself (R156) | product map, Public self-update |
+| The owner gets the new build | Green shipping changes reach the next daily preview and weekly stable (R591), and the installed Faber updates itself | product map, Public self-update |
 
 ## Measuring when it splits
 

@@ -34,8 +34,8 @@ before changing what a person sees, sets or calls follow [docs/product-rules.md]
 - One commit per coherent change, landed with `node scripts/ship.mjs` (R556): it squashes onto the newest `phase-1-base`,
   runs the quick proofs and pushes. CI checks after; `main` moves only to a green commit; a red one is reverted for its
   author to ship again ([landing](docs/dev/landing.md#fast-lane)). Never push to `phase-1-base` by hand or force; a red
-  base comes first ([red base](docs/dev/workflow.md#red-base)). A `feat`, `fix` or `perf` commit that touches what ships
-  becomes a patch release once green (R130); `docs`, `test`, `ci`, `refactor` and `chore` do not.
+  base comes first ([red base](docs/dev/workflow.md#red-base)). Green `feat`, `fix` and `perf` commits that touch what ships
+  enter the daily preview and weekly stable (R591); `docs`, `test`, `ci`, `refactor` and `chore` do not trigger a release.
 
 Stack: `engine/` (Rust: the `Engine`) on `engine-drivers/` (the CLI drivers) on `engine-projects/` (projects, tools,
 checks) on `engine-store/` (JSON files) on `engine-core/` (the model; no windows); `host/` (the one command table every
