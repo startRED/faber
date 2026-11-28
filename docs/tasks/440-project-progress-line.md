@@ -2,7 +2,7 @@
 
 Area: Agent's plan and closing box
 Files: engine-drivers/src/progress.rs, engine/src/engine/plan.rs, ui/Plan.tsx, ui/Projects.tsx, ui/running.ts, ui/locales/, tests/ui/, docs/product-map.md, docs/design/
-Depends: plan-steps-files-and-waits
+Depends: none
 Size: about 300 changed lines
 
 Why: slice 1 of `docs/history/superpowers/specs/2026-10-30-faber-method-2.md`, "What a person sees". A person who does not
