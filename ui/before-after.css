@@ -135,17 +135,3 @@
 .before-after-request { padding-top: 12px; border-top: 1px solid var(--line-2); font-size: var(--fs-ui); }
 .before-after-request strong { color: var(--ink-2); font-size: var(--fs-ui); }
 .before-after-request p { margin: 3px 0 0; }
-
-.before-after-photo { position: relative; display: inline-grid; max-width: 100%; max-height: 100%; }
-.before-after-photo img { display: block; }
-.before-after-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.before-after-marks { mix-blend-mode: difference; }
-.before-after-marks rect { fill: none; stroke: white; stroke-width: 1px; opacity: .6; vector-effect: non-scaling-stroke; }
-.picture-crop-image { position: relative; display: inline-block; max-width: 100%; touch-action: none; }
-.picture-crop-image img { display: block; max-width: 100%; max-height: 40dvh; }
-.picture-crop-selection { position: absolute; border: 1px solid white; mix-blend-mode: difference; pointer-events: none; }
-.picture-crop { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.picture-crop-image.picture-crop-overlay { position: absolute; inset: 0; z-index: 2; max-width: none; mix-blend-mode: difference; }
-.picture-crop-overlay .picture-crop-selection { mix-blend-mode: normal; }
-.picture-crop-hint { flex: 1; min-width: 0; color: var(--ink-2); font-size: var(--fs-ui); }
-.before-after:has(.picture-crop-overlay) .before-after-wide input[type=range] { pointer-events: none; }

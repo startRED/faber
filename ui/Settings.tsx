@@ -12,7 +12,6 @@ import { ModelMenu } from './ModelMenu.tsx';
 import { availableChoice, modelOptions, vendorName } from './models.ts';
 import { animateList } from './motion.ts';
 import { ProjectsSection } from './ProjectSettings.tsx';
-import { showPictureChanges, setShowPictureChanges } from './picture-diff.ts';
 import { Recents } from './Recents.tsx';
 import { ReportProblem } from './ReportProblem.tsx';
 import { StorageLocation, StorageUse } from './StorageUse.tsx';
@@ -365,7 +364,6 @@ export function Settings(props: Props) {
           </Match>
           <Match when={section() === 'projects'}>
             <div class="psets">
-              <Group><Toggle id="set-picture-changes" label={t('beforeAfter.showChanges')} checked={showPictureChanges()} onChange={setShowPictureChanges} /></Group>
               <ProjectsSection projects={props.projects ?? []} />
             </div>
           </Match>
