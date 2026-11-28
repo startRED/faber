@@ -2449,21 +2449,17 @@ async fn serve(
             () = proc::wait_deadline(open_deadline) => {
                 let now = tokio::time::Instant::now();
                 let mut abandoned_forks = Vec::new();
-                let mut unanswered = false;
                 waiting.retain(|_, w| {
                     match w {
                         Waiting::Thread(key, at) | Waiting::Revert(key, at) if at.is_some_and(|at| at <= now) => {
                             *at = None;
-                            unanswered = true;
                             abandon_thread_open!(*key, "reason.codexThreadOpenTimeout");
                         }
                         Waiting::Unsubscribe(key, at) if *at <= now => {
-                            unanswered = true;
                             fail_before_open!(*key, "reason.codexThreadOpenTimeout");
                             return false;
                         }
                         Waiting::ForkTail(key, at) if *at <= now => {
-                            unanswered = true;
                             abandoned_forks.push(*key);
                             return false;
                         }
@@ -2473,25 +2469,6 @@ async fn serve(
                 });
                 for key in abandoned_forks {
                     discard_fork_tail!(key);
-                }
-                // An open that got no answer may mean the whole service froze (seen with codex-cli 0.166.0: a resume
-                // that changed the model left the server silent and idle). Ask it the same local question the quiet
-                // check asks; any message back keeps it, silence replaces it, so the next message does not freeze too.
-                // Like the quiet check, it waits while any conversation on the service has an approval or question open.
-                if unanswered
-                    && ready
-                    && !stopping
-                    && health_until.is_none()
-                    && threads.values().all(|t| t.approvals.is_empty() && t.questions.is_empty())
-                {
-                    let probe = json!({"id":HEALTH_REPLY_ID,"method":"thread/loaded/list","params":{"limit":1}});
-                    if proc::write_line(&mut *stdin, &probe).await.is_err() {
-                        service_failure = Some(SHARED_SERVICE_STOPPED);
-                        break;
-                    }
-                    let sent = tokio::time::Instant::now();
-                    last_health_check = Some(sent);
-                    health_until = Some(sent + HEALTH_GRACE);
                 }
             }
             () = proc::wait_deadline(native_poll_at) => {
@@ -5106,112 +5083,6 @@ mod rewind_tests {
             assert!(text.contains(evidence), "{evidence}: {text}");
             assert_eq!(text.to_ascii_lowercase().contains("stop cause is unknown"), confirmed);
             assert!(stopped.load(Ordering::Acquire));
-            server.abort();
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_unanswered_resume_checks_the_service_and_replaces_it_only_when_it_stays_silent() {
-        use tokio::io::AsyncWriteExt;
-
-        for answers in [false, true] {
-            let root = proc::ProcessIdentity { pid: 100, created: 1 };
-            let stopped = Arc::new(AtomicBool::new(false));
-            let (query, stop) = (stopped.clone(), stopped.clone());
-            let contained = proc::Containment::scripted_descendants(
-                root,
-                move || Ok(if query.load(Ordering::Acquire) { vec![] } else { vec![root] }),
-                move || stop.store(true, Ordering::Release),
-            );
-            let (driver, script) = tokio::io::duplex(65536);
-            let (stdout, stdin) = tokio::io::split(driver);
-            let (read_pipe, mut input) = tokio::io::split(script);
-            let mut output = BufReader::new(read_pipe).lines();
-            let (tx, rx) = unbounded_channel();
-            let (sent, mut events) = unbounded_channel();
-            let sink: EventSink = Arc::new(move |e| drop(sent.send(e)));
-            let opts = CodexServerOptions {
-                permissions: Permissions::FullAccess,
-                cli: crate::cli::Cli { command: "unused".into(), prefix: vec![] },
-                cwd: PathBuf::new(),
-                area: Area::Project,
-                user_hooks: false,
-                windows: cfg!(windows),
-                spawn: Arc::new(|_, _, _| panic!("scripted driver cannot start processes")),
-                tools: Default::default(),
-            };
-            let p = proc::Proc { stdin: Box::new(stdin), stdout: Box::new(stdout), stderr: None, child: None, contained: Some(contained) };
-            let server = tokio::spawn(serve(Ok(p), opts, rx, Arc::new(AtomicBool::new(true)), Arc::new(Mutex::new(()))));
-            macro_rules! read {
-                () => {
-                    serde_json::from_str::<Value>(&output.next_line().await.unwrap().unwrap()).unwrap()
-                };
-            }
-            macro_rules! send {
-                ($value:expr) => {
-                    input.write_all(format!("{}\n", $value).as_bytes()).await.unwrap()
-                };
-            }
-            let init = read!();
-            send!(json!({"id":init["id"],"result":{}}));
-            assert_eq!(read!()["method"], "initialized");
-            let mut params = thread(sink.clone()).params;
-            params.resume = Some("saved".into());
-            tx.send(ServerCommand::Open {
-                key: 1,
-                thread: Box::new(params),
-                sink,
-                tools: None,
-                identity: None,
-                before_turn: None,
-                native_fork: None,
-            })
-            .unwrap();
-            loop {
-                let request = read!();
-                if request["method"] == "thread/resume" {
-                    break;
-                }
-                // Anything asked before the resume is answered; only the resume itself stays unanswered.
-                if let Some(id) = request.get("id") {
-                    send!(json!({"id":id,"result":{}}));
-                }
-            }
-            let probe = tokio::time::timeout(THREAD_RESTORE_GRACE + Duration::from_secs(10), async {
-                loop {
-                    let request = read!();
-                    if request["method"] == "thread/loaded/list" {
-                        break request;
-                    }
-                }
-            })
-            .await
-            .expect("a resume with no answer makes Faber ask whether the service still responds");
-            let mut reasons = Vec::new();
-            while let Ok(event) = events.try_recv() {
-                if let EngineEvent::Error { message, fatal: true } = event {
-                    reasons.push(message);
-                }
-            }
-            assert_eq!(reasons, ["reason.codexThreadOpenTimeout"]);
-            if answers {
-                send!(json!({"id":probe["id"],"result":{"data":[]}}));
-            }
-            let replaced = tokio::time::timeout(HEALTH_GRACE * 4, async {
-                loop {
-                    match events.recv().await {
-                        Some(EngineEvent::Error { message, fatal: true }) if message == SHARED_SERVICE_STOPPED => break true,
-                        Some(_) => {}
-                        None => break false,
-                    }
-                }
-            })
-            .await
-            .unwrap_or(false);
-            assert_eq!(replaced, !answers, "a silent service is replaced; one that answers is kept");
-            if !answers {
-                assert!(stopped.load(Ordering::Acquire), "the silent service's processes are stopped");
-            }
             server.abort();
         }
     }
