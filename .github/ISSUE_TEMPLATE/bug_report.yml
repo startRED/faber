@@ -5,6 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
+        Thank you. Faber is in beta, and a report like this is how its bugs get found and fixed. A short report is
+        fine: what you did, what you expected and what happened.
+
         **Never paste API keys, sign-in tokens or session credentials** in this form, in logs or in screenshots.
         To report a security vulnerability, do not use this form: report it privately through the Security tab, as
         described in [SECURITY.md](https://github.com/startRED/faber/blob/main/SECURITY.md).
@@ -48,19 +51,22 @@ body:
       options:
         - Claude Code
         - Codex
-        - Both (Claude Code and Codex)
+        - Antigravity
+        - More than one
         - None
+        - Not sure
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
       label: Steps to reproduce
+      description: If you do not know how to make it happen again, describe what you were doing when it happened.
       placeholder: |
         1. ...
         2. ...
     validations:
-      required: true
+      required: false
   - type: textarea
     id: expected
     attributes:

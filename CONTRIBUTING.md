@@ -1,6 +1,7 @@
 # Contributing to Faber
 
-Thanks for helping. Faber is maintained by one person, so a small, well-described change is the easiest kind to review.
+Thanks for helping. Faber is in beta and maintained by one person: it has bugs nobody has found yet, so a bug report
+is the most useful help right now, and a small, well-described change is the easiest kind to review.
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Ways to contribute

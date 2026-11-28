@@ -8,6 +8,7 @@
 
 </h3>
 
+[![Status: beta](https://img.shields.io/badge/status-beta-e8a33d?style=flat-square&labelColor=141a11)](#help-faber-grow)
 [![Latest release](https://img.shields.io/github/v/release/startRED/faber?style=flat-square&color=d6dc48&labelColor=141a11)](https://github.com/startRED/faber/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/startRED/faber/ci.yml?branch=main&style=flat-square&label=CI&labelColor=141a11)](https://github.com/startRED/faber/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-f3f0e8?style=flat-square&labelColor=141a11)](LICENSE)
@@ -18,6 +19,14 @@
 <h2>Claude Code, Codex and Antigravity in one desktop app,<br />on the plans you already pay for.</h2>
 
 </div>
+
+> [!WARNING]
+> **Faber is in beta.** The version number says 1.0, but expect bugs, including many nobody has
+> found yet, and moments where Faber does the wrong thing or says something that is not true. Everything on this page
+> still needs work, and one person cannot find and fix it all alone. Use it on projects you keep in git or have a copy
+> of. When something breaks or looks wrong,
+> [report it](https://github.com/startRED/faber/issues/new?template=bug_report.yml): right now that is the most useful
+> help there is.
 
 **Faber is a free, open-source desktop app for people who build things with AI, programmers or not.** It runs the coding tools
 from Anthropic, OpenAI and Google (Claude Code, Codex and Antigravity) on the Claude, ChatGPT or Google AI plan you
@@ -394,8 +403,9 @@ and download checks.
   `gh attestation verify <file> --repo startRED/faber`.
 
 > [!NOTE]
-> Faber 1.0 is out; preview builds land most days and a stable one follows each week. Windows comes first: it is the
-> only system whose full screen suite runs on every change. Linux and Intel Macs need testers:
+> Faber is in beta: 1.0 means it installs and runs, not that it is finished. Preview builds land most days and a
+> stable one follows each week. Windows comes first: it is the only system whose full screen suite runs on every
+> change, and the only one tested on a clean install. Macs and Linux are less tested still, and need testers:
 > [tell us what happens on yours](https://github.com/startRED/faber/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 
 ## What Faber does not do yet
@@ -501,9 +511,12 @@ To work on Faber itself, read these in this order:
 
 ## Help Faber grow
 
-Faber is built by one person with AI agents, and it is open source so that other people can build it too. Every bit
-of outside help shows.
+Faber is built by one person with AI agents, and it is open source so that other people can build it too. It is in
+beta, with more bugs and wrong behavior than one person can find, so every bit of outside help shows.
 
+- **One minute:** when Faber breaks, freezes, loses something or does what you did not ask,
+  [open a bug report](https://github.com/startRED/faber/issues/new?template=bug_report.yml) with what you did and
+  what you expected. A bug nobody reports is a bug nobody fixes.
 - **Two minutes:** star the repository so other people find it, and tell us what you expected and did not get in
   [Discussions](https://github.com/startRED/faber/discussions).
 - **Ten minutes:** install Faber on Linux or an Intel Mac and report what happens, or read your own language in the
