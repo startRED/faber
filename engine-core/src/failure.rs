@@ -83,7 +83,20 @@ pub fn from_text(text: &str) -> Option<Failure> {
     const NAMED: &[(Failure, &[&str])] = &[
         (Failure::ContextFull, &["prompt is too long", "context_length_exceeded", "input is too long", "context limit reached"]),
         (Failure::Limit, &["credit balance", "usage limit", "out of credits", "quota exceeded", "quota exhausted"]),
-        (Failure::SignIn, &["authentication_error", "api error: 401", "invalid api key", "/login", "oauth token"]),
+        // Claude Code's own line when its stored sign-in can no longer be renewed: `Failed to authenticate: OAuth session expired
+        // and could not be refreshed`.
+        (
+            Failure::SignIn,
+            &[
+                "authentication_error",
+                "api error: 401",
+                "invalid api key",
+                "/login",
+                "oauth token",
+                "oauth session expired",
+                "failed to authenticate",
+            ],
+        ),
         (Failure::RateLimit, &["rate_limit_error", "api error: 429"]),
         (
             Failure::Overloaded,

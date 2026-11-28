@@ -85,6 +85,7 @@ fn a_claude_turn_that_failed_says_the_kind_its_error_words_name() {
         ("API Error: Request timed out.", "reason.fail.connection"),
         ("Invalid API key · Please run /login", "reason.fail.signIn"),
         ("OAuth token has expired. Please obtain a new token or refresh your existing token.", "reason.fail.signIn"),
+        ("Failed to authenticate: OAuth session expired and could not be refreshed", "reason.fail.signIn"),
         ("Prompt is too long", "reason.fail.contextFull"),
         ("Credit balance is too low", "reason.fail.limit"),
         (
