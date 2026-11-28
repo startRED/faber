@@ -8,13 +8,13 @@
 [![License](https://img.shields.io/badge/license-MIT-f3f0e8?style=flat-square&labelColor=141a11)](LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/startRED/faber/total?style=flat-square&label=downloads&labelColor=141a11)](https://github.com/startRED/faber/releases)
 
-<h1>Build with AI, and know it really finished.</h1>
+<h1>The agent harness that proves the work is done.</h1>
 
-Faber is a free desktop app that runs the AI coding tools of Anthropic, OpenAI and Google<br />
-(**Claude Code, Codex and Antigravity**) on the plans you already pay for. When the AI says "done" in a project,<br />
-Faber checks it against what really ran, and another AI reviews the work.
+Claude Code, Codex and Antigravity in one harness, on the plans you already pay for.<br />
+Routed by your quota. In Projects, every "done" checked against what really ran, and reviewed by an AI that did not
+write the code.
 
-**[Download for Windows, macOS or Linux](#install)** · no API keys · no Faber account · open source (MIT)
+**[Download for Windows, macOS or Linux](#install)** · free · open source (MIT) · no API keys · no Faber account
 
 </div>
 
@@ -31,28 +31,88 @@ works in a folder on your computer.
 
 ## What Faber does for you
 
+Everyone is writing loops, harnesses and agent teams by hand this year. Faber ships them for Claude Code and Codex,
+with Antigravity as a third tool in the same app, and with limits in code instead of hopes in a prompt. All of it runs
+in Projects, where the AI works in a folder on your computer.
+
 <img src="docs/media/hero.png" alt="A project conversation in Faber's default look, Dark Room: the request, the line saying which model Auto chose and why, the team that worked on it, the answer, its cost, and Faber's own line: Faber confirmed 3 of 3 things asked" width="100%" />
 
-- **"Done" is checked, not just claimed.** In Projects, Faber compares the AI's "done" with the commands that really
-  ran and tells you in plain words: "Faber confirmed 3 of 4 things asked". A switched-off test, a placeholder or a
-  file changed outside the plan is flagged, and an unproven "done" goes back to the AI.
-- **A second AI reviews the code.** Two fresh reviewers that did not write it, the first from the other maker when
-  Claude Code and Codex are both connected. Each round is scored out of 25, and a problem is sent back only with
-  evidence.
-- **The right model, with your quota paced.** Auto picks the model for each conversation and the effort for each
-  message by how much quota you have left, and says why; on Claude and ChatGPT it paces the week to about a seventh
-  a day. When one plan runs out, the conversation goes on with another tool you have connected. Paid credit is never
-  spent without your two clicks.
-- **The project remembers.** Decisions live in plain files in your project, and a rule like "never touch this
-  folder" is enforced on Claude Code's file edits in every mode. Not yet on Codex in Full access (how a new install
-  starts), on Antigravity, or on commands the AI runs: [the limits](docs/product/why-faber.md#4-the-project-remembers-and-keeps-its-promises).
-- **You see the work, and can take it back.** Every changed file and line, and a way back to before any message of
-  yours, with its files restored for 30 days. Before and after pictures of your app are Windows only today.
-- **Light and private.** About 110 MB of memory with no AI tool running. No telemetry. You sign in through each
-  tool's own sign-in, and Faber never reads your sign-in files.
+### Loop engineering, built in
 
-One plan is enough to start: Claude Pro or Max, ChatGPT Plus or Pro, or Google AI Pro or Ultra.
-How each of these works, and where it stops: [Why Faber, in depth](docs/product/why-faber.md).
+Agents say "done" too early. In Projects, Faber does not take their word for it:
+
+```mermaid
+flowchart LR
+  ask([Your request]) --> build[The AI builds]
+  build --> proof{"Is 'done' proven<br/>by what really ran?"}
+  proof -- "no: sent back, up to twice" --> build
+  proof -- yes --> review["Two reviewers that did not<br/>write it score it out of 25"]
+  review -- "a problem, with evidence" --> build
+  review -- "21 of 25, or three rounds" --> done(["Delivered: what was and<br/>was not confirmed, in plain words"])
+```
+
+- **Proof, not a summary.** "Faber confirmed 3 of 4 things asked." A switched-off test, a placeholder or a file
+  changed outside the plan is flagged. An unproven "done" ends as "Done, but not confirmed", never as done.
+- **Cross-vendor review.** With Claude Code and Codex both connected and quota left, the first reviewer is the other
+  maker's AI. A problem goes back only with evidence, and only if both reviewers found it when both answered.
+- **A loop that knows when it is stuck.** A helper repeating the same step six times (ten for the lead), the same
+  check failing three times, or ten quiet minutes (thirty while a command runs), and Faber says so, with Stop beside
+  it.
+
+### A cross-vendor agent team
+
+<img src="docs/media/team.png" alt="How a Faber team talks: the lead keeps your conversation, sends each helper a brief of its own, is sent back a short report, and exchanges a few short questions and notes" width="100%" />
+
+- **Claude Code and Codex on the same team.** The lead keeps your conversation; up to three helpers at a time take
+  pieces, 30 minutes each, and with both connected and quota on both, the first piece goes to the other maker.
+  Antigravity is not a helper yet.
+- **Small context by design.** A helper starts from a brief of its own, never your chat history (a reviewer also gets
+  your request), and answers in a report of about 1,200 characters. Each helper sends at most six short questions or
+  notes per reply. Your conversation gets a brief and a report, never a second transcript.
+- **You watch the team work.** Each helper is a live card with its model and state. Write to one mid-task, or stop
+  them all.
+
+### Model routing by your quota
+
+- **Auto** picks the model for each conversation and the effort for each message, and says why in the first answer.
+- **The week lasts.** On Claude and ChatGPT, Auto paces you to about a seventh of the weekly quota a day.
+- **Out of quota is not the end.** The conversation hands off to another tool you have connected and goes on there.
+  Paid credit is never spent without your two clicks.
+- **Cache-aware.** One model per conversation keeps the makers' cheaper rate for continuing it; the effort can change
+  freely.
+
+### Long-running work, with stops built in
+
+- **Keep going.** Leave a job running: it stops by itself after 200 working turns or six failures in a row, and you
+  come back to a "While you were away" summary.
+- **Your pull requests, followed.** When the CI of a pull request the AI opened fails or conflicts, Faber wakes the
+  conversation to fix it when quota allows, through your GitHub CLI. Nothing is spent while it is green.
+- **Standing goals.** "Every check passes", tied to one of your checks and off until you switch it on: Faber looks
+  every six hours, and after two failures in a row opens a fix in a separate copy for you to approve. At most two
+  fixes a day per project, and none once the day's cost reaches US$2 at API prices.
+
+### Parallel work, rules that hold
+
+- **A separate copy per conversation.** In a Git repository each project conversation works on its own branch by default (a
+  switch in Settings), so two conversations and your own folder never overwrite each other. Faber never merges by itself.
+- **Harness rules, not prompt rules.** Write and keep a rule like "never touch this folder" and Claude Code's file
+  edits are denied there in every mode; Codex keeps it read-only in its guarded modes. A prompt can be forgotten in a
+  long session; a deny rule cannot. Not yet on Codex in Full access (how a new install starts), on Antigravity, or on
+  commands the AI runs.
+- **Project memory in plain files.** Decisions live in your project's `.faber/` folder, readable by you and by any AI.
+- **Drive Faber from your own agents.** The `faber` command and `faber mcp` let a script or another AI app send work
+  to Faber and wait for the answer.
+
+### And the basics, done right
+
+- **You see the work and can take it back:** every changed file and line, and a way back to before any message of
+  yours for 30 days. Before and after pictures of your app on Windows.
+- **Light and private:** about 110 MB of memory with no AI tool running, no telemetry, and Faber never reads your
+  sign-in files.
+
+**Coming next:** scheduled agents, workflows with approval steps, and a usage ledger of what each conversation cost
+and delivered, [designed in the open](docs/product/orchestration.md). Every limit and number above is explained in
+[Why Faber, in depth](docs/product/why-faber.md).
 
 ## A look inside
 
@@ -85,8 +145,11 @@ Six looks, your own accent and fonts, and five languages: English, Brazilian Por
 
 ## Faber or something else?
 
-**Pick Faber** if you build with AI, mostly with Claude Code, Codex or Antigravity, and want the supervising done for
-you: the model chosen by the quota you have left, "done" checked, another AI reviewing, and answers in plain words.
+T3 Code is mission control for many agents. Faber is the harness that makes Claude Code and Codex work as one team and
+prove their work.
+
+**Pick Faber** if you build with Claude Code, Codex or Antigravity and want the loop, the team and the routing done
+for you: the model chosen by the quota you have left, "done" checked, another AI reviewing, in plain words.
 
 **Pick [T3 Code](https://github.com/pingdotgg/t3code)** if you are at home with git and want the most reach: many
 coding agents (Cursor, OpenCode and more), agents in parallel copies or on other machines, a phone app, and scheduled
