@@ -818,8 +818,8 @@ pub fn picture_file(dir: &std::path::Path, call: &str, legacy_aliases: bool) -> 
         if !std::fs::symlink_metadata(&path).ok()?.is_file() {
             return None;
         }
-        // Legacy files could differ by case even though Windows lookup ignores it.
-        if cfg!(windows) && !legacy_aliases && !name.starts_with("site-~") {
+        // Legacy files could differ by case even though Windows and macOS lookups ignore it.
+        if cfg!(any(windows, target_os = "macos")) && !legacy_aliases && !name.starts_with("site-~") {
             return std::fs::read_dir(dir).ok()?.flatten().find(|e| e.file_name() == name.as_str()).map(|e| e.path());
         }
         Some(path)
