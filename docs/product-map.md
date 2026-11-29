@@ -17,6 +17,8 @@ The scheduler engine keeps versioned timer definitions and run history beside st
 
 Usage reads Faber’s own reply counters and current subscription limits on demand, with period, AI and project filters (R590). The controls are a later slice. See [orchestration](product/orchestration.md).
 
+Workflow definitions and run checkpoints have versioned project storage in `engine-projects/src/project/workflows.rs` (R590). Step execution and controls are pending.
+
 ## Words
 
 | Word | What it means | Where it lives |

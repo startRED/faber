@@ -93,6 +93,8 @@ A new run sees edits. Project commands use the confirmed executable and validate
 process containment. Stop cancels active work and withdraws its open question. Follow and scheduled dispatch feed the
 same workflow start so retries are deduplicated. No extra trigger clock or script interpreter is needed.
 
+The first workflow storage slice keeps revisions and immutable run snapshots in project data. It checkpoints the attempt ID and finished receipts, preserves an open question across reload, and leaves interrupted steps for explicit recovery. Step execution and the controls are separate work.
+
 ## See how much the AIs used
 
 Open Accounts and limits from the existing sidebar quota shortcut, then see Usage in that same place. Choose Last

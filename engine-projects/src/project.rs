@@ -13,6 +13,7 @@ pub mod goals;
 pub mod lease;
 pub mod maintenance;
 pub mod schedules;
+pub mod workflows;
 pub use faber_engine_store::project_memory as memory;
 pub mod proof;
 pub mod remote;
