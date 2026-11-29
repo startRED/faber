@@ -122,7 +122,7 @@ check('page in the browser: the reply shows a card for it, and its button opens 
   api.sitePicture = async () => null;
   const root = document.createElement('div');
   document.body.append(root);
-  const [message] = createSignal<Message>({ id: 'm1', role: 'assistant', at: 0, status: 'done', text: 'Read it.', tools: [BROWSE] });
+  const [message] = createSignal<Message>({ id: 'm1', role: 'assistant', at: 0, status: 'done', text: '[Read it](https://docs.example.org/guide)', tools: [BROWSE] });
   const dispose = render(
     () => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'c1', options: [], onBranch: () => {} }),
     root,
@@ -1280,7 +1280,7 @@ check('page in the browser: the pane opens again on the page it last showed, aft
   const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
   const c = structuredClone(recorded.conversation) as Conversation;
   // The agent opened the guide; the person went on to a page of their own, which the engine kept as the front tab.
-  c.messages.push({ id: 'agent-page', role: 'assistant', at: 3, status: 'done', text: 'Read it.', tools: [BROWSE] });
+  c.messages.push({ id: 'agent-page', role: 'assistant', at: 3, status: 'done', text: '[Read it](https://docs.example.org/guide)', tools: [BROWSE] });
   let kept: SiteTabs | null = { tabs: [{ id: 't1', url: 'https://example.org/mine?q=1', title: 'Mine' }], front: 't1' };
   const initial = {
     conversations: [{ id: c.id, title: c.title, area: c.area, projectId: 'p1', updatedAt: c.updatedAt }],
