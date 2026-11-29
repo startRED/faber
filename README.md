@@ -7,6 +7,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/startRED/faber/ci.yml?branch=main&style=flat-square&label=CI&labelColor=141a11)](https://github.com/startRED/faber/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-f3f0e8?style=flat-square&labelColor=141a11)](LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/startRED/faber/total?style=flat-square&label=downloads&labelColor=141a11)](https://github.com/startRED/faber/releases)
+[![Discord](https://img.shields.io/discord/1576416130543788062?style=flat-square&label=discord&logo=discord&logoColor=white&color=5865f2&labelColor=141a11)](https://discord.gg/upP7DSKYp9)
 
 <h1>The agent harness that proves the work is done.</h1>
 
@@ -14,7 +15,7 @@ Claude Code, Codex and Antigravity in one harness, on the plans you already pay 
 Routed by your quota. In Projects, every "done" checked against what really ran, and reviewed by an AI that did not
 write the code.
 
-**[Download for Windows, macOS or Linux](#install)** · free · open source (MIT) · no API keys · no Faber account
+**[Download for Windows, macOS or Linux](#install)** · free · open source (MIT) · no API keys · no Faber account · [Discord](https://discord.gg/upP7DSKYp9)
 
 </div>
 
@@ -228,6 +229,8 @@ yours. In Faber's browser the AI can read, click and type, but sign-ins, captcha
   a bug nobody fixes.
 - **Two minutes:** star the repository so other people find it, and tell us what you expected in
   [Discussions](https://github.com/startRED/faber/discussions).
+- **Any time:** [join the Discord](https://discord.gg/upP7DSKYp9) to ask for help, share what you built with Faber and
+  follow releases and pull requests as they land.
 - **Ten minutes:** try Faber on a Mac or Linux, or correct your own language in the app: both are in
   [help wanted](https://github.com/startRED/faber/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 - **An evening:** pick a [good first issue](https://github.com/startRED/faber/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).

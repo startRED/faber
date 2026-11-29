@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Chat on Discord
+    url: https://discord.gg/upP7DSKYp9
+    about: Quick help, ideas and what people build with Faber, in real time.
   - name: Question or idea
     url: https://github.com/startRED/faber/discussions
     about: Ask a question or propose an idea before opening an issue.
