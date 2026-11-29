@@ -7,7 +7,7 @@ uses its own conversation, permission, routing and storage contracts.
 
 ## Give part of the work to another AI
 
-The team row in a project reply shows a piece by name, who is working on it and what came back. A running or waiting child can be stopped from that row. Open a longer piece to
+The team row in a project reply shows a piece by name, who is working on it and what came back. Open a longer piece to
 read or write in its own conversation, see a question, or stop that piece. The parent remains one click away. The
 person can ask for a specific model or a separate copy of the project in the same conversation. The reply says where
 the work happened and gives a short result with links to the change and checks. A separate copy leaves the changes
