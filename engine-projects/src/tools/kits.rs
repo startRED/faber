@@ -1,14 +1,19 @@
 //! One verified catalog snapshot; each session selects its own bounded kit in memory.
 
 mod matching;
+mod profile;
 pub use crate::project_rules::known_stack;
-use matching::{item_capability, labels, matches_task, stack_labels};
+pub use matching::{TurnHint, format_turn_hint, is_meta_question, job_allows_skill};
+use matching::{item_capability, item_stack, labels, match_score, matches_task, request_scorer, stack_labels};
+pub use profile::{COMPACT_INDEX_BUDGET, UsageProfile, sanitize_profile_text};
+use profile::{profile_for_item, render_compact_index};
 
 use super::{Delivery, Item, Launch, Store, digest, lock, manifest_bytes, retry_busy, small_file};
 pub use crate::model::KitReport as Report;
 use crate::model::{Area, Permissions, Vendor};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,6 +41,29 @@ pub struct PreparedText {
     project: bool,
     description_ids: Vec<String>,
     plugin_ids: Vec<String>,
+    inline_ids: Vec<String>,
+    active_stacks: Vec<String>,
+    always_ids: Vec<String>,
+    profiles: Arc<BTreeMap<String, UsageProfile>>,
+}
+
+impl PreparedText {
+    fn refresh_instructions(&mut self, server_count: usize) {
+        let mut remaining = CONTEXT_BUDGET.saturating_sub(256 + server_count * SERVER_COST);
+        let mut instructions = String::new();
+        self.inline_ids.retain(|id| {
+            let Some((body, _)) = self.texts.get(id) else { return false };
+            let chat = self.chat.then(|| chat_instructions(body, id));
+            let body = chat.as_deref().unwrap_or(body);
+            if body.len() > remaining {
+                return false;
+            }
+            remaining -= body.len();
+            instructions.push_str(body);
+            true
+        });
+        self.instructions = (!instructions.is_empty()).then_some(instructions);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +71,7 @@ struct ReadyEntry {
     delivery: Delivery,
     items: Vec<Item>,
     texts: Arc<BTreeMap<String, (String, String)>>,
+    profiles: Arc<BTreeMap<String, UsageProfile>>,
     generation: u64,
 }
 
@@ -264,7 +293,9 @@ impl Delivery {
             let used = if item.server.is_some() {
                 self.servers.iter().any(|server| server.name == format!("faber-{}", item.id))
             } else {
-                text.description_ids.contains(&item.id) || self.skill_ids.as_ref().is_none_or(|ids| ids.contains(&item.id))
+                (vendor == Vendor::Claude && self.plugin.is_some())
+                    || text.description_ids.contains(&item.id)
+                    || self.skill_ids.as_ref().is_none_or(|ids| ids.contains(&item.id))
             };
             let plugin_invalid = invalid_plugins.iter().any(|parent| item.id.starts_with(&format!("{parent}--")));
             if !used && !plugin_invalid {
@@ -324,14 +355,8 @@ impl Delivery {
             let prepared = Arc::make_mut(prepared);
             prepared.description_ids.retain(|id| !excluded.contains(id));
             prepared.plugin_ids.retain(|id| !invalid_plugins.contains(id));
-            let selected = checked.skill_ids.clone().unwrap_or_default();
-            let instructions = selected
-                .iter()
-                .filter_map(|id| {
-                    prepared.texts.get(id).map(|text| if prepared.chat { chat_instructions(&text.0, id) } else { text.0.clone() })
-                })
-                .collect::<String>();
-            prepared.instructions = (!instructions.is_empty() && instructions.len() <= CONTEXT_BUDGET).then_some(instructions);
+            prepared.inline_ids.retain(|id| !excluded.contains(id));
+            prepared.refresh_instructions(checked.servers.len());
             prepared.server_identity = Some(server_key(
                 &prepared
                     .items
@@ -340,7 +365,6 @@ impl Delivery {
                     .collect::<Vec<_>>(),
             ));
         }
-        let _ = vendor;
         if let Some(ready) = self.lease.as_ref().and_then(|lease| lease.ready.upgrade()) {
             let mut data = ready.data.lock().unwrap_or_else(|e| e.into_inner());
             let previous = (data.failed_items.clone(), data.error.clone());
@@ -444,12 +468,14 @@ impl Delivery {
         if !prepared.project {
             return None;
         }
-        description_index(
-            &prepared.items,
-            &prepared.description_ids,
+        let items = prepared.items.iter().filter(|item| prepared.description_ids.contains(&item.id)).collect::<Vec<_>>();
+        render_compact_index(
+            &items,
+            &prepared.profiles,
             self.skills.as_deref()?,
             vendor == Vendor::Claude && self.plugin.is_some(),
-            &prepared.texts,
+            &prepared.active_stacks.iter().map(String::as_str).collect(),
+            &prepared.always_ids.iter().cloned().collect(),
         )
     }
 
@@ -553,9 +579,13 @@ fn short_description(text: &str, limit: usize) -> String {
 
 /// The pinned catalog uses plain/quoted scalars and indented or folded/literal continuations.
 pub(super) fn checked_description(body: &str, fallback: &str) -> String {
+    short_description(&skill_description(body, fallback), DESCRIPTION_LIMIT)
+}
+
+fn skill_description(body: &str, fallback: &str) -> String {
     let mut lines = body.trim_start_matches('\u{feff}').lines();
     if lines.next().map(str::trim) != Some("---") {
-        return short_description(fallback, DESCRIPTION_LIMIT);
+        return fallback.into();
     }
     let mut value = None::<String>;
     for line in lines.take_while(|line| line.trim() != "---") {
@@ -563,20 +593,20 @@ pub(super) fn checked_description(body: &str, fallback: &str) -> String {
             if !line.starts_with(char::is_whitespace) && !line.is_empty() {
                 break;
             }
-            if value.len() < 4096 {
-                value.push(' ');
-                value.extend(line.trim().chars().take(4096 - value.len()));
-            }
+            value.push(' ');
+            value.push_str(line.trim());
         } else if let Some((key, text)) = line.split_once(':')
             && !line.starts_with(char::is_whitespace)
             && key.trim().trim_matches(['\'', '"']).eq_ignore_ascii_case("description")
         {
             let text = text.trim();
-            value =
-                Some(if matches!(text, ">" | ">-" | ">+" | "|" | "|-" | "|+") { String::new() } else { text.chars().take(4096).collect() });
+            value = Some(if matches!(text, ">" | ">-" | ">+" | "|" | "|-" | "|+") { String::new() } else { text.into() });
+        }
+        if value.as_ref().is_some_and(|value| value.len() > 4096) {
+            return fallback.into();
         }
     }
-    let Some(value) = value else { return short_description(fallback, DESCRIPTION_LIMIT) };
+    let Some(value) = value else { return fallback.into() };
     let value = value.trim();
     let decoded = if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
         serde_json::from_str::<String>(value).unwrap_or_else(|_| value[1..value.len() - 1].to_string())
@@ -586,7 +616,7 @@ pub(super) fn checked_description(body: &str, fallback: &str) -> String {
         value.to_string()
     };
     let normalized = decoded.split_whitespace().collect::<Vec<_>>().join(" ");
-    short_description(if normalized.is_empty() { fallback } else { &normalized }, DESCRIPTION_LIMIT)
+    if normalized.is_empty() { fallback.into() } else { normalized }
 }
 
 impl Store {
@@ -669,11 +699,11 @@ impl Store {
         disabled: &[String],
     ) -> (Delivery, Report) {
         let facts = (area == Area::Project).then(|| cwd.and_then(|cwd| crate::project::rules::kit_facts(cwd).ok())).flatten();
-        self.ready_kit_from_facts(vendor, request, cwd, area, permissions, disabled, facts.as_ref())
+        self.ready_kit_from_facts_filtered(vendor, request, cwd, area, permissions, disabled, facts.as_ref(), None, None)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn ready_kit_from_facts(
+    pub fn ready_kit_from_facts_filtered(
         &self,
         vendor: Vendor,
         request: &str,
@@ -682,43 +712,64 @@ impl Store {
         permissions: Permissions,
         disabled: &[String],
         facts: Option<&crate::project::rules::Facts>,
+        job_filter: Option<&str>,
+        requested_skills: Option<&[String]>,
     ) -> (Delivery, Report) {
-        let empty = || Delivery { catalog_root: Some(self.root.clone()), ..Default::default() };
+        let empty = || Delivery {
+            catalog_root: Some(self.root.clone()),
+            manifest_stacks: facts.map_or_else(Vec::new, |facts| facts.stacks.clone()),
+            disabled_servers: disabled.to_vec(),
+            ..Default::default()
+        };
         let (jobs, explicit) = labels(request, cwd);
         let stacks = matching::stack_labels_from_facts(request, cwd, facts);
-        let mut report = Report { jobs: jobs.into_iter().collect(), method: "code".into(), ..Default::default() };
+        let score_item = request_scorer(request, &jobs, &explicit, &stacks);
+        let mut report = Report { jobs: jobs.iter().cloned().collect(), method: "code".into(), ..Default::default() };
         let Ok(data) = self.ready.data.try_lock() else { return (empty(), report) };
         if permissions == Permissions::Isolated {
             return (Delivery { catalog_ready: true, ..empty() }, report);
         }
         report.error = data.error.clone();
+        let meta = matching::is_meta_question_for(request, self.resource_catalog());
+        let always = |item: &Item| data.selection.always.contains(&item.id);
+        let on_stack = |item: &Item| always(item) || item_stack(&item.id).is_none_or(|stack| stacks.contains(stack));
+        let job_ok = |item: &Item| item.server.is_some() || job_filter.is_none_or(|job| job_allows_skill(job, item));
+        let in_scope = |item: &Item| match requested_skills {
+            Some(ids) => ids.contains(&item.id) && job_ok(item),
+            None => item.server.is_some() || (always(item) && job_filter.is_none()) || job_ok(item),
+        };
         let enabled = |item: &&Item| {
             data.installed.contains_key(&item.id)
                 && !data.selection.disabled.contains(&item.id)
                 && !data.failed_items.contains(&item.id)
                 && eligible(item, area, permissions, disabled)
         };
-        report.suggested = self
-            .resource_catalog()
-            .iter()
-            .find(|item| {
-                explicit.contains(&item.job)
-                    && matches_task(item, request, &stacks)
-                    && eligible(item, area, permissions, disabled)
-                    && !data.installed.contains_key(&item.id)
-                    && !data.selection.disabled.contains(&item.id)
-                    && !self
-                        .resource_catalog()
-                        .iter()
-                        .filter(enabled)
-                        .any(|other| other.job == item.job && matches_task(other, request, &stacks))
+        report.suggested = (!meta && requested_skills.is_none())
+            .then(|| {
+                self.resource_catalog()
+                    .iter()
+                    .find(|item| {
+                        in_scope(item)
+                            && explicit.contains(&item.job)
+                            && matches_task(item, request, &stacks)
+                            && eligible(item, area, permissions, disabled)
+                            && !data.installed.contains_key(&item.id)
+                            && !data.selection.disabled.contains(&item.id)
+                            && !self
+                                .resource_catalog()
+                                .iter()
+                                .filter(enabled)
+                                .any(|other| other.job == item.job && matches_task(other, request, &stacks))
+                    })
+                    .map(|item| item.id.clone())
             })
-            .map(|item| item.id.clone());
+            .flatten();
         let Some(entry) = data.entry.as_ref().filter(|entry| entry.generation == data.generation) else {
             return (empty(), report);
         };
         let current = |item: &&Item| {
             enabled(item)
+                && in_scope(item)
                 && self.resource_catalog().iter().any(|trusted| trusted == *item)
                 && (item.server.is_none() || entry.delivery.servers.iter().any(|server| server.name == format!("faber-{}", item.id)))
         };
@@ -728,19 +779,23 @@ impl Store {
         }) {
             return (empty(), report);
         }
-        let mut items: Vec<_> = entry
+        let scores: BTreeMap<_, _> = entry
             .items
             .iter()
             .filter(current)
-            .filter(|item| {
-                data.selection.always.contains(&item.id) || (report.jobs.contains(&item.job) && matches_task(item, request, &stacks))
+            .filter(|item| on_stack(item))
+            .filter_map(|item| {
+                let score = if meta { 0 } else { score_item(item, always(item)) + if requested_skills.is_some() { 200 } else { 0 } };
+                (score > 0).then(|| (item.id.clone(), score))
             })
             .collect();
-        items.sort_by_key(|item| (!data.selection.always.contains(&item.id), item.id.clone()));
+        let mut items: Vec<_> = entry.items.iter().filter(|item| scores.contains_key(&item.id)).collect();
+        items.sort_by_key(|item| (!always(item), Reverse(scores[&item.id]), &item.id));
         let discovery_ids: Vec<_> =
-            entry.items.iter().filter(current).filter(|item| item.server.is_none()).map(|item| item.id.clone()).collect();
+            entry.items.iter().filter(current).filter(|item| item.server.is_none() && on_stack(item)).map(|item| item.id.clone()).collect();
         let mut remaining = CONTEXT_BUDGET.saturating_sub(256);
         let mut count = 0;
+        let should_inline = |item: &Item| area == Area::Chat || always(item) || item.runtime.is_some();
         items.retain(|item| {
             if item.runtime.is_some() {
                 let cost = entry.texts.get(&item.id).map_or(usize::MAX, |text| text.0.len());
@@ -752,10 +807,10 @@ impl Store {
             }
             let cost = if item.server.is_some() {
                 SERVER_COST
-            } else if vendor == Vendor::Claude {
-                0
-            } else {
+            } else if should_inline(item) {
                 entry.texts.get(&item.id).map_or(usize::MAX, |text| text.0.len())
+            } else {
+                0
             };
             if count >= MAX_ITEMS || cost > remaining {
                 return false;
@@ -765,9 +820,20 @@ impl Store {
             true
         });
         let mut delivery = entry.delivery.clone();
+        delivery.manifest_stacks = facts.map_or_else(Vec::new, |facts| facts.stacks.clone());
         delivery.catalog_ready = true;
-        let description_items: Vec<_> = if vendor == Vendor::Claude {
-            entry.items.iter().filter(|item| item.server.is_none() && (item.runtime.is_none() || items.contains(item))).collect()
+        let filtered = requested_skills.is_some() || matches!(job_filter, Some("read" | "review" | "advise"));
+        if vendor == Vendor::Claude && (filtered || (meta && area == Area::Chat)) {
+            // The native plugin would expose every skill in the shared snapshot.
+            delivery.plugin = None;
+        }
+        let description_items: Vec<_> = if vendor == Vendor::Claude && !filtered && !(meta && area == Area::Chat) {
+            entry
+                .items
+                .iter()
+                .filter(current)
+                .filter(|item| item.server.is_none() && (item.runtime.is_none() || items.contains(item)))
+                .collect()
         } else {
             items.iter().copied().filter(|item| item.server.is_none()).collect()
         };
@@ -782,26 +848,18 @@ impl Store {
         }
         delivery.servers.retain(|server| items.iter().any(|item| server.name == format!("faber-{}", item.id)));
         delivery.disabled_servers = disabled.to_vec();
-        let mut instructions = String::new();
-        for item in &description_items {
-            if let Some((body, _)) = entry.texts.get(&item.id)
-                && vendor == Vendor::Codex
-            {
-                if area == Area::Chat {
-                    instructions.push_str(&chat_instructions(body, &item.id));
-                } else {
-                    instructions.push_str(body);
-                }
-            }
-        }
-        delivery.prepared = Some(Arc::new(PreparedText {
-            instructions: (!instructions.is_empty() && instructions.len() <= CONTEXT_BUDGET).then_some(instructions),
+        let mut prepared = PreparedText {
+            instructions: None,
             server_identity: Some(server_key(&items)),
             items: entry.items.clone(),
             texts: entry.texts.clone(),
+            profiles: entry.profiles.clone(),
             chat: area == Area::Chat,
             project: area == Area::Project,
-            plugin_ids: if area == Area::Project {
+            inline_ids: items.iter().filter(|item| item.server.is_none() && should_inline(item)).map(|item| item.id.clone()).collect(),
+            active_stacks: stacks.iter().map(|stack| (*stack).to_owned()).collect(),
+            always_ids: data.selection.always.iter().cloned().collect(),
+            plugin_ids: if area == Area::Project && !filtered {
                 delivery.lease.as_ref().map(|lease| lease.plugins.iter().map(|plugin| plugin.item.id.clone()).collect()).unwrap_or_default()
             } else {
                 vec![]
@@ -814,12 +872,63 @@ impl Store {
             } else {
                 description_items.iter().map(|item| item.id.clone()).collect()
             },
-        }));
+        };
+        prepared.refresh_instructions(delivery.servers.len());
+        delivery.prepared = Some(Arc::new(prepared));
         report.ids = items.iter().map(|item| item.id.clone()).collect();
         if vendor == Vendor::Claude {
             report.method = "catalog".into();
         }
         (delivery, report)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn turn_skill_hint(
+        &self,
+        _vendor: Vendor,
+        request: &str,
+        area: Area,
+        permissions: Permissions,
+        disabled: &[String],
+        facts: Option<&crate::project::rules::Facts>,
+        delegated_skills: Option<&[String]>,
+    ) -> Option<TurnHint> {
+        if permissions == Permissions::Isolated
+            || area == Area::Chat
+            || request.trim_start().starts_with('/')
+            || matching::is_meta_question_for(request, self.resource_catalog())
+        {
+            return None;
+        }
+        let (jobs, explicit) = labels(request, None);
+        let stacks = matching::stack_labels_from_facts(request, None, facts);
+        let score_item = request_scorer(request, &jobs, &explicit, &stacks);
+        let data = self.ready.data.try_lock().ok()?;
+        let entry = data.entry.as_ref().filter(|entry| entry.generation == data.generation)?;
+        let mut skills = entry
+            .items
+            .iter()
+            .filter(|item| {
+                item.server.is_none()
+                    && item.runtime.is_none()
+                    && data.installed.contains_key(&item.id)
+                    && !data.selection.disabled.contains(&item.id)
+                    && !data.failed_items.contains(&item.id)
+                    && eligible(item, area, permissions, disabled)
+                    && delegated_skills.is_none_or(|ids| ids.contains(&item.id))
+            })
+            .filter_map(|item| {
+                let always = data.selection.always.contains(&item.id);
+                let score = score_item(item, always);
+                (score > 0).then_some((!always, Reverse(score), item))
+            })
+            .collect::<Vec<_>>();
+        skills.sort_by_key(|(always, score, item)| (*always, *score, &item.id));
+        skills.truncate(4);
+        let names = skills.iter().map(|(_, _, item)| item.cli_name.as_ref().unwrap_or(&item.id).clone()).collect::<Vec<_>>();
+        let mut hint = format_turn_hint(&names)?;
+        hint.ids = skills.into_iter().map(|(_, _, item)| item.id.clone()).collect();
+        Some(hint)
     }
 
     /// Prepare every switched-on resource, independently of any conversation or permission mode.
@@ -974,27 +1083,22 @@ impl Store {
             .filter(|launch| servers.iter().any(|item| launch.name == format!("faber-{}", item.id)))
             .cloned()
             .collect();
-        let mut remaining = CONTEXT_BUDGET.saturating_sub(256 + servers.len() * SERVER_COST);
-        let mut count = servers.len();
-        let mut instructions = String::new();
-        if let Some(ids) = delivery.skill_ids.as_mut() {
-            ids.retain(|id| {
-                let Some((body, _)) = entry.texts.get(id) else { return false };
-                let chat = (area == Area::Chat).then(|| chat_instructions(body, id));
-                let body = chat.as_deref().unwrap_or(body);
-                if count >= MAX_ITEMS || body.len() > remaining {
-                    return false;
-                }
-                remaining -= body.len();
-                count += 1;
-                instructions.push_str(body);
-                true
-            });
-        }
         let text = delivery.prepared.get_or_insert_with(|| Arc::new(PreparedText::default()));
         let text = Arc::make_mut(text);
         text.server_identity = Some(server_key(&servers));
-        text.instructions = (!instructions.is_empty()).then_some(instructions);
+        let inline = text.inline_ids.clone();
+        let mut count = servers.len();
+        text.inline_ids.retain(|id| {
+            if entry.items.iter().any(|item| item.id == *id && item.runtime.is_some()) {
+                return true;
+            }
+            count += 1;
+            count <= MAX_ITEMS
+        });
+        text.refresh_instructions(servers.len());
+        if let Some(ids) = delivery.skill_ids.as_mut() {
+            ids.retain(|id| !inline.contains(id) || text.inline_ids.contains(id));
+        }
         true
     }
 
@@ -1096,6 +1200,7 @@ impl Store {
         };
         let result = snapshot.and_then(|delivery| {
             let mut texts = BTreeMap::new();
+            let mut profiles = BTreeMap::new();
             if let Some(root) = &delivery.skills {
                 for item in checked.iter().filter(|item| item.server.is_none()) {
                     let bytes = small_file(&root.join(&item.id).join("SKILL.md"))
@@ -1109,11 +1214,18 @@ impl Store {
                     } else {
                         "x".repeat(CONTEXT_BUDGET + 1)
                     };
-                    let description = checked_description(body, item_capability(&item.id));
-                    texts.insert(item.id.clone(), (instructions, description));
+                    let description = skill_description(body, item_capability(&item.id));
+                    profiles.insert(item.id.clone(), profile_for_item(item, &description));
+                    texts.insert(item.id.clone(), (instructions, short_description(&description, DESCRIPTION_LIMIT)));
                 }
             }
-            Ok(ReadyEntry { delivery, items: checked.iter().map(|item| (*item).clone()).collect(), texts: Arc::new(texts), generation })
+            Ok(ReadyEntry {
+                delivery,
+                items: checked.iter().map(|item| (*item).clone()).collect(),
+                texts: Arc::new(texts),
+                profiles: Arc::new(profiles),
+                generation,
+            })
         });
         let mut data = self.ready.data.lock().unwrap_or_else(|e| e.into_inner());
         if data.generation != generation {
@@ -1242,21 +1354,28 @@ impl Store {
     ) -> Choice {
         let Some(selection) = self.resource_selection() else { return Choice::default() };
         let installed = self.installed_resources();
-        let (jobs, _) = labels(request, cwd);
+        let (jobs, explicit) = labels(request, cwd);
         let stacks = if area == Area::Project { stack_labels(request, cwd) } else { matching::request_stack_labels(request, cwd) };
         let mut items: Vec<_> = self
             .resource_catalog()
             .iter()
-            .filter(|i| {
-                eligible(i, area, permissions, disabled_servers)
-                    && installed.contains_key(&i.id)
-                    && !selection.disabled.contains(&i.id)
-                    && ((jobs.contains(&i.job) && matches_task(i, request, &stacks)) || selection.always.contains(&i.id))
+            .filter(|item| {
+                eligible(item, area, permissions, disabled_servers)
+                    && installed.contains_key(&item.id)
+                    && !selection.disabled.contains(&item.id)
+            })
+            .filter_map(|item| {
+                let always = selection.always.contains(&item.id);
+                let score = match_score(item, request, &jobs, &explicit, &stacks, always);
+                (score > 0).then_some((!always, Reverse(score), item))
             })
             .collect();
-        items.sort_by_key(|i| (!selection.always.contains(&i.id), i.id.clone()));
+        items.sort_by_key(|(always, score, item)| (*always, *score, &item.id));
         items.truncate(12);
-        Choice { ids: items.iter().map(|i| i.id.clone()).collect(), jobs: items.iter().map(|i| i.job.clone()).collect() }
+        Choice {
+            ids: items.iter().map(|(_, _, item)| item.id.clone()).collect(),
+            jobs: items.iter().map(|(_, _, item)| item.job.clone()).collect(),
+        }
     }
 
     pub fn kit(
@@ -1294,9 +1413,34 @@ impl Store {
         disabled: &[String],
         facts: &crate::project::rules::Facts,
     ) -> (Delivery, Report) {
+        self.kit_from_facts_filtered(vendor, request, cwd, permissions, disabled, facts, None, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn kit_from_facts_filtered(
+        &self,
+        vendor: Vendor,
+        request: &str,
+        cwd: &Path,
+        permissions: Permissions,
+        disabled: &[String],
+        facts: &crate::project::rules::Facts,
+        job_filter: Option<&str>,
+        requested_skills: Option<&[String]>,
+    ) -> (Delivery, Report) {
         self.prepare_kit_for(vendor, request, Some(cwd), Area::Project, permissions, disabled);
         self.wait_prepared();
-        self.ready_kit_from_facts(vendor, request, Some(cwd), Area::Project, permissions, disabled, Some(facts))
+        self.ready_kit_from_facts_filtered(
+            vendor,
+            request,
+            Some(cwd),
+            Area::Project,
+            permissions,
+            disabled,
+            Some(facts),
+            job_filter,
+            requested_skills,
+        )
     }
 
     /// An OS lock distinguishes abandoned copies from live sessions, including other Engine instances.
@@ -1677,10 +1821,8 @@ fn snapshot_intact(root: &Path, picked: &[&Item], state: &[u8]) -> bool {
 
 fn eligible(item: &Item, area: Area, permissions: Permissions, disabled_servers: &[String]) -> bool {
     permissions != Permissions::Isolated
-        && (item.server.is_none()
-            || (permissions == Permissions::FullAccess
-                && (area == Area::Project || item.chat_safe)
-                && !disabled_servers.iter().any(|name| name == &item.id || name == &format!("faber-{}", item.id))))
+        && !disabled_servers.iter().any(|name| name == &item.id || name == &format!("faber-{}", item.id))
+        && (item.server.is_none() || (permissions == Permissions::FullAccess && (area == Area::Project || item.chat_safe)))
 }
 
 fn copy_checked(source: &Path, dest: &Path, remaining: &mut u64, hardlinks: bool) -> io::Result<()> {
@@ -1724,6 +1866,105 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn meta_questions_do_not_select_or_suggest_tools() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = store(tmp.path(), &[("systematic-debugging", "debugging", 100)]);
+        store.set_always("systematic-debugging", true).unwrap();
+        for area in [Area::Chat, Area::Project] {
+            let (kit, report) = store.kit("How does systematic-debugging work?", None, area, Permissions::Ask, &[]);
+            assert!(report.ids.is_empty());
+            assert!(report.suggested.is_none());
+            assert!(kit.verified_for_launch(Vendor::Codex).0.skill_instructions().is_none());
+        }
+    }
+
+    #[test]
+    fn discovery_and_turn_hints_require_stack_evidence_or_a_pin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = store(tmp.path(), &[("stripe-best-practices", "payments", 100), ("debug", "debugging", 100)]);
+        let request = "Fix the checkout bug";
+        let area = Area::Project;
+        let vendor = Vendor::Gemini;
+        let facts = crate::project::rules::Facts { stacks: vec!["stripe"], ..Default::default() };
+        let (kit, _) = store.kit_for(vendor, request, None, area, Permissions::Ask, &[]);
+        assert!(!kit.project_skill_descriptions(vendor).unwrap().contains("stripe-best-practices"));
+        let hint = |facts, ids| store.turn_skill_hint(vendor, request, area, Permissions::Ask, &[], facts, ids).unwrap();
+        assert_eq!(hint(None, None).ids, ["debug"]);
+        assert_eq!(hint(Some(&facts), None).ids, ["stripe-best-practices", "debug"]);
+        assert_eq!(hint(Some(&facts), Some(&["debug".into()])).ids, ["debug"]);
+        for (text, area, permissions) in [
+            ("How does Stripe-best-practices work?", area, Permissions::Ask),
+            ("/debug", area, Permissions::Ask),
+            (request, Area::Chat, Permissions::Ask),
+            (request, area, Permissions::Isolated),
+        ] {
+            assert!(store.turn_skill_hint(vendor, text, area, permissions, &[], Some(&facts), None).is_none());
+        }
+        store.set_always("stripe-best-practices", true).unwrap();
+        let (kit, _) = store.kit_for(vendor, request, None, area, Permissions::Ask, &[]);
+        let verified = kit.verified_for_launch(vendor).0;
+        assert!(verified.project_skill_descriptions(vendor).unwrap().contains("stripe-best-practices"));
+        assert!(verified.skill_instructions().unwrap().contains("Catalog skill stripe-best-practices"));
+    }
+
+    #[test]
+    fn helper_kits_use_only_verified_requested_skills_or_apply_the_job_filter() {
+        let tmp = tempfile::tempdir().unwrap();
+        let specs = [
+            ("systematic-debugging", "debugging", 100),
+            ("test-driven-development", "testing", 100),
+            ("stageshow", "design", 100),
+            ("off", "design", 100),
+        ];
+        let store = store(tmp.path(), &specs);
+        store.set_enabled("off", false).unwrap();
+        let get = |permissions, ids| {
+            store.kit_from_facts_filtered(
+                Vendor::Claude,
+                "Debug the failing test with Stageshow",
+                tmp.path(),
+                permissions,
+                &[],
+                &crate::project::rules::Facts::default(),
+                Some("read"),
+                ids,
+            )
+        };
+        let (kit, report) = get(Permissions::Ask, None);
+        let index = kit.project_skill_descriptions(Vendor::Claude).unwrap();
+        assert_eq!(report.ids, ["systematic-debugging"]);
+        assert!(!index.contains("test-driven-development") && !index.contains("stageshow"));
+        store.mark_failed_items(&["systematic-debugging".into()]);
+        let ids = ["stageshow", "off", "unknown", "systematic-debugging"].map(str::to_owned);
+        let (kit, report) = get(Permissions::Ask, Some(&ids));
+        let index = kit.project_skill_descriptions(Vendor::Claude).unwrap_or_default();
+        assert!(report.ids.is_empty());
+        assert!(kit.plugin.is_none() && !index.contains("Read stageshow/SKILL.md"));
+        assert!(!index.contains("systematic-debugging") && !index.contains("off/SKILL.md") && !index.contains("unknown"));
+        assert!(get(Permissions::Isolated, Some(&ids)).1.ids.is_empty());
+        assert!(get(Permissions::Ask, Some(&[])).0.project_skill_descriptions(Vendor::Claude).is_none());
+    }
+
+    #[test]
+    fn requested_skills_obey_review_job_filter() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = store(tmp.path(), &[("design-taste-frontend", "design", 100), ("systematic-debugging", "debugging", 100)]);
+        store.set_always("design-taste-frontend", true).unwrap();
+        let ids = ["design-taste-frontend".into(), "systematic-debugging".into()];
+        let (_, report) = store.kit_from_facts_filtered(
+            Vendor::Claude,
+            "Review and debug",
+            tmp.path(),
+            Permissions::Ask,
+            &[],
+            &crate::project::rules::Facts::default(),
+            Some("review"),
+            Some(&ids),
+        );
+        assert_eq!(report.ids, ["systematic-debugging"]);
+    }
+
     #[test]
     fn audio_unknown_gpu_memory_is_retried_instead_of_cached_forever() {
         let cache = std::sync::OnceLock::new();
@@ -1877,12 +2118,13 @@ mod tests {
         store.set_enabled("off", false).unwrap();
         for permissions in [Permissions::Ask, Permissions::AcceptEdits, Permissions::FullAccess] {
             let (project, report) = store.kit_for(Vendor::Codex, "design", None, Area::Project, permissions, &[]);
-            assert_eq!(report.ids, ["b-small"]);
+            assert_eq!(report.ids, ["a-large", "b-small"]);
             let index = project.project_skill_descriptions(Vendor::Codex).unwrap();
             assert!(index.contains("a-large/SKILL.md") && index.contains("b-small/SKILL.md"));
             assert!(!index.contains("off/SKILL.md"));
-            assert!(index.len() <= DISCOVERY_BUDGET);
-            assert!(project.skill_instructions().unwrap().len() + 256 <= CONTEXT_BUDGET);
+            assert!(index.len() <= COMPACT_INDEX_BUDGET);
+            assert!(project.skill_instructions().is_none());
+            assert!(project.verified_for_launch(Vendor::Codex).0.skill_instructions().is_none());
             let (chat, report) = store.kit_for(Vendor::Codex, "design", None, Area::Chat, permissions, &[]);
             assert_eq!(report.ids, ["b-small"]);
             assert!(chat.project_skill_descriptions(Vendor::Codex).is_none());
@@ -1976,17 +2218,18 @@ mod tests {
         let store = Store::with_catalog(tmp.path(), items).with_node("C:/fixture/node.exe".into());
         store.write_manifest().unwrap();
         store.write_ledger(&store.items.iter().map(|item| (item.id.clone(), item.commit.clone())).collect()).unwrap();
-        let check = |delivery: &Delivery| {
+        let check = |delivery: &Delivery, pinned: bool| {
             let index = delivery.project_skill_descriptions(Vendor::Codex).unwrap();
-            assert_eq!(
-                index.lines().filter(|line| line.starts_with("faber:")).count(),
-                store.items.iter().filter(|item| item.server.is_none()).count()
-            );
-            assert!(index.len() > CONTEXT_BUDGET && index.len() <= DISCOVERY_BUDGET);
-            assert!(index.contains("Checked capability for systematic-debugging."));
+            assert!(index.len() <= COMPACT_INDEX_BUDGET);
+            assert!(index.contains("faber:systematic-debugging; use: Diagnose a software failure"));
             assert!(delivery.servers.iter().any(|server| server.name == "faber-chrome-devtools"));
-            assert!(delivery.skill_instructions().unwrap().len() + SERVER_COST + 256 <= CONTEXT_BUDGET);
-            assert!(delivery.skill_instructions().unwrap().contains(&"x".repeat(11_000)));
+            if pinned {
+                let instructions = delivery.skill_instructions().unwrap();
+                assert!(instructions.len() + SERVER_COST + 256 <= CONTEXT_BUDGET);
+                assert!(instructions.contains(&"x".repeat(11_000)));
+            } else {
+                assert!(delivery.skill_instructions().is_none());
+            }
         };
         let (selected, report) = store.kit_for(
             Vendor::Codex,
@@ -1997,18 +2240,20 @@ mod tests {
             &[],
         );
         assert!(report.ids.iter().any(|id| id == "chrome-devtools"));
-        check(&selected);
+        check(&selected, false);
         let (mut retained, _) = store.kit_for(Vendor::Codex, "Debug the crash", None, Area::Project, Permissions::FullAccess, &[]);
         assert!(store.retain_servers(&mut retained, &["chrome-devtools".into()], Area::Project, Permissions::FullAccess, &[]));
-        check(&retained);
+        check(&retained, false);
+        store.set_always("systematic-debugging", true).unwrap();
         store.set_always("chrome-devtools", true).unwrap();
         let (pinned, report) = store.kit_for(Vendor::Codex, "Debug the crash", None, Area::Project, Permissions::FullAccess, &[]);
         assert!(report.ids.iter().any(|id| id == "chrome-devtools"));
-        check(&pinned);
+        check(&pinned, true);
+        check(&pinned.verified_for_launch(Vendor::Codex).0, true);
         let snapshot = pinned.skills.unwrap().join("systematic-debugging/SKILL.md");
         std::fs::write(&snapshot, "---\ndescription: Changed after preparation\n---").unwrap();
         let (cached, _) = store.ready_kit_for(Vendor::Codex, "Debug the crash", None, Area::Project, Permissions::FullAccess, &[]);
-        assert!(cached.project_skill_descriptions(Vendor::Codex).unwrap().contains("Checked capability for systematic-debugging."));
+        assert!(cached.project_skill_descriptions(Vendor::Codex).unwrap().contains("Diagnose a software failure"));
         let (verified, damaged, _) = cached.verified_for_launch(Vendor::Codex);
         assert_eq!(damaged, ["systematic-debugging"]);
         assert!(!verified.project_skill_descriptions(Vendor::Codex).unwrap().contains("faber:systematic-debugging;"));
@@ -2556,7 +2801,8 @@ mod tests {
         let _gate = lock();
         let (kit, report) = store.ready_kit_for(Vendor::Codex, "debug", None, Area::Project, Permissions::FullAccess, &[]);
         assert_eq!(report.ids, ["debug"]);
-        assert!(kit.skill_instructions().unwrap().contains("Catalog skill debug"));
+        assert!(kit.skill_instructions().is_none());
+        assert!(kit.project_skill_descriptions(Vendor::Codex).unwrap().contains("faber:debug;"));
         drop(_gate);
         store.set_enabled("debug", false).unwrap();
         assert!(store.ready_kit_for(Vendor::Codex, "debug", None, Area::Project, Permissions::FullAccess, &[]).1.ids.is_empty());
@@ -2580,7 +2826,8 @@ mod tests {
             let (kit, report) = store.ready_kit_for(Vendor::Codex, task, None, Area::Project, Permissions::FullAccess, &[]);
             assert!(kit.catalog_ready);
             assert_eq!(report.ids, [expected]);
-            assert!(kit.skill_instructions().unwrap().contains(&format!("Catalog skill {expected}")));
+            assert!(kit.skill_instructions().is_none());
+            assert!(kit.project_skill_descriptions(Vendor::Codex).unwrap().contains(&format!("faber:{expected};")));
         }
         assert!(store.ready_kit_for(Vendor::Codex, "hello", None, Area::Chat, Permissions::Ask, &[]).1.ids.is_empty());
         let (claude, report) = store.ready_kit_for(Vendor::Claude, "debug", None, Area::Chat, Permissions::Ask, &[]);
@@ -2593,10 +2840,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 1000), ("design", "design", 1000)]);
         let (kit, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
-        let text = kit.skill_instructions();
+        let text = kit.project_skill_descriptions(Vendor::Codex).unwrap();
         assert!(kit.skills.as_ref().unwrap().join("design").exists());
         std::fs::write(store.skills().join("debug/SKILL.md"), "source modified after verified snapshot").unwrap();
-        assert_eq!(store.kit("debug", None, Area::Project, Permissions::Ask, &[]).0.skill_instructions(), text);
+        assert_eq!(store.kit("debug", None, Area::Project, Permissions::Ask, &[]).0.project_skill_descriptions(Vendor::Codex), Some(text));
     }
 
     #[test]
@@ -2687,9 +2934,9 @@ mod tests {
         assert!(Path::new(&script).is_file());
         let (mut design, report) = store.kit("Design a landing page", None, Area::Project, Permissions::FullAccess, &[]);
         assert_eq!(report.ids, ["design"]);
-        assert!(design.skill_instructions().unwrap().len() > CONTEXT_BUDGET - SERVER_COST);
+        assert!(design.skill_instructions().is_none());
         assert!(store.retain_servers(&mut design, &["measure".into()], Area::Project, Permissions::FullAccess, &[]));
-        assert!(design.skill_ids.as_ref().unwrap().is_empty(), "retained native server schemas reserve budget before new instructions");
+        assert_eq!(design.skill_ids.as_ref().unwrap(), &["design"], "retained servers do not spend the lazy skill's budget");
         assert!(design.skill_instructions().is_none());
         drop(design);
         store.set_enabled("design", false).unwrap();
@@ -3037,18 +3284,18 @@ mod tests {
     fn cached_instruction_bytes_decide_the_budget_even_if_the_source_is_later_shrunk() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("one", "design", 9000), ("two", "design", 9000)]);
-        let (first, report) = store.kit("design", None, Area::Project, Permissions::Ask, &[]);
+        let (first, report) = store.kit("design", None, Area::Chat, Permissions::Ask, &[]);
         assert_eq!(report.ids.len(), 1);
         for item in &store.items {
             std::fs::write(store.dir(item).join("SKILL.md"), b"x").unwrap();
         }
         drop(first);
-        let (next, report) = store.kit("design", None, Area::Project, Permissions::Ask, &[]);
+        let (next, report) = store.kit("design", None, Area::Chat, Permissions::Ask, &[]);
         assert_eq!(report.ids.len(), 1, "the verified snapshot, not changed source bytes, determines the budget");
         assert!(next.skill_instructions().unwrap().len() <= CONTEXT_BUDGET);
         store.set_enabled("two", false).unwrap();
         assert!(
-            store.kit("design", None, Area::Project, Permissions::Ask, &[]).1.ids.is_empty(),
+            store.kit("design", None, Area::Chat, Permissions::Ask, &[]).1.ids.is_empty(),
             "a changed state must validate source digests again"
         );
     }

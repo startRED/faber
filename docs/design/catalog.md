@@ -96,11 +96,15 @@ Existing conversation kits retain their checked files; these choices apply to ne
 
 Every shipped item has one hand-written `catalog.name.*` name in each of the five locales. Cards, details, installed
 catalog rows, removal messages, conversation work logs and the context panel's list of a conversation's tools use that same source; CLI aliases remain a separate detail.
-Codex Projects also receives a lazy index of all enabled skills, using their checked, shortened descriptions. Its 32 KiB
-cap is separate from the 16 KiB selected kit, so discovery cannot crowd out servers or pins. Chat skips oversized
-instructions and takes the next matching item that fits. Claude Projects names native plugin skills without outside
-file reads when its CLI supports the plugin flag; older CLIs and helpers receive the lazy Read fallback. An unchanged
-native resume, including warm-up, sends no repeated index.
+Usage profiles describe `use_when` and `not_when`; text is hardened against injected instructions. Hard stack gates use project Facts and stack labels in the request.
+Projects receive a frozen, domain-grouped index capped at 6,000 bytes (about 1,500 tokens), ordered by pins, active stack and job diversity. Codex and Antigravity read unpinned skill files on demand; Chat keeps bounded verified inline
+instructions without external file reads or per-turn hints. Questions about tools in English, Portuguese, Spanish, French and German
+suppress all skill bodies, including pinned items, and hints. Phase-deduplicated soft hints require no extra AI calls, work with Auto or manual model
+choice, and stay outside session identity and cache keys. Compaction re-arms hints and input-delivered indexes.
+
+Helpers and child conversations receive at most eight validated skills, intersected with any parent delegated skill limit, the live verified, enabled
+scope and current permissions, with job-aware filtering. Delegating a late MCP need preserves the leader's prompt cache.
+Matching uses cached manifest stacks in memory, with no hot-path disk I/O. This adds no process, timer or persistent DOM.
 
 Updates, the update check and repairs: [Catalog updates](catalog-updates.md).
 

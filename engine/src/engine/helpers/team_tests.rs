@@ -789,6 +789,7 @@ async fn team_question_releases_a_helper_deferred_by_a_launch_check() {
             vec![],
             Default::default(),
             None,
+            Default::default(),
         );
         assert!(checked.is_err());
         assert!(core.kit_checks.contains_key("helper:h1"));

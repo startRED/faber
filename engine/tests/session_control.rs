@@ -121,6 +121,7 @@ async fn an_agent_can_wait_for_a_child_and_cannot_act_on_itself() {
         model: model.map(str::to_string),
         effort: effort.map(str::to_string),
         work: None,
+        skills: vec![],
         keep_going: false,
         step: None,
     };
@@ -415,6 +416,7 @@ async fn a_start_under_auto_takes_a_model_an_effort_or_the_stated_work() {
         model: model.map(str::to_string),
         effort: effort.map(str::to_string),
         work,
+        skills: vec![],
         keep_going: false,
         step: None,
     };

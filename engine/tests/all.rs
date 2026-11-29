@@ -166,6 +166,8 @@ mod settings_change_retire;
 mod signals;
 #[path = "simulation.rs"]
 mod simulation;
+#[path = "skill_selection_eval.rs"]
+mod skill_selection_eval;
 #[path = "store_summaries.rs"]
 mod store_summaries;
 #[path = "stuck.rs"]

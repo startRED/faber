@@ -192,6 +192,8 @@ const SERVER_FILES: usize = 20_000;
 pub struct Delivery {
     /// Immutable project context prepared by the engine outside its lock, never by a catalog resource.
     pub start_card: Option<String>,
+    /// Detected project stacks, independent of the request.
+    pub manifest_stacks: Vec<&'static str>,
     /// False while a verified catalog snapshot is unavailable; this is not a server selection change.
     pub catalog_ready: bool,
     pub catalog_root: Option<PathBuf>,
@@ -505,6 +507,7 @@ impl Store {
         }
         Delivery {
             start_card: None,
+            manifest_stacks: Vec::new(),
             catalog_ready: true,
             catalog_root: Some(self.root.clone()),
             plugin: skill.then(|| self.plugin()),

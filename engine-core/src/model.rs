@@ -1473,6 +1473,9 @@ pub struct Conversation {
     /// cannot start conversations of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by: Option<String>,
+    /// Requested catalog ids, checked against the live catalog and session permissions each time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub delegated_skills: Vec<String>,
     /// Its latest completion still needs a place in its parent's bounded inbox.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pending_parent_report: bool,

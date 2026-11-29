@@ -6,6 +6,12 @@ pub(super) const CHECK_PENDING: &str = "catalog launch check pending";
 type CheckedKit = (crate::tools::Delivery, crate::tools::kits::Report);
 type AfterCheck = Box<dyn FnOnce(&mut Core) + Send>;
 
+#[derive(Default)]
+pub(super) struct KitFilter {
+    pub(super) job: Option<String>,
+    pub(super) skills: Option<Vec<String>>,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct CheckKey {
     vendor: Vendor,
@@ -13,6 +19,8 @@ struct CheckKey {
     permissions: Permissions,
     cwd: PathBuf,
     request: String,
+    job_filter: Option<String>,
+    requested_skills: Option<Vec<String>>,
     snapshot: Option<String>,
     skills: Option<Vec<String>>,
     servers: Option<String>,
@@ -33,7 +41,10 @@ pub(super) struct LaunchCheck {
 }
 
 fn verify_kit(store: crate::tools::Store, key: CheckKey, (delivery, mut report): CheckedKit) -> CheckedKit {
-    let CheckKey { vendor, area, permissions, disabled, previous, native, .. } = key;
+    let CheckKey { vendor, area, permissions, disabled, mut previous, native, requested_skills, .. } = key;
+    if let Some(ids) = requested_skills {
+        previous.retain(|id| ids.contains(id));
+    }
     let may_retain = delivery.servers.is_empty();
     let (mut delivery, damaged, io_error) = delivery.verified_for_launch(vendor);
     report.ids.retain(|id| {
@@ -144,6 +155,21 @@ impl Core {
         request: &str,
         cwd: &Path,
     ) -> (crate::tools::Delivery, crate::tools::kits::Report) {
+        self.session_tools_filtered(vendor, area, permissions, project_id, request, cwd, None, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn session_tools_filtered(
+        &self,
+        vendor: Vendor,
+        area: Area,
+        permissions: Permissions,
+        project_id: Option<&str>,
+        request: &str,
+        cwd: &Path,
+        job_filter: Option<&str>,
+        requested_skills: Option<&[String]>,
+    ) -> CheckedKit {
         let deferred = area == Area::Project;
         #[cfg(test)]
         let deferred = deferred && !self.synchronous_kit_checks;
@@ -154,7 +180,18 @@ impl Core {
         let store = self.catalog_store();
         // Chat consumes bounded instructions directly; it never discovers files through a plugin.
         let selection_vendor = if vendor == Vendor::Claude && area == Area::Chat { Vendor::Codex } else { vendor };
-        let (mut delivery, report) = store.ready_kit_for(selection_vendor, request, Some(cwd), area, permissions, &disabled);
+        let facts = (area == Area::Project).then(|| crate::project::rules::kit_facts(cwd).ok()).flatten();
+        let (mut delivery, report) = store.ready_kit_from_facts_filtered(
+            selection_vendor,
+            request,
+            Some(cwd),
+            area,
+            permissions,
+            &disabled,
+            facts.as_ref(),
+            job_filter,
+            requested_skills,
+        );
         if vendor == Vendor::Claude && area == Area::Chat {
             delivery.plugin = None;
         }
@@ -204,10 +241,26 @@ impl Core {
                 })
             })
             .unwrap_or_default();
-        let mut raw = self.session_tools(vendor, area, permissions, project.as_deref(), &request, cwd);
+        let delegated = (!c.delegated_skills.is_empty()).then(|| c.delegated_skills.clone());
+        let mut raw = self.session_tools_filtered(vendor, area, permissions, project.as_deref(), &request, cwd, None, delegated.as_deref());
         raw.0.guide = self.guide_for(vendor, area, permissions);
         let disabled = self.project_disabled_servers(project.as_deref());
-        self.check_kit(conv, conv, vendor, area, permissions, cwd, request, native, previous, disabled, raw, facts)
+        raw.0.disabled_servers.clone_from(&disabled);
+        self.check_kit(
+            conv,
+            conv,
+            vendor,
+            area,
+            permissions,
+            cwd,
+            request,
+            native,
+            previous,
+            disabled,
+            raw,
+            facts,
+            KitFilter { job: None, skills: delegated },
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -225,6 +278,7 @@ impl Core {
         disabled: Vec<String>,
         mut raw: CheckedKit,
         facts: Option<(PathBuf, crate::project::rules::Facts)>,
+        filter: KitFilter,
     ) -> Result<CheckedKit, String> {
         let store = self.catalog_store();
         let key = CheckKey {
@@ -233,6 +287,8 @@ impl Core {
             permissions,
             cwd: cwd.into(),
             request,
+            job_filter: filter.job,
+            requested_skills: filter.skills,
             snapshot: raw.0.identity(),
             skills: raw.0.skill_ids.clone(),
             servers: raw.0.server_identity(),
@@ -315,7 +371,16 @@ impl Core {
                     })
                 });
                 let mut raw = if let Some(facts) = &facts {
-                    let mut selected = store.kit_from_facts(key.vendor, &key.request, &key.cwd, key.permissions, &key.disabled, facts);
+                    let mut selected = store.kit_from_facts_filtered(
+                        key.vendor,
+                        &key.request,
+                        &key.cwd,
+                        key.permissions,
+                        &key.disabled,
+                        facts,
+                        key.job_filter.as_deref(),
+                        key.requested_skills.as_deref(),
+                    );
                     selected.0.guide = raw.0.guide;
                     selected
                 } else {

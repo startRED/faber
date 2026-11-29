@@ -324,7 +324,13 @@ async fn kits_reach_both_cli_sessions_in_chat_and_projects_with_isolated_modes_s
                 } else {
                     let thread = messages.iter().find(|m| m["method"] == "thread/start").unwrap();
                     let instructions = thread["params"]["developerInstructions"].as_str().unwrap_or_default();
-                    assert_eq!(instructions.contains("DEBUG_KIT_INSTRUCTIONS"), enabled, "{area:?} {permissions:?}: {thread}");
+                    if area == Area::Chat {
+                        assert_eq!(instructions.contains("DEBUG_KIT_INSTRUCTIONS"), enabled, "{area:?} {permissions:?}: {thread}");
+                    } else {
+                        assert_eq!(instructions.contains("faber:debug;"), enabled);
+                        assert_eq!(instructions.contains("Read debug/SKILL.md"), enabled);
+                        assert!(!instructions.contains("DEBUG_KIT_INSTRUCTIONS"));
+                    }
                     assert!(!instructions.contains("DESIGN_KIT_INSTRUCTIONS"));
                     assert!(!messages.iter().any(|m| m["method"] == "skills/extraRoots/set"), "a session kit never becomes process-wide");
                 }
@@ -407,8 +413,18 @@ fn a_helper_task_gets_its_own_kit_and_disabled_or_removed_items_never_enter_a_fr
     assert_eq!(caller_report.ids, ["design"]);
     assert_eq!(helper_report.ids, ["debug"]);
     assert_eq!(caller.plugin, helper.plugin, "task picks share the verified catalog snapshot");
-    assert!(helper.skill_instructions().unwrap().contains("DEBUG_KIT_INSTRUCTIONS"));
-    assert!(!helper.skill_instructions().unwrap().contains("DESIGN_KIT_INSTRUCTIONS"));
+    assert!(helper.project_skill_descriptions(Vendor::Codex).unwrap().contains("faber:debug;"));
+    assert!(helper.skill_instructions().is_none());
+    store.set_always("debug", true).unwrap();
+    assert!(
+        store
+            .kit(TASK, None, Area::Project, Permissions::FullAccess, &[])
+            .0
+            .skill_instructions()
+            .unwrap()
+            .contains("DEBUG_KIT_INSTRUCTIONS")
+    );
+    store.set_always("debug", false).unwrap();
     let path = helper.skills.as_ref().unwrap().join("debug/SKILL.md");
     store.set_enabled("debug", false).unwrap();
     let (next, report) = store.kit(TASK, None, Area::Chat, Permissions::FullAccess, &[]);
@@ -421,6 +437,20 @@ fn a_helper_task_gets_its_own_kit_and_disabled_or_removed_items_never_enter_a_fr
     drop(caller);
     store.sweep_kits();
     assert!(!path.exists(), "ending the last session releases its copy");
+}
+
+#[test]
+fn questions_about_skills_do_not_load_execution_kits() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = skills(dir.path());
+    for request in ["Como funciona debug?", "What does debug do?"] {
+        let (kit, report) = store.kit(request, None, Area::Chat, Permissions::FullAccess, &[]);
+        assert!(kit.skill_instructions().is_none(), "{request}");
+        assert!(report.ids.is_empty(), "{request}");
+    }
+    let (kit, report) = store.kit(TASK, None, Area::Chat, Permissions::FullAccess, &[]);
+    assert!(kit.skill_instructions().unwrap().contains("DEBUG_KIT_INSTRUCTIONS"));
+    assert_eq!(report.ids, ["debug"]);
 }
 
 fn server_fixture(item: &mut Item, root: &Path) -> (std::path::PathBuf, std::collections::BTreeMap<String, std::path::PathBuf>) {

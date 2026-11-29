@@ -485,7 +485,7 @@ table! {
         let by = agent_by(by)?;
         let ai = faber_engine::sibling::Ai::parse(ai.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("same"))
             .map_err(|error| refused(error.into()))?;
-        let new = faber_engine::engine::NewSession { title, brief, ai, model, effort, work: None, keep_going: keep_going.unwrap_or(false), step };
+        let new = faber_engine::engine::NewSession { title, brief, ai, model, effort, work: None, keep_going: keep_going.unwrap_or(false), step, skills: vec![] };
         h.engine.session_start(&by, new).map_err(refused)
     }
     /// Sends `message` to another unarchived conversation of the same project as a message from this AI. Refused outside

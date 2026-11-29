@@ -20,6 +20,7 @@ pub struct NewSession {
     pub work: Option<crate::sibling::Work>,
     pub keep_going: bool,
     pub step: Option<String>,
+    pub skills: Vec<String>,
 }
 
 impl Engine {

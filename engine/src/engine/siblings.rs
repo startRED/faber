@@ -447,8 +447,10 @@ impl Core {
         let is_start = matches!(request, Ok(Request::Start { .. }));
         let (ok, text) = match request {
             Err(why) => (false, format!("Nothing was done: {why}.")),
-            Ok(Request::Start { title, brief, ai, model, effort, work, keep_going, step }) => {
-                match self.session_start(conv, NewSession { title: title.clone(), brief, ai, model, effort, work, keep_going, step }) {
+            Ok(Request::Start { title, brief, ai, model, effort, work, keep_going, step, skills }) => {
+                match self
+                    .session_start(conv, NewSession { title: title.clone(), brief, ai, model, effort, work, keep_going, step, skills })
+                {
                     Ok(id) => (true, sibling::started(&title, &id)),
                     Err(why) => (false, format!("No conversation was started: {why}.")),
                 }
@@ -536,7 +538,8 @@ impl Core {
     }
 
     fn start_sibling(&mut self, conv: &str, new: NewSession) -> Result<(String, bool), &'static str> {
-        let NewSession { title, brief, ai, keep_going, step, model, mut effort, mut work } = new;
+        let NewSession { title, brief, ai, keep_going, step, model, mut effort, mut work, skills } = new;
+        let skills = crate::helper::validate_skill_names(skills.iter().map(|name| Some(name.as_str())))?;
         if self.goal_out_of_money(conv) {
             return Err(GOAL_CAP);
         }
@@ -646,12 +649,19 @@ impl Core {
             (gate, _) => gate,
         };
         self.sibling_allowed(&gate)?;
+        let parent_skills = self.convs.get(conv).map(|c| c.delegated_skills.as_slice()).unwrap_or_default();
+        let delegated = match super::kits::narrow_delegated_skills(parent_skills, (!skills.is_empty()).then_some(skills)) {
+            Some(ids) if ids.is_empty() => return Err("requested skills are outside this conversation's delegated skills"),
+            Some(ids) => ids,
+            None => vec![],
+        };
         let id = self.blank(Area::Project, Some(project.clone()));
         if let Some(work) = work.filter(|_| choice.vendor == "auto") {
             self.given.insert(id.clone(), work.asked());
         }
         if let Some(c) = self.convs.get_mut(&id) {
             c.started_by = Some(conv.to_string());
+            c.delegated_skills = delegated;
             c.goal_fix = fix;
             c.title = title.to_string();
         }

@@ -5282,6 +5282,7 @@ async fn the_catalog_s_skill_root_is_set_once_before_the_first_thread_opens_and_
 fn tools(skills: Option<&str>) -> faber_engine::tools::Delivery {
     faber_engine::tools::Delivery {
         start_card: None,
+        manifest_stacks: Vec::new(),
         catalog_ready: true,
         lease: None,
         prepared: None,

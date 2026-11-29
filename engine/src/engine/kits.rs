@@ -1,6 +1,16 @@
 //! Task kits are selected in code before a native session starts.
 use super::*;
 
+pub(super) fn narrow_delegated_skills(parent: &[String], requested: Option<Vec<String>>) -> Option<Vec<String>> {
+    if parent.is_empty() {
+        return requested;
+    }
+    match requested {
+        Some(ids) => Some(ids.into_iter().filter(|id| parent.contains(id)).collect()),
+        None => Some(parent.to_vec()),
+    }
+}
+
 const RESOURCE_PREFIX: &str =
     "Current catalog resources for this session, replacing earlier catalog selections and paths (within current permissions):\n";
 
@@ -46,10 +56,7 @@ pub(super) fn session_tool_identity(vendor: Vendor, delivery: &crate::tools::Del
 }
 
 pub(super) fn claude_resources(area: Area, delivery: &crate::tools::Delivery) -> Option<String> {
-    match area {
-        Area::Chat => delivery.skill_instructions(),
-        Area::Project => delivery.project_skill_descriptions(Vendor::Claude),
-    }
+    text_resources(Vendor::Claude, area, delivery)
 }
 
 /// Digest of Faber's own guide as a session was told of it (its line or its text), kept apart from the kit's resources: a
@@ -125,11 +132,49 @@ pub(super) fn resources_changed(
         && saved_digest.is_some_and(|old| old == digest))
 }
 
-pub(super) fn codex_resources(area: Area, delivery: &crate::tools::Delivery) -> Option<String> {
-    match (delivery.project_skill_descriptions(Vendor::Codex).filter(|_| area == Area::Project), delivery.skill_instructions()) {
+#[cfg(test)]
+fn codex_resources(area: Area, delivery: &crate::tools::Delivery) -> Option<String> {
+    text_resources(Vendor::Codex, area, delivery)
+}
+
+pub(super) fn text_resources(vendor: Vendor, area: Area, delivery: &crate::tools::Delivery) -> Option<String> {
+    let index = (area == Area::Project).then(|| delivery.project_skill_descriptions(vendor)).flatten();
+    if vendor == Vendor::Claude && area == Area::Project {
+        return index;
+    }
+    match (index, delivery.skill_instructions()) {
         (Some(index), Some(body)) => Some(format!("{index}\n\n{body}")),
         (index, body) => index.or(body),
     }
+}
+
+pub(super) fn turn_hint(store: &crate::tools::Store, conversation: &Conversation, live: &mut Live) -> Option<String> {
+    if conversation.area != Area::Project || live.permissions == Permissions::Isolated {
+        return None;
+    }
+    let raw_request = &conversation.messages.iter().rev().find(|m| m.role == Role::User)?.text;
+    if raw_request.starts_with('/') {
+        return None;
+    }
+    let facts = crate::project::rules::Facts { stacks: live.project_stacks.clone(), ..Default::default() };
+    let hint = store.turn_skill_hint(
+        live.vendor,
+        raw_request,
+        conversation.area,
+        live.permissions,
+        &live.kit_disabled_servers,
+        Some(&facts),
+        (!conversation.delegated_skills.is_empty()).then_some(conversation.delegated_skills.as_slice()),
+    );
+    if let Some(hint) = hint {
+        if hint.ids != live.last_hint_ids {
+            live.last_hint_ids = hint.ids;
+            return Some(hint.line);
+        }
+    } else {
+        live.last_hint_ids.clear();
+    }
+    None
 }
 
 pub(super) fn with_resources(text: String, resources: Option<String>) -> String {
@@ -139,13 +184,20 @@ pub(super) fn with_resources(text: String, resources: Option<String>) -> String 
     }
 }
 
+pub(super) fn with_hint(text: String, hint: Option<String>) -> String {
+    match hint {
+        Some(hint) => format!("{hint}\n\n{text}"),
+        None => text,
+    }
+}
+
 /// A first input: the guide's line, then the changed catalog resources, then the words. A slash command goes alone, where
 /// Claude Code reads it, and what waits goes with the next ordinary message.
-pub(super) fn first_input(text: String, resources: &mut Option<String>, guide: &mut LiveGuide) -> String {
+pub(super) fn first_input(text: String, resources: &mut Option<String>, guide: &mut LiveGuide, hint: Option<String>) -> String {
     if text.starts_with('/') {
         return text;
     }
-    let text = with_resources(text, resources.take());
+    let text = with_resources(with_hint(text, hint), resources.take());
     match guide.take() {
         Some(note) => format!("{note}\n\n{text}"),
         None => text,
@@ -230,7 +282,11 @@ impl Core {
         let area = c.area;
         let project = c.project_id.clone();
         let request = c.messages.iter().rev().find(|m| m.role == Role::User).map(|m| m.text.clone()).unwrap_or_default();
-        let mut kit = self.session_tools(vendor, area, permissions, project.as_deref(), &request, cwd);
+        let mut kit = if c.delegated_skills.is_empty() {
+            self.session_tools(vendor, area, permissions, project.as_deref(), &request, cwd)
+        } else {
+            self.session_tools_filtered(vendor, area, permissions, project.as_deref(), &request, cwd, None, Some(&c.delegated_skills))
+        };
         kit.0.guide = self.guide_for(vendor, area, permissions);
         kit
     }
@@ -666,6 +722,82 @@ mod tests {
 
     fn pick(vendor: Vendor) -> Pick {
         Pick { vendor, model: None, effort: "medium".into(), reason: "reason.manual".into(), pace: None }
+    }
+
+    #[tokio::test]
+    async fn compaction_rearms_catalog_indexes_delivered_in_input() {
+        for vendor in [Vendor::Claude, Vendor::Gemini, Vendor::Codex] {
+            let dir = crate::workspace::TestRoot::new();
+            let folder = dir.path().canonicalize().unwrap();
+            let (spawn, _, _) = fake();
+            let engine = engine(&dir, spawn);
+            let project = engine.add_project(&folder.to_string_lossy()).unwrap();
+            engine.with(|core| {
+                core.opts.clis.insert(Vendor::Gemini, Cli { command: "agy".into(), prefix: vec![] });
+                conversation(core, Area::Project, Some(&project.id), &folder, "Debug this failure");
+                if vendor == Vendor::Codex {
+                    core.convs.get_mut("kit").unwrap().sessions.insert(vendor, "native-thread".into());
+                }
+                core.launch("kit", &pick(vendor)).unwrap();
+                let live = core.live.get_mut("kit").unwrap();
+                assert_eq!(live.resumed, vendor == Vendor::Codex);
+                let index = live.kit_resources.take().expect("the session receives the catalog in its first input");
+                assert!(index.contains("faber:debug;"), "{index}");
+                if vendor == Vendor::Gemini {
+                    assert!(index.contains("Read debug/SKILL.md"), "{index}");
+                    assert!(!index.contains("debug_KIT_INSTRUCTIONS"), "{index}");
+                }
+                live.last_hint_ids.push("debug".into());
+                let conversation = core.convs.get_mut("kit").unwrap();
+                conversation.session_resource_digests.insert(vendor, resource_digest(Some(&index)));
+                core.note_compacted("kit", vendor, None);
+                assert_eq!(core.live["kit"].kit_resources.as_deref(), Some(index.as_str()));
+                assert!(core.live["kit"].last_hint_ids.is_empty());
+                assert!(!core.convs["kit"].session_resource_digests.contains_key(&vendor));
+            });
+            engine.shutdown();
+        }
+    }
+
+    #[tokio::test]
+    async fn turn_hints_follow_the_current_phase_and_ignore_slash_commands() {
+        let dir = crate::workspace::TestRoot::new();
+        let folder = dir.path().canonicalize().unwrap();
+        let (spawn, _, _) = fake();
+        let engine = engine(&dir, spawn);
+        let project = engine.add_project(&folder.to_string_lossy()).unwrap();
+        engine.with(|core| {
+            conversation(core, Area::Project, Some(&project.id), &folder, "Debug this failure");
+            core.launch("kit", &pick(Vendor::Claude)).unwrap();
+            let conversation = core.convs.get_mut("kit").unwrap();
+            let live = core.live.get_mut("kit").unwrap();
+            let store = core.catalog_store.as_ref().unwrap();
+            for (request, hinted, phase) in [
+                ("Debug this failure", true, &["debug"][..]),
+                ("/compact", false, &["debug"][..]),
+                ("Debug the next failure", false, &["debug"][..]),
+                ("Design a landing page", true, &["design"][..]),
+                ("What skills do you have?", false, &[][..]),
+                ("Design a landing page", true, &["design"][..]),
+            ] {
+                conversation.messages.push(Message::new("turn".into(), Role::User, request.into(), 2));
+                let hint = turn_hint(store, conversation, live);
+                assert_eq!(hint.is_some(), hinted, "{request}");
+                assert_eq!(live.last_hint_ids, phase, "{request}");
+            }
+        });
+        engine.shutdown();
+    }
+
+    #[test]
+    fn first_input_keeps_guide_index_and_hint_in_order() {
+        let mut resources = Some("index".into());
+        let mut guide = LiveGuide { pending: Some("guide".into()), ..Default::default() };
+        assert_eq!(first_input("/help".into(), &mut resources, &mut guide, Some("hint".into())), "/help");
+        assert_eq!(
+            first_input("request".into(), &mut resources, &mut guide, Some("hint".into())),
+            format!("guide\n\n{RESOURCE_PREFIX}index\n\nhint\n\nrequest")
+        );
     }
 
     async fn checked_signal<T>(signal: &std::sync::mpsc::Receiver<T>) -> T {
@@ -1467,7 +1599,7 @@ mod tests {
                     let assembly_started = std::time::Instant::now();
                     let (measured, _) = core.catalog_store().kit("Debug this failure", Some(&folder), area, Permissions::FullAccess, &[]);
                     let assembly_time = assembly_started.elapsed();
-                    let bytes = measured.skill_instructions().unwrap().len();
+                    let bytes = measured.skill_instructions().or_else(|| measured.project_skill_descriptions(Vendor::Codex)).unwrap().len();
                     assert!(args.lock().unwrap().is_empty(), "assembling a kit adds no process");
                     println!(
                         "kit assembly {vendor:?}/{area:?}: {} us, {bytes} instruction bytes, 0 added processes",
@@ -1906,11 +2038,11 @@ mod tests {
             core.handle("kit", sid, EngineEvent::Text("slash reply".into()));
             assert!(core.convs["kit"].session_resource_digests.is_empty(), "resources still wait behind the slash command");
             let l = core.live.get_mut("kit").unwrap();
-            let next = first_input("How do I switch the theme?".into(), &mut l.kit_resources, &mut l.guide);
+            let next = first_input("How do I switch the theme?".into(), &mut l.kit_resources, &mut l.guide, None);
             assert!(next.starts_with(&note) && next.ends_with("How do I switch the theme?"), "{next}");
             assert!(next.contains("debug_KIT_INSTRUCTIONS"), "deferred kit instructions reach the ordinary message: {next}");
             assert!(l.guide.pending.is_none() && l.guide.digest.is_some(), "told now");
-            let again = first_input("And the language?".into(), &mut l.kit_resources, &mut l.guide);
+            let again = first_input("And the language?".into(), &mut l.kit_resources, &mut l.guide, None);
             assert_eq!(again, "And the language?", "told once");
 
             let sid = core.live["kit"].sid;
@@ -1919,7 +2051,7 @@ mod tests {
             assert_eq!(core.live["kit"].guide.pending.as_deref(), Some(note.as_str()), "the summary lost the line");
             assert!(core.convs["kit"].session_guide_digests.is_empty(), "a restart before the next message tells it too");
             let l = core.live.get_mut("kit").unwrap();
-            assert!(first_input("Next".into(), &mut l.kit_resources, &mut l.guide).starts_with(&note));
+            assert!(first_input("Next".into(), &mut l.kit_resources, &mut l.guide, None).starts_with(&note));
         });
         first.shutdown();
 
@@ -2218,7 +2350,7 @@ mod tests {
                     conversation(core, Area::Project, Some(&project.id), &folder, "Design a landing page");
                     if helper {
                         core.launch("kit", &pick(Vendor::Codex)).unwrap();
-                        core.start_helper("kit", "child".into(), json!({"title":"Design", "brief":"Design a landing page"}));
+                        core.start_helper("kit", "child".into(), json!({"title":"Design", "brief":"Design a landing page", "job":"build"}));
                         assert!(core.helpers.contains_key("child"));
                     } else {
                         core.rewind.captured_for_test("reply");
@@ -2261,7 +2393,9 @@ mod tests {
                     }
                     core.rewind.captured_for_test("reply");
                     core.start("kit", "reply", &pick(Vendor::Codex), "Design a landing page".into(), vec![], true).unwrap();
-                    assert_eq!(core.live["kit"].tool_kit.ids, ["design-small"], "the oversize item never falsely appears as selected");
+                    if area == Area::Chat {
+                        assert_eq!(core.live["kit"].tool_kit.ids, ["design-small"]);
+                    }
                 });
                 let thread = until_message(&messages, if resumed { "thread/resume" } else { "thread/start" }).await;
                 let text = if resumed {
@@ -2283,17 +2417,14 @@ mod tests {
 
 ",
                     );
-                assert!(text.contains("design-small_KIT_INSTRUCTIONS"));
                 assert!(!text.contains("design-large_KIT_INSTRUCTIONS"));
-                assert_eq!(
-                    text.contains("faber:design-large;"),
-                    area == Area::Project,
-                    "only Projects gets the full enabled description index"
-                );
                 if area == Area::Chat {
+                    assert!(text.contains("design-small_KIT_INSTRUCTIONS"));
+                    assert!(!text.contains("faber:design-large;"));
                     assert!(text.len() < crate::tools::kits::CONTEXT_BUDGET + 512);
                 } else {
-                    assert!(text.contains("SKILL.md"), "a project can lazily read the oversize skill from its checked snapshot");
+                    assert!(text.contains("faber:design-large;") && text.contains("faber:design-small;") && text.contains("SKILL.md"));
+                    assert!(!text.contains("design-small_KIT_INSTRUCTIONS"));
                 }
                 if resumed {
                     assert_eq!(thread["params"]["threadId"], "native-history");
@@ -2601,7 +2732,7 @@ mod tests {
                         "resuming Chat retains bounded instruction bodies without file paths"
                     );
                 }
-                assert_eq!(instructions.contains("debug_KIT_INSTRUCTIONS_UPDATED"), change == "contents");
+                assert_eq!(instructions.contains("debug_KIT_INSTRUCTIONS_UPDATED"), area == Area::Chat && change == "contents");
                 assert_eq!(instructions.contains("SKILL.md"), area == Area::Project, "{area:?}/{change}: {thread}");
                 let turn = until_message(&messages, "turn/start").await;
                 let sent = turn["params"]["input"][0]["text"].as_str().unwrap();
@@ -2612,10 +2743,12 @@ mod tests {
                         sent.contains("replacing earlier catalog selections and paths") && sent.ends_with(task),
                         "{area:?}/{change}: {sent}"
                     );
-                    assert!(sent.contains(match change {
-                        "ids" => "design_KIT_INSTRUCTIONS",
-                        "contents" => "debug_KIT_INSTRUCTIONS_UPDATED",
-                        _ => "debug_KIT_INSTRUCTIONS",
+                    assert!(sent.contains(match (area, change) {
+                        (Area::Project, "ids") => "Read design/SKILL.md",
+                        (Area::Project, _) => "Read debug/SKILL.md",
+                        (Area::Chat, "ids") => "design_KIT_INSTRUCTIONS",
+                        (Area::Chat, "contents") => "debug_KIT_INSTRUCTIONS_UPDATED",
+                        (Area::Chat, _) => "debug_KIT_INSTRUCTIONS",
                     }));
                     assert_eq!(crate::guide::without_note(sent).contains("SKILL.md"), area == Area::Project);
                 }
@@ -2895,7 +3028,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn picked_up_node_terminal_with_ponytail_resumes_and_receives_full_skill_instructions() {
+    async fn picked_up_node_terminal_with_ponytail_resumes_and_receives_the_compact_index() {
         let dir = crate::workspace::TestRoot::new();
         let folder = dir.path().canonicalize().unwrap();
         std::fs::write(folder.join("package.json"), "{}").unwrap();
@@ -2930,7 +3063,8 @@ mod tests {
         assert_eq!(until_message(&messages, "thread/resume").await["params"]["threadId"], "terminal-thread");
         let turn = until_message(&messages, "turn/start").await;
         let sent = turn["params"]["input"][0]["text"].as_str().unwrap();
-        assert!(sent.contains("ponytail_KIT_INSTRUCTIONS") && sent.ends_with("Go on"));
+        assert!(sent.contains("faber:ponytail;") && sent.contains("Read ponytail/SKILL.md") && sent.ends_with("Go on"));
+        assert!(!sent.contains("ponytail_KIT_INSTRUCTIONS"));
         assert!(!sent.contains("Earlier conversation") && !sent.contains("history"));
         assert!(!messages.lock().unwrap().iter().any(|(_, m)| m["method"] == "thread/start"));
         engine.shutdown();
@@ -4043,7 +4177,11 @@ mod tests {
                 core.launch("kit", &pick(caller)).unwrap();
                 let expected = vec!["debug"];
                 assert_eq!(core.live["kit"].tool_kit.ids, expected);
-                core.start_helper("kit", "child".into(), json!({"title":"Design the page", "brief":"Design a landing page"}));
+                core.start_helper(
+                    "kit",
+                    "child".into(),
+                    json!({"title":"Design the page", "brief":"Design a landing page", "job":"build"}),
+                );
                 assert!(core.helpers.contains_key("child"), "the helper must launch, not merely compute a prospective selection");
                 assert_eq!(core.live["kit"].tool_kit.ids, expected);
             });
@@ -4071,11 +4209,181 @@ mod tests {
                 })
                 .await
                 .expect("the helper's thread was not opened");
-                assert!(instructions.contains("design_KIT_INSTRUCTIONS"));
+                assert!(instructions.contains("faber:design;") && instructions.contains("Read design/SKILL.md"));
+                assert!(!instructions.contains("design_KIT_INSTRUCTIONS"));
                 assert!(!instructions.contains("debug_KIT_INSTRUCTIONS"));
             }
             engine.shutdown();
         }
+    }
+
+    #[tokio::test]
+    async fn review_helper_hints_only_include_its_job_filtered_kit() {
+        let dir = crate::workspace::TestRoot::new();
+        let folder = dir.path().canonicalize().unwrap();
+        let (spawn, _, messages) = fake();
+        let engine = engine(&dir, spawn);
+        let project = engine.add_project(&folder.to_string_lossy()).unwrap();
+        engine.with(|core| {
+            core.catalog_store = Some(catalog_items(
+                &folder,
+                "review",
+                &[("stageshow", "design"), ("test-driven-development", "testing"), ("systematic-debugging", "debugging")],
+            ));
+            conversation(core, Area::Project, Some(&project.id), &folder, "Review this change");
+            core.launch("kit", &pick(Vendor::Codex)).unwrap();
+            core.start_helper(
+                "kit",
+                "child".into(),
+                json!({
+                    "title": "Review",
+                    "brief": "Review stageshow, test-driven-development, and systematic-debugging",
+                    "job": "review"
+                }),
+            );
+            assert!(core.helpers.contains_key("child"));
+        });
+        let text = claude_input(&messages).await;
+        let hint = text.lines().find(|line| line.contains("Likely skills for this turn:")).expect("review hint");
+        assert!(hint.contains("faber:systematic-debugging"), "{hint}");
+        assert!(!hint.contains("faber:stageshow") && !hint.contains("faber:test-driven-development"), "{hint}");
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_helper_gets_only_its_enabled_delegated_skills_and_no_server_above_its_permissions() {
+        let dir = crate::workspace::TestRoot::new();
+        let folder = dir.path().canonicalize().unwrap();
+        let (spawn, args, messages) = fake();
+        let engine = engine(&dir, spawn);
+        let project = engine.add_project(&folder.to_string_lossy()).unwrap();
+        engine.with(|core| {
+            let store = server_catalog(&folder, "helper");
+            store.set_enabled("debug", false).unwrap();
+            prepare(&store, &folder);
+            core.catalog_store = Some(store);
+            conversation(core, Area::Project, Some(&project.id), &folder, "A task");
+            core.launch("kit", &pick(Vendor::Codex)).unwrap();
+            let (full_access, _) = core.session_tools_filtered(
+                Vendor::Claude,
+                Area::Project,
+                Permissions::FullAccess,
+                Some(&project.id),
+                "Measure lighthouse performance",
+                &folder,
+                Some("read"),
+                Some(&["browser".into()]),
+            );
+            assert!(full_access.servers.iter().any(|server| server.name == "faber-browser"));
+            core.start_helper(
+                "kit",
+                "child".into(),
+                json!({
+                    "title": "Design a landing page",
+                    "brief": "Design and debug the page. Measure lighthouse performance.",
+                    "job": "read",
+                    "skills": ["design", "debug", "disabled-or-unknown", "browser"]
+                }),
+            );
+            assert!(core.helpers.contains_key("child"));
+        });
+        let text = claude_input(&messages).await;
+        for excluded in ["faber:design;", "design/SKILL.md", "debug/SKILL.md", "faber:debug;", "disabled-or-unknown", "faber-browser"] {
+            assert!(!text.contains(excluded), "{text}");
+        }
+        let argv = args.lock().unwrap();
+        let (_, claude) = argv.iter().find(|(bin, _)| bin == "claude").unwrap();
+        assert!(!claude.iter().any(|arg| arg.contains("faber-browser") || arg == "--plugin-dir"), "{claude:?}");
+        drop(argv);
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn helpers_cannot_exceed_parent_delegation() {
+        for skills in [None, Some(vec!["design"])] {
+            let dir = crate::workspace::TestRoot::new();
+            let folder = dir.path().canonicalize().unwrap();
+            let (spawn, _, messages) = fake();
+            let engine = engine(&dir, spawn);
+            let project = engine.add_project(&folder.to_string_lossy()).unwrap();
+            engine.with(|core| {
+                let store = server_catalog(&folder, "helper");
+                prepare(&store, &folder);
+                core.catalog_store = Some(store);
+                conversation(core, Area::Project, Some(&project.id), &folder, "A task");
+                core.convs.get_mut("kit").unwrap().delegated_skills = vec!["debug".into()];
+                core.launch("kit", &pick(Vendor::Codex)).unwrap();
+                let mut input = json!({"title": "Debug and design", "brief": "Debug and design the page", "job": "read"});
+                if let Some(ids) = skills {
+                    input["skills"] = json!(ids);
+                }
+                core.start_helper("kit", "child".into(), input);
+                assert!(core.helpers.contains_key("child"));
+            });
+            let text = claude_input(&messages).await;
+            assert!(!text.contains("faber:design;"));
+            assert!(!text.contains("design/SKILL.md"));
+            engine.shutdown();
+        }
+    }
+
+    #[test]
+    fn delegated_skill_limits_are_inherited_and_intersected() {
+        let parent = vec!["systematic-debugging".to_string()];
+        assert_eq!(narrow_delegated_skills(&[], None), None);
+        assert_eq!(narrow_delegated_skills(&[], Some(parent.clone())), Some(parent.clone()));
+        assert_eq!(narrow_delegated_skills(&parent, None), Some(parent.clone()));
+        assert_eq!(
+            narrow_delegated_skills(&parent, Some(vec!["systematic-debugging".into(), "test-driven-development".into()])),
+            Some(parent.clone())
+        );
+        assert_eq!(narrow_delegated_skills(&parent, Some(vec!["test-driven-development".into()])), Some(vec![]));
+    }
+
+    #[tokio::test]
+    async fn a_child_keeps_its_delegation_and_rechecks_it_for_the_index_and_hint() {
+        let dir = crate::workspace::TestRoot::new();
+        let folder = dir.path().canonicalize().unwrap();
+        let (spawn, _, _) = fake();
+        let engine = engine(&dir, spawn);
+        let project = engine.add_project(&folder.to_string_lossy()).unwrap();
+        engine.with(|core| {
+            conversation(core, Area::Project, Some(&project.id), &folder, "Lead task");
+            core.launch("kit", &pick(Vendor::Codex)).unwrap();
+            let child = core
+                .session_start(
+                    "kit",
+                    NewSession {
+                        title: "Child".into(),
+                        brief: "Debug this failure and design a landing page".into(),
+                        ai: crate::sibling::Ai::Named(Vendor::Codex),
+                        model: None,
+                        effort: None,
+                        work: None,
+                        keep_going: false,
+                        step: None,
+                        skills: vec![" debug ".into(), "debug".into()],
+                    },
+                )
+                .unwrap();
+            assert_eq!(core.convs[&child].delegated_skills, ["debug"]);
+            let store = core.catalog_store();
+            for enabled in [true, false] {
+                if !enabled {
+                    store.set_enabled("debug", false).unwrap();
+                    prepare(&store, &folder);
+                }
+                let (delivery, _) = core.checked_session_tools(&child, Vendor::Codex, Permissions::FullAccess, &folder, None).unwrap();
+                let index = delivery.project_skill_descriptions(Vendor::Codex).unwrap_or_default();
+                assert_eq!(index.contains("faber:debug;"), enabled);
+                assert!(!index.contains("faber:design;"));
+                let live = core.live.get_mut("kit").unwrap();
+                let hint = turn_hint(&store, &core.convs[&child], live);
+                assert_eq!(hint.is_some(), enabled);
+                assert_eq!(live.last_hint_ids, if enabled { &["debug"][..] } else { &[][..] });
+            }
+        });
+        engine.shutdown();
     }
 
     #[tokio::test]

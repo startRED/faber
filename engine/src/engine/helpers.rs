@@ -210,6 +210,7 @@ impl Core {
             piece.job = "review";
         }
         let job = piece.job;
+        let requested_skills = helper::requested_skills(input)?;
         let lead_vendor = l.vendor;
         // A model absent from the table stays uncapped: its strength is unknown.
         let lead = crate::route::PROFILES
@@ -299,14 +300,42 @@ impl Core {
         // Skills are picked from the agent's own words for the piece, never from Faber's standing helper text: the review
         // wording (`helper::SUBSTANCE`) would otherwise pull the same kits into every review.
         let words = ["title", "brief"].map(|k| input[k].as_str().unwrap_or_default().trim()).join("\n\n");
-        let raw = self.session_tools(vendor, Area::Project, permissions, project.as_deref(), &words, &cwd);
+        let parent_skills = self.convs.get(conv).map(|c| c.delegated_skills.as_slice()).unwrap_or_default();
+        let effective_skills = super::kits::narrow_delegated_skills(parent_skills, requested_skills);
+        let raw = self.session_tools_filtered(
+            vendor,
+            Area::Project,
+            permissions,
+            project.as_deref(),
+            &words,
+            &cwd,
+            Some(job),
+            effective_skills.as_deref(),
+        );
         if !self.worker_admitted(&check_name, conv) {
             return Err(super::worker_memory::PENDING);
         }
         let (mut tools, _) = self
-            .check_kit(&check_name, conv, vendor, Area::Project, permissions, &cwd, words, None, vec![], disabled, raw, None)
+            .check_kit(
+                &check_name,
+                conv,
+                vendor,
+                Area::Project,
+                permissions,
+                &cwd,
+                words.clone(),
+                None,
+                vec![],
+                disabled.clone(),
+                raw,
+                None,
+                super::mcp_servers::KitFilter { job: Some(job.to_string()), skills: effective_skills.clone() },
+            )
             .map_err(|_| super::mcp_servers::CHECK_PENDING)?;
         self.finish_worker_admission(&check_name);
+        let facts = crate::project::rules::Facts { stacks: tools.manifest_stacks.clone(), ..Default::default() };
+        let hint_scope = Some(tools.skill_ids.as_deref().unwrap_or_default());
+        let hint = self.catalog_store().turn_skill_hint(vendor, &words, Area::Project, permissions, &disabled, Some(&facts), hint_scope);
         let flags = if vendor == Vendor::Claude { self.claude_flags_for(&cli) } else { Default::default() };
         if vendor == Vendor::Claude && !flags.plugin_dir {
             tools.plugin = None;
@@ -400,7 +429,7 @@ impl Core {
         };
         self.worker_memory.registry.register(session.owned_tree());
         self.rewind_helper_session(call, hsid, session.clone());
-        let prompt = super::kits::with_resources(prompt, resources);
+        let prompt = super::kits::with_resources(super::kits::with_hint(prompt, hint.map(|hint| hint.line)), resources);
         if let Some(reply) = self.turn(conv) {
             reply.acts.push(crate::act::FaberAct {
                 kind: crate::act::ActKind::Helper,

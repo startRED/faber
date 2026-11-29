@@ -6,7 +6,7 @@ use std::path::Path;
 const PRODUCT_DEMOS: &str = "stageshow|product demo|product illustration|animated demo|illustrated interface|demo animada|demo animado|demonstracao animada|ilustracao de produto|demostracion animada|ilustracion de producto|demo animee|illustration de produit|produktdemo|produktillustration";
 
 /// Stack tags are authored here alongside the pinned catalog, not read from downloaded skill text.
-fn item_stack(id: &str) -> Option<&'static str> {
+pub(super) fn item_stack(id: &str) -> Option<&'static str> {
     match id {
         "swift-concurrency" | "swiftui-expert-skill" => Some("swift"),
         "flutter-add-widget-test" | "flutter-apply-architecture-best-practices" => Some("flutter"),
@@ -33,6 +33,8 @@ fn item_stack(id: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+
+pub(super) const GENERIC_CAPABILITY: &str = "Catalog instructions for this capability";
 
 pub(super) fn item_capability(id: &str) -> &'static str {
     match id {
@@ -63,7 +65,7 @@ pub(super) fn item_capability(id: &str) -> &'static str {
         "context7" => "Look up current library documentation without an account",
         "roblox-dev-skill" => "Develop Roblox games with Luau and the built-in Studio tools",
         "sequential-thinking" => "Work through complex problems step by step in memory",
-        _ => "Catalog instructions for this capability",
+        _ => GENERIC_CAPABILITY,
     }
 }
 
@@ -72,7 +74,11 @@ pub(super) fn matches_task(item: &Item, request: &str, stacks: &BTreeSet<&str>) 
         return false;
     }
     let text = request_text(request);
-    let has = |terms: &str| terms.split('|').any(|term| contains_term(&text, term));
+    matches_task_text(item, &text)
+}
+
+fn matches_task_text(item: &Item, text: &str) -> bool {
+    let has = |terms: &str| terms.split('|').any(|term| contains_term(text, term));
     // A shared job is a shortlist, not permission to load unrelated specializations.
     let intent = match item.id.as_str() {
         "stageshow" => Some(PRODUCT_DEMOS),
@@ -117,7 +123,7 @@ pub(super) fn matches_task(item: &Item, request: &str, stacks: &BTreeSet<&str>) 
         ),
         "json-canvas" => Some("canvas|mind map|mapa mental|carte mentale|mindmap"),
         "obsidian-bases" => Some("obsidian bases|obsidian database|base do obsidian|bases de obsidian|base obsidian|obsidian-datenbank"),
-        "obsidian-markdown" => Some("obsidian|wikilink|wikilinks|markdown"),
+        "obsidian-markdown" => Some("obsidian|wikilink|wikilinks"),
         "copywriting" => Some(
             "copy|sales copy|advert|anuncio|anuncios|publicidade|publicitario|publicitaire|werbetext|werbung|persuasive|persuasivo|persuasif|uberzeugend",
         ),
@@ -153,33 +159,30 @@ pub(super) fn matches_task(item: &Item, request: &str, stacks: &BTreeSet<&str>) 
     if item.job == "games" {
         return game_intent(&item.id).is_none_or(has);
     }
-    if item.id == "animation-performance" {
-        let text = request.to_lowercase();
-        if ![
+    if item.id == "animation-performance"
+        && ![
             "animat",
-            "animaç",
             "animac",
-            "animação",
             "animation",
             "transition",
-            "transiç",
             "transic",
-            "übergang",
+            "ubergang",
             "uebergang",
             "interface",
             "frontend",
             "front-end",
             "css",
             "scroll",
-            "défilement",
+            "defilement",
             "rolagem",
             "desplazamiento",
+            "scrollen",
+            "jank",
         ]
         .iter()
         .any(|word| text.contains(word))
-        {
-            return false;
-        }
+    {
+        return false;
     }
     true
 }
@@ -221,7 +224,7 @@ fn game_intent(id: &str) -> Option<&'static str> {
         "game-tower-defense-design" => Some("tower defense|defesa de torres|defensa de torres|defense de tours|turmverteidigung"),
         "game-visual-novel-design" => Some("visual novel|novela visual|roman visuel"),
         "game-prototype-fast" => Some("prototype|prototipo|prototyp"),
-        "godot-2d-movement" => Some("movement|movimento|movimiento|deplacement|bewegung"),
+        "godot-2d-movement" => Some("2d|movement|movimento|movimiento|deplacement|bewegung"),
         "godot-3d-essentials" => Some("3d"),
         "godot-animation" | "unity-animation" => Some("animation|animacao|animacion|animieren"),
         "godot-gdscript-headless-testing" => Some("test|tests|testes|pruebas|headless"),
@@ -244,6 +247,159 @@ fn game_intent(id: &str) -> Option<&'static str> {
 
 fn matches_stack(item: &Item, stacks: &BTreeSet<&str>) -> bool {
     item_stack(&item.id).is_none_or(|stack| stacks.contains(stack))
+}
+
+pub fn is_meta_question(request: &str) -> bool {
+    is_meta_question_for(request, crate::tools::catalog())
+}
+
+pub(super) fn is_meta_question_for(request: &str, items: &[Item]) -> bool {
+    is_meta_text_for(&request_text(request), items)
+}
+
+fn is_meta_text(text: &str) -> bool {
+    is_meta_text_for(text, crate::tools::catalog())
+}
+
+fn is_meta_text_for(text: &str, items: &[Item]) -> bool {
+    let text = text.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '¿' | '¡'));
+    let starts = |prefix: &str| text.strip_prefix(prefix).filter(|rest| rest.starts_with(char::is_whitespace) || rest.is_empty());
+    const LIST_QUESTIONS: &str = "what skills|which skills|list skills|what tools|which tools|list tools|list the skills|what are your skills|show me the catalog|quais skills|que skills|listar skills|liste as skills|quais ferramentas|quais sao suas habilidades|cuales son tus habilidades|que herramientas|que outils|quels outils|quelles skills|quelles sont tes competences|liste les skills|welche skills|welche werkzeuge|welche fahigkeiten|liste die skills auf";
+    if LIST_QUESTIONS.split('|').any(|prefix| starts(prefix).is_some() || text.strip_prefix(prefix).is_some_and(|rest| rest == "?")) {
+        return true;
+    }
+    const SUBJECT_QUESTIONS: &str = "how does|what does|what is|how to use|how do i use|explain|tell me about|como funciona|o que faz|o que e|como usar|me explica|explique|que hace|que es|como se usa|explica|comment fonctionne|que fait|qu'est-ce que|comment utiliser|wie funktioniert|was macht|was ist|wie benutze ich|wie benutzt man|wie verwendet man|wie nutzt man|erklare";
+    let Some(subject) = SUBJECT_QUESTIONS.split('|').filter_map(starts).min_by_key(|rest| rest.len()) else { return false };
+    let mut subject = subject.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '«' | '“'));
+    while let Some((article, rest)) = subject.split_once(' ') {
+        if !matches!(
+            article,
+            "the"
+                | "a"
+                | "an"
+                | "this"
+                | "o"
+                | "as"
+                | "os"
+                | "essa"
+                | "esse"
+                | "el"
+                | "la"
+                | "las"
+                | "los"
+                | "le"
+                | "les"
+                | "une"
+                | "un"
+                | "den"
+                | "die"
+                | "das"
+                | "der"
+                | "ein"
+                | "eine"
+        ) {
+            break;
+        }
+        subject = rest.trim_start();
+    }
+    let subject = subject
+        .trim_start_matches(['`', '"', '«', '“'])
+        .strip_prefix("faber:")
+        .unwrap_or_else(|| subject.trim_start_matches(['`', '"', '«', '“']));
+    let names = "skill|skills|tool|tools|plugin|plugins|mcp|catalog|capability|capabilities|ferramenta|ferramentas|catalogo|habilidade|habilidades|herramienta|herramientas|outil|outils|catalogue|competence|competences|werkzeug|werkzeuge|katalog|fahigkeit|fahigkeiten|playwright|chrome devtools|devtools";
+    let named = |name: &str| {
+        subject.strip_prefix(name).is_some_and(|rest| {
+            !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_'))
+                && !rest.trim_start_matches(['`', '"', '»', '”']).trim_start().starts_with("to ")
+        })
+    };
+    names.split('|').any(named) || items.iter().any(|item| named(&item.id) || item.cli_name.as_deref().is_some_and(named))
+}
+
+pub(super) fn match_score(
+    item: &Item,
+    request: &str,
+    jobs: &BTreeSet<String>,
+    explicit: &BTreeSet<String>,
+    stacks: &BTreeSet<&str>,
+    always: bool,
+) -> u32 {
+    request_scorer(request, jobs, explicit, stacks)(item, always)
+}
+
+pub(super) fn request_scorer<'a>(
+    request: &str,
+    jobs: &'a BTreeSet<String>,
+    explicit: &'a BTreeSet<String>,
+    stacks: &'a BTreeSet<&str>,
+) -> impl Fn(&Item, bool) -> u32 + 'a {
+    let text = request_text(request);
+    let meta = is_meta_text(&text);
+    move |item, always| {
+        if meta {
+            return 0;
+        }
+        let pin = if always { 50 } else { 0 };
+        if !matches_stack(item, stacks) {
+            return pin;
+        }
+        let mentioned = contains_term(&text, &item.id) || item.cli_name.as_deref().is_some_and(|name| contains_term(&text, name));
+        let intent = jobs.contains(&item.job) && matches_task_text(item, &text);
+        let job_score = if !intent {
+            0
+        } else if explicit.contains(&item.job) {
+            30
+        } else {
+            20
+        };
+        let stack_score = if (mentioned || intent) && item_stack(&item.id).is_some() { 40 } else { 0 };
+        pin + u32::from(mentioned) * 100 + job_score + stack_score
+    }
+}
+
+/// Read-only roles get analysis aids.
+pub fn job_allows_skill(job: &str, item: &Item) -> bool {
+    if !matches!(job, "read" | "review" | "advise") {
+        return true;
+    }
+    if matches!(
+        item.id.as_str(),
+        "test-driven-development" | "mcp-builder" | "skill-creator" | "stageshow" | "copywriting" | "design-taste-frontend"
+    ) {
+        return false;
+    }
+    if matches!(item.id.as_str(), "android-intent-security" | "android-permissions-security" | "game-performance-optimization") {
+        return true;
+    }
+    match item.job.as_str() {
+        "debugging" | "architecture" | "planning" | "plan" | "data" | "database" | "writing" | "notes" | "documents" | "docs"
+        | "research" | "performance" | "security" | "review" | "analysis" | "quality" | "code-review" => true,
+        "design" | "design-review" | "lean" | "testing" => job != "read",
+        _ => false,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnHint {
+    pub ids: Vec<String>,
+    pub line: String,
+}
+
+pub fn format_turn_hint(ids: &[String]) -> Option<TurnHint> {
+    let mut seen = BTreeSet::new();
+    let ids: Vec<_> = ids
+        .iter()
+        .filter(|id| {
+            !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) && seen.insert(id.as_str())
+        })
+        .take(4)
+        .cloned()
+        .collect();
+    if ids.is_empty() {
+        return None;
+    }
+    let names = ids.iter().map(|id| format!("faber:{id}")).collect::<Vec<_>>().join(", ");
+    Some(TurnHint { ids, line: format!("Likely skills for this turn: {names} — load only if the task requires them.") })
 }
 
 fn request_text(request: &str) -> String {
@@ -319,13 +475,16 @@ pub(super) fn labels(request: &str, cwd: Option<&Path>) -> (BTreeSet<String>, BT
     for (job, words) in [
         (
             "debugging",
-            "debug debugging bug bugs broken crash crashes falha depurar travando trava travou falla fallos bloquea bloqueado depura depurar plantage deboguer absturz absturze absturzt sturzt",
+            "debug debugging bug bugs broken crash crashes falha depurar depure debogue debugge travando trava travou falla fallos bloquea bloqueado depura depurar plantage deboguer absturz absturze absturzt sturzt",
         ),
-        ("testing", "test tests testing coverage teste testes testar pruebas probar tester couverture testen testabdeckung"),
+        (
+            "testing",
+            "test tests testing tdd coverage teste testes testar prueba pruebas probar tester couverture testen testabdeckung unittest unittests",
+        ),
         ("design", "design layout frontend css ui ux animate animar animer animieren gsap"),
         (
             "architecture",
-            "architecture architectural refactor restructure arquitetura refatorar arquitectura refactorizar architektur refaktorieren restructurer",
+            "architecture architectural refactor restructure arquitetura refatore refatorar modularizar arquitectura refactorizar architektur refaktorieren restructurer modulariser modularisieren",
         ),
         (
             "plan",
@@ -333,16 +492,22 @@ pub(super) fn labels(request: &str, cwd: Option<&Path>) -> (BTreeSet<String>, BT
         ),
         (
             "performance",
-            "performance performances optimize optimization fps memory cpu gpu desempenho otimizar otimize memoria optimizar optimiza rendimiento optimiser optimise memoire optimieren optimiere leistung speicher",
+            "performance performances optimize optimization fps jank memory cpu gpu desempenho otimizar otimize memoria optimizar optimiza rendimiento optimiser optimise memoire optimieren optimiere leistung speicher",
         ),
         (
             "database",
             "database databases sql postgres postgresql prisma supabase firestore sqlite firebase datenbank datenbankschema requete requetes consultas",
         ),
-        ("payments", "stripe billing checkout faturamento facturacion facturation abrechnung"),
+        (
+            "payments",
+            "stripe billing checkout payment payments subscription subscriptions pagamento pagamentos assinatura assinaturas faturamento pago pagos suscripcion suscripciones facturacion paiement paiements abonnement abonnements facturation zahlung zahlungen abrechnung",
+        ),
         ("platform", "cloudflare wrangler deploy deployment implantar despliegue deploiement bereitstellen"),
         ("mobile", "swift swiftui flutter dart expo react-native compose jetpack android"),
-        ("auth", "auth authentication oauth auth0 autenticacao autenticar autenticacion authentification authentifizierung"),
+        (
+            "auth",
+            "auth authentication oauth auth0 login autenticacao autenticar autenticacion authentification authentifizierung einloggen anmeldeformular",
+        ),
         ("mcp", "mcp"),
         ("measure", "lighthouse devtools vitals benchmark benchmarks"),
         (
@@ -372,6 +537,14 @@ pub(super) fn labels(request: &str, cwd: Option<&Path>) -> (BTreeSet<String>, BT
     let phrase = |terms: &str| terms.split('|').any(|term| contains_term(&text, term));
     for (job, terms) in [
         ("design", PRODUCT_DEMOS),
+        ("auth", "log in|sign in|iniciar sesion|ecran de connexion|formulaire de connexion"),
+        ("design", "landing page|front-end|web interface|interface web|interfaz web|interface utilisateur|weboberflache"),
+        ("debugging", "test failure|failing test|falha no teste|prueba que falla|echec du test|fehlgeschlagener test"),
+        (
+            "testing",
+            "regression test|teste unitario|teste de regressao|prueba unitaria|prueba de regresion|test unitaire|test de regression|regressionstest",
+        ),
+        ("performance", "scroll jank|scroll stutter|rolagem travando|scroll a tirones|defilement saccade|ruckelndes scrollen"),
         (
             "testing",
             "browser automation|automate browser|automacao de navegador|automatizar navegador|automatizacion del navegador|automatisation du navigateur|browserautomatisierung",
@@ -383,7 +556,7 @@ pub(super) fn labels(request: &str, cwd: Option<&Path>) -> (BTreeSet<String>, BT
         ("plan", "sequential thinking|step by step|passo a passo|paso a paso|etape par etape|schritt fur schritt"),
         (
             "documents",
-            "humanize|humanise|humanizar|humaniza|humaniser|humanisez|menschlicher|ki-text|obsidian|wikilink|wikilinks|markdown|json canvas|mind map|mapa mental|carte mentale|mindmap",
+            "humanize|humanise|humanizar|humaniza|humaniser|humanisez|menschlicher|ki-text|texto robotico|soar natural|sonar natural|texte robotique|obsidian|wikilink|wikilinks|markdown|json canvas|mind map|mapa mental|carte mentale|mindmap",
         ),
         (
             "marketing",
@@ -400,7 +573,7 @@ pub(super) fn labels(request: &str, cwd: Option<&Path>) -> (BTreeSet<String>, BT
         ),
         (
             "database",
-            "banco de dados|base de dados|base de datos|base de donnees|a/b|ab test|cohort|coorte|cohorte|kohorte|metrics dashboard|painel de metricas|tableau de bord|kennzahlen",
+            "banco de dados|base de dados|base de datos|base de donnees|slow query|consulta lenta|requete lente|langsame abfrage|a/b|ab test|cohort|coorte|cohorte|kohorte|metrics dashboard|painel de metricas|tableau de bord|kennzahlen",
         ),
     ] {
         if phrase(terms) {
@@ -411,13 +584,13 @@ pub(super) fn labels(request: &str, cwd: Option<&Path>) -> (BTreeSet<String>, BT
         jobs.insert("game-design".into());
     }
     let artifact = has(
-        "app apps application applications aplicativo aplicacao aplicaciones aplicacion logiciel software programm anwendung website webpage site sitio web webseite verkaufsseite landing interface interfase oberflache",
+        "app apps application applications aplicativo aplicacao aplicaciones aplicacion logiciel software programm anwendung website webpage site sitio web webseite verkaufsseite landing interface interfaz interfase oberflache tela pantalla ecran bildschirm",
     ) || (has("page pagina seite") && has("sales vendas ventas vente verkauf"));
     let creation = has(
         "create build make implement criar crie cria faca fazer construir desenvolver crea crear construye hacer haz desarrolla cree creer creez fais faire construis construire developpe erstelle erstellen baue bauen entwickle entwickeln",
     );
     let improvement = has(
-        "improve redesign polish melhore melhorar redesenhe mejora mejorar rediseña ameliorer ameliore refais verbessern verbessere gestalte",
+        "improve redesign polish melhore melhorar redesenhe mejora mejorar redisena disena ameliorer ameliore refais verbessern verbessere gestalte",
     );
     if artifact && (creation || improvement) {
         jobs.insert("design".into());
@@ -486,6 +659,32 @@ pub(super) fn labels(request: &str, cwd: Option<&Path>) -> (BTreeSet<String>, BT
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meta_questions_identify_tools_without_suppressing_real_tasks() {
+        for request in [
+            "How does systematic-debugging work?",
+            "Como funciona ponytail?",
+            "¿Qué hace la herramienta?",
+            "Explique la skill",
+            "Wie funktioniert Playwright?",
+            "O que é auth0?",
+            "Which skills are installed?",
+        ] {
+            assert!(is_meta_question(request), "{request}");
+        }
+        for request in [
+            "How do I fix this crash in auth.rs?",
+            "Como corrigir esse bug no login?",
+            "Como otimizar essa query SQL?",
+            "What is causing this test failure?",
+            "Fix the failing widget test",
+            "Explain this stack trace from Playwright",
+            "Comment fonctionne mon test Playwright ?",
+        ] {
+            assert!(!is_meta_question(request), "{request}");
+        }
+    }
 
     // These are ordinary requests, not catalog IDs or translations supplied to a model.
     // Each row covers one real shipped job, with an adjacent-topic counterexample per locale.

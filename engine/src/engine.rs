@@ -308,6 +308,11 @@ struct Live {
     kit_pending: bool,
     prepared: bool,
     kit_resources: Option<String>,
+    kit_index_note: Option<String>,
+    kit_index_in_input: bool,
+    last_hint_ids: Vec<String>,
+    project_stacks: Vec<&'static str>,
+    kit_disabled_servers: Vec<String>,
     group_files: Option<(Vec<String>, Vec<Image>)>,
     group_context: Option<(String, Vec<String>)>,
     vendor: Vendor,
@@ -5429,6 +5434,7 @@ impl Core {
             c.native_fork = None;
             c.rewind_notice = Some("note.rewind.savedMessages".into());
         }
+        let slash = text.starts_with('/').then(|| text.clone());
         let text = if kit_reset {
             let c = self.convs.get(id).ok_or("error.conversationGone")?;
             let history = c.context_messages();
@@ -5452,7 +5458,7 @@ impl Core {
         };
         // A session that just started with the history above already has the person's words. Either way an ordinary message
         // that goes out clears the mark (below).
-        let repinned = !text.starts_with('/');
+        let repinned = slash.is_none();
         let text = if kit_reset { text } else { self.goal_pin(id, text) };
         let text = self.judged_text(id, reply_id, text);
         let text = self.language_kept(id, text);
@@ -5488,7 +5494,7 @@ impl Core {
             t.approved = None;
         }
         self.rewind.bump(id);
-        let text = self.fold_notice_input(id, text);
+        let text = slash.unwrap_or_else(|| self.fold_notice_input(id, text));
         if let Some(l) = self.live.get_mut(id) {
             l.started = started;
             l.trailer = Default::default();
@@ -5505,7 +5511,12 @@ impl Core {
             l.by_hand = by_hand;
             l.approved = approved;
             l.break_pending |= self.convs.get(id).and_then(|c| c.messages.last()).is_some_and(|m| !m.text.is_empty());
-            let text = kits::first_input(text, &mut l.kit_resources, &mut l.guide);
+            let hint = if text.starts_with('/') {
+                None
+            } else {
+                self.convs.get(id).and_then(|c| kits::turn_hint(self.catalog_store.as_ref()?, c, l))
+            };
+            let text = kits::first_input(text, &mut l.kit_resources, &mut l.guide, hint);
             l.digests_pending = true;
             let (text, images) = match l.group_files.take() {
                 Some((paths, mut group_images)) => {
@@ -5575,7 +5586,6 @@ impl Core {
         };
         let group = if self.convs.get(conv).is_some_and(|c| c.area == Area::Chat) { self.group_for(conv)? } else { None };
         let group_context = group.as_ref().map(|g| (g.instructions.clone(), g.files.iter().map(|f| f.id.clone()).collect::<Vec<_>>()));
-        let prepared_key = self.convs.get(conv).map(|c| (c.area, settings.user_hooks() && permissions.guarded(), permissions));
         let native_goal = self
             .convs
             .get(conv)
@@ -5610,10 +5620,12 @@ impl Core {
             {
                 if let Some((delivery, kit)) = &prepared_tools {
                     l.tool_kit = kit.clone();
-                    if pick.vendor == Vendor::Claude {
+                    l.project_stacks.clone_from(&delivery.manifest_stacks);
+                    l.kit_disabled_servers.clone_from(&delivery.disabled_servers);
+                    if l.kit_index_in_input {
                         let c = &self.convs[conv];
                         let resources = kits::resume_resources(
-                            kits::claude_resources(prepared_key.unwrap().0, delivery),
+                            kits::text_resources(pick.vendor, c.area, delivery),
                             c.session_kits.get(&pick.vendor),
                             c.resumable(pick.vendor),
                             c.session_resource_digests.get(&pick.vendor),
@@ -5627,8 +5639,9 @@ impl Core {
                             c.session_resource_digests.get(&pick.vendor),
                             &digest,
                         )
-                        .then_some(resources)
+                        .then(|| resources.clone())
                         .flatten();
+                        l.kit_index_note = resources;
                         l.kit_resource_digest = Some(digest);
                         l.guide = kits::LiveGuide::start(
                             delivery.guide.note(),
@@ -5804,19 +5817,26 @@ impl Core {
         if native_point.as_ref().is_some_and(|point| !point.valid(pick.vendor) || pick.vendor == Vendor::Claude && !self.claude_fork) {
             return Err("error.sessionLost".into());
         }
-        let resources = if pick.vendor == Vendor::Claude {
-            kits::claude_resources(area, &project_tools)
-        } else {
-            kits::codex_resources(area, &project_tools)
-        };
+        let resources = kits::text_resources(pick.vendor, area, &project_tools);
         let c = &self.convs[conv];
-        let resources = kits::resume_resources(
+        let kit_index_note = kits::resume_resources(
             resources,
             c.session_kits.get(&pick.vendor),
             resume.as_ref(),
             c.session_resource_digests.get(&pick.vendor),
         );
-        let mut kit_resource_digest = Some(kits::resource_digest(resources.as_deref()));
+        let kit_index_in_input = pick.vendor != Vendor::Codex || resumed;
+        let project_stacks = project_tools.manifest_stacks.clone();
+        let kit_disabled_servers = project_tools.disabled_servers.clone();
+        let last_hint_ids = if resumed && !kit_reset && !self.repins.contains(conv) {
+            c.session_kits
+                .get(&pick.vendor)
+                .filter(|(native, _, _)| Some(native) == resume.as_ref())
+                .map_or_else(Vec::new, |(_, ids, _)| ids.clone())
+        } else {
+            Vec::new()
+        };
+        let mut kit_resource_digest = Some(kits::resource_digest(kit_index_note.as_deref()));
         let kit_resources = if mode == kits::SessionStart::Compact
             || !kits::resources_changed(
                 self.convs.get(conv).and_then(|c| c.session_kits.get(&pick.vendor)),
@@ -5827,15 +5847,15 @@ impl Core {
                 kit_resource_digest.as_deref().expect("current resources have a digest"),
             ) {
             None
-        } else if pick.vendor == Vendor::Claude || resumed {
-            resources
+        } else if kit_index_in_input {
+            kit_index_note.clone()
         } else {
             None
         };
         let guide = kits::LiveGuide::start(
             project_tools.guide.note(),
             mode,
-            pick.vendor != Vendor::Codex || resumed,
+            kit_index_in_input,
             self.convs.get(conv).and_then(|c| c.session_kits.get(&pick.vendor)),
             resume.as_ref(),
             self.convs.get(conv).and_then(|c| c.session_guide_digests.get(&pick.vendor)),
@@ -6012,6 +6032,11 @@ impl Core {
                 kit_pending: mode != kits::SessionStart::Compact,
                 prepared: mode != kits::SessionStart::Turn,
                 kit_resources,
+                kit_index_note,
+                kit_index_in_input,
+                last_hint_ids,
+                project_stacks,
+                kit_disabled_servers,
                 group_files: Some(group_files),
                 group_context,
                 vendor: pick.vendor,
@@ -6108,6 +6133,7 @@ impl Core {
             allow_always_epochs: BTreeMap::new(),
             branch_of: None,
             started_by: None,
+            delegated_skills: Vec::new(),
             pending_parent_report: false,
             empty_ends: vec![],
             waiting_on: None,
@@ -7291,6 +7317,11 @@ mod tool_in_tests {
             kit_pending: false,
             prepared: false,
             kit_resources: None,
+            kit_index_note: None,
+            kit_index_in_input: false,
+            last_hint_ids: Vec::new(),
+            project_stacks: Vec::new(),
+            kit_disabled_servers: Vec::new(),
             group_files: None,
             group_context: None,
             vendor: Vendor::Claude,
@@ -7388,6 +7419,11 @@ mod tool_in_tests {
                         kit_pending: false,
                         prepared: false,
                         kit_resources: None,
+                        kit_index_note: None,
+                        kit_index_in_input: false,
+                        last_hint_ids: Vec::new(),
+                        project_stacks: Vec::new(),
+                        kit_disabled_servers: Vec::new(),
                         group_files: None,
                         group_context: None,
                         vendor,

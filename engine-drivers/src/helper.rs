@@ -42,7 +42,7 @@ pub(crate) fn writer_exit_detail(helper: Helper, confirmed: bool) -> &'static st
     }
 }
 
-const DESCRIPTION: &str = "Split by kind of work, not size. For each piece give title, brief, job, kind, difficulty and scope: Faber picks the right model and keeps both AIs on the team when available. Many files, logs or searches: read; a self-contained change: build; at a hard point ask for advice (advise) before spending effort; finished work: review. Start a dependent piece after its prerequisite reports: helpers share this folder and see its files. Do a piece yourself only when it needs a stronger model than any helper can be. The brief must stand alone: goal, files and what done looks like. Reports are short; longer reports are saved in a file. helper({to, answer}) answers and waits; {to, tell} instructs immediately; {to, wait:true} waits for a question or report.";
+const DESCRIPTION: &str = "Split by kind of work, not size. For each piece give title, brief, job, kind, difficulty and scope: Faber picks the right model and keeps both AIs on the team when available. Many files, logs or searches: read; a self-contained change: build; at a hard point ask for advice (advise) before spending effort; finished work: review. Start a dependent piece after its prerequisite reports: helpers share this folder and see its files. Do a piece yourself only when it needs a stronger model than any helper can be. The brief must stand alone: goal, files and what done looks like. Optionally pass skills for the piece, including any enabled tool server it needs. Reports are short; longer reports are saved in a file. helper({to, answer}) answers and waits; {to, tell} instructs immediately; {to, wait:true} waits for a question or report.";
 
 fn schema() -> Value {
     json!({
@@ -54,6 +54,7 @@ fn schema() -> Value {
             "wait": { "type": "boolean" },
             "title": { "type": "string", "description": "A few words naming the piece of work, shown to the person." },
             "brief": { "type": "string", "description": "Everything the helper needs to do the work on its own." },
+            "skills": { "type": "array", "items": { "type": "string" }, "maxItems": 8, "description": "Optional catalog skill or enabled server ids from your allowed scope for this piece." },
             "job": { "type": "string", "enum": ["read", "build", "review", "advise"], "description": "Read, change, review, or read-only advice; default review." },
             "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"], "description": "easy: sort, extract, summarise, find a file, read a log, rename; medium: everyday document, scoped code, routine investigation; hard: cross-file feature, unknown bug, migration, costly subtle mistake. Default medium." },
             "scope": { "type": "string", "enum": ["tight", "open"], "default": "tight", "description": "tight: named bug/file/function, spec, one deliverable; open: explore and decide, many files/sources, migration, major refactor, architecture, deep research, long unattended run." },
@@ -61,6 +62,48 @@ fn schema() -> Value {
         },
         "additionalProperties": false
     })
+}
+
+const SKILLS_ERROR: &str = "skills must be at most 8 nonempty names";
+
+pub fn requested_skills(input: &Value) -> Result<Option<Vec<String>>, &'static str> {
+    let Some(skills) = input.get("skills").filter(|skills| !skills.is_null()) else { return Ok(None) };
+    let skills = validate_skill_names(skills.as_array().ok_or(SKILLS_ERROR)?.iter().map(Value::as_str))?;
+    Ok((!skills.is_empty()).then_some(skills))
+}
+
+pub fn validate_skill_names<'a>(names: impl ExactSizeIterator<Item = Option<&'a str>>) -> Result<Vec<String>, &'static str> {
+    if names.len() > 8 {
+        return Err(SKILLS_ERROR);
+    }
+    let mut ids = Vec::new();
+    for name in names {
+        let name = name.map(str::trim).filter(|name| !name.is_empty()).ok_or(SKILLS_ERROR)?;
+        if !ids.iter().any(|id| id == name) {
+            ids.push(name.to_owned());
+        }
+    }
+    Ok(ids)
+}
+
+#[cfg(test)]
+#[test]
+fn delegated_skill_names_are_trimmed_unique_and_bounded() {
+    assert_eq!(requested_skills(&json!({"skills": [" design ", "browser", "design"]})), Ok(Some(vec!["design".into(), "browser".into()])));
+    for input in [json!({}), json!({"skills": null}), json!({"skills": []})] {
+        assert_eq!(requested_skills(&input), Ok(None));
+    }
+    for skills in [json!("debug"), json!([1]), json!([" "]), json!(vec!["debug"; 9])] {
+        assert_eq!(requested_skills(&json!({"skills": skills})), Err("skills must be at most 8 nonempty names"));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn helper_schema_accepts_optional_skills() {
+    let schema = schema();
+    assert_eq!(schema["properties"]["skills"]["maxItems"], 8);
+    assert_eq!(schema["additionalProperties"], false);
 }
 
 /// The tool as a Codex `dynamicTools` entry.

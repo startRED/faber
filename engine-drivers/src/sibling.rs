@@ -33,6 +33,7 @@ fn schema() -> Value {
         "properties": {
             "action": { "type": "string", "enum": ["start", "read", "headers", "steps", "command_results", "workspace", "list", "ask", "stop", "resume", "wait", "archive", "context", "compact", "clear"], "description": "read: latest answer or numbered messages; headers: locate numbers by role without reading text; steps: list tools or inspect one recorded step; command_results: recent background command endings or running command metadata; workspace: current project's copy, Git conflicts and observed work, with no other arguments; list: unarchived conversations and folders, use nextOffset for more; if a file changed unexpectedly, ask the conversation working there; ask: identify yourself and read the reply later; wait: on ids or note; archive id: list first, only when asked; any owner, finished, not working, waiting, queued or pinned; recoverable by the person; archive without id: self only when done, verified and nothing awaits the person. context: token usage. compact: summarize, losing details; without next wait for the person. clear: discard summary, keep the person's requests word for word and next." },
             "title": { "type": "string", "description": "start: a few words naming the work; it becomes the conversation's title." },
+            "skills": { "type": "array", "items": { "type": "string" }, "maxItems": 8, "description": "start: optional catalog skill or enabled server ids from your allowed scope for this conversation." },
             "brief": { "type": "string", "description": "start: self-contained goal, files and done criteria; no overlapping work. Returns id and reports when finished. keep_going gives ordered tasks and one final report." },
             "ai": { "type": "string", "enum": ["same", "auto", "claude", "codex", "antigravity"], "description": "start: same by default or auto by task and quota; check quota, spread across available AIs, use the other AI for code review." },
             "model": { "type": "string", "description": "start: a model; with auto its AI is found from it." },
@@ -82,6 +83,7 @@ pub enum Request {
         work: Option<Work>,
         keep_going: bool,
         step: Option<String>,
+        skills: Vec<String>,
     },
     Read {
         id: String,
@@ -391,6 +393,7 @@ pub fn request(input: &Value) -> Result<Request, &'static str> {
                 work: Work::of(input),
                 keep_going: input["keep_going"].as_bool().unwrap_or(false),
                 step: text("step"),
+                skills: crate::helper::requested_skills(input)?.unwrap_or_default(),
             })
         }
         (None, None) => Err("the brief was empty"),
@@ -697,6 +700,26 @@ mod tests {
     }
 
     #[test]
+    fn starting_a_conversation_accepts_only_valid_skill_names() {
+        assert!(matches!(
+            request(&json!({"action": "start", "brief": "Work", "skills": [" debug ", "debug", "design"]})),
+            Ok(Request::Start { skills, .. }) if skills == ["debug", "design"]
+        ));
+        for skills in [json!([]), Value::Null] {
+            assert!(matches!(
+                request(&json!({"action": "start", "brief": "Work", "skills": skills})),
+                Ok(Request::Start { skills, .. }) if skills.is_empty()
+            ));
+        }
+        for skills in [json!([false]), json!([" "]), json!("debug"), json!(vec!["debug"; 9])] {
+            assert_eq!(
+                request(&json!({"action": "start", "brief": "Work", "skills": skills})),
+                Err("skills must be at most 8 nonempty names")
+            );
+        }
+    }
+
+    #[test]
     fn session_control_calls_read_their_arguments() {
         assert_eq!(request(&json!({"action":"stop","id":"child"})), Ok(Request::Stop { id: "child".into() }));
         assert_eq!(
@@ -731,7 +754,8 @@ mod tests {
                 effort: None,
                 work: None,
                 keep_going: false,
-                step: None
+                step: None,
+                skills: vec![]
             })
         );
         let on = |ai: &str| request(&json!({"brief":"x","ai":ai,"keep_going":true}));
@@ -745,7 +769,8 @@ mod tests {
                 effort: None,
                 work: None,
                 keep_going: true,
-                step: None
+                step: None,
+                skills: vec![]
             })
         );
         assert!(

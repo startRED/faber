@@ -107,11 +107,22 @@ impl Core {
         }
         // The summary replaces a first input that told the session of Faber's guide (Claude Code, a resumed Codex thread); a new
         // Codex thread's instructions are kept.
-        if let Some(l) = self.live.get_mut(conv)
-            && l.guide.compacted()
-            && let Some(c) = self.convs.get_mut(conv)
-        {
-            c.session_guide_digests.remove(&vendor);
+        if let Some(l) = self.live.get_mut(conv) {
+            l.last_hint_ids.clear();
+            let guide_compacted = l.guide.compacted();
+            let rearm_index = l.kit_index_in_input && l.kit_index_note.is_some();
+            if rearm_index {
+                l.kit_resources = l.kit_index_note.clone();
+                l.kit_resource_digest = Some(kits::resource_digest(l.kit_index_note.as_deref()));
+            }
+            if let Some(c) = self.convs.get_mut(conv) {
+                if guide_compacted {
+                    c.session_guide_digests.remove(&vendor);
+                }
+                if rearm_index {
+                    c.session_resource_digests.remove(&vendor);
+                }
+            }
         }
         if after.is_some() {
             self.note_context(conv, vendor, after, None);
