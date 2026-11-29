@@ -162,7 +162,7 @@ conversation, never a second copy of it.**
 <br />
 
 - **The size is capped.** Three helpers at a time per conversation, 30 minutes each, and a helper gets no helper
-  tool of its own. Antigravity is not a helper yet.
+  tool of its own. Antigravity takes reading, advice and review pieces, never a building one.
 - **You watch it happen.** Each helper is a card in the reply with its model, its state and the messages it
   exchanged. Write to one in the middle of its work, or stop them all.
 
