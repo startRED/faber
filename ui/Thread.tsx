@@ -32,7 +32,7 @@ import { PlanBeforeAfter } from './PlanBeforeAfter.tsx';
 import { Rewind } from './Rewind.tsx';
 import { AnswerChanges } from './AnswerChanges.tsx';
 import { AnswersCard, answeredIn, folded, RunBlock, runsOf, type Answered } from './Run.tsx';
-import { inlineMediaPaths, openLinks, pressImage } from './markdown.tsx';
+import { inlineMediaPaths, linkedPages, openLinks, pressImage } from './markdown.tsx';
 import { PieceReply } from './VisualPiece.tsx';
 import { VisualFiles } from './VisualAnswer.tsx';
 import type { VisualAnswer } from './api.ts';
@@ -582,7 +582,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   // The agent's own tools, without its subagents' (each subagent's sit in its own row).
   const own = createMemo(() => tools().filter((tool) => !tool.parent && !isAgentCall(tool)), [], { equals: sameTools });
   const writtenMedia = createMemo(() => {
-    if (props.area !== 'project' || m().status === 'streaming') return [];
+    if (props.area !== 'project' || m().status === 'streaming' || m().wrapUp?.present !== 'media') return [];
     const files = new Map<string, MediaRef>();
     for (const tool of own()) {
       if (tool.ok !== true || !['Write', 'Edit', 'MultiEdit', 'fileChange'].includes(tool.name)) continue;
@@ -594,6 +594,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
     return [...files.values()];
   });
   const inlineMedia = createMemo(() => m().files?.length || writtenMedia().length ? inlineMediaPaths(text(), props.workingFolder ?? '') : undefined);
+  // A standalone link in the reply already presents that file.
   const extraMedia = createMemo(() => {
     const groups: MediaRef[][] = [];
     for (const media of writtenMedia()) {
@@ -637,7 +638,18 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
     return `${line} ${t('kit.suggest', { tool: catalogName(kit.suggested) })}`;
   };
   // The pages the agent opened in Faber's browser and the apps it started on this computer, each a card beside the files.
-  const sites = createMemo(() => [...sitesOf(own()), ...appsOf(own())]);
+  const sites = createMemo(() => {
+    const opened = sitesOf(own());
+    const apps = appsOf(own());
+    if (!opened.length && !apps.length) return [];
+    if (m().wrapUp?.present === 'sites') return [...opened, ...apps];
+    const links = linkedPages(text());
+    return [
+      ...opened.filter(({ site }) => site.turn || links.has(site.url)),
+      ...apps.filter(({ site }) => links.has(site.url) || working() ||
+        props.background?.some((cmd) => cmd.conversationId === props.conversationId && cmd.state === 'running' && cmd.output.includes(site.url))),
+    ];
+  });
   const pageSteps = createMemo(() => stepsOf(own()));
   // The questions Faber answered for the person, as one card (task 018): a run's on its newest reply.
   const answered = createMemo(() => props.answered ?? answeredIn([m()]));
@@ -941,7 +953,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
         </div>
       </Show>
       {/* The app's pages before and after a finished project answer, when Faber pictured them. */}
-      <Show when={props.area === 'project' && !streaming()}>
+      <Show when={props.area === 'project' && !streaming() && m().wrapUp?.present === 'comparison'}>
         <BeforeAfter conversationId={props.conversationId} messageId={m().id} />
       </Show>
       <Show when={props.area !== 'project' && m().checks}>{(c) => <ChecksLine c={c()} />}</Show>

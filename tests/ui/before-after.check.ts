@@ -12,7 +12,7 @@ import { check, equal, frames, ok } from './check.ts';
 const picture = (name: string) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><title>${name}</title><rect width="160" height="100" fill="${name.startsWith('before') ? '#c33' : '#3c3'}"/></svg>`)}`;
 
-const answer = (id = 'reply-1', status: Message['status'] = 'done'): Message => ({ id, role: 'assistant', at: 1, text: 'The header is fixed.', status });
+const answer = (id = 'reply-1', status: Message['status'] = 'done'): Message => ({ id, role: 'assistant', at: 1, text: 'The header is fixed.', wrapUp: { recap: 'Fixed.', present: 'comparison' }, status });
 
 /** Draws a project thread over a fake host whose answers kept `pictured` (each read of a conversation gives the next map,
  * the last one stays; a conversation with no list never answers), and records what it asked for. */
@@ -118,6 +118,44 @@ check('before-after: an answer with no pair, or still running, shows nothing', a
       equal(view.shown.length, 0, 'no picture loads');
     } finally { view.close(); }
   }
+});
+
+const pair = { 'reply-1': [{ page: 1, before: 'before-reply-1-1.jpg', after: 'after-reply-1-1.jpg' }] };
+const closed = (present?: NonNullable<Message['wrapUp']>['present']): Message => ({ ...answer(), wrapUp: { recap: 'Done.', done: true, present } });
+
+check('before-after: the closing box chooses the comparison; an omitted or different selection reads no pictures', async () => {
+  for (const [message, shows] of [[{ ...answer(), wrapUp: undefined }, false], [closed(), false], [closed('comparison'), true], [closed('media'), false]] as const) {
+    const view = await thread([pair], [message]);
+    try {
+      await frames(4);
+      equal(view.asked.length, shows ? 1 : 0, shows ? 'the pictures are read' : 'a declined comparison reads nothing');
+      equal(!!view.host.querySelector('.before-after'), shows);
+    } finally { view.close(); }
+  }
+});
+
+check('before-after: written pictures and opened pages show only when chosen', async () => {
+  const original = { mediaEnter: api.mediaEnter, mediaGrant: api.mediaGrant, mediaRelease: api.mediaRelease, mediaLeave: api.mediaLeave };
+  Object.assign(api, { mediaEnter: async () => 'present-test', mediaGrant: async () => picture('after-x.png'), mediaRelease: async () => {}, mediaLeave: async () => {} });
+  const tools = [
+    { id: 'w', name: 'Write', input: { file_path: 'shot.png' }, ok: true },
+    { id: 'b', name: 'Browser', input: { url: 'https://example.org/' }, ok: true, output: ["Opened https://example.org/ in Faber's browser; the person can see it there.", 'Title: Example', '', 'Text.', '---'].join('\n') },
+  ];
+  try {
+    for (const [present, media, sites] of [[undefined, false, false], ['media', true, false], ['sites', false, true], ['summary', false, false]] as const) {
+      const view = await thread([{}], [{ ...closed(present), tools }]);
+      try {
+        await frames(3);
+        equal(!!view.host.querySelector('.reply-media-shell'), media, `media with ${present}`);
+        equal(!!view.host.querySelector('.files[aria-label="Pages opened"]'), sites, `pages with ${present}`);
+      } finally { view.close(); }
+    }
+    const login = { ...tools[1]!, output: "Opened https://example.org/ in Faber's browser\nTitle: Example\nYour turn: the page asks for a login, which only the person does." };
+    const view = await thread([{}], [{ ...closed(), tools: [login] }]);
+    try {
+      ok(view.host.querySelector('.files .site'), 'a page needing the person stays available');
+    } finally { view.close(); }
+  } finally { Object.assign(api, original); }
 });
 
 check('before-after: the thread asks again while its newest answer waits for an after picture', async () => {

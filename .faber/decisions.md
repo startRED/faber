@@ -62,3 +62,4 @@
 - Roblox Studio work loads the matching official MCP skill before acting and uses enabled Catalog skills for complementary or file-based work. The community Roblox development guide is an optional pinned Catalog item. [by AI]
 - Faber is distributed only as direct downloads from GitHub Releases for now; listing it in winget, Homebrew or other package catalogs waits until the installers are code-signed. [by person]
 - Project conversations show a live map of the person's request (areas, parts in plain words: working with proof, being done now, missing, being redone) and a before/after of screens from Faber's own browser pictures, instead of the agent's step list. [by person]
+- Models choose which optional presentation features to use in a reply. Faber reports actual permissions, failures and unfinished work independently. [by person]

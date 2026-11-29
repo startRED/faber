@@ -218,6 +218,17 @@ check('closing box: a conclusion with its summary is the AI\'s own last message,
   try {
     await settle();
     equal(view.root.querySelector('.wrap-up'), null, 'a done conclusion draws nothing beside the AI\'s own message');
+    setB({ ...done, proof: { confirmed: 1, total: 1 } });
+    await settle();
+    equal(view.root.querySelector('.wrap-up'), null);
+    setB({ ...done, present: 'summary', proof: { confirmed: 1, total: 1 } });
+    await settle();
+    ok(view.root.querySelector('.wrap-up .recap'));
+    ok(view.root.querySelector('.wrap-proof'));
+    setB({ ...done, proof: { confirmed: 0, total: 1, failed: true } });
+    await settle();
+    ok(view.root.querySelector('.wrap-proof'), 'failed proof stays visible without a presentation request');
+    setB(done);
     setWritten(false);
     await settle();
     equal(view.root.querySelector('.wrap-up .recap')!.textContent, 'Login works.', 'with no closing message of its own, the recap stays');

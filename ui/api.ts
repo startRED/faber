@@ -352,6 +352,7 @@ export interface Proof {
 /** The closing box of a task (engine `WrapUp`): a recap, and maybe one question with its replies, the recommendation first. */
 export interface WrapUp {
   recap: string;
+  present?: 'comparison' | 'media' | 'sites' | 'summary';
   ask?: string;
   actions?: string[];
   /** True only for the outcome `done`. */

@@ -24,7 +24,8 @@ export const AnswerPictures = createContext<Accessor<Pictured | undefined>>(() =
  * has a page with a before picture and no after one yet, the whole thread is read again, at growing gaps, then no more.
  * The map, its reads again and their timer belong to one conversation: another one on screen starts them over. */
 export function answerPicturesOf(props: { conversationId: string; area?: 'chat' | 'project'; messages: Message[] }): Accessor<Pictured | undefined> {
-  const newest = createMemo(() => (props.area === 'project' ? props.messages.findLast((m) => m.role === 'assistant' && m.status !== 'streaming')?.id : undefined));
+  const newest = createMemo(() => props.area === 'project' && props.messages.findLast((m) =>
+    m.role === 'assistant' && m.status !== 'streaming' && m.wrapUp?.present === 'comparison')?.id);
   const key = createMemo(() => { const id = newest(); return id ? `${props.conversationId}|${id}` : false; });
   const [pictured, { refetch }] = createResource(key, async (at) => {
     const conversation = at.split('|')[0]!;
@@ -37,6 +38,7 @@ export function answerPicturesOf(props: { conversationId: string; area?: 'chat' 
   createEffect(() => {
     const now = pictured();
     const id = newest();
+    // Waiting for an after picture is only for an answer that chose to show the comparison.
     if (pictured.loading || !id || now?.conversation !== props.conversationId || asked >= AGAIN_MS.length) return;
     if (!now.map[id]?.some((page) => page.before && !page.after)) return;
     clearTimeout(timer);

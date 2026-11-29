@@ -364,6 +364,17 @@ function updateNodes(parent: Node, fresh: ChildNode[], start = 0): void {
  */
 export const referenceLinks = (text: string): Links => marked.lexer(text, OPTIONS).links;
 
+/** A standalone link is an explicit request to present that destination. */
+export function linkedPages(text: string): Set<string> {
+  const urls = new Set<string>();
+  for (const block of marked.lexer(text, OPTIONS)) {
+    if (block.type !== 'paragraph' || block.tokens?.length !== 1) continue;
+    const [link] = block.tokens;
+    if (link?.type === 'link') urls.add(link.href);
+  }
+  return urls;
+}
+
 /** Preserve the file's Save and Show actions without drawing a second copy of an inline player. */
 export function inlineMediaPaths(text: string, folder: string): Set<string> {
   const paths = (block: Block): string[] => block.parts?.flatMap(paths) ?? block.pictureSlots?.flatMap(({ picture }) => paths(picture))
