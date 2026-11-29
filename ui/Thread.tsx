@@ -267,14 +267,35 @@ function childStateOf(child: Summary, running?: RunningItem) {
 }
 
 /** A conversation this one started: its title, who runs it and where it stands. A click opens it. */
-function ChildCard(props: { child: Summary; running?: RunningItem[]; onOpen: (c: Summary) => void }) {
+export function ChildCard(props: { child: Summary; running?: RunningItem[]; onOpen: (c: Summary) => void }) {
   const child = () => props.child;
   const running = () => props.running?.find((r) => r.conversationId === child().id);
   const state = () => childStateOf(child(), running());
-  return <button type="button" class="btn child-conversation" data-state={state()} onClick={() => props.onOpen(child())}>
-    <b>{child().title}</b>
-    <span classList={{ 'wait-attention': !child().archived && waitNeedsAttention(child().waitingOn) }}>{[running()?.vendor ? vendorName(running()!.vendor!) : child().childChoice?.vendor === 'auto' ? t('model.auto') : child().childChoice?.vendor ? vendorName(child().childChoice!.vendor as 'claude' | 'codex') : '', prettyModel(running()?.model ?? child().childChoice?.model), state() === 'waiting' && child().waitingOn && !child().waitingOn!.note?.trim() ? '' : t(`child.${state()}`), waitWords(child().waitingOn), running()?.now ?? child().childLine].filter(Boolean).join(' · ')}</span>
-  </button>;
+  const [stopping, setStopping] = createSignal(false);
+  const [failure, setFailure] = createSignal('');
+  const stop = async () => {
+    setStopping(true);
+    setFailure('');
+    try {
+      await api.interrupt(child().id);
+    } catch (error) {
+      setFailure(failureText(error));
+    } finally {
+      setStopping(false);
+    }
+  };
+  return <div class="child-conversation-row">
+    <button type="button" class="btn child-conversation" data-state={state()} onClick={() => props.onOpen(child())}>
+      <b>{child().title}</b>
+      <span classList={{ 'wait-attention': !child().archived && waitNeedsAttention(child().waitingOn) }}>{[running()?.vendor ? vendorName(running()!.vendor!) : child().childChoice?.vendor === 'auto' ? t('model.auto') : child().childChoice?.vendor ? vendorName(child().childChoice!.vendor as 'claude' | 'codex') : '', prettyModel(running()?.model ?? child().childChoice?.model), state() === 'waiting' && child().waitingOn && !child().waitingOn!.note?.trim() ? '' : t(`child.${state()}`), waitWords(child().waitingOn), running()?.now ?? child().childLine].filter(Boolean).join(' · ')}</span>
+    </button>
+    <Show when={!child().archived && ['working', 'waiting', 'stuck'].includes(state())}>
+      <button type="button" class="btn child-stop" disabled={stopping()} aria-label={t('composer.stop') + ' ' + child().title} onClick={() => void stop()}>
+        {t('composer.stop')}
+      </button>
+    </Show>
+    <Show when={failure()}><span class="note err" role="alert">{failure()}</span></Show>
+  </div>;
 }
 
 /** The team of a reply that handed its work only to conversations. A lead told to delegate starts conversations, not
