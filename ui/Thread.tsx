@@ -646,8 +646,11 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
     const links = linkedPages(text());
     return [
       ...opened.filter(({ site }) => site.turn || links.has(pageAddress(site.url))),
-      ...apps.filter(({ tool, site }) => links.has(pageAddress(site.url)) || working() ||
-        props.background?.some((cmd) => cmd.conversationId === props.conversationId && cmd.state === 'running' && cmd.command === toolRow(tool).detail)),
+      ...apps.filter(({ tool, site }) => {
+        if (links.has(pageAddress(site.url)) || working()) return true;
+        const command = typeof tool.input === 'string' ? tool.input : (tool.input as { command?: unknown } | null)?.command;
+        return props.background?.some((cmd) => cmd.conversationId === props.conversationId && cmd.state === 'running' && cmd.command === command);
+      }),
     ];
   });
   const pageSteps = createMemo(() => stepsOf(own()));

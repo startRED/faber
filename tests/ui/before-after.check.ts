@@ -159,13 +159,21 @@ check('before-after: written pictures and opened pages show only when chosen', a
 });
 
 check('before-after: a local app remains available from a link or running command after its startup line leaves the log', async () => {
-  const command = 'npm run dev';
-  const tool = { id: 'dev', name: 'Bash', input: { command }, output: 'Local: http://localhost:3000', ok: true };
-  for (const linked of [false, true]) {
-    const view = await thread([{}], [{ ...closed(), text: linked ? '[App](http://localhost:3000)' : 'Started.', tools: [tool] }], {
-      background: linked ? [] : [{ id: 'live', conversationId: 'before-after', vendor: 'codex', command, output: 'A later log line.', started: 1, state: 'running', stoppable: true }],
-    });
-    try { ok(view.host.querySelector('.files .site')); } finally { view.close(); }
+  const wrapped = String.raw`"C:\Program Files\PowerShell\7\pwsh.exe" -Command 'npm run dev'`;
+  const prefixed = 'export PATH=/opt/node/bin:$PATH && npm run dev';
+  for (const [vendor, name, input, command] of [
+    ['codex', 'commandExecution', wrapped, wrapped],
+    ['claude', 'Bash', { command: prefixed }, prefixed],
+  ] as const) {
+    const tool = { id: 'dev', name, input, output: 'Local: http://localhost:3000', ok: true };
+    for (const mode of ['linked', 'running', 'unrelated', 'finished']) {
+      const view = await thread([{}], [{ ...closed(), text: mode === 'linked' ? '[App](http://localhost:3000)' : 'Started.', tools: [tool] }], {
+        background: mode === 'linked' ? [] : [{ id: 'live', conversationId: 'before-after', vendor, command: mode === 'unrelated' ? 'npm test' : command,
+          output: 'A later log line.', started: 1, state: mode === 'finished' ? 'done' : 'running', stoppable: true }],
+      });
+      try { equal(!!view.host.querySelector('.files .site'), mode === 'linked' || mode === 'running', vendor + ' ' + mode); }
+      finally { view.close(); }
+    }
   }
 });
 
