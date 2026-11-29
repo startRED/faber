@@ -121,7 +121,7 @@ Global flags work anywhere on the line: `--json`, `--human`, `--no-start`, `--ti
 | `search` | `<words> [--area chat\|projects]` | `search_messages` searches Chat and Projects, or the selected area |
 | `open` | `<id>` | `show_conversation` brings the window to the conversation |
 | `send` | `<text \| -> [--to <id>] [--project <id>] [--vendor auto\|claude\|codex] [--model <m>] [--effort low\|medium\|high] [--wait] [--timeout <s>]` | `send`, then `wait` when `--wait` is given |
-| `start` | `<title> <brief>` (use `-` for stdin), optional `--ai`, `--model`, `--effort`, `--step`, `--keep-going` | `start_conversation`, for an AI inside a conversation |
+| `start` | `<title> <brief>` (use `-` for stdin), optional `--ai`, `--model`, `--effort`, `--step`, `--keep-going`, `--kind`, `--difficulty`, `--scope` | `start_conversation`, for an AI inside a conversation |
 | `message` | `<id> <message>` (use `-` for stdin) | `message_conversation` |
 | `resume` | `<id> [message]` (use `-` for stdin) | `resume_conversation` |
 | `mark-waiting` | `[--on id1,id2] [--note <text>]` | `mark_waiting`; the agent then ends its turn rather than polling |

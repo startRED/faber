@@ -1406,9 +1406,9 @@ impl Core {
         if let Some(model) = new.model.as_deref() {
             let vendor = match new.ai {
                 Ai::Named(vendor) => Some(vendor),
-                Ai::Same => self.live.get(by).map(|l| l.vendor).or_else(|| {
+                Ai::Same => {
                     self.load(by).and_then(|c| c.choice.as_ref()).and_then(|c| Vendor::ALL.into_iter().find(|v| v.name() == c.vendor))
-                }),
+                }
                 Ai::Auto => None,
             };
             if let Some(vendor) = vendor {
@@ -1596,6 +1596,45 @@ impl Core {
 mod tests {
     use super::*;
     use crate::model::Permission;
+
+    #[tokio::test]
+    async fn an_auto_parent_can_name_a_model_from_another_ai() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        std::fs::create_dir_all(dir.work()).unwrap();
+        let project = engine.add_project(&dir.work().to_string_lossy()).unwrap();
+        let parent = super::super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("answer", &[])]);
+        engine.with_saves(false, |core| {
+            let lead = core.convs.get_mut(&parent).unwrap();
+            lead.area = Area::Project;
+            lead.project_id = Some(project.id);
+            lead.choice = Some(Choice { vendor: "auto".into(), model: None, effort: None });
+            assert_eq!(core.live[&parent].vendor, Vendor::Claude);
+            core.opts.clis.insert(Vendor::Codex, Cli { command: "never-spawn".into(), prefix: vec![] });
+            core.codex_models = vec!["gpt-6.1-sol".into()];
+            core.ledger.of_mut(Vendor::Codex).billing = Billing::UsageBilled;
+            let new = NewSession {
+                title: "Part".into(),
+                brief: "Read project notes".into(),
+                ai: Ai::Same,
+                model: Some("gpt-6.1-sol".into()),
+                effort: None,
+                work: None,
+                keep_going: false,
+                step: None,
+                skills: vec![],
+            };
+            let count = core.convs.len();
+            let error = core.session_start(&parent, new.clone()).unwrap_err();
+            assert!(error.contains("billed per use"), "{error}");
+            assert_eq!(core.convs.len(), count);
+            core.convs.get_mut(&parent).unwrap().choice.as_mut().unwrap().vendor = "claude".into();
+            let error = core.session_start(&parent, new).unwrap_err();
+            assert!(error.contains("unknown model"), "{error}");
+            assert_eq!(core.convs.len(), count);
+        });
+        engine.shutdown();
+    }
 
     #[test]
     fn a_retained_failure_tail_masks_before_cutting_and_bounds_the_scan() {

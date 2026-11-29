@@ -162,13 +162,19 @@ pub struct Work {
 impl Work {
     /// None when the call states none of the three; a word that is not one of the known ones reads as the usual one.
     pub fn of(input: &Value) -> Option<Self> {
-        let word = |key: &str, known: &[&'static str], usual: &'static str| {
-            known.iter().copied().find(|v| Some(*v) == input[key].as_str()).unwrap_or(usual)
+        let field = |key: &str| input.get(key).map(|value| value.as_str().unwrap_or_default());
+        Self::from_fields(field("kind"), field("difficulty"), field("scope"))
+    }
+
+    /// Use the same work description in the shared command table and the legacy tool.
+    pub fn from_fields(kind: Option<&str>, difficulty: Option<&str>, scope: Option<&str>) -> Option<Self> {
+        let word = |value: Option<&str>, known: &[&'static str], usual: &'static str| {
+            known.iter().copied().find(|v| Some(*v) == value).unwrap_or(usual)
         };
-        ["kind", "difficulty", "scope"].iter().any(|key| input.get(*key).is_some()).then(|| Self {
-            kind: word("kind", &crate::route::KINDS, "code"),
-            difficulty: word("difficulty", &crate::route::LEVELS, "medium"),
-            scope: word("scope", &crate::route::SCOPES, "tight"),
+        (kind.is_some() || difficulty.is_some() || scope.is_some()).then(|| Self {
+            kind: word(kind, &crate::route::KINDS, "code"),
+            difficulty: word(difficulty, &crate::route::LEVELS, "medium"),
+            scope: word(scope, &crate::route::SCOPES, "tight"),
         })
     }
 

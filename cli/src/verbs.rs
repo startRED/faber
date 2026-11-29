@@ -97,7 +97,7 @@ fn valid(args: &Args, verb: &str) -> bool {
         "read" => &["last", "from", "limit"],
         "search" => &["area"],
         "send" => &["to", "project", "vendor", "model", "effort", "wait", "timeout"],
-        "start" => &["ai", "model", "effort", "step", "keep-going"],
+        "start" => &["ai", "model", "effort", "step", "keep-going", "kind", "difficulty", "scope"],
         "mark-waiting" => &["on", "note"],
         "wake" => &["since", "until"],
         "watch" => &["id", "family", "project"],
@@ -286,7 +286,17 @@ pub async fn run(args: Args, out: Out) -> i32 {
         }
         "start" => {
             let Some(brief) = input(args.word(2).unwrap()) else { return usage(&out) };
-            ask(&client, &out, "start_conversation", json!({"title":id,"brief":brief,"ai":args.value("ai"),"model":args.value("model"),"effort":args.value("effort"),"step":args.value("step"),"keepGoing":args.on("keep-going")})).await
+            ask(
+                &client,
+                &out,
+                "start_conversation",
+                json!({
+                    "title": id, "brief": brief, "ai": args.value("ai"), "model": args.value("model"),
+                    "effort": args.value("effort"), "step": args.value("step"), "keepGoing": args.on("keep-going"),
+                    "kind": args.value("kind"), "difficulty": args.value("difficulty"), "scope": args.value("scope"),
+                }),
+            )
+            .await
         }
         "message" => {
             let Some(message) = input(args.word(2).unwrap()) else { return usage(&out) };

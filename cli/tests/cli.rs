@@ -241,10 +241,11 @@ async fn session_verbs_send_the_host_their_arguments() {
         (vec!["read", "c1", "--from", "2"], "", "conversation", json!({"id":"c1","from":2,"limit":1})),
         (vec!["read", "c1", "--from", "2", "--limit", "5"], "", "conversation", json!({"id":"c1","from":2,"limit":5})),
         (
-            vec!["start", "Work", "-", "--ai", "codex", "--effort", "high", "--keep-going"],
+            vec!["start", "Work", "-", "--ai", "auto", "--kind", "research", "--difficulty", "hard", "--scope", "open", "--keep-going"],
             "brief",
             "start_conversation",
-            json!({"title":"Work","brief":"brief","ai":"codex","model":null,"effort":"high","step":null,"keepGoing":true}),
+            json!({"title":"Work","brief":"brief","ai":"auto","model":null,"effort":null,"step":null,"keepGoing":true,
+                "kind":"research","difficulty":"hard","scope":"open"}),
         ),
         (vec!["message", "c1", "hello"], "", "message_conversation", json!({"id":"c1","message":"hello"})),
         (vec!["resume", "c1"], "", "resume_conversation", json!({"id":"c1","message":null})),

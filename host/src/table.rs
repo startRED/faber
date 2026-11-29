@@ -467,10 +467,11 @@ table! {
             h.engine.archive(&id, on).map_err(Failure::from)
         }
     }
-    /// Starts a new conversation in the same project for an independent piece of work and returns its id (the CLI exposes it as `.childId`). `ai` is `same`
-    /// (default), `auto`, `claude` or `codex`; `model` and `effort` (`low`, `medium`, `high`) apply to a named AI or `same`,
-    /// never `auto`. Refused outside an AI's conversation, from a conversation another AI started, or when the project cap
-    /// or account quota is reached.
+    /// Starts a new conversation in the same project for an independent piece of work and returns its id (the CLI exposes it as `.childId`).
+    /// `ai` is `same` (default), `auto`, `claude`, `codex` or `antigravity`. With Auto, a model names its AI and effort alone
+    /// (`low`, `medium`, `high`) describes difficulty. Pass `kind`, `difficulty` and `scope` for Auto to pick from the work
+    /// without classifying the brief. Refused outside an AI's conversation, from a conversation another AI started,
+    /// or when the project cap or account quota is reached.
     StartsTurn Free fn start_conversation(
         h,
         by: Option<String>,
@@ -481,11 +482,15 @@ table! {
         effort: Option<String>,
         keep_going: Option<bool>,
         step: Option<String>,
+        kind: Option<String>,
+        difficulty: Option<String>,
+        scope: Option<String>,
     ) -> String [Failure] {
         let by = agent_by(by)?;
         let ai = faber_engine::sibling::Ai::parse(ai.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("same"))
             .map_err(|error| refused(error.into()))?;
-        let new = faber_engine::engine::NewSession { title, brief, ai, model, effort, work: None, keep_going: keep_going.unwrap_or(false), step, skills: vec![] };
+        let work = faber_engine::sibling::Work::from_fields(kind.as_deref(), difficulty.as_deref(), scope.as_deref());
+        let new = faber_engine::engine::NewSession { title, brief, ai, model, effort, work, keep_going: keep_going.unwrap_or(false), step, skills: vec![] };
         h.engine.session_start(&by, new).map_err(refused)
     }
     /// Sends `message` to another unarchived conversation of the same project as a message from this AI. Refused outside

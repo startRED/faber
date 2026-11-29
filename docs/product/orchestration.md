@@ -30,6 +30,9 @@ existing conversations, helper receipts, links, pending reports and separate cop
 matching today's behavior. Use the existing report identifiers for delivery and reuse the child conversation as the
 result record.
 
+The shared start command and the legacy tool accept the same work description for model routing. With the parent's
+Auto choice, naming a model can choose an eligible AI other than the one answering in the parent.
+
 ## Ask Faber to run something later
 
 In Settings > Projects, open the project's schedules next to standing goals. A schedule asks for one prompt, when
