@@ -13,6 +13,8 @@ the conversation started by the agent, schedules reuse the standing-goal clock, 
 plans with Keep going and Follow, and Usage extends Accounts and limits with the Results ledger's accounting.
 The shipped behavior remains recorded in the entries below.
 
+The scheduler engine keeps versioned timer definitions and run history beside standing goals and uses the same account clock (R590). Its controls are a later slice. See [orchestration](product/orchestration.md).
+
 ## Words
 
 | Word | What it means | Where it lives |

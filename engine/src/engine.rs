@@ -66,6 +66,7 @@ mod goals;
 mod groups;
 mod helpers;
 mod review;
+mod schedules;
 pub use crate::store::{ChatGroup, GroupFile};
 mod install_gate;
 mod keep_going;
@@ -752,6 +753,7 @@ struct Core {
     watched: HashMap<String, stuck_watch::Watched>,
     /// Standing goals: what the 30 second loop keeps between looks (`goals.rs`).
     goals: goals::Watch,
+    schedules: schedules::Watch,
     /// When each running reply last heard from its CLI, and the one check that looks for silence (`silence.rs`).
     heard: HashMap<String, silence::Heard>,
     after_pictures: HashMap<String, pictures::PictureTask>,
@@ -964,6 +966,7 @@ impl Engine {
                     judge_notes: HashMap::new(),
                     watched: HashMap::new(),
                     goals: Default::default(),
+                    schedules: Default::default(),
                     heard: HashMap::new(),
                     after_pictures: HashMap::new(),
                     apps: Vec::new(),
@@ -1204,6 +1207,7 @@ impl Engine {
                 let now = engine.with(|c| {
                     c.quota_tick();
                     c.goals_tick();
+                    c.schedules_tick();
                     c.secs()
                 });
                 if !(0.0..evict::LET_GO_EVERY).contains(&(now - idle_checked)) {

@@ -1236,6 +1236,7 @@ name = "faber-engine-projects"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "chrono",
  "crc32fast",
  "faber-builds",
  "faber-engine-core",

@@ -253,7 +253,7 @@ impl Core {
 
     /// No game in front, no conversation of the project at work and nothing from the person for 15 minutes. Asked when a
     /// check is due and again when a fix is about to start, since the check itself takes a while.
-    fn project_quiet(&self, project: &str, now: f64) -> bool {
+    pub(super) fn project_quiet(&self, project: &str, now: f64) -> bool {
         self.verifier.as_ref().is_some_and(|v| !v.game_in_front()) && !self.project_busy(project) && !self.person_there(project, now)
     }
 

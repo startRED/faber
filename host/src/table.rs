@@ -32,7 +32,14 @@ struct FullState {
     storage_choice: Option<crate::storage_choice::Status>,
 }
 
+/// Automation preserves private definitions in project storage. Dedicated settings commands authorize them separately.
+fn hide_automation(project: &mut Project) {
+    project.extra.remove("schedules");
+    project.extra.remove("workflows");
+}
+
 fn scope_app_state(state: &mut AppState, by: Option<&str>, family: impl Fn(&str) -> Option<String>) {
+    state.projects.iter_mut().for_each(hide_automation);
     crate::keep_family(&mut state.background, by, &family);
     let owner = by.and_then(&family);
     let allowed = |id: &str| owner.as_ref().is_some_and(|root| family(id).as_ref() == Some(root));
@@ -224,7 +231,9 @@ table! {
     }
     /// The projects Faber knows, with their folders.
     Read Free fn projects(h) -> Vec<Project> {
-        Ok(h.engine.projects())
+        let mut projects = h.engine.projects();
+        projects.iter_mut().for_each(hide_automation);
+        Ok(projects)
     }
     /// Each vendor's quota windows (how much is used, when each resets) and what Faber has spent of them.
     Read Free fn quota(h) -> Value {
@@ -250,6 +259,7 @@ table! {
     Read Screen fn state(h) -> FullState {
         lock(&h.feed).forget();
         let mut state = h.engine.state();
+        state.projects.iter_mut().for_each(hide_automation);
         state.settings = h.shell.shown_settings(std::mem::take(&mut state.settings));
         let look = look::stored(state.settings.appearance.as_ref());
         Ok(FullState { state, look, models: lock(&h.models).clone(), antigravity_models: lock(&h.antigravity_models).clone(), version: h.shell.version(), storage_choice: Some(lock(&h.storage_choice).status()) })
@@ -1877,6 +1887,18 @@ mod revoke_tests {
         for command in ["state", "answer_ask", "open_folders", "screen_ready"] {
             assert!(host.dispatch_as(&caller, command, json!({})).await.is_err(), "{command}");
         }
+    }
+
+    #[test]
+    fn project_summaries_omit_private_automation() {
+        let mut project = Project::new("p".into(), "Example".into(), "folder".into());
+        project.extra.insert("schedules".into(), json!({"prompt": "a private scheduled prompt"}));
+        project.extra.insert("workflows".into(), json!({"spec": "a private workflow"}));
+        project.extra.insert("other".into(), json!(true));
+        hide_automation(&mut project);
+        let value = serde_json::to_value(&project).unwrap();
+        assert!(value.get("schedules").is_none() && value.get("workflows").is_none());
+        assert_eq!(value["other"], true);
     }
 
     #[test]

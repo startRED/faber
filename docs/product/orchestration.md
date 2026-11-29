@@ -66,6 +66,10 @@ existing host's authenticated boundary, with replay protection, bounded request 
 in the OS credential store, and only mapped data fields passed to a prompt. Credentials and raw request bodies stay
 out of logs, conversation files and tooling returns. A local app remains offline while closed.
 
+General project summaries omit private schedule and workflow definitions. Dedicated controls check their own command reach before reading them.
+
+The first scheduler engine slice implements local timers, durable occurrence claims and run receipts. It opens an independent project conversation for a due schedule. A saved draft remains off until an approved control enables it. Continuing in a chosen conversation and external events require later slices.
+
 ## Save a repeatable plan
 
 Save a project's ordered plan as a workflow, then open it from the same project controls to edit it, run it or see
