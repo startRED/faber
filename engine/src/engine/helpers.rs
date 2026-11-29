@@ -245,7 +245,7 @@ impl Core {
         let review_vendor = review.unwrap_or_else(|| {
             Vendor::RUNNABLE
                 .into_iter()
-                .find(|v| *v != lead_vendor && helper::may_help(*v, permissions) && self.opts.clis.contains_key(v))
+                .find(|v| *v != lead_vendor && *v != Vendor::Gemini && self.opts.clis.contains_key(v))
                 .unwrap_or(lead_vendor)
         });
         let refusal = |why| match why {
@@ -255,8 +255,8 @@ impl Core {
         let mut refused = None;
         let candidates: Vec<_> = crate::route::candidates(&self.vendors(), &self.codex_models)
             .into_iter()
-            // Antigravity helps read-only only: Faber can keep its writes out of the project there, not when it builds.
-            .filter(|p| helper::may_help(p.vendor, permissions))
+            // Antigravity's driver cannot enforce the helper's read-only plan permissions.
+            .filter(|p| p.vendor != Vendor::Gemini)
             .filter(|p| job != "review" || p.vendor == review_vendor)
             .filter(|p| match self.allows(p.vendor, family_of(p.model), Purpose::UserTurn { by_hand: false }, false) {
                 Ok(()) => true,
@@ -356,44 +356,8 @@ impl Core {
         let effort = Some(effort);
         let resources = (vendor == Vendor::Claude).then(|| super::kits::claude_resources(Area::Project, &tools)).flatten();
         let web = tuning.web;
-        // Antigravity gets no team tool, so its brief asks it to decide alone, and it reaches the project from outside.
-        let prompt = if vendor == Vendor::Gemini {
-            let alone = helper::worker_prompt(input, false).ok_or("the brief was empty")?;
-            helper::from_outside(&cwd.to_string_lossy(), &alone)
-        } else {
-            prompt
-        };
         let session = match vendor {
-            Vendor::Gemini => {
-                let started = crate::agy::session::start(
-                    crate::agy::session::AgyOptions {
-                        bin: cli.command.clone(),
-                        cwd,
-                        data: self.opts.data_dir.clone(),
-                        model: model.clone(),
-                        effort: effort.clone().unwrap_or_default(),
-                        resume: None,
-                        permissions,
-                        builtin: None,
-                        leads: false,
-                        spawn: spawner(&self.opts.spawn, &cli),
-                    },
-                    &[],
-                    sink,
-                );
-                match started {
-                    Ok(session) => session,
-                    Err(_) => {
-                        // Nothing started: undo the count `begin_unbounded` added and the rewind writer it registered.
-                        if crate::project::budget::finish_unbounded(&mut self.ledger, vendor).is_err() {
-                            self.projects_closed = true;
-                        }
-                        self.save_ledger(true);
-                        self.rewind_helper_event(call, hsid, &EngineEvent::WriterExit { confirmed: true });
-                        return Err("that AI cannot start right now");
-                    }
-                }
-            }
+            Vendor::Gemini => return Err("error.notConnected"),
             Vendor::Claude => start_claude(
                 ClaudeOptions {
                     bin: cli.command.clone(),
@@ -511,8 +475,7 @@ impl Core {
             command_cost: None,
             prior_cost_incomplete: false,
             stopping: None,
-            // Antigravity announces no turn start; a note to it is refused at once (it cannot be steered), never held.
-            ready: matches!(vendor, Vendor::Claude | Vendor::Gemini),
+            ready: vendor == Vendor::Claude,
             note_turn: None,
             early: vec![],
             lead_call: (self.team_of(conv, call).is_none()

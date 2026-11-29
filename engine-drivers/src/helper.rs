@@ -540,24 +540,6 @@ pub fn worker_prompt(input: &Value, team: bool) -> Option<String> {
     ))
 }
 
-/// Whether a helper of `vendor` may run with `permissions`. Antigravity helps only read-only (a reader, an adviser or a
-/// reviewer, in Plan): its session works from an empty folder and Faber answers every access to the project, allowing reads
-/// alone (`agy::session`). A building piece needs writes inside the project, which agy makes without asking, and a helper
-/// cannot ask the person, so building stays with Claude Code and Codex.
-pub fn may_help(vendor: Vendor, permissions: crate::model::Permissions) -> bool {
-    vendor != Vendor::Gemini || permissions == crate::model::Permissions::Plan
-}
-
-/// The start of an Antigravity helper's prompt: its folder is empty, the project is reached by its full path, and only
-/// reading is allowed there.
-pub fn from_outside(project: &str, prompt: &str) -> String {
-    format!(
-        "Your working folder is empty on purpose. The project is at {project}: read its files by their full path there. You \
-         can only read files in the project. Writing a file, running a command and reading anywhere else are refused, and \
-         there is no folder listing, so open the files the task names and the files they lead to. Change no file.\n\n{prompt}"
-    )
-}
-
 /// A message the person wrote to a helper at work (R161 step 5), as the helper reads it: it still reports to the agent.
 pub fn from_person(text: &str) -> String {
     format!(
@@ -660,20 +642,6 @@ pub fn short_report(folder: &std::path::Path, text: &str, ok: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn antigravity_helps_read_only_and_never_builds() {
-        use crate::model::Permissions;
-        assert!(may_help(Vendor::Gemini, Permissions::Plan), "a reader, an adviser or a reviewer");
-        for mode in [Permissions::Ask, Permissions::FullAccess, Permissions::AcceptEdits] {
-            assert!(!may_help(Vendor::Gemini, mode), "it writes inside its folder unasked, so it builds nothing: {mode:?}");
-        }
-        for vendor in [Vendor::Claude, Vendor::Codex] {
-            assert!(may_help(vendor, Permissions::FullAccess) && may_help(vendor, Permissions::Plan));
-        }
-        let text = from_outside("C:\\work\\bakery", "You are a helper.");
-        assert!(text.contains("C:\\work\\bakery") && text.contains("Change no file") && text.ends_with("You are a helper."));
-    }
 
     #[test]
     fn selects_jobs_and_keeps_long_reports() {

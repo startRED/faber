@@ -103,61 +103,16 @@ fn real_path(cwd: &Path, path: &str) -> Option<String> {
     )
 }
 
-/// Whether a read-only session may run one of agy's own tools: only a read of a file inside the project. The session works
-/// in an empty folder of its own, so every access to the project is outside it and asks first (`acp-guard-outside`); a
-/// read is allowed when its real path (junctions followed) is in the project, and everything else is refused: a write, a
-/// command, a read anywhere else, a path that cannot be resolved.
-///
-/// The path's own text must already name a place in the project before anything on disk is touched, so a network share or
-/// a device path is refused without being opened. Its real path must be a regular file in the project, never a folder,
-/// and never inside the AI tools' sign-in folders (`kept_out`), even in a project that holds them.
-fn read_only_allows(project: &str, work: &Path, tool: &str, input: &Value, kept_out: &[String]) -> bool {
-    let Some(path) = input.get("file_path").and_then(Value::as_str) else { return false };
-    tool == "Read"
-        && inside(project, path)
-        && real_path(work, path).is_some_and(|real| {
-            inside(project, &real) && !kept_out.iter().any(|folder| inside(folder, &real)) && Path::new(&real).is_file()
-        })
-}
-
-/// The AI tools' sign-in folders and other secrets in the home folder, and Faber's data folder, as real paths: a
-/// read-only session reads none of them, even in a project that holds the home folder.
-fn kept_out(data: Option<&str>) -> Vec<String> {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
-    let names = [".claude", ".codex", ".gemini", ".antigravity", ".ssh", ".aws", ".azure", ".config", ".gnupg", ".docker", ".kube"];
-    home.iter()
-        .flat_map(|home| names.iter().map(move |name| home.join(name)))
-        .filter_map(|folder| folder.to_str().and_then(|text| real_path(Path::new(text), text)))
-        .chain(data.map(str::to_owned))
-        .collect()
-}
-
-/// Whether `path` is `root` or under it, both real paths as `real_path` writes them (case-blind on Windows).
-fn inside(root: &str, path: &str) -> bool {
-    let fold = |s: &str| {
-        let s = s.trim_end_matches(['/', '\\']).to_owned();
-        if cfg!(windows) { s.replace('/', "\\").to_lowercase() } else { s }
-    };
-    let (root, path) = (fold(root), fold(path));
-    let sep = if cfg!(windows) { '\\' } else { '/' };
-    !root.is_empty() && (path == root || path.strip_prefix(&root).is_some_and(|rest| rest.starts_with(sep)))
-}
-
 pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::EventSink) -> Result<Session, String> {
-    if !matches!(opts.permissions, Permissions::Ask | Permissions::FullAccess | Permissions::Plan) {
+    if !matches!(opts.permissions, Permissions::Ask | Permissions::FullAccess) {
         return Err("error.notConnected".into());
     }
-    // Plan is the read-only session of a helper or a reviewer: agy has no mode that stops a write inside its working folder,
-    // so it works in an empty folder of its own and Faber answers every access to the project itself (`read_only_allows`).
-    let read_only = opts.permissions == Permissions::Plan;
-    // Faber's own tools are approved without a card, so a read-only session gets none of them.
-    let builtin = opts.builtin.clone().filter(|_| !read_only);
     // A tool server runs outside any guard, so only Full access gets one (R195), as with the other drivers.
     let mut servers = if opts.permissions == Permissions::FullAccess { servers.to_vec() } else { Vec::new() };
     let mut bridge = None;
     let mut tools = crate::helper::Tools::default();
     let mut builtin_name = None;
-    if let Some((command, offered)) = builtin.filter(|(_, offered)| offered.any())
+    if let Some((command, offered)) = opts.builtin.filter(|(_, offered)| offered.any())
         && let Ok(link) =
             bridge::Bridge::bind().inspect_err(|error| eprintln!("faber: Antigravity's local tool relay could not start: {error}"))
     {
@@ -174,6 +129,7 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
         tools = offered;
         bridge = Some(link);
     }
+    let cwd = opts.cwd.to_str().ok_or("error.driverStopped")?;
     let folder = open_folder(&opts.data, "antigravity").map_err(|_| "error.driverStopped")?;
     let profile = open_folder(&folder, "profile").map_err(|_| "error.driverStopped")?;
     // One temp folder per process, new each time and removed with it: the CLI reads and writes its temp folder unasked,
@@ -181,30 +137,8 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let tmp = open_folder(&folder, "tmp").map_err(|_| "error.driverStopped")?.join(format!("{}-{stamp}", std::process::id()));
     std::fs::create_dir(&tmp).map_err(|_| "error.driverStopped")?;
-    // A read-only session works in an empty folder inside its own temp folder, removed with it; anything it writes there
-    // is thrown away, and the project is outside it.
-    let data_root = opts.data.to_str().and_then(|data| real_path(Path::new(data), data));
-    let (work, project) = if read_only {
-        let work = tmp.join("work");
-        let project = opts.cwd.to_str().and_then(|cwd| real_path(Path::new(cwd), cwd));
-        // A project that holds Faber's data folder would hold this session's own folder and Antigravity's sign-in profile:
-        // the project would no longer be outside it, so it does not start.
-        let holds_data = project.as_deref().zip(data_root.as_deref()).is_some_and(|(project, data)| inside(project, data));
-        let made = if holds_data { Err(io::Error::other("the project holds Faber's data folder")) } else { std::fs::create_dir(&work) };
-        match (made, project) {
-            (Ok(()), Some(project)) => (work, Some(project)),
-            _ => {
-                let _ = std::fs::remove_dir_all(&tmp);
-                return Err("error.driverStopped".into());
-            }
-        }
-    } else {
-        (opts.cwd.clone(), None)
-    };
-    let kept_out = if read_only { kept_out(data_root.as_deref()) } else { Vec::new() };
-    let cwd = work.to_str().ok_or("error.driverStopped")?;
     let args = ["acp".into(), "--gemini-dir".into(), profile.to_str().ok_or("error.driverStopped")?.into()];
-    let started = proc::with_env(environment(&tmp), || (opts.spawn)(&opts.bin, &args, &work));
+    let started = proc::with_env(environment(&tmp), || (opts.spawn)(&opts.bin, &args, &opts.cwd));
     let tree = started.as_ref().ok().and_then(|p| p.contained.as_ref()).and_then(proc::Containment::owned_tree);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let open = match &opts.resume {
@@ -418,33 +352,6 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
                                 }
                                 continue;
                             }
-                            // A read-only session never shows a card: Faber decides each request itself.
-                            if let Some(project) = project.as_deref() {
-                                // Some(None) is a question; Some(Some((can_refuse, once))) a permission.
-                                let asked = reader.asked(&request_id).map(|asked| match asked {
-                                    Asked::Question { .. } => None,
-                                    Asked::Permission { reject, once, .. } => Some((reject.is_some(), *once)),
-                                });
-                                let answer = match asked {
-                                    // A question has nobody to answer it here: it is declined, so agy never waits on it.
-                                    Some(None) => reader.answer_question(&request_id, None),
-                                    // A refusal must be agy's own reject option: without one the session stops.
-                                    Some(Some((false, _))) => break 'dialog Some("error.driverStopped"),
-                                    Some(Some((true, once))) => {
-                                        let allow = once
-                                            && !tool.starts_with("mcp__")
-                                            && read_only_allows(project, &work, &tool, &input, &kept_out);
-                                        reader.answer_permission(&request_id, allow)
-                                    }
-                                    None => None,
-                                };
-                                if let Some(answer) = answer
-                                    && proc::write_line(&mut *child.stdin, &answer).await.is_err()
-                                {
-                                    break 'dialog Some("error.driverStopped");
-                                }
-                                continue;
-                            }
                             // The reader gives every tool of agy's own a `file_path` that is its target or empty; a tool
                             // server's arguments are its own business.
                             let path = input.get("file_path").and_then(Value::as_str);
@@ -595,198 +502,6 @@ mod tests {
         assert_eq!(real_path(dir.path(), "file/missing"), None);
         assert_eq!(real_path(dir.path(), ""), None);
         assert_eq!(real_path(dir.path(), file.to_str().unwrap()), Some(resolved));
-    }
-
-    #[test]
-    fn a_read_only_session_reads_inside_the_project_and_nothing_else() {
-        let project = tempfile::tempdir().unwrap();
-        let elsewhere = tempfile::tempdir().unwrap();
-        let work = tempfile::tempdir().unwrap();
-        std::fs::write(project.path().join("main.rs"), "").unwrap();
-        std::fs::write(elsewhere.path().join("token.txt"), "").unwrap();
-        let root = real_path(project.path(), project.path().to_str().unwrap()).unwrap();
-        let at = |p: PathBuf| json!({ "file_path": p.to_str().unwrap() });
-        std::fs::create_dir(project.path().join(".claude")).unwrap();
-        std::fs::write(project.path().join(".claude").join("token.json"), "").unwrap();
-        let secret = real_path(project.path(), project.path().join(".claude").to_str().unwrap()).unwrap();
-        let none: &[String] = &[];
-        let allows = |tool: &str, input: &Value| read_only_allows(&root, work.path(), tool, input, std::slice::from_ref(&secret));
-        assert!(allows("Read", &at(project.path().join("main.rs"))));
-        assert!(!allows("Read", &at(project.path().join("missing.rs"))), "only a file that is there");
-        assert!(!allows("Read", &at(project.path().to_path_buf())), "never a folder");
-        assert!(!allows("Write", &at(project.path().join("main.rs"))), "never a write");
-        assert!(!allows("Bash", &json!({ "command": "type main.rs" })), "never a command");
-        assert!(!allows("Read", &at(elsewhere.path().join("token.txt"))), "outside the project");
-        assert!(!allows("Read", &json!({ "file_path": "main.rs" })), "relative to its own folder");
-        assert!(!allows("Read", &json!({})), "no path");
-        assert!(!allows("Read", &at(project.path().join("..").join("x"))), "climbs out");
-        assert!(!allows("Read", &json!({ "file_path": "\\\\attacker.example\\share\\x" })), "a network path, never opened");
-        assert!(!allows("Read", &at(project.path().join(".claude").join("token.json"))), "a sign-in folder, even in the project");
-        assert!(read_only_allows(&root, work.path(), "Read", &at(project.path().join(".claude").join("token.json")), none));
-    }
-
-    #[test]
-    fn a_read_only_session_never_starts_in_a_project_that_holds_fabers_data_folder() {
-        let project = tempfile::tempdir().unwrap();
-        let data = project.path().join("faber-data");
-        std::fs::create_dir(&data).unwrap();
-        let spawn = std::sync::Arc::new(|_: &str, _: &[String], _: &Path| -> io::Result<proc::Proc> {
-            panic!("no process may start: Antigravity's profile would be inside the project")
-        });
-        let opts = AgyOptions {
-            bin: "fake-agy".into(),
-            cwd: project.path().into(),
-            data: data.clone(),
-            model: None,
-            effort: "low".into(),
-            resume: None,
-            permissions: Permissions::Plan,
-            builtin: None,
-            leads: false,
-            spawn,
-        };
-        assert!(start(opts, &[], std::sync::Arc::new(|_| {})).is_err());
-        let tmp = data.join("antigravity").join("tmp");
-        assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0, "its temp folder is removed again");
-    }
-
-    #[test]
-    fn inside_means_the_folder_or_below_it() {
-        let sep = if cfg!(windows) { '\\' } else { '/' };
-        let root = format!("{sep}work{sep}app");
-        assert!(inside(&root, &root));
-        assert!(inside(&root, &format!("{root}{sep}src{sep}a.rs")));
-        assert!(!inside(&root, &format!("{root}2{sep}a.rs")), "a sibling folder whose name starts the same");
-        assert!(!inside(&root, &format!("{sep}work")));
-        assert!(!inside("", &root));
-        if cfg!(windows) {
-            assert!(inside(r"C:\Work\App", r"c:\work\app\SRC\a.rs"));
-        }
-    }
-
-    #[tokio::test]
-    async fn a_read_only_session_starts_in_its_own_empty_folder_and_answers_each_request_itself() {
-        tokio::time::timeout(Duration::from_secs(15), check_read_only()).await.unwrap();
-    }
-
-    async fn check_read_only() {
-        let data = tempfile::tempdir().unwrap();
-        let project = tempfile::tempdir().unwrap();
-        std::fs::write(project.path().join("main.rs"), "fn main() {}").unwrap();
-        let (driver, fake) = tokio::io::duplex(16384);
-        let (stdout, stdin) = tokio::io::split(driver);
-        let process = std::sync::Mutex::new(Some(proc::Proc {
-            stdin: Box::new(stdin),
-            stdout: Box::new(stdout),
-            stderr: None,
-            child: None,
-            contained: None,
-        }));
-        let spawned_in = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let seen = spawned_in.clone();
-        let spawn = std::sync::Arc::new(move |_: &str, _: &[String], cwd: &Path| {
-            *seen.lock().unwrap() = Some(cwd.to_path_buf());
-            Ok(process.lock().unwrap().take().unwrap())
-        });
-        let opts = AgyOptions {
-            bin: "fake-agy".into(),
-            cwd: project.path().into(),
-            data: data.path().into(),
-            model: None,
-            effort: "low".into(),
-            resume: None,
-            permissions: Permissions::Plan,
-            builtin: None,
-            leads: false,
-            spawn,
-        };
-        let server = Launch { name: "catalog".into(), command: "server".into(), args: vec![], env: Default::default() };
-        let (events, mut emitted) = tokio::sync::mpsc::unbounded_channel();
-        let session = start(
-            opts,
-            &[server],
-            std::sync::Arc::new(move |event| {
-                let _ = events.send(event);
-            }),
-        )
-        .unwrap();
-        let work = spawned_in.lock().unwrap().clone().unwrap();
-        assert!(work.ends_with("work") && work.is_dir(), "an empty folder of its own: {}", work.display());
-        assert!(work.starts_with(data.path().join("antigravity").join("tmp")));
-        assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0);
-        let (read, mut write) = tokio::io::split(fake);
-        let mut lines = BufReader::new(read).lines();
-        assert!(lines.next_line().await.unwrap().unwrap().contains("initialize"));
-        proc::write_line(&mut write, &json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}})).await.unwrap();
-        let open: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-        assert_eq!(open["method"], "session/new");
-        assert_eq!(Path::new(open["params"]["cwd"].as_str().unwrap()), work, "the session works there, not in the project");
-        assert_eq!(open["params"]["mcpServers"], json!([]), "no tool server outside Full access");
-        proc::write_line(&mut write, &json!({"id":2,"result":{"sessionId":"s"}})).await.unwrap();
-        let mode: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-        assert_eq!(mode["params"]["modeId"], "default");
-        proc::write_line(&mut write, &json!({"id":mode["id"],"result":{}})).await.unwrap();
-        session.send(crate::events::UserTurn { text: "Review".into(), images: vec![] });
-        let prompt: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-        assert_eq!(prompt["method"], "session/prompt");
-        let inside_file = project.path().join("main.rs");
-        let outside_file = data.path().join("secret.txt");
-        for (id, name, kind, raw, option) in [
-            ("1", "read_file", "read", json!({ "Path": inside_file }), "allow"),
-            ("2", "write_file", "edit", json!({ "Path": inside_file, "Content": "x" }), "deny"),
-            ("3", "run_command", "execute", json!({ "CommandLine": "del main.rs" }), "deny"),
-            ("4", "read_file", "read", json!({ "Path": outside_file }), "deny"),
-        ] {
-            proc::write_line(
-                &mut write,
-                &json!({
-                    "jsonrpc":"2.0", "id":id, "method":"session/request_permission",
-                    "params":{
-                        "sessionId":"s",
-                        "toolCall":{"toolCallId":format!("call_{id}"),"name":name,"kind":kind,"args":raw,"rawInput":raw,"status":"pending"},
-                        "options":[
-                            {"optionId":"always","kind":"allow_always"},
-                            {"optionId":"allow","kind":"allow_once"},
-                            {"optionId":"deny","kind":"reject_once"}
-                        ]
-                    }
-                }),
-            )
-            .await
-            .unwrap();
-            let answer: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-            assert_eq!(answer["id"], id);
-            assert_eq!(answer["result"]["outcome"]["optionId"], option, "{name} {raw}: a one-time answer, never a standing grant");
-        }
-        // Offered only a standing grant, even a read inside the project is refused.
-        let raw = json!({ "Path": inside_file });
-        proc::write_line(
-            &mut write,
-            &json!({
-                "jsonrpc":"2.0", "id":"5", "method":"session/request_permission",
-                "params":{
-                    "sessionId":"s",
-                    "toolCall":{"toolCallId":"call_5","name":"read_file","kind":"read","args":raw,"rawInput":raw,"status":"pending"},
-                    "options":[{"optionId":"always","kind":"allow_always"},{"optionId":"deny","kind":"reject_once"}]
-                }
-            }),
-        )
-        .await
-        .unwrap();
-        let answer: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-        assert_eq!(answer["result"]["outcome"]["optionId"], "deny");
-        proc::write_line(&mut write, &json!({"id":prompt["id"],"result":{"stopReason":"end_turn"}})).await.unwrap();
-        loop {
-            match emitted.recv().await.unwrap() {
-                EngineEvent::Permission { tool, .. } => panic!("a read-only session showed a card for {tool}"),
-                EngineEvent::Done { ok, .. } => {
-                    assert!(ok);
-                    break;
-                }
-                _ => {}
-            }
-        }
-        session.close();
     }
 
     #[test]
