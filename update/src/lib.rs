@@ -164,9 +164,56 @@ fn safe(version: &str) -> String {
 /// A new, uniquely named folder in `parent`, made exclusively: `create_dir` fails when the name exists, so a folder (or a link)
 /// another process planted there is never used. The name has a random part, so it cannot be guessed ahead either.
 fn staging_in(parent: &Path, version: &str) -> std::io::Result<PathBuf> {
-    let folder = parent.join(format!("{FOLDER}{}-{}", safe(version), uuid::Uuid::new_v4().simple()));
-    std::fs::create_dir(&folder)?;
+    let parent = parent.canonicalize()?;
+    #[cfg(windows)]
+    {
+        use faber_winproc::dev_security::{open_plain, supports_acls};
+        let held = open_plain(&parent, true)?;
+        stage_windows(&parent, version, supports_acls(&held)?, fallback_staging_root)
+    }
+    #[cfg(not(windows))]
+    {
+        let folder = staging_name(&parent, version);
+        std::fs::create_dir(&folder)?;
+        Ok(folder)
+    }
+}
+
+fn staging_name(parent: &Path, version: &str) -> PathBuf {
+    parent.join(format!("{FOLDER}{}-{}", safe(version), uuid::Uuid::new_v4().simple()))
+}
+
+#[cfg(windows)]
+fn stage_windows(
+    parent: &Path,
+    version: &str,
+    persistent_acls: bool,
+    fallback: impl FnOnce() -> std::io::Result<PathBuf>,
+) -> std::io::Result<PathBuf> {
+    use faber_winproc::dev_security::{make_private_directory, open_plain, owner};
+    let private;
+    let held;
+    let parent = if persistent_acls {
+        parent
+    } else {
+        private = fallback()?;
+        match make_private_directory(&private) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        held = open_plain(&private, true)?;
+        owner(&held, true)?;
+        &private
+    };
+    let folder = staging_name(parent, version);
+    make_private_directory(&folder)?;
     Ok(folder)
+}
+
+#[cfg(windows)]
+fn fallback_staging_root() -> std::io::Result<PathBuf> {
+    Ok(faber_winproc::dev_security::local_profile()?.canonicalize()?.join("FaberUpdateStaging"))
 }
 
 /// Where the installer of `version` is kept until it runs: its own new folder in the temporary folder (made here), so the copy
@@ -264,6 +311,20 @@ mod tests {
 
     fn v(text: &str) -> semver::Version {
         text.parse().unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_temp_volume_without_acls_uses_private_profile_staging() {
+        use faber_winproc::dev_security::{open_plain, owner};
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("private-profile-staging");
+        let stage = stage_windows(temp.path(), "1.2.3", false, || Ok(root.clone())).unwrap();
+        assert_eq!(stage.parent(), Some(root.as_path()));
+        for path in [root.as_path(), stage.as_path()] {
+            owner(&open_plain(path, true).unwrap(), true).unwrap();
+        }
+        assert!(stage_windows(temp.path(), "1.2.4", false, || Ok(temp.path().to_path_buf())).is_err());
     }
 
     #[test]
@@ -373,7 +434,7 @@ mod tests {
         assert_eq!(safe(r"..\..\x"), ".._.._x");
         let temp = tempfile::tempdir().unwrap();
         let folder = staging_in(temp.path(), r"..\..\x").unwrap();
-        assert_eq!(folder.parent().unwrap(), temp.path());
+        assert_eq!(folder.parent().unwrap(), temp.path().canonicalize().unwrap());
         assert!(folder.file_name().unwrap().to_string_lossy().starts_with(FOLDER));
     }
 

@@ -412,6 +412,9 @@ impl Shell for SidecarShell {
     }
 
     fn settings_saved(&self, settings: &Settings) {
+        if let Some(updater) = self.0.updater.get() {
+            updater.update_previews(settings.previews == Some(true));
+        }
         let mut state = lock(&self.0.state);
         state.awake.set_enabled(settings.keep_awake());
         self.0.sync_awake(&mut state);

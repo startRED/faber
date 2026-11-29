@@ -14,8 +14,9 @@
 
 use crate::FOLDER;
 use crate::flow::{self, Clock, poll};
+use faber_winproc::dev_security::{InstallLock, create_private_file, open_plain, owner, private_contents};
 use std::ffi::{OsStr, OsString};
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -24,8 +25,72 @@ use std::time::{Duration, Instant};
 
 /// The first argument of the copy that finishes an install.
 pub const FLAG: &str = "--faber-update-install";
+pub const VERIFY_FLAG: &str = "--faber-update-verify";
 /// The copy's name in that folder.
 const COPY: &str = "faber-update.exe";
+const ACK: u8 = 1;
+const COMMIT: u8 = 2;
+const PREPARE_WAIT: Duration = Duration::from_secs(15);
+
+pub(crate) struct Prepared {
+    child: Option<Child>,
+    helper: HelperCopy,
+}
+
+struct HelperCopy(Option<PathBuf>);
+
+impl HelperCopy {
+    fn new(source: &Path, path: PathBuf) -> io::Result<Self> {
+        let mut original = std::fs::File::open(source)?;
+        let mut target = create_private_file(&path)?;
+        let copy = Self(Some(path));
+        let result = io::copy(&mut original, &mut target);
+        drop(target);
+        result.map(|_| copy)
+    }
+
+    fn stage(source: &Path, folder: &Path) -> io::Result<Self> {
+        match Self::new(source, folder.join(COPY)) {
+            Err(error) if matches!(error.kind(), io::ErrorKind::AlreadyExists | io::ErrorKind::PermissionDenied) => {
+                Self::new(source, folder.join(format!("faber-update-{}.exe", uuid::Uuid::new_v4().simple())))
+            }
+            result => result,
+        }
+    }
+
+    fn persist(&mut self) {
+        self.0.take();
+    }
+}
+
+impl Drop for HelperCopy {
+    fn drop(&mut self) {
+        if let Some(path) = &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+impl Prepared {
+    pub(crate) fn commit(mut self) -> io::Result<()> {
+        let child = self.child.as_mut().ok_or_else(|| io::Error::other("missing installer helper"))?;
+        child.stdin.take().ok_or_else(|| io::Error::other("missing installer control pipe"))?.write_all(&[COMMIT])?;
+        self.child.take();
+        self.helper.persist();
+        Ok(())
+    }
+}
+
+impl Drop for Prepared {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+const INSTALL: &str = "install";
+const INSTALLER: &str = "Faber-setup.exe";
 /// The installed app's main program: the Electron executable keeps this name.
 const APP: &str = "faber.exe";
 /// The host program beside it, in the app resources folder.
@@ -45,22 +110,68 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The names the installed programs are kept under, beside the copy, while the installer runs (`keep`).
 const KEPT: [&str; 2] = ["faber-kept.exe", "faber-sidecar-kept.exe"];
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum PrepareError {
+    Invalid(String),
+    Retry(String),
+}
+
+impl From<&str> for PrepareError {
+    fn from(message: &str) -> Self {
+        Self::Retry(message.into())
+    }
+}
+
+impl From<String> for PrepareError {
+    fn from(message: String) -> Self {
+        Self::Retry(message)
+    }
+}
+
+const INVALID_STAGING: u8 = 3;
+
+fn staging_error(error: io::Error) -> PrepareError {
+    let message = error.to_string();
+    match error.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData => PrepareError::Invalid(message),
+        _ => PrepareError::Retry(message),
+    }
+}
+
 /// Puts a copy of the running program beside `installer` (the verified file `release::download` left in its own temporary
 /// folder), starts the copy, and returns. The caller ends the process right after. `install_dir` is the installer
 /// `/D=<folder>` argument (`install_dir_arg`).
-pub fn start(installer: &Path, signature: &str, version: &str, install_dir: &OsString, data_dir: &Path, tray: bool) -> Result<(), String> {
+pub(crate) fn start(
+    installer: &Path,
+    signature: &str,
+    version: &str,
+    install_dir: &OsString,
+    data_dir: &Path,
+    tray: bool,
+) -> Result<Prepared, PrepareError> {
     // The file and its folder are ours, made new by the download: a link in either place is not run.
     let temp = installer.parent().ok_or("no folder for the installer")?;
-    if !is_plain(installer, false) || !is_plain(temp, true) {
-        return Err("the update is not where it was left".into());
+    if !is_plain(temp, true) || installer.file_name() != Some(OsStr::new(INSTALLER)) {
+        return Err(PrepareError::Invalid("the update is not where it was left".into()));
     }
-    // A Windows program starts with "MZ"; anything else (an archive of an older format) is not run.
     let mut head = [0u8; 2];
-    std::fs::File::open(installer).and_then(|mut file| file.read_exact(&mut head)).map_err(|e| e.to_string())?;
+    open_plain(installer, false).and_then(|mut file| file.read_exact(&mut head)).map_err(staging_error)?;
     if &head != b"MZ" {
-        return Err("the update is not an installer".into());
+        return Err(PrepareError::Invalid("the update is not an installer".into()));
     }
-    spawn_copy(temp, installer.as_os_str(), signature, version, install_dir, data_dir, tray)
+    let (child, helper) = spawn_copy(temp, OsStr::new(INSTALL), signature, version, install_dir, data_dir, tray)?;
+    let mut pending = Prepared { child: Some(child), helper };
+    let mut pipe = pending.child.as_mut().and_then(|child| child.stdout.take()).ok_or("missing installer acknowledgment pipe")?;
+    let (send, reply) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut byte = [0];
+        let _ = send.send(pipe.read_exact(&mut byte).ok().map(|()| byte[0]));
+    });
+    match reply.recv_timeout(PREPARE_WAIT) {
+        Ok(Some(ACK)) => Ok(pending),
+        Ok(Some(INVALID_STAGING)) => Err(PrepareError::Invalid("the staged installer failed verification".into())),
+        _ => Err("installer helper refused preparation or did not answer".into()),
+    }
 }
 
 /// Opens Faber again without installing anything: for an install that could not start, after the app has ended. The same
@@ -69,7 +180,9 @@ pub fn start(installer: &Path, signature: &str, version: &str, install_dir: &OsS
 pub fn relaunch(install_dir: &OsString, data_dir: &Path, tray: bool) -> Result<(), String> {
     install_folder(install_dir).ok_or("no install folder")?;
     let temp = crate::staging_in(&std::env::temp_dir(), "reopen").map_err(|e| e.to_string())?;
-    spawn_copy(&temp, std::ffi::OsStr::new(""), "", "", install_dir, data_dir, tray)
+    let (_, mut helper) = spawn_copy(&temp, OsStr::new(""), "", "", install_dir, data_dir, tray)?;
+    helper.persist();
+    Ok(())
 }
 
 /// Runs the reopen hand-off from the installed host when the temporary copy could not start. The old host must exit
@@ -110,18 +223,26 @@ fn spawn_copy(
     install_dir: &OsString,
     data_dir: &Path,
     tray: bool,
-) -> Result<(), String> {
+) -> Result<(Child, HelperCopy), String> {
     let folder = install_folder(install_dir).ok_or("no install folder")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let temp = std::fs::canonicalize(temp).map_err(|e| e.to_string())?;
-    let _folders = hold_folders(&temp).map_err(|e| e.to_string())?;
-    let copy = temp.join(COPY);
-    copy_new(&exe, &copy).map_err(|e| e.to_string())?;
-    let _verified = verify_copy(&exe, &copy).map_err(|e| e.to_string())?;
-    handoff_command(&copy, [installer, OsStr::new(signature), OsStr::new(version)], &folder.join(APP), data_dir, tray, std::process::id())
-        .spawn()
-        .map(drop)
-        .map_err(|e| e.to_string())
+    let folders = hold_folders(temp).map_err(|e| e.to_string())?;
+    owner(folders.last().ok_or("missing update staging folder")?, true).map_err(|e| e.to_string())?;
+    let helper = HelperCopy::stage(&exe, temp).map_err(|e| e.to_string())?;
+    let copy = helper.0.as_ref().expect("new helper path");
+    let _verified = verify_copy(&exe, copy).map_err(|e| e.to_string())?;
+    let mut command = handoff_command(
+        copy,
+        [installer, OsStr::new(signature), OsStr::new(version)],
+        &folder.join(APP),
+        data_dir,
+        tray,
+        std::process::id(),
+    );
+    if !installer.is_empty() {
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    }
+    command.spawn().map(|child| (child, helper)).map_err(|e| e.to_string())
 }
 
 fn handoff_command(runner: &Path, update: [&OsStr; 3], exe: &Path, data: &Path, tray: bool, host: u32) -> Command {
@@ -164,8 +285,57 @@ pub fn finish(args: &[OsString]) -> i32 {
         let previous = (|| faber_winproc::process_ended(pid.get()), || programs_stopped(&[&exe], faber_winproc::processes));
         return i32::from(!relaunch_direct_with(&data, &clock, previous, end, launch, alive, read));
     }
-    if !extra.is_empty() {
+    if !extra.is_empty() || installer != INSTALL {
         return 1;
+    }
+    let transaction = match InstallLock::try_acquire(folder) {
+        Ok(guard) => guard,
+        Err(error) => {
+            crate::log(&data, "install-refused", &error.to_string());
+            return 1;
+        }
+    };
+    // Before closing anything, bind authorization to the installed host and lock the exact installer and its ancestors.
+    let checked = (|| -> Result<_, PrepareError> {
+        let helper = std::env::current_exe().map_err(|e| e.to_string())?;
+        if !is_helper(&helper) {
+            return Err("unexpected installer helper".into());
+        }
+        let here = helper.parent().ok_or("no update staging folder")?;
+        let folders = hold_folders(here).map_err(|e| e.to_string())?;
+        owner(folders.last().ok_or("no update staging folder")?, true).map_err(|e| e.to_string())?;
+        let verified_helper = open_plain(&helper, false).map_err(|e| e.to_string())?;
+        private_contents(&verified_helper).map_err(|e| e.to_string())?;
+        let version = version.to_str().ok_or("invalid update version")?;
+        verify_install_target(&helper, folder, version, &data)?;
+        let path = here.join(INSTALLER);
+        let mut file = open_plain(&path, false).map_err(staging_error)?;
+        private_contents(&file).map_err(|e| e.to_string())?;
+        crate::release::verify_file(&mut file, signature.to_str().ok_or("invalid signature")?, version).map_err(PrepareError::Invalid)?;
+        Ok((here.to_path_buf(), helper, path, file, folders, verified_helper))
+    })();
+    let (here, helper, path, file, folders, verified_helper) = match checked {
+        Ok(checked) => checked,
+        Err(error) => {
+            let message = match error {
+                PrepareError::Invalid(message) => {
+                    let mut reply = std::io::stdout().lock();
+                    let _ = reply.write_all(&[INVALID_STAGING]).and_then(|()| reply.flush());
+                    message
+                }
+                PrepareError::Retry(message) => message,
+            };
+            crate::log(&data, "install-failed", &message);
+            return 1;
+        }
+    };
+    if !acknowledged(std::io::stdout().lock(), std::io::stdin().lock()) {
+        return 1;
+    }
+    if !version.to_str().is_some_and(|version| verify_install_target(&helper, folder, version, &data).is_ok()) {
+        crate::log(&data, "install-refused", "the installed build or update preference changed");
+        let free = || programs_stopped(&[&exe, &sidecar], faber_winproc::processes) != Some(false);
+        return finish_open(Installed::NotRun, &data, || flow::reopen(&data, &clock, free, launch, alive, read));
     }
     let free = || programs_stopped(&[&exe, &sidecar], faber_winproc::processes) == Some(true);
     if !leftovers(&data, &clock, [CLOSE_WAIT, ENDED_WAIT], free, end) {
@@ -173,17 +343,60 @@ pub fn finish(args: &[OsString]) -> i32 {
         return 1;
     }
     // The programs are kept in this copy's own folder, made new for this install.
-    let installed = match std::env::current_exe().ok().and_then(|copy| copy.parent().map(Path::to_path_buf)) {
-        Some(here) => install_or_put_back(&[&exe, &sidecar], &here, &data, || run_installer(installer, signature, version, folder, &data)),
+    let mut recovery_lock = None;
+    let installed = match version.to_str().filter(|version| verify_install_target(&helper, folder, version, &data).is_ok()) {
+        Some(version) => install_or_put_back(&[&exe, &sidecar], &here, &data, || {
+            drop(transaction);
+            let result = run_installer(&path, folder, &data, &helper, version);
+            if result == Installed::Failed {
+                // Never restore files over a concurrent manual transaction.
+                recovery_lock = InstallLock::try_acquire(folder).ok();
+                if recovery_lock.is_none() {
+                    return Installed::NotRun;
+                }
+            }
+            result
+        }),
         None => {
-            crate::log(&data, "install-failed", "no folder to keep Faber in");
+            crate::log(&data, "install-refused", "the installed build or update preference changed");
             Installed::NotRun
         }
     };
+    // The installer can launch the verifier later, and recovery also needs the staging path.
+    drop((file, folders, verified_helper, recovery_lock));
     // After the install an unanswered process query no longer blocks: the new programs are in place, and leaving Faber
     // closed is worse than starting it beside a program that is about to end.
     let free = || programs_stopped(&[&exe, &sidecar], faber_winproc::processes) != Some(false);
     finish_open(installed, &data, || flow::reopen(&data, &clock, free, launch, alive, read))
+}
+
+fn acknowledged(mut to_host: impl Write, mut from_host: impl Read) -> bool {
+    let mut byte = [0];
+    to_host.write_all(&[ACK]).and_then(|()| to_host.flush()).is_ok() && from_host.read_exact(&mut byte).is_ok() && byte == [COMMIT]
+}
+
+fn verify_install_target(helper: &Path, folder: &Path, version: &str, data: &Path) -> Result<(), String> {
+    let sidecar = folder.join(SIDECAR[0]).join(SIDECAR[1]);
+    let _installed_folders = hold_folders(sidecar.parent().ok_or("no installed host folder")?).map_err(|e| e.to_string())?;
+    let _installed = open_plain(&sidecar, false).map_err(|e| e.to_string())?;
+    let _same_host = verify_copy(&sidecar, helper).map_err(|e| e.to_string())?;
+    let current = option_env!("FABER_PACKAGED_VERSION").and_then(|v| v.parse().ok()).ok_or("unknown installed build version")?;
+    let remote = version.parse().map_err(|_| "invalid update version")?;
+    authorized(&current, &remote, data)
+}
+
+/// Called by NSIS after it takes its install mutex and before it writes to the destination.
+pub fn verify_commit(args: &[OsString]) -> bool {
+    if !args.is_empty() {
+        return false;
+    }
+    let (Some(folder), Ok(version), Some(data)) =
+        (std::env::var_os("FABER_UPDATE_DESTINATION"), std::env::var("FABER_UPDATE_TARGET_VERSION"), std::env::var_os("FABER_UPDATE_DATA"))
+    else {
+        return false;
+    };
+    let Ok(helper) = std::env::current_exe() else { return false };
+    is_helper(&helper) && verify_install_target(&helper, Path::new(&folder), &version, Path::new(&data)).is_ok()
 }
 
 fn finish_open(installed: Installed, data: &Path, reopen: impl FnOnce() -> bool) -> i32 {
@@ -270,7 +483,7 @@ fn install_or_put_back(programs: &[&Path], dir: &Path, data: &Path, install: imp
     let installed = install();
     if installed == Installed::Failed {
         // Each program is tried, so one that cannot go back does not keep the other where it is.
-        for (program, copy) in &kept {
+        for (program, copy, _held) in &kept {
             // Only a program the installer left unable to start goes back: the rest of the app (its libraries,
             // `app.asar`) may already be the new version, and an old program beside them would break a Faber that runs.
             if same(program, copy).unwrap_or(false) || is_program(program) {
@@ -287,8 +500,8 @@ fn install_or_put_back(programs: &[&Path], dir: &Path, data: &Path, install: imp
 
 /// Copies each program into `dir` (as `KEPT`) and checks the copy. Returns the pairs (program, kept copy). Only a program
 /// after the first (the sidecar) may be missing; one that is there but cannot be read stops the install.
-fn keep(programs: &[&Path], dir: &Path) -> std::io::Result<Vec<(PathBuf, PathBuf)>> {
-    let mut kept: Vec<(PathBuf, PathBuf)> = Vec::new();
+fn keep(programs: &[&Path], dir: &Path) -> std::io::Result<Vec<(PathBuf, PathBuf, std::fs::File)>> {
+    let mut kept = Vec::new();
     let result = (|| {
         for (at, (program, name)) in programs.iter().zip(KEPT).enumerate() {
             match std::fs::symlink_metadata(program) {
@@ -305,10 +518,14 @@ fn keep(programs: &[&Path], dir: &Path) -> std::io::Result<Vec<(PathBuf, PathBuf
                     let _ = std::fs::remove_file(&copy);
                     return Err(error);
                 }
-                Ok(()) => kept.push((program.to_path_buf(), copy.clone())),
+                Ok(()) => {}
             }
-            if !same(program, &copy)? {
-                return Err(std::io::Error::other("the kept copy differs from the program"));
+            match verify_copy(program, &copy) {
+                Ok(held) => kept.push((program.to_path_buf(), copy, held)),
+                Err(error) => {
+                    let _ = std::fs::remove_file(copy);
+                    return Err(error);
+                }
             }
         }
         Ok(())
@@ -317,7 +534,8 @@ fn keep(programs: &[&Path], dir: &Path) -> std::io::Result<Vec<(PathBuf, PathBuf
         Ok(()) => Ok(kept),
         Err(error) => {
             // A copy that could not be finished (a full disk) leaves nothing of this attempt behind.
-            for (_, copy) in kept {
+            for (_, copy, held) in kept {
+                drop(held);
                 let _ = std::fs::remove_file(copy);
             }
             Err(error)
@@ -397,23 +615,40 @@ fn same(a: &Path, b: &Path) -> std::io::Result<bool> {
     }
 }
 
-fn run_installer(installer: &OsString, signature: &OsString, version: &OsString, folder: &Path, data: &Path) -> Installed {
-    let checked = || -> Result<std::fs::File, String> {
-        // Deny write and delete sharing until the verified executable has started.
-        let mut file = std::fs::OpenOptions::new().read(true).share_mode(1).open(installer).map_err(|e| e.to_string())?;
-        crate::release::verify_file(&mut file, signature.to_str().ok_or("invalid signature")?, version.to_str().ok_or("invalid version")?)?;
-        Ok(file)
-    };
-    let verified = match checked() {
-        Ok(file) => file,
-        Err(error) => {
-            crate::log(data, "install-failed", &error);
-            return Installed::NotRun;
-        }
-    };
+fn saved_switch(data: &Path, key: &str) -> bool {
+    let Ok(data) = data.canonicalize() else { return false };
+    let Ok(file) = open_plain(&data.join("settings.json"), false) else { return false };
+    owner(&file, false).is_ok()
+        && serde_json::from_reader::<_, serde_json::Value>(file.take(1024 * 1024))
+            .ok()
+            .and_then(|value| value.get(key).and_then(serde_json::Value::as_bool))
+            == Some(true)
+}
+
+fn authorized(current: &semver::Version, remote: &semver::Version, data: &Path) -> Result<(), String> {
+    if crate::is_upgrade(current, remote, saved_switch(data, "previews")) {
+        return Ok(());
+    }
+    Err("update is below the installed version floor or is not authorized".into())
+}
+
+fn run_installer(installer: &Path, folder: &Path, data: &Path, helper: &Path, version: &str) -> Installed {
     let began = Instant::now();
-    let spawned = Command::new(installer).raw_arg(installer_line(folder)).creation_flags(CREATE_NO_WINDOW).spawn();
-    drop(verified);
+    let staging = helper.parent().expect("the staged helper has a folder");
+    let temp = staging.to_str().map_or_else(|| staging.as_os_str().to_owned(), |path| crate::plain(path).into());
+    let plain = installer.to_str().map_or_else(|| installer.as_os_str().to_owned(), |path| crate::plain(path).into());
+    let spawned = Command::new(plain)
+        .raw_arg(installer_line(folder))
+        .creation_flags(CREATE_NO_WINDOW)
+        .env("FABER_UPDATE_GUARD", helper)
+        .env("FABER_UPDATE_TARGET_VERSION", version)
+        .env("FABER_UPDATE_DATA", data)
+        .env("TMP", &temp)
+        .env("TEMP", &temp)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
     match spawned {
         Ok(mut child) => wait_for_installer(data, &SystemClock(began), || child.try_wait()),
         Err(error) => {
@@ -425,6 +660,7 @@ fn run_installer(installer: &OsString, signature: &OsString, version: &OsString,
 
 fn wait_for_installer(data: &Path, clock: &impl Clock, query: impl FnMut() -> io::Result<Option<ExitStatus>>) -> Installed {
     match poll(clock, INSTALL_WAIT, query, |status| matches!(status, Ok(Some(_)))) {
+        Ok(Some(status)) if status.code() == Some(81) => Installed::NotRun,
         Ok(Some(status)) if status.success() => {
             crate::log(data, "installed", &format!("in {} ms", clock.now().as_millis()));
             Installed::Done
@@ -448,13 +684,32 @@ fn wait_for_installer(data: &Path, clock: &impl Clock, query: impl FnMut() -> io
 /// way (Faber opened while it waits): it is left whole, so its installer is not taken from under it.
 pub fn sweep() {
     sweep_in(&std::env::temp_dir());
+    if let Ok(root) = crate::fallback_staging_root()
+        && open_plain(&root, true).and_then(|root| owner(&root, true)).is_ok()
+    {
+        sweep_in(&root);
+    }
+}
+
+fn is_helper(path: &Path) -> bool {
+    path.file_name().and_then(OsStr::to_str).is_some_and(|name| {
+        name == COPY
+            || name
+                .strip_prefix("faber-update-")
+                .and_then(|suffix| suffix.strip_suffix(".exe"))
+                .is_some_and(|id| id.len() == 32 && uuid::Uuid::parse_str(id).is_ok())
+    })
 }
 
 fn sweep_in(temp: &Path) {
     for entry in std::fs::read_dir(temp).into_iter().flatten().flatten() {
         let path = entry.path();
         // A link (symlink or junction) named like our folders is not one of ours: it is left alone, never followed.
-        if entry.file_name().to_string_lossy().starts_with(FOLDER) && is_plain(&path, true) && is_free(&path.join(COPY)) {
+        if entry.file_name().to_string_lossy().starts_with(FOLDER)
+            && is_plain(&path, true)
+            && std::fs::read_dir(&path)
+                .is_ok_and(|files| files.flatten().filter(|entry| is_helper(&entry.path())).all(|entry| is_free(&entry.path())))
+        {
             let _ = std::fs::remove_dir_all(path);
         }
     }
@@ -478,7 +733,10 @@ fn copy_new(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 // Hold every path component so none can be rebound between checking the copy and starting it.
-fn hold_folders(path: &Path) -> std::io::Result<Vec<std::fs::File>> {
+pub(crate) fn hold_folders(path: &Path) -> std::io::Result<Vec<std::fs::File>> {
+    if !path.is_absolute() {
+        return Err(io::Error::other("expected an absolute update folder"));
+    }
     use std::os::windows::fs::MetadataExt;
     let mut folders: Vec<_> = path.ancestors().collect();
     folders.reverse();
@@ -564,6 +822,54 @@ mod tests {
     use std::io;
     use std::path::{Path, PathBuf};
     use std::time::Duration;
+
+    #[test]
+    fn a_leftover_helper_does_not_block_a_fresh_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        let old = dir.path().join(super::COPY);
+        std::fs::write(&source, b"new").unwrap();
+        std::fs::write(&old, b"old").unwrap();
+        let copy = super::HelperCopy::stage(&source, dir.path()).unwrap();
+        let fresh = copy.0.as_ref().unwrap();
+        assert!(super::is_helper(fresh));
+        assert_ne!(fresh, &old);
+        assert_eq!(std::fs::read(fresh).unwrap(), b"new");
+    }
+
+    #[test]
+    fn recovery_files_stay_locked_until_the_install_decision_finishes() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("app.exe");
+        let copy = temp.path().join(super::KEPT[0]);
+        std::fs::write(&source, b"fixture").unwrap();
+        let kept = super::keep(&[&source], temp.path()).unwrap();
+        assert!(std::fs::remove_file(&copy).is_err());
+        assert!(std::fs::OpenOptions::new().write(true).open(&copy).is_err());
+        drop(kept);
+        assert!(std::fs::remove_file(copy).is_ok());
+    }
+
+    #[test]
+    fn admission_refusal_cleans_the_helper_and_the_same_installer_can_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let installer = dir.path().join(super::INSTALLER);
+        let source = dir.path().join("host.exe");
+        let helper = dir.path().join(super::COPY);
+        std::fs::write(&installer, b"verified fixture").unwrap();
+        std::fs::write(&source, b"host fixture").unwrap();
+        let prepare = || super::Prepared { child: None, helper: super::HelperCopy::new(&source, helper.clone()).unwrap() };
+        let first = prepare();
+        assert_eq!(
+            super::flow::idle_install(|| true, || true, || Ok(()), || false, || panic!("stopped work"), || Ok(()), || {}),
+            super::flow::Idle::Waited
+        );
+        drop(first);
+        assert!(!helper.exists());
+        assert_eq!(std::fs::read(&installer).unwrap(), b"verified fixture");
+        let _retry = prepare();
+        assert_eq!(std::fs::read(&helper).unwrap(), b"host fixture");
+    }
 
     #[test]
     fn relaunch_waits_then_ends_a_hung_shell_before_launching() {
@@ -693,7 +999,7 @@ mod tests {
         assert_eq!(read_startup(&path).unwrap(), host);
         let filler = "x".repeat(crate::LOG_MAX - "\n".len() - host.len() - 1);
         // The byte window starts inside a multibyte character in the dropped line.
-        std::fs::write(&path, format!("{}é{filler}\n{host}", "old".repeat(crate::LOG_MAX))).unwrap();
+        std::fs::write(&path, format!("{}ÃƒÂ©{filler}\n{host}", "old".repeat(crate::LOG_MAX))).unwrap();
         assert!(read_startup(&path).unwrap() == host);
         let rest = "x".repeat(crate::LOG_MAX - host.len());
         std::fs::write(&path, format!("old\n{host}{rest}")).unwrap();
@@ -721,6 +1027,20 @@ mod tests {
             let args = [installer, signature, version, r"C:\Faber\faber.exe", r"C:\Faber Data", "tray", host].map(OsString::from);
             assert_eq!(finish(&args), 1);
         }
+    }
+
+    #[test]
+    fn a_handoff_needs_a_version_above_the_installed_floor_and_no_cross_channel_transition() {
+        let v = |s: &str| s.parse::<semver::Version>().unwrap();
+        let profile = tempfile::tempdir().unwrap();
+        let settings = profile.path().join("settings.json");
+        let (current, preview, stable) = (v("1.2.3-preview.1"), v("1.2.3-preview.2"), v("1.2.3"));
+        std::fs::write(&settings, r#"{"previews":true}"#).unwrap();
+        assert!(super::authorized(&current, &preview, profile.path()).is_ok());
+        std::fs::write(&settings, r#"{"previews":false}"#).unwrap();
+        assert!(super::authorized(&current, &preview, profile.path()).is_err());
+        assert!(super::authorized(&current, &stable, profile.path()).is_err());
+        assert!(super::authorized(&current, &v("1.2.4"), profile.path()).is_ok());
     }
 
     #[test]
@@ -808,8 +1128,8 @@ mod tests {
         junction::create(real.path(), &link).unwrap();
         let dir = OsString::from(r"/D=E:\Apps\Faber");
         assert_eq!(
-            start(&link.join("Faber-setup.exe"), "", "", &dir, data.path(), false),
-            Err("the update is not where it was left".into())
+            start(&link.join("Faber-setup.exe"), "", "", &dir, data.path(), false).err(),
+            Some(super::PrepareError::Invalid("the update is not where it was left".into()))
         );
         assert!(!real.path().join(COPY).exists(), "no copy of the program was made");
     }
@@ -865,7 +1185,10 @@ mod tests {
         let archive = temp.path().join("Faber-setup.exe");
         std::fs::write(&archive, b"PK\x03\x04").unwrap();
         let dir = OsString::from(r"/D=E:\Apps\Faber");
-        assert_eq!(start(&archive, "", "", &dir, data.path(), false), Err("the update is not an installer".into()));
+        assert_eq!(
+            start(&archive, "", "", &dir, data.path(), false).err(),
+            Some(super::PrepareError::Invalid("the update is not an installer".into()))
+        );
         assert!(start(&temp.path().join("missing.exe"), "", "", &dir, data.path(), false).is_err(), "no file, nothing to run");
         assert!(!temp.path().join(COPY).exists(), "no copy of the program was made for it");
     }
@@ -1065,5 +1388,14 @@ mod tests {
     fn the_copy_refuses_arguments_it_does_not_know() {
         assert_eq!(finish(&[]), 1);
         assert_eq!(finish(&[OsString::from("only"), OsString::from("three"), OsString::from("args")]), 1);
+    }
+
+    #[test]
+    fn installer_authorization_requires_the_live_hosts_commit() {
+        let mut output = Vec::new();
+        assert!(!super::acknowledged(&mut output, &[][..]));
+        assert_eq!(output, [super::ACK]);
+        assert!(super::acknowledged(Vec::new(), &[super::COMMIT][..]));
+        assert!(!super::acknowledged(Vec::new(), &[0][..]));
     }
 }

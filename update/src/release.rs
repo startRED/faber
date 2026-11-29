@@ -279,7 +279,11 @@ pub async fn download(platform: &Platform, version: &str, installer: &Path, prog
     let mut partial = Partial { path: installer, keep: false };
     let url = https_url(&platform.url)?;
     let response = client()?.get(url).send().await.map_err(|e| e.to_string())?.error_for_status().map_err(|e| e.to_string())?;
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(installer).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let file = faber_winproc::dev_security::create_private_file(installer);
+    #[cfg(not(windows))]
+    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(installer);
+    let mut file = file.map_err(|e| e.to_string())?;
     let bound = |comment: &str| binds_version(comment, version);
     let result = receive(&mut Body(response), &mut file, &platform.signature, PUBLIC_KEY, MAX_DOWNLOAD, progress, bound).await;
     drop(file);

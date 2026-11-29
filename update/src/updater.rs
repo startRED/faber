@@ -2,7 +2,7 @@
 //! the loop that keeps Faber updated, and the few calls the screen reaches through the shell.
 
 use crate::flow::{Idle, Release, fetch, idle_install};
-use crate::gate::{Who, admit, gate};
+use crate::gate::{Who, admit, confirm, gate};
 use crate::{Meter, Phase, Status, install_dir_arg, installer_path, log, may_install, release, tried};
 use std::any::Any;
 use std::ffi::OsString;
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
-use tokio::time::{Instant, sleep};
+use tokio::time::Instant;
 
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// After a check or a download that failed (offline, a PC that just woke up).
@@ -62,6 +62,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A downloaded update, kept on the disk until it installs: only its place and version stay in memory.
+#[derive(Clone)]
 struct Ready {
     version: String,
     installer: PathBuf,
@@ -80,6 +81,10 @@ struct Inner {
     /// The install at open, as the screen shows it: looking, downloading (how far), installing.
     stage: Mutex<Status>,
     ready: Mutex<Option<Ready>>,
+    #[cfg(windows)]
+    retry_prepare: Mutex<Option<Instant>>,
+    previews: AtomicBool,
+    preferences: tokio::sync::Notify,
     /// Held for the whole of a release look, the automatic one or the button's: only one runs at a time.
     look: tokio::sync::Mutex<()>,
     /// The person has typed, pasted or dropped something since Faber opened: a draft may exist only on the screen, so the
@@ -90,6 +95,20 @@ struct Inner {
 }
 
 impl Inner {
+    fn allowed(&self, version: &str) -> bool {
+        version.parse().is_ok_and(|remote| crate::is_upgrade(&self.current, &remote, self.previews.load(Ordering::Relaxed)))
+    }
+
+    fn discard_disallowed(&self) {
+        let mut ready = lock(&self.ready);
+        if ready.as_ref().is_some_and(|ready| !self.allowed(&ready.version)) {
+            let old = ready.take().unwrap();
+            drop(ready);
+            release::discard(&old.installer);
+            self.announce();
+        }
+    }
+
     fn note(&self, stage: &str, detail: &str) {
         log(&self.data_dir, stage, detail);
     }
@@ -145,11 +164,29 @@ struct Live {
     found: Mutex<Option<release::Found>>,
     /// The engine admission closed for the install (`App::close_engine`), held until the process ends.
     closed: Mutex<Option<Box<dyn Any + Send>>>,
+    shutting_down: AtomicBool,
+    #[cfg(windows)]
+    prepared: Mutex<Option<crate::handoff::Prepared>>,
 }
 
 impl Live {
     fn new(inner: &Arc<Inner>, reopen: Reopen) -> Self {
-        Self { inner: inner.clone(), reopen, found: Mutex::default(), closed: Mutex::default() }
+        Self {
+            inner: inner.clone(),
+            reopen,
+            found: Mutex::default(),
+            closed: Mutex::default(),
+            shutting_down: AtomicBool::new(false),
+            #[cfg(windows)]
+            prepared: Mutex::default(),
+        }
+    }
+
+    fn editing(&self, who: Who) -> bool {
+        let inner = &self.inner;
+        inner.draft_dirty.load(Ordering::SeqCst)
+            || (who == Who::Start && inner.touched.load(Ordering::SeqCst))
+            || (who == Who::Later && inner.app.window_visible())
     }
 
     /// Writes the failure to `update.log` and hands it back.
@@ -159,10 +196,21 @@ impl Live {
     }
 }
 
+impl Drop for Live {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        drop(lock(&self.prepared).take());
+        if lock(&self.closed).take().is_some() && !self.shutting_down.load(Ordering::Relaxed) {
+            gate().cancel_install();
+        }
+    }
+}
+
 impl Release for Live {
     async fn check(&self) -> Result<Option<String>, String> {
         let key = release::platform_key().ok_or_else(|| self.failed("check-setup-failed", "no installer for this system".into()))?;
-        let previews = self.inner.app.previews();
+        self.inner.discard_disallowed();
+        let previews = self.inner.previews.load(Ordering::Relaxed);
         let manifest = release::manifest(previews).await.map_err(|e| self.failed("check-failed", e))?;
         let found = release::newer(&manifest, key, &self.inner.current, previews)
             .map_err(|e| self.failed("check-failed", e))?
@@ -186,12 +234,19 @@ impl Release for Live {
             }
         };
         release::download(&found.platform, &found.version, &installer, progress).await.map_err(|e| self.failed("download-failed", e))?;
-        // A newer download replaces the one kept before, which would never install now.
-        let before = lock(&self.inner.ready).replace(Ready {
-            version: found.version,
-            signature: found.platform.signature,
-            installer: installer.clone(),
-        });
+        let mut ready = lock(&self.inner.ready);
+        if !self.inner.allowed(&found.version) {
+            drop(ready);
+            release::discard(&installer);
+            return Err("the update channel changed".into());
+        }
+        // Check the preference and publish Ready under the same lock used by preference cleanup.
+        let before = ready.replace(Ready { version: found.version, signature: found.platform.signature, installer: installer.clone() });
+        drop(ready);
+        #[cfg(windows)]
+        {
+            *lock(&self.inner.retry_prepare) = None;
+        }
         if let Some(before) = before.filter(|before| before.installer != installer) {
             release::discard(&before.installer);
         }
@@ -203,46 +258,88 @@ impl Release for Live {
         self.inner.set_stage(phase);
     }
 
+    fn prepare(&self) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            let ready =
+                lock(&self.inner.ready).as_ref().filter(|ready| self.inner.allowed(&ready.version)).cloned().ok_or("no eligible update")?;
+            let prepared = crate::handoff::start(
+                &ready.installer,
+                &ready.signature,
+                &ready.version,
+                &self.inner.install_dir,
+                &self.inner.data_dir,
+                self.reopen == Reopen::Tray,
+            );
+            match prepared {
+                Ok(prepared) => {
+                    *lock(&self.prepared) = Some(prepared);
+                    Ok(())
+                }
+                Err(crate::handoff::PrepareError::Invalid(error)) => {
+                    lock(&self.inner.ready).take();
+                    release::discard(&ready.installer);
+                    self.inner.preferences.notify_one();
+                    self.inner.announce();
+                    Err(self.failed("prepare-failed", error))
+                }
+                Err(crate::handoff::PrepareError::Retry(error)) => {
+                    *lock(&self.inner.retry_prepare) = Some(Instant::now() + RETRY_AFTER);
+                    Err(self.failed("prepare-failed", error))
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        Err("updates install on Windows only".into())
+    }
+
     fn reserve(&self, who: Who) -> bool {
         let inner = &self.inner;
-        let guard = admit(
-            &mut gate(),
-            who,
-            || inner.app.close_engine(who),
-            || inner.draft_dirty.load(Ordering::SeqCst) || (who == Who::Start && inner.touched.load(Ordering::SeqCst)),
-            || match lock(&inner.ready).as_ref() {
-                Some(ready) => tried::note_tried(&inner.data_dir, &ready.version),
-                None => Err(std::io::Error::other("no update is ready")),
-            },
-            || {
-                let _ = std::fs::remove_file(inner.data_dir.join(tried::TRIED_FILE));
-            },
-        );
+        if !lock(&inner.ready).as_ref().is_some_and(|ready| inner.allowed(&ready.version)) {
+            return false;
+        }
+        let guard = admit(&mut gate(), || inner.app.close_engine(who), || who != Who::Owner && self.editing(who));
         let Some(guard) = guard else { return false };
         *lock(&self.closed) = Some(guard);
         true
     }
 
+    fn confirm(&self, who: Who) -> bool {
+        let inner = &self.inner;
+        let slot = lock(&inner.ready);
+        let Some(ready) = slot.as_ref().filter(|ready| inner.allowed(&ready.version)) else { return false };
+        confirm(
+            who,
+            || self.editing(who),
+            || tried::note_tried(&inner.data_dir, &ready.version),
+            || {
+                let _ = std::fs::remove_file(inner.data_dir.join(tried::TRIED_FILE));
+            },
+        )
+    }
+
     fn shut_down(&self) {
+        self.shutting_down.store(true, Ordering::Relaxed);
         // The installer ends this process without a Quit, so the cleanup Quit does happens first.
         self.inner.app.shut_down(false);
     }
 
     fn install(&self) -> Result<(), String> {
-        let ready = lock(&self.inner.ready).take().ok_or("no update is ready")?;
+        lock(&self.inner.ready).take().ok_or("no update is ready")?;
         // The tried marker was written when the install was decided (`reserve`), before anything was closed.
         // Only a failure comes back: the process is gone otherwise. The update is dropped; the next check fetches it again.
         #[cfg(windows)]
         {
-            let (inner, tray) = (&self.inner, self.reopen == Reopen::Tray);
-            crate::handoff::start(&ready.installer, &ready.signature, &ready.version, &inner.install_dir, &inner.data_dir, tray)
-                .map_err(|e| self.failed("install-failed", e))?;
+            lock(&self.prepared)
+                .take()
+                .ok_or("installer is not prepared")?
+                .commit()
+                .map_err(|e| self.failed("install-failed", e.to_string()))?;
             self.end();
             Ok(())
         }
         #[cfg(not(windows))]
         {
-            let _ = ready;
             Err(self.failed("install-failed", "updates install on Windows only".into()))
         }
     }
@@ -318,11 +415,25 @@ fn install_when_idle(inner: &Arc<Inner>) {
     if !cfg!(windows) {
         return;
     }
+    let Ok(_look) = inner.look.try_lock() else { return };
+    inner.discard_disallowed();
     // Nobody is looking at the window: Faber comes back in the tray.
+    #[cfg(windows)]
+    if lock(&inner.retry_prepare).is_some_and(|retry| Instant::now() < retry) {
+        return;
+    }
     let live = Live::new(inner, Reopen::Tray);
     let version = || lock(&inner.ready).as_ref().map(|ready| ready.version.clone());
     let idle = || version().is_some_and(|v| may_install(true, false, inner.app.window_visible()) && !live.tried(&v));
-    idle_install(idle, || live.reserve(Who::Later), || live.shut_down(), || live.install(), || live.relaunch());
+    idle_install(
+        idle,
+        || live.reserve(Who::Later),
+        || live.prepare(),
+        || live.confirm(Who::Later),
+        || live.shut_down(),
+        || live.install(),
+        || live.relaunch(),
+    );
 }
 
 /// Never holds the opening screen: a release found at open is downloaded in the background like any later one, and the
@@ -338,8 +449,13 @@ async fn keep_updated(inner: Arc<Inner>) {
                 next_check = Instant::now() + next_check_delay(fetch(&Live::new(&inner, Reopen::Tray), START_CHECK, LATER_DOWNLOAD).await);
             }
         }
-        install_when_idle(&inner);
-        sleep(LOOK_EVERY).await;
+        if lock(&inner.ready).is_some() {
+            let install = inner.clone();
+            let _ = tokio::task::spawn_blocking(move || install_when_idle(&install)).await;
+        }
+        if tokio::time::timeout(LOOK_EVERY, inner.preferences.notified()).await.is_ok() {
+            next_check = Instant::now();
+        }
     }
 }
 
@@ -365,6 +481,7 @@ impl Updater {
         let Some(install_dir) = install_dir_arg(&install_dir.join("faber.exe"), &data_dir) else {
             return refuse("no-safe-folder", "Faber stays on this version");
         };
+        let previews = app.previews();
         Ok(Self(Arc::new(Inner {
             app,
             current,
@@ -372,6 +489,10 @@ impl Updater {
             install_dir,
             stage: Mutex::default(),
             ready: Mutex::default(),
+            #[cfg(windows)]
+            retry_prepare: Mutex::default(),
+            previews: AtomicBool::new(previews),
+            preferences: tokio::sync::Notify::new(),
             touched: AtomicBool::new(false),
             draft_dirty: AtomicBool::new(false),
             look: tokio::sync::Mutex::new(()),
@@ -381,6 +502,13 @@ impl Updater {
     /// Where the update is, for the screen.
     pub fn status(&self) -> Status {
         self.0.status()
+    }
+
+    pub fn update_previews(&self, previews: bool) {
+        if self.0.previews.swap(previews, Ordering::Relaxed) != previews {
+            self.0.discard_disallowed();
+            self.0.preferences.notify_one();
+        }
     }
 
     /// The screen saw the first input of the session: a draft may exist, so the install at open waits.
@@ -405,7 +533,8 @@ impl Updater {
     /// already runs, or an update is already kept.
     pub async fn check_now(&self) -> Result<Status, String> {
         let _look = self.0.look.try_lock().map_err(|_| "error.update.checkFailed")?;
-        if lock(&self.0.ready).is_none() && self.0.status().phase == Phase::None {
+        self.0.discard_disallowed();
+        if matches!(self.0.status().phase, Phase::None | Phase::Ready) {
             self.0.set_stage(Phase::Checking);
             let ok = fetch(&Live::new(&self.0, Reopen::Tray), START_CHECK, LATER_DOWNLOAD).await;
             self.0.set_stage(Phase::None);
@@ -419,6 +548,13 @@ impl Updater {
     /// "Update ready, restart": installs the kept update now, with the window as it is. Work that runs is cut, noted first so
     /// it goes on after the restart.
     pub async fn restart_now(&self) -> Result<(), String> {
+        let updater = self.clone();
+        tokio::task::spawn_blocking(move || updater.restart_ready()).await.map_err(|_| "error.update.failed".to_string())?
+    }
+
+    fn restart_ready(&self) -> Result<(), String> {
+        let _look = self.0.look.try_lock().map_err(|_| "error.update.busy")?;
+        self.0.discard_disallowed();
         if !cfg!(windows) || lock(&self.0.ready).is_none() {
             return Err("error.update.none".into());
         }
@@ -426,8 +562,19 @@ impl Updater {
         // first. A version tried a day ago does not stop it.
         let live = Live::new(&self.0, Reopen::Window);
         live.stage(Phase::Installing);
-        let shut_down = || self.0.app.shut_down(true);
-        match idle_install(|| true, || live.reserve(Who::Owner), shut_down, || live.install(), || live.relaunch()) {
+        let shut_down = || {
+            live.shutting_down.store(true, Ordering::Relaxed);
+            self.0.app.shut_down(true);
+        };
+        match idle_install(
+            || true,
+            || live.reserve(Who::Owner),
+            || live.prepare(),
+            || live.confirm(Who::Owner),
+            shut_down,
+            || live.install(),
+            || live.relaunch(),
+        ) {
             Idle::Installed => Ok(()),
             Idle::Waited => {
                 live.stage(Phase::None);
@@ -481,6 +628,24 @@ mod tests {
         let (data, program) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let updater = Updater::new(app.clone(), "0.4.0", data.path().to_path_buf(), program.path()).unwrap();
         (updater, data, program)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn invalid_public_staging_is_discarded_so_the_same_version_can_return() {
+        let app = Arc::new(Fake::default());
+        let (updater, data, _program) = updater(&app);
+        let installer = data.path().join("stage").join("Faber-setup.exe");
+        std::fs::create_dir(installer.parent().unwrap()).unwrap();
+        std::fs::write(&installer, b"not an executable").unwrap();
+        *lock(&updater.0.ready) = Some(Ready { installer: installer.clone(), version: "0.4.1".into(), signature: String::new() });
+        let live = Live::new(&updater.0, Reopen::Window);
+        assert!(live.prepare().is_err());
+        assert!(!installer.exists());
+        assert_eq!(updater.status().phase, Phase::None);
+        assert!(lock(&updater.0.retry_prepare).is_none());
+        assert!(newer_than_ready("0.4.1", lock(&updater.0.ready).as_ref()));
+        assert!(!live.tried("0.4.1"));
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -539,6 +704,10 @@ mod tests {
             install_dir: OsString::new(),
             stage: Mutex::default(),
             ready: Mutex::default(),
+            #[cfg(windows)]
+            retry_prepare: Mutex::default(),
+            previews: AtomicBool::default(),
+            preferences: tokio::sync::Notify::new(),
             touched: AtomicBool::new(false),
             draft_dirty: AtomicBool::new(false),
             look: tokio::sync::Mutex::new(()),
@@ -715,5 +884,22 @@ mod tests {
         release::discard(&old);
         assert!(!old.exists() && !old.parent().unwrap().exists(), "the file and its own folder go");
         release::discard(&old);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn turning_off_previews_discards_the_staged_preview_and_wakes_the_checker() {
+        let app = Arc::new(Fake::default());
+        let (updater, data, _program) = updater(&app);
+        let target = data.path().join("stage").join("setup.exe");
+        std::fs::create_dir(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, b"fixture").unwrap();
+        updater.update_previews(true);
+        updater.0.preferences.notified().await;
+        *lock(&updater.0.ready) = Some(Ready { version: "0.4.1-preview.1".into(), installer: target.clone(), signature: String::new() });
+        updater.update_previews(false);
+        assert!(!target.exists());
+        assert_eq!(updater.status(), Status::default());
+        assert!(tokio::time::timeout(Duration::from_millis(100), updater.0.preferences.notified()).await.is_ok());
     }
 }

@@ -62,6 +62,8 @@ mod locale;
 #[cfg(windows)]
 pub use locale::user_language;
 #[cfg(windows)]
+pub mod dev_security;
+#[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
 mod user_file;

@@ -68,35 +68,36 @@ pub enum Who {
     Owner,
 }
 
-/// The one admission of an install, all inside the gate's lock. `close` shuts the engine and the shell's work (None when
-/// something runs). Then, still under the lock and as late as possible, an unattended install reads whether the person has
-/// an unsent draft (`editing`, which the start also reads as any input since Faber opened) and whether its tried marker
-/// reached the disk (`mark`): in either case it gives way and the engine reopens. The draft is read once more after the
-/// marker is flushed, the last thing before the lock opens and the shutdown starts; a refusal there takes the marker back
-/// (`unmark`), so a draft does not cost the update a day. The person's own restart ignores all of it.
-pub fn admit<G>(
-    gate: &mut Gate,
-    who: Who,
-    close: impl FnOnce() -> Option<G>,
-    mut editing: impl FnMut() -> bool,
-    mark: impl FnOnce() -> std::io::Result<()>,
-    unmark: impl FnOnce(),
-) -> Option<G> {
+/// Reserves the setup and engine gates without stopping work. An unattended install first gives way to a draft.
+pub fn admit<G>(gate: &mut Gate, close: impl FnOnce() -> Option<G>, editing: impl FnOnce() -> bool) -> Option<G> {
     let mut closed = None;
     gate.reserve(|| {
-        let Some(guard) = close() else { return true };
-        if who == Who::Owner {
-            let _ = mark();
-        } else if editing() || mark().is_err() {
-            return true;
-        } else if editing() {
-            unmark();
+        if editing() {
             return true;
         }
-        closed = Some(guard);
-        false
+        closed = close();
+        closed.is_none()
     });
     closed
+}
+
+/// After the helper acknowledges, check the draft both before and after flushing the tried marker.
+pub fn confirm(who: Who, mut editing: impl FnMut() -> bool, mark: impl FnOnce() -> std::io::Result<()>, unmark: impl FnOnce()) -> bool {
+    if who == Who::Owner {
+        let _ = mark();
+    } else if editing() || mark().is_err() {
+        return false;
+    } else if editing() {
+        unmark();
+        return false;
+    }
+    true
+}
+
+impl Gate {
+    pub(crate) fn cancel_install(&mut self) {
+        self.installing = false;
+    }
 }
 
 #[cfg(test)]
@@ -106,7 +107,7 @@ fn setups_running() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Gate, SetupRunning, Who, admit, setups_running};
+    use super::{Gate, SetupRunning, Who, admit, confirm, setups_running};
     use std::cell::{Cell, RefCell};
 
     #[test]
@@ -149,25 +150,33 @@ mod tests {
         seen: &RefCell<Vec<&'static str>>,
     ) -> bool {
         let reads = Cell::new(0);
-        admit(
+        let read = || {
+            seen.borrow_mut().push("read draft");
+            reads.set(reads.get() + 1);
+            if reads.get() <= 2 { editing } else { late }
+        };
+        let guard = admit(
             gate,
-            who,
             || {
                 seen.borrow_mut().push("close");
                 closes.then_some("closed")
             },
-            || {
-                seen.borrow_mut().push("read draft");
-                reads.set(reads.get() + 1);
-                if reads.get() == 1 { editing } else { late }
-            },
+            || who != Who::Owner && read(),
+        );
+        let Some(_guard) = guard else { return false };
+        let allowed = confirm(
+            who,
+            read,
             || {
                 seen.borrow_mut().push("mark");
                 if marks { Ok(()) } else { Err(std::io::Error::other("disk")) }
             },
             || seen.borrow_mut().push("unmark"),
-        )
-        .is_some()
+        );
+        if !allowed {
+            gate.cancel_install();
+        }
+        allowed
     }
 
     #[test]
@@ -188,12 +197,12 @@ mod tests {
         assert!(admission(&mut gate, Who::Later, true, false, true, &seen));
         assert_eq!(
             *seen.borrow(),
-            ["close", "read draft", "mark", "read draft"],
+            ["read draft", "close", "read draft", "mark", "read draft"],
             "the draft is read again after the marker, as the last thing under the lock"
         );
         let (mut busy, seen) = (Gate::default(), RefCell::new(vec![]));
         assert!(!admission(&mut busy, Who::Later, false, false, true, &seen));
-        assert_eq!(*seen.borrow(), ["close"], "work that runs stops it before the draft or the marker are touched");
+        assert_eq!(*seen.borrow(), ["read draft", "close"], "work that runs stops it before the draft or the marker are touched");
     }
 
     #[test]
@@ -202,7 +211,7 @@ mod tests {
             let (mut gate, seen) = (Gate::default(), RefCell::new(vec![]));
             assert!(!admission_late(&mut gate, who, (true, false, true), true, &seen), "{who:?}");
             assert!(!gate.installing, "nothing is decided, so nothing shuts down");
-            assert_eq!(*seen.borrow(), ["close", "read draft", "mark", "read draft", "unmark"], "{who:?}");
+            assert_eq!(*seen.borrow(), ["read draft", "close", "read draft", "mark", "read draft", "unmark"], "{who:?}");
         }
         let (mut gate, seen) = (Gate::default(), RefCell::new(vec![]));
         assert!(admission_late(&mut gate, Who::Owner, (true, true, true), true, &seen), "the person's own restart still goes ahead");

@@ -22,10 +22,12 @@ pub trait Release {
     async fn download(&self) -> Result<(), String>;
     /// What the screen shows of the install at open (`Phase::None` when it ends).
     fn stage(&self, phase: Phase);
-    /// Decides the install, all at once (`admit`): nothing is running (an answer, a CLI
-    /// install), no unsent draft is on the screen, the tried marker is on the disk, and from here on nothing new may start.
-    /// False when anything stops it.
+    /// The helper verified and locked the installer. Preparing leaves the app and its work running.
+    fn prepare(&self) -> Result<(), String>;
+    /// Temporarily holds admission against new work. False while an unattended install must wait.
     fn reserve(&self, who: Who) -> bool;
+    /// Rechecks the channel and unsent input after preparation, then records the attempt.
+    fn confirm(&self, who: Who) -> bool;
     fn shut_down(&self);
     /// Starts the installer; only a failure comes back.
     fn install(&self) -> Result<(), String>;
@@ -79,7 +81,15 @@ async fn start_steps(release: &impl Release, check_wait: Duration, download_wait
         return Start::Unreachable;
     }
     release.stage(Phase::Installing);
-    match idle_install(|| true, || release.reserve(Who::Start), || release.shut_down(), || release.install(), || release.relaunch()) {
+    match idle_install(
+        || true,
+        || release.reserve(Who::Start),
+        || release.prepare(),
+        || release.confirm(Who::Start),
+        || release.shut_down(),
+        || release.install(),
+        || release.relaunch(),
+    ) {
         Idle::Installed => Start::Installed,
         // How Faber comes back is decided when it installs (`handoff`), so the kept update waits as it is.
         Idle::Waited => Start::Waits,
@@ -112,11 +122,19 @@ pub enum Idle {
 pub fn idle_install(
     idle: impl Fn() -> bool,
     reserve: impl FnOnce() -> bool,
+    prepare: impl FnOnce() -> Result<(), String>,
+    confirm: impl FnOnce() -> bool,
     shut_down: impl FnOnce(),
     install: impl FnOnce() -> Result<(), String>,
     relaunch: impl FnOnce(),
 ) -> Idle {
     if !idle() || !reserve() {
+        return Idle::Waited;
+    }
+    if prepare().is_err() {
+        return Idle::Failed;
+    }
+    if !confirm() {
         return Idle::Waited;
     }
     shut_down();
@@ -256,6 +274,7 @@ mod tests {
         typing_during_download: bool,
         /// This version was tried less than a day ago.
         tried: bool,
+        preparation: Result<(), String>,
         install: Result<(), String>,
         busy: Cell<bool>,
         editing: Cell<bool>,
@@ -272,6 +291,7 @@ mod tests {
                 work_during_download: false,
                 typing_during_download: false,
                 tried: false,
+                preparation: Ok(()),
                 install: Ok(()),
                 busy: Cell::new(false),
                 editing: Cell::new(false),
@@ -312,8 +332,16 @@ mod tests {
                 Phase::Ready => "ready",
             });
         }
+        fn prepare(&self) -> Result<(), String> {
+            self.seen.borrow_mut().push("prepare");
+            self.preparation.clone()
+        }
         fn reserve(&self, _: Who) -> bool {
             self.seen.borrow_mut().push("reserve");
+            !self.busy.get() && !self.editing.get()
+        }
+        fn confirm(&self, _: Who) -> bool {
+            self.seen.borrow_mut().push("confirm");
             !self.busy.get() && !self.editing.get()
         }
         fn shut_down(&self) {
@@ -326,6 +354,45 @@ mod tests {
         fn relaunch(&self) {
             self.seen.borrow_mut().push("relaunch");
         }
+    }
+
+    #[test]
+    fn an_idle_install_checks_admission_before_preparing_and_rechecks_after_ack() {
+        let paused = super::idle_install(
+            || true,
+            || false,
+            || panic!("busy app prepared an installer"),
+            || true,
+            || panic!("stopped work"),
+            || panic!("installed"),
+            || panic!("relaunched"),
+        );
+        assert_eq!(paused, super::Idle::Waited);
+
+        let prepared = std::cell::Cell::new(false);
+        let paused = super::idle_install(
+            || true,
+            || true,
+            || {
+                prepared.set(true);
+                Ok(())
+            },
+            || {
+                assert!(prepared.get());
+                false
+            },
+            || panic!("stopped work"),
+            || panic!("installed"),
+            || panic!("relaunched"),
+        );
+        assert_eq!(paused, super::Idle::Waited);
+    }
+
+    #[tokio::test]
+    async fn a_refused_preparation_leaves_work_and_the_app_running() {
+        let release = Fake { preparation: Err("refused".into()), ..Fake::found() };
+        assert_eq!(start(&release).await, Start::Failed);
+        assert_eq!(release.saw(), ["checking", "check", "downloading", "download", "installing", "reserve", "prepare", "none"]);
     }
 
     const WAIT: Duration = Duration::from_millis(50);
@@ -441,7 +508,10 @@ mod tests {
     async fn a_release_found_at_start_is_downloaded_and_installed_before_any_work() {
         let release = Fake::found();
         assert_eq!(start(&release).await, Start::Installed);
-        assert_eq!(release.saw(), ["checking", "check", "downloading", "download", "installing", "reserve", "shut down", "install"]);
+        assert_eq!(
+            release.saw(),
+            ["checking", "check", "downloading", "download", "installing", "reserve", "prepare", "confirm", "shut down", "install"]
+        );
     }
 
     #[tokio::test]

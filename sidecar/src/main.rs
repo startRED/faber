@@ -64,6 +64,9 @@ fn main() -> ExitCode {
         if args.first().is_some_and(|arg| arg == faber_update::handoff::FLAG) {
             return ExitCode::from(u8::try_from(faber_update::handoff::finish(&args[1..])).unwrap_or(1));
         }
+        if args.first().is_some_and(|arg| arg == faber_update::handoff::VERIFY_FLAG) {
+            return if faber_update::handoff::verify_commit(&args[1..]) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        }
     }
     // The engine starts a CLI through this very program on Windows (a guard that joins a job object first).
     if let Some(code) = faber_engine::proc::guard_mode() {
