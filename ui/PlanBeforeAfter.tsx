@@ -2,6 +2,9 @@ import { createMemo, createResource, createSignal, createUniqueId, For, onCleanu
 import { Portal } from 'solid-js/web';
 import { api, type Message } from './api.ts';
 import { Segmented } from './controls.tsx';
+import { PAGE_PICK, type PagePick } from './Composer.tsx';
+import { PictureCrop } from './PictureCrop.tsx';
+import { pictureDiff, showPictureChanges } from './picture-diff.ts';
 import { keepFocusIn } from './focus.ts';
 import { Icon } from './Glyphs.tsx';
 import { lang, t } from './i18n.ts';
@@ -43,6 +46,7 @@ export function PlanBeforeAfter(props: {
   onCleanup(() => controller.abort());
   let dialog: HTMLDialogElement | undefined;
   let close: HTMLButtonElement | undefined;
+  let previousDivider = 50;
 
   const calls = new Map<string, string[]>();
   const pictures = part.pictures ?? [];
@@ -68,10 +72,10 @@ export function PlanBeforeAfter(props: {
     const known = new Map(info?.looks.map((look) => [
       look.picture, look.screen === 'site.screen.phone' ? 'phone' as const : 'computer' as const,
     ]));
-    const [picture] = createResource(() => readPicture(conversationId, main, controller.signal, known.get(main)));
+    const [picture] = createResource(() => id === capture(before) || id === picked() ? main : false, (key) => readPicture(conversationId, key, controller.signal, known.get(key)));
     const sizes = new Set([id, ...known.keys(), ...variants]);
     sizes.delete(main);
-    const active = createMemo((opened) => opened || id === capture(before) || id === picked(), false);
+    const active = createMemo(() => id === capture(before) || id === picked());
     const [alternates] = createResource(() => active() && sizes.size ? [...sizes] : false, (keys) =>
       Promise.all(keys.map((key) => readPicture(conversationId, key, controller.signal, known.get(key)))));
     const available = createMemo(() => [picture(), ...(alternates() ?? [])].filter((item) => item !== undefined));
@@ -91,11 +95,36 @@ export function PlanBeforeAfter(props: {
   const pictureOf = (item: typeof first) => item.available().find((picture) => picture.device === screen())
     ?? (choice() ? undefined : item.available()[0]);
 
+  const [difference] = createResource(() => {
+    const a = pictureOf(first)?.src, b = pictureOf(selected())?.src;
+    return showPictureChanges() && both() && a && b ? [a, b] : false;
+  }, async ([a, b]) => {
+    const images = [new Image(), new Image()];
+    images[0]!.src = a!; images[1]!.src = b!;
+    try {
+      await Promise.all(images.map((image) => image.decode()));
+      const [left, right] = images;
+      if (left!.naturalWidth !== right!.naturalWidth || left!.naturalHeight !== right!.naturalHeight) return undefined;
+      const width = Math.min(400, left!.naturalWidth);
+      const height = Math.max(1, Math.round(left!.naturalHeight * width / left!.naturalWidth));
+      const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) return undefined;
+      try {
+        context.drawImage(left!, 0, 0, width, height); const before = context.getImageData(0, 0, width, height).data;
+        context.drawImage(right!, 0, 0, width, height); const after = context.getImageData(0, 0, width, height).data;
+        return { ...pictureDiff(before, after, width, height), width, height, a, b };
+      } finally { canvas.width = canvas.height = 0; }
+    } catch { return undefined; }
+    finally { images.forEach((image) => image.removeAttribute('src')); }
+  });
+
   onMount(() => {
     dialog?.showModal();
     close?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (dialog?.querySelector('.picture-crop button[aria-pressed="true"]')) return;
         e.preventDefault();
         e.stopPropagation();
         props.onClose();
@@ -121,7 +150,12 @@ export function PlanBeforeAfter(props: {
     <span class="before-after-unavailable" role="status">
       {t(item.loading() ? 'beforeAfter.loading' : 'site.step.noPicture')}
     </span>
-  }>{(picture) => <img src={picture().src} alt={label(before)} />}</Show>;
+  }>{(picture) => <div class="before-after-photo"><img src={picture().src} alt={label(before)} />
+    <Show when={!before && showPictureChanges() && difference() && !difference()!.almostEverything && difference()!.a === pictureOf(first)?.src && difference()!.b === pictureOf(selected())?.src}>
+      <svg class="before-after-marks" aria-hidden="true" viewBox={`0 0 ${difference()!.width} ${difference()!.height}`} preserveAspectRatio="xMidYMid meet">
+        <For each={difference()!.boxes}>{(box) => <rect x={box.x} y={box.y} width={box.width} height={box.height} />}</For>
+      </svg>
+    </Show></div>}</Show>;
   const time = createMemo(() => new Intl.DateTimeFormat(lang(), { timeStyle: 'medium' }));
   return <Portal>
     <dialog class="before-after" ref={(el) => { dialog = el; }} aria-labelledby={title} onCancel={(e) => { e.preventDefault(); props.onClose(); }}>
@@ -161,6 +195,14 @@ export function PlanBeforeAfter(props: {
           </Show>
         </div>
       </Show>
+      <Show when={showPictureChanges() && difference()?.almostEverything && difference()?.a === pictureOf(first)?.src && difference()?.b === pictureOf(selected())?.src}><p role="status">{t('beforeAfter.almostEverything')}</p></Show>
+      <Show when={both() && pictureOf(selected())}>{(picture) => <PictureCrop src={picture().src} partName={part.name}
+        target={() => dialog?.querySelector<HTMLElement>(screen() === 'phone' ? '.before-after-phones figure:last-child .before-after-photo' : '.before-after-overlay .before-after-photo') ?? undefined}
+        onActiveChange={(active) => { if (active) { previousDivider = divider(); setDivider(0); } else setDivider(previousDivider); }} onDone={(image, name) => {
+        const detail: PagePick = { conversationId, name: name ?? t('beforeAfter.point'), block: name ? t('beforeAfter.about', { name }) : '', image };
+        props.onClose();
+        queueMicrotask(() => document.dispatchEvent(new CustomEvent(PAGE_PICK, { detail })));
+      }} />}</Show>
       <div class="before-after-strip" role="group" aria-label={t('beforeAfter.captures')}>
         <For each={captures}>{(item, index) => {
           const latest = item.id === capture(after);

@@ -1,3 +1,6 @@
+import { Composer, PAGE_PICK, type PagePick } from '../../ui/Composer.tsx';
+import { PictureCrop } from '../../ui/PictureCrop.tsx';
+import { pictureDiff, setShowPictureChanges, showPictureChanges } from '../../ui/picture-diff.ts';
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { api, type AnswerPage, type Message, type PlanPart } from '../../ui/api.ts';
@@ -235,6 +238,7 @@ check('before-after: explicit before wins, ordered captures use call times and E
     equal(before?.src, desktop);
     ok(view.requested.includes('baseline'), 'the explicit before capture loads');
     strip[2]!.click();
+    await until(() => dialog.querySelector<HTMLImageElement>('.before-after-overlay img')?.src === middle, 'selected picture loads');
     equal(dialog.querySelector<HTMLImageElement>('.before-after-overlay img')?.src, middle);
     equal(strip[2]?.getAttribute('aria-pressed'), 'true');
     equal(strip.at(-1)?.getAttribute('aria-pressed'), 'false');
@@ -299,4 +303,84 @@ check('before-after: pictures delivered after closing do not start decoding', as
     view.close();
     HTMLImageElement.prototype.decode = original;
   }
+});
+
+check('picture changes: tolerance, boxes and the 40 percent limit', () => {
+  const before = new Uint8ClampedArray(100 * 100 * 4), after = before.slice();
+  after[0] = 20;
+  equal(pictureDiff(before, after, 100, 100).boxes.length, 0, 'antialiasing is ignored');
+  after[0] = 255;
+  equal(pictureDiff(before, after, 100, 100).boxes.length, 1, 'a change is marked');
+  after.fill(255);
+  const result = pictureDiff(before, after, 100, 100);
+  ok(result.almostEverything, 'a mostly changed picture is named');
+  equal(result.boxes.length, 0, 'a mostly changed picture has no marks');
+  equal(pictureDiff(before, after, 99, 100).boxes.length, 0, 'different sizes have no marks');
+  setShowPictureChanges(false);
+  equal(showPictureChanges(), false, 'the choice turns marks off');
+  setShowPictureChanges(true);
+});
+
+check('picture crop: Escape cancels and dragging returns a PNG', async () => {
+  const canvas = document.createElement('canvas'); canvas.width = 40; canvas.height = 40;
+  const source = canvas.toDataURL('image/png');
+  const host = document.createElement('div'); document.body.append(host);
+  let image: { mediaType: string; base64: string } | undefined;
+  const dispose = render(() => createComponent(PictureCrop, { src: source, partName: 'Header', onDone: (value) => { image = value; } }), host);
+  try {
+    const button = host.querySelector('button')!;
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    ok(host.querySelector('.picture-crop-image'), 'selection opened');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    ok(!host.querySelector('.picture-crop-image'), 'Escape cancels');
+    ok(!image, 'cancel does not attach');
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    const picture = host.querySelector('img')!;
+    await picture.decode();
+    const area = host.querySelector<HTMLElement>('.picture-crop-image')!;
+    const bounds = picture.getBoundingClientRect();
+    area.setPointerCapture = () => {};
+    area.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: bounds.left + 2, clientY: bounds.top + 2 }));
+    area.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: bounds.right - 2, clientY: bounds.bottom - 2 }));
+    equal((image as { mediaType: string } | undefined)?.mediaType, 'image/png', 'selection attaches PNG');
+  } finally { dispose(); host.remove(); canvas.width = canvas.height = 0; }
+});
+
+check('picture crop: the PNG and part name reach the right composer without losing its draft', async () => {
+  const key = 'picture-crop-check';
+  const host = document.createElement('div'); document.body.append(host);
+  const canvas = document.createElement('canvas'); canvas.width = 20; canvas.height = 20;
+  const source = canvas.toDataURL('image/png');
+  const dispose = render(() => [createComponent(Composer, { draftKey: key, vendors: ['codex'], options: [], choice: { vendor: 'auto' }, busy: false, placeholder: 'Ask', onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => {} }), createComponent(PictureCrop, { src: source, partName: 'Header', onDone: (image, name) => { const detail: PagePick = { conversationId: key, name: name!, block: `About '${name}': `, image }; document.dispatchEvent(new CustomEvent(PAGE_PICK, { detail })); } })], host);
+  try {
+    await until(() => host.querySelector('form')?.getAttribute('aria-busy') === 'false', 'composer ready');
+    const field = host.querySelector('textarea')!;
+    field.value = 'Keep this'; field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    host.querySelector<HTMLButtonElement>('.picture-crop button')!.click();
+    await until(() => host.querySelector('.thumb'), 'picture attached');
+    ok(field.value.includes('Keep this') && field.value.includes("About 'Header': "), 'draft and named line are kept');
+    equal(document.activeElement, field, 'the composer is focused');
+  } finally { dispose(); host.remove(); localStorage.removeItem('faber.unsent.' + key); canvas.width = canvas.height = 0; }
+});
+
+check('before-after: pointing keeps the picture in place and Escape cancels the overlay', async () => {
+  const view = mount(['old', 'new'], undefined, { old: desktop, new: desktop });
+  try {
+    const dialog = view.open();
+    await until(() => dialog.querySelector('.before-after-overlay img'), 'after picture');
+    const frame = dialog.querySelector<HTMLElement>('.before-after-wide')!;
+    const before = frame.getBoundingClientRect();
+    const button = dialog.querySelector<HTMLButtonElement>('.picture-crop button')!;
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    const after = frame.getBoundingClientRect();
+    equal(after.x, before.x, 'the picture stays horizontally in place');
+    equal(after.y, before.y, 'the picture stays vertically in place');
+    equal(after.width, before.width, 'the picture stays the same width');
+    equal(button.textContent, t('beforeAfter.cancelPoint'));
+    ok(dialog.querySelector('.picture-crop-hint')?.textContent?.includes(t('beforeAfter.pointHint')));
+    ok(dialog.querySelector('.before-after-overlay .picture-crop-overlay'), 'the selection is over the after picture');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    ok(dialog.isConnected, 'Escape keeps the comparison open');
+    equal(dialog.querySelector('.picture-crop-overlay'), null, 'Escape cancels selection');
+  } finally { view.close(); }
 });
