@@ -174,4 +174,4 @@ person's own process (`proc::spawn_check`): no window, its own kill-on-close job
 the project's folder or the conversation's copy. They can do what the person can do there. The isolated proof runner of
 R138 (Low integrity, a sandboxed clone) left with the missions it served (R215).
 
-Before-and-after outlines what changed (off in Settings > Projects; on by default) and can attach a selected region.
+Change outlines, the selected region and failed checks per part: [request map](request-map.md).

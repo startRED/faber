@@ -132,3 +132,33 @@ check('plan-map: a reopened parts-only conversation still shows the map when all
     equal(view.root.querySelectorAll('.plan-map-list .plan-map-part').length, 2, 'see the two parts folded behind the latest');
   } finally { view.close(); }
 });
+
+check('plan-map: failed checks show on the part under way and their count in the finished part', async () => {
+  const original = api.sitePicture;
+  api.sitePicture = async () => picture;
+  const plan = shared();
+  const view = mount({ ...plan, parts: plan.parts!.map((part) => part.id === 'open' ? { ...part, tries: 2 } : part) }, true);
+  try {
+    ok(view.root.querySelector('.plan-map-live strong')?.textContent?.endsWith(' · 2 tries failed, fixing'), 'the live line says the part is being fixed');
+    view.root.querySelector<HTMLButtonElement>('.plan-map-proof-toggle')!.click();
+    equal(view.root.querySelector('.plan-map-tries'), null, 'a part that passed first time shows no count');
+    view.root.querySelector<HTMLButtonElement>('.plan-map-proof-toggle')!.click();
+    view.setPlan({ ...plan, parts: plan.parts!.map((part) => part.id === 'open' ? { ...part, tries: 1 } : part) });
+    ok(view.root.querySelector('.plan-map-live strong')?.textContent?.endsWith(' · 1 try failed, fixing'), 'one try uses the singular');
+    view.setPlan({ ...plan, parts: plan.parts!.map((part) => part.id === 'open' ? { ...part, tries: 1, tries_passed: true } : part) });
+    ok(view.root.querySelector('.plan-map-live strong')?.textContent?.endsWith(' · 1 check failed before it passed'), 'approval ends the fixing message while the part is still now');
+    view.setPlan({ ...plan, parts: plan.parts!.map((part) =>
+      part.id === 'open' ? { ...part, state: 'redo', why: 'Search changed', tries: 2 } : part) });
+    ok(view.root.querySelector('.plan-map-live strong')?.textContent?.endsWith(' · 2 tries failed, fixing'), 'redo shows its count on the live line');
+    view.setPlan({ ...plan, parts: plan.parts!.map((part) => part.id === 'search' ? { ...part, tries: 1 } : part) });
+    equal(view.root.querySelector('.plan-map-live strong')?.textContent?.includes('failed'), false, 'no count without failures');
+    equal(view.root.querySelector('.plan-map-part[data-state="done"]')?.textContent?.includes('failed'), false, 'the block itself names no failures');
+    view.root.querySelector<HTMLButtonElement>('.plan-map-proof-toggle')!.click();
+    equal(view.root.querySelector('.plan-map-tries')?.textContent, '1 check failed');
+    view.setPlan({ ...plan, parts: plan.parts!.map((part) => part.id === 'search' ? { ...part, tries: 2, tries_passed: true } : part) });
+    equal(view.root.querySelector('.plan-map-tries')?.textContent, '2 checks failed before it passed');
+  } finally {
+    view.close();
+    api.sitePicture = original;
+  }
+});

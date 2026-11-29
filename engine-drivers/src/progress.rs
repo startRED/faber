@@ -364,6 +364,7 @@ fn merge_parts(before: Option<&Plan>, input: &Value, at: u64) -> Result<Vec<Plan
         if state == PartState::Done && (evidence.is_none() || (!same_done && !new_proof)) {
             return Err(format!("{NO_EVIDENCE}: marking part {id} done needs evidence"));
         }
+        let reset_tries = state == PartState::Missing && old_state.is_some_and(|old| old != state);
         let part = PlanPart {
             id,
             area,
@@ -376,6 +377,9 @@ fn merge_parts(before: Option<&Plan>, input: &Value, at: u64) -> Result<Vec<Plan
             since: had.filter(|p| p.state == state).map_or(at, |p| p.since),
             pictures: had.map_or_else(Vec::new, |p| p.pictures.clone()),
             before: before.or_else(|| had.and_then(|p| p.before.clone())),
+            tries: had.filter(|_| !reset_tries).map_or(0, |p| p.tries),
+            tries_passed: !reset_tries && had.is_some_and(|p| p.tries_passed),
+            tries_epoch: had.map_or(0, |p| p.tries_epoch) + u64::from(reset_tries),
         };
         if let Some(i) = index {
             parts[i] = part;
@@ -792,6 +796,27 @@ mod tests {
         assert!(
             super::plan(Some(&restored), &json!({"parts":[{"id":"a","removed":true}]}), 4).unwrap_err().starts_with("error.plan.noWhy")
         );
+    }
+
+    #[test]
+    fn plan_parts_keep_their_tries_through_done_and_redo_and_reset_only_when_missing_again() {
+        let mut plan = plan(None, &json!({"parts":[{"id":"a","area":"Cart","name":"Total","state":"now"}]}), 1).unwrap().unwrap();
+        plan.parts[0].tries = 2;
+        plan.parts[0].tries_passed = true;
+        let done = super::plan(Some(&plan), &json!({"parts":[{"id":"a","state":"done","evidence":"ran it"}]}), 2).unwrap().unwrap();
+        let redo = super::plan(Some(&done), &json!({"parts":[{"id":"a","state":"redo","why":"Total wrong"}]}), 3).unwrap().unwrap();
+        assert_eq!((done.parts[0].tries, redo.parts[0].tries), (2, 2));
+        assert!(done.parts[0].tries_passed && redo.parts[0].tries_passed);
+        let missing = super::plan(Some(&redo), &json!({"parts":[{"id":"a","state":"missing"}]}), 4).unwrap().unwrap();
+        assert_eq!(missing.parts[0].tries, 0);
+        assert!(!missing.parts[0].tries_passed);
+        assert!(!serde_json::to_string(&missing.parts[0]).unwrap().contains("tries"), "no tries are not stored");
+        let mut stored: PlanPart =
+            serde_json::from_value(json!({"id":"a","area":"Cart","name":"Total","state":"missing","since":1})).unwrap();
+        assert_eq!(stored.tries, 0, "older saved parts start with no tries");
+        assert!(!stored.tries_passed, "older saved parts have no recorded pass");
+        stored.tries = 1;
+        assert!(serde_json::to_string(&stored).unwrap().contains("\"tries\":1"));
     }
 
     #[test]

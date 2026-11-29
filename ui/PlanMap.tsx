@@ -37,7 +37,12 @@ function PlanMapLive(props: { current?: PlanPart; lastDone?: PlanPart }) {
   });
   return <p class="plan-map-live">
     <Show when={props.current}>{(part) =>
-      <strong>{t('planMap.current', { part: part().name, time: liveTime(part().since, clock()) })}</strong>
+      <strong>
+        {t('planMap.current', { part: part().name, time: liveTime(part().since, clock()) })}
+        <Show when={part().tries}>{(n) =>
+          <>{' · '}{t(part().tries_passed ? 'planMap.tries' : 'planMap.triesLive', { n: n() })}</>
+        }</Show>
+      </strong>
     }</Show>
     <Show when={props.lastDone}>{(part) =>
       <span>{t('planMap.lastWorking', { time: liveTime(part().since, clock()) })}</span>
@@ -112,6 +117,7 @@ function PartBlock(props: {
           ref={(el) => queueMicrotask(() => el.focus())}>
           <strong>{props.part.name}</strong>
           <Show when={props.part.evidence}><p>{props.part.evidence}</p></Show>
+          <Show when={props.part.tries}>{(n) => <p class="plan-map-tries">{t(props.part.tries_passed ? 'planMap.tries' : 'planMap.triesFailed', { n: n() })}</p>}</Show>
           <Show when={picture()}>{(src) =>
             <img src={src()} alt={t('planMap.screenshot', { part: props.part.name })} />
           }</Show>

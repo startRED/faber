@@ -3,7 +3,7 @@ import { en } from '../../ui/locales/en.ts';
 import { es } from '../../ui/locales/es.ts';
 import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
-import { amount, bytes, duration, fromEngine, lang, LANGUAGES, money, templates, useLanguage } from '../../ui/i18n.ts';
+import { amount, bytes, duration, fromEngine, lang, LANGUAGES, money, t, templates, useLanguage } from '../../ui/i18n.ts';
 import { keysOf } from '../../ui/keys.ts';
 import { mac } from '../../ui/WindowControls.tsx';
 import { check, deepEqual, ok } from './check.ts';
@@ -89,4 +89,21 @@ check('i18n: no text has a "?" where an accented letter was lost', () => {
 check('i18n: the "?" check finds the damage it was written for and leaves real questions alone', () => {
   for (const bad of ['Permiss?es no Chat', 'aprova??o antes', 'Faber n?a pas pu', 'le bac ? sable', 'Passer ? ce mode']) ok(damaged(bad), bad);
   for (const fine of ['Ça va ? Oui.', 'Delete this chat?', 'Wirklich löschen?', '¿Seguro?', 'Quoi ?', 'https://example.com/a?b=c']) ok(!damaged(fine), fine);
+});
+
+check('i18n: proof names failed checks in singular and plural in every language', () => {
+  const before = lang();
+  const expected = {
+    en: ['1 check failed before it passed', '2 checks failed before it passed', '1 check failed', '2 checks failed'],
+    'pt-BR': ['1 verificação falhou antes de passar', '2 verificações falharam antes de passar', '1 verificação falhou', '2 verificações falharam'],
+    es: ['1 comprobación falló antes de aprobarse', '2 comprobaciones fallaron antes de aprobarse', '1 comprobación falló', '2 comprobaciones fallaron'],
+    fr: ['1 vérification a échoué avant de réussir', '2 vérifications ont échoué avant de réussir', '1 vérification a échoué', '2 vérifications ont échoué'],
+    de: ['1 Prüfung ist vor dem Bestehen fehlgeschlagen', '2 Prüfungen sind vor dem Bestehen fehlgeschlagen', '1 Prüfung ist fehlgeschlagen', '2 Prüfungen sind fehlgeschlagen'],
+  };
+  try {
+    for (const { code } of LANGUAGES) {
+      useLanguage(code);
+      deepEqual([t('planMap.tries', { n: 1 }), t('planMap.tries', { n: 2 }), t('planMap.triesFailed', { n: 1 }), t('planMap.triesFailed', { n: 2 })], expected[code]);
+    }
+  } finally { useLanguage(before); }
 });

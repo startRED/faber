@@ -82,6 +82,7 @@ impl Core {
     pub(super) fn verify_call(&mut self, conv: &str, call: String, input: serde_json::Value) {
         let Some(l) = self.live.get(conv) else { return };
         let (sid, permissions) = (l.sid, l.permissions);
+        let part = self.verify_part(conv);
         let area = self.convs.get(conv).map_or(Area::Chat, |c| c.area);
         let prepared = verify::level(&input).and_then(|level| {
             if self.bench.off(BenchPart::Checks) || !self.offers_verify(area, permissions) {
@@ -99,6 +100,7 @@ impl Core {
             let outcome = pending.await;
             let Some(core) = me.upgrade() else { return };
             let mut core = core.lock().unwrap_or_else(|e| e.into_inner());
+            core.record_part_check(&conv, part.as_ref(), &outcome);
             core.answer_verify(&conv, sid, &call, outcome.ok(), outcome.text());
             core.rewind_checks_ended(&conv);
         });
@@ -136,6 +138,46 @@ impl Core {
         }
     }
 
+    /// The one part under way (now or redo), none when there is none or more than one: the rule browse pictures follow too.
+    fn verify_part(&self, conv: &str) -> Option<(String, u64)> {
+        let plan = self.convs.get(conv)?.plan.as_ref()?;
+        let mut active = plan.parts.iter().filter(|p| !p.removed && matches!(p.state, PartState::Now | PartState::Redo));
+        let first = active.next()?;
+        active.next().is_none().then(|| (first.id.clone(), first.tries_epoch))
+    }
+
+    /// Record one try for a failed check. A subsequent pass ends the fixing message on the part.
+    fn record_part_check(&mut self, conv: &str, part: Option<&(String, u64)>, outcome: &Outcome) {
+        let Some((id, epoch)) = part else { return };
+        if matches!(outcome.reason.as_deref(), Some("reason.verify.stopped" | "reason.verify.noChecks")) {
+            return;
+        }
+        let failed = outcome.checks.iter().any(|check| check.verdict == verify::Verdict::Failed);
+        let passed = !failed
+            && outcome.ok()
+            && outcome.checks.iter().any(|check| matches!(check.verdict, verify::Verdict::Passed | verify::Verdict::Unchanged));
+        if !failed && !passed {
+            return;
+        }
+        let Some(part) = self
+            .convs
+            .get_mut(conv)
+            .and_then(|c| c.plan.as_mut())
+            .and_then(|plan| plan.parts.iter_mut().find(|p| p.id == *id && p.tries_epoch == *epoch))
+        else {
+            return;
+        };
+        let tries = part.tries.saturating_add(u32::from(failed));
+        let tries_passed = passed && tries > 0;
+        if (tries, tries_passed) == (part.tries, part.tries_passed) {
+            return;
+        }
+        part.tries = tries;
+        part.tries_passed = tries_passed;
+        self.save(conv);
+        (self.emit)(AppEvent::Plan { conversation_id: conv.to_string(), plan: self.shown_plan(conv) });
+    }
+
     /// The answer goes back only to the process that asked: a conversation that was stopped or moved on drops it.
     fn answer_verify(&self, conv: &str, sid: u64, call: &str, ok: bool, text: String) {
         if let Some(l) = self.live.get(conv).filter(|l| l.sid == sid) {
@@ -147,6 +189,82 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn plan_parts_a_real_failure_counts_one_try_on_the_part_under_way_when_the_call_started() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let id = super::super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("turn", &[])]);
+        let run = |verdict, reason: Option<&str>| Outcome {
+            level: verify::Level::Fast,
+            checks: vec![verify::CheckResult { command: "npm test".into(), verdict, millis: 1, failures: vec![], summary: String::new() }],
+            millis: 1,
+            log: None,
+            reason: reason.map(str::to_string),
+        };
+        let tries = |core: &Core| core.convs[&id].plan.as_ref().unwrap().parts.iter().map(|p| p.tries).collect::<Vec<_>>();
+        engine.with(|core| {
+            let parts = serde_json::json!({"parts":[
+                {"id":"a","area":"Cart","name":"Total","state":"now"},
+                {"id":"b","area":"Cart","name":"Shipping","state":"missing"}
+            ]});
+            core.write_progress(&id, crate::progress::PLAN_TOOL, &parts).unwrap();
+            let started = core.verify_part(&id);
+            assert_eq!(started.as_ref().map(|(id, _)| id.as_str()), Some("a"));
+            // The plan moves on during the run: the failure still counts on the part the call started on.
+            let moved = serde_json::json!({"parts":[{"id":"a","state":"done","evidence":"ran it"},{"id":"b","state":"now"}]});
+            core.write_progress(&id, crate::progress::PLAN_TOOL, &moved).unwrap();
+            let mut failed = run(verify::Verdict::Failed, None);
+            failed.checks.push(failed.checks[0].clone());
+            core.record_part_check(&id, started.as_ref(), &failed);
+            let mut unfinished = run(verify::Verdict::NotFinished, None);
+            core.record_part_check(&id, started.as_ref(), &unfinished);
+            assert_eq!(tries(core), [1, 0], "an unfinished call does not count");
+            unfinished.checks.extend(run(verify::Verdict::Passed, None).checks);
+            core.record_part_check(&id, started.as_ref(), &unfinished);
+            assert_eq!(tries(core), [1, 0], "a partly finished call does not count");
+            assert!(!core.convs[&id].plan.as_ref().unwrap().parts[0].tries_passed);
+            core.record_part_check(&id, started.as_ref(), &run(verify::Verdict::Passed, None));
+            assert!(core.convs[&id].plan.as_ref().unwrap().parts[0].tries_passed);
+            core.record_part_check(&id, started.as_ref(), &run(verify::Verdict::Failed, Some("reason.verify.stopped")));
+            let none = Outcome { checks: vec![], ..run(verify::Verdict::Passed, Some("reason.verify.noChecks")) };
+            core.record_part_check(&id, started.as_ref(), &none);
+            core.record_part_check(&id, None, &run(verify::Verdict::Failed, None));
+            assert_eq!(tries(core), [1, 0], "only real failures count, never a stop, a pass or no checks");
+            assert!(core.convs[&id].plan.as_ref().unwrap().parts[0].tries_passed, "ignored results do not undo a pass");
+            let both = serde_json::json!({"parts":[{"id":"a","state":"redo","why":"Total wrong"}]});
+            core.write_progress(&id, crate::progress::PLAN_TOOL, &both).unwrap();
+            assert_eq!(core.verify_part(&id), None, "two parts under way: no part is counted");
+
+            let missing = |id: &str| serde_json::json!({"parts":[{"id":id,"state":"missing"}]});
+            core.write_progress(&id, crate::progress::PLAN_TOOL, &missing("b")).unwrap();
+            let old = core.verify_part(&id);
+            core.write_progress(&id, crate::progress::PLAN_TOOL, &missing("a")).unwrap();
+            core.record_part_check(&id, old.as_ref(), &failed);
+            assert_eq!(tries(core), [0, 0], "a check from before the reset cannot count on a missing part");
+
+            let again = serde_json::json!({"parts":[{"id":"a","state":"now"}]});
+            core.write_progress(&id, crate::progress::PLAN_TOOL, &again).unwrap();
+            core.record_part_check(&id, old.as_ref(), &failed);
+            assert_eq!(tries(core), [0, 0], "starting the part again does not revive an old check");
+            let restarted = core.verify_part(&id);
+            core.record_part_check(&id, restarted.as_ref(), &failed);
+            assert_eq!(tries(core), [1, 0], "a new check counts after the reset");
+            assert!(!core.convs[&id].plan.as_ref().unwrap().parts[0].tries_passed, "reset clears the previous pass");
+
+            core.record_part_check(&id, restarted.as_ref(), &run(verify::Verdict::Unchanged, None));
+            assert!(core.convs[&id].plan.as_ref().unwrap().parts[0].tries_passed, "a remembered pass ends fixing too");
+            core.record_part_check(&id, restarted.as_ref(), &failed);
+            assert_eq!(tries(core), [2, 0], "a later failure counts again");
+            assert!(!core.convs[&id].plan.as_ref().unwrap().parts[0].tries_passed, "a later failure resumes fixing");
+
+            let part = &mut core.convs.get_mut(&id).unwrap().plan.as_mut().unwrap().parts[0];
+            part.tries = u32::MAX - 1;
+            core.record_part_check(&id, restarted.as_ref(), &failed);
+            core.record_part_check(&id, restarted.as_ref(), &failed);
+            assert_eq!(tries(core), [u32::MAX, 0]);
+        });
+    }
 
     #[tokio::test]
     async fn turn_end_reports_once_with_or_without_legacy_checks_and_after_reloading() {

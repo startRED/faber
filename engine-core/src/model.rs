@@ -975,6 +975,15 @@ pub struct PlanPart {
     pub pictures: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
+    /// Agent verify calls that reported failures while this was the sole part under way.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tries: u32,
+    /// The latest conclusive verify passed after one or more recorded failures.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tries_passed: bool,
+    /// Invalidates pending verify results when the part becomes missing. Pending calls never survive a restart.
+    #[serde(skip)]
+    pub tries_epoch: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -312,6 +312,10 @@ export interface PlanPart {
   removed: boolean;
   pictures: string[];
   before?: string;
+  /** Agent verification calls that reported failures while this was the sole part under way. */
+  tries?: number;
+  /** The latest conclusive verification passed after failures. */
+  tries_passed?: boolean;
 }
 /** A project agent's plan for the request (engine `Plan`): it belongs to the conversation. */
 export interface Plan {
