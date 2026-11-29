@@ -98,13 +98,19 @@ pub(super) fn conclusion_line(c: &Conversation) -> Option<String> {
     }
 }
 
-/// One conclusion wake per request, and one more for each done conclusion refused for missing proof (at most
-/// `proof::MAX_ASKS` of those): the refusal reaches the agent only through this wake.
+fn small_project(c: &Conversation) -> bool {
+    c.area == Area::Project && fresh_plan(c).is_none_or(|plan| plan.size == crate::model::PlanSize::Small)
+}
+
+/// One closing request for small work, with proof retries for larger plans.
 fn conclusion_wake_left(c: &Conversation) -> bool {
     let replies = || c.messages.iter().rev().take_while(|m| m.role != Role::User || m.wake.is_some());
     let wakes = replies().filter(|m| m.wake.as_ref().is_some_and(|w| w.why == "wake.conclusion")).count();
     if wakes == 0 && !replies().any(|m| m.conclusion_requested) {
         return true;
+    }
+    if small_project(c) {
+        return false;
     }
     let last = c.messages.last();
     // Each proof refusal gets its reminder, after the first missing-conclusion one too; refusals stop at MAX_ASKS
@@ -261,7 +267,9 @@ impl Core {
         let root = self.live.get(conv).map(|l| l.cwd.to_string_lossy().into_owned()).unwrap_or_default();
         let Some(mut a) = crate::proof::assess(c, summary, &root) else { return Ok(()) };
         if !a.problems.is_empty() {
-            if crate::proof::refusals(c) < crate::proof::MAX_ASKS {
+            let refusals = crate::proof::refusals(c);
+            let retry = if small_project(c) { refusals == 0 && conclusion_wake_left(c) } else { refusals < crate::proof::MAX_ASKS };
+            if retry {
                 let refused = crate::proof::refusal(&a.problems);
                 let reply = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.role == Role::Assistant));
                 if let Some(m) = reply {
@@ -659,6 +667,7 @@ mod tests {
             let id = core.blank(Area::Chat, None);
             let c = core.convs.get_mut(&id).unwrap();
             c.area = Area::Project;
+            c.plan = Some(serde_json::from_value(json!({"size":"risky","steps":[],"at":2})).unwrap());
             c.messages.push(Message::new("u".into(), Role::User, "Fix a".into(), 1));
             let mut r = Message::new("r0".into(), Role::Assistant, String::new(), 2);
             r.tools = Some(vec![
@@ -703,10 +712,27 @@ mod tests {
     }
 
     #[test]
+    fn a_small_plan_gets_one_conclusion_request_even_when_a_later_done_lacks_proof() {
+        let mut c = conv(vec![person(), worked()]);
+        assert!(conclusion_wake_left(&c));
+        c.messages.push(
+            serde_json::from_value(json!({
+                "id":"wake", "role":"user", "text":"", "at":3, "wake":{"why":"wake.conclusion"}
+            }))
+            .unwrap(),
+        );
+        let mut unproven = worked();
+        unproven.conclusion_error = Some(format!("{}: run the tests", crate::proof::REFUSED));
+        c.messages.push(unproven);
+        assert!(!conclusion_wake_left(&c));
+    }
+
+    #[test]
     fn a_second_conclusion_reminder_follows_only_a_proof_refusal() {
         let wake: Message =
             serde_json::from_value(json!({"id": "w", "role": "user", "text": "", "at": 3, "wake": {"why": "wake.conclusion"}})).unwrap();
         let mut c = conv(vec![person(), worked()]);
+        c.plan = Some(serde_json::from_value(json!({"size":"risky","steps":[],"at":2})).unwrap());
         assert!(conclusion_wake_left(&c), "the first reminder");
         c.messages.push(wake);
         let mut again = worked();

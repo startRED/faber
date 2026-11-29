@@ -82,3 +82,15 @@ Two findings are the owner's to decide, because they change what a person gets:
 - `router`: with it off, Auto ran `gpt-6.2-sol` every time and the judge preferred that side 3 of 3, while each turn took
   about 15 s longer (median 71 s against 56 s, one model call fewer).
 - `title`: off saves one model call per conversation; the judge preferred the side with it on 2 of 3, on different models.
+
+### Measure closing checks on the 1.0 sample
+
+Use two clean checkouts of the same base, one before the plan-size changes and one with only those changes applied. This holds permissions, prompts, fixtures, proofs and admission constant. Use the same original eight request IDs from the [1.0 checklist](release-1.0.md), installed CLI versions, subscriptions, allowed vendors, pinned plain and judge profiles, and budgets in both runs. Keep quiet-account admission on. Run from each checkout's root with the F: build and temp paths set. Give each run its own ID and add the same model, effort and approved cap override flags to both.
+
+```bash
+node scripts/cargo.mjs run -p faber-engine --example bench -- --plain codex --vendors claude,codex --only organize-folder,plan-an-app,todo-app,research-with-sources,everyday-question,fix-invoice,migrate-settings,summarize-sales --dir F:/faber-bench --run-id checks-before
+```
+
+Use `checks-after` for the run with the patch. Append `--dry-run` to either command to verify the selection with no CLI or account. Compare the saved `inputs/` before taking the result as paired. Compare `results.json` by request, keeping every attempted project task in the costs and recording the independent win or tie with passing proof and completed work as approval. Divide total known Faber-side cost and observed first-time tokens by the approved project count, track cache reads separately, and report that count alongside the change. Also report the same metric for plain Codex on the matched requests to check the 70% goal. Treat absent costs as unknown and the CLI per-turn token totals as a lower bound until auxiliary review, helper and router tokens are captured. Keep judge spend separate from the work being compared.
+
+No live result is available from the local proofs. This run requires real installed CLIs, quota and an independent judge.
