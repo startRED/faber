@@ -109,6 +109,10 @@ Taken from Claude Code Projects and pushed further (AI proposal, not reviewed; r
   checked against past gaps first. The reviewer from the other vendor checks "assumed" against the diff. Built for a
   single project conversation (R571): a done after edits names each thing asked with its proof, Faber matches the
   proofs with what ran after the last edit, and an unproven done is refused twice, then shown as not confirmed.
+  What is left of the request (not done) sends the agent on by itself; what it leaves outside the request on purpose
+  (left out: a commit, an extra review or a check nobody asked for) does not, so a finished page is not reworked for
+  extras (bakery-dashboard bench, 2026-11-28: a second turn spent 36% of the run on them). Left out still shows in the
+  recap; a requested check that cannot run here is "could not reach", so it is never done.
 - **A canary before a batch.** When the lead fans out similar workers (one per repository, file, chapter or
   thumbnail), one runs first and passes its proof and a review from the other vendor; its mistakes become rules in
   the brief, then the rest start in parallel. Batches of three or fewer, or with a very cheap proof, skip it.

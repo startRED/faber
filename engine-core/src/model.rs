@@ -1119,6 +1119,10 @@ pub struct ConclusionSummary {
     /// What it could not get to (a key, a login, a file); never part of a done result (`building.md`, the missing-item gate).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub could_not_reach: String,
+    /// What the agent leaves outside the request on purpose: what cannot be checked here (a screen reader, another device)
+    /// and what nobody asked for (a commit, an extra mode). Unlike `not_done`, it never sends the agent on (`carry_on.rs`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub left_out: String,
 }
 
 /// One thing the person asked and the receipt the agent names for it: a command it ran, `verify`, or `look` for a page or
