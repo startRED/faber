@@ -5,11 +5,14 @@ import { t } from './i18n.ts';
 import type { RunningItem } from './api.ts';
 import { elapsed, waitingOnWords } from './running.ts';
 
-// The quiet line in the foot of a reply (docs/design/layout.md, "Answers"): whether the agent is still at work or
-// finished, how long it worked, and, on the newest reply only, how long ago it last changed.
+// The quiet line in the foot of a reply (docs/design/layout.md, "Answers"): that it finished, how long it worked, and, on the
+// newest reply only, how long ago it last changed; while it works, only a quiet stretch.
 
 /** A reply that worked less than this says nothing of its work: "Done" next to a short answer would only be noise. */
 const WORK_MIN_MS = 60_000;
+/** A reply at work says nothing in its foot until it went this long without a change: the top bar and its own live line already
+ * say it works (R593); a quiet stretch is what the person cannot see anywhere else. */
+const QUIET_MS = 2 * 60_000;
 /** Past a day the age is the sidebar's to tell, not the foot's. */
 const AGE_MAX_MS = 24 * 3_600_000;
 const [now, setNow] = createSignal(Date.now());
@@ -56,9 +59,15 @@ export function footText(m: Message, last: boolean, at: number, row?: RunningIte
   const done = finished(m);
   const going = done && last ? stillGoing(row, at) : undefined;
   if (going) return going;
-  const parts = [t(done ? 'foot.done' : 'foot.working')];
+  if (!done) {
+    const from = last ? ageFrom(m) : undefined;
+    if (from === undefined || at - from < QUIET_MS || at - from >= AGE_MAX_MS) return '';
+    const e = elapsed(from, at);
+    return t('foot.quiet', { time: t(e.key, { n: e.n }) });
+  }
+  const parts = [t('foot.done')];
   const worked = (m.finishedAt ?? m.movedAt ?? m.at) - m.at;
-  if (done && worked >= WORK_MIN_MS) {
+  if (worked >= WORK_MIN_MS) {
     const e = elapsed(0, worked);
     parts.push(t('foot.work', { time: t(e.key, { n: e.n }) }));
   }

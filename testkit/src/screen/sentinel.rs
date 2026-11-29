@@ -1166,11 +1166,73 @@ fn seed_owner(ctx: &mut Ctx) -> Result<Launch> {
         if i == 3 {
             body["context"] = json!({ "used": 150_000, "window": 300_000 });
         }
+        // The project conversation the critique opens is the owner's busy one: an agent that started two conversations,
+        // then a Keep going run of Faber's own messages (a nudge, their reports, a question) before its answer.
+        if i == 0 {
+            busy(&mut body, at);
+        }
         std::fs::write(folder.join(format!("o{i}.json")), body.to_string()).map_err(|e| e.to_string())?;
     }
+    let child = |id: &str, title: &str, at: u64, wait: Option<Value>| {
+        let mut body = json!({ "id": id, "title": title, "area": "project", "projectId": "iridium", "startedBy": "o0", "sessions": {},
+            "createdAt": at, "updatedAt": at, "messages": [{ "id": format!("{id}-q"), "role": "user", "text": title, "at": at, "status": "done" },
+                { "id": format!("{id}-a"), "role": "assistant", "text": "Feito.", "at": at, "status": "done", "vendor": "codex", "model": "gpt-6.1-terra" }] });
+        if let Some(wait) = wait {
+            body["waitingOn"] = wait;
+        }
+        std::fs::write(folder.join(format!("{id}.json")), body.to_string()).map_err(|e| e.to_string())
+    };
+    let at = now - 3_600_000 + 60_000;
+    child("o0c1", "Refazer a tela inicial", at, None)?;
+    child("o0c2", "Conferir os testes", at, Some(json!({ "note": "rodando a suíte", "since": at, "until": now + 86_400_000 })))?;
     let mut launch = claude_chat(ctx);
     launch.git_bin = fixture.git_bin;
     Ok(launch)
+}
+
+/// A turn that handed work to two conversations, then Faber's own run around it: Keep going's nudge, four reports passed on and a
+/// question from another conversation, each answered with nothing to show, and the answer that closed the run.
+fn busy(body: &mut Value, at: u64) {
+    let faber = |what: &str, why: Option<&str>, sent: &str| {
+        let mut act = json!({ "kind": "wake", "actor": { "who": "faber" }, "what": what, "sent": sent });
+        if let Some(why) = why {
+            act["why"] = json!(why);
+        }
+        if what == "wake.keepGoing" {
+            act["change"] = json!("keepGoing");
+        }
+        act
+    };
+    let started = |id: &str, child: &str| {
+        json!({ "id": id, "name": "Conversation", "input": { "action": "start", "title": child }, "ok": true,
+        "output": format!("{{\"childId\":\"{child}\"}}") })
+    };
+    let mut messages = vec![
+        json!({ "id": "o0-q", "role": "user", "text": "Quero uma reformulação completa do Iridium, com a tela inicial nova e os testes em dia.", "at": at, "status": "done" }),
+        json!({ "id": "o0-a", "role": "assistant", "at": at + 1_000, "status": "done", "vendor": "claude", "model": "claude-opus-5-5", "effort": "high",
+            "text": "Dividi o trabalho em duas partes, cada uma na sua conversa.", "tools": [started("t1", "o0c1"), started("t2", "o0c2")] }),
+    ];
+    let wakes = [
+        ("wake.keepGoing", Some("act.why.keepGoing"), "Continue de onde parou."),
+        ("wake.childDone", Some("act.why.childDone"), "Relatório: a tela inicial nova está pronta."),
+        ("wake.childDone", Some("act.why.childDone"), "Relatório: a suíte passou na primeira parte."),
+        ("wake.childDone", Some("act.why.childDone"), "Relatório: os testes de tela foram atualizados."),
+        ("wake.childDone", Some("act.why.childDone"), "Relatório: nada mais a fazer nesta parte."),
+        ("wake.asked", Some("act.why.asked"), "A outra conversa pergunta: posso apagar o tema antigo?"),
+    ];
+    for (n, (what, why, sent)) in wakes.into_iter().enumerate() {
+        let t = at + 60_000 * (n as u64 + 1);
+        messages.push(json!({ "id": format!("o0-w{n}"), "role": "user", "text": sent, "at": t, "status": "done", "wake": { "why": what },
+            "acts": [faber(what, why, sent)] }));
+        let text = if n == 5 {
+            "As duas partes terminaram: a tela inicial nova está no ar e a suíte passa. Respondi à outra conversa que o tema antigo pode sair."
+        } else {
+            ""
+        };
+        messages.push(json!({ "id": format!("o0-r{n}"), "role": "assistant", "at": t + 1_000, "finishedAt": t + 30_000, "status": "done",
+            "vendor": "claude", "model": "claude-opus-5-5", "effort": "high", "text": text }));
+    }
+    body["messages"] = json!(messages);
 }
 
 /// The names the person gave that the screens may show: the projects and the conversations.
@@ -1316,6 +1378,15 @@ fn composition(ctx: &mut Ctx) -> Result {
         settle(page)?;
         compose(page, &format!("{config}, conversation"), &mut found)?;
         ctx.shot(&mut app, &format!("critique-conversation-{size}"))?;
+
+        let page = &mut app.page;
+        page.click(&projects)?;
+        page.click(&css(".prow .item").has_text("Iridium"))?;
+        page.click(&css(".item").has_text(OWNED[0].0))?;
+        page.wait_visible(&css(".col > article.ai"))?;
+        settle(page)?;
+        compose(page, &format!("{config}, project conversation"), &mut found)?;
+        ctx.shot(&mut app, &format!("critique-project-conversation-{size}"))?;
 
         let page = &mut app.page;
         page.press("Control+,")?;

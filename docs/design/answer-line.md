@@ -23,10 +23,11 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
   that answers a press (copy turns into a check for 1.6 s, read aloud into a stop square while speaking) cross-fades
   with a small scale. Read aloud uses the browser's voice for the screen language and skips code blocks.
 - The same line carries the reply's state (the owner, 2026-10-18: "you should have said you finished"), after the buttons, in the
-  quiet ink and the small size, cut with an ellipsis before it pushes a button: "Working" while the agent writes or works,
-  then "Done", "Done · 12 min of work" once the work took a minute or more, and on the newest reply "· updated 3 min ago"
-  ("just now" under a minute, none past a day). A working reply shows only this text in the row; the buttons join it when
-  done, so the row does not grow. The agent is done when its last message ended and no tool call of the reply is open,
+  quiet ink and the small size, cut with an ellipsis before it pushes a button: nothing while the agent writes or works
+  (the topbar and the reply's live line say it, R593) until the newest reply went two minutes without a change ("No change
+  for 3 min"), then "Done", "Done · 12 min of work" once the work took a minute or more, and on the newest reply "· updated
+  3 min ago" ("just now" under a minute, none past a day). A working reply shows only that text in the row; the buttons join
+  it when done, so the row does not grow. The agent is done when its last message ended and no tool call of the reply is open,
   though the CLI may close its turn up to a minute later (its Stop hooks): from then the buttons appear, the running
   column and the topbar's count leave it out, and the composer reads Send,
   where a message waits in the queue. More words after that undo it. The age ticks once a minute on the newest reply only,

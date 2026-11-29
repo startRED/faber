@@ -2212,22 +2212,26 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .child-conversation :is(b, span) { min-width: 0; overflow-wrap: anywhere; }
 .conversation-wait { margin: 6px 0; color: var(--ink-2); font-size: var(--fs-ui); line-height: 1.4; overflow-wrap: anywhere; white-space: normal; }
 .conversation-wait.wait-attention, .child-conversation .wait-attention, .vm .verb.wait-attention, .woke.wait-attention { color: var(--amber-ink); }
-.item:has(.conversation-wait) { height: auto; min-height: calc(var(--h-sm) + 2px * var(--dens)); padding-block: 7px; align-items: flex-start; }
-.item .conversation-wait { display: block; margin: 3px 0 0; }
+/* A sidebar row is its title (R593): a wait's words are its tooltip and its screen-reader name, and a small mark says it waits,
+   amber when the wait needs a look. A border, so forced colours still draw it. */
+.item .conversation-wait { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.item:has(.conversation-wait)::after { content: ''; flex: none; width: 0; height: 0; margin-left: auto; border: 3px solid var(--ink-3); border-radius: 50%; }
+.item:has(.conversation-wait.wait-attention)::after { border-color: var(--amber-ink); }
 .faber-act { min-width: 0; color: var(--ink-3); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .faber-act-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
 .faber-act-line .i { flex: none; }
 .faber-act-line button { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.faber-act details { margin-left: 22px; }
 /* What Faber said opens from a quiet word under the line, not from a full-width box between the answer's paragraphs. */
 .faber-act .disclosure { background: transparent; color: var(--ink-3); }
 .faber-act .disclosure summary { width: fit-content; gap: 6px; padding: 2px 6px; margin-inline-start: -6px; border-radius: var(--r-xs); }
 .faber-act .disclosure summary:hover { background: var(--s1); }
 .faber-act .disclosure summary::after { margin: -2px 0 0; }
 .faber-act-sent { margin-block: 4px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--s1); color: var(--ink-2); }
-/* Helpers handed out together: one line, opening to each helper and what Faber told it. */
+/* Faber's acts around a turn: one closed line that counts them, opening to each act and what Faber said (R593). */
 .faber-act-group > summary { width: fit-content; padding: 2px 6px; margin-inline-start: -6px; border-radius: var(--r-xs); list-style: none; transition: background-color var(--dur-fast) var(--ease); }
 .faber-act-group > summary::-webkit-details-marker { display: none; }
+/* Auto's live "choosing" row is as tall as the closed line that replaces it, so nothing under it moves. */
+.faber-act.choosing > .faber-act-line { padding-block: 2px; }
 .faber-act-group > summary:hover { background: var(--s1); }
 .faber-act-group > summary::after { content: ''; flex: none; align-self: center; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; opacity: 0.6; transform: rotate(-45deg); transition: transform var(--dur-ui) var(--ease); }
 .faber-act-group[open] > summary::after { transform: rotate(45deg); }

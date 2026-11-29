@@ -12,10 +12,12 @@ const START = 1_700_000_000_000;
 const reply = (over: Partial<Message> = {}): Message => ({ id: 'r', role: 'assistant', at: START, status: 'streaming', text: 'Done.', ...over });
 const row = (over: Partial<RunningItem> = {}): RunningItem => ({ conversationId: 'c1', turnId: 'r', title: 'A', area: 'project', state: 'working', since: START, permissions: [], ...over });
 
-check('foot: a reply says plainly whether the agent is at work or finished, and how long ago it last changed', () => {
+check('foot: a reply at work says nothing until it goes quiet; a finished one says so and how long ago it last changed', () => {
   const working = reply({ movedAt: START + 5 * MIN });
-  equal(footText(working, true, START + 5 * MIN + 30_000), `${t('foot.working')} · ${t('foot.justNow')}`);
-  equal(footText(working, true, START + 8 * MIN), `${t('foot.working')} · ${t('foot.updated', { time: '3 min' })}`, 'a reply that went quiet says for how long');
+  equal(footText(working, true, START + 5 * MIN + 30_000), '', 'the top bar and the live line already say it works');
+  equal(footText(working, true, START + 6 * MIN + 59_000), '', 'under two minutes of quiet is still work going on');
+  equal(footText(working, true, START + 8 * MIN), t('foot.quiet', { time: '3 min' }), 'a reply that went quiet says for how long');
+  equal(footText(working, false, START + 8 * MIN), '', 'only the newest reply');
   // The agent finished but the CLI has not closed its turn: it reads as done, with the work that took 12 minutes.
   const finished = reply({ movedAt: START + 12 * MIN, finishedAt: START + 12 * MIN });
   equal(footText(finished, true, START + 15 * MIN), `${t('foot.done')} · ${t('foot.work', { time: '12 min' })} · ${t('foot.updated', { time: '3 min' })}`);
@@ -31,14 +33,14 @@ check('foot: an older reply keeps its state and work but shows no age; a short o
   equal(footText(reply({ status: 'error', movedAt: START }), true, START), '', 'an error has its own note');
 });
 
-check('foot: in a thread the newest reply reads working, then done the moment the agent finishes, and its age moves with the clock', () => {
+check('foot: in a thread the newest reply says nothing while it works, then done the moment the agent finishes, and its age moves with the clock', () => {
   const root = document.createElement('div');
   document.body.append(root);
   const [message, setMessage] = createSignal<Message>(reply({ at: Date.now(), movedAt: Date.now() }));
   const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'c1', options: [], onBranch: () => {} }), root);
   const foot = () => root.querySelector<HTMLElement>('.ai .foot')?.textContent;
   try {
-    equal(foot(), `${t('foot.working')} · ${t('foot.justNow')}`);
+    equal(foot(), undefined, 'at work, the foot says nothing');
     equal(root.querySelector('.ai .actions'), null, 'no copy or retry while it works: the finished row is not there yet');
     ok(root.querySelector('.ai .cursor'), 'the cursor blinks while it works');
     // The agent says all it will say; the CLI is still closing its turn (the status stays streaming).
@@ -54,7 +56,9 @@ check('foot: in a thread the newest reply reads working, then done the moment th
     equal(foot(), `${t('foot.done')} · ${t('foot.updated', { time: '4 min' })}`);
     // More words after it mean it was not done.
     setMessage(reply({ at: message().at, movedAt: finishedAt + 4 * MIN, finishedAt: undefined }));
-    equal(foot(), `${t('foot.working')} · ${t('foot.justNow')}`);
+    equal(foot(), undefined, 'at work again');
+    setAgeNow(finishedAt + 7 * MIN);
+    equal(foot(), t('foot.quiet', { time: '3 min' }), 'until it goes quiet');
   } finally {
     dispose();
     root.remove();

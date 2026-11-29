@@ -14,15 +14,15 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** The screens the composition scenario photographs, by the name its photos start with. */
-export const SCREENS = ['chat-home', 'project-home', 'conversation', 'settings'];
+export const SCREENS = ['chat-home', 'project-home', 'conversation', 'project-conversation', 'settings'];
 
 const ALL = 'all';
 /** Which main screens a changed file can change. A file of the screen not named here may change any of them. */
 const TOUCHES = [
   [/^ui\/(Welcome|Hole|Ambient|Ghost|Mark)\.tsx$/, ['chat-home', 'project-home']],
   [/^ui\/(Projects|ProjectSettings)\.tsx$/, ['project-home', 'settings']],
-  [/^ui\/Composer\.tsx$/, ['chat-home', 'project-home', 'conversation']],
-  [/^ui\/(Thread|Markdown|Steps)\.tsx$|^ui\/worklog\.ts$/, ['conversation']],
+  [/^ui\/Composer\.tsx$/, ['chat-home', 'project-home', 'conversation', 'project-conversation']],
+  [/^ui\/(Thread|Markdown|Steps|FaberAct|Run|Team|Details)\.tsx$|^ui\/(worklog|foot)\.ts$/, ['conversation', 'project-conversation']],
   [/^ui\/Settings[A-Za-z]*\.tsx$/, ['settings']],
   [/^ui\/|^src-tauri\/src\/themes\.json$|^index\.html$/, [ALL]],
 ];

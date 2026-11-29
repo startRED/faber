@@ -4,6 +4,7 @@ import {
   api,
   errorText,
   type Choice,
+  type FaberAct,
   type Message,
   type Plan,
   type QueuedTurn,
@@ -1322,6 +1323,21 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
   // and if the newest turns had nothing for the person, the last turn of the run with content stays open below the header.
   const runs = createMemo(() => runsOf(props.messages, drawn));
   const hidden = createMemo(() => folded(new Map([...runs()].filter(([, run]) => run.replies.at(-1)! < (props.until ?? Infinity)))));
+  // Faber's acts on the messages it sent by itself, one line for each run of them with nothing drawn between (R593). The acts of
+  // a Keep going run are inside its block, never in the thread.
+  const actLines = createMemo(() => {
+    const inRun = new Set([...runs().values()].flatMap((run) => run.replies.map((at) => at - 1)));
+    const lines = new Map<number, FaberAct[]>();
+    let line: FaberAct[] | undefined;
+    props.messages.forEach((m, at) => {
+      if (m.role === 'assistant') {
+        if (runs().has(at) || (drawn(m, at) && !hidden().has(at))) line = undefined;
+      } else if (!m.wake || inRun.has(at) || !m.acts?.length) line = undefined;
+      else if (line) line.push(...m.acts);
+      else lines.set(at, line = [...m.acts]);
+    });
+    return lines;
+  });
   // The questions Faber answered in a run, on its shown reply.
   const answered = (at: number) => {
     const run = runs().get(at);
@@ -1357,7 +1373,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
             fallback={
               <Show when={!hidden().has(at())}>
                 <Show when={runs().get(at())}>
-                  {(run) => <RunBlock messages={props.messages} run={run()} shown={at()} plan={props.plan} earlier={earlier} reveal={props.searchIndex} from={props.from} offset={props.earlier} />}
+                  {(run) => <RunBlock messages={props.messages} run={run()} shown={at()} earlier={earlier} drawn={(at) => drawn(props.messages[at]!, at)} onActChange={props.onActChange} reveal={props.searchIndex} from={props.from} offset={props.earlier} />}
                 </Show>
                 {/* The newest turn of a run is drawn even with nothing of its own when it holds the run's answers. */}
                 <Show when={drawn(m(), at()) || answered(at())?.length}>
@@ -1376,7 +1392,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
               </Show>
             }
           >
-            <Show when={m().wake && m().acts?.length}><FaberActs acts={m().acts} onChange={props.onActChange} /></Show>
+            <Show when={actLines().get(at())}>{(acts) => <FaberActs acts={acts()} onChange={props.onActChange} />}</Show>
             <Show when={m().wake?.why === 'wake.conclusion' && !m().acts?.length}><div class="faber-act"><div class="faber-act-line"><ActorMark actor="faber" /><span>{t('wake.conclusion')}</span></div></div></Show>
             <Show when={!m().wake}>
               <Show when={`edit.${props.conversationId}.${m().id}`} keyed>

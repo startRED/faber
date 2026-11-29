@@ -505,15 +505,17 @@ check('worklog: completed steps use past tense and summaries count ended work', 
 });
 
 check('worklog: automatic decisions show the actor mark and keep their words', () => {
+  const route = { kind: 'route', actor: { who: 'ai', vendor: 'codex', role: 'router' }, what: 'act.route.chose', params: { model: 'A', effort: 'medium' } } as const;
   const root = document.createElement('div'); document.body.append(root);
-  const dispose = render(() => createComponent(FaberActs, { acts: [
-    { kind: 'wake', actor: { who: 'faber' }, what: 'wake.keepGoing' },
-    { kind: 'route', actor: { who: 'ai', vendor: 'codex', role: 'router' }, what: 'act.route.chose', params: { model: 'A', effort: 'medium' } },
-  ] }), root);
+  const dispose = render(() => [
+    createComponent(FaberActs, { acts: [{ kind: 'wake', actor: { who: 'faber' }, what: 'wake.keepGoing' }, route] }),
+    createComponent(FaberActs, { acts: [route] }),
+  ], root);
   try {
-    const rows = root.querySelectorAll('.faber-act');
-    ok(rows[0]?.querySelector('.mk-faber'));
-    ok(rows[1]?.querySelector('.mk.codex'));
-    ok(rows[0]?.textContent && rows[1]?.textContent);
+    const lines = root.querySelectorAll('.faber-act-group > summary');
+    equal(lines.length, 2);
+    ok(lines[0]?.querySelector('.mk-faber'), 'Faber and the router together: Faber’s mark');
+    ok(lines[1]?.querySelector('.mk.codex'), 'the router alone: its own mark');
+    ok(lines[0]?.textContent && lines[1]?.textContent);
   } finally { dispose(); root.remove(); }
 });

@@ -119,6 +119,7 @@ import './stop-helpers.check.ts';
 import './thread.check.ts';
 import './results.check.ts';
 import './faber-act.check.ts';
+import './one-place.check.ts';
 import './viewer.check.ts';
 import './tutorial.check.ts';
 import './unsent.check.ts';

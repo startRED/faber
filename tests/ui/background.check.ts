@@ -228,6 +228,7 @@ check('background: the technical pane updates from shared events, preserves focu
   const [messages, setMessages] = createSignal<Message[]>([reply()]);
   const [commands, setCommands] = createSignal<BackgroundCommand[]>([{ ...command(), output: 'Ready' }]);
   const [visible, setVisible] = createSignal(true);
+  const [busy, setBusy] = createSignal(false);
   const original = { openLink: api.openLink, stopBackground: api.stopBackground };
   const links: string[] = [], stops: string[] = [];
   api.openLink = async (url) => { links.push(url); };
@@ -236,7 +237,7 @@ check('background: the technical pane updates from shared events, preserves focu
   host.style.width = '300px';
   document.body.append(host);
   const dispose = render(() => [
-    createComponent(DetailsLine, { conversationId: 'background-live', get messages() { return messages(); }, get background() { return commands(); } }),
+    createComponent(DetailsLine, { conversationId: 'background-live', get busy() { return busy(); }, get messages() { return messages(); }, get background() { return commands(); } }),
     createComponent(Show, { keyed: true, get when() { return visible(); }, get children() { return createComponent(DetailsPane, {
       conversationId: 'background-live', get messages() { return messages(); }, get background() { return commands(); },
       changes: { id: 'background-live', files: [], loading: false }, onBack: () => setVisible(false), onClose: () => setVisible(false),
@@ -246,6 +247,10 @@ check('background: the technical pane updates from shared events, preserves focu
     await settle();
     equal(host.querySelectorAll('.det-line').length, 1);
     ok(host.querySelector('.det-line')!.textContent!.includes(t('background.count', { n: 4 })));
+    // While the conversation works the topbar counts it: the line keeps its neutral words and its way to the details (R593).
+    setBusy(true); await settle();
+    equal(host.querySelector('.det-line')!.getAttribute('data-state'), 'details.line');
+    setBusy(false); await settle();
     equal(host.querySelectorAll('.background-work > li').length, 4);
     equal(host.querySelector('.command-output'), null, 'closed command disclosures hold no output');
     const shellRow = host.querySelector<HTMLElement>('[data-work="command:opaque-shell"]')!;

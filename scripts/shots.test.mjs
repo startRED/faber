@@ -6,7 +6,7 @@ import { LABEL, SCREENS, affected, index, keep, pick, pngSize, statusPaths } fro
 
 test('a change to one screen photographs that screen, a shared file photographs them all, the engine none', () => {
   assert.deepEqual(affected(['ui/Settings.tsx']), ['settings']);
-  assert.deepEqual(affected(['ui/Welcome.tsx', 'ui\\Thread.tsx']), ['chat-home', 'project-home', 'conversation']);
+  assert.deepEqual(affected(['ui/Welcome.tsx', 'ui\\Thread.tsx']), ['chat-home', 'project-home', 'conversation', 'project-conversation']);
   assert.deepEqual(affected(['ui/styles.css']), SCREENS);
   assert.deepEqual(affected(['ui/locales/pt-BR.ts']), SCREENS);
   assert.deepEqual(affected(['src-tauri/src/themes.json']), SCREENS);

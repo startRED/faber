@@ -26,7 +26,7 @@ check('run: turns Faber sent by itself are one run, and a message of the person 
   deepEqual([...runsOf(split).values()].map((r) => r.replies.length), [2, 3]);
 });
 
-check('run: one header with the time, the turns and the plan, the earlier turns folded, the answers in one card', async () => {
+check('run: one header with the time and the turns (the plan says its own progress), the earlier turns folded, the answers in one card', async () => {
   const root = document.createElement('div');
   root.className = 'col';
   root.style.setProperty('--reading-type', 'var(--fs-lead)');
@@ -40,7 +40,7 @@ check('run: one header with the time, the turns and the plan, the earlier turns 
     await settle();
     const head = root.querySelector('.run-block > summary')!;
     const title = t('run.block.title', { time: t('time.hours', { n: 1 }), turns: t('run.block.turns', { n: 5 }) });
-    equal(head.textContent!.trim(), `${title} · ${t('run.block.plan', { count: t('plan.count', { done: 2, total: 3 }) })}`);
+    equal(head.textContent!.trim(), title, 'the plan is not said a second time');
     ok(head.getAttribute('title')!.includes('×4'), 'the tooltip counts what Faber asked');
     // Only the person's own first reply and the newest turn are drawn; the earlier turns wait behind the header.
     equal(root.querySelectorAll('.ai').length, 2);

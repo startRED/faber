@@ -1,9 +1,9 @@
 import { createEffect, createSignal, createUniqueId, For, Index, on, Show, type JSX } from 'solid-js';
-import type { Message, Plan } from './api.ts';
+import type { FaberAct, Message } from './api.ts';
+import { FaberActs } from './FaberAct.tsx';
 import { Icon } from './Glyphs.tsx';
 import { elapsed } from './running.ts';
 import { fromEngine, t } from './i18n.ts';
-import { planWords } from './Plan.tsx';
 
 /** A Keep going run (task 018): turns Faber started by itself, one after another with no message of the person between. */
 export interface Run {
@@ -41,6 +41,20 @@ export function runsOf(messages: Message[], drawn?: (m: Message, at: number) => 
 /** The reply indexes a run folds away (all but the one it keeps open). */
 export function folded(runs: Map<number, Run>): Set<number> {
   return new Set([...runs.entries()].flatMap(([shown, run]) => run.replies.filter((r) => r !== shown)));
+}
+
+/** What an opened run lists, oldest first: Faber's acts, merged while no drawn turn stands between them, and each earlier turn
+ * that has something to show. The acts of the turn the run keeps open come last, so all of the run's plumbing is inside it. */
+export function runSegments(messages: Message[], run: Run, keep: number, drawn: (at: number) => boolean, from = 0): Array<{ acts: FaberAct[] } | { at: number }> {
+  const out: Array<{ acts: FaberAct[] } | { at: number }> = [];
+  let acts: FaberAct[] = [];
+  const flush = () => { if (acts.length) out.push({ acts }); acts = []; };
+  for (const at of run.replies.filter((r) => r >= from)) {
+    acts.push(...(messages[at - 1]?.acts ?? []));
+    if (at !== keep && drawn(at)) { flush(); out.push({ at }); }
+  }
+  flush();
+  return out;
 }
 
 /** A question Faber answered for the person, with the choices they may change it to. */
@@ -156,7 +170,7 @@ function reasons(messages: Message[], run: Run): string {
 /** One header over a run: the loop icon, how long it worked on its own and how many turns, and the plan's progress on the
  * newest run, in the work log's disclosure. Opened, it shows the earlier turns, each with its work log folded; only the
  * newest turn with content stays open below it. The earlier turns are drawn only while shown, so a long run keeps a small screen. */
-export function RunBlock(props: { messages: Message[]; run: Run; shown?: number; plan?: Plan; earlier: (at: number) => JSX.Element; reveal?: number; from?: number; offset?: number }) {
+export function RunBlock(props: { messages: Message[]; run: Run; shown?: number; earlier: (at: number) => JSX.Element; drawn?: (at: number) => boolean; onActChange?: (target: NonNullable<FaberAct['change']>) => void; reveal?: number; from?: number; offset?: number }) {
   const [open, setOpen] = createSignal(false);
   let details!: HTMLDetailsElement;
   const foldedReplies = () => {
@@ -176,13 +190,8 @@ export function RunBlock(props: { messages: Message[]; run: Run; shown?: number;
     const e = elapsed(first()?.at ?? 0, end?.finishedAt ?? end?.movedAt ?? end?.at ?? 0);
     return t(e.key, { n: e.n });
   };
-  const plan = () => {
-    const p = props.plan;
-    if (!p?.steps.length) return '';
-    return t('run.block.plan', { count: planWords({ done: p.steps.filter((s) => s.state === 'done').length, total: p.steps.length }) });
-  };
-  const title = () =>
-    [t('run.block.title', { time: time(), turns: t('run.block.turns', { n: props.run.replies.length }) }), plan()].filter(Boolean).join(' · ');
+  // The plan's progress is the plan block's to say, under the reply this run keeps open (R593).
+  const title = () => t('run.block.title', { time: time(), turns: t('run.block.turns', { n: props.run.replies.length }) });
   return (
     <details class="run-block disclosure" ref={(el) => (details = el)} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary title={reasons(props.messages, props.run) || undefined}
@@ -192,7 +201,9 @@ export function RunBlock(props: { messages: Message[]; run: Run; shown?: number;
       </summary>
       <Show when={open()}>
         <div class="run-earlier">
-          <For each={foldedReplies().filter((at) => at >= (props.from ?? 0))}>{(at) => props.earlier(at)}</For>
+          <Index each={runSegments(props.messages, props.run, props.shown ?? props.run.replies.at(-1)!, props.drawn ?? (() => true), props.from)}>
+            {(part) => <Show when={'at' in part() ? (part() as { at: number }).at : undefined} keyed fallback={<FaberActs acts={(part() as { acts: FaberAct[] }).acts} onChange={props.onActChange} />}>{(at) => props.earlier(at)}</Show>}
+          </Index>
         </div>
       </Show>
     </details>

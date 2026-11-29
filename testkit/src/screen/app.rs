@@ -366,8 +366,12 @@ fn streams_an_answer(ctx: &mut Ctx) -> Result {
     ensure(tips["cost"].as_str().is_some_and(|t| t.contains("in API value")), || {
         format!("the cost's tooltip should show the price note: {tips}")
     })?;
+    // The Faber line is closed and says no reason (R593); one click opens its row, which says why.
+    page.click(&css("article.ai details.faber-act-group > summary"))?;
+    page.wait_visible(&css("article.ai details.faber-act-group .faber-act"))?;
+    let row = page.inner_text(&css("article.ai details.faber-act-group"))?;
     let timeout = page.text_of("act.why.routerTimeout")?;
-    ensure(text.contains(&timeout), || format!("the Faber row should say the router gave no verdict: {text}"))?;
+    ensure(row.contains(&timeout), || format!("the Faber row should say the router gave no verdict: {row}"))?;
     let choosing = page.text_of("act.choosing")?;
     ensure(!text.contains(&choosing), || format!("the live choosing row is gone once the model is chosen: {text}"))?;
     ensure(!text.contains("in API value"), || format!("the price note stays in the cost's tooltip: {text}"))?;
