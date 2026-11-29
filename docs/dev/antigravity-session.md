@@ -12,7 +12,15 @@ runs `agy acp --gemini-dir <data>/antigravity/profile` with client name `faber`.
 turn uses `session/resume` (an unknown id is an error there, not an empty session) and checks the id it answers.
 
 Ask and Full access both use `default` so outside file reads still ask the host. The host answers ordinary approvals
-in Full access and shows the agent's questions in both modes. Other permission modes return `error.notConnected`.
+in Full access and shows the agent's questions in both modes. Plan is the read-only session of a helper or a reviewer:
+it also uses `default`, but works in an empty `work` folder inside its own temp folder, so the project is outside it
+and every access to it asks (`acp-guard-outside`). The driver answers each request itself, with no card: a `Read` whose
+path is a plain local one (a short name such as `RUNNER~1` is fine), and whose real path (junctions followed) is a
+regular file there, is allowed, except in the home folder's sign-in folders (`.claude`, `.codex`, `.gemini`, `.ssh` and
+similar) and Faber's data folder; a network or device path is refused before it is opened. A write, a command, an MCP tool, a folder and a read anywhere
+else are refused, a question is declined, and a request without a reject option stops the session.
+Whatever it writes in its own folder is removed with the temp folder. It gets no tool server and no Faber tool.
+Other permission modes return `error.notConnected`.
 A file request shows its resolved path (junctions followed); an unresolvable one is refused.
 
 The existing account check returns the model variants along with the plan. The picker groups variants by model and

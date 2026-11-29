@@ -31,8 +31,8 @@ works in a folder on your computer.
 
 ## What Faber does for you
 
-Everyone is writing loops, harnesses and agent teams by hand this year. Faber ships them for Claude Code and Codex,
-with Antigravity as a third tool in the same app, and with limits in code instead of hopes in a prompt. All of it runs
+Everyone is writing loops, harnesses and agent teams by hand this year. Faber ships them for Claude Code, Codex and
+Antigravity (which reads and reviews, and does not build for the team yet), and with limits in code instead of hopes in a prompt. All of it runs
 in Projects, where the AI works in a folder on your computer.
 
 <img src="docs/media/hero.png" alt="A project conversation in Faber's default look, Dark Room: the request, the line saying which model Auto chose and why, the team that worked on it, the answer, its cost, and Faber's own line: Faber confirmed 3 of 3 things asked" width="100%" />
@@ -53,8 +53,8 @@ flowchart LR
 
 - **Proof, not a summary.** "Faber confirmed 3 of 4 things asked." A switched-off test, a placeholder or a file
   changed outside the plan is flagged. An unproven "done" ends as "Done, but not confirmed", never as done.
-- **Cross-vendor review.** With Claude Code and Codex both connected and quota left, the first reviewer is the other
-  maker's AI. A problem goes back only with evidence, and only if both reviewers found it when both answered.
+- **Cross-vendor review.** With a second maker's tool connected and quota left (Claude Code, Codex or Antigravity),
+  the first reviewer is that other maker's AI. A problem goes back only with evidence, and only if both reviewers found it when both answered.
 - **A loop that knows when it is stuck.** A helper repeating the same step six times (ten for the lead), the same
   check failing three times, or ten quiet minutes (thirty while a command runs), and Faber says so, with Stop beside
   it.
@@ -65,7 +65,8 @@ flowchart LR
 
 - **Claude Code and Codex on the same team.** The lead keeps your conversation; up to three helpers at a time take
   pieces, 30 minutes each, and with both connected and quota on both, the first piece goes to the other maker.
-  Antigravity is not a helper yet.
+  Antigravity joins as a reader and a reviewer, from an empty folder where Faber lets it read the project and nothing
+  else; building stays with Claude Code and Codex.
 - **Small context by design.** A helper starts from a brief of its own, never your chat history (a reviewer also gets
   your request), and answers in a report of about 1,200 characters. Each helper sends at most six short questions or
   notes per reply. Your conversation gets a brief and a report, never a second transcript.
@@ -201,7 +202,8 @@ Every release carries build provenance: `gh attestation verify <file> --repo sta
 
 No voice, no image creation, no scheduled tasks, no phone app, and no Copilot, Cursor, local models or API keys (that
 last one on purpose). Faber's browser, before and after pictures and Run my app are Windows only today. Antigravity
-answers in Chat and Projects in the Ask and Full access modes, but is not yet a helper or a reviewer. The full list is in
+answers in Chat and Projects in the Ask and Full access modes, and reads and reviews for the team, but does not build
+pieces for it yet. The full list is in
 [parity](docs/product/parity.md), the plan in the [roadmap](docs/product/README.md).
 
 ## FAQ

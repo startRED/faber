@@ -209,10 +209,6 @@ impl Core {
     /// Whether some model of `vendor` may run a helper now (quota and billing), checked before a reviewer is picked so a
     /// vendor out of quota is replaced instead of left out.
     fn has_quota(&self, vendor: Vendor) -> bool {
-        // A reviewer needs enforceable plan permissions, which the Antigravity session cannot provide yet.
-        if vendor == Vendor::Gemini {
-            return false;
-        }
         crate::route::candidates(&self.vendors(), &self.codex_models)
             .into_iter()
             .filter(|p| p.vendor == vendor)

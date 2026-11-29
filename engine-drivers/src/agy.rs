@@ -107,6 +107,8 @@ pub enum Asked {
         call: String,
         allow: Option<String>,
         reject: Option<String>,
+        /// Whether `allow` grants this request alone (`allow_once`), never a standing grant for later ones.
+        once: bool,
     },
     Question {
         id: Value,
@@ -441,17 +443,17 @@ impl AcpReader {
         let call = &msg["params"]["toolCall"];
         let Some(id) = call["toolCallId"].as_str() else { return vec![] };
         let options = msg["params"]["options"].as_array().map(Vec::as_slice).unwrap_or_default();
-        let option = |prefix: &str| {
-            options
-                .iter()
-                .find(|o| o["kind"].as_str().is_some_and(|k| k.starts_with(prefix)))
-                .and_then(|o| o["optionId"].as_str())
-                .map(String::from)
+        let kind = |o: &&Value| o["kind"].as_str().unwrap_or_default().to_owned();
+        // A one-time answer first: Faber decides each request itself, so it never hands agy a standing grant.
+        let pick = |prefix: &str| {
+            options.iter().find(|o| kind(o) == format!("{prefix}_once")).or_else(|| options.iter().find(|o| kind(o).starts_with(prefix)))
         };
+        let option = |prefix: &str| pick(prefix).and_then(|o| o["optionId"].as_str()).map(String::from);
+        let once = pick("allow").is_some_and(|o| kind(&o) == "allow_once");
         let request_id = asked_key(&msg["id"]);
         self.pending.insert(
             request_id.clone(),
-            Asked::Permission { id: msg["id"].clone(), call: id.into(), allow: option("allow"), reject: option("reject") },
+            Asked::Permission { id: msg["id"].clone(), call: id.into(), allow: option("allow"), reject: option("reject"), once },
         );
         let mut events = self.start(id, call);
         let (tool, input) = self.step(call);
