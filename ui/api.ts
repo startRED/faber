@@ -1098,6 +1098,7 @@ export type AppEvent =
   | { type: 'context'; conversationId: string; context?: ContextFill }
   | { type: 'contextParts'; conversationId: string; parts: ContextPart[] }
   | { type: 'plan'; conversationId: string; plan?: Plan }
+  | { type: 'sitePictures'; conversationId: string }
   | { type: 'halted'; conversationId: string; title: string; why: string; vendor?: Vendor }
   /** A conversation could not be written to disk and no command was waiting to say so; `key` is an `error.chat.*` key (or `error.store.read` or `error.store.corrupt`). */
   | { type: 'saveFailed'; key: string }
@@ -1369,6 +1370,7 @@ export const api = {
   onSiteKey: (listener: (key: string) => void) => listen<string>('faber:site-key', (e) => listener(e.payload)),
   onSiteLoading: (listener: (loading: boolean) => void) => listen<boolean>('faber:site-loading', (e) => listener(e.payload)),
   sitePicture: (id: string, call: string) => invoke<string | null>('site_picture', { id, call }),
+  sitePictures: (id: string) => invoke<{ call: string; at: number }[]>('site_pictures', { id }),
   /** Each project answer of a conversation that pictured its pages before and after it ran, by message id, in one read;
    * `sitePicture` shows each picture by its name. */
   answerPictures: (id: string) => invoke<Record<string, AnswerPage[]>>('answer_pictures', { id }),

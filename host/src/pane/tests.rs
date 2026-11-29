@@ -101,6 +101,7 @@ struct Fake {
     /// A method whose call never answers.
     hang: Mutex<Option<&'static str>>,
     fail_load: AtomicBool,
+    follow_reload: AtomicBool,
     /// What the page answers to pick mode's wait.
     pick: Mutex<Value>,
 }
@@ -138,7 +139,9 @@ impl Fake {
             "Runtime.evaluate" => {
                 let expression = params["expression"].as_str().unwrap_or_default();
                 let value = if expression.trim_end().ends_with("({ kind: 'settle' })") {
-                    json!({ "changed": false })
+                    json!({ "changed": false, "turn": "" })
+                } else if expression.ends_with(".turn || String(location.href)") {
+                    json!(url)
                 } else if expression.contains("\"kind\":\"at\"") && expression.contains("\"x\":13,") {
                     json!({ "ok": false, "why": "control", "seen": ["Buy now"] })
                 } else if expression.contains("kind: 'fits'") {
@@ -214,6 +217,13 @@ impl Driver for Fake {
             }
             let answer = self.answer(view, method, &params);
             crate::lock(&self.calls).push((view, method, params));
+            if method == "Page.reload" && self.follow_reload.load(Ordering::Relaxed) {
+                let url = crate::lock(&self.urls)[view.label()].clone();
+                if let Some(pane) = self.pane.get().and_then(Weak::upgrade) {
+                    pane.event(view, ViewEvent::Started { url: url.clone() });
+                    pane.event(view, ViewEvent::Finished { url });
+                }
+            }
             if *crate::lock(&self.hang) == Some(method) {
                 std::future::pending::<()>().await;
             }
@@ -230,6 +240,7 @@ impl Driver for Fake {
 }
 
 type SeenPage = (String, Option<String>, String, Option<String>);
+type LivePicture = (String, Option<String>, Vec<u8>);
 
 #[derive(Default)]
 struct FakeHome {
@@ -237,6 +248,8 @@ struct FakeHome {
     events: Mutex<Vec<PaneEvent>>,
     tabs: Mutex<HashMap<String, Tabs>>,
     seen: Mutex<Vec<SeenPage>>,
+    live_pictures: Mutex<Vec<LivePicture>>,
+    live_saved: tokio::sync::Notify,
 }
 
 impl FakeHome {
@@ -246,6 +259,18 @@ impl FakeHome {
 }
 
 impl Home for FakeHome {
+    fn live_picture_part(&self, _: String) -> BoxFuture<'_, Option<Option<String>>> {
+        Box::pin(async { Some(Some("current-part".into())) })
+    }
+
+    fn keep_live_picture(&self, owner: String, part: Option<String>, jpeg: Vec<u8>) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            crate::lock(&self.live_pictures).push((owner, part, jpeg));
+            self.live_saved.notify_one();
+            true
+        })
+    }
+
     fn capture_blocked_hosts(&self) -> BoxFuture<'_, Option<Vec<String>>> {
         Box::pin(async { Some(crate::lock(&self.blocked_hosts).clone()) })
     }
@@ -656,6 +681,60 @@ async fn back_forward_and_reload_work_on_the_page_the_person_looks_at_only() {
     let to: Vec<Value> = fake.calls_of("Page.navigateToHistoryEntry").iter().map(|p| p["entryId"].clone()).collect();
     assert_eq!(to, [10, 12]);
     assert_eq!(fake.calls_of("Page.reload").len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn live_reload_captures_the_existing_main_tab_and_waits_while_history_is_showing() {
+    let (pane, fake, home) = world();
+    fake.follow_reload.store(true, Ordering::Relaxed);
+    let local = "http://localhost:4321/";
+    assert!(pane.site_open("c".into(), local.into()).await.unwrap());
+    pane.park(7, 0);
+    assert!(pane.place(7, 1, 0.0, 0.0, 400.0, 300.0).await);
+    let browser = PaneBrowser(pane.clone());
+    browser.project_edited("other");
+    browser.project_edited("c");
+    tokio::time::timeout(Duration::from_secs(3), home.live_saved.notified()).await.unwrap();
+    assert_eq!(*crate::lock(&home.live_pictures), [("c".into(), Some("current-part".into()), b"jpeg".to_vec())]);
+    assert_eq!(fake.calls_of("Page.reload").len(), 1);
+    assert_eq!(fake.logged("open "), 1, "the capture uses the existing view");
+    assert!(crate::lock(&fake.calls).iter().any(|(view, method, _)| *view == View::Main && *method == "Page.captureScreenshot"));
+
+    pane.park(7, 1);
+    browser.project_edited("c");
+    tokio::time::advance(Duration::from_secs(3)).await;
+    assert_eq!(fake.calls_of("Page.reload").len(), 1);
+    assert!(pane.place(7, 2, 0.0, 0.0, 400.0, 300.0).await);
+    tokio::time::timeout(Duration::from_secs(8), home.live_saved.notified()).await.unwrap();
+    assert_eq!(fake.calls_of("Page.reload").len(), 2);
+    assert_eq!(crate::lock(&home.live_pictures).len(), 2, "the last reload supplies a picture after the ten-second interval");
+}
+
+#[tokio::test(start_paused = true)]
+async fn live_reload_keeps_pending_edits_and_capture_limits_separate_for_two_conversations() {
+    let (pane, fake, home) = world();
+    fake.follow_reload.store(true, Ordering::Relaxed);
+    let browser = PaneBrowser(pane.clone());
+    let first = "http://localhost:4321/";
+    let second = "http://localhost:4322/";
+    assert!(pane.site_open("first".into(), first.into()).await.unwrap());
+    pane.park(7, 0);
+    browser.project_edited("first");
+    assert!(pane.site_open("second".into(), second.into()).await.unwrap());
+    browser.project_edited("second");
+    assert!(pane.place(7, 1, 0.0, 0.0, 400.0, 300.0).await);
+    tokio::time::timeout(Duration::from_secs(3), home.live_saved.notified()).await.unwrap();
+    assert!(pane.site_open("first".into(), first.into()).await.unwrap());
+    assert!(pane.place(7, 2, 0.0, 0.0, 400.0, 300.0).await);
+    tokio::time::timeout(Duration::from_secs(3), home.live_saved.notified()).await.unwrap();
+    let owners: Vec<_> = crate::lock(&home.live_pictures).iter().map(|(owner, _, _)| owner.clone()).collect();
+    assert_eq!(owners, ["second", "first"]);
+
+    browser.project_edited("first");
+    browser.clear_live_reload("first");
+    tokio::time::advance(Duration::from_secs(4)).await;
+    assert_eq!(fake.calls_of("Page.reload").len(), 2);
+    assert!(crate::lock(&pane.state).live_reload.contains_key("second"));
 }
 
 #[tokio::test]

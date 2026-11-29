@@ -16,6 +16,8 @@
 
 pub(crate) use faber_host::pane::firefox;
 pub(crate) mod app;
+#[cfg(windows)]
+mod live_reload;
 pub(crate) mod native;
 
 use base64::Engine as _;
@@ -135,6 +137,8 @@ pub struct Pane {
 
 #[derive(Default)]
 struct State {
+    #[cfg(windows)]
+    live_reload: faber_engine::browser::live::ReloadClocks,
     /// The corners the screen's card asks for (radius, colour), and the ones the page has with the DevTools script that
     /// draws them; a new pane has none until it is placed.
     round: (f64, [u8; 3]),
@@ -744,6 +748,8 @@ impl Pane {
         // the agent's next call draws it at the real size again.
         if placed {
             self.show_size().await;
+            #[cfg(windows)]
+            self.resume_live_reload();
         }
         // The corners are a look: the page shows at once, and a page slow to take them never holds the placing up.
         if placed {
@@ -1836,6 +1842,16 @@ impl Pane {
 }
 
 impl Browser for PaneBrowser {
+    #[cfg(windows)]
+    fn project_edited(&self, conversation: &str) {
+        self.0.project_edited(conversation);
+    }
+
+    #[cfg(windows)]
+    fn clear_live_reload(&self, conversation: &str) {
+        crate::lock(&self.0.state).live_reload.remove(conversation);
+    }
+
     #[cfg(windows)]
     fn capture_local(&self, url: String) -> Pin<Box<dyn Future<Output = Option<Vec<u8>>> + Send>> {
         let main = self.0.clone();

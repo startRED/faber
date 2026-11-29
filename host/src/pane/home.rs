@@ -38,6 +38,14 @@ impl PaneEvent {
 /// Faber around the pane. The methods that touch the conversation's file are asynchronous so an implementation can leave the
 /// pane's thread for them.
 pub trait Home: Send + Sync + 'static {
+    fn live_picture_part(&self, _conversation: String) -> BoxFuture<'_, Option<Option<String>>> {
+        Box::pin(async { None })
+    }
+
+    fn keep_live_picture(&self, _conversation: String, _part: Option<String>, _picture: Vec<u8>) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+
     fn extensions_enabled(&self) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
     }
@@ -98,6 +106,14 @@ impl EngineHome {
 }
 
 impl Home for EngineHome {
+    fn live_picture_part(&self, conversation: String) -> BoxFuture<'_, Option<Option<String>>> {
+        self.with(move |engine| engine.live_picture_part(&conversation))
+    }
+
+    fn keep_live_picture(&self, conversation: String, part: Option<String>, picture: Vec<u8>) -> BoxFuture<'_, bool> {
+        self.with(move |engine| engine.keep_live_picture(&conversation, part.as_deref(), picture))
+    }
+
     fn extensions_enabled(&self) -> BoxFuture<'_, bool> {
         self.with(|engine| engine.settings().extensions_developer_mode == Some(true))
     }

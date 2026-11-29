@@ -727,6 +727,14 @@ impl Drop for Abort {
 pub struct PaneBrowser(pub Arc<Pane>);
 
 impl Browser for PaneBrowser {
+    fn project_edited(&self, conversation: &str) {
+        self.0.project_edited(conversation);
+    }
+
+    fn clear_live_reload(&self, conversation: &str) {
+        crate::lock(&self.0.state).live_reload.remove(conversation);
+    }
+
     fn capture_local(&self, url: String) -> Pin<Box<dyn Future<Output = Option<Vec<u8>>> + Send>> {
         let main = self.0.clone();
         Box::pin(async move {

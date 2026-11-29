@@ -969,6 +969,11 @@ table! {
         let Some(source) = h.engine.site_picture(&id, &call) else { return Ok(None) };
         Ok(data_url(&source, "image/jpeg", 2_000_000))
     }
+    /// The conversation's browser captures in time order, with just their call ids and times.
+    Read Screen fn site_pictures(h, id: String) -> Vec<faber_engine::engine::SitePicture> {
+        let engine = h.engine.clone();
+        off("error.conversationGone", move || engine.site_pictures(&id)).await
+    }
     /// The pages each project answer of a conversation pictured before and after it ran, by message id: each page's number
     /// and its two picture names, which `site_picture` shows.
     Read Free fn answer_pictures(h, id: String) -> std::collections::BTreeMap<String, Vec<faber_engine::engine::AnswerPage>> {

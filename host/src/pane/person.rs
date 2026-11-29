@@ -42,6 +42,7 @@ impl Pane {
         // the agent's next call draws it at the real size again.
         if placed {
             self.show_size().await;
+            self.resume_live_reload();
         }
         // The corners are a look: the page shows at once, and a page slow to take them never holds the placing up.
         if placed {

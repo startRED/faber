@@ -7,6 +7,7 @@
 //! captcha or a payment is always the person's turn: on such a page the agent may read and scroll but never click or type,
 //! and the reply's card says "Your turn". While the person looks at the pane it is theirs, and the agent waits for them.
 
+pub mod live;
 pub mod mask;
 pub mod tabs;
 
@@ -205,6 +206,12 @@ pub trait Browser: Send + Sync {
     /// `tab` is the agent's own tab of that conversation (`tabs::Tabs::agent`): the page it opens and acts on, never the one the
     /// person is on.
     fn act(&self, conversation: String, tab: String, request: Request) -> Pin<Box<dyn Future<Output = Result<Page, String>> + Send>>;
+
+    /// A successful edit in a project copy. The shell follows only the visible local tab of that conversation.
+    fn project_edited(&self, _conversation: &str) {}
+
+    /// Forget pending work and rate limits when a conversation is stopped or closed.
+    fn clear_live_reload(&self, _conversation: &str) {}
 
     /// A single viewport in an isolated, parked view, without changing the conversation's tabs or taking focus.
     fn capture_local(&self, _url: String) -> Pin<Box<dyn Future<Output = Option<Vec<u8>>> + Send>> {
@@ -834,6 +841,20 @@ fn picture_variant(id: &str) -> Option<&str> {
 /// Size variants share the call's namespace and cannot themselves be used as a call id.
 pub fn is_picture_call(id: &str) -> bool {
     !id.is_empty() && picture_variant(id).is_none()
+}
+
+/// The primary capture's call id, excluding size variants (each call is one history entry).
+pub fn picture_call(name: &str) -> Option<String> {
+    let stem = name.strip_prefix("site-")?.strip_suffix(".jpg")?;
+    if let Some(encoded) = stem.strip_prefix('~') {
+        if !encoded.is_ascii() || encoded.len() % 2 != 0 {
+            return None;
+        }
+        let bytes = (0..encoded.len()).step_by(2).map(|i| u8::from_str_radix(&encoded[i..i + 2], 16).ok()).collect::<Option<Vec<_>>>()?;
+        let call = String::from_utf8(bytes).ok()?;
+        return (is_picture_call(&call) && picture_name(&call).as_deref() == Some(name)).then_some(call);
+    }
+    (is_picture_call(stem) && legacy_picture_name(stem).as_deref() == Some(name)).then(|| stem.to_string())
 }
 
 /// The most the browser's pictures of one conversation take on disk. A long run that browses all night keeps its latest

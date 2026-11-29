@@ -542,6 +542,13 @@ impl Host {
     }
 
     pub async fn dispatch_as(&self, caller: &Caller, command: &str, args: Value) -> Result<Value, Failure> {
+        // A live capture can be from the person's own tab. It stays on the person's screen.
+        if matches!(caller, Caller::Agent { .. })
+            && command == "site_picture"
+            && args["call"].as_str().is_some_and(faber_engine::engine::is_live_picture)
+        {
+            return Err(Failure::key(reach::SCREEN_ONLY));
+        }
         let mut unasked = None;
         if *caller != Caller::Screen {
             let reach = Host::reach(command).ok_or_else(|| Failure::key("error.host.unknownCommand"))?;

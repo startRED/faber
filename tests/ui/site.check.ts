@@ -10,7 +10,7 @@ import recorded from '../fixtures/conversation-changes.json';
 import { t, useLanguage } from '../../ui/i18n.ts';
 import { Running } from '../../ui/Running.tsx';
 import { quietTabs } from './site-tabs.check.ts';
-import { addressOf, appsOf, awaySites, cornersOf, covered, looksOf, openedSite, showSite, SiteCard, siteOf, sitesOf, stepsOf, type OpenSite } from '../../ui/Site.tsx';
+import { addressOf, appsOf, awaySites, cornersOf, covered, looksOf, openedSite, showSite, SiteCard, siteOf, sitesOf, SitePane, stepsOf, type OpenSite } from '../../ui/Site.tsx';
 import { Thread } from '../../ui/Thread.tsx';
 import { Cookies } from '../../ui/Cookies.tsx';
 import { SiteExtensions } from '../../ui/SiteExtensions.tsx';
@@ -431,6 +431,95 @@ check('page in the browser: a step of the log shows its picture in the page’s 
     dispose();
     root.remove();
     tabs();
+  }
+});
+
+check('picture history: Back and Forward show one capture with its time and position, and Live restores the pane', async () => {
+  useLanguage('pt-BR');
+  const tabs = quietTabs();
+  const original = { sitePictures: api.sitePictures, sitePicture: api.sitePicture, sitePlace: api.sitePlace, sitePark: api.sitePark, onSite: api.onSite, onSiteKey: api.onSiteKey, on: api.on };
+  const captures = [
+    { call: 'opened-app', at: new Date(2026, 10, 28, 14, 8).getTime() },
+    { call: 'live-change', at: new Date(2026, 10, 28, 14, 9).getTime() },
+  ];
+  const loaded: string[] = [];
+  let receive: Parameters<typeof api.on>[0] | undefined;
+  let nativeKey: Parameters<typeof api.onSiteKey>[0] | undefined;
+  let placed = 0;
+  let parked = 0;
+  const png = 'data:image/gif;base64,R0lGODlhAQABAIABAAAAAP///yH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+  api.sitePictures = async (id) => id === 'this-project' ? [...captures] : [];
+  api.sitePicture = async (id, call) => { loaded.push(`${id}/${call}`); return `${png}#${call}`; };
+  api.sitePlace = async () => (placed++, true);
+  api.sitePark = async () => void parked++;
+  api.onSite = async () => () => {};
+  api.onSiteKey = async (listener) => { nativeKey = listener; return () => {}; };
+  api.on = async (listener) => { receive = listener; return () => {}; };
+  const root = document.createElement('div');
+  root.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 390px; height: 600px; display: flex; flex-direction: column;';
+  document.body.append(root);
+  const stop = render(() => createComponent(SitePane, {
+    site: { conversationId: 'this-project', url: 'http://localhost:3000/', title: 'App' },
+    onClose: () => {},
+  }), root);
+  const count = () => root.querySelector('.site-picture-count')?.textContent;
+  const page = () => root.querySelector<HTMLElement>('.site-view')!;
+  const buttons = () => [...root.querySelectorAll<HTMLButtonElement>('.site-picture-history button')];
+  try {
+    await frames();
+    equal(loaded.length, 0, 'live mode does not fetch picture bytes');
+    const [back, forward, live] = buttons();
+    ok(back && forward && live, 'the head has picture history controls');
+    equal(live.getAttribute('aria-pressed'), 'true');
+    window.dispatchEvent(new Event('resize'));
+    const livePlaces = placed;
+    nativeKey?.('picture-back');
+    const pageLeft = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true });
+    page().dispatchEvent(pageLeft);
+    equal(pageLeft.defaultPrevented, false, 'the live page keeps its arrow keys');
+    equal(parked, 0, 'an old native arrow event cannot open history from Live');
+    equal(loaded.length, 0, 'native arrows leave the live page in place');
+    back.focus();
+    back.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    await frames();
+    equal(parked, 1);
+    equal(document.activeElement, back, 'arrow navigation keeps focus in the head');
+    equal(count(), '14:09 · 2 de 2');
+    equal(page().querySelectorAll('img').length, 1);
+    equal(getComputedStyle(page().querySelector('img')!).objectFit, 'contain', 'the whole capture fits in the pane');
+    ok(page().querySelector('img')?.src.endsWith('#live-change'), 'Back from Live opens the latest capture');
+    equal(forward.getAttribute('aria-disabled'), 'true');
+    nativeKey?.('picture-back');
+    equal(count(), '14:09 · 2 de 2', 'native keys from a parked page cannot step inside the history');
+    page().focus();
+    page().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    await frames();
+    equal(count(), '14:08 · 1 de 2');
+    equal(document.activeElement, page(), 'arrow navigation keeps focus in the picture');
+    equal(back.getAttribute('aria-disabled'), 'true');
+    ok(page().querySelector('img')?.src.endsWith('#opened-app'));
+    captures.push({ call: 'new-capture', at: new Date(2026, 10, 28, 14, 10).getTime() });
+    receive?.({ type: 'sitePictures', conversationId: 'other' });
+    await frames();
+    equal(count(), '14:08 · 1 de 2', 'another conversation cannot refresh the history');
+    receive?.({ type: 'sitePictures', conversationId: 'this-project' });
+    await frames();
+    equal(count(), '14:08 · 1 de 3', 'a new capture keeps the selected picture');
+    page().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    await frames();
+    equal(count(), '14:09 · 2 de 3');
+    live.click();
+    await frames();
+    equal(count(), '');
+    equal(page().querySelector('img'), null);
+    ok(placed > livePlaces, 'Live places the original page again');
+    deepEqual(loaded, ['this-project/live-change', 'this-project/opened-app', 'this-project/live-change']);
+  } finally {
+    stop();
+    root.remove();
+    Object.assign(api, original);
+    tabs();
+    useLanguage('en');
   }
 });
 

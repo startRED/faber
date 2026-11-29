@@ -81,6 +81,7 @@ mod overload;
 mod parked;
 mod pick_up;
 mod pictures;
+pub use browse::{SitePicture, is_live_picture};
 pub use pictures::AnswerPage;
 mod rooms;
 pub use rooms::{ChangedBy, Room, RoomPicture};
@@ -155,6 +156,10 @@ pub enum AppEvent {
     Plan {
         conversation_id: String,
         plan: Option<Plan>,
+    },
+    /// A browse or live capture was kept; the open pane can refresh its picture history.
+    SitePictures {
+        conversation_id: String,
     },
     /// How full a conversation's own agent's context is now (None: not known).
     Settings {
@@ -3150,6 +3155,9 @@ impl Core {
     /// way, but nobody pressed Stop, so the conversation is not marked stopped, its waiting messages stay, and Keep going sees a
     /// turn that failed.
     fn interrupt(&mut self, id: &str, by_person: bool) {
+        if let Some(browser) = &self.browser {
+            browser.clear_live_reload(id);
+        }
         let waiting = self.live.get_mut(id).is_some_and(|l| l.overload_wait.take().is_some());
         if waiting {
             self.flush_trailer(id, false);
@@ -3765,8 +3773,10 @@ impl Core {
                     return self.hand_over_at_step(conv);
                 }
                 let keep_failure_tail = !ok && !declined && self.convs.get(conv).is_some_and(|c| c.area == Area::Project && !c.temporary);
+                let mut edited = false;
                 if let Some(m) = self.convs.get_mut(conv).and_then(|c| message_with_tool(&mut c.messages, current.as_deref(), &id)) {
                     let tool = m.tools.as_mut().unwrap().iter_mut().find(|t| t.id == id).unwrap();
+                    edited = ok && !declined && !tool.interrupted && tool.ok.is_none() && browse::is_file_edit(&tool.name);
                     tool.ok = Some(ok);
                     tool.ended = Some(now());
                     tool.declined = declined;
@@ -3780,6 +3790,21 @@ impl Core {
                     if committed {
                         m.commits.push(id.clone());
                     }
+                }
+                if edited
+                    && let Some(browser) = &self.browser
+                    && let Some(copy) = self
+                        .convs
+                        .get(conv)
+                        .filter(|c| c.area == Area::Project && !c.temporary && !c.stopped && c.archived_at.is_none())
+                        .and_then(|c| c.copy.as_ref())
+                    && let Some(tool) = self
+                        .convs
+                        .get(conv)
+                        .and_then(|c| c.messages.iter().rev().flat_map(|m| m.tools.iter().flatten()).find(|t| t.id == id))
+                    && browse::edit_in_copy(copy, tool)
+                {
+                    browser.project_edited(conv);
                 }
                 let root = self.live.get(conv).and_then(|live| live.visual_root.clone());
                 if let (Some(root), Some(conversation)) = (root, self.convs.get_mut(conv)) {
@@ -6789,6 +6814,9 @@ impl Core {
         self.follows.remove(id);
         self.goals.at.remove(id);
         if existed {
+            if let Some(browser) = &self.browser {
+                browser.clear_live_reload(id);
+            }
             if let Some(browser) = self.browser.clone().filter(|browser| browser.supports_extensions()) {
                 let id = id.to_string();
                 self.opts.runtime.spawn(async move { browser.forget_extensions(id).await });

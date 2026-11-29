@@ -8,7 +8,7 @@ import { hasBrowserExtensions, hasPagePick } from './shell.ts';
 import { type MenuItem, openMenu } from './contextmenu.ts';
 import { Icon } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
-import { fromEngine, t } from './i18n.ts';
+import { fromEngine, lang, t } from './i18n.ts';
 import { type SiteKey, siteKeyOf } from './keys.ts';
 
 /** A page the agent opened in Faber's browser (R161 step 7), which the person opened from the reply. */
@@ -551,9 +551,57 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
   });
   // A step picked in the log shows the picture taken after it, in the page's place; none picked is the live page.
   const steps = () => props.site.steps?.() ?? [];
-  const [picked, setPicked] = createSignal<string>();
+  const [logPick, setLogPick] = createSignal<string>();
+  const [historyPick, setHistoryPick] = createSignal<string>();
+  const picked = () => historyPick() ?? logPick();
+  const setPicked = (call?: string) => {
+    setHistoryPick(undefined);
+    setLogPick(call);
+  };
   const pickedAt = () => steps().findIndex((s) => s.call === picked());
-  const [still] = createResource(picked, (call) => api.sitePicture(props.site.conversationId, call).catch(() => null));
+  const [still] = createResource(
+    () => {
+      const call = picked();
+      return call ? [props.site.conversationId, call] as const : undefined;
+    },
+    ([owner, call]) => api.sitePicture(owner, call).catch(() => null),
+  );
+  const [pictures, { refetch: refreshPictures }] = createResource(
+    () => props.site.conversationId,
+    (owner) => api.sitePictures(owner).catch(() => []),
+  );
+  const historyAt = () => pictures()?.findIndex((picture) => picture.call === picked()) ?? -1;
+  const historyMove = (direction: -1 | 1) => {
+    const list = pictures() ?? [];
+    const at = historyAt();
+    if (at < 0) return direction === -1 ? list.at(-1) : undefined;
+    return list[at + direction];
+  };
+  const showPicture = (direction: -1 | 1) => {
+    const picture = historyMove(direction);
+    if (!picture) return false;
+    setHistoryPick(picture.call);
+    return true;
+  };
+  const pictureCount = () => {
+    const at = historyAt();
+    const picture = pictures()?.[at];
+    if (!historyPick() || !picture) return '';
+    const time = new Intl.DateTimeFormat(lang(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(picture.at);
+    return t('site.history.count', { time, current: at + 1, total: pictures()!.length });
+  };
+  const pictureChanges = api.on((event) => {
+    if (event.type === 'sitePictures' && event.conversationId === props.site.conversationId) void refreshPictures();
+  });
+  onCleanup(() => void pictureChanges.then((unlisten) => unlisten()).catch(() => {}));
+  const historyKeys = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.target instanceof HTMLInputElement) return;
+    const direction = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : undefined;
+    if (direction && showPicture(direction)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
   const [isCovered, setCovered] = createSignal(false);
   const away = () => !!picked() || isCovered();
   // The live page goes out of the window while a picture stands in for it or something covers its box, and comes back after.
@@ -858,6 +906,8 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
     }
   };
   const chromeKeys = (e: KeyboardEvent) => {
+    if (e.target instanceof Element && e.target.closest('button')) historyKeys(e);
+    if (e.defaultPrevented) return;
     const key = siteKeyOf(e);
     if (!key) return;
     e.preventDefault();
@@ -976,6 +1026,16 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
             <Icon name="close" />
           </button>
         </div>
+        <Show when={pictures()?.length || historyPick()}>
+          <div class="site-preview site-picture-history" role="group" aria-label={t('site.history.label')}>
+            <button class="iconbtn" aria-label={t('site.history.back')} title={t('site.history.back')}
+              aria-disabled={!historyMove(-1)} onClick={() => showPicture(-1)}><Icon name="left" /></button>
+            <button class="iconbtn" aria-label={t('site.history.forward')} title={t('site.history.forward')}
+              aria-disabled={!historyMove(1)} onClick={() => showPicture(1)}><Icon name="right" /></button>
+            <button class="btn" aria-pressed={!picked()} onClick={() => setPicked()}>{t('site.history.live')}</button>
+            <span role="status" class="site-picture-count">{pictureCount()}</span>
+          </div>
+        </Show>
         <div class="site-bar">
           {/* Always there, dimmed when they cannot act: a step's picture standing in for the page, or no page or history. */}
           <For each={STEPS}>
@@ -1078,19 +1138,31 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
         {/* The sizes of a check are a list a screen reader walks, never one image. */}
         <div
           class="site-view"
-          classList={{ blank: blank() }}
+          classList={{ blank: blank() && !historyPick() }}
           ref={(el) => (box = el)}
-          role={blank() || (picked() && steps()[pickedAt()]?.looks) ? undefined : 'img'}
-          aria-label={blank() || (picked() && steps()[pickedAt()]?.looks) ? undefined : t('site.view', { title: title() })}
+          role={historyPick() || blank() || (picked() && steps()[pickedAt()]?.looks) ? undefined : 'img'}
+          aria-label={historyPick() || blank() || (picked() && steps()[pickedAt()]?.looks) ? undefined : t('site.view', { title: title() })}
+          tabIndex={historyPick() ? 0 : undefined}
+          onKeyDown={(e) => picked() && historyKeys(e)}
         >
           {/* No page yet: the box says what it is for, where the page will be. The address field above names a live page. */}
-          <Show when={blank()}>
+          <Show when={blank() && !historyPick()}>
             <div class="site-empty">
               <Icon name="globe" />
               <p>{t('site.blank')}</p>
             </div>
           </Show>
-          <Show when={picked()}>
+          <Show when={historyPick()}>
+            <Show when={!still.loading && still()} fallback={<Show when={!still.loading}><p class="site-none">{t('site.step.noPicture')}</p></Show>}>
+              {(src) => (
+                <div class="site-history-picture" data-site-history-picture={historyPick()}>
+                  {/* PictureCrop goes here with the selected capture, its source and this conversation. */}
+                  <img src={src()} alt={t('site.history.picture')} />
+                </div>
+              )}
+            </Show>
+          </Show>
+          <Show when={logPick() && !historyPick()}>
             <Show
               when={steps()[pickedAt()]?.looks}
               fallback={
@@ -1105,7 +1177,7 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
         </div>
         <Show when={steps().length > 1 || steps().some((step) => step.looks)}>
           <div class="site-log">
-            <Show when={picked()}>
+            <Show when={logPick() && !historyPick()}>
               <button class="btn" onClick={() => setPicked(undefined)}>
                 {t('site.live')}
               </button>

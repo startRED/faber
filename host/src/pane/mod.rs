@@ -23,6 +23,7 @@ mod extensions;
 pub mod firefox;
 mod home;
 mod lifecycle;
+mod live_reload;
 mod person;
 mod pick;
 pub mod relay;
@@ -87,6 +88,7 @@ pub(crate) type Memos = Arc<Mutex<std::collections::HashMap<String, serde_json::
 
 #[derive(Default)]
 struct State {
+    live_reload: faber_engine::browser::live::ReloadClocks,
     /// The corners the screen's card asks for (radius, colour), and the ones the page has with the DevTools script that
     /// draws them; a new pane has none until it is placed.
     round: (f64, [u8; 3]),

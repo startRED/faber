@@ -164,6 +164,10 @@ pub(super) struct Boxes {
 }
 
 impl Boxes {
+    pub(super) fn visible(&self) -> (Option<u32>, u64) {
+        (self.load, self.placed)
+    }
+
     /// Whether box `id` of screen load `load` may place the pane.
     pub(super) fn place(&mut self, load: u32, id: u64) -> bool {
         let fresh = self.load == Some(load) && id > self.parked && id >= self.placed;
