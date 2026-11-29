@@ -359,7 +359,7 @@ export interface WrapUp {
     did: string; result: string; notDone?: string; verified?: string;
     /** Each thing asked, the receipt the agent named, and whether Faber confirmed it. */
     requirements?: { asked: string; proof?: string; confirmed?: boolean }[];
-    assumed?: string; couldNotReach?: string; leftOut?: string;
+    assumed?: string; couldNotReach?: string;
   };
   /** What Faber itself saw behind a done conclusion that followed edits (engine `Proof`). */
   proof?: Proof;

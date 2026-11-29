@@ -13,10 +13,6 @@
 //! 2026-11-12 an agent called itself blocked over work it could do ("make the labels larger", "verify the quiz"), and one
 //! that is really blocked ends again with the same box and no change, which stops it. At most `MAX_CARRY_ON` per message of the person,
 //! and none after a carry-on turn that changed no file: an agent that answered it with the same box meant it.
-//!
-//! Only `not_done` sends a turn on, never `left_out`: on the bakery-dashboard bench of 2026-11-28 a finished, verified page
-//! listed "no screen reader here; no independent review; not committed" as not done, and the carry-on turn spent 36% of the
-//! run (US$1.46, 165 s) on a high-contrast pass and two reviews nobody asked for.
 
 use super::*;
 use crate::model::Wake;
@@ -25,7 +21,7 @@ use crate::model::Wake;
 pub(super) const MAX_CARRY_ON: usize = 3;
 
 /// What the agent is told; `{left}` is its own `not_done`.
-const CARRY_ON: &str = "Faber sends this, not the person: your closing box leaves work for later ({left}). The person asked for the whole job, so do not stop at a checkpoint or ask leave to go on: carry on now until it is done and verified. Stop only for what only the person can give (a choice of direction or taste, money, an account or access, or something only they can see or do); then end with outcome needs_you and ask exactly that, saying why it is theirs. If your question was already one only the person can answer, end again with the same box and change nothing. If what is left is only what the person did not ask for, end again with your closing box and move it to left_out; a requested part or check you cannot do here is could_not_reach, never left_out.";
+const CARRY_ON: &str = "Faber sends this, not the person: your closing box leaves work for later ({left}). The person asked for the whole job, so do not stop at a checkpoint or ask leave to go on: carry on now until it is done and verified. Stop only for what only the person can give (a choice of direction or taste, money, an account or access, or something only they can see or do); then end with outcome needs_you and ask exactly that, saying why it is theirs. If your question was already one only the person can answer, end again with the same box and change nothing. If what is left is only what cannot be done or checked here, end again with your closing box and say so in not_done.";
 
 /// What is left, when the conversation's latest reply stopped short of the job with no real question for the person.
 pub(super) fn left_undone(c: &Conversation) -> Option<String> {
@@ -151,16 +147,5 @@ mod tests {
         let mut chat = project(vec![person("go"), reply(Outcome::NeedsYou, left, true)]);
         chat.area = Area::Chat;
         assert!(left_undone(&chat).is_none());
-    }
-
-    #[test]
-    fn what_was_left_outside_the_request_never_sends_a_finished_turn_on() {
-        let mut done = reply(Outcome::Done, "", true);
-        let summary = done.wrap_up.as_mut().and_then(|w| w.summary.as_mut()).unwrap();
-        summary.left_out = "No screen reader here; not committed, since it was not asked.".into();
-        assert!(left_undone(&project(vec![person("go"), done.clone()])).is_none(), "left out is not work left");
-        done.wrap_up.as_mut().and_then(|w| w.summary.as_mut()).unwrap().not_done = "the phone layout".into();
-        assert!(left_undone(&project(vec![person("go"), done])).is_some(), "work left of the request still goes on");
-        assert!(CARRY_ON.contains("move it to left_out"), "the agent is told where what is not its job goes");
     }
 }
