@@ -239,6 +239,7 @@ pub(crate) async fn status(h: &Host) -> Res<Status> {
     // A shell that cannot show the move while it starts (the Tauri shell opens its window only after) never offers it.
     let (data, target) = (h.data_dir.clone(), target_now(h).filter(|_| h.shell.moves_tools()));
     tokio::task::spawn_blocking(move || {
+        #[cfg(any(windows, target_os = "macos"))]
         let _ = faber_winproc::background_thread();
         let planned = target.as_ref().map(|target| moving::plan(&data, Some(target)).unwrap_or_default()).unwrap_or_default();
         Status {
@@ -299,6 +300,7 @@ pub(crate) fn cancel(data: &Path) -> Res<()> {
 pub(crate) async fn remove_old(h: &Host) -> Res<()> {
     let data = h.data_dir.clone();
     tokio::task::spawn_blocking(move || {
+        #[cfg(any(windows, target_os = "macos"))]
         let _ = faber_winproc::background_thread();
         moving::remove_old(&data).map_err(|_| "error.storage.moveRemove")?;
         let _ = remove(&folder(&data).join(RESULT));
