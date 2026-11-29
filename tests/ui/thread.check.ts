@@ -3,7 +3,7 @@ import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import { Composer } from '../../ui/Composer.tsx';
 import { App } from '../../ui/App.tsx';
-import { Thread } from '../../ui/Thread.tsx';
+import { ChildCard, Thread } from '../../ui/Thread.tsx';
 import { api, type AppState, type Conversation, type Message, type RewindRequest } from '../../ui/api.ts';
 import { LANGUAGES, t, templates, useLanguage } from '../../ui/i18n.ts';
 import { renderMarkdown } from '../../ui/markdown.tsx';
@@ -929,4 +929,27 @@ check('thread: following the tail writes only when the scroll position changes',
   equal(writes, 1);
   followTail(thread);
   equal(writes, 1);
+});
+
+check('a delegated conversation can be stopped without opening it or stopping its parent', async () => {
+  const root = document.createElement('div');
+  const stopped: string[] = [];
+  const opened: string[] = [];
+  const original = api.interrupt;
+  api.interrupt = async (id) => { stopped.push(id); };
+  const dispose = render(() => createComponent(ChildCard, {
+    child: { id: 'child', title: 'Docs', area: 'project', updatedAt: 1, childState: 'working' },
+    onOpen: (row) => opened.push(row.id),
+  }), root);
+  try {
+    root.querySelector<HTMLButtonElement>('.child-stop')!.click();
+    await Promise.resolve();
+    deepEqual(stopped, ['child']);
+    deepEqual(opened, []);
+    root.querySelector<HTMLButtonElement>('.child-conversation')!.click();
+    deepEqual(opened, ['child']);
+  } finally {
+    dispose();
+    api.interrupt = original;
+  }
 });

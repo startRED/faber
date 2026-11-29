@@ -2284,7 +2284,10 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .team-grid::after { top: -26px; left: 17px; height: 12px; border-left-width: 1px; transform-origin: top; animation: team-drop var(--dur-arrive) var(--ease) both; }
 .team-slot { min-width: 0; display: flex; }
 .team-started { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; margin-block-start: 8px; }
-.team-started .child-conversation { flex: 1 1 180px; min-width: 0; }
+.team-started .child-conversation-row { flex: 1 1 180px; min-width: 0; }
+.child-conversation-row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.child-conversation-row .child-conversation { flex: 1 1 auto; min-width: 0; }
+.child-conversation-row .note { flex-basis: 100%; }
 .team-member { position: relative; display: flex; flex-direction: column; align-items: start; gap: 6px; min-width: 0; width: 100%; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--s2); color: var(--ink-2); font: inherit; text-align: start; animation: arrive var(--dur-arrive) var(--ease) both; transition: border-color var(--dur-fast) var(--ease); }
 .team-member:hover, .team-member[aria-current='true'] { border-color: var(--line-3); }
 .team-drop { position: absolute; top: -15px; left: 16px; height: 14px; border-left: 1px solid var(--line-3); border-color: var(--line-3); transform-origin: top; animation: team-drop var(--dur-arrive) var(--ease) both; pointer-events: none; }
