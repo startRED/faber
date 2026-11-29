@@ -364,13 +364,17 @@ function updateNodes(parent: Node, fresh: ChildNode[], start = 0): void {
  */
 export const referenceLinks = (text: string): Links => marked.lexer(text, OPTIONS).links;
 
+export function pageAddress(raw: string): string {
+  try { return new URL(raw).href; } catch { return raw; }
+}
+
 /** A standalone link is an explicit request to present that destination. */
 export function linkedPages(text: string): Set<string> {
   const urls = new Set<string>();
   for (const block of marked.lexer(text, OPTIONS)) {
     if (block.type !== 'paragraph' || block.tokens?.length !== 1) continue;
     const [link] = block.tokens;
-    if (link?.type === 'link') urls.add(link.href);
+    if (link?.type === 'link') urls.add(pageAddress(link.href));
   }
   return urls;
 }

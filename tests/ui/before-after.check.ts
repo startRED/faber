@@ -19,7 +19,7 @@ const answer = (id = 'reply-1', status: Message['status'] = 'done'): Message => 
 async function thread(
   pictured: Record<string, AnswerPage[]>[] | Record<string, Record<string, AnswerPage[]>[]>,
   messages: Message[] = [answer()],
-  options: { conversation?: () => string; style?: string } = {},
+  options: { conversation?: () => string; style?: string; background?: import('../../ui/api.ts').BackgroundCommand[] } = {},
 ) {
   const original = { answerPictures: api.answerPictures, sitePicture: api.sitePicture };
   const asked: string[] = [];
@@ -42,7 +42,7 @@ async function thread(
   document.body.append(host);
   const dispose = render(() => createComponent(Thread, {
     get conversationId() { return options.conversation?.() ?? 'before-after'; },
-    area: 'project', options: [], from: 0, onBranch: () => {},
+    area: 'project', options: [], from: 0, onBranch: () => {}, background: options.background,
     messages: [{ id: 'q', role: 'user', at: 0, text: 'Fix the header.' }, ...messages],
   }), host);
   await frames(2);
@@ -156,6 +156,17 @@ check('before-after: written pictures and opened pages show only when chosen', a
       ok(view.host.querySelector('.files .site'), 'a page needing the person stays available');
     } finally { view.close(); }
   } finally { Object.assign(api, original); }
+});
+
+check('before-after: a local app remains available from a link or running command after its startup line leaves the log', async () => {
+  const command = 'npm run dev';
+  const tool = { id: 'dev', name: 'Bash', input: { command }, output: 'Local: http://localhost:3000', ok: true };
+  for (const linked of [false, true]) {
+    const view = await thread([{}], [{ ...closed(), text: linked ? '[App](http://localhost:3000)' : 'Started.', tools: [tool] }], {
+      background: linked ? [] : [{ id: 'live', conversationId: 'before-after', vendor: 'codex', command, output: 'A later log line.', started: 1, state: 'running', stoppable: true }],
+    });
+    try { ok(view.host.querySelector('.files .site')); } finally { view.close(); }
+  }
 });
 
 check('before-after: the thread asks again while its newest answer waits for an after picture', async () => {

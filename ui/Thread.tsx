@@ -32,7 +32,7 @@ import { PlanBeforeAfter } from './PlanBeforeAfter.tsx';
 import { Rewind } from './Rewind.tsx';
 import { AnswerChanges } from './AnswerChanges.tsx';
 import { AnswersCard, answeredIn, folded, RunBlock, runsOf, type Answered } from './Run.tsx';
-import { inlineMediaPaths, linkedPages, openLinks, pressImage } from './markdown.tsx';
+import { inlineMediaPaths, linkedPages, pageAddress, openLinks, pressImage } from './markdown.tsx';
 import { PieceReply } from './VisualPiece.tsx';
 import { VisualFiles } from './VisualAnswer.tsx';
 import type { VisualAnswer } from './api.ts';
@@ -645,9 +645,9 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
     if (m().wrapUp?.present === 'sites') return [...opened, ...apps];
     const links = linkedPages(text());
     return [
-      ...opened.filter(({ site }) => site.turn || links.has(site.url)),
-      ...apps.filter(({ site }) => links.has(site.url) || working() ||
-        props.background?.some((cmd) => cmd.conversationId === props.conversationId && cmd.state === 'running' && cmd.output.includes(site.url))),
+      ...opened.filter(({ site }) => site.turn || links.has(pageAddress(site.url))),
+      ...apps.filter(({ tool, site }) => links.has(pageAddress(site.url)) || working() ||
+        props.background?.some((cmd) => cmd.conversationId === props.conversationId && cmd.state === 'running' && cmd.command === toolRow(tool).detail)),
     ];
   });
   const pageSteps = createMemo(() => stepsOf(own()));
