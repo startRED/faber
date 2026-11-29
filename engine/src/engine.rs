@@ -112,6 +112,7 @@ mod toolbox;
 mod toolbox_replace;
 mod unbounded;
 mod usage_view;
+pub use usage_view::UsageHistory;
 mod verifying;
 mod versions;
 mod wait;

@@ -15,6 +15,8 @@ The shipped behavior remains recorded in the entries below.
 
 The scheduler engine keeps versioned timer definitions and run history beside standing goals and uses the same account clock (R590). Its controls are a later slice. See [orchestration](product/orchestration.md).
 
+Usage reads Faber’s own reply counters and current subscription limits on demand, with period, AI and project filters (R590). The controls are a later slice. See [orchestration](product/orchestration.md).
+
 ## Words
 
 | Word | What it means | Where it lives |

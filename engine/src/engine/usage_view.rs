@@ -138,3 +138,79 @@ impl Core {
         self.save_ledger(true);
     }
 }
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageHistory {
+    #[serde(flatten)]
+    pub report: faber_engine_core::usage_history::Report,
+    pub limits: Vec<VendorUsage>,
+}
+
+impl Engine {
+    /// Gather saved counters off the engine lock and use live rows for conversations with newer counters in memory.
+    pub async fn usage_history(
+        &self,
+        window: faber_engine_core::usage_history::Window,
+        vendor: Option<Vendor>,
+        project: Option<String>,
+    ) -> Result<UsageHistory, String> {
+        use faber_engine_core::usage_history::{Meter, ReplyUsage, SavedUsage};
+        let (now, input, live, limits) = self.with(|c| {
+            let now = (c.secs() * 1000.0) as u64;
+            let since = window.start(now);
+            let input = c.store.usage_input(since, project.as_deref());
+            let live = c
+                .convs
+                .values()
+                .filter(|thread| !thread.temporary && thread.updated_at >= since)
+                .filter(|thread| project.as_deref().is_none_or(|id| thread.project_id.as_deref() == Some(id)))
+                .map(|thread| SavedUsage {
+                    id: thread.id.clone(),
+                    project_id: thread.project_id.clone(),
+                    messages: thread.messages.iter().filter(|message| message.at >= since).map(ReplyUsage::from_message).collect(),
+                })
+                .collect();
+            (now, input, live, c.usage())
+        });
+        self.runtime
+            .spawn_blocking(move || {
+                let mut meter = Meter::new(window, now, vendor);
+                input.collect(&mut meter, live);
+                UsageHistory { report: meter.finish(), limits }
+            })
+            .await
+            .map_err(|_| "error.store.corrupt".into())
+    }
+}
+
+#[cfg(test)]
+mod usage_history_tests {
+    use super::*;
+    use faber_engine_core::usage_history::Window;
+
+    #[tokio::test]
+    async fn the_live_conversation_replaces_its_saved_usage_once() {
+        let directory = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&directory);
+        engine.with(|core| {
+            let at = (core.secs() * 1000.0) as u64;
+            let id = core.blank(Area::Chat, None);
+            let thread = core.convs.get_mut(&id).unwrap();
+            let mut reply = Message::new("reply".into(), Role::Assistant, "Answer".into(), at);
+            reply.vendor = Some(Vendor::Claude);
+            reply.input_tokens = Some(50);
+            reply.output_tokens = Some(10);
+            reply.cache_read_tokens = Some(25);
+            thread.messages.push(reply);
+            thread.updated_at = at;
+            core.store.save_checked(thread).unwrap();
+            thread.messages[0].input_tokens = Some(100);
+        });
+        let usage = engine.usage_history(Window::Hours24, Some(Vendor::Claude), None).await.unwrap();
+        assert_eq!(usage.report.total.replies, 1);
+        assert_eq!(usage.report.total.input_tokens, 100);
+        assert_eq!(usage.report.total.cache_hit_share, Some(0.25));
+        engine.shutdown();
+    }
+}

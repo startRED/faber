@@ -110,6 +110,8 @@ coverage. Respect rewind and deletion for conversation-derived results. Include 
 totals. For new accounting that needs an index, use rebuildable, bounded data derived from Faber's own records;
 never load all transcripts into the renderer or core at startup.
 
+The first Usage data slice reads reply counters on demand, off the engine lock, and reuses the existing quota snapshot. It counts a saved reply once. Old replies whose helper counters are blended across providers stay in an unattributed row so neither provider is overcounted.
+
 ## Reach through the shared command table
 
 The screen, terminal and agent use the same command table (R459/R499/R585). Find and run apply the same reach

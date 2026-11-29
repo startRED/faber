@@ -16,6 +16,8 @@ use std::fs;
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
+
+mod usage_history;
 use std::time::SystemTime;
 
 /// Keep typed deserialization, including duplicate-field rejection, while reading the removed setting.

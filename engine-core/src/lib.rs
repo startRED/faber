@@ -35,6 +35,7 @@ pub mod startup;
 pub mod stuck;
 pub mod tls;
 pub mod usage;
+pub mod usage_history;
 
 /// Lowercase hex of a digest or any bytes, the form every stored and compared hash uses.
 pub fn hex(bytes: &[u8]) -> String {
