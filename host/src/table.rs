@@ -111,6 +111,16 @@ fn data_url(source: &Path, kind: &str, max: u64) -> Option<String> {
     Some(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
+/// A workspace picture as a data URL, opened without following links: an agent may write its workspace, and a link named
+/// `x.png` must not hand the screen a key file from elsewhere.
+fn workspace_data_url(root: &Path, source: &Path, kind: &str, max: u64) -> Option<String> {
+    use std::io::Read;
+    let file = faber_winproc::open_plain_file(root, source.strip_prefix(root).ok()?).ok()?;
+    let mut bytes = Vec::new();
+    file.take(max + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= max).then(|| format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
 table! {
     /// This conversation's requests and their current state.
     Read Free fn asks(h) -> Vec<Value> {
@@ -924,10 +934,10 @@ table! {
     }
     /// An image from a chat workspace as a data URL, so the page never reads the disk itself.
     Read Own("/id") fn read_image(h, id: String, path: String) -> Option<String> {
-        let Some(source) = h.engine.workspace_file(&id, &path) else { return Ok(None) };
+        let (Some(source), Some(root)) = (h.engine.workspace_file(&id, &path), h.engine.workspace_root(&id)) else { return Ok(None) };
         let ext = source.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
         let Some((_, kind)) = IMAGE_TYPES.iter().find(|(e, _)| Some(*e) == ext.as_deref()) else { return Ok(None) };
-        Ok(data_url(&source, kind, 8_000_000))
+        Ok(workspace_data_url(&root, &source, kind, 8_000_000))
     }
     /// Begins the visible conversation's media lease; the screen releases it when the view leaves.
     Read Screen fn media_enter(h, id: String) -> String {
@@ -1951,5 +1961,25 @@ mod revoke_tests {
             assert_eq!(request.await.unwrap().unwrap_err(), "error.channel.revoked");
             assert!(!changed.load(Ordering::Acquire));
         });
+    }
+}
+
+#[cfg(test)]
+mod workspace_picture_tests {
+    use super::workspace_data_url;
+
+    #[test]
+    fn a_workspace_picture_is_read_only_as_a_plain_file_inside_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        std::fs::write(root.join("shot.png"), b"png").unwrap();
+        assert_eq!(workspace_data_url(root, &root.join("shot.png"), "image/png", 10).as_deref(), Some("data:image/png;base64,cG5n"));
+        assert!(workspace_data_url(root, &root.join("shot.png"), "image/png", 2).is_none(), "over the size cap");
+        // A second name for a file outside the workspace (a link an agent made) is not read through.
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("id_key"), b"secret").unwrap();
+        std::fs::hard_link(outside.path().join("id_key"), root.join("key.png")).unwrap();
+        assert!(workspace_data_url(root, &root.join("key.png"), "image/png", 10).is_none());
+        assert!(workspace_data_url(root, &outside.path().join("id_key"), "image/png", 10).is_none(), "outside the root");
     }
 }

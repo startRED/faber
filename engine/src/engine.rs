@@ -1776,6 +1776,10 @@ impl Engine {
     pub fn workspace_file(&self, id: &str, path: &str) -> Option<PathBuf> {
         self.with(|c| c.store.get(id).is_some().then(|| inside_folder(&c.workspace_of(id), path)).flatten().filter(|p| p.is_file()))
     }
+    /// The folder `workspace_file` resolves inside, so a reader can open the file through it without following links.
+    pub fn workspace_root(&self, id: &str) -> Option<PathBuf> {
+        self.with(|c| c.store.get(id).is_some().then(|| c.workspace_of(id)))
+    }
     /// A file in the folder any conversation works in (a chat's workspace, a project or its copy), only to be shown in the
     /// file manager: nothing reads or copies through this path, which a link swapped in afterwards could redirect.
     pub fn folder_file(&self, id: &str, path: &str) -> Option<PathBuf> {

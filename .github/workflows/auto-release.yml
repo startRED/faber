@@ -25,13 +25,15 @@ on:
 concurrency:
   group: auto-release
 
-permissions:
-  contents: write
-  actions: write
-  checks: read
+# Nothing by default; the one job below asks for what it writes.
+permissions: {}
 
 jobs:
   tag:
+    permissions:
+      contents: write
+      actions: write
+      checks: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

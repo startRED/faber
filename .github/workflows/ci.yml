@@ -20,6 +20,9 @@ on:
   schedule:
     - cron: '17 6 * * *'
 
+# The repository default, written down; jobs that publish or land ask for their writes themselves.
+permissions: read-all
+
 # Most jobs do not start Electron, so npm ci skips its 100 MB binary.
 env:
   ELECTRON_SKIP_BINARY_DOWNLOAD: '1'

@@ -62,7 +62,7 @@ pub fn open(cmd: &TerminalCommand) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     {
         let script = std::env::temp_dir().join(format!("faber-{}.command", std::process::id()));
-        std::fs::write(&script, format!("#!/bin/sh\ncd \"{}\" && exec {quoted}\n", cmd.cwd.display()))?;
+        std::fs::write(&script, format!("#!/bin/sh\ncd {} && exec {quoted}\n", sh_quote(&cmd.cwd.to_string_lossy())))?;
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
         Command::new("open").args(["-a", "Terminal"]).arg(&script).spawn()?;
@@ -73,6 +73,13 @@ pub fn open(cmd: &TerminalCommand) -> io::Result<()> {
         Command::new("x-terminal-emulator").arg("-e").arg(&cmd.command).args(&cmd.args).current_dir(&cmd.cwd).spawn()?;
     }
     Ok(())
+}
+
+/// One POSIX shell word for any text: inside single quotes nothing is special, and a quote itself is closed, escaped and
+/// reopened. A folder name ending in `\` could otherwise escape the double quotes around it.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+fn sh_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 #[cfg(test)]
@@ -93,5 +100,12 @@ mod tests {
         assert!(is_safe(&cmd(&["--resume", "0b1c-22"])));
         assert!(!is_safe(&cmd(&["--resume", "x\" & calc"])));
         assert!(!is_safe(&cmd(&["%PATH%"])));
+    }
+
+    #[test]
+    fn a_folder_name_stays_one_shell_word() {
+        assert_eq!(sh_quote("/Users/ana/Projetos (novo)"), "'/Users/ana/Projetos (novo)'");
+        assert_eq!(sh_quote(r"/tmp/ends\"), r"'/tmp/ends\'");
+        assert_eq!(sh_quote("/tmp/it's"), r"'/tmp/it'\''s'");
     }
 }

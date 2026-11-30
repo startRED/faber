@@ -12,14 +12,16 @@ on:
 concurrency:
   group: train
 
-permissions:
-  contents: write
-  actions: write
-  statuses: write
-  pull-requests: write
+# Nothing by default; the one job below asks for what it writes.
+permissions: {}
 
 jobs:
   train:
+    permissions:
+      contents: write
+      actions: write
+      statuses: write
+      pull-requests: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
