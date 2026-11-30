@@ -24,7 +24,51 @@ pub struct AgyOptions {
     pub permissions: Permissions,
     pub builtin: Option<(PathBuf, crate::helper::Tools)>,
     pub leads: bool,
+    /// Faber's persona and the chat group's instructions, as Claude and Codex get them: sent once, ahead of the first
+    /// request of a new native session. None for helpers and bench runs that turn the persona off.
+    pub persona: Option<String>,
     pub spawn: Spawner,
+}
+
+/// What the first turn of a process sends ahead of the person's request. A new native session gets the persona and,
+/// with Faber's tools, their instructions. A resumed one already holds them in its history, so it only hears the tool
+/// server's new name: repeating 7 to 9 KB on every restart after an idle close grew the history for nothing.
+pub fn first_turn_text(
+    persona: Option<&str>,
+    server: Option<&str>,
+    tools: &crate::helper::Tools,
+    leads: bool,
+    resumed: bool,
+    request: &str,
+) -> String {
+    let mut instructions = String::new();
+    if !resumed && let Some(persona) = persona.filter(|p| !p.is_empty()) {
+        instructions.push_str(persona);
+    }
+    if let Some(name) = server {
+        if !instructions.is_empty() {
+            instructions.push_str("\n\n");
+        }
+        if resumed {
+            instructions.push_str(&format!(
+                "Faber's tools are now registered under mcp_{name}_; tool names from earlier in this conversation no longer exist. The instructions from the start of this conversation still apply."
+            ));
+        } else {
+            instructions
+                .push_str(&format!("Use the tools registered under mcp_{name}_ whenever these instructions refer to a Faber tool."));
+            if tools.progress {
+                instructions.push_str(crate::persona::PROJECT_DETAILS);
+                instructions.push_str(crate::persona::BIGGER_OFFER);
+            }
+            if tools.helper {
+                instructions.push_str(crate::helper::HELPERS);
+            }
+            if leads {
+                instructions.push_str(crate::persona::LEADS);
+            }
+        }
+    }
+    if instructions.is_empty() { request.to_string() } else { format!("{instructions}\n\nUser request:\n{request}") }
 }
 
 fn environment(tmp: &Path) -> Vec<(&'static str, Option<OsString>)> {
@@ -278,23 +322,18 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
                     queued.pop_front().map(|turn: crate::events::UserTurn| {
                         next_id += 1;
                         watch.begin();
-                        let text = if let Some(name) = builtin_name.as_deref().filter(|_| !guided) {
-                            guided = true;
-                            let mut instructions =
-                                format!("Use the tools registered under mcp_{name}_ whenever these instructions refer to a Faber tool.");
-                            if tools.progress {
-                                instructions.push_str(crate::persona::PROJECT_DETAILS);
-                                instructions.push_str(crate::persona::BIGGER_OFFER);
-                            }
-                            if tools.helper {
-                                instructions.push_str(crate::helper::HELPERS);
-                            }
-                            if opts.leads {
-                                instructions.push_str(crate::persona::LEADS);
-                            }
-                            format!("{instructions}\n\nUser request:\n{}", turn.text)
-                        } else {
+                        let text = if guided {
                             turn.text
+                        } else {
+                            guided = true;
+                            first_turn_text(
+                                opts.persona.as_deref(),
+                                builtin_name.as_deref(),
+                                &tools,
+                                opts.leads,
+                                opts.resume.is_some(),
+                                &turn.text,
+                            )
                         };
                         let mut msg = prompt(next_id, reader.session(), &text);
                         if let Some(parts) = msg["params"]["prompt"].as_array_mut() {
@@ -360,7 +399,8 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
                             if reader.session().is_empty() || opts.resume.as_deref().is_some_and(|id| id != reader.session()) {
                                 break Some("error.sessionLost");
                             }
-                            if let Some(model) = opts.model.as_deref().filter(|model| !model.is_empty()) {
+                            if let Some(model) = opts.model.as_deref().filter(|model| !model.is_empty()).map(crate::agy::successor) {
+                                let model = model.as_ref();
                                 next_id += 1;
                                 let variant = format!("{model}-{}", opts.effort);
                                 let available = msg["result"]["models"]["availableModels"].as_array();
@@ -655,6 +695,7 @@ mod tests {
             permissions: Permissions::Plan,
             builtin: None,
             leads: false,
+            persona: None,
             spawn,
         };
         assert!(start(opts, &[], std::sync::Arc::new(|_| {})).is_err());
@@ -726,6 +767,7 @@ mod tests {
             permissions: Permissions::Plan,
             builtin: None,
             leads: false,
+            persona: None,
             spawn,
         };
         let server = Launch { name: "catalog".into(), command: "server".into(), args: vec![], env: Default::default() };
@@ -859,6 +901,7 @@ mod tests {
                 permissions: Permissions::Ask,
                 builtin: Some(("fake-faber".into(), crate::helper::Tools { progress: true, ..Default::default() })),
                 leads: true,
+                persona: None,
                 spawn,
             };
             let (events, mut emitted) = tokio::sync::mpsc::unbounded_channel();

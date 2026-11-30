@@ -50,7 +50,7 @@ and Projects.
   tabs, steps, options form, notice and timeline (R348). Large pages keep the shared pane beside the chat.
 - HTML/SVG/Mermaid replies and snapshots of edited files share the pane and saved versions. Mermaid needs Live;
   offline it stays code. See [visual-answers](../design/visual-answers.md) for file rules, isolation and costs.
-- Both CLIs learn the same short `faber-piece` JSON fence format through Faber's existing persona instructions. The
+- Every CLI learns the same short `faber-piece` JSON fence format through Faber's persona instructions. The
   engine accepts only known fields and bounded values in closed blocks; Faber's components draw them, never AI HTML.
 - What the user checks or moves stays saved with the conversation in the engine, bound to that piece's source, even
   after the conversation closes. Branches retain choices for their copied messages, and rewind/Redo snapshots retain

@@ -35,7 +35,7 @@ const fn p(vendor: Vendor, model: &'static str, effort: &'static str, iq: u8, ag
 }
 
 // shortcut: compiled in until the live manifest lets measured models join without a release.
-pub const PROFILES: [Profile; 45] = [
+pub const PROFILES: [Profile; 42] = [
     p(Vendor::Claude, "claude-fable-5-2", "high", 62, 53, 1059.0, 9.078),
     p(Vendor::Claude, "claude-fable-5-2", "medium", 56, 47, 497.0, 3.803),
     p(Vendor::Claude, "claude-opus-5-5", "xhigh", 57, 50, 976.0, 6.047),
@@ -67,14 +67,12 @@ pub const PROFILES: [Profile; 45] = [
     p(Vendor::Codex, "gpt-6.1-terra", "low", 29, 21, 65.0, 0.071),
     p(Vendor::Codex, "gpt-6-luna", "high", 21, 13, 336.0, 0.073),
     p(Vendor::Codex, "gpt-6-luna", "medium", 19, 9, 202.0, 0.042),
-    // Antigravity: benchmark basis and estimates are recorded in docs/product/models.md.
+    // Antigravity: benchmark basis and estimates are recorded in docs/product/models.md. Gemini 4 Argon left Antigravity on
+    // 2026-11-30 (`RETIRED`); Gemini 4 Carbon joins once a run measures it.
     p(Vendor::Gemini, "gemini-4-neon", "xhigh", 61, 54, 1428.0, 6.44),
     p(Vendor::Gemini, "gemini-4-neon", "high", 60, 52, 906.0, 3.74),
     p(Vendor::Gemini, "gemini-4-neon", "medium", 55, 46, 546.0, 1.90),
     p(Vendor::Gemini, "gemini-4-neon", "low", 44, 30, 228.0, 0.75),
-    p(Vendor::Gemini, "gemini-4-argon", "high", 50, 41, 1440.0, 9.95),
-    p(Vendor::Gemini, "gemini-4-argon", "medium", 48, 40, 1434.0, 8.63),
-    p(Vendor::Gemini, "gemini-4-argon", "low", 36, 30, 1291.0, 7.77),
     p(Vendor::Gemini, "gemini-4-hydrogen", "xhigh", 54, 46, 984.0, 3.16),
     p(Vendor::Gemini, "gemini-4-hydrogen", "high", 51, 45, 510.0, 1.87),
     p(Vendor::Gemini, "gemini-4-hydrogen", "medium", 41, 30, 216.0, 0.80),

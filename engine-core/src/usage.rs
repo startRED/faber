@@ -71,6 +71,16 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_turns_and_reads_are_priced() {
+        // One million fresh input tokens and a hundred thousand output on Neon high: US$3 + US$1.50.
+        near(api_price("gemini-4-neon-high", 1_000_000, 100_000, 0, 0, 0), 4.5);
+        near(api_price("gemini-4-hydrogen-low", 1_000_000, 0, 0, 0, 0), 1.5);
+        near(api_price("gemini-4-carbon-high", 0, 1_000_000, 0, 0, 0), 20.0);
+        let neon = crate::route::PROFILES.iter().find(|p| p.model == "gemini-4-neon").unwrap();
+        assert!(crate::route::read_cost(neon, &crate::route::Reading { fresh: 200_000, held: 0, on: None }) > 0.0, "a long read costs");
+    }
+
+    #[test]
     fn the_first_turn_of_a_new_session_costs_its_whole_total() {
         let s = settle(None, "s1", true, Some(0.00018326));
         near(s.cost, 0.00018326);
@@ -119,7 +129,7 @@ mod tests {
     }
 }
 
-/// API-equivalent USD from the reported token kinds, at published standard prices checked on 2026-10-12 (GPT-6.2 on 2026-11-17).
+/// API-equivalent USD from the reported token kinds, at published standard prices checked on 2026-10-12 (GPT-6.2 on 2026-11-17, Gemini 4 on 2026-11-30).
 /// Sources: https://developers.openai.com/api/docs/pricing and
 /// https://platform.claude.com/docs/en/about-claude/pricing. Input includes both cache categories.
 pub fn api_price(model: &str, input: u64, output: u64, read: u64, write: u64, write_1h: u64) -> Option<f64> {
@@ -140,6 +150,11 @@ pub fn api_price_for_prompt(model: &str, input: u64, output: u64, read: u64, wri
         m if m.starts_with("claude-sonnet-5-5") => (2.0, 0.1, 2.5, 4.0, 10.0),
         m if m.starts_with("claude-haiku-5-5") && prompt > 100_000 => (0.5, 0.05, 0.625, 1.0, 2.5),
         m if m.starts_with("claude-haiku-5-5") => (0.1, 0.01, 0.125, 0.2, 0.5),
+        // Antigravity ids carry the effort (`gemini-4-neon-high`). Standard API prices of 2026-11-30; cache reads assumed at
+        // a tenth of input until the price page lists them, and no separate cache-write price.
+        m if m.starts_with("gemini-4-carbon") => (4.0, 0.4, 4.0, 4.0, 20.0),
+        m if m.starts_with("gemini-4-neon") => (3.0, 0.3, 3.0, 3.0, 15.0),
+        m if m.starts_with("gemini-4-hydrogen") => (1.5, 0.15, 1.5, 1.5, 7.5),
         _ => return None,
     };
     if model.starts_with("gpt-6") && prompt > 272_000 {

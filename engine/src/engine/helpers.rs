@@ -376,6 +376,7 @@ impl Core {
                         permissions,
                         builtin: None,
                         leads: false,
+                        persona: None,
                         spawn: spawner(&self.opts.spawn, &cli),
                     },
                     &[],

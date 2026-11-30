@@ -50,6 +50,19 @@ fn the_multiplier_follows_the_projection() {
     assert_eq!(m_of(-4.0, 1.0), 0.1);
 }
 
+/// From the 2026-11-30 audit: Antigravity's readings never reached Auto, so a full Gemini group was still chosen and
+/// spare quota there was never spent on quality.
+#[test]
+fn antigravity_gemini_windows_pace_the_vendor() {
+    assert!(!vendor_wide("five_hour_agy_gemini") && family_of("seven_day_agy_gemini") == Some("gemini"));
+    assert_eq!(family_of("five_hour_agy_3p"), None, "the third-party group runs none of Faber's models");
+    let full = snap(vec![("five_hour_agy_gemini".into(), window(0.995, HOUR, 5.0 * HOUR))]);
+    assert!(!full.usable(family_of("gemini-4-neon"), NOW), "a full Gemini group stops Auto choosing Neon");
+    assert!(full.usable(family_of("gpt-oss-120b"), NOW), "and leaves a third-party model picked by hand alone");
+    let busy = snap(vec![("seven_day_agy_gemini".into(), window(0.95, DAY, 7.0 * DAY))]);
+    assert!(busy.profile_m(family_of("gemini-4-neon"), &Shape::uniform(), 0, NOW) > 1.0, "a nearly spent week makes Gemini dearer");
+}
+
 #[test]
 fn windows_are_told_apart_by_name() {
     assert_eq!(window_secs("five_hour"), Some(18_000.0));

@@ -5958,6 +5958,19 @@ impl Core {
                         None
                     },
                     leads,
+                    // The same persona and chat-group instructions Claude and Codex get (2026-11-30 audit: Antigravity got none).
+                    persona: (!launch_tuning.bench_persona_off).then(|| {
+                        let mut words = crate::persona::persona(&crate::persona::PersonaInput {
+                            name: user_name.as_deref(),
+                            tuning: &launch_tuning,
+                            research,
+                        });
+                        if let Some(instructions) = &group_instructions {
+                            words.push_str("\n\nThe person's instructions for this chat group:\n");
+                            words.push_str(instructions);
+                        }
+                        words
+                    }),
                     spawn,
                 },
                 &project_tools.servers,

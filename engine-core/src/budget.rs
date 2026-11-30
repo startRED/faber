@@ -67,9 +67,11 @@ pub fn vendor_wide(name: &str) -> bool {
     matches!(name, "five_hour" | "seven_day") || name.strip_suffix("_minutes").is_some_and(|n| n.parse::<u64>().is_ok())
 }
 
-/// The model family a family window belongs to, or the family of a Claude model id.
+/// The model family a family window belongs to, or the family of a model id. Antigravity's Gemini group
+/// (`five_hour_agy_gemini`, `seven_day_agy_gemini` in `engine-drivers/src/account.rs`) paces its Gemini models as the
+/// `gemini` family, so a full Gemini group never blocks a third-party model the person picked there.
 pub fn family_of(name: &str) -> Option<&'static str> {
-    ["fable", "opus", "sonnet", "haiku"].into_iter().find(|f| name.contains(f))
+    ["fable", "opus", "sonnet", "haiku", "gemini"].into_iter().find(|f| name.contains(f))
 }
 
 /// How a week of use is spread over the hours of the week: weekday x hour in the PC's local time, Monday 00:00 first,

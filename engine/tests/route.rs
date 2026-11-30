@@ -9,13 +9,10 @@ fn antigravity_profiles_match_the_recorded_model_efforts() {
     use faber_engine::route::PROFILES;
 
     let profiles = PROFILES.iter().filter(|p| p.vendor == Vendor::Gemini).collect::<Vec<_>>();
-    assert_eq!(profiles.len(), 14);
-    for (model, scores) in [
-        ("gemini-4-neon", &[44, 55, 60, 61][..]),
-        ("gemini-4-argon", &[36, 48, 50][..]),
-        ("gemini-4-hydrogen", &[27, 41, 51, 54][..]),
-        ("gemini-3.8-flash", &[23, 30, 31][..]),
-    ] {
+    assert_eq!(profiles.len(), 11);
+    for (model, scores) in
+        [("gemini-4-neon", &[44, 55, 60, 61][..]), ("gemini-4-hydrogen", &[27, 41, 51, 54][..]), ("gemini-3.8-flash", &[23, 30, 31][..])]
+    {
         for (effort, iq) in ["low", "medium", "high", "xhigh"].into_iter().zip(scores) {
             assert!(profiles.iter().any(|p| p.model == model && p.effort == effort && p.iq == *iq), "{model} {effort}");
         }

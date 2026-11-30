@@ -195,3 +195,27 @@ fn a_long_command_output_is_cut_at_the_preview_limit() {
     };
     assert_eq!((name.as_str(), text.chars().count()), ("Bash", TOOL_OUTPUT_CHARS));
 }
+
+#[test]
+fn a_retired_model_starts_on_its_successor() {
+    use super::successor;
+    assert_eq!(successor("gemini-4-argon"), "gemini-4-neon");
+    assert_eq!(successor("gemini-4-argon-high"), "gemini-4-neon-high");
+    assert_eq!(successor("gemini-4-neon-low"), "gemini-4-neon-low");
+    assert_eq!(successor("gemini-4-argonaut"), "gemini-4-argonaut", "only the whole family name moves");
+}
+
+#[test]
+fn a_new_session_hears_the_persona_and_a_resumed_one_only_the_new_tool_names() {
+    use super::session::first_turn_text;
+    let tools = crate::helper::Tools { progress: true, ..Default::default() };
+    let persona = "Write every message in the language of the person's latest message.";
+    let chat = first_turn_text(Some(persona), None, &crate::helper::Tools::default(), false, false, "Oi");
+    assert!(chat.starts_with(persona) && chat.ends_with("User request:\nOi"), "Chat gets the persona too: {chat}");
+    let fresh = first_turn_text(Some(persona), Some("faber1"), &tools, true, false, "Build it");
+    assert!(fresh.starts_with(persona) && fresh.contains("mcp_faber1_") && fresh.contains(crate::persona::LEADS));
+    let resumed = first_turn_text(Some(persona), Some("faber2"), &tools, true, true, "Go on");
+    assert!(resumed.contains("mcp_faber2_") && !resumed.contains(persona) && !resumed.contains(crate::persona::LEADS));
+    assert!(resumed.len() < 400, "a restart repeats no instructions: {} bytes", resumed.len());
+    assert_eq!(first_turn_text(None, None, &tools, false, true, "Go on"), "Go on");
+}

@@ -562,6 +562,7 @@ async fn agy_tools_offered_in_full_access_only() {
             permissions,
             builtin: None,
             leads: false,
+            persona: None,
             spawn,
         };
         let session = faber_engine::agy::session::start(options, &[server], Arc::new(|_| {})).unwrap();

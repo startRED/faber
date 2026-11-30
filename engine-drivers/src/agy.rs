@@ -41,6 +41,20 @@ pub fn session_resume(id: u64, session: &str, cwd: &str, servers: &[Launch]) -> 
     request(id, "session/resume", json!({ "sessionId": session, "cwd": cwd, "mcpServers": mcp_servers(servers) }))
 }
 
+/// Models Antigravity no longer serves, and the one a conversation held on them moves to: Gemini 4 Argon left on
+/// 2026-11-30, and Neon is the closest model it still lists. Without this, a saved conversation on Argon fails at start.
+pub const RETIRED: [(&str, &str); 1] = [("gemini-4-argon", "gemini-4-neon")];
+
+/// The model to ask for: the same id, or its successor's when the family left (`gemini-4-argon-high` → `gemini-4-neon-high`).
+pub fn successor(model: &str) -> std::borrow::Cow<'_, str> {
+    RETIRED
+        .iter()
+        .find_map(|(old, new)| {
+            model.strip_prefix(old).filter(|rest| rest.is_empty() || rest.starts_with('-')).map(|rest| format!("{new}{rest}"))
+        })
+        .map_or(std::borrow::Cow::Borrowed(model), std::borrow::Cow::Owned)
+}
+
 /// `session/set_model` with a model id that holds the effort too (`gemini-3.8-flash-low`).
 pub fn set_model(id: u64, session: &str, model: &str) -> Value {
     request(id, "session/set_model", json!({ "sessionId": session, "modelId": model }))
