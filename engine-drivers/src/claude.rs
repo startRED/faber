@@ -419,6 +419,10 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
             // bypassPermissions, so the few it keeps (`full_access_deny`) hold for the file tools.
             Permissions::FullAccess => {
                 args.extend(["--permission-mode".into(), "bypassPermissions".into()]);
+                // The person's own settings, hooks and servers stay on; a folder's `.claude/settings*.json` does not load
+                // (R598). A headless run skips Claude Code's trust prompt, so a cloned repo's hook would otherwise run on
+                // the first message, before the model reads anything.
+                args.extend(["--setting-sources".into(), "user".into()]);
                 settings["permissions"] = json!({ "deny": with_own(full_access_deny(&env)) });
                 if !servers.is_empty() {
                     // Scope the process-wide allowlist to catalog sessions; inline settings beat user env overrides.
