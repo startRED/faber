@@ -324,14 +324,23 @@ pub fn record_line(c: &Conversation) -> Option<String> {
                 after_edit = None;
             }
             if t.check {
+                // Read as the proof gate reads it: a shell exit that does not cover the check (`npm test | tail`) is no result.
+                let outcome = if crate::nudge::command(t).is_some() { crate::proof::check_verdict(t) } else { t.ok };
                 run += 1;
-                passed += u32::from(t.ok == Some(true));
-                failed += u32::from(t.ok == Some(false));
-                after_edit = Some(t.ok);
+                passed += u32::from(outcome == Some(true));
+                failed += u32::from(outcome == Some(false));
+                after_edit = Some(outcome);
             }
         }
     }
-    if files.is_empty() && run == 0 {
+    // The closing box Faber let through after asking for proof: the lead must not read it as confirmed work, even when
+    // nothing Faber reads as an edit or a check ran (`cat > src/app.js`).
+    let proof = c.messages.iter().rev().find(|m| m.role == Role::Assistant).and_then(|m| m.wrap_up.as_ref()).and_then(|w| w.proof.as_ref());
+    let unconfirmed = match proof {
+        Some(p) if p.labelled => format!(" Its conclusion is not confirmed: {} of {} requirements had a proof.", p.confirmed, p.total),
+        _ => String::new(),
+    };
+    if files.is_empty() && run == 0 && unconfirmed.is_empty() {
         return None;
     }
     let changed = match files.len() {
@@ -350,7 +359,7 @@ pub fn record_line(c: &Conversation) -> Option<String> {
         (false, Some(None)) => "; the last check after the last edit has no result",
         (false, None) => "; no check ran after the last edit",
     };
-    Some(format!("Faber's own record of it: {changed}, {checks}{last}."))
+    Some(format!("Faber's own record of it: {changed}, {checks}{last}.{unconfirmed}"))
 }
 
 #[cfg(test)]
@@ -607,6 +616,27 @@ mod tests {
             line(vec![edit("a", "src/a.rs"), check("b", Some(false))]).unwrap().ends_with("the last check after the last edit FAILED.")
         );
         assert_eq!(line(vec![]), None, "a plain answer has no record to add");
+        // 2026-11-30 audit: a piped check exits as its last command, so its clean exit is no pass.
+        let mut piped = tool("p", "Bash", json!({ "command": "cargo test 2>&1 | tail -20" }), Some(true));
+        piped.check = true;
+        assert!(
+            line(vec![edit("a", "src/a.rs"), piped])
+                .unwrap()
+                .ends_with("(0 passed, 0 failed); the last check after the last edit has no result."),
+            "a pipe hides the test's exit"
+        );
+        // A conclusion Faber let through after asking for proof must not reach the lead as confirmed work.
+        let mut labelled = with_tools(reply(2, "Done."), vec![edit("a", "src/a.rs"), check("b", Some(true))]);
+        labelled.wrap_up = Some(crate::model::WrapUp {
+            proof: Some(crate::model::Proof { confirmed: 1, total: 3, labelled: true, ..Default::default() }),
+            ..Default::default()
+        });
+        assert!(
+            record_line(&conv(vec![person(1), labelled]))
+                .unwrap()
+                .ends_with("after the last edit. Its conclusion is not confirmed: 1 of 3 requirements had a proof."),
+            "the lead hears that the conclusion was labelled"
+        );
         assert_eq!(
             line(vec![check("a", Some(true))]).as_deref(),
             Some("Faber's own record of it: changed no file, ran 1 check (1 passed, 0 failed).")

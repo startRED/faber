@@ -28,7 +28,8 @@
   pushed back by each report that joins it and never past 30 seconds after the first (`report_hold.rs`); a failed,
   stopped, cut-off, unconcluded or needs-the-person report goes out at once and takes the held ones along, as does the
   last report of a team. Each report starts with Faber's own record of the conversation: files changed, checks run, and
-  whether a check ran after the last edit (`results::record_line`). Successes can reach the lead up to 30 seconds later
+  whether a check ran after the last edit (`results::record_line`); a check whose clean exit does not cover it (piped
+  into `tail`) counts as no result, and a conclusion Faber let through unconfirmed says so. Successes can reach the lead up to 30 seconds later
   (R573).
 - A child report still in the queue shows its current delivery state. With no connected subscription, Connect opens the
   account cards from that row. Closing the cards returns focus to the row's action, and the report stays in the queue.
