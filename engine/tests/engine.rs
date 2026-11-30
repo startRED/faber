@@ -5629,6 +5629,27 @@ async fn helper_long_report_is_short_for_the_agent_and_whole_in_the_file() {
     engine.shutdown();
 }
 
+/// From the 2026-11-30 audit: a quick question in an Antigravity conversation said "That subscription is not connected."
+/// while the account worked, sending people to reconnect it. It now says the feature is not there yet.
+#[tokio::test]
+async fn a_quick_question_in_an_antigravity_conversation_says_it_is_not_available_yet() {
+    let dir = support::DataFolder::new();
+    std::fs::create_dir_all(dir.path().join("conversations")).unwrap();
+    let conversation = json!({
+        "id": "agy-chat", "title": "Hi", "area": "chat", "createdAt": 1, "updatedAt": 2,
+        "messages": [
+            {"id": "u", "role": "user", "text": "Hi", "at": 1},
+            {"id": "r", "role": "assistant", "text": "Hello", "at": 2, "vendor": "gemini", "model": "gemini-4-neon", "status": "done"}
+        ]
+    });
+    std::fs::write(dir.path().join("conversations").join("agy-chat.json"), serde_json::to_vec(&conversation).unwrap()).unwrap();
+    let (pipe_spawn, _made) = pipes();
+    let engine = two_vendors(&dir, pipe_spawn);
+    assert!(engine.open("agy-chat").is_some(), "the stored conversation loads");
+    assert_eq!(engine.ask_aside("agy-chat", "why?", None).unwrap_err(), "error.aside.unsupported");
+    engine.shutdown();
+}
+
 /// R250: a quick question on the side, asked while the agent works, runs in a process of its own on a fork of the
 /// conversation's session at low effort. The running turn never hears it, the queue and the session stay as they were, its
 /// quota counts while it runs, and the answer stays through the turns after it (R430).

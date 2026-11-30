@@ -564,7 +564,7 @@ export function Parkeds(props: { parked: Parked[]; more?: number; surface?: stri
           )}
         </For>
         <Show when={props.more}>{(n) => <span class="note">{t('parked.more', { n: n() })}</span>}</Show>
-        <span class="note">{t('ask.parkedHint')}</span>
+        <span class="note">{t('ask.parkedHint', { mode: t('set.permissions.ask') })}</span>
         <Show when={props.seen}>
           {(send) => (
             <div>

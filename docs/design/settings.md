@@ -40,8 +40,8 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   reasoning summary only); *Notifications and system* (Notify me, Play a sound, and on Windows keep the
   computer awake while Faber works and start Faber at sign-in); *Updates* (one switch, "Receive previews", off by default,
   for daily and urgent previews, R591). Changing it checks the selected channel and discards any queued update the new choice forbids.
-  Windows rechecks before installing and keeps the download if preparation fails. "Check now" retries immediately. "Don't ask" is the default for new and
-  existing settings; "Ask before commands" preserves the previous behavior. Choices save at once and stay at the saved
+  Windows rechecks before installing and keeps the download if preparation fails. "Check now" retries immediately. "Full access" is the default for new and
+  existing settings; "Ask" preserves the previous behavior. Choices save at once and stay at the saved
   value if the save fails. R107 applies the same default to Chat. Chat uses its chosen canonical folder
   (fixed before the first message), or private per-conversation scratch; deletion/draft cleanup never removes a chosen
   folder. General explains the rule and offers the folder choice.

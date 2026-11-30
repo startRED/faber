@@ -977,7 +977,7 @@ export const fr: Messages = {
   'ask.moreWaiting': { one: '1 autre en attente', other: '{n} autres en attente' },
   // Handwritten wording; native-speaker review pending (English is the source).
   'ask.parked': 'Mis de côté : personne n’était là pour répondre',
-  'ask.parkedHint': 'Ce n’a pas été fait. Fais-le toi-même, ou passe dans les Réglages à « Demander avant d’exécuter des commandes » et redemande.',
+  'ask.parkedHint': 'Ce n’a pas été fait. Fais-le toi-même, ou passe dans les Réglages à « {mode} » et redemande.',
   'parked.command': 'Une commande',
   'parked.file': 'Un fichier',
   'parked.page': 'Une page',
@@ -1750,6 +1750,7 @@ export const fr: Messages = {
   'error.aside.empty': 'Écrivez d’abord une question.',
   'error.aside.none': 'Posez-la une fois que l’agent a répondu au moins une fois dans cette conversation.',
   'error.aside.busy': 'Attendez d’abord la réponse à la dernière question.',
+  'error.aside.unsupported': 'Les questions rapides ne fonctionnent pas encore dans les conversations avec Antigravity.',
   'error.aside.failed': 'Cette question n’a pas eu de réponse. Réessayez.',
   'error.helperDone': 'Cet assistant a fini : on ne peut plus lui écrire.',
   'error.projectGone': 'Ce projet n’est plus dans Faber.',
@@ -2484,6 +2485,7 @@ export const fr: Messages = {
   // Native speaker must translate (needs native review).
   'reason.budget.other': 'Faber attend que votre quota permette l’étape suivante.',
   'reason.other': 'Faber s’est arrêté ici pour une raison qu’il ne sait pas encore décrire.',
+  'error.other': 'Quelque chose s’est mal passé. Si cela se reproduit, utilisez « {report} » dans les Réglages.',
   'reason.turnLimit': 'L’IA s’est arrêtée, car elle a atteint sa limite d’étapes pour un message.',
   'reason.budget': 'L’IA s’est arrêtée, car elle a atteint sa limite de dépenses.',
   'reason.failed': 'L’IA s’est arrêtée, car quelque chose a mal tourné. Envoyez un message pour réessayer.',

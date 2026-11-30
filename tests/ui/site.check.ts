@@ -1247,7 +1247,7 @@ check('page in the browser: the person picks the screen size the page is drawn a
     ok(root.querySelector('.site-preview'), 'the current size stays visible while reset is pending');
     await frames(2);
     ok(root.querySelector('.site-preview'), 'a failed reset keeps the confirmed preview');
-    equal(root.querySelector('[role="alert"]')?.textContent, t('reason.other'), 'a failed reset explains the failure in the screen’s language');
+    equal(root.querySelector('[role="alert"]')?.textContent, t('error.other', { report: t('report.action') }), 'a failed reset explains the failure in the screen’s language');
     refuseFit = false;
     fit.click(); fit.click();
     await frames(2);

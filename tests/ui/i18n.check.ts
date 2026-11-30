@@ -6,11 +6,26 @@ import { ptBR } from '../../ui/locales/pt-BR.ts';
 import { amount, bytes, duration, fromEngine, lang, LANGUAGES, money, t, templates, useLanguage } from '../../ui/i18n.ts';
 import { keysOf } from '../../ui/keys.ts';
 import { mac } from '../../ui/WindowControls.tsx';
-import { check, deepEqual, ok } from './check.ts';
+import { check, deepEqual, equal, ok } from './check.ts';
 
 const LOCALES = { 'pt-BR': ptBR, es, fr, de };
 const slots = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 const forms = (entry: string | { one: string; other: string }) => (typeof entry === 'string' ? [entry] : [entry.one, entry.other]);
+
+check('i18n: an error with no sentence yet says something went wrong, never that Faber stopped', () => {
+  const before = lang();
+  try {
+    for (const { code } of LANGUAGES) {
+      useLanguage(code);
+      const error = fromEngine('error.someFutureFailure');
+      equal(error, t('error.other', { report: t('report.action') }), `${code} unknown error`);
+      ok(error !== t('reason.other') && error.includes(t('report.action')), `${code} names where to report it`);
+      equal(fromEngine('reason.someFutureStop'), t('reason.other'), `${code} unknown stop still says it stopped`);
+    }
+  } finally {
+    useLanguage(before);
+  }
+});
 
 check('i18n: permission failures are readable in every language', () => {
   const before = lang();

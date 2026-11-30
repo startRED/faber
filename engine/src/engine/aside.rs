@@ -109,6 +109,10 @@ impl Core {
         let last = c.messages.iter().rev().find(|m| m.role == Role::Assistant && m.vendor.is_some());
         let live = self.live.get(conv);
         let vendor = live.map(|l| l.vendor).or(last.and_then(|m| m.vendor)).ok_or("error.aside.none")?;
+        // A connected Antigravity cannot answer one yet; "not connected" sent people to reconnect an account that works.
+        if vendor == Vendor::Gemini {
+            return Err("error.aside.unsupported".into());
+        }
         if self.asking.values().any(|a| a.conv == conv) {
             return Err("error.aside.busy".into());
         }
@@ -142,7 +146,7 @@ impl Core {
         });
         let effort = Some("low".to_string());
         let session = match vendor {
-            Vendor::Gemini => return Err("error.notConnected".into()),
+            Vendor::Gemini => return Err("error.aside.unsupported".into()),
             Vendor::Claude => start_claude(
                 ClaudeOptions {
                     bin: cli.command.clone(),

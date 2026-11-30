@@ -102,9 +102,11 @@ export function fromEngine(text: string | undefined, vars: Record<string, string
   const route = /^reason\.route\.(\w+)\.(\w+)$/.exec(text);
   if (route) return t('reason.route', { kind: t(`kind.${route[1]}` as Key), level: t(`level.${route[2]}` as Key) });
   if (text in en) return t(text as Key, vars);
-  // A key with no sentence yet never shows raw: a budget wait says so, anything else says it is in the log.
+  // A key with no sentence yet never shows raw: a budget wait says so, an unknown stop says it stopped, and an unknown
+  // error says only that something went wrong, with where to report it (it may not have stopped anything).
   if (/^reason\.budget\.[\w.]+$/.test(text)) return t('reason.budget.other');
-  if (/^(reason|error)\.[\w.]+$/.test(text)) return t('reason.other');
+  if (/^error\.[\w.]+$/.test(text)) return t('error.other', { report: t('report.action') });
+  if (/^reason\.[\w.]+$/.test(text)) return t('reason.other');
   return text;
 }
 

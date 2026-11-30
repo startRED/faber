@@ -977,7 +977,7 @@ export const de: Messages = {
   'ask.moreWaiting': { one: '1 weitere wartet', other: '{n} weitere warten' },
   // Handwritten wording; native-speaker review pending (English is the source).
   'ask.parked': 'Zurückgehalten: niemand war da, um zu antworten',
-  'ask.parkedHint': 'Es wurde nicht ausgeführt. Mach es selbst, oder stelle in den Einstellungen auf „Vor Befehlen nachfragen“ um und frage erneut.',
+  'ask.parkedHint': 'Es wurde nicht ausgeführt. Mach es selbst, oder stelle in den Einstellungen auf „{mode}“ um und frage erneut.',
   'parked.command': 'Ein Befehl',
   'parked.file': 'Eine Datei',
   'parked.page': 'Eine Seite',
@@ -1750,6 +1750,7 @@ export const de: Messages = {
   'error.aside.empty': 'Schreib zuerst eine Frage.',
   'error.aside.none': 'Frag, sobald der Agent in diesem Gespräch einmal geantwortet hat.',
   'error.aside.busy': 'Warte zuerst auf die Antwort auf die letzte Frage.',
+  'error.aside.unsupported': 'Kurze Fragen funktionieren in Antigravity-Unterhaltungen noch nicht.',
   'error.aside.failed': 'Diese Frage blieb ohne Antwort. Versuch es noch einmal.',
   'error.helperDone': 'Dieser Helfer ist fertig, ihm kann man nicht mehr schreiben.',
   'error.projectGone': 'Dieses Projekt ist nicht mehr in Faber.',
@@ -2484,6 +2485,7 @@ export const de: Messages = {
   // Native speaker must translate (needs native review).
   'reason.budget.other': 'Faber wartet, bis dein Kontingent den nächsten Schritt erlaubt.',
   'reason.other': 'Faber hat hier aus einem Grund angehalten, den es noch nicht beschreiben kann.',
+  'error.other': 'Etwas ist schiefgelaufen. Wenn es wieder passiert, nutze „{report}“ in den Einstellungen.',
   'reason.turnLimit': 'Die KI hat angehalten, weil sie ihr Limit an Schritten für eine Nachricht erreicht hat.',
   'reason.budget': 'Die KI hat angehalten, weil sie ihr Ausgabenlimit erreicht hat.',
   'reason.failed': 'Die KI hat angehalten, weil etwas schiefgelaufen ist. Schick eine Nachricht, um es noch einmal zu versuchen.',

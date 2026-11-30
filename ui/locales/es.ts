@@ -1143,7 +1143,7 @@ export const es: Messages = {
   'ask.moreWaiting': { one: '1 más en espera', other: '{n} más en espera' },
   // Handwritten wording; native-speaker review pending (English is the source).
   'ask.parked': 'Retenido: no había nadie para responder',
-  'ask.parkedHint': 'No se hizo. Hazlo tú, o cambia en Ajustes a "Preguntar antes de ejecutar comandos" y pídelo de nuevo.',
+  'ask.parkedHint': 'No se hizo. Hazlo tú, o cambia en Ajustes a "{mode}" y pídelo de nuevo.',
   'parked.command': 'Un comando',
   'parked.file': 'Un archivo',
   'parked.page': 'Una página',
@@ -1916,6 +1916,7 @@ export const es: Messages = {
   'error.aside.empty': 'Escribe una pregunta primero.',
   'error.aside.none': 'Pregunta cuando el agente haya respondido una vez en esta conversación.',
   'error.aside.busy': 'Espera primero la respuesta a la última pregunta.',
+  'error.aside.unsupported': 'Las preguntas rápidas todavía no funcionan en las conversaciones con Antigravity.',
   'error.aside.failed': 'Esta pregunta se quedó sin respuesta. Inténtalo de nuevo.',
   'error.helperDone': 'Este ayudante ya terminó, así que ya no se le puede escribir.',
   'error.projectGone': 'Este proyecto ya no está en Faber.',
@@ -2484,6 +2485,7 @@ export const es: Messages = {
   // Native speaker must translate (needs native review).
   'reason.budget.other': 'Faber está esperando a que tu cuota permita el siguiente paso.',
   'reason.other': 'Faber se detuvo aquí por un motivo que todavía no sabe describir.',
+  'error.other': 'Algo salió mal. Si vuelve a pasar, usa «{report}» en Ajustes.',
   'reason.turnLimit': 'La IA se detuvo porque llegó al límite de pasos para un mensaje.',
   'reason.budget': 'La IA se detuvo porque llegó a su límite de gasto.',
   'reason.failed': 'La IA se detuvo porque algo salió mal. Envía un mensaje para intentarlo de nuevo.',
