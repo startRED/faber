@@ -98,8 +98,8 @@ contract, including cancellation or recovery.
 ## Content, layout and visual critique
 
 Capture the affected before/after states at a wide viewport, the smallest supported viewport and a content-driven
-intermediate width. Use project sizes where defined; include phone width only when the deliverable supports phones.
-In Faber itself include its 720 px minimum rather than claiming it is a phone application.
+intermediate width. Use the project's sizes where defined, else a desktop and a 390 px phone width; leave the phone out
+only when the project says it does not support phones.
 
 Use long headings, an unbroken identifier, large counts, empty content, missing media and the longest supported locale.
 Check normal and enlarged text. Verify page overflow, clipped actions, code/table scrolling and composer visibility.

@@ -306,6 +306,10 @@ mod tests {
                 && skill("frontend-craft").contains("## Pages that teach")
         );
         assert!(skill("frontend-proof").contains("--headless") && skill("frontend-proof").contains("width=\"390\""));
+        // 2026-11-30 audit: Faber's own minimum width leaked into every project's proof, against the persona's desktop and phone.
+        assert!(
+            !skill("frontend-proof").contains("In Faber itself") && skill("frontend-proof").contains("else a desktop and a 390 px phone")
+        );
         // Bench 2026-11-12 (rainbow page on Codex): pictures and a --dump-dom result kept in the system's temporary folder
         // could not be read back inside the sandbox, so the agent stopped with the quiz "unverified" on a working page.
         let proof = skill("frontend-proof");

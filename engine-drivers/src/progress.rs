@@ -1136,6 +1136,7 @@ mod tests {
         };
         let args = crate::claude::claude_args(&launch);
         assert!(args.iter().any(|arg| arg.contains("As a helper, return an ordinary report without a faber-wrap-up block.")));
+        assert!(!args.iter().any(|arg| arg.contains("<|faber-wrap-up|>")), "a helper hears no closing-box contract it must ignore");
         let thread = crate::codex::CodexThread {
             subagents: None,
             temporary: false,
@@ -1166,6 +1167,7 @@ mod tests {
                 .unwrap()
                 .contains("As a helper, return an ordinary report without a faber-wrap-up block.")
         );
+        assert!(!params["developerInstructions"].as_str().unwrap().contains("<|faber-wrap-up|>"));
     }
 
     #[test]

@@ -1470,10 +1470,8 @@ pub fn thread_params(area: Area, t: &CodexThread) -> (&'static str, Value) {
         if !t.tuning.bench_persona_off {
             let mut words = persona(&PersonaInput { name: t.user_name.as_deref(), tuning: &t.tuning, research: t.research });
             if area == Area::Project {
-                words.push_str(&crate::persona::project_details(&t.tuning));
-                if matches!(t.helper, crate::helper::Helper::Is | crate::helper::Helper::Reviewer) {
-                    words.push_str(" As a helper, return an ordinary report without a faber-wrap-up block.");
-                }
+                let helps = matches!(t.helper, crate::helper::Helper::Is | crate::helper::Helper::Reviewer);
+                words.push_str(&crate::persona::project_details(&t.tuning, t.verify, helps));
                 if t.helper == crate::helper::Helper::Offers {
                     words.push_str(crate::helper::HELPERS);
                 }

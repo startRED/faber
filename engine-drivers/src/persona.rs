@@ -12,8 +12,26 @@ pub const PROJECT_DETAILS: &str = concat!(
     " Change only what the request asks for; name anything else you notice instead of changing it, and say what you left out.",
     " In every project, use its existing workflow and the conversation's working folder: Faber already shares Git objects through separate worktrees, so do not make another full clone for each task. When checks are declared, use verify fast while iterating and verify full before delivery and after toolchain or installed dependency changes. Read the current project instructions before starting; preserve local edits and unique commits, never silently update the person's checkout, and keep its existing CI, required checks and permissions."
 );
-pub(crate) fn project_details(tuning: &crate::model::Tuning) -> std::borrow::Cow<'static, str> {
-    if tuning.bench_checks_off {
+/// What a helper or reviewer hears instead of the closing-box contract: its report goes to the agent that asked.
+pub const HELPER_REPORT: &str = " As a helper, return an ordinary report without a faber-wrap-up block.";
+
+/// The project details for a session. Verify is named only where the session has it: a rule that names a missing tool
+/// invites a wrap-up that claims it ran. A helper or reviewer gets no closing-box contract (about 1.8 KB it was then told
+/// to ignore), only `HELPER_REPORT` (2026-11-30 audit).
+pub fn project_details(tuning: &crate::model::Tuning, verify: bool, helper: bool) -> std::borrow::Cow<'static, str> {
+    let details = without_verify(tuning, verify);
+    if !helper {
+        return details;
+    }
+    let (start, end) = (" After edits, checks or a plan, end your closing message", "The block must be the last thing in the message.");
+    match (details.find(start), details.find(end)) {
+        (Some(from), Some(to)) if from < to => format!("{}{}{HELPER_REPORT}", &details[..from], &details[to + end.len()..]).into(),
+        _ => format!("{details}{HELPER_REPORT}").into(),
+    }
+}
+
+fn without_verify(tuning: &crate::model::Tuning, verify: bool) -> std::borrow::Cow<'static, str> {
+    if tuning.bench_checks_off || !verify {
         PROJECT_DETAILS.replace(" When checks are declared, use verify fast while iterating and verify full before delivery and after toolchain or installed dependency changes.", "")
             .replace("the command you ran, verify, or look", "the command you ran, or look").into()
     } else {

@@ -188,6 +188,18 @@ fn every_project_receives_the_portable_git_workflow_without_changing_chat() {
     }
 }
 
+/// From the 2026-11-30 audit: a session without Faber's verify was still told to use it.
+#[test]
+fn project_details_name_verify_only_where_the_session_has_it() {
+    use faber_engine::persona::project_details;
+    let with = project_details(&Default::default(), true, false);
+    let without = project_details(&Default::default(), false, false);
+    assert!(with.contains("use verify fast while iterating"));
+    assert!(!without.contains("verify fast") && !without.contains("verify full"), "no verify tool, no verify rule");
+    assert!(without.contains("the command you ran, or look"), "the wrap-up names only proofs the session can make");
+    assert!(without.contains("do not make another full clone"), "the rest of the workflow stays");
+}
+
 /// "Offer the bigger ask": only a project's own agent has the tool, so only its prompt names it, and the request as asked stays the default.
 #[test]
 fn a_project_prompt_teaches_the_bigger_offer_and_the_common_persona_does_not() {

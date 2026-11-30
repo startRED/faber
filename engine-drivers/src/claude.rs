@@ -477,10 +477,8 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         if !launch.tuning.bench_persona_off {
             words = persona(&PersonaInput { name: launch.user_name.as_deref(), tuning: &launch.tuning, research: launch.research });
             if launch.area == Area::Project {
-                words.push_str(&crate::persona::project_details(&launch.tuning));
-                if matches!(launch.helper, crate::helper::Helper::Is | crate::helper::Helper::Reviewer) {
-                    words.push_str(" As a helper, return an ordinary report without a faber-wrap-up block.");
-                }
+                let helps = matches!(launch.helper, crate::helper::Helper::Is | crate::helper::Helper::Reviewer);
+                words.push_str(&crate::persona::project_details(&launch.tuning, launch.verify, helps));
                 if let Some(card) = &tools.start_card {
                     words.push_str("\n\n");
                     words.push_str(card);

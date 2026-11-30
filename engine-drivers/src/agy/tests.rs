@@ -218,4 +218,8 @@ fn a_new_session_hears_the_persona_and_a_resumed_one_only_the_new_tool_names() {
     assert!(resumed.contains("mcp_faber2_") && !resumed.contains(persona) && !resumed.contains(crate::persona::LEADS));
     assert!(resumed.len() < 400, "a restart repeats no instructions: {} bytes", resumed.len());
     assert_eq!(first_turn_text(None, None, &tools, false, true, "Go on"), "Go on");
+    // Ask mode offers no verify, so the project details must not send the agent to it.
+    assert!(!fresh.contains("verify fast"), "no verify tool, no verify rule");
+    let checked = first_turn_text(None, Some("faber3"), &crate::helper::Tools { verify: true, ..tools }, false, false, "Build it");
+    assert!(checked.contains("verify fast"));
 }

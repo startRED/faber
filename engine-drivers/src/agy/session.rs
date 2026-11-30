@@ -57,7 +57,8 @@ pub fn first_turn_text(
             instructions
                 .push_str(&format!("Use the tools registered under mcp_{name}_ whenever these instructions refer to a Faber tool."));
             if tools.progress {
-                instructions.push_str(crate::persona::PROJECT_DETAILS);
+                // Verify is named only when this session has it (Ask mode offers none).
+                instructions.push_str(&crate::persona::project_details(&crate::model::Tuning::default(), tools.verify, false));
                 instructions.push_str(crate::persona::BIGGER_OFFER);
             }
             if tools.helper {
