@@ -791,13 +791,10 @@ fn r121_full_access_bypasses_approvals_keeps_integrations_and_denies_only_the_si
             assert!(
                 config["permissions"].get("ask").is_none() && config["permissions"].get("blockReadsOutsideWorkingDirectories").is_none()
             );
-            // ... and nothing that turns the person's own integrations off ...
-            for flag in ["--safe-mode", "--strict-mcp-config", "--restricted", "--bare"] {
+            // ... and nothing that turns the person's own integrations off.
+            for flag in ["--safe-mode", "--strict-mcp-config", "--setting-sources", "--restricted", "--bare"] {
                 assert!(!args.contains(&flag.into()), "{area:?} {flag}");
             }
-            // ... but a folder's own settings file, and the hooks in it, never load (R598).
-            assert!(args.windows(2).any(|a| a == ["--setting-sources", "user"]), "{area:?}: {args:?}");
-            assert!(config.get("disableAllHooks").is_none(), "the person's own hooks stay on");
         }
     }
     let chat = claude_args(&ClaudeLaunch { permissions: Permissions::FullAccess, ..launch(Area::Chat) });

@@ -115,8 +115,7 @@ that only mentions the name, as in a commit message, is refused too.
   also sets `model_verbosity` to low for Short and high for Explained, otherwise leaving the model's own length.
 - R121 (it replaces the next item for the two choices on screen): "Don't ask" is full access. No approval cards, commands
   run without Faber's sandbox and with network, WebFetch and WebSearch work, any folder can be the working folder, and the
-  person's own MCP servers, plugins and hooks stay on, as in the CLI itself; a folder's own `.claude/settings*.json` (the person's own repos too), its hooks
-  included, does not load (R598). Claude Code runs in bypass mode. Since R564 its
+  person's own MCP servers, plugins and hooks stay on, as in the CLI itself. Claude Code runs in bypass mode. Since R564 its
   file tools reach every folder, the person's key folders (`.ssh`, cloud and GitHub sign-ins), the tools' own settings
   folders and `.git` included, as commands and Codex already did. The deny rules it keeps (`claude::full_access_deny`) close
   only the AI tools' own sign-in files (`.credentials.json`, `.claude.json`, Codex `auth.json`, Antigravity `oauth_creds.json`,
