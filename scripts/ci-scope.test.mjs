@@ -173,7 +173,7 @@ test('main warms lint/app caches; Rust suites refresh their cache only when they
   ];
   assert.equal(read.length, 5, read.join(', '));
   assert.deepEqual([...new Set(warmed)].sort(), [...new Set(read.filter((key) => !key.endsWith(' rust')))].sort());
-  assert.equal(ci.match(/uses: Swatinem\/rust-cache@v2/g).length, 4, 'check, app, electron-app and warm');
+  assert.equal(ci.match(/uses: Swatinem\/rust-cache@[0-9a-f]{40} # v2\b/g).length, 4, 'check, app, electron-app and warm');
   assert.equal(ci.match(/save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/g).length, 3, 'check, app and electron-app save only on main');
 });
 
