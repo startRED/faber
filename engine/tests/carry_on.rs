@@ -133,7 +133,8 @@ async fn a_turn_that_stops_to_ask_leave_to_go_on_is_sent_on_until_the_job_is_don
     let (spawn, made) = pipes();
     let engine = boot(&dir, spawn);
     let (id, mut pipe) = start(&engine, &made, &dir).await;
-    writes(&mut pipe, "w1", "index.html").await;
+    // A note, not the page: pages now need a proof (2026-11-30), and this test is about carrying on, not about the gate.
+    writes(&mut pipe, "w1", "storyboard.md").await;
     pipe.say(said("The sound designer is done. Rendering a draft for the independent review now.")).await;
     closes(&engine, &id, &mut pipe, 1, checkpoint()).await;
     pipe.say(done()).await;
@@ -170,7 +171,8 @@ async fn a_box_that_says_done_with_work_left_is_sent_on() {
     let (spawn, made) = pipes();
     let engine = boot(&dir, spawn);
     let (id, mut pipe) = start(&engine, &made, &dir).await;
-    writes(&mut pipe, "w1", "index.html").await;
+    // A note, not the page: pages now need a proof (2026-11-30), and this test is about carrying on, not about the gate.
+    writes(&mut pipe, "w1", "storyboard.md").await;
     pipe.say(said("The scenes are built. When the render finishes I'll review it and fix what it finds.")).await;
     closes(
         &engine,

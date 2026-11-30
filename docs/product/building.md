@@ -108,7 +108,13 @@ Taken from Claude Code Projects and pushed further (AI proposal, not reviewed; r
   with the missing item named, and "done" is refused. The user's answer goes into the brief, and every new brief is
   checked against past gaps first. The reviewer from the other vendor checks "assumed" against the diff. Built for a
   single project conversation (R571): a done after edits names each thing asked with its proof, Faber matches the
-  proofs with what ran after the last edit, and an unproven done is refused twice, then shown as not confirmed.
+  proofs with what ran after the last edit, and an unproven done is refused twice (once on a small request, while a
+  wake is left), then shown as not confirmed. A command proves only what its exit covers: a chain joined by `&&`, or
+  the last command after `;` or `|` (so `npm test | tail` proves no test), unless a closing `echo …$?` printed a zero
+  in an output kept whole. The command right after `||`, a call left running with `&` and a `#` comment prove
+  nothing. Each check keeps its newest result, per folder unless it is the project's own, so a passing lint does not
+  hide a failed test and a test that passed then failed proves nothing. Pages, styles and their component files
+  (html, css, vue, svelte, astro) need a proof like code; a look counts.
 - **A canary before a batch.** When the lead fans out similar workers (one per repository, file, chapter or
   thumbnail), one runs first and passes its proof and a review from the other vendor; its mistakes become rules in
   the brief, then the rest start in parallel. Batches of three or fewer, or with a very cheap proof, skip it.

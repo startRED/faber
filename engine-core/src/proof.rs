@@ -146,37 +146,113 @@ fn receipt(tool: &ToolUse) -> Option<Receipt> {
         return Some(Receipt { kind: Kind::Check, commands: vec!["verify".into()] });
     }
     if let Some(command) = crate::nudge::command(tool) {
-        // A clean exit says nothing about a command before `||` (`npm test || true`): only what follows the last one counts.
-        let (masked, trusted) = command.rsplit_once("||").map_or((false, command), |(_, rest)| (true, rest));
+        // Only what the clean exit covers counts (`crate::nudge::proven_segments`): never a command before `||`, nor the
+        // first one after it.
         let shell_script = crate::nudge::native_powershell(tool);
         let nested = shell_script.as_deref().and_then(powershell_commands);
+        // Only the commands the clean exit proves: `npm test | tail` and `npm test; echo done` exit as their last command.
+        let proven = crate::nudge::proven_segments(command, tool.output.as_deref());
         let check = if shell_script.is_some() {
             nested.as_ref().is_some_and(|runs| runs.iter().any(|run| native_process(run) && crate::nudge::runs_check(run, 0)))
         } else {
-            crate::nudge::is_check(tool)
+            proven.as_ref().is_some_and(|all| all.iter().any(|words| crate::nudge::runs_proven_check(words, 0)))
         };
-        let kind = if check && !masked { Kind::Check } else { Kind::Run };
-        let mut commands = if masked { vec![] } else { vec![normal(command)] };
+        let kind = if check { Kind::Check } else { Kind::Run };
+        // The whole line names a proof only when its exit covers every command of it.
+        let whole = crate::nudge::successful_segments(command).is_some();
+        let mut commands = if whole { vec![normal(command)] } else { vec![] };
         // Each command of a chain, without its redirections (`npm test > out.txt 2>&1` reads as `npm test`).
         let plain = |words: Vec<String>| words.into_iter().take_while(|w| !w.contains(['>', '<'])).collect::<Vec<_>>().join(" ");
-        commands.extend(crate::nudge::segments(trusted).into_iter().flatten().map(|words| normal(&plain(words))));
-        if !masked {
-            commands.extend(nested.into_iter().flatten().filter(|words| native_process(words)).map(|words| normal(&plain(words))));
-        }
+        commands.extend(proven.into_iter().flatten().map(|words| normal(&plain(words))));
+        commands.extend(nested.into_iter().flatten().filter(|words| native_process(words)).map(|words| normal(&plain(words))));
         return Some(Receipt { kind, commands });
     }
     is_look(tool).then(|| Receipt { kind: Kind::Look, commands: vec![] })
 }
 
-/// Whether a check ran and failed: a check command that exited badly, or a verify whose checks failed.
-fn failed_check(tool: &ToolUse) -> Option<bool> {
+/// What a call says about the checks it ran: passed (`Some(true)`), failed, or nothing when it has no result yet or its
+/// exit does not cover them (`npm test | tail` exits as `tail` does; `npm test; false` fails whatever the test did).
+/// Faber's own record for a lead (`crate::results::record_line`) reads checks the same way.
+pub(crate) fn check_verdict(tool: &ToolUse) -> Option<bool> {
     if tool.declined {
         return None;
     }
-    if tool.ok == Some(true) && crate::nudge::native_powershell(tool).is_some_and(|script| powershell_commands(&script).is_none()) {
+    if let Some(ok) = crate::nudge::judged(tool) {
+        return Some(ok);
+    }
+    if !crate::nudge::is_check(tool) {
         return None;
     }
-    crate::nudge::judged(tool).map(|ok| !ok).or_else(|| crate::nudge::is_check(tool).then(|| tool.ok == Some(false)))
+    let ok = tool.ok?;
+    // A line Faber cannot read still counts when it failed: a failure it cannot place keeps a done from passing.
+    let covered = match crate::nudge::native_powershell(tool) {
+        // A script Faber reads runs one command per line and stops at the first failure, so its exit covers them all.
+        Some(script) => powershell_commands(&script).map_or(!ok, |runs| runs.iter().any(|run| crate::nudge::runs_check(run, 0))),
+        None => crate::nudge::command(tool)
+            .and_then(|c| crate::nudge::proven_segments(c, if ok { tool.output.as_deref() } else { None }))
+            .map_or(!ok, |all| all.iter().any(|words| crate::nudge::runs_check(words, 0))),
+    };
+    covered.then_some(ok)
+}
+
+/// Which checks a call ran, so a later run of the same check replaces its verdict and a different one does not: Faber's
+/// verify, or each check command its exit covers, without its redirections and with the folder a `cd` before it moved to
+/// (`cd api && npm test` and `cd web && npm test` are two checks; `cd` to the project's own folder changes nothing).
+fn check_keys(tool: &ToolUse, root: &str) -> Vec<String> {
+    if crate::nudge::judged(tool).is_some() {
+        return vec!["verify".into()];
+    }
+    let Some(command) = crate::nudge::command(tool) else { return vec![] };
+    let plain = |words: &[String]| normal(&words.iter().take_while(|w| !w.contains(['>', '<'])).cloned().collect::<Vec<_>>().join(" "));
+    let keys: Vec<String> = match crate::nudge::native_powershell(tool) {
+        Some(script) => powershell_commands(&script)
+            .unwrap_or_default()
+            .iter()
+            .filter(|run| crate::nudge::runs_check(run, 0))
+            .map(|run| plain(run))
+            .collect(),
+        None => {
+            let output = if tool.ok == Some(true) { tool.output.as_deref() } else { None };
+            let covered = crate::nudge::proven_segments(command, output).unwrap_or_default();
+            let folder_of = |path: &str| normal(path.trim_end_matches(['/', '\\']));
+            let root = folder_of(root);
+            let mut folder = String::new();
+            let mut keys = vec![];
+            for words in crate::nudge::segments(command).unwrap_or_default() {
+                if words.first().is_some_and(|w| w == "cd") {
+                    folder = words.get(1).map(|f| folder_of(f)).filter(|f| *f != root && f != ".").unwrap_or_default();
+                } else if covered.contains(&words) && crate::nudge::runs_check(&words, 0) {
+                    keys.push(if folder.is_empty() { plain(&words) } else { format!("{} in {folder}", plain(&words)) });
+                }
+            }
+            keys
+        }
+    };
+    if keys.is_empty() { vec![normal(command)] } else { keys }
+}
+
+/// The checks after the last edit whose newest run failed, each failed call's checks together. A passing verify reruns
+/// the project's checks, so it settles every earlier failure; any other passing call settles only the checks it covered
+/// (`npm run lint` passing does not clear a failed `npm test`, and `npm test && npm run lint` passing clears both).
+fn failing_checks(after: &[&ToolUse], root: &str) -> Vec<Vec<String>> {
+    let mut failures: Vec<Vec<String>> = vec![];
+    for tool in after {
+        let Some(passed) = check_verdict(tool) else { continue };
+        let keys = check_keys(tool, root);
+        if passed {
+            if keys.iter().any(|k| k == "verify") {
+                failures.clear();
+            }
+            for failure in &mut failures {
+                failure.retain(|k| !keys.contains(k));
+            }
+            failures.retain(|failure| !failure.is_empty());
+        } else {
+            failures.retain(|failure| *failure != keys);
+            failures.push(keys);
+        }
+    }
+    failures
 }
 
 /// Whether a proof the agent named matches a receipt: `verify` or `check` any passing check, `look` any page opened, and a
@@ -351,8 +427,13 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
     // A shell call that writes and then tests (`cp new.js form.js && npm test`) proves its own edit.
     let own = after_write(tools[last_edit], root);
     let after: Vec<&ToolUse> = own.iter().chain(tools[last_edit + 1..].iter().copied()).collect();
-    let receipts: Vec<Receipt> = after.iter().filter_map(|t| receipt(t)).collect();
-    let failed = after.iter().rev().find_map(|t| failed_check(t)).unwrap_or(false);
+    let failing = failing_checks(&after, root);
+    // A check that passed and then failed proves nothing: its newest run is the failure.
+    let stale =
+        |t: &&&ToolUse| check_verdict(t) == Some(true) && check_keys(t, root).iter().any(|k| failing.iter().flatten().any(|f| f == k));
+    let receipts: Vec<Receipt> = after.iter().filter(|t| !stale(t)).filter_map(|t| receipt(t)).collect();
+    let failing: Vec<String> = failing.iter().map(|keys| keys.join(" && ")).collect();
+    let failed = !failing.is_empty();
     let confirmed: Vec<bool> = summary.requirements.iter().map(|r| matches(&r.proof, &receipts)).collect();
     let mut missing: Vec<String> = summary
         .requirements
@@ -368,7 +449,7 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
     let explained = |f: &Fact| f.files().iter().all(|file| said.contains(&normal(file.rsplit('/').next().unwrap_or(file))));
     let mut problems = vec![];
     if failed {
-        problems.push("the last check after your last edit failed".to_string());
+        problems.push(format!("a check after your last edit failed and has not passed since: {}", failing.join(", ")));
     }
     if summary.requirements.is_empty() {
         problems.push("requirements is empty: list each thing the person asked, with the command, verify or look that proves it".into());
@@ -491,7 +572,7 @@ mod tests {
         assert_eq!(
             a.problems,
             [
-                "the last check after your last edit failed",
+                "a check after your last edit failed and has not passed since: npm test",
                 "requirements is empty: list each thing the person asked, with the command, verify or look that proves it",
                 "nothing ran after your last edit: no check, command or look"
             ]
@@ -552,7 +633,7 @@ mod tests {
         }
         let bypass = tool("commandExecution", json!("pwsh.exe -NoLogo -ExecutionPolicy Bypass -c 'npm test; exit 0'"), true);
         assert_eq!(receipt(&bypass).unwrap().kind, Kind::Run);
-        assert_eq!(failed_check(&powershell("cargo test 2>&1", false)), Some(true));
+        assert_eq!(check_verdict(&powershell("cargo test 2>&1", false)), Some(false));
         let test_path = "Test-Path absent.mjs";
         assert!(!matches(test_path, &[receipt(&call(test_path)).unwrap()]));
     }
@@ -626,9 +707,19 @@ EOF",
         let c = conversation(vec![write.clone()]);
         let a = assess(&c, &summary(&[]), "/w").expect("a heredoc into form.js is an edit");
         assert!(a.problems.iter().any(|p| p.starts_with("nothing ran")), "{:?}", a.problems);
-        let c = conversation(vec![write, bash("cd \"E:/w\" && node test.js; echo exit $?", true)]);
+        let mut ran = bash("cd \"E:/w\" && node test.js; echo exit $?", true);
+        ran.output = Some(
+            "all passed
+exit 0"
+                .into(),
+        );
+        let c = conversation(vec![write.clone(), ran.clone()]);
         let a = assess(&c, &summary(&[("blue button", "node test.js (exit 0) after the edit")]), "/w").unwrap();
         assert_eq!(a.requirements, vec![true], "{:?}", a.problems);
+        ran.output = None;
+        let c = conversation(vec![write, ran]);
+        let a = assess(&c, &summary(&[("blue button", "node test.js (exit 0) after the edit")]), "/w").unwrap();
+        assert_eq!(a.requirements, vec![false], "without the printed code the echo's own exit proves nothing");
         assert_eq!(written(&bash("echo hi > notes.txt && sed -i s/a/b/ src/a.rs", true), "/w"), vec!["src/a.rs".to_string()]);
         assert!(written(&bash("npm test 2>&1 | tee out.log", true), "/w").is_empty());
         let multi = bash(
@@ -647,7 +738,7 @@ EOF
 false",
             false,
         );
-        let c = conversation(vec![failed_write, bash("cd /w && npm test > /w/out.txt 2>&1; echo done", true)]);
+        let c = conversation(vec![failed_write, bash("cd /w && npm test > /w/out.txt 2>&1", true)]);
         let a = assess(&c, &summary(&[("discount", "npm test (exit 0) after the edit")]), "/w")
             .expect("a failed shell call may still have written");
         assert_eq!(a.requirements, vec![true], "a redirected command still proves itself: {:?}", a.problems);
@@ -668,10 +759,30 @@ false",
         };
         assert!(!proven(vec![edit("/w/a.js"), bash("echo npm test", true)]), "echo only names the test");
         assert!(!proven(vec![edit("/w/a.js"), bash("npm", true)]), "a bare npm is no npm test");
-        let named = conversation(vec![edit("/w/a.js"), bash("cd /w && node test.js; echo exit=$?", true)]);
+        let mut echoed = bash("cd /w && node test.js; echo exit=$?", true);
+        echoed.output = Some(
+            "1 passing
+exit=0
+"
+            .into(),
+        );
+        let named = conversation(vec![edit("/w/a.js"), echoed.clone()]);
         assert_eq!(
             assess(&named, &summary(&[("blue", "npm test (node test.js) exit 0, after edits")]), "/w").unwrap().requirements,
-            [true]
+            [true],
+            "the echoed exit code shows the test passed"
+        );
+        echoed.output = Some(
+            "1 failing
+exit=1
+"
+            .into(),
+        );
+        let named = conversation(vec![edit("/w/a.js"), echoed]);
+        assert_eq!(
+            assess(&named, &summary(&[("blue", "npm test (node test.js) exit 0, after edits")]), "/w").unwrap().requirements,
+            [false],
+            "an echoed non-zero exit proves nothing"
         );
         assert!(!proven(vec![edit("/w/a.js"), bash("npm test || true", true)]), "|| true hides a failed test");
         assert!(proven(vec![edit("/w/a.js"), bash("npm test || true; npm test", true)]), "what follows the last || counts");
@@ -682,5 +793,68 @@ false",
         assert!(a.problems.iter().any(|p| p.starts_with("requirements is empty")), "{:?}", a.problems);
         let c = conversation(vec![bash("rm src/pay.test.ts", true)]);
         assert!(assess(&c, &summary(&[]), "/w").is_some_and(|a| !a.proof.facts.is_empty()), "deleting a test is weighed too");
+    }
+
+    /// From the 2026-11-30 harness audit: a pipe or `;` leaves the line's exit to its last command, so the check before
+    /// it proves nothing; a later passing check of another kind does not hide a failed one; pages and styles need proof.
+    #[test]
+    fn a_pipe_or_separator_hides_a_failed_check() {
+        let proven = |calls: Vec<ToolUse>| {
+            let c = conversation(calls);
+            assess(&c, &summary(&[("blue", "npm test")]), "/w").unwrap().requirements == vec![true]
+        };
+        assert!(!proven(vec![edit("/w/a.js"), bash("npm test | tail -20", true)]), "tail's exit hides the test's");
+        assert!(!proven(vec![edit("/w/a.js"), bash("npm test; echo ok", true)]), "echo's exit hides the test's");
+        assert!(!proven(vec![edit("/w/a.js"), bash("npm test 2>&1 | head -50", true)]));
+        assert!(proven(vec![edit("/w/a.js"), bash("cd /w && npm test", true)]), "an && chain proves each command");
+        assert!(proven(vec![edit("/w/a.js"), bash("npm test;", true)]), "a trailing separator ends nothing");
+        assert!(proven(vec![edit("/w/a.js"), bash("npm run lint | tail; npm test", true)]), "the last command is proven");
+        let piped = conversation(vec![edit("/w/a.js"), bash("npm test | tail -20", true)]);
+        let a = assess(&piped, &summary(&[("blue", "npm test")]), "/w").unwrap();
+        assert!(!a.proof.failed, "an unproven run is not a failure either");
+        assert_eq!(a.requirements, [false]);
+    }
+
+    #[test]
+    fn a_later_passing_check_of_another_kind_keeps_a_failure() {
+        let c = conversation(vec![edit("/w/a.js"), bash("npm test", false), bash("npm run lint", true)]);
+        let a = assess(&c, &summary(&[("blue", "npm run lint")]), "/w").unwrap();
+        assert!(a.proof.failed, "lint passing does not clear the failed test");
+        assert!(a.problems[0].ends_with("npm test"), "{:?}", a.problems);
+        let c = conversation(vec![edit("/w/a.js"), bash("npm test", false), bash("cd /w && npm test", true)]);
+        assert!(!assess(&c, &summary(&[("blue", "npm test")]), "/w").unwrap().proof.failed, "the same check passing settles it");
+        let c = conversation(vec![edit("/w/a.js"), bash("npm test", false), bash("npm test | tail", true)]);
+        assert!(assess(&c, &summary(&[("blue", "npm test")]), "/w").unwrap().proof.failed, "a piped rerun settles nothing");
+        // 2026-11-30 review: the folder tells checks apart, one passing call settles each check it covered, and a
+        // failure under a pipe or after `;` belongs to no check.
+        let c = conversation(vec![edit("/w/a.js"), bash("cd api && npm test", false), bash("cd web && npm test", true)]);
+        assert!(assess(&c, &summary(&[("blue", "npm test")]), "/w").unwrap().proof.failed, "another folder's test settles nothing");
+        let c = conversation(vec![edit("/w/a.js"), bash("npm test", false), bash("npm test && npm run lint", true)]);
+        assert!(!assess(&c, &summary(&[("blue", "npm test")]), "/w").unwrap().proof.failed, "a passing chain settles its test");
+        let c = conversation(vec![edit("/w/a.js"), bash("npm test; false", false)]);
+        assert!(!assess(&c, &summary(&[("blue", "npm run lint")]), "/w").unwrap().proof.failed, "`false` failed, not the test");
+    }
+
+    #[test]
+    fn a_check_that_never_ran_or_failed_last_proves_nothing() {
+        for line in ["true || npm test", "npm test &", "echo ready # later && npm test"] {
+            let c = conversation(vec![edit("/w/a.js"), bash(line, true)]);
+            assert!(!assess(&c, &summary(&[("blue", "npm test")]), "/w").unwrap().requirements[0], "{line}");
+        }
+        let c = conversation(vec![edit("/w/a.js"), bash("npm test", true), bash("npm test", false)]);
+        let a = assess(&c, &summary(&[("blue", "npm test")]), "/w").unwrap();
+        assert!(a.proof.failed && !a.requirements[0], "the newest run of the test failed, so its earlier pass proves nothing");
+        let mut running = bash("npm test", true);
+        running.ok = None;
+        let c = conversation(vec![edit("/w/a.js"), bash("npm test", false), running]);
+        assert!(assess(&c, &summary(&[("blue", "npm test")]), "/w").unwrap().proof.failed, "a run with no result yet settles nothing");
+    }
+
+    #[test]
+    fn pages_and_styles_need_a_proof_too() {
+        for file in ["/w/index.html", "/w/src/app.css", "/w/src/App.vue", "/w/src/Card.svelte", "/w/styles/main.scss"] {
+            assert!(assess(&conversation(vec![edit(file)]), &summary(&[]), "/w").is_some(), "{file}");
+        }
+        assert!(assess(&conversation(vec![edit("/w/README.md")]), &summary(&[]), "/w").is_none(), "notes need none");
     }
 }

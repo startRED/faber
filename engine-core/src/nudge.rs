@@ -122,8 +122,12 @@ const CHECKS: [&[&str]; 14] = [
 /// Scripts of the JavaScript package managers that verify the work.
 const SCRIPTS: [&str; 4] = ["test", "lint", "typecheck", "build"];
 
-/// Code the person's own tests or build can judge; notes, docs and configuration do not count.
-const SOURCE: [&str; 17] = ["rs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "go", "java", "kt", "cs", "c", "h", "cpp", "hpp", "swift"];
+/// Code the person's own tests, build or a look at the page can judge; notes, docs and configuration do not count. Pages,
+/// styles and their component files count too: they are most of what people build here, and a look proves them.
+const SOURCE: [&str; 28] = [
+    "rs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "go", "java", "kt", "cs", "c", "h", "cpp", "hpp", "swift", "html", "htm", "css",
+    "scss", "sass", "less", "vue", "svelte", "astro", "php", "rb",
+];
 
 /// Splits a command line into the words of each command, breaking at `&&`, `||`, `;`, `|`, `&` and newlines outside
 /// quotes. A heredoc's body is text, not commands, and is skipped. None when the line uses syntax this does not read:
@@ -138,8 +142,70 @@ pub fn successful_segments(line: &str) -> Option<Vec<Vec<String>>> {
     read_segments(line.trim(), true)
 }
 
+/// The commands a clean exit of the whole line proves: the last chain joined by `&&`, since `;`, `|`, `&` and newlines
+/// leave the line's exit to the command after them (`npm test | tail` exits as `tail` does). The first command of a chain
+/// that follows `||` may never have run (`true || npm test`), and a line that ends in `&` exits as soon as its last command
+/// starts, so neither proves anything. A last `echo …$?` after `;` or a newline that printed a zero proves the chain before
+/// it (`node test.js; echo exit=$?` with `exit=0` as the last line of a whole `output`, never a cut one).
+pub fn proven_segments(line: &str, output: Option<&str>) -> Option<Vec<Vec<String>>> {
+    let (mut all, mut seps) = read_parts(line, false)?;
+    while all.len() > 1 && all.last().is_some_and(Vec::is_empty) {
+        all.pop();
+        seps.pop();
+        // The separator before a dropped empty command ended the line: a `&` there leaves the last command running.
+        if seps.last_mut().is_some_and(|sep| std::mem::replace(sep, Sep::End) == Sep::Background) {
+            return Some(vec![]);
+        }
+    }
+    let chain = |end: usize| {
+        let mut from = end;
+        while from > 0 && seps[from - 1] == Sep::And {
+            from -= 1;
+        }
+        if from > 0 && seps[from - 1] == Sep::Or { from + 1 } else { from }
+    };
+    let last = all.len() - 1;
+    let from = chain(last);
+    let whole = |o: &&str| o.chars().count() < crate::events::TOOL_OUTPUT_CHARS;
+    let echoed_zero = from == last && last > 0 && seps[last - 1] == Sep::Then && {
+        let words = &all[last];
+        let printed = words.get(1..).unwrap_or_default().join(" ");
+        words.first().is_some_and(|w| w == "echo")
+            && printed.contains("$?")
+            && output
+                .filter(whole)
+                .and_then(|o| o.lines().rev().find(|l| !l.trim().is_empty()))
+                .is_some_and(|l| l.trim() == printed.replace("$?", "0"))
+    };
+    let from = if echoed_zero { chain(last - 1) } else { from };
+    Some(all.drain(from.min(last + 1)..).filter(|w| !w.is_empty()).collect())
+}
+
 fn read_segments(line: &str, require_success: bool) -> Option<Vec<Vec<String>>> {
+    read_parts(line, require_success).map(|(all, _)| all)
+}
+
+/// What separates a command from the next one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sep {
+    /// `&&`: the next runs only when this one succeeded.
+    And,
+    /// `||`: the next runs only when this one failed.
+    Or,
+    /// `;` or a newline: the next runs whatever this one did.
+    Then,
+    /// `|`: the next reads this one's output and gives the exit.
+    Pipe,
+    /// `&`: this one runs in the background.
+    Background,
+    /// The end of the line.
+    End,
+}
+
+/// The commands of a line, and what separates each from the next one.
+fn read_parts(line: &str, require_success: bool) -> Option<(Vec<Vec<String>>, Vec<Sep>)> {
     let (mut all, mut words, mut word, mut started) = (vec![], vec![], String::new(), false);
+    let mut seps: Vec<Sep> = vec![];
     let mut quote: Option<char> = None;
     // The heredocs opened on the current line: their end word, and whether `<<-` lets it be indented with tabs.
     let mut bodies: Vec<(String, bool)> = vec![];
@@ -183,6 +249,18 @@ fn read_segments(line: &str, require_success: bool) -> Option<Vec<Vec<String>>> 
                 bodies.push((tag, tabs));
             }
             (None, '#') if require_success => return None,
+            // A comment runs nothing: `echo ready # later && npm test` is one command.
+            (None, '#') if !started => while chars.next_if(|c| *c != '\n').is_some() {},
+            // `2>&1` redirects output; the `&` in it separates nothing.
+            (None, '&') if word.ends_with('>') => word.push(c),
+            // `&>out.txt` redirects too, glued to the word before it or not (`npm test&>out.log`).
+            (None, '&') if next == Some('>') => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                }
+                word.push(c);
+                started = true;
+            }
             (None, '&' | '|' | ';' | '\n') => {
                 if require_success && !(c == '&' && next == Some('&')) {
                     return None;
@@ -192,6 +270,13 @@ fn read_segments(line: &str, require_success: bool) -> Option<Vec<Vec<String>>> 
                     started = false;
                 }
                 all.push(std::mem::take(&mut words));
+                seps.push(match (c, next) {
+                    ('&', Some('&')) => Sep::And,
+                    ('|', Some('|')) => Sep::Or,
+                    ('&', _) => Sep::Background,
+                    ('|', _) => Sep::Pipe,
+                    _ => Sep::Then,
+                });
                 if matches!(c, '&' | '|') && next == Some(c) {
                     chars.next();
                 }
@@ -236,7 +321,8 @@ fn read_segments(line: &str, require_success: bool) -> Option<Vec<Vec<String>>> 
         words.push(word);
     }
     all.push(words);
-    Some(all)
+    seps.push(Sep::End);
+    Some((all, seps))
 }
 
 /// A program name without its folder or extension: `C:\bin\Cargo.EXE` is `cargo`.
@@ -249,6 +335,16 @@ pub fn program(word: &str) -> String {
 /// leading `NAME=value` words and the usual launchers. Shell launchers (`bash -lc "..."`, `powershell -Command "..."`)
 /// hold a whole command line in one word, which is read again.
 pub(crate) fn runs_check(words: &[String], depth: u8) -> bool {
+    check_words(words, depth, false)
+}
+
+/// `runs_check` for a command whose clean exit is already proven: a shell launcher's line counts only through the
+/// commands its own exit proves (`bash -lc "npm test | tail"` proves no test).
+pub(crate) fn runs_proven_check(words: &[String], depth: u8) -> bool {
+    check_words(words, depth, true)
+}
+
+fn check_words(words: &[String], depth: u8, proven: bool) -> bool {
     let words: Vec<String> = words
         .iter()
         .skip_while(|w| w.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || c == '_')))
@@ -256,7 +352,7 @@ pub(crate) fn runs_check(words: &[String], depth: u8) -> bool {
         .collect();
     let Some((first, rest)) = words.split_first() else { return false };
     let prog = program(first);
-    let after = |skip: usize| runs_check(rest.get(skip..).unwrap_or_default(), depth);
+    let after = |skip: usize| check_words(rest.get(skip..).unwrap_or_default(), depth, proven);
     match prog.as_str() {
         "time" | "exec" => after(0),
         "npx" | "pnpx" | "bunx" => after(rest.iter().take_while(|w| w.starts_with('-')).count()),
@@ -268,7 +364,13 @@ pub(crate) fn runs_check(words: &[String], depth: u8) -> bool {
         }
         "bash" | "sh" | "zsh" | "dash" | "pwsh" | "powershell" | "cmd" if depth < 2 => {
             let flag = rest.iter().position(|w| matches!(w.as_str(), "-c" | "-lc" | "-ic" | "-command" | "/c"));
-            flag.and_then(|i| rest.get(i + 1)).is_some_and(|line| is_check_line(line, depth + 1))
+            flag.and_then(|i| rest.get(i + 1)).is_some_and(|line| {
+                if proven {
+                    proven_segments(line, None).is_some_and(|all| all.iter().any(|words| check_words(words, depth + 1, true)))
+                } else {
+                    is_check_line(line, depth + 1)
+                }
+            })
         }
         _ => {
             CHECKS.iter().any(|phrase| std::iter::once(&prog).chain(rest).map(String::as_str).take(phrase.len()).eq(phrase.iter().copied()))
@@ -322,6 +424,13 @@ pub(crate) fn native_powershell(tool: &ToolUse) -> Option<String> {
 
 pub fn is_check(tool: &ToolUse) -> bool {
     command(tool).is_some_and(|c| is_check_line(c, 0))
+}
+
+/// True when the call's clean exit proves a check passed: a check among the commands `proven_segments` keeps.
+pub fn proves_check(tool: &ToolUse) -> bool {
+    command(tool)
+        .and_then(|c| proven_segments(c, tool.output.as_deref()))
+        .is_some_and(|all| all.iter().any(|words| runs_proven_check(words, 0)))
 }
 
 /// The paths a file-editing tool touched: Claude's `file_path`, Codex's `changes` (a list of `{path}`, or keyed by path).
@@ -828,5 +937,60 @@ mod tests {
         // A stronger model skips a missing one and lands on the next the account has.
         let no_sonnet: Vec<Profile> = PROFILES.into_iter().filter(|p| p.model != "claude-sonnet-5-5").collect();
         assert_eq!(rung_in(&no_sonnet, Vendor::Claude, "claude-haiku-5-5", "xhigh"), to("claude-opus-5-5", "medium"));
+    }
+
+    #[test]
+    fn a_clean_exit_proves_only_the_last_chain() {
+        let words =
+            |line: &str, output: Option<&str>| proven_segments(line, output).unwrap().into_iter().map(|w| w.join(" ")).collect::<Vec<_>>();
+        assert_eq!(words("cd /w && npm test", None), ["cd /w", "npm test"]);
+        assert_eq!(words("npm test | tail -20", None), ["tail -20"]);
+        assert_eq!(words("npm test; echo done", None), ["echo done"]);
+        assert_eq!(words("npm test 2>&1", None), ["npm test 2>&1"], "a redirection is no background call");
+        assert_eq!(words("npm test &> out.txt", None), ["npm test &> out.txt"]);
+        // 2026-11-30 review: what may not have run, or still runs, is proven by no clean exit.
+        assert!(words("true || npm test", None).is_empty(), "the test after `||` never ran");
+        assert_eq!(words("npm ci || npm i && npm test", None), ["npm test"], "only the command `&&` made wait for success");
+        assert!(words("npm test &", None).is_empty(), "a background call exits as it starts");
+        assert_eq!(words("npm test & echo exit=$?", Some("exit=0")), ["echo exit=$?"], "`$?` after `&` is the launch's");
+        assert_eq!(words("echo ready # later && npm test", None), ["echo ready"], "a comment runs nothing");
+        assert_eq!(words("npm test&>out.log", None), ["npm test &>out.log"], "a glued `&>` redirects");
+        let long = format!(
+            "{}
+exit=0",
+            "x".repeat(crate::events::TOOL_OUTPUT_CHARS)
+        );
+        assert_eq!(words("node t.js; echo exit=$?", Some(&long)), ["echo exit=$?"], "a cut output's last line is not the real one");
+        assert_eq!(
+            words(
+                "npm test;
+",
+                None
+            ),
+            ["npm test"]
+        );
+        assert_eq!(
+            words(
+                "node t.js; echo exit=$?",
+                Some(
+                    "ok
+exit=0
+"
+                )
+            ),
+            ["node t.js", "echo exit=$?"]
+        );
+        assert_eq!(
+            words(
+                "node t.js; echo exit=$?",
+                Some(
+                    "exit=0
+exit=1"
+                )
+            ),
+            ["echo exit=$?"],
+            "the last line is the echo's"
+        );
+        assert_eq!(segments("npm test 2>&1 | tee out.log").unwrap().len(), 2);
     }
 }
