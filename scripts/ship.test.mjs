@@ -12,6 +12,8 @@ test('proofs follow the changed files', () => {
   assert.deepEqual(all.at(-1), ['node', 'scripts/cargo.mjs', 'clippy', '--workspace', '--all-targets', '--', '-D', 'warnings']);
   assert.equal(proofsFor(['Cargo.lock']).length, 6);
   assert.equal(proofsFor(['ui/a.ts']).length, 5);
+  for (const file of ['.github/workflows/ci.yml', '.github/dependabot.yml'])
+    assert.ok(proofsFor([file]).some((p) => p.join(' ') === 'npm run test:scripts'), file);
 });
 test('the command list proof follows the files its CI test reads', () => {
   const commands = ['node', 'scripts/cargo.mjs', 'test', '-p', 'faber-host', '--lib', 'the_command_line_lists_every_command'];
