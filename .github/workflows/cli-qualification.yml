@@ -40,10 +40,10 @@ jobs:
       TRIPLE: ${{ matrix.triple }}
       EXE_SUFFIX: ${{ matrix.suffix }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
       - name: Check the contract checker
@@ -75,7 +75,7 @@ jobs:
             "$CODEX_VERSION" "$GITHUB_WORKSPACE/reports/codex.json"
       - name: Keep metadata receipts only
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: cli-contracts-${{ matrix.platform }}
           path: reports/*.json

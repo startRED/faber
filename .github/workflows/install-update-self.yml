@@ -47,10 +47,10 @@ jobs:
       matrix:
         scenario: [tauri, clean, electron]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - name: Check the proof contract
@@ -85,7 +85,7 @@ jobs:
           exit $LASTEXITCODE
       - name: Keep observations even when a proof fails
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: install-update-${{ matrix.scenario }}-${{ github.run_id }}
           path: ${{ runner.temp }}/install-update-evidence/
@@ -103,14 +103,16 @@ jobs:
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: ''
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
       - name: Use the update/ of another commit
         if: inputs.update_code
         shell: bash
@@ -144,7 +146,7 @@ jobs:
         env:
           BUILT: ${{ steps.versions.outputs.built }}
       - run: npm run dist:electron
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: install-update-built-${{ github.run_id }}
           path: out/installer/Faber_${{ steps.versions.outputs.built }}_x64-setup.exe
@@ -163,15 +165,15 @@ jobs:
       matrix:
         scenario: [reopen-window, reopen-tray, first-start-exits]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - name: Check the proof contract
         run: node --test scripts/install-update-self.test.mjs
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: install-update-built-${{ github.run_id }}
           path: ${{ runner.temp }}/install-update-artifacts
@@ -194,7 +196,7 @@ jobs:
           exit $LASTEXITCODE
       - name: Keep observations even when a proof fails
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: install-update-${{ matrix.scenario }}-${{ github.run_id }}
           path: ${{ runner.temp }}/install-update-evidence/

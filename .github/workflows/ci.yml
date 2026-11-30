@@ -62,7 +62,7 @@ jobs:
       warm: ${{ steps.decide.outputs.warm }}
       waits: ${{ steps.decide.outputs.waits }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             scripts/ci-scope.mjs
@@ -194,11 +194,12 @@ jobs:
     if: needs.changes.outputs.waits != 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: node scripts/docs.mjs
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         if: needs.changes.outputs.lints == 'true'
         with:
+          toolchain: stable
           components: rustfmt
       - if: needs.changes.outputs.lints == 'true'
         run: cargo fmt --all --check
@@ -213,18 +214,19 @@ jobs:
       matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         with:
+          toolchain: stable
           components: clippy, rustfmt
       # One cache per kind of job: each builds different things (Clippy's metadata, the test programs, the test app).
       # Only main saves (R165): a run reads the caches of its own branch and of main, and every branch that saved its own
       # pushed the others out of the 10 GB GitHub keeps.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ${{ matrix.cache }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -258,7 +260,7 @@ jobs:
           done
       - if: contains(matrix.part, 'ui')
         run: ${{ runner.os == 'macOS' && 'caffeinate -dimsu ' || '' }}cargo t --suite ui
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: log-${{ runner.os }}-${{ strategy.job-index }}
@@ -274,13 +276,15 @@ jobs:
     if: needs.changes.outputs.app == 'true'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: app
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -288,7 +292,7 @@ jobs:
       # The runner builds dist-test itself; the check jobs already validate the independent production build.
       - run: cargo t --build-only
       # Exactly the programs `--prebuilt` checks for (testkit/src/testbuild.rs, `built_programs`).
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-app
           retention-days: 1
@@ -308,13 +312,15 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: ''
       FABER_TEST_SHELL: electron
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: electron-app
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -322,7 +328,7 @@ jobs:
       # Electron's package has no install lifecycle script; prepare its binary explicitly.
       - run: node node_modules/electron/install.js
       - run: cargo t --build-only
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-test-app
           retention-days: 1
@@ -345,14 +351,14 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: ''
       FABER_TEST_SHELL: electron
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: node node_modules/electron/install.js
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-test-app
           path: .
@@ -360,7 +366,7 @@ jobs:
       - id: ui
         continue-on-error: true
         run: rustup run stable ./target/debug/faber-test.exe --suite ui --prebuilt
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: log-electron-ui
@@ -382,7 +388,7 @@ jobs:
             if ($lines) { $lines.Line | ForEach-Object { "- $_" >> $env:GITHUB_STEP_SUMMARY } }
             else { 'No memory measurement was recorded.' >> $env:GITHUB_STEP_SUMMARY }
           } else { 'No memory log was recorded.' >> $env:GITHUB_STEP_SUMMARY }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: log-electron-memory
@@ -404,7 +410,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             scripts/screen-costs.mjs
@@ -413,7 +419,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/screen-costs.mjs fetch > screen-costs.json
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screen-costs
           retention-days: 1
@@ -434,11 +440,11 @@ jobs:
         part: ${{ fromJSON(needs.changes.outputs.parts) }}
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: test-app
           path: target
@@ -447,13 +453,13 @@ jobs:
       - if: matrix.part == 'ui'
         run: rustup run stable ./target/debug/faber-test.exe --suite ui --prebuilt
       - if: matrix.part != 'ui'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: screen-costs
           path: target
       - if: matrix.part != 'ui'
         run: rustup run stable ./target/debug/faber-test.exe --suite screen --shard ${{ matrix.part }} --costs target/screen-costs.json --prebuilt
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: ${{ matrix.part == 'ui' && 'log-ui' || format('log-screen-{0}', strategy.job-index) }}
@@ -480,16 +486,17 @@ jobs:
           - { os: windows-latest, cache: electron-app }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         with:
+          toolchain: stable
           components: clippy, rustfmt
       - id: cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ${{ matrix.cache }}
       - if: steps.cache.outputs.cache-hit != 'true'
@@ -516,10 +523,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: node scripts/docs.mjs
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         if: needs.changes.outputs.lints == 'true' && github.event_name != 'pull_request'
+        with:
+          toolchain: stable
       - name: Linux engine and runner compile guard
         if: needs.changes.outputs.lints == 'true' && github.event_name != 'pull_request'
         run: cargo check -p faber-engine-core -p faber-engine-store -p faber-engine-projects -p faber-engine-drivers -p faber-engine -p faber-testkit --all-targets
@@ -538,7 +547,7 @@ jobs:
     outputs:
       runner_unavailable: ${{ steps.runner.outputs.unavailable }}
     steps:
-      - uses: actions/github-script@v8
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         id: runner
         with:
           script: |
@@ -610,7 +619,7 @@ jobs:
       contents: write
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - env:
@@ -637,10 +646,10 @@ jobs:
       actions: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - name: Revert the red commit
@@ -675,10 +684,10 @@ jobs:
       pull-requests: write  # the next train may blame a rider that no longer squashes (R497)
       statuses: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - env:
@@ -768,7 +777,7 @@ jobs:
     steps:
       - name: Retry missing runner once, never blame riders
         if: needs.gate.outputs.runner_unavailable == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           RUNNER_RETRY: ${{ inputs.runner_retry }}
         with:
@@ -783,11 +792,11 @@ jobs:
                 inputs: { runner_retry: 'true' },
               });
             }
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.gate.outputs.runner_unavailable != 'true'
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: needs.gate.outputs.runner_unavailable != 'true'
         with:
           node-version: 24
@@ -851,10 +860,10 @@ jobs:
       statuses: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - env:

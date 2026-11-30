@@ -2,8 +2,9 @@
 
 ## Report a vulnerability
 
-Please report it privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**
-(private vulnerability reporting, which is on). Do not open a public issue or pull request for it.
+Please report it privately through GitHub: open the [Report a vulnerability](https://github.com/startRED/faber/security/advisories/new)
+form (private vulnerability reporting, which is on), or the repository's **Security** tab. Do not open a public issue or pull
+request for it.
 
 Include what you found, the Faber version, your system, and the steps to reproduce it. A proof of concept helps but is
 not required.
