@@ -682,7 +682,7 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
 /// What the agent reads when its done conclusion is refused.
 pub fn refusal(problems: &[String]) -> String {
     format!(
-        "{REFUSED}: {}. Fix every failing or missing check, run each check as a separate command after your last edit until it exits 0, and name the proof (the command, verify, or look), or conclude needs_you if only the person can resolve it. After {MAX_ASKS} failed attempts, Faber stops the task as needs_you (never done).",
+        "{REFUSED}: If Verify already passed after your last edit, cite the exact command from its report for each requirement it actually tested. {}. Run any missing or failing check separately until it exits 0. Name the proof (the command, verify, or look), or conclude needs_you if only the person can resolve it. After {MAX_ASKS} failed attempts, Faber stops the task as needs_you (never done).",
         problems.join("; ")
     )
 }
@@ -789,6 +789,19 @@ mod tests {
         assert!(matches_step_check("node --test && npm run lint", &receipts));
         assert!(!matches_step_check("node --test --watch", &receipts));
         assert!(!matches_step_check("node --test && cargo test", &receipts));
+    }
+
+    #[test]
+    fn a_misquoted_check_can_be_corrected_without_running_verify_again() {
+        let report = format!("{}fast checks of this folder in 0.2 s: 1 passed.\npassed: node --test (0.2 s)", crate::nudge::RAN);
+        let verify = ToolUse { output: Some(report), ..tool(crate::nudge::TOOL, json!({}), true) };
+        let c = conversation(vec![edit("/w/src/index.mjs"), verify]);
+        let wrong = assess(&c, &summary(&[("detects changed bytes", "Inspected src/index.mjs")]), "/w").unwrap();
+        assert_eq!(wrong.requirements, [false]);
+        let long_problem = format!("{} {}", wrong.problems[0], "x".repeat(2000));
+        assert!(refusal(&[long_problem]).chars().take(2000).collect::<String>().contains("If Verify already passed"));
+        let corrected = assess(&c, &summary(&[("detects changed bytes", "node --test")]), "/w").unwrap();
+        assert!(corrected.problems.is_empty(), "{:?}", corrected.problems);
     }
 
     #[test]

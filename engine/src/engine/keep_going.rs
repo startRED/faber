@@ -634,7 +634,7 @@ impl Core {
             .map(|e| {
                 let reason: String = e.chars().take(2000).collect();
                 format!(
-                    "Faber sends this, not the person: your previous done conclusion was rejected.\n{reason}\n\nFix every failing or missing check, run each check after your last edit until it exits 0, then end with the <|faber-wrap-up|> JSON block."
+                    "Faber sends this, not the person: your previous done conclusion was rejected.\n{reason}\n\nRun any missing or failing check separately after your last edit until it exits 0. End with the <|faber-wrap-up|> JSON block."
                 )
             });
         let (mut text, warning, wake) = if let Some(repair) = proof_repair {
