@@ -54,8 +54,12 @@ struct Receipt {
     commands: Vec<String>,
 }
 
+fn command_text(text: &str) -> String {
+    text.replace(['`', '"', '\''], " ").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn normal(text: &str) -> String {
-    text.to_lowercase().replace(['`', '"', '\''], " ").split_whitespace().collect::<Vec<_>>().join(" ")
+    command_text(text).to_lowercase()
 }
 
 fn is_look(tool: &ToolUse) -> bool {
@@ -200,11 +204,11 @@ fn receipt(tool: &ToolUse) -> Option<Receipt> {
         let kind = if check { Kind::Check } else { Kind::Run };
         // The whole line names a proof only when its exit covers every command of it.
         let whole = crate::nudge::successful_segments(command).is_some();
-        let mut commands = if whole { vec![normal(command)] } else { vec![] };
+        let mut commands = if whole { vec![command_text(command)] } else { vec![] };
         // Each command of a chain, without its redirections (`npm test > out.txt 2>&1` reads as `npm test`).
         let plain = |words: Vec<String>| crate::nudge::command_scope(&words, shell_script.as_deref().unwrap_or(command));
-        commands.extend(proven.into_iter().flatten().map(|words| normal(&plain(words))));
-        commands.extend(nested.into_iter().flatten().filter(|words| native_process(words)).map(|words| normal(&plain(words))));
+        commands.extend(proven.into_iter().flatten().map(|words| command_text(&plain(words))));
+        commands.extend(nested.into_iter().flatten().filter(|words| native_process(words)).map(|words| command_text(&plain(words))));
         return Some(Receipt { kind, commands, verify_level: None });
     }
     is_look(tool).then(|| Receipt { kind: Kind::Look, commands: vec![], verify_level: None })
@@ -340,13 +344,14 @@ fn matches(proof: &str, receipts: &[Receipt]) -> bool {
         "verify" | "check" | "checks" => receipts.iter().any(|r| matches!(r.kind, Kind::Check | Kind::Verify)),
         "look" | "looked" | "screenshot" => receipts.iter().any(|r| r.kind == Kind::Look),
         _ => {
+            let named = command_text(named_command(proof));
             receipts.iter().any(|r| {
                 r.kind == Kind::Verify && r.commands.iter().any(|c| c.split_whitespace().eq(named_command(proof).split_whitespace()))
             }) || receipts
                 .iter()
                 .filter(|r| matches!(r.kind, Kind::Run | Kind::Check))
                 .flat_map(|r| &r.commands)
-                .any(|c| (c.len() >= NAMED_CHARS && p.contains(c.as_str())) || c == p)
+                .any(|c| (c.len() >= NAMED_CHARS && named.contains(c.as_str())) || c == &named)
         }
     }
 }
@@ -498,13 +503,16 @@ fn matches_step_check(check: &str, receipts: &[Receipt]) -> bool {
         return false;
     }
     parts.iter().all(|part| {
-        let normalized = normal(part);
-        if matches!(normalized.as_str(), "verify" | "verify fast" | "verify full" | "check" | "checks" | "look" | "looked" | "screenshot") {
+        let exact = command_text(part);
+        if matches!(
+            exact.to_ascii_lowercase().as_str(),
+            "verify" | "verify fast" | "verify full" | "check" | "checks" | "look" | "looked" | "screenshot"
+        ) {
             return matches(part, receipts);
         }
         receipts.iter().any(|r| match r.kind {
             Kind::Verify => r.commands.iter().any(|c| c.split_whitespace().eq(part.trim_matches('`').split_whitespace())),
-            Kind::Run | Kind::Check => r.commands.iter().any(|c| c == &normalized),
+            Kind::Run | Kind::Check => r.commands.iter().any(|c| c == &exact),
             Kind::Look => false,
         })
     })
@@ -1218,6 +1226,27 @@ exit=1
         c.messages[1].tools.as_mut().unwrap().push(bash(r#"node --test > "test results.log""#, true));
         assert!(assess(&c, &all, "/w").unwrap().problems.is_empty());
         assert!(assess_run(bash("node --test", true), "node --test").problems.is_empty());
+    }
+
+    #[test]
+    fn differently_cased_test_names_do_not_share_a_shell_receipt() {
+        let requested = "node --test --test-name-pattern Invoice";
+        let other = "node --test --test-name-pattern invoice";
+        for run in [bash(other, true), powershell(other, true)] {
+            let mut c = conversation(vec![edit("/w/src/cart.js"), run]);
+            c.plan = Some(
+                serde_json::from_value(json!({
+                    "at": 2, "steps": [{"id": "s1", "text": "Test Invoice", "state": "done", "check": requested}]
+                }))
+                .unwrap(),
+            );
+            let req = summary(&[("Test Invoice", "Ran node --test --test-name-pattern Invoice (exit 0)")]);
+            let wrong = assess(&c, &req, "/w").unwrap();
+            assert_eq!(wrong.requirements, [false]);
+            assert!(wrong.problems.iter().any(|p| p.contains("plan step")));
+            c.messages[1].tools.as_mut().unwrap().push(bash(requested, true));
+            assert!(assess(&c, &req, "/w").unwrap().problems.is_empty());
+        }
     }
 
     #[test]
