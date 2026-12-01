@@ -2189,8 +2189,10 @@ fn streaming_pane_reading(ctx: &mut Ctx) -> Result {
     super::system_motion(&mut app.page, false)?;
     super::select_model(&mut app.page, "Claude Haiku")?;
     ask(&mut app.page, QUESTION)?;
+    // The streaming thread follows the tail, so a saved screen coordinate can miss this moving setup button.
+    // Open the disclosure through its own click handler before exercising the person's wheel and pane controls.
     app.page.wait_visible(&css("article.ai .steps-head"))?;
-    app.page.click(&css("article.ai .steps-head"))?;
+    app.page.eval_on(&css("article.ai .steps-head"), "if (el.getAttribute('aria-expanded') === 'false') el.click(); return {};")?;
     app.page.wait_for(
         "live tool output to fill the thread",
         "document.querySelectorAll('article.ai .steps .step:not(.thought)').length >= 25",
