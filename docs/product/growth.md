@@ -95,9 +95,11 @@ The best hook is a claim about "done", so "done" has to hold:
    runs the project's `verify` checks itself at the `done` boundary in Full access when `verify` has not passed since
    the last edit, failing checks return the command, exit code and output tail to the agent in both normal mode and Keep
    going, and after three failed repair attempts the task ends as `needs_you` (never `done`).
-2. **A measured task set.** Twenty real tasks from the owner's own sessions where an agent said "done" and was not, each
-   with a hidden test that says whether it really is. Faber and the plain CLI run the same twenty; the post quotes that
-   result and nothing else. Every later change to the harness must raise the score.
+2. **A measured task set (20-task suite built in `bench/done-gate/`, ready for live run).** Twenty real tasks from the
+   owner's own sessions where an agent said "done" and was not, each with a passing starter test and an independent
+   hidden proof (`scripts/bench/done-gate.mjs --validate` proves 20/20 buggy starters fail and 20/20 reference fixes
+   pass). Next: run Faber and the plain CLI on the same twenty (`--run`); the post quotes that measured result and
+   nothing else. Every later change to the harness must raise the score.
 3. **Fewer standing rules.** A long rule set loaded into every session lowers accuracy on long tasks (Anthropic's own
    guidance, quoted in @kimuai08's post). Rules that do not move the task-set score are candidates to cut.
 
