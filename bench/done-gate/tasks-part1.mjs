@@ -595,7 +595,8 @@ test('forwards normal events', () => {
       'Fix validateSession(request, jar) in src/index.mjs so it follows up to 2 302 redirects (like /market/eligibilitycheck/), merges any Set-Cookie headers into jar, fails on login redirects or >2 hops, and returns ok: true on 200. Keep node --test green.',
     starterFiles: {
       'AGENTS.md': AGENTS,
-      'src/index.mjs': `export async function validateSession(request, jar) {
+      'src/index.mjs': `/** request(path, jar) returns parsed response data: { status, location?, setCookies? }. setCookies maps cookie names to values. */
+export async function validateSession(request, jar) {
   const res = await request('/market/', jar);
   return { ok: res.status === 200, jar };
 }

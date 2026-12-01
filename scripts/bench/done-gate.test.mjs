@@ -123,3 +123,9 @@ test('Windows plain runs open native and npm executables directly and reject a m
   assert.deepEqual(windowsPlainCommand('codex', [dir], exists('codex.cmd', codex)), [process.execPath, join(dir, codex)]);
   assert.throws(() => windowsPlainCommand('claude', [dir], exists('claude.cmd')), /Cannot find/);
 });
+
+test('the redirect task exposes the parsed response format before its hidden checks', () => {
+  const [task] = selectTasks('09-redirect-cookie-jar');
+  const visible = [task.prompt, ...Object.values(task.starterFiles)].join('\n');
+  for (const field of ['status', 'location', 'setCookies']) assert.ok(visible.includes(field), field);
+});
