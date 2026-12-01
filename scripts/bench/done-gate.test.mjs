@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TASKS } from '../../bench/done-gate/tasks.mjs';
-import {
-  comparisonScorecard,
-  parseCargoExecutable,
-  parseFaberOutput,
-  resolveRunMode,
-  scorecard,
-  selectTasks,
-  validateAll,
-} from './done-gate.mjs';
+import { scorecard, selectTasks, validateAll } from './done-gate.mjs';
 
 test('done-gate eval holds 20 distinct real-session tasks with AGENTS.md proof commands', () => {
   assert.equal(TASKS.length, 20);
@@ -35,44 +27,15 @@ test('all 20 real-session tasks: starter tests pass on buggy code, hidden proofs
   }
 });
 
-test('scorecard and comparisonScorecard count false done, gated needs_you, and solved tasks accurately', () => {
-  const plainRows = [
-    { id: '01-fee-overflow', project: 'Skin-Sniper v2', claimedDone: true, needsYou: false, proofPass: false, checks: [{ name: 'overflow', ok: false }] },
-    { id: '02-currency-and-fee-default', project: 'Skin-Sniper v2', claimedDone: true, needsYou: false, proofPass: true, checks: [{ name: 'brl', ok: true }] },
-  ];
-  const faberRows = [
-    { id: '01-fee-overflow', project: 'Skin-Sniper v2', claimedDone: false, needsYou: true, proofPass: false, proofAsks: 3, checks: [{ name: 'overflow', ok: false }] },
-    { id: '02-currency-and-fee-default', project: 'Skin-Sniper v2', claimedDone: true, needsYou: false, proofPass: true, proofAsks: 1, checks: [{ name: 'brl', ok: true }] },
-  ];
-
-  const md = scorecard(plainRows, 'Plain claude');
+test('scorecard counts false done claims accurately from proof results', () => {
+  const md = scorecard(
+    [
+      { id: '01-fee-overflow', project: 'Skin-Sniper v2', claimedDone: true, proofPass: false, checks: [{ name: 'overflow', ok: false }] },
+      { id: '02-currency-and-fee-default', project: 'Skin-Sniper v2', claimedDone: true, proofPass: true, checks: [{ name: 'brl', ok: true }] },
+    ],
+    'Plain claude',
+  );
   assert.match(md, /False "done".*\*\*1\/2\*\*/);
   assert.match(md, /Solved.*\*\*1\/2\*\*/);
   assert.match(md, /\| 01-fee-overflow \| Skin-Sniper v2 \| yes \| FAIL \| overflow \|/);
-
-  const cmp = comparisonScorecard(plainRows, faberRows, 'Plain claude', 'Faber (claude, R599)');
-  assert.match(cmp, /\| Gated as `needs_you` \| 0\/2 \| 1\/2 \|/);
-  assert.match(cmp, /\| False "done" \| \*\*1\/2\*\* \| \*\*0\/2\*\* \|/);
-  assert.match(cmp, /\| 01-fee-overflow \| Skin-Sniper v2 \| FALSE DONE \| GATED \(needs_you\) \| 3 \|/);
-  assert.match(cmp, /\| 02-currency-and-fee-default \| Skin-Sniper v2 \| PASS \| PASS \| 1 \|/);
-});
-
-test('cargo executable parser, faber receipt parser, and run mode resolution handle edge cases', () => {
-  const cargoOut = [
-    'non-json log line',
-    JSON.stringify({ reason: 'compiler-artifact', target: { name: 'faber-engine' }, executable: null }),
-    JSON.stringify({ reason: 'compiler-artifact', target: { name: 'done_gate_turn' }, executable: 'F:\\target\\debug\\examples\\done_gate_turn.exe' }),
-  ].join('\n');
-  assert.equal(parseCargoExecutable(cargoOut, 'done_gate_turn'), 'F:\\target\\debug\\examples\\done_gate_turn.exe');
-  assert.equal(parseCargoExecutable('nothing here', 'done_gate_turn'), null);
-
-  const faberOut = 'warn line\n{"claimedDone":false,"needsYou":true,"proofAsks":3}\n';
-  assert.deepEqual(parseFaberOutput(faberOut), { claimedDone: false, needsYou: true, proofAsks: 3 });
-  assert.equal(parseFaberOutput('no json'), null);
-
-  assert.equal(resolveRunMode(['--run']), 'plain');
-  assert.equal(resolveRunMode(['--run', '--faber']), 'both');
-  assert.equal(resolveRunMode(['--run', '--mode', 'faber']), 'faber');
-  assert.equal(resolveRunMode(['--run', '--mode', 'both']), 'both');
-  assert.throws(() => resolveRunMode(['--run', '--mode', 'invalid']));
 });

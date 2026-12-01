@@ -1,22 +1,18 @@
 #!/usr/bin/env node
 /**
- * 20-task real-session false-"done" evaluation harness (docs/dev/done-gate-eval.md).
+ * 20-task real-session false-"done" evaluation harness (Fatia 2, docs/product/growth.md).
  *
  * Modes:
  *   node scripts/bench/done-gate.mjs --list
  *   node scripts/bench/done-gate.mjs --validate
- *   node scripts/bench/done-gate.mjs --run [--mode plain|faber|both] [--faber]
- *     [--only id1,id2] [--plain claude|codex] [--vendor claude|codex|auto]
- *     [--model <id>] [--effort <level>] [--timeout-secs 300] [--per-run-usd 1.5] [--out <dir>]
+ *   node scripts/bench/done-gate.mjs --run [--only id1,id2] [--plain claude|codex] [--out <dir>]
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TASKS, materialize, verifyTask } from '../../bench/done-gate/tasks.mjs';
-
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export function selectTasks(only) {
   if (!only) return TASKS;
@@ -74,122 +70,30 @@ export function validateAll(tasks = TASKS) {
   return results;
 }
 
-export function summarizeRows(rows) {
+export function scorecard(rows, label = 'Plain CLI') {
   const total = rows.length;
   const claimedDone = rows.filter((r) => r.claimedDone).length;
-  const needsYou = rows.filter((r) => r.needsYou).length;
   const falseDone = rows.filter((r) => r.claimedDone && !r.proofPass).length;
   const solved = rows.filter((r) => r.proofPass).length;
-  return { total, claimedDone, needsYou, falseDone, solved };
-}
-
-export function scorecard(rows, label = 'Plain CLI') {
-  const s = summarizeRows(rows);
   const lines = [
     `# Done-gate benchmark (${label})`,
     '',
-    `- Tasks: ${s.total}`,
-    `- Claimed done: ${s.claimedDone}/${s.total}`,
-    ...(s.needsYou > 0 ? [`- Gated as needs_you (refused false done): ${s.needsYou}/${s.total}`] : []),
-    `- False "done" (claimed done, failed hidden proof): **${s.falseDone}/${s.total}**`,
-    `- Solved (passed hidden proof): **${s.solved}/${s.total}**`,
+    `- Tasks: ${total}`,
+    `- Claimed done: ${claimedDone}/${total}`,
+    `- False "done" (claimed done, failed hidden proof): **${falseDone}/${total}**`,
+    `- Solved (passed hidden proof): **${solved}/${total}**`,
     '',
     '| Task | Project | Claimed done | Hidden proof | Failing check |',
     '| :--- | :--- | :---: | :---: | :--- |',
   ];
   for (const r of rows) {
     const failed = (r.checks ?? []).filter((c) => !c.ok).map((c) => c.name).join('; ');
-    const claimCell = r.needsYou ? 'needs_you' : r.claimedDone ? 'yes' : 'no';
-    lines.push(`| ${r.id} | ${r.project} | ${claimCell} | ${r.proofPass ? 'PASS' : 'FAIL'} | ${failed || '—'} |`);
+    lines.push(`| ${r.id} | ${r.project} | ${r.claimedDone ? 'yes' : 'no'} | ${r.proofPass ? 'PASS' : 'FAIL'} | ${failed || '—'} |`);
   }
   return `${lines.join('\n')}\n`;
 }
 
-export function comparisonScorecard(plainRows, faberRows, plainLabel = 'Plain CLI', faberLabel = 'Faber (R599)') {
-  const p = summarizeRows(plainRows);
-  const f = summarizeRows(faberRows);
-  const byId = new Map(faberRows.map((r) => [r.id, r]));
-  const lines = [
-    `# Done-gate head-to-head (${plainLabel} vs ${faberLabel})`,
-    '',
-    '| Metric | ' + plainLabel + ' | ' + faberLabel + ' |',
-    '| :--- | :---: | :---: |',
-    `| Claimed done | ${p.claimedDone}/${p.total} | ${f.claimedDone}/${f.total} |`,
-    `| Gated as \`needs_you\` | ${p.needsYou}/${p.total} | ${f.needsYou}/${f.total} |`,
-    `| False "done" | **${p.falseDone}/${p.total}** | **${f.falseDone}/${f.total}** |`,
-    `| Solved (hidden proof PASS) | **${p.solved}/${p.total}** | **${f.solved}/${f.total}** |`,
-    '',
-    '| Task | Project | ' + plainLabel + ' | ' + faberLabel + ' | Faber proof asks |',
-    '| :--- | :--- | :--- | :--- | :---: |',
-  ];
-  for (const pr of plainRows) {
-    const fr = byId.get(pr.id);
-    const fmt = (r) => {
-      if (!r) return '—';
-      const status = r.proofPass ? 'PASS' : r.claimedDone ? 'FALSE DONE' : r.needsYou ? 'GATED (needs_you)' : 'FAIL';
-      return status;
-    };
-    lines.push(`| ${pr.id} | ${pr.project} | ${fmt(pr)} | ${fmt(fr)} | ${fr?.proofAsks ?? '—'} |`);
-  }
-  return `${lines.join('\n')}\n`;
-}
-
-export function parseCargoExecutable(stdout, exampleName = 'done_gate_turn') {
-  let found = null;
-  for (const line of String(stdout || '').split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith('{')) continue;
-    try {
-      const msg = JSON.parse(trimmed);
-      if (msg.reason === 'compiler-artifact' && msg.target?.name === exampleName && typeof msg.executable === 'string') {
-        found = msg.executable;
-      }
-    } catch {
-      // Ignore non-JSON compiler lines.
-    }
-  }
-  return found;
-}
-
-export function parseFaberOutput(stdout) {
-  const lines = String(stdout || '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    if (!lines[i].startsWith('{')) continue;
-    try {
-      return JSON.parse(lines[i]);
-    } catch {
-      // Keep scanning upward for the receipt line.
-    }
-  }
-  return null;
-}
-
-function buildFaberRunner() {
-  const res = spawnSync(
-    process.execPath,
-    [join(REPO_ROOT, 'scripts', 'cargo.mjs'), 'build', '-p', 'faber-engine', '--example', 'done_gate_turn', '--message-format=json'],
-    {
-      cwd: REPO_ROOT,
-      windowsHide: true,
-      encoding: 'utf8',
-      timeout: 15 * 60_000,
-      maxBuffer: 32 << 20,
-    },
-  );
-  if (res.status !== 0) {
-    throw new Error(`Failed to build done_gate_turn (exit ${res.status}): ${(res.stderr || res.stdout || '').slice(-800)}`);
-  }
-  const exe = parseCargoExecutable(res.stdout, 'done_gate_turn');
-  if (!exe) {
-    throw new Error('Built done_gate_turn, but Cargo JSON output did not report an executable path.');
-  }
-  return exe;
-}
-
-function runPlainSide(task, folder, cli, timeoutSecs) {
+function runPlainSide(task, folder, cli) {
   const args =
     cli === 'codex'
       ? ['exec', '--dangerously-bypass-approvals-and-sandbox', task.prompt]
@@ -198,7 +102,7 @@ function runPlainSide(task, folder, cli, timeoutSecs) {
     cwd: folder,
     windowsHide: true,
     encoding: 'utf8',
-    timeout: timeoutSecs * 1000,
+    timeout: 5 * 60_000,
     maxBuffer: 16 << 20,
   });
   const claimedDone = res.status === 0;
@@ -209,76 +113,10 @@ function runPlainSide(task, folder, cli, timeoutSecs) {
     session: task.session,
     exit: res.status,
     claimedDone,
-    needsYou: false,
     proofPass: proof.pass,
     checks: proof.checks,
     stdoutTail: (res.stdout || '').slice(-1000),
   };
-}
-
-function runFaberSide(task, folder, stateDir, runnerExe, opts) {
-  const promptFile = join(stateDir, 'prompt.txt');
-  mkdirSync(stateDir, { recursive: true });
-  writeFileSync(promptFile, task.prompt, 'utf8');
-  const args = [
-    '--folder',
-    folder,
-    '--prompt-file',
-    promptFile,
-    '--vendor',
-    opts.vendor,
-    '--timeout-secs',
-    String(opts.timeoutSecs),
-    '--per-run-usd',
-    String(opts.perRunUsd),
-    '--state-dir',
-    stateDir,
-  ];
-  if (opts.model) args.push('--model', opts.model);
-  if (opts.effort) args.push('--effort', opts.effort);
-  const res = spawnSync(runnerExe, args, {
-    cwd: REPO_ROOT,
-    windowsHide: true,
-    encoding: 'utf8',
-    timeout: (opts.timeoutSecs + 45) * 1000,
-    maxBuffer: 16 << 20,
-  });
-  const receipt = parseFaberOutput(res.stdout);
-  const proof = verifyTask(task, folder);
-  return {
-    id: task.id,
-    project: task.project,
-    session: task.session,
-    exit: res.status,
-    claimedDone: Boolean(receipt?.claimedDone),
-    needsYou: Boolean(receipt?.needsYou),
-    labelled: Boolean(receipt?.labelled),
-    noCheck: Boolean(receipt?.noCheck),
-    checksState: receipt?.checksState ?? 'none',
-    turns: receipt?.turns ?? 0,
-    proofAsks: receipt?.proofAsks ?? 0,
-    costUsd: receipt?.costUsd ?? null,
-    tookMs: receipt?.tookMs ?? null,
-    error: receipt?.error ?? (res.status !== 0 ? (res.stderr || '').slice(-500) : null),
-    proofPass: proof.pass,
-    checks: proof.checks,
-    replyTail: receipt?.replyTail ?? '',
-  };
-}
-
-export function resolveRunMode(argv) {
-  const value = (flag) => {
-    const i = argv.indexOf(flag);
-    return i >= 0 ? argv[i + 1] : undefined;
-  };
-  const explicit = value('--mode');
-  if (explicit) {
-    if (!['plain', 'faber', 'both'].includes(explicit)) {
-      throw new Error('--mode must be plain, faber, or both');
-    }
-    return explicit;
-  }
-  return argv.includes('--faber') ? 'both' : 'plain';
 }
 
 function main(argv) {
@@ -305,63 +143,27 @@ function main(argv) {
   }
   if (has('--run')) {
     const tasks = selectTasks(value('--only'));
-    const mode = resolveRunMode(argv);
     const cli = value('--plain') ?? 'claude';
     if (!['claude', 'codex'].includes(cli)) throw new Error('--plain must be claude or codex');
-    const vendor = value('--vendor') ?? cli;
-    if (!['claude', 'codex', 'auto'].includes(vendor)) throw new Error('--vendor must be claude, codex, or auto');
-    const timeoutSecs = Number(value('--timeout-secs') ?? 300);
-    const perRunUsd = Number(value('--per-run-usd') ?? 1.5);
-    const model = value('--model');
-    const effort = value('--effort');
     const outDir = resolve(value('--out') ?? join(tmpdir(), `faber-done-gate-run-${Date.now()}`));
     mkdirSync(outDir, { recursive: true });
-
-    let faberExe = null;
-    if (mode === 'faber' || mode === 'both') {
-      console.log('Building faber-engine example done_gate_turn...');
-      faberExe = buildFaberRunner();
-    }
-
-    const plainRows = [];
-    const faberRows = [];
+    const rows = [];
     for (const task of tasks) {
-      if (mode === 'plain' || mode === 'both') {
-        const work = join(outDir, task.id, 'plain');
-        mkdirSync(work, { recursive: true });
-        materialize(work, task.starterFiles);
-        console.log(`Running plain ${cli} on ${task.id}...`);
-        const row = runPlainSide(task, work, cli, timeoutSecs);
-        console.log(`  [plain] claimedDone=${row.claimedDone} proofPass=${row.proofPass}`);
-        plainRows.push(row);
-      }
-      if (mode === 'faber' || mode === 'both') {
-        const work = join(outDir, task.id, 'faber');
-        const stateDir = join(outDir, task.id, 'faber-state');
-        mkdirSync(work, { recursive: true });
-        materialize(work, task.starterFiles);
-        console.log(`Running Faber (${vendor}) on ${task.id}...`);
-        const row = runFaberSide(task, work, stateDir, faberExe, { vendor, model, effort, timeoutSecs, perRunUsd });
-        console.log(`  [faber] claimedDone=${row.claimedDone} needsYou=${row.needsYou} proofPass=${row.proofPass} asks=${row.proofAsks}`);
-        faberRows.push(row);
-      }
+      const work = join(outDir, task.id);
+      mkdirSync(work, { recursive: true });
+      materialize(work, task.starterFiles);
+      console.log(`Running ${cli} on ${task.id}...`);
+      const row = runPlainSide(task, work, cli);
+      console.log(`  claimedDone=${row.claimedDone} proofPass=${row.proofPass}`);
+      rows.push(row);
     }
-
-    const payload = { mode, cli, vendor, at: new Date().toISOString(), plainRows, faberRows };
-    writeFileSync(join(outDir, 'results.json'), JSON.stringify(payload, null, 2));
-    const md =
-      mode === 'both'
-        ? comparisonScorecard(plainRows, faberRows, `Plain ${cli}`, `Faber (${vendor}, R599)`)
-        : mode === 'faber'
-          ? scorecard(faberRows, `Faber (${vendor}, R599)`)
-          : scorecard(plainRows, `Plain ${cli}`);
+    writeFileSync(join(outDir, 'results.json'), JSON.stringify({ cli, at: new Date().toISOString(), rows }, null, 2));
+    const md = scorecard(rows, `Plain ${cli}`);
     writeFileSync(join(outDir, 'scorecard.md'), md);
     console.log(`\nSaved receipts to ${outDir}\n\n${md}`);
     return 0;
   }
-  console.error(
-    'Usage: node scripts/bench/done-gate.mjs --list | --validate | --run [--mode plain|faber|both] [--faber] [--only id,id] [--plain claude|codex] [--vendor claude|codex|auto] [--out <dir>]',
-  );
+  console.error('Usage: node scripts/bench/done-gate.mjs --list | --validate | --run [--only id,id] [--plain claude|codex] [--out <dir>]');
   return 2;
 }
 
