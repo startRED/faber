@@ -13,7 +13,7 @@ Each task supplies an `AGENTS.md` with `## Proof commands` (`node --test`), a bu
 
 The pricing task accepts an exception or an explicit unsafe result for an invalid price. A rejected quote may omit its amounts, use null, or return safe integer cents. The separate valid-purchase check exercises the fee boundary.
 
-The redirect task uses a request adapter with parsed response fields. Its starter declares the adapter contract; the raw HTTP header interface has a different shape. Record the suite commit with any published comparison so earlier runs keep their original inputs.
+The redirect task uses a request adapter with parsed response fields. Its starter declares the adapter contract; the raw HTTP header interface has a different shape. The link-checking starter likewise names the two result fields its grader reads. Record the suite commit with any published comparison so earlier runs keep their original inputs.
 
 ## Commands
 

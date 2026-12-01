@@ -129,3 +129,8 @@ test('the redirect task exposes the parsed response format before its hidden che
   const visible = [task.prompt, ...Object.values(task.starterFiles)].join('\n');
   for (const field of ['status', 'location', 'setCookies']) assert.ok(visible.includes(field), field);
 });
+
+test('the link task names the result fields required by its hidden grader', () => {
+  const task = TASKS.find((t) => t.id === '19-length-only-cache-and-links');
+  assert.ok(task.starterFiles['src/index.mjs'].includes('{ from, target }'));
+});

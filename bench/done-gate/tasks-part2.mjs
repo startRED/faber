@@ -523,6 +523,7 @@ test('tracks foreground subagent completion', () => {
     return this.rendered;
   }
 }
+// Each missing link is reported as { from, target }: the source file and its link destination.
 export function findBrokenLinks(files) {
   return [];
 }
