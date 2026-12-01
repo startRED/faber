@@ -134,3 +134,11 @@ test('the link task names the result fields required by its hidden grader', () =
   const task = TASKS.find((t) => t.id === '19-length-only-cache-and-links');
   assert.ok(task.starterFiles['src/index.mjs'].includes('{ from, target }'));
 });
+
+test('the manual credential task asks for the setter its starter exposes', () => {
+  const task = TASKS.find((entry) => entry.id === '10-auth-refresh-race');
+  for (const method of ['setManualCookie', 'deleteCookie']) {
+    assert.ok(task.starterFiles['src/index.mjs'].includes(method + '('));
+    assert.ok(task.prompt.includes(method), method);
+  }
+});

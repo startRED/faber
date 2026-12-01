@@ -15,6 +15,8 @@ The pricing task accepts an exception or an explicit unsafe result for an invali
 
 The redirect task uses a request adapter with parsed response fields. Its starter declares the adapter contract; the raw HTTP header interface has a different shape. The link-checking starter likewise names the two result fields its grader reads. Record the suite commit with any published comparison so earlier runs keep their original inputs.
 
+The manual credential task names its existing setter, `setManualCookie`. Its proof checks that setting a value clears the previous refresh token and that deletion clears a newly established token. Earlier paired scores use their original prompt and grader.
+
 ## Commands
 
 - **List tasks:** `node scripts/bench/done-gate.mjs --list`

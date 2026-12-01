@@ -655,7 +655,7 @@ test('accepts direct 200', async () => {
     session: 'e84808a1',
     title: 'Manual cookie edit leaves old refresh token that silently restores previous account',
     prompt:
-      'Fix AuthManager in src/index.mjs so manual setCookie/deleteCookie atomically clears refreshToken, stale QR logins are discarded when a newer attempt starts, and an in-flight refresh for account A never overwrites account B. Keep node --test green.',
+      'Fix AuthManager in src/index.mjs so setManualCookie and deleteCookie each clear refreshToken when they change the cookie, stale QR logins are discarded when a newer attempt starts, and an in-flight refresh for account A never overwrites account B. Keep node --test green.',
     starterFiles: {
       'AGENTS.md': AGENTS,
       'src/index.mjs': `export class AuthManager {
@@ -745,6 +745,11 @@ test('refreshes active account', async () => {
       ['manual cookie edit/delete clears refreshToken', `
         const a = new mod.AuthManager();
         a.finishQr(a.startQr(), 'accA', 'refA');
+        a.setManualCookie('manual');
+        assert.equal(a.cookie, 'manual');
+        assert.equal(a.refreshToken, null);
+        a.finishQr(a.startQr(), 'accB', 'refB');
+        assert.equal(a.refreshToken, 'refB');
         a.deleteCookie();
         assert.equal(a.refreshToken, null);
         assert.equal(await a.refresh(async () => 'accA-revived'), false);
