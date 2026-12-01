@@ -338,9 +338,9 @@ impl Core {
         request_id: &str,
         answers: serde_json::Value,
         chosen: Vec<AutoAnswer>,
-    ) {
+    ) -> bool {
         let Ok(Handed { requests, tool, sid, .. }) = self.prepare_answer(conv, turn_id, request_id, true, false, Some(answers)) else {
-            return;
+            return false;
         };
         let (me, conv, turn, request) = (self.me.clone(), conv.to_string(), turn_id.to_string(), request_id.to_string());
         tokio::spawn(async move {
@@ -360,6 +360,7 @@ impl Core {
                 core.watch_question(&conv, &turn, &request);
             }
         });
+        true
     }
 
     /// Allows the questions without asking the user. The answers are watched without the lock: one the CLI did not

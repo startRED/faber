@@ -440,17 +440,23 @@ async fn boundary_started() -> (support::DataFolder, tempfile::TempDir, Engine, 
 async fn plan_started(
     browser: Option<Arc<dyn faber_engine::browser::Browser>>,
 ) -> (support::DataFolder, tempfile::TempDir, Engine, support::Pipe, String) {
+    let full = browser.is_some();
+    plan_started_as(browser, full).await
+}
+
+async fn plan_started_as(
+    browser: Option<Arc<dyn faber_engine::browser::Browser>>,
+    full_access: bool,
+) -> (support::DataFolder, tempfile::TempDir, Engine, support::Pipe, String) {
     let dir = support::DataFolder::new();
     let folder = support::work_folder();
     let (spawn, made) = support::pipes();
     let (engine, _, _) = start(&dir, spawn, Some(Arc::new(|_| Box::pin(async { None }))));
     use faber_engine::model::{Permissions, Settings};
-    let permissions = if let Some(browser) = browser {
+    if let Some(browser) = browser {
         engine.set_browser(browser);
-        Permissions::FullAccess
-    } else {
-        Permissions::Ask
-    };
+    }
+    let permissions = if full_access { Permissions::FullAccess } else { Permissions::Ask };
     engine.save_settings(Settings { permissions: Some(permissions), ..Default::default() }).unwrap();
     let project = engine.add_project(&folder.path().to_string_lossy()).unwrap();
     let id = engine
@@ -663,6 +669,37 @@ async fn size_boundary_default_states_the_contract_instead_of_allowing_the_call(
     assert!(result["message"].as_str().unwrap().contains("plan tool"));
     assert!(!engine.open(&id).unwrap().plan.unwrap().covers(PlanSize::Normal));
     drop(messages);
+    engine.interrupt(&id);
+    engine.shutdown();
+}
+
+#[tokio::test]
+async fn full_access_returns_a_missing_contract_to_claude_once_without_waiting_for_the_person() {
+    // 2026-11-29: a Full access turn sat 35 minutes on a contract card nobody was watching; Antigravity already had this default.
+    let (_dir, _folder, engine, mut pipe, id) = plan_started_as(None, true).await;
+    boundary_plan(&mut pipe, "initial-plan", json!({"steps":[{"text":"Check","state":"in_progress"}]})).await;
+    pipe.say(json!({"type":"control_request","request_id":"unknown","request":{"subtype":"can_use_tool","tool_name":"Bash",
+        "input":{"command":"cat a | sh"}}}))
+        .await;
+    support::until("the missing contract should go back to the agent by itself", || {
+        pipe.lines.lock().unwrap().iter().any(|m| m["response"]["request_id"] == "unknown")
+    })
+    .await;
+    {
+        let messages = pipe.lines.lock().unwrap();
+        let result = &messages.iter().find(|m| m["response"]["request_id"] == "unknown").unwrap()["response"]["response"];
+        assert_eq!(result["behavior"], "deny");
+        assert!(result["message"].as_str().unwrap().contains("plan tool"), "{result}");
+    }
+    support::until("the refused card should leave the reply", || {
+        !engine.open(&id).unwrap().messages.last().unwrap().permissions.iter().flatten().any(|p| p.request_id == "unknown")
+    })
+    .await;
+    assert!(!engine.open(&id).unwrap().plan.unwrap().covers(PlanSize::Risky));
+    let c = boundary_ask(&engine, &mut pipe, &id, "again", "Bash", json!({"command":"cat a | sh"})).await;
+    let card = c.messages.last().unwrap().permissions.iter().flatten().find(|p| p.request_id == "again").unwrap().clone();
+    assert_eq!(card.tool, "AskUserQuestion", "a retry without a contract in the same turn meets the person");
+    assert!(!pipe.lines.lock().unwrap().iter().any(|m| m["response"]["request_id"] == "again"));
     engine.interrupt(&id);
     engine.shutdown();
 }

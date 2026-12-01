@@ -630,6 +630,9 @@ struct Core {
     /// The question card of `offer_bigger` each conversation waits on: the call it answers and the process that made it. Its answer
     /// goes back as the tool's result, never to the CLI as a control response (`engine/toolbox.rs`, `engine/answer.rs`).
     bigger: HashMap<String, (String, u64)>,
+    /// Per conversation, the turn in which Full access already sent a missing plan contract back to the agent by itself
+    /// (`engine/plan.rs`): once per turn, so an agent that retries without a contract meets the card.
+    plan_returned: HashMap<String, String>,
     /// Installs the project agent's allowed `catalog` calls are running now (`engine/toolbox.rs`): work the running list does not
     /// show, so an app update waits for them as it does for a CLI install of the setup screen.
     agent_installs: usize,
@@ -993,6 +996,7 @@ impl Engine {
                     replacements: HashMap::new(),
                     replacement_runs: HashMap::new(),
                     bigger: HashMap::new(),
+                    plan_returned: HashMap::new(),
                     agent_installs: 0,
                     test_items: Vec::new(),
                     git: None,
@@ -6809,6 +6813,7 @@ impl Core {
         self.transfers.remove(id);
         self.installs.remove(id);
         self.bigger.remove(id);
+        self.plan_returned.remove(id);
         self.stop_helpers(id, true);
         self.close_asides(Some(id));
         self.asides.remove(id);

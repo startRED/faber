@@ -79,7 +79,9 @@ refusals still refuse silently before any plan hold. Requests without a current 
 contract already covers them. The question cannot approve execution. Choosing its default declines this attempt and tells the
 agent to state the contract and retry, so a CLI waiting on its own serial approval can progress. Claude receives the
 instruction in its denial; Codex and Antigravity receive a durable next-turn wake through the existing queue. In Full access,
-Faber selects this safe default for Antigravity once per human request. A repeated hold stays visible. A retry still passes
+Faber selects this safe default for every CLI once per turn, automatic turns included, so a first hold never waits on a card
+nobody watches (a Claude turn once sat 35 minutes there); the others' wake still goes once per human request. A repeated
+hold in the same turn stays visible. A retry still passes
 admission and ordinary permissions. Stop and stale/session checks remain in the existing answer path.
 
 ## Proof and cost

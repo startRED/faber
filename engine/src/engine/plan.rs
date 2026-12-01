@@ -83,8 +83,14 @@ impl Core {
         if self.convs.get(conv).and_then(|c| c.plan.as_ref()).is_some_and(|p| p.covers(size)) {
             return false;
         }
-        // Full access still holds the action. Return the missing planning work to Antigravity once per human request.
-        let automatic = self.live.get(conv).is_some_and(|l| l.vendor == Vendor::Gemini && l.permissions == Permissions::FullAccess)
+        // Full access still holds the action, and returns the missing planning work to the agent by itself once per turn, on every
+        // CLI (R549, R564). Claude bench run of 2026-11-29: a held command waited 35 minutes on a card in an unattended Full
+        // access run. Per turn, not per message of the person: a carry-on, a follow wake or a scheduled run is nobody's to answer
+        // either. Claude reads the reason in its denial within the same turn; the others get it as a wake, sent once per message.
+        let current = self.live.get(conv).and_then(|l| l.turn.clone());
+        let automatic = self.live.get(conv).is_some_and(|l| l.permissions == Permissions::FullAccess)
+            && current.is_some()
+            && self.plan_returned.get(conv) != current.as_ref()
             && self.convs.get(conv).is_some_and(|c| {
                 let is_plan_wake = |wake: &Wake| wake.why == "wake.planContract";
                 !c.queued.iter().any(|q| q.wake.as_ref().is_some_and(is_plan_wake))
@@ -113,8 +119,9 @@ impl Core {
         if let Some(turn) = turn {
             self.weigh(conv);
             self.push(conv, Some(&turn), true);
-            if let Some((answers, chosen)) = first {
-                self.answer_unattended(conv, &turn, request, answers, chosen);
+            // Marked only once the refusal is handed over: a full queue or a stale turn leaves the card, watched as in Ask.
+            if first.is_some_and(|(answers, chosen)| self.answer_unattended(conv, &turn, request, answers, chosen)) {
+                self.plan_returned.insert(conv.to_string(), turn.clone());
             } else {
                 self.watch_question(conv, &turn, request);
             }
