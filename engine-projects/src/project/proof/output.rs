@@ -3,6 +3,8 @@
 //! log. A format no parser knows falls back to its last lines. `cargo t` reads Cargo with the same functions (R154), so
 //! Faber's lanes and its missions see a check the same way.
 
+mod node;
+
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -74,6 +76,11 @@ pub fn read(output: &str, exit: Option<i32>, root: &str) -> Report {
         if !last.is_empty() {
             failures.push(Failure { place: None, message: last, fix: None });
         }
+    }
+    if exit == Some(0)
+        && let Some(tally) = node::passing_tests(&text)
+    {
+        found.tallies.push(tally);
     }
     let mut summary = status;
     if !found.tallies.is_empty() {

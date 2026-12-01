@@ -288,6 +288,19 @@ impl Outcome {
         if let Some(log) = &self.log {
             out.push_str(&format!("\nThe whole output is in {log}."));
         }
+        // Keep descriptive output behind the command receipts. A reporter's labels never become additional checks.
+        for (command, tally) in self
+            .checks
+            .iter()
+            .filter(|c| c.verdict == Verdict::Passed)
+            .filter_map(|c| c.summary.strip_prefix("passed: ").map(|tally| (&c.command, tally)))
+            .filter(|(_, tally)| tally.contains(" tests passed; reported names (sample): "))
+            .take(2)
+        {
+            let short: String =
+                tally.chars().take(620).map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c }).collect();
+            out.push_str(&format!("\nReporter for {}: {short}", serde_json::Value::String(command.chars().take(100).collect())));
+        }
         out.trim_end().to_string()
     }
 }
@@ -1028,6 +1041,37 @@ mod tests {
         let full = rt().block_on(v.verify(request(dir.path(), Level::Full, &[("engine/src/a.rs", "h1")])));
         assert!(full.checks.iter().all(|c| c.verdict == Verdict::Passed), "{full:?}");
         assert_eq!(runner.started.lock().unwrap().len(), 4, "full never selects and never cuts off");
+    }
+
+    #[test]
+    fn successful_node_check_exposes_the_tested_behavior_in_its_tool_response() {
+        let ran = run::Ran {
+            exit: Some(0),
+            output: "✔ opens an existing document (1.2ms)\n✔ reports a returned error (2ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\n"
+                .into(),
+            took: Duration::from_millis(10),
+            refused: None,
+            timed_out: false,
+            peak: None,
+        };
+        let plain = CheckResult {
+            command: "cargo test".into(),
+            verdict: Verdict::Passed,
+            millis: 1,
+            failures: vec![],
+            summary: "passed: 10 passed".into(),
+        };
+        let report = Outcome {
+            level: Level::Fast,
+            checks: vec![plain.clone(), plain, result("node --test", &ran, "")],
+            millis: 10,
+            log: None,
+            reason: None,
+        };
+        let text = report.text();
+        assert!(text.contains("2 of 2 tests passed") && text.contains("reports a returned error"), "{text}");
+        assert_eq!(text.lines().filter(|line| line.starts_with("passed: ")).count(), 3);
+        assert_eq!(text.lines().filter(|line| line.starts_with("Reporter for ")).count(), 1);
     }
 
     #[test]

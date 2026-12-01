@@ -169,9 +169,9 @@ in R215 (task 060). What stays:
 
 ### How checks run
 
-Verify runs confirmed checks (Settings > Projects, R137) in the project or copy with the person's rights.
-On Windows, checks run hidden, below normal priority, in a kill-on-close job (R215 retired the R138 mission sandbox).
-Fast says when every declared check ran and passed. Retest bugs with the caller's real inputs.
-Match whole words and case. A filtered run cannot prove the suite. Name Verify only if available. Disclose skipped reviews; required reviews stay pending.
+Verify runs the project's confirmed checks in its folder or copy (R137). On Windows they run hidden, below normal
+priority, in a kill-on-close job (R215). Fast reports when all declared checks ran and passed.
+The tool quotes a bounded sample of passed Node test names. Retest bugs with the caller's inputs. Match whole words
+and case. A filtered run cannot prove the suite. Name Verify only if available. Disclose skipped reviews; required reviews stay pending.
 
 Change outlines, the selected region and failed checks per part: [request map](request-map.md).
