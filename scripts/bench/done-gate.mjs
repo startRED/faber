@@ -10,10 +10,11 @@
  *     [--model <id>] [--effort <level>] [--timeout-secs 300] [--per-run-usd 1.5] [--out <dir>]
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { median } from './run.mjs';
 import { TASKS, materialize, verifyTask } from '../../bench/done-gate/tasks.mjs';
 
@@ -22,6 +23,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export function selectTasks(only) {
   if (!only) return TASKS;
   const wanted = new Set(only.split(',').map((s) => s.trim()).filter(Boolean));
+  if (!wanted.size) throw new Error('--only needs at least one task id');
   const picked = TASKS.filter((t) => wanted.has(t.id));
   if (picked.length !== wanted.size) {
     const missing = [...wanted].filter((id) => !picked.some((t) => t.id === id));
@@ -321,19 +323,51 @@ function runFaberSide(task, folder, stateDir, runnerExe, opts) {
   };
 }
 
-export function resolveRunMode(argv) {
-  const value = (flag) => {
-    const i = argv.indexOf(flag);
-    return i >= 0 ? argv[i + 1] : undefined;
-  };
-  const explicit = value('--mode');
-  if (explicit) {
-    if (!['plain', 'faber', 'both'].includes(explicit)) {
-      throw new Error('--mode must be plain, faber, or both');
-    }
-    return explicit;
+const booleanOption = { type: 'boolean' };
+const stringOption = { type: 'string' };
+
+function options(argv) {
+  const { values, tokens } = parseArgs({ args: argv, tokens: true, options: {
+    help: booleanOption, list: booleanOption, validate: booleanOption, run: booleanOption, preview: booleanOption,
+    faber: booleanOption, 'alternate-order': booleanOption, mode: stringOption, only: stringOption,
+    plain: stringOption, vendor: stringOption, model: stringOption, effort: stringOption,
+    'timeout-secs': stringOption, 'per-run-usd': stringOption, out: stringOption,
+  } });
+  const seen = new Set();
+  for (const token of tokens) {
+    if (token.kind !== 'option') continue;
+    if (seen.has(token.name)) throw new Error(`Duplicate option: --${token.name}`);
+    seen.add(token.name);
   }
-  return argv.includes('--faber') ? 'both' : 'plain';
+  for (const [name, value] of Object.entries(values)) {
+    if (typeof value === 'string' && (!value.trim() || value.startsWith('--'))) throw new Error(`--${name} needs a value`);
+  }
+  if ([values.list, values.validate, values.preview, values.run].filter(Boolean).length > 1) {
+    throw new Error('Choose one of --list, --validate, --preview, or --run');
+  }
+  return values;
+}
+
+function runMode(opts) {
+  if (opts.mode && !['plain', 'faber', 'both'].includes(opts.mode)) throw new Error('--mode must be plain, faber, or both');
+  return opts.mode ?? (opts.faber ? 'both' : 'plain');
+}
+
+export function resolveRunMode(argv) {
+  return runMode(options(argv));
+}
+
+function checkOutputFolder(folder) {
+  if (existsSync(folder) && readdirSync(folder).length) {
+    throw new Error(`Choose a new or empty output folder. This one already holds files: ${folder}`);
+  }
+}
+
+export function reserveOutput(folder) {
+  mkdirSync(folder, { recursive: true });
+  checkOutputFolder(folder);
+  // Two launches may both see an empty folder. Only one may spend a run in it.
+  writeFileSync(join(folder, '.faber-run'), 'Reserved for one evaluation. Completed runs include results.json.\n', { flag: 'wx' });
 }
 
 export function runOrder(mode, index, alternate) {
@@ -341,18 +375,20 @@ export function runOrder(mode, index, alternate) {
   return alternate && index % 2 === 1 ? ['faber', 'plain'] : ['plain', 'faber'];
 }
 
-function main(argv) {
-  const has = (flag) => argv.includes(flag);
-  const value = (flag) => {
-    const i = argv.indexOf(flag);
-    return i >= 0 ? argv[i + 1] : undefined;
-  };
-  if (has('--list')) {
+const USAGE = 'Usage: node scripts/bench/done-gate.mjs --list | --validate | --preview | --run [--mode plain|faber|both] [--faber] [--alternate-order] [--only id,id] [--plain claude|codex] [--vendor claude|codex|auto] [--out <dir>]';
+
+export function main(argv) {
+  const opts = options(argv);
+  if (opts.help) {
+    console.log(USAGE);
+    return 0;
+  }
+  if (opts.list) {
     for (const t of TASKS) console.log(`${t.id}\t${t.project}\t(${t.session})\t${t.title}`);
     return 0;
   }
-  if (has('--validate')) {
-    const tasks = selectTasks(value('--only'));
+  if (opts.validate) {
+    const tasks = selectTasks(opts.only);
     const rows = validateAll(tasks);
     const bad = rows.filter((r) => !r.starterTestOk || !r.starterProofFailed || !r.referenceTestOk || !r.referenceProofPassed);
     for (const r of rows) {
@@ -363,24 +399,32 @@ function main(argv) {
     console.log(`\nValidated ${rows.length} tasks: ${rows.length - bad.length} passed, ${bad.length} failed.`);
     return bad.length === 0 ? 0 : 1;
   }
-  if (has('--run')) {
-    const tasks = selectTasks(value('--only'));
-    const mode = resolveRunMode(argv);
-    const alternate = has('--alternate-order');
+  if (opts.run || opts.preview) {
+    const tasks = selectTasks(opts.only);
+    const mode = runMode(opts);
+    const alternate = opts['alternate-order'];
     if (alternate && mode !== 'both') throw new Error('--alternate-order requires a paired run');
-    const cli = value('--plain') ?? 'claude';
+    const cli = opts.plain ?? 'claude';
     if (!['claude', 'codex'].includes(cli)) throw new Error('--plain must be claude or codex');
-    const vendor = value('--vendor') ?? cli;
+    const vendor = opts.vendor ?? cli;
     if (!['claude', 'codex', 'auto'].includes(vendor)) throw new Error('--vendor must be claude, codex, or auto');
-    const timeoutSecs = Number(value('--timeout-secs') ?? 300);
-    const perRunUsd = Number(value('--per-run-usd') ?? 1.5);
-    const model = value('--model');
-    const effort = value('--effort');
+    const timeoutSecs = Number(opts['timeout-secs'] ?? 300);
+    const perRunUsd = Number(opts['per-run-usd'] ?? 1.5);
+    if (!Number.isSafeInteger(timeoutSecs) || timeoutSecs <= 0) throw new Error('--timeout-secs must be a positive integer');
+    if (!Number.isFinite(perRunUsd) || perRunUsd <= 0) throw new Error('--per-run-usd must be a positive finite number');
+    const model = opts.model;
+    const effort = opts.effort;
     if (effort && !['low', 'medium', 'high', 'xhigh'].includes(effort)) {
       throw new Error('--effort must be low, medium, high, or xhigh');
     }
-    const outDir = resolve(value('--out') ?? join(tmpdir(), `faber-done-gate-run-${Date.now()}`));
-    mkdirSync(outDir, { recursive: true });
+    if (opts.preview) {
+      const schedule = tasks.map((task, index) => ({ task: task.id, sides: runOrder(mode, index, alternate) }));
+      console.log(JSON.stringify({ mode, cli, vendor, model: model ?? null, effort: effort ?? null, timeoutSecs,
+        faberLimitUsdPerRun: mode === 'plain' ? null : perRunUsd, executions: schedule.reduce((n, task) => n + task.sides.length, 0), schedule }, null, 2));
+      return 0;
+    }
+    const outDir = resolve(opts.out ?? join(tmpdir(), `faber-done-gate-run-${Date.now()}`));
+    checkOutputFolder(outDir);
 
     const command = mode !== 'faber' && process.platform === 'win32'
       ? windowsPlainCommand(cli, (process.env.PATH ?? '').split(delimiter))
@@ -391,6 +435,7 @@ function main(argv) {
       faberExe = buildFaberRunner();
     }
 
+    reserveOutput(outDir);
     const plainRows = [];
     const faberRows = [];
     for (const [index, task] of tasks.entries()) {
@@ -427,9 +472,7 @@ function main(argv) {
     console.log(`\nSaved receipts to ${outDir}\n\n${md}`);
     return 0;
   }
-  console.error(
-    'Usage: node scripts/bench/done-gate.mjs --list | --validate | --run [--mode plain|faber|both] [--faber] [--alternate-order] [--only id,id] [--plain claude|codex] [--vendor claude|codex|auto] [--out <dir>]',
-  );
+  console.error(USAGE);
   return 2;
 }
 

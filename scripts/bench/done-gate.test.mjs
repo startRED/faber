@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TASKS, materialize, verifyTask } from '../../bench/done-gate/tasks.mjs';
@@ -8,6 +8,8 @@ import {
   comparisonScorecard,
   parseCargoExecutable,
   parseFaberOutput,
+  main,
+  reserveOutput,
   plainArgs,
   resolveRunMode,
   runOrder,
@@ -102,6 +104,50 @@ test('paired scheduling can alternate the first runner without changing the task
   assert.deepEqual(schedule('both', false), Array(3).fill(['plain', 'faber']));
   assert.deepEqual(schedule('faber', false), Array(3).fill(['faber']));
   assert.deepEqual(schedule('plain', false), Array(3).fill(['plain']));
+});
+
+test('preview lists the paired schedule without preparing files or invoking either runner', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'faber-preview-'));
+  try {
+    const log = t.mock.method(console, 'log', () => {});
+    const out = join(folder, 'unused');
+    const only = '05-double-buy-5xx,17-lock-stale-pid-backoff';
+    assert.equal(main(['--preview', '--mode', 'both', '--only', only, '--alternate-order', '--out', out]), 0);
+    const preview = JSON.parse(log.mock.calls[0].arguments[0]);
+    assert.equal(preview.executions, 4);
+    assert.deepEqual(preview.schedule.map((item) => item.sides), [['plain', 'faber'], ['faber', 'plain']]);
+    assert.equal(existsSync(out), false);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('missing options and invalid spending limits fail before a preview', () => {
+  for (const args of [['--only'], ['--only='], ['--model=--check-only'], ['--only', ','], ['--mode'], ['--per-run-usdd', '9'],
+    ['--per-run-usd', 'NaN'], ['--per-run-usd', 'Infinity'], ['--per-run-usd', '-1'], ['--per-run-usd', '0'],
+    ['--timeout-secs', '0'], ['--timeout-secs', '2.5'], ['--per-run-usd', '--alternate-order']]) {
+    assert.throws(() => main(['--preview', ...args]), Error, args.join(' '));
+  }
+  for (const args of [['--per-run-usd', '10', '--per-run-usd', '0.50'], ['-preview'], ['extra']]) {
+    assert.throws(() => resolveRunMode(['--run', ...args]));
+  }
+  assert.throws(() => resolveRunMode(['--run', '--mode']));
+  assert.throws(() => main(['--preview', '--run']), /Choose one/);
+});
+
+test('one run exclusively reserves an empty folder and preserves existing receipts', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'faber-receipts-'));
+  try {
+    const receipt = join(folder, 'results.json');
+    writeFileSync(receipt, 'previous run');
+    assert.throws(() => reserveOutput(folder), /new or empty/);
+    assert.equal(readFileSync(receipt, 'utf8'), 'previous run');
+    const newFolder = join(folder, 'new');
+    reserveOutput(newFolder);
+    assert.throws(() => reserveOutput(newFolder), /new or empty/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test('cargo executable parser, faber receipt parser, and run mode resolution handle edge cases', () => {

@@ -46,8 +46,31 @@ fn parse_effort(raw: &str) -> Result<Effort, String> {
 impl Args {
     fn parse() -> Result<Self, String> {
         let raw: Vec<String> = std::env::args().skip(1).collect();
-        let value = |name: &str| raw.iter().position(|a| a == name).and_then(|i| raw.get(i + 1)).cloned();
-        let check_only = raw.iter().any(|a| a == "--check-only");
+        Self::from_args(&raw)
+    }
+
+    fn from_args(raw: &[String]) -> Result<Self, String> {
+        let mut options = BTreeMap::new();
+        let mut words = raw.iter().map(String::as_str);
+        while let Some(name) = words.next() {
+            let argument = match name {
+                "--check-only" => None,
+                "--folder" | "--prompt-file" | "--vendor" | "--model" | "--effort" | "--timeout-secs" | "--per-run-usd" | "--state-dir" => {
+                    Some(
+                        words
+                            .next()
+                            .filter(|v| !v.trim().is_empty() && !v.starts_with("--"))
+                            .ok_or_else(|| format!("{name} needs a value"))?,
+                    )
+                }
+                _ => return Err(format!("unexpected argument: {name}")),
+            };
+            if options.insert(name, argument).is_some() {
+                return Err(format!("duplicate option: {name}"));
+            }
+        }
+        let value = |name: &str| options.get(name).copied().flatten().map(str::to_owned);
+        let check_only = options.contains_key("--check-only");
         let folder = PathBuf::from(value("--folder").ok_or("missing --folder")?);
         let prompt_file = PathBuf::from(value("--prompt-file").ok_or("missing --prompt-file")?);
         let vendor = value("--vendor").unwrap_or_else(|| "claude".into());
@@ -60,6 +83,12 @@ impl Args {
             .unwrap_or(300);
         let per_run_usd =
             value("--per-run-usd").map(|v| v.parse::<f64>().map_err(|_| format!("invalid --per-run-usd: {v}"))).transpose()?.unwrap_or(1.5);
+        if timeout_secs == 0 {
+            return Err("--timeout-secs must be a positive integer".into());
+        }
+        if !per_run_usd.is_finite() || per_run_usd <= 0.0 {
+            return Err("--per-run-usd must be a positive finite number".into());
+        }
         let effort = value("--effort").as_deref().map(parse_effort).transpose()?;
         Ok(Self {
             folder,
@@ -290,6 +319,28 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_limits_cannot_start_a_run() {
+        let parse = |extra: &[&str]| {
+            let words = ["--folder", ".", "--prompt-file", "prompt"]
+                .into_iter()
+                .chain(extra.iter().copied())
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            Args::from_args(&words)
+        };
+        for cap in ["NaN", "inf", "0", "-1"] {
+            assert!(parse(&["--per-run-usd", cap]).is_err());
+        }
+        for args in [&["--per-run-usd"][..], &["--per-run-usd", "--check-only"], &["--timeout-secs", "0"], &["--per-run-usdd", "1"]] {
+            assert!(parse(args).is_err());
+        }
+        for args in [&["-check-only"][..], &["extra"], &["--check-only", "trailing"], &["--per-run-usd", "10", "--per-run-usd", "0"]] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
+        assert_eq!(parse(&["--per-run-usd", "0.50"]).unwrap().per_run_usd, 0.5);
+    }
 
     #[test]
     fn reply_time_requires_every_turn_and_preserves_zero() {

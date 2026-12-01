@@ -22,6 +22,7 @@ The manual credential task names its existing setter, `setManualCookie`. Its pro
 - **List tasks:** `node scripts/bench/done-gate.mjs --list`
 - **Offline proof validation (0 AI tokens, runs in `npm run test:scripts`):**
   `node scripts/bench/done-gate.mjs --validate` (and `scripts/bench/done-gate.test.mjs`) verifies all 20 starter suites pass on the buggy code, all 20 hidden proofs fail on the buggy starter, and all 20 pass on the reference fix.
+- **Preview a run offline:** `node scripts/bench/done-gate.mjs --preview --mode both --alternate-order` prints the selected task order, execution count and Faber limit without opening a model or writing files. Add the same selection and model flags used for a live run.
 - **Live measurement (manual, spends your own subscription quota):**
   - Plain CLI only: `node scripts/bench/done-gate.mjs --run --plain claude [--only id,id] [--out <dir>]`
   - Head-to-head (Plain CLI vs. Faber's R599 hard done gate via `engine/examples/done_gate_turn.rs`):
@@ -31,6 +32,7 @@ The manual credential task names its existing setter, `setManualCookie`. Its pro
   - Pin the model and reasoning effort with `--model <id> --effort <level>`. Both sides use them when the providers match. For a mixed or auto-provider comparison they apply only to Faber. Plain-only runs apply them to the plain CLI.
   - The JSON records the requested settings and each side's elapsed time before hidden checks. The spending limit and cost estimate cover only Faber.
   - Scorecards show median elapsed time before hidden grading, including the number of timed runs. Faber also reports `replyMs`, the sum of its recorded assistant reply durations for that task. This includes tool use. It is unavailable if any reply lacks a timer. Project setup, time between turns, the final grace period and shutdown are outside these reply timers. Direct CLI runs only expose elapsed time.
+  - Use a new or empty `--out` directory for each run. The runner reserves it before starting either side, including interrupted runs. Invalid limits or missing option values stop before dispatch.
   - Writes `results.json` and `scorecard.md` counting claimed `"done"`, reported `needs_you`, false `"done"`, proof repair asks, and solved tasks.
 
 ## December 1, 2026 paired run
