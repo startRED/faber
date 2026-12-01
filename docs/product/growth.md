@@ -14,22 +14,19 @@ repository, in the owner's `reports/launch/`.
 
 ### Why the first launch flopped
 
-1. **No first audience.** X shows a new post from a small account to about 200 people in its first two hours and lifts
-   it to strangers only if the like rate is high. With no followers, nobody gave those first likes; 64 views is the
-   floor.
-2. **The hour.** 03:49 is outside the two hours that decide a post, and the kit's own calendar said 7/12 and "stay near
-   for two hours".
+1. **No first audience.** The account had no followers and the post recorded 64 views. The available figures do
+   not identify who saw it or how X ranked it.
+2. **The hour.** The owner posted at 03:49 Brasília. The launch calendar called for being available for two hours
+   after posting. One post does not isolate the effect of its time slot.
 3. **A hook that needs context.** "Your agent says done. Then the site offers pickup on days the shop is closed" has to
    be decoded. The posts that spread are understood in under two seconds.
 4. **Category words.** "Runs Claude Code, Codex and Antigravity on your plans" is what a dozen apps say. Nothing in it
    is something only Faber shows.
 5. **Caveats in the pitch.** "Not cheaper or faster", "the installer is not signed", "one person" belong in the README
    and in replies, where they earn trust; in the first line they give a stranger a reason to scroll on.
-6. **The headline promise is soft in the product.** The README says "the agent harness that proves the work is done",
-   but after two refusals an unproven conclusion still ends the task, labelled "not confirmed"
-   (`engine-core/src/proof.rs:14`), and keep going resends a fixed text (`engine/src/engine/keep_going.rs:19`). A
-   skeptic who reads the code finds it, and the owner's own verdict is that Faber does not yet feel like a real harness.
-
+6. **Proof at launch.** At the first launch an unproven conclusion could close as unconfirmed. R599 later made
+   exhausted proof attempts end in `needs_you`. A green project check can still miss a bug that its tests never
+   exercise. Case 17 in the [paired run](../dev/done-gate-eval.md#december-1-2026-paired-run) shows this limit.
 The launch kit was correct and careful, and that was its limit: it was written to avoid mistakes, never measured
 against "does a stranger stop scrolling", and an agent cannot supply the followers, karma and friends that decide the
 first hour.
@@ -66,17 +63,16 @@ moment to ride (Cline shipped days after a model release; opencode gained 18k st
 
 ## What Faber can post, by mechanism
 
-Ranked by fit. Each needs the product work in the next section to be true first.
+The owner writes each post. These are angles, examples to demonstrate and receipts to collect.
 
-1. **Drama with receipts (fear, the strongest fit).** "Claude Code told me 'done' 20 times. 9 weren't. Here are the
-   receipts." A split-screen video: the plain CLI says done; Faber's line says what was not confirmed (a switched-off
-   test, a check that never ran). It rides the "Claude sabotages" wave with evidence instead of anger. The numbers must
-   come from the measured task set below, never estimated.
-2. **A free secret (save-worthy).** "The one hook that stops Claude Code from saying 'done' too early", with a Stop hook
-   anyone can paste, Faber named only in a reply. It gives value without an install, the way @kimuai08's sentence did.
-3. **Rivalry (awe plus drama).** "I made Claude and Codex review each other's code." A real review: 19/25, the bug it
-   caught, the fix, 24/25. Two vendors people argue about, scoring each other, is the one thing Anthropic's own app will
-   never ship.
+1. **A result readers can check.** Use the December 1 comparison: 20 tasks, the same Codex model and effort,
+   18 hidden-proof passes directly and 17 with Faber. In case 17 the project's checks passed inside Faber while
+   the hidden check still found the bug. The direct submission passed that case. Show the two receipts and the
+   input that separates them. A demo of Faber catching a failed check needs its own label and source.
+2. **A useful technique.** Show how to build a regression check that fails on the original bug. Use an example
+   readers can run in the starter and then on the fix. Link to the files in the first reply.
+3. **Independent review.** A future clip can show a reviewer finding a missed case, the repair and the same
+   check rerun. Record an actual review and its outputs before preparing that clip.
 4. **News-jacking.** When Claude Code or Codex ships, changes limits or goes down, post within hours what Faber does
    about it: pacing a changed weekly limit, routing to the other CLI while one is down. Keep a short clip ready.
 5. **Curators.** Send the 20-second video to accounts that repost AI tools. Some charge ("promote your AI product
@@ -110,7 +106,7 @@ The best hook is a claim about "done", so "done" has to hold:
   (T3 Code's daily stars rose about tenfold after adding one). Never ask for votes on Reddit.
 - **In parallel, karma.** Answer Claude Code questions on r/ClaudeCode and r/ClaudeAI until the 100 karma that
   r/ClaudeAI needs to post.
-- **Launch day.** Post 1 from the list above with the task-set numbers; then the r/ClaudeAI "Built with Claude" post.
+- **Launch day.** Use the paired result and case 17 from the first angle above; then the r/ClaudeAI "Built with Claude" post.
   A hand-written Show HN fits this kind of tool best by the launch research; the owner chose no Hacker News, so it stays
   out unless that changes.
 
