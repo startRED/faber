@@ -190,6 +190,18 @@ fn every_project_receives_the_portable_git_workflow_without_changing_chat() {
 
 /// From the 2026-11-30 audit: a session without Faber's verify was still told to use it.
 #[test]
+fn a_bug_reproduction_uses_the_observed_caller_contract() {
+    use faber_engine::persona::project_details;
+    for verify in [false, true] {
+        let details = project_details(&Default::default(), verify, false);
+        assert!(details.contains("the caller's actual inputs and error behavior"));
+        assert!(details.contains("run the same test after the fix"));
+    }
+    let common = persona(&PersonaInput { name: None, tuning: &Default::default(), research: None });
+    assert!(!common.contains("the caller's actual inputs and error behavior"));
+}
+
+#[test]
 fn project_details_name_verify_only_where_the_session_has_it() {
     use faber_engine::persona::project_details;
     let with = project_details(&Default::default(), true, false);
