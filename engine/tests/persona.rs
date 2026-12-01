@@ -195,6 +195,12 @@ fn project_details_name_verify_only_where_the_session_has_it() {
     let with = project_details(&Default::default(), true, false);
     let without = project_details(&Default::default(), false, false);
     assert!(with.contains("use verify fast while iterating"));
+    assert!(with.contains("cite the exact command from its report"));
+    let disabled = faber_engine::model::Tuning { bench_checks_off: true, ..Default::default() };
+    for details in [&without, &project_details(&disabled, true, false)] {
+        assert!(!details.contains("passing Verify"), "a missing tool cannot supply a report");
+        assert!(details.contains("requirements"), "the closing proof still applies");
+    }
     assert!(!without.contains("verify fast") && !without.contains("verify full"), "no verify tool, no verify rule");
     assert!(without.contains("the command you ran, or look"), "the wrap-up names only proofs the session can make");
     assert!(without.contains("do not make another full clone"), "the rest of the workflow stays");

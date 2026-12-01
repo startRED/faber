@@ -33,7 +33,8 @@ pub fn project_details(tuning: &crate::model::Tuning, verify: bool, helper: bool
 fn without_verify(tuning: &crate::model::Tuning, verify: bool) -> std::borrow::Cow<'static, str> {
     if tuning.bench_checks_off || !verify {
         PROJECT_DETAILS.replace(" When checks are declared, use verify fast while iterating and verify full before delivery and after toolchain or installed dependency changes.", "")
-            .replace("the command you ran, verify, or look", "the command you ran, or look").into()
+            .replace("the command you ran, verify, or look", "the command you ran, or look")
+            .replace(" For a requirement covered by a passing Verify, cite the exact command from its report.", "").into()
     } else {
         PROJECT_DETAILS.into()
     }
