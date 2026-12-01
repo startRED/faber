@@ -65,10 +65,10 @@ moment to ride (Cline shipped days after a model release; opencode gained 18k st
 
 The owner writes each post. These are angles, examples to demonstrate and receipts to collect.
 
-1. **A result readers can check.** Use the December 1 comparison: 20 tasks, the same Codex model and effort,
-   18 hidden-proof passes directly and 17 with Faber. In case 17 the project's checks passed inside Faber while
-   the hidden check still found the bug. The direct submission passed that case. Show the two receipts and the
-   input that separates them. A demo of Faber catching a failed check needs its own label and source.
+1. **Hold the comparison post until Faber wins.** The December 1 score (18 direct, 17 with Faber) is a development
+   baseline. The owner wants to launch after Faber passes more tasks than the direct CLI in a complete, matched run.
+   Freeze the tasks, model, scoring and order before measuring. Keep every result, including ties and losses, and
+   quote the exact winning run and its limitations. Pilot cases guide engineering and cannot unlock publication.
 2. **A useful technique.** Show how to build a regression check that fails on the original bug. Use an example
    readers can run in the starter and then on the fix. Link to the files in the first reply.
 3. **Independent review.** A future clip can show a reviewer finding a missed case, the repair and the same
@@ -93,7 +93,7 @@ The best hook is a claim about "done", so "done" has to hold:
    going, and after three failed repair attempts the task ends as `needs_you` (never `done`).
 2. **A measured task set.** The first [20-task paired run](../dev/done-gate-eval.md#december-1-2026-paired-run)
    recorded 18/20 for the direct CLI and 17/20 for Faber using the same model and effort. Use its original
-   score, paired outcomes and the two undocumented fixture conventions (09 and 19) together. Every later change to the harness must raise the score.
+   score, paired outcomes and the two undocumented fixture conventions (09 and 19) together. Record each complete evaluation, including ties and regressions.
 3. **Fewer standing rules.** A long rule set loaded into every session lowers accuracy on long tasks (Anthropic's own
    guidance, quoted in @kimuai08's post). Rules that do not move the task-set score are candidates to cut.
 
@@ -106,7 +106,7 @@ The best hook is a claim about "done", so "done" has to hold:
   (T3 Code's daily stars rose about tenfold after adding one). Never ask for votes on Reddit.
 - **In parallel, karma.** Answer Claude Code questions on r/ClaudeCode and r/ClaudeAI until the 100 karma that
   r/ClaudeAI needs to post.
-- **Launch day.** Use the paired result and case 17 from the first angle above; then the r/ClaudeAI "Built with Claude" post.
+- **Launch day.** After the comparison meets the launch condition, use its verified result; then the r/ClaudeAI "Built with Claude" post.
   A hand-written Show HN fits this kind of tool best by the launch research; the owner chose no Hacker News, so it stays
   out unless that changes.
 
