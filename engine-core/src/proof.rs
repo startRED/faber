@@ -52,6 +52,8 @@ struct Receipt {
     verify_level: Option<&'static str>,
     /// The whole command line, then each command of a chain (`cd app && npm test` also gives `npm test`).
     commands: Vec<String>,
+    /// What a headless browser run in this call shows ([`headless`]).
+    browser: Vec<Kind>,
 }
 
 fn command_text(text: &str) -> String {
@@ -187,7 +189,7 @@ fn receipt(tool: &ToolUse) -> Option<Receipt> {
         let verify_level = ["full", "fast"].into_iter().find(|level| {
             report.strip_prefix(crate::nudge::RAN).and_then(|s| s.strip_prefix(level)).is_some_and(|s| s.starts_with(" checks"))
         });
-        return Some(Receipt { kind: Kind::Verify, commands, verify_level });
+        return Some(Receipt { kind: Kind::Verify, commands, verify_level, browser: vec![] });
     }
     if let Some(command) = crate::nudge::command(tool) {
         // Only what the clean exit covers counts (`crate::nudge::proven_segments`): never a command before `||`, nor the
@@ -209,9 +211,11 @@ fn receipt(tool: &ToolUse) -> Option<Receipt> {
         let plain = |words: Vec<String>| crate::nudge::command_scope(&words, shell_script.as_deref().unwrap_or(command));
         commands.extend(proven.into_iter().flatten().map(|words| command_text(&plain(words))));
         commands.extend(nested.into_iter().flatten().filter(|words| native_process(words)).map(|words| command_text(&plain(words))));
-        return Some(Receipt { kind, commands, verify_level: None });
+        // A clean exit says nothing about a browser run around an `||`: such a call shows no headless proof.
+        let browser = if command.contains("||") { vec![] } else { headless(&command_lines(command).join("\n")) };
+        return Some(Receipt { kind, commands, verify_level: None, browser });
     }
-    is_look(tool).then(|| Receipt { kind: Kind::Look, commands: vec![], verify_level: None })
+    is_look(tool).then(|| Receipt { kind: Kind::Look, commands: vec![], verify_level: None, browser: vec![] })
 }
 
 /// What a call says about the checks it ran: passed (`Some(true)`), failed, or nothing when it has no result yet or its
@@ -337,9 +341,10 @@ fn cites_command(citation: &str, command: &str) -> bool {
         })
 }
 
-/// Whether a proof the agent named matches a receipt: `verify` or `check` any passing check, `look` any page opened, and a
-/// command the agent ran: the proof names the command (`npm test (node test.js) exit 0`; at least [`NAMED_CHARS`], so a
-/// bare `npm` proves no `npm test`) or the proof is the complete command. A command that only carries another as text
+/// Whether a proof the agent named matches a receipt: `verify` or `check` any passing check or headless scripted walk,
+/// `look` or `screenshot` any page opened or headless picture, and a command the agent ran: the proof names the command
+/// (`npm test (node test.js) exit 0`; at least [`NAMED_CHARS`], so a bare `npm` proves no `npm test`) or the proof is the
+/// complete command. A proof told in words is held to each kind it names. A command that only carries another as text
 /// (`echo npm test`) proves nothing.
 fn matches(proof: &str, receipts: &[Receipt]) -> bool {
     let p = normal(proof);
@@ -354,21 +359,62 @@ fn matches(proof: &str, receipts: &[Receipt]) -> bool {
     {
         return receipts.iter().any(|r| r.verify_level == Some(level));
     }
-    let first = p.split([' ', ':', ',']).next().unwrap_or("");
-    match first {
-        "verify" | "check" | "checks" => receipts.iter().any(|r| matches!(r.kind, Kind::Check | Kind::Verify)),
-        "look" | "looked" | "screenshot" => receipts.iter().any(|r| r.kind == Kind::Look),
-        _ => {
-            let named = command_text(named_command(proof));
-            receipts.iter().any(|r| {
-                r.kind == Kind::Verify && r.commands.iter().any(|c| c.split_whitespace().eq(named_command(proof).split_whitespace()))
-            }) || receipts
-                .iter()
-                .filter(|r| matches!(r.kind, Kind::Run | Kind::Check))
-                .flat_map(|r| &r.commands)
-                .any(|c| cites_command(&named, c))
+    // Words split at spaces only, so a command such as `npm run check:payments` names no kind.
+    let words: Vec<&str> = p.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).collect();
+    let look = |w: &&str| matches!(*w, "look" | "looked" | "screenshot" | "screenshots" | "picture" | "pictures");
+    // A bare `check` or `verify` names a kind only first: later it is usually a script's name (`npm run check`).
+    let check = |w: &&str| matches!(*w, "checks" | "checked" | "verified");
+    let wants_look = words.first().is_some_and(look) || words.iter().any(look);
+    let wants_check = words.first().is_some_and(|w| matches!(*w, "verify" | "check")) || words.iter().any(check);
+    let of = |kind: Kind| {
+        receipts.iter().any(|r| r.kind == kind || (kind == Kind::Check && r.kind == Kind::Verify) || r.browser.contains(&kind))
+    };
+    // A proof that names a kind, first or in words ("phone screenshot with the menu open", "scripted checks of the
+    // sorting"), needs a receipt of each kind it names after the last edit, even beside a command it names.
+    if wants_look || wants_check {
+        return (!wants_look || of(Kind::Look)) && (!wants_check || of(Kind::Check));
+    }
+    let named = command_text(named_command(proof));
+    receipts
+        .iter()
+        .any(|r| r.kind == Kind::Verify && r.commands.iter().any(|c| c.split_whitespace().eq(named_command(proof).split_whitespace())))
+        || receipts.iter().filter(|r| matches!(r.kind, Kind::Run | Kind::Check)).flat_map(|r| &r.commands).any(|c| cites_command(&named, c))
+}
+
+/// Programs a headless run may start: Chromium browsers, by file name with or without `.exe`.
+const BROWSERS: [&str; 8] =
+    ["chrome", "msedge", "brave", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome-headless-shell"];
+
+/// What a shell call's headless browser runs show: frontend-proof teaches them when the session has no browser tool. A
+/// picture (`--screenshot`, or `playwright screenshot`) is a look and a scripted walk read back with `--dump-dom` a check.
+/// Only a command whose program is a browser, or a variable holding one (`"$C" --headless`), counts, so
+/// `echo chrome --headless --screenshot` shows nothing. A variable could hold another program: this reads what ran, it
+/// does not catch an agent set on deceiving it.
+fn headless(script: &str) -> Vec<Kind> {
+    let mut out = vec![];
+    for piece in script.split(['\n', ';', '|', '&']).map(|p| p.trim().to_lowercase()) {
+        if piece.starts_with("npx playwright screenshot") || piece.starts_with("playwright screenshot") {
+            out.push(Kind::Look);
+            continue;
+        }
+        // The first word, or the whole quoted path when it is quoted: `echo '/usr/bin/chrome --headless'` runs echo.
+        let program = match piece.chars().next() {
+            Some(q @ ('"' | '\'')) => piece[1..].split(q).next().unwrap_or(""),
+            _ => piece.split_whitespace().next().unwrap_or(""),
+        };
+        let name = program.rsplit(['/', '\\']).next().unwrap_or("");
+        let browser = program.starts_with('$') || program.starts_with('%') || BROWSERS.contains(&name.trim_end_matches(".exe"));
+        if !browser || !piece.contains(" --headless") {
+            continue;
+        }
+        if piece.contains(" --screenshot") {
+            out.push(Kind::Look);
+        }
+        if piece.contains(" --dump-dom") {
+            out.push(Kind::Check);
         }
     }
+    out
 }
 
 /// The lines of a shell call that are commands, without the bodies of its heredocs (`<<'EOF'` … `EOF`).
@@ -902,6 +948,65 @@ mod tests {
         let a = assess(&c, &summary(&[("saves", "verify fast"), ("shows", "look at the page on a phone")]), "/w").unwrap();
         assert_eq!(a.requirements, [true, true]);
         assert!(a.problems.is_empty());
+    }
+
+    #[test]
+    fn a_headless_browser_picture_or_scripted_walk_proves_a_look_or_a_check() {
+        // Found in a three-way benchmark on 2026-11-28: every frontend done that followed frontend-proof's own headless
+        // recipe was refused, because its pictures and walks ran through the shell and the proofs were told in words.
+        let chrome = r#""/c/Program Files/Google/Chrome/Application/chrome.exe""#;
+        let shot = bash(
+            &format!("{chrome} --headless --disable-gpu --screenshot=.faber/verify/look/phone.png --window-size=390,844 p.html"),
+            true,
+        );
+        let walk = bash(&format!("{chrome} --headless --virtual-time-budget=3000 --dump-dom t.html > .faber/verify/look/out.txt"), true);
+        let s = summary(&[
+            ("sidebar collapses", "phone screenshot with the menu opened"),
+            ("theme remembered", "scripted checks: theme saved, read back from storage"),
+            ("layout", "look"),
+            ("sorts", "check"),
+            ("both", "the scripted checks plus desktop and phone screenshots"),
+        ]);
+        let c = conversation(vec![edit("/w/src/app.js"), shot.clone(), walk.clone()]);
+        assert_eq!(assess(&c, &s, "/w").unwrap().requirements, [true; 5]);
+        // A picture alone does not prove a walk, and neither proves anything from before the last edit.
+        let c = conversation(vec![edit("/w/src/app.js"), shot.clone()]);
+        assert_eq!(assess(&c, &s, "/w").unwrap().requirements, [true, false, true, false, false]);
+        let c = conversation(vec![shot, walk, edit("/w/src/app.js"), bash("ls", true)]);
+        assert_eq!(assess(&c, &s, "/w").unwrap().requirements, [false; 5]);
+        // Words with no receipt behind them stay unproven.
+        let c = conversation(vec![edit("/w/src/app.js"), bash("npm run build", true)]);
+        assert_eq!(assess(&c, &summary(&[("menu", "phone screenshot with the menu opened")]), "/w").unwrap().requirements, [false]);
+        // A shell variable holding the browser, as the agents write it, with a multi-line script around it.
+        let script = "cd .faber/verify/look && C=\"/c/chrome.exe\"; U=\"file:///$(cygpath -m $PWD)\"\n\"$C\" --headless --screenshot=\"$PWD/p.png\" --window-size=390,844 \"$U/p.html\" 2>/dev/null";
+        let c = conversation(vec![edit("/w/src/app.js"), bash(script, true)]);
+        assert_eq!(assess(&c, &summary(&[("phone", "phone screenshot")]), "/w").unwrap().requirements, [true]);
+        // Found by the cross-vendor review: text that only names a browser, a browser behind `||`, a kind inside a
+        // command's name, and a second kind with no receipt prove nothing; an exact command still proves itself.
+        let mut s = summary(&[("look", "look")]);
+        for fake in [
+            "echo 'chrome --headless --dump-dom --screenshot=x.png'",
+            "true || chrome --headless --screenshot=x.png",
+            "printf chrome --headless --screenshot=x.png",
+            "echo '/usr/bin/chrome --headless --screenshot=x.png'",
+        ] {
+            assert_eq!(
+                assess(&conversation(vec![edit("/w/src/app.js"), bash(fake, true)]), &s, "/w").unwrap().requirements,
+                [false],
+                "{fake}"
+            );
+        }
+        let c = conversation(vec![edit("/w/src/app.js"), bash("npm test", true)]);
+        s = summary(&[("payments", "npm run check:payments"), ("all", "npm run check")]);
+        assert_eq!(assess(&c, &s, "/w").unwrap().requirements, [false, false]);
+        let c = conversation(vec![edit("/w/src/app.js"), bash("npm run build", true)]);
+        s = summary(&[("built and seen", "npm run build plus screenshots"), ("built", "npm run build")]);
+        assert_eq!(assess(&c, &s, "/w").unwrap().requirements, [false, true]);
+        let c = conversation(vec![edit("/w/src/app.js"), bash(&format!("{chrome} --headless --screenshot=x.png"), true)]);
+        s = summary(&[("checkout", "pictures and checks confirm checkout")]);
+        assert_eq!(assess(&c, &s, "/w").unwrap().requirements, [false]);
+        let c = conversation(vec![edit("/w/src/app.js"), bash("check-layout.sh", true)]);
+        assert_eq!(assess(&c, &summary(&[("layout", "check-layout.sh")]), "/w").unwrap().requirements, [true]);
     }
 
     #[test]

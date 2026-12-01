@@ -21,7 +21,11 @@ a slow path; an independent instant-success mode cannot establish that the waiti
 Its headless pictures, browser profile and `--dump-dom` results go to `.faber/verify/look` in the working folder and
 are read back from files: on 2026-11-12 a sandboxed agent wrote them to the system's temporary folder, could not read
 them back, and stopped with a working quiz "unverified". A check that cannot run sends the agent to the next way of
-looking, never to a stop.
+looking, never to a stop. On 2026-11-28 a three-way benchmark found a dashboard whose empty state showed under a full
+table: the agent's scripted check read the `hidden` attribute that a CSS `display` rule overrode. Checks now assert what
+is visible and test each element that comes and goes both ways, long pictures are read to the bottom, and the pages and
+scripts stay in `.faber/verify/look` until the request concludes. The closing block names a picture `look` and a
+scripted walk `check`; Faber counts a headless `--screenshot` as a look and `--dump-dom` as a check after the last edit.
 
 - Claude Code in Projects discovers them as native skills of the existing private plugin, with only descriptions
   resident until needed. Both files are explicitly allowed for instruction loading, alongside the guide.

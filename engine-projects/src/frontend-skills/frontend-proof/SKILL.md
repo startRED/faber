@@ -20,10 +20,12 @@ the first that applies:
    A headless window does not go narrower than about 500px: a smaller `--window-size` crops the picture instead of
    narrowing the page. For the phone, write a temporary wrapper page next to the pictures,
    `<body style="margin:0"><iframe src="<address>" width="390" height="844" style="border:0"></iframe>`, and take its
-   picture with `--window-size=390,844`. Raise both heights (such as 2600) to see a long page whole.
+   picture with `--window-size=390,844`. Raise both heights (such as 2600) to see a long page whole, and read that picture to the bottom: what sits below
+   the first screen ships too.
    `<look>` is `.faber/verify/look` inside the working folder: a sandboxed agent can write the system's temporary
    folder yet not open a picture from it, and `.faber/verify` stays out of git (create it with a `.gitignore` holding
-   `*` when missing). Never use the person's own browser profile, and delete `<look>` when finished.
+   `*` when missing). Never use the person's own browser profile. Keep the pages and scripts in `<look>` until the
+   request is concluded, so a late fix is checked again with the same commands; delete `<look>/profile` when finished.
 
 Read both pictures as the person would. Is anything clipped, overlapping or off-screen? Is every text readable on
 the phone, including text inside drawings? Does the wide layout use its width with intent, or is it a phone column
@@ -37,12 +39,17 @@ A picture does not prove behavior. To exercise a page's script with no window, m
 that ends with a short script which clicks and types through the flow and writes what it observed into the page,
 then read it back: `<browser> --headless --disable-gpu --user-data-dir=<look>/profile --virtual-time-budget=3000 --dump-dom <address>`,
 sending its output to a file in `<look>` and reading the file, since a sandbox can swallow a browser's printed output.
+Assert what the person sees, not the markup: an element is shown when `el.checkVisibility()` is true, because a CSS
+`display` rule overrides the `hidden` attribute. Check each element that comes and goes both ways: present when it
+should be, and gone when it should not (an empty state while rows are listed, an error once the input is valid, a
+panel after it closes).
 When a way of looking or exercising fails for a reason outside the page (the sandbox, a tool, a missing program),
 try the next way above before calling anything unverified; a check that could not run is never a finding about the page.
 
 Finish, do not offer. Run every check you can run yourself before the closing message; never end by asking
 whether to run one. Ask the person only for a decision that is theirs. The request is done when it is met, seen
 and exercised; state plainly anything left unexercised. If no browser can run under the current permissions, say so.
+In the closing block, name a picture `look` and a scripted walk `check`, each taken after your last edit.
 
 ## Establish what can actually be checked
 
