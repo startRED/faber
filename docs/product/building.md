@@ -117,6 +117,10 @@ Taken from Claude Code Projects and pushed further (AI proposal, not reviewed; r
   nothing. Each check keeps its newest result, per folder unless it is the project's own, so a passing lint does not
   hide a failed test and a test that passed then failed proves nothing. Pages, styles and their component files
   (html, css, vue, svelte, astro) need a proof like code; a look counts.
+  What is left of the request (not done) sends the agent on by itself; what it leaves outside the request on purpose
+  (left out: a commit, an extra review or a check nobody asked for) does not, so a finished page is not reworked for
+  extras (bakery-dashboard bench, 2026-11-28: a second turn spent 36% of the run on them). Left out still shows in the
+  recap; a requested check that cannot run here is "could not reach", so it is never done.
 - **A canary before a batch.** When the lead fans out similar workers (one per repository, file, chapter or
   thumbnail), one runs first and passes its proof and a review from the other vendor; its mistakes become rules in
   the brief, then the rest start in parallel. Batches of three or fewer, or with a very cheap proof, skip it.

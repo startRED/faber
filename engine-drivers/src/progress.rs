@@ -721,6 +721,15 @@ fn part(v: &Value) -> String {
     v.as_str().map(|t| line(t, PART_CHARS)).unwrap_or_default()
 }
 
+/// Agents fill an empty field with "nothing" or "none" (seen in the done-with-proof bench, 2026-11-13).
+fn unless_empty(s: String) -> String {
+    if matches!(s.trim().trim_end_matches('.').to_lowercase().as_str(), "nothing" | "none" | "n/a" | "na" | "-") {
+        String::new()
+    } else {
+        s
+    }
+}
+
 /// The closing box a `wrap_up` call draws. A question needs at least one action, and actions need a question. A call with an
 /// `outcome` is a conclusion: `did` and `result` are required, and `done` also needs `verified`, what the agent saw. The older
 /// shape (`recap` and `done`) still loads from stored conversations but is refused here, so no live call can claim done unchecked.
@@ -749,10 +758,8 @@ pub fn wrap_up(input: &Value) -> Result<WrapUp, String> {
             .take(REQUIREMENTS)
             .collect(),
         assumed: part(&input["assumed"]),
-        // Agents fill an empty field with "nothing" or "none" (seen in the done-with-proof bench, 2026-11-13).
-        could_not_reach: Some(part(&input["could_not_reach"]))
-            .filter(|s| !matches!(s.trim().trim_end_matches('.').to_lowercase().as_str(), "nothing" | "none" | "n/a" | "na" | "-"))
-            .unwrap_or_default(),
+        could_not_reach: unless_empty(part(&input["could_not_reach"])),
+        left_out: unless_empty(part(&input["left_out"])),
     };
     if summary.did.is_empty() || summary.result.is_empty() {
         return Err("A conclusion needs did (what you did) and result (what is now true).".into());
@@ -763,11 +770,14 @@ pub fn wrap_up(input: &Value) -> Result<WrapUp, String> {
         return Err("A done conclusion needs verified: what you ran or looked at that shows the result. If you did not check it, conclude with needs_you or blocked and say what is not verified in not_done."
             .into());
     }
-    // The line the sidebar, the cards and the notices show: what is now true, then what is left.
-    let recap = match summary.not_done.is_empty() {
-        true => summary.result.clone(),
-        false => format!("{}. Not done: {}", summary.result.trim_end_matches('.'), summary.not_done),
-    };
+    // The line the sidebar, the cards, the notices and a lead's report show: what is now true, what is left, and what was
+    // left outside the request, so a caveat is seen even when it sends nobody on.
+    let mut recap = summary.result.clone();
+    for (label, part) in [("Not done", &summary.not_done), ("Left out", &summary.left_out)] {
+        if !part.is_empty() {
+            recap = format!("{}. {label}: {part}", recap.trim_end_matches('.'));
+        }
+    }
     Ok(WrapUp {
         recap,
         ask,
@@ -1031,6 +1041,19 @@ mod tests {
     }
 
     #[test]
+    fn what_the_agent_leaves_outside_the_request_is_kept_apart_from_what_is_left_of_it() {
+        // The bakery-dashboard bench of 2026-11-28: caveats in not_done sent the agent on for work nobody asked for.
+        let caveats = "No screen reader here; not committed, since it was not asked.";
+        let box_ = wrap_up(&json!({"outcome": "done", "did": "d", "result": "r", "verified": "v", "left_out": caveats})).unwrap();
+        let s = box_.summary.unwrap();
+        assert_eq!((s.left_out.as_str(), s.not_done.as_str()), (caveats, ""));
+        assert_eq!(box_.outcome, Some(Outcome::Done), "left out is neither work left nor a blocker");
+        assert_eq!(box_.recap, format!("r. Left out: {caveats}"), "the person and a lead still see it");
+        let none = wrap_up(&json!({"outcome": "done", "did": "d", "result": "r", "verified": "v", "left_out": "None."})).unwrap();
+        assert_eq!(none.summary.unwrap().left_out, "");
+    }
+
+    #[test]
     fn a_status_is_one_short_line_and_a_wrap_up_question_comes_with_its_buttons() {
         assert_eq!(status(&json!({ "text": " Fixing the\nlogin page " })).unwrap(), "Fixing the login page");
         assert!(
@@ -1183,7 +1206,7 @@ mod tests {
         assert_eq!(claude_tool(CLAUDE_WRAP_UP), Some(WRAP_UP_TOOL));
         assert!(wrap_up(&json!({"outcome":"done","did":"Fixed it.","result":"Works."})).is_err());
         assert!(wrap_up(&json!({"outcome":"done","did":"Fixed it.","result":"Works.","verified":"Tests passed."})).unwrap().done);
-        for words in ["required for done", "same kind of mistake", "never fix them unasked", "one or two"] {
+        for words in ["required for done", "same kind elsewhere", "never fixing them unasked", "one or two", "left_out"] {
             assert!(crate::persona::PROJECT_DETAILS.contains(words), "{words}");
         }
     }
