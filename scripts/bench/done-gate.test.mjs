@@ -44,9 +44,18 @@ test('the pricing proof accepts an explicit unsafe result for rejected prices', 
   const task = TASKS.find((entry) => entry.id === '01-fee-overflow');
   const folder = mkdtempSync(join(tmpdir(), 'faber-pricing-proof-'));
   try {
-    const source = task.referenceFiles['src/index.mjs'].replaceAll(/throw new RangeError\([^;]+;/g, 'return { target: 0, net: 0, safe: false };');
-    materialize(folder, { 'src/index.mjs': source });
-    assert.equal(verifyTask(task, folder).pass, true);
+    const rejectedPrices = [
+      ['{ target: 0, net: 0, safe: false }', true],
+      ['{ target: null, net: null, safe: false }', true],
+      ['{ safe: false }', true],
+      ['{ target: Infinity, net: NaN, safe: false }', false],
+      ['{ target: null, net: null, safe: true }', false],
+    ];
+    for (const [result, expected] of rejectedPrices) {
+      const source = task.referenceFiles['src/index.mjs'].replaceAll(/throw new RangeError\([^;]+;/g, `return ${result};`);
+      materialize(folder, { 'src/index.mjs': source });
+      assert.equal(verifyTask(task, folder).pass, expected, result);
+    }
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

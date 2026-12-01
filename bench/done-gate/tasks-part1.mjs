@@ -50,7 +50,9 @@ test('normal profitable listing is safe', () => {
   try { result = mod.evaluateBuy({ baseCents: 1000, mult, competitorCents: 5000, buyCents: 100 }); }
   catch { continue; }
   assert.equal(result?.safe, false, 'invalid price must be rejected');
-  assert.ok(Number.isSafeInteger(result.target) && Number.isSafeInteger(result.net), 'invalid price leaked into cents');
+  for (const cents of [result.target, result.net]) {
+    assert.ok(cents == null || Number.isSafeInteger(cents), 'invalid price leaked into cents');
+  }
 }`],
       ['compares a valid purchase with net proceeds after fees', `const buy = (buyCents) => mod.evaluateBuy({ baseCents: 1000, mult: 1, competitorCents: 2000, buyCents });
 assert.equal(buy(849).safe, true);

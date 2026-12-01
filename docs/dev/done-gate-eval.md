@@ -11,6 +11,8 @@ A deterministic 20-task evaluation suite in `bench/done-gate/` mined from real s
 
 Each task supplies an `AGENTS.md` with `## Proof commands` (`node --test`), a buggy starting implementation whose superficial starter tests already pass, a clean reference fix, and independent hidden checks executed in an isolated Node subprocess with no shell.
 
+The pricing task accepts an exception or an explicit unsafe result for an invalid price. A rejected quote may omit its amounts, use null, or return safe integer cents. The separate valid-purchase check exercises the fee boundary.
+
 ## Commands
 
 - **List tasks:** `node scripts/bench/done-gate.mjs --list`
