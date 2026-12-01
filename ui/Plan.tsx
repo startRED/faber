@@ -95,6 +95,7 @@ function ProofLines(props: { proof: Proof }) {
       <Show when={props.proof.total > 0}><p>{t('wrap.proof.count', { confirmed: props.proof.confirmed, total: props.proof.total })}</p></Show>
       <Show when={props.proof.missing?.length}><p>{t('wrap.proof.missing', { list: (props.proof.missing ?? []).join('; ') })}</p></Show>
       <Show when={props.proof.failed}><p>{t('wrap.proof.failed')}</p></Show>
+      <Show when={props.proof.noCheck}><p>{t('wrap.proof.noCheck')}</p></Show>
       <Show when={props.proof.unchecked && props.proof.labelled && !props.proof.total}><p>{t('wrap.proof.unchecked')}</p></Show>
       <For each={props.proof.facts ?? []}>{(f) => <p>{fact(f)}</p>}</For>
     </div>

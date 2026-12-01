@@ -296,3 +296,27 @@ check('plan: it starts closed as one line with the count and the step under way,
     view.done();
   }
 });
+
+check('closing box: proof lines show downgraded unconfirmed notice and explicit noCheck notice', async () => {
+  const before = lang();
+  const box: WrapUp = {
+    recap: 'Tried to fix it.',
+    outcome: 'needsYou',
+    summary: { did: 'Edited code.', result: 'Still failing.', verified: 'Failed.' },
+    proof: { confirmed: 0, total: 1, missing: ['fix bug'], failed: true, labelled: true, noCheck: true },
+  };
+  const view = mount(() => createComponent(WrapUpBox, { box, open: false, written: true }));
+  try {
+    for (const code of ['en', 'pt-BR', 'es', 'fr', 'de']) {
+      useLanguage(code);
+      await settle();
+      const lines = [...view.root.querySelectorAll('.wrap-proof p')].map((el) => el.textContent);
+      ok(lines.includes(t('wrap.proof.labelled')), `${code}: labelled line`);
+      ok(lines.includes(t('wrap.proof.noCheck')), `${code}: noCheck line`);
+      ok(lines.includes(t('wrap.proof.failed')), `${code}: failed line`);
+    }
+  } finally {
+    useLanguage(before);
+    view.done();
+  }
+});

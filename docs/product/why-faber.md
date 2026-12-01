@@ -19,7 +19,9 @@ costs no model call.
 
 - **A closing box in Faber's own words.** "Faber confirmed 3 of 4 things asked", "Not confirmed: ...", "The last
   check after the edits failed". It also flags a test that was turned off or deleted, code left as a placeholder, and
-  files changed outside the plan. An unproven "done" is sent back twice, then shown as "Done, but not confirmed".
+  files changed outside the plan. An unproven or failing "done" is sent back up to three times with the failing command,
+  exit code and error output; if checks still fail, Faber stops the task as "Needs you" (never "Done"). In Full access,
+  Faber runs the project's checks itself at the "done" boundary if `verify` has not passed since the last edit.
 - **Review by reviewers that did not write the code.** Two fresh sessions; the first is the other maker's AI when
   Claude Code and Codex are both connected and it has quota left. They score the change out of 25 on five plain
   lines. A problem goes back to be fixed only with evidence and, when both reviewers answered, only if both found it.

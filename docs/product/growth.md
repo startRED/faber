@@ -91,10 +91,10 @@ and flagged on Hacker News).
 
 The best hook is a claim about "done", so "done" has to hold:
 
-1. **The model never declares done; the code does.** A plan step carries a check that runs (a command, a test, a look),
-   the engine runs it, a failure goes back with its exact output, and the task ends as done only when every check
-   passed, or as failed after a set number of tries. Today the refusal limit and the fixed keep-going text leave that
-   decision to the model.
+1. **The model never declares done; the code does (built, R599).** Plan steps can carry an executable `check`, Faber
+   runs the project's `verify` checks itself at the `done` boundary in Full access when `verify` has not passed since
+   the last edit, failing checks return the command, exit code and output tail to the agent in both normal mode and Keep
+   going, and after three failed repair attempts the task ends as `needs_you` (never `done`).
 2. **A measured task set.** Twenty real tasks from the owner's own sessions where an agent said "done" and was not, each
    with a hidden test that says whether it really is. Faber and the plain CLI run the same twenty; the post quotes that
    result and nothing else. Every later change to the harness must raise the score.

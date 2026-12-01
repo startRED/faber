@@ -4365,6 +4365,26 @@ impl Core {
             .get(conv)
             .and_then(|c| c.messages.last())
             .is_some_and(|m| m.permissions.iter().flatten().any(|p| p.tool == "ExitPlanMode"));
+        if !approving && read.is_none() && self.start_done_gate(conv, turn_id.as_deref()) {
+            if let Some(l) = self.live.get_mut(conv) {
+                l.turn = None;
+            }
+            self.save(conv);
+            self.save_ledger(false);
+            self.push(conv, turn_id.as_deref(), true);
+            self.title_after_answer(conv, completed_ok);
+            self.list_changed();
+            self.refresh_running();
+            if unsent {
+                self.emit_queue(conv);
+            }
+            if self.live.get(conv).is_some_and(|l| self.opts.clis.get(&l.vendor) != Some(&l.cli))
+                && let Some(l) = self.retire(conv)
+            {
+                l.session.retire();
+            }
+            return;
+        }
         let keep_going = match read {
             Some(read) => read,
             None => self.keep_going_ended(conv, turn_id.as_deref()),
@@ -4414,6 +4434,7 @@ impl Core {
 
     fn session_work_drained(&self, conv: &str) -> bool {
         !self.live.get(conv).is_some_and(|l| l.turn.is_some())
+            && !self.checks_running(conv)
             && !self.background.running_in(conv)
             && !self.helpers_in(conv)
             && self.waiting_command(conv).is_none()
@@ -4836,7 +4857,7 @@ impl Core {
         if self.compact_due(conv) {
             return;
         }
-        let idle = !self.live.get(conv).is_some_and(|l| l.turn.is_some());
+        let idle = !self.live.get(conv).is_some_and(|l| l.turn.is_some()) && !self.checks_running(conv);
         let Some(c) = self.convs.get(conv) else { return };
         let Some(next) = next_queued(c) else { return };
         // An unanswered permission can arrive on the older reply after a wait was accepted into the queue.
@@ -4955,6 +4976,7 @@ impl Core {
             return Ok(());
         }
         let busy = self.live.get(id).is_some_and(|l| l.turn.is_some())
+            || self.checks_running(id)
             || self.convs.get(id).is_some_and(|c| c.compacting || c.messages.last().is_some_and(|m| m.status == Some(Status::Streaming)));
         let Some(c) = self.convs.get_mut(id) else { return Err("error.conversationGone".into()) };
         let pos = c.queued.iter().position(|q| q.id == turn_id).ok_or("error.messageGone")?;
@@ -4963,6 +4985,10 @@ impl Core {
         if busy {
             let at = c.queued.iter().rposition(|q| q.sending).map_or(0, |p| p + 1);
             let hold = wait::release_hold(&mut item);
+            let previous = c.send_after_stop.clone();
+            if c.stopped {
+                c.send_after_stop = Some(item.id.clone());
+            }
             c.queued.insert(at, item);
             if let Err(error) = self.try_save(id) {
                 let c = self.convs.get_mut(id).expect("queued conversation exists");
@@ -4971,6 +4997,7 @@ impl Core {
                     wake.wait_restart = Some(hold);
                 }
                 c.queued.insert(pos, item);
+                c.send_after_stop = previous;
                 return Err(error);
             }
             self.emit_queue(id);
@@ -6253,6 +6280,7 @@ impl Core {
         }
         if let Some(id) = &existing
             && (self.live.get(id).is_some_and(|l| l.turn.is_some())
+                || self.checks_running(id)
                 || self
                     .convs
                     .get(id)

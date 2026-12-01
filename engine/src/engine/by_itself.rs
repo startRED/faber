@@ -31,6 +31,7 @@ impl Core {
         let compact_waiting_for_codex = compact_watch && self.live.get(conv).is_some_and(|l| l.vendor == Vendor::Codex);
         let refused = (!compact_waiting_for_codex && (compact_watch || self.compacts.contains_key(conv)))
             || self.goal_out_of_money(conv)
+            || self.checks_running(conv)
             || self.convs.get(conv).is_none_or(|c| {
                 c.stopped
                     || c.archived_at.is_some()
@@ -109,7 +110,7 @@ impl Core {
         if wake.why != "wake.approvedPlan" && self.goal_out_of_money(conv) {
             return Err("reason.goal.cap".into());
         }
-        let busy = self.live.get(conv).is_some_and(|l| l.turn.is_some());
+        let busy = self.live.get(conv).is_some_and(|l| l.turn.is_some()) || self.checks_running(conv);
         // Reports collected to go out together (`refill_parent_reports`) wait in the queue for the one drain at the end.
         let collecting = self.collecting.contains(conv);
         let c = self.load(conv).ok_or("error.conversationGone")?;

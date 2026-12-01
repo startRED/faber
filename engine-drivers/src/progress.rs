@@ -74,6 +74,7 @@ fn plan_schema() -> Value {
                         "text": { "type": "string", "description": "A short imperative step." },
                         "state": { "type": "string", "enum": ["pending", "in_progress", "done"] },
                         "evidence": { "type": "string", "description": "Required when marking done: what you ran or looked at." },
+                        "check": { "type": "string", "description": "Optional executable check command (or verify/look) that must pass after edits before done is accepted." },
                         "id": { "type": "string", "description": "Short id for waits; default s1, s2 by position." },
                         "files": { "type": "array", "maxItems": MAX_FILES, "items": { "type": "string" }, "description": "Paths or folders it will change, relative to the project." },
                         "waits": { "type": "array", "items": { "type": "string" }, "description": "Ids of steps to finish first." },
@@ -416,8 +417,8 @@ pub fn plan(before: Option<&Plan>, input: &Value, at: u64) -> Result<Option<Plan
             for s in list {
                 let Some(text) = text_of(&s["text"], STEP_CHARS) else {
                     // A blank step is skipped, but one carrying other fields would drop them unseen.
-                    if ["id", "files", "waits", "conversation"].iter().any(|k| !s[*k].is_null()) {
-                        return Err(format!("{NO_TEXT}: a step with an id, files, waits or conversation needs its text"));
+                    if ["id", "files", "waits", "conversation", "check"].iter().any(|k| !s[*k].is_null()) {
+                        return Err(format!("{NO_TEXT}: a step with an id, files, waits, check or conversation needs its text"));
                     }
                     continue;
                 };
@@ -465,11 +466,15 @@ pub fn plan(before: Option<&Plan>, input: &Value, at: u64) -> Result<Option<Plan
                         waits.push(w.to_string());
                     }
                 }
+                let check = text_of(&s["check"], EVIDENCE_CHARS - 1).or_else(|| {
+                    before.and_then(|p| p.steps.iter().find(|old| old.id == id && old.text == text)).and_then(|old| old.check.clone())
+                });
                 steps.push(PlanStep {
                     id,
                     text,
                     state,
                     evidence,
+                    check,
                     files,
                     waits,
                     read: s["read"].as_bool().unwrap_or(false),
@@ -1545,6 +1550,44 @@ mod tests {
         assert_eq!(first_sentence("The page works again. It was not seen on a phone."), "The page works again.");
         assert_eq!(first_sentence("Version 1.2 is out"), "Version 1.2 is out");
         assert_eq!(first_sentence("Pronto! Falta ver no celular."), "Pronto!");
+    }
+
+    #[test]
+    fn plan_step_check_is_parsed_and_preserved_across_updates_and_advance() {
+        let first = plan(
+            None,
+            &json!({
+                "steps": [
+                    { "id": "s1", "text": "Fix parser", "state": "in_progress", "check": "cargo test parser" },
+                    { "id": "s2", "text": "Lint", "state": "pending", "check": "npm run lint" }
+                ]
+            }),
+            1,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(first.steps[0].check.as_deref(), Some("cargo test parser"));
+        assert_eq!(first.steps[1].check.as_deref(), Some("npm run lint"));
+
+        // Marking the step done without repeating `check` preserves its executable check requirement.
+        let updated = plan(
+            Some(&first),
+            &json!({
+                "steps": [
+                    { "id": "s1", "text": "Fix parser", "state": "done", "evidence": "cargo test parser" },
+                    { "id": "s2", "text": "Lint", "state": "in_progress" }
+                ]
+            }),
+            2,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(updated.steps[0].check.as_deref(), Some("cargo test parser"));
+        assert_eq!(updated.steps[1].check.as_deref(), Some("npm run lint"));
+
+        let advanced = plan(Some(&updated), &json!({ "advance": true, "evidence": "npm run lint" }), 3).unwrap().unwrap();
+        assert_eq!(advanced.steps[1].state, StepState::Done);
+        assert_eq!(advanced.steps[1].check.as_deref(), Some("npm run lint"));
     }
 }
 

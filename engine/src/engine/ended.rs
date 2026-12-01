@@ -98,19 +98,12 @@ pub(super) fn conclusion_line(c: &Conversation) -> Option<String> {
     }
 }
 
-fn small_project(c: &Conversation) -> bool {
-    c.area == Area::Project && fresh_plan(c).is_none_or(|plan| plan.size == crate::model::PlanSize::Small)
-}
-
-/// One closing request for small work, with proof retries for larger plans.
+/// One closing request for a missing conclusion, plus bounded repair wakes after a proof refusal (`proof::MAX_ASKS`).
 fn conclusion_wake_left(c: &Conversation) -> bool {
     let replies = || c.messages.iter().rev().take_while(|m| m.role != Role::User || m.wake.is_some());
     let wakes = replies().filter(|m| m.wake.as_ref().is_some_and(|w| w.why == "wake.conclusion")).count();
     if wakes == 0 && !replies().any(|m| m.conclusion_requested) {
         return true;
-    }
-    if small_project(c) {
-        return false;
     }
     let last = c.messages.last();
     // Each proof refusal gets its reminder, after the first missing-conclusion one too; refusals stop at MAX_ASKS
@@ -240,7 +233,7 @@ impl Core {
         let fold = text != base;
         if let Some(error) = c.messages.last().and_then(|m| m.conclusion_error.as_deref()) {
             text.push_str("\nThe previous conclusion was rejected: ");
-            text.extend(error.chars().take(1000));
+            text.extend(error.chars().take(2000));
             text.push_str(". Correct it in the closing block.");
         }
         if !conclude && !fold && c.messages.last().is_none_or(|m| m.conclusion_error.is_none()) {
@@ -256,8 +249,10 @@ impl Core {
     }
 
     /// Done only with proof (`crate::proof`): a done conclusion after edits to source is weighed against the request's own
-    /// receipts. Unproven, it is refused at most `proof::MAX_ASKS` times (each refusal reaches the agent through the one
-    /// conclusion wake), then let through labelled for the person. Reads only stored calls: no process, no model call.
+    /// receipts and executable plan-step checks. Unproven or failing, it is refused up to `proof::MAX_ASKS` times with the
+    /// failing command, exit code and output tail; once retries are exhausted, Faber never accepts `done` and downgrades the
+    /// conclusion to `needs_you` with `proof.labelled = true` (hard gate, amends R571). Reads only stored calls: no process,
+    /// no model call.
     pub(super) fn weigh_proof(&mut self, conv: &str, box_: &mut crate::model::WrapUp) -> Result<(), String> {
         if !box_.done {
             return Ok(());
@@ -268,8 +263,7 @@ impl Core {
         let Some(mut a) = crate::proof::assess(c, summary, &root) else { return Ok(()) };
         if !a.problems.is_empty() {
             let refusals = crate::proof::refusals(c);
-            let retry = if small_project(c) { refusals == 0 && conclusion_wake_left(c) } else { refusals < crate::proof::MAX_ASKS };
-            if retry {
+            if refusals < crate::proof::MAX_ASKS {
                 let refused = crate::proof::refusal(&a.problems);
                 let reply = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.role == Role::Assistant));
                 if let Some(m) = reply {
@@ -277,6 +271,8 @@ impl Core {
                 }
                 return Err(refused);
             }
+            box_.done = false;
+            box_.outcome = Some(crate::model::Outcome::NeedsYou);
             a.proof.labelled = true;
         }
         for (r, ok) in summary.requirements.iter_mut().zip(&a.requirements) {
@@ -651,9 +647,10 @@ mod tests {
         engine.shutdown();
     }
 
-    /// A project task that edited a file and ran nothing after: done is refused twice, then let through labelled.
+    /// A project task that edited a file and ran nothing after: done is refused three times (`MAX_ASKS`), then downgraded
+    /// to `needs_you` (never `done`) with proof diagnostics attached.
     #[tokio::test]
-    async fn done_without_proof_is_refused_twice_then_labelled() {
+    async fn done_without_proof_is_refused_three_times_then_downgraded_to_needs_you() {
         let dir = crate::workspace::TestRoot::new();
         let (engine, _) = super::super::answer::tests::engine(&dir);
         let closing = || {
@@ -700,19 +697,26 @@ mod tests {
         }
         engine.with(|core| {
             let mut box_ = closing();
-            core.weigh_proof(&id, &mut box_).expect("after two refusals done goes through");
-            let proof = box_.proof.expect("labelled");
+            core.weigh_proof(&id, &mut box_).expect("after MAX_ASKS refusals Faber records the downgraded needs_you box");
+            assert!(!box_.done, "an unproven conclusion must never remain done");
+            assert_eq!(box_.outcome(), Some(Outcome::NeedsYou));
+            let proof = box_.proof.as_ref().expect("labelled");
             assert!(proof.labelled);
             assert_eq!((proof.confirmed, proof.total), (0, 1));
-            assert!(!box_.summary.unwrap().requirements[0].confirmed);
-            assert_eq!(crate::proof::refusals(&core.convs[&id]), crate::proof::MAX_ASKS);
-            assert!(!conclusion_wake_left(&core.convs[&id]), "a labelled done needs no reminder");
+            assert!(!box_.summary.as_ref().unwrap().requirements[0].confirmed);
+            let c = core.convs.get_mut(&id).unwrap();
+            let last = c.messages.last_mut().unwrap();
+            last.status = Some(Status::Done);
+            last.wrap_up = Some(box_);
+            assert_eq!(result_kind(c), Some(EndKind::NeedsYou));
+            assert_eq!(crate::proof::refusals(c), crate::proof::MAX_ASKS);
+            assert!(!conclusion_wake_left(c), "a downgraded needs_you box needs no reminder");
         });
         engine.shutdown();
     }
 
     #[test]
-    fn a_small_plan_gets_one_conclusion_request_even_when_a_later_done_lacks_proof() {
+    fn a_small_plan_gets_proof_repair_wakes_up_to_max_asks() {
         let mut c = conv(vec![person(), worked()]);
         assert!(conclusion_wake_left(&c));
         c.messages.push(
@@ -724,7 +728,9 @@ mod tests {
         let mut unproven = worked();
         unproven.conclusion_error = Some(format!("{}: run the tests", crate::proof::REFUSED));
         c.messages.push(unproven);
-        assert!(!conclusion_wake_left(&c));
+        assert!(conclusion_wake_left(&c), "proof refusals get repair attempts even on small plans");
+        c.messages.last_mut().unwrap().conclusion_error = Some("error.wrapUp.outcome".into());
+        assert!(!conclusion_wake_left(&c), "non-proof errors still get no second reminder");
     }
 
     #[test]
@@ -752,9 +758,11 @@ mod tests {
             m.conclusion_error = Some(format!("{}: run the tests", crate::proof::REFUSED));
             c.messages.push(m);
         };
-        refused(&mut c, 2);
-        assert!(conclusion_wake_left(&c), "the second proof refusal still gets its reminder, for the labelled third attempt");
-        refused(&mut c, 3);
+        for n in 2..=crate::proof::MAX_ASKS {
+            refused(&mut c, n);
+            assert!(conclusion_wake_left(&c), "proof refusal {n} still gets its reminder");
+        }
+        refused(&mut c, crate::proof::MAX_ASKS + 1);
         assert!(!conclusion_wake_left(&c), "never more than MAX_ASKS + 1 reminders");
     }
 

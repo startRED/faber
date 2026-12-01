@@ -46,7 +46,7 @@ pub(super) fn left_undone(c: &Conversation) -> Option<String> {
     {
         return None;
     }
-    let wrap = reply.wrap_up.as_ref().filter(|w| w.answered.is_none())?;
+    let wrap = reply.wrap_up.as_ref().filter(|w| w.answered.is_none() && !w.proof.as_ref().is_some_and(|p| p.labelled))?;
     wrap.outcome()?;
     let left = wrap.summary.as_ref().map(|s| s.not_done.trim()).filter(|s| !s.is_empty())?;
     // Since the person's last message: how many carry-on turns went out, and whether the newest changed anything.

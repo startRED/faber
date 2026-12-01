@@ -942,6 +942,9 @@ pub struct PlanStep {
     /// What the agent ran or looked at that shows a done step is done; absent until it marks the step done (and on older plans).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<String>,
+    /// Optional executable check command (or `verify`/`look`) that must pass after the last source edit before the task can close as done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
     /// Paths or folders the step expects to change, relative to the project, written with `/`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
@@ -1092,7 +1095,10 @@ pub struct Proof {
     /// What Faber noticed in the edits themselves: a test turned off or weakened, a stub, files outside the plan.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub facts: Vec<crate::guard::Fact>,
-    /// Faber let the conclusion through after asking for proof: what is above is not confirmed.
+    /// The project declares no executable checks and no check command ran after the edits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_check: bool,
+    /// Faber refused done after asking for proof and downgraded the conclusion to needsYou: what is above is not confirmed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub labelled: bool,
 }

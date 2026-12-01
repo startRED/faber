@@ -107,9 +107,11 @@ Taken from Claude Code Projects and pushed further (AI proposal, not reviewed; r
   missing login, tool, file or secret, or a stand-in (a mock, a fake key, an invented path), keeps the step waiting
   with the missing item named, and "done" is refused. The user's answer goes into the brief, and every new brief is
   checked against past gaps first. The reviewer from the other vendor checks "assumed" against the diff. Built for a
-  single project conversation (R571): a done after edits names each thing asked with its proof, Faber matches the
-  proofs with what ran after the last edit, and an unproven done is refused twice (once on a small request, while a
-  wake is left), then shown as not confirmed. A command proves only what its exit covers: a chain joined by `&&`, or
+  single project conversation (R571, R599): a done after edits names each thing asked with its proof and must satisfy
+  every plan step's executable `check`; Faber matches the proofs with what ran after the last edit, runs the project's
+  `verify` checks itself in Full access if `verify` has not passed since the last edit (or marks `noCheck` when none are
+  declared), and refuses an unproven or failing done up to three times with the failing command, exit code and error
+  output before downgrading the conclusion to `needs_you` (never `done`). A command proves only what its exit covers: a chain joined by `&&`, or
   the last command after `;` or `|` (so `npm test | tail` proves no test), unless a closing `echo …$?` printed a zero
   in an output kept whole. The command right after `||`, a call left running with `&` and a `#` comment prove
   nothing. Each check keeps its newest result, per folder unless it is the project's own, so a passing lint does not

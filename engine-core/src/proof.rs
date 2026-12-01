@@ -1,17 +1,20 @@
 //! Done only with proof. A project agent that edited code and concludes done names, for each thing the person asked, the
-//! receipt that shows it: a command it ran, `verify`, or `look` for a page it opened. Faber matches each against what the
-//! agent's tools really ran after its last edit to source, with no process or model call, and reads the edits themselves
-//! (`crate::guard`). Something unproven is refused at most [`MAX_ASKS`] times; after that the conclusion goes through
-//! labelled, so the person sees "2 of 4 confirmed" instead of a plain Done, and no agent is ever trapped (a soft label, not a
-//! block: chosen for the owner, "IA (Erick delegou)", 2026-11-13).
+//! receipt that shows it: a command it ran, `verify`, or `look` for a page it opened, and every plan step with an
+//! executable `check` must have passed after the last source edit. Faber matches each against what the agent's tools
+//! really ran after its last edit to source, with no process or model call, and reads the edits themselves
+//! (`crate::guard`). Something unproven or failing is refused at most [`MAX_ASKS`] times with the failing command, exit
+//! code and error output; after that Faber does not accept done and downgrades the conclusion to `needs_you` with the
+//! proof diagnostics attached (hard gate, amends R571, chosen by Erick, 2026-11-30).
 
 use std::borrow::Cow;
 
 use crate::guard::{self, Fact};
 use crate::model::{ConclusionSummary, Conversation, Message, Proof, Role, ToolUse};
 
-/// How many times a request's done conclusion may be refused for missing proof before it is let through labelled.
-pub const MAX_ASKS: usize = 2;
+/// How many repair attempts a request's done conclusion gets before Faber stops it as `needs_you` (never `done`).
+pub const MAX_ASKS: usize = 3;
+/// Maximum characters of a failing command's output tail kept per check in a refusal.
+const FAILURE_SNIPPET_CHARS: usize = 500;
 /// How a refusal begins, so the engine counts them in the stored conclusion errors.
 pub const REFUSED: &str = "Faber did not accept done";
 /// The shortest command a proof may name inside its own words.
@@ -412,6 +415,105 @@ fn after_write(tool: &ToolUse, root: &str) -> Option<ToolUse> {
     })
 }
 
+/// Strict receipt matching for an executable `PlanStep.check`: a compound `a && b` check requires every segment to have
+/// passed, and a weaker command (`cargo test`) never satisfies a flag-qualified check (`cargo test --all-features`).
+fn matches_step_check(check: &str, receipts: &[Receipt]) -> bool {
+    let trimmed = check.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let p = normal(trimmed);
+    let p = p.strip_prefix("run:").or_else(|| p.strip_prefix("ran ")).or_else(|| p.strip_prefix("run ")).unwrap_or(&p).trim();
+    if p.len() < 3 {
+        return false;
+    }
+    let first = p.split([' ', ':', ',']).next().unwrap_or("");
+    match first {
+        "verify" | "check" | "checks" => return receipts.iter().any(|r| r.kind == Kind::Check),
+        "look" | "looked" | "screenshot" => return receipts.iter().any(|r| r.kind == Kind::Look),
+        _ => {}
+    }
+    let parts: Vec<String> = p.split("&&").map(normal).filter(|s| !s.is_empty()).collect();
+    if parts.is_empty() {
+        return false;
+    }
+    parts.iter().all(|part| {
+        receipts.iter().filter(|r| r.kind != Kind::Look).flat_map(|r| &r.commands).any(|c| c == part || c.starts_with(&format!("{part} ")))
+    })
+}
+
+/// Whether the request under way edited any source file.
+pub fn has_source_edits(c: &Conversation, root: &str) -> bool {
+    request(c).iter().filter(|m| m.role == Role::Assistant).flat_map(|m| m.tools.iter().flatten()).any(|t| edits_source(t, root))
+}
+
+/// Whether Faber's own `verify` tool passed after the last source edit and no later check failed.
+pub fn has_passing_verify_after_last_edit(c: &Conversation, root: &str) -> bool {
+    let tools: Vec<&ToolUse> = request(c).iter().filter(|m| m.role == Role::Assistant).flat_map(|m| m.tools.iter().flatten()).collect();
+    let Some(last_edit) = tools.iter().rposition(|t| edits_source(t, root)) else { return false };
+    let own = after_write(tools[last_edit], root);
+    let after: Vec<&ToolUse> = own.iter().chain(tools[last_edit + 1..].iter().copied()).collect();
+    if !failing_checks(&after, root).is_empty() {
+        return false;
+    }
+    after.iter().any(|t| !t.declined && crate::nudge::judged(t) == Some(true))
+}
+
+/// Whether any passing check command or `verify` ran after the last source edit and no check failed since.
+pub fn has_check_receipt_after_last_edit(c: &Conversation, root: &str) -> bool {
+    let tools: Vec<&ToolUse> = request(c).iter().filter(|m| m.role == Role::Assistant).flat_map(|m| m.tools.iter().flatten()).collect();
+    let Some(last_edit) = tools.iter().rposition(|t| edits_source(t, root)) else { return false };
+    let own = after_write(tools[last_edit], root);
+    let after: Vec<&ToolUse> = own.iter().chain(tools[last_edit + 1..].iter().copied()).collect();
+    if !failing_checks(&after, root).is_empty() {
+        return false;
+    }
+    after.iter().filter_map(|t| receipt(t)).any(|r| r.kind == Kind::Check)
+}
+
+/// The bounded tail of a failed check's output, kept short so repair turns get the exact error without bloating context.
+fn failure_snippet(tool: &ToolUse) -> Option<String> {
+    let raw = tool.failure_tail.as_deref().or(tool.output.as_deref())?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let count = raw.chars().count();
+    let tail = if count <= FAILURE_SNIPPET_CHARS {
+        raw
+    } else {
+        let start = raw.char_indices().nth(count - FAILURE_SNIPPET_CHARS).map_or(0, |(i, _)| i);
+        let slice = &raw[start..];
+        slice.find('\n').map_or(slice, |nl| &slice[nl + 1..]).trim()
+    };
+    (!tail.is_empty()).then(|| tail.to_string())
+}
+
+/// Each unsettled failing check with its exit code and bounded error tail when recorded on the tool call.
+fn failing_details(after: &[&ToolUse], failing: &[Vec<String>], root: &str) -> Vec<String> {
+    failing
+        .iter()
+        .map(|keys| {
+            let label = keys.join(" && ");
+            let matched = after.iter().rev().find(|t| {
+                check_verdict(t) == Some(false) && {
+                    let tool_keys = check_keys(t, root);
+                    keys.iter().any(|k| tool_keys.contains(k))
+                }
+            });
+            let Some(tool) = matched else { return label };
+            let mut out = label;
+            if let Some(code) = tool.exit_code {
+                out.push_str(&format!(" (exit {code})"));
+            }
+            if let Some(snippet) = failure_snippet(tool) {
+                out.push_str(": ");
+                out.push_str(&snippet);
+            }
+            out
+        })
+        .collect()
+}
+
 /// What Faber reads behind a done conclusion, and what it would tell the agent (English, empty when all is proven).
 pub struct Assessment {
     pub proof: Proof,
@@ -432,8 +534,8 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
     let stale =
         |t: &&&ToolUse| check_verdict(t) == Some(true) && check_keys(t, root).iter().any(|k| failing.iter().flatten().any(|f| f == k));
     let receipts: Vec<Receipt> = after.iter().filter(|t| !stale(t)).filter_map(|t| receipt(t)).collect();
-    let failing: Vec<String> = failing.iter().map(|keys| keys.join(" && ")).collect();
-    let failed = !failing.is_empty();
+    let failing_desc = failing_details(&after, &failing, root);
+    let failed = !failing_desc.is_empty();
     let confirmed: Vec<bool> = summary.requirements.iter().map(|r| matches(&r.proof, &receipts)).collect();
     let mut missing: Vec<String> = summary
         .requirements
@@ -449,7 +551,7 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
     let explained = |f: &Fact| f.files().iter().all(|file| said.contains(&normal(file.rsplit('/').next().unwrap_or(file))));
     let mut problems = vec![];
     if failed {
-        problems.push(format!("a check after your last edit failed and has not passed since: {}", failing.join(", ")));
+        problems.push(format!("a check after your last edit failed and has not passed since: {}", failing_desc.join(", ")));
     }
     if summary.requirements.is_empty() {
         problems.push("requirements is empty: list each thing the person asked, with the command, verify or look that proves it".into());
@@ -465,6 +567,18 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
             });
         }
     }
+    if let Some(plan) = plan {
+        for step in &plan.steps {
+            let Some(check) = step.check.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { continue };
+            if !matches_step_check(check, &receipts) {
+                let item: String = format!("{}: {check}", step.text).chars().take(ASK_CHARS).collect();
+                if !missing.contains(&item) {
+                    missing.push(item);
+                }
+                problems.push(format!("plan step \"{}\": check \"{check}\" has not passed after the last edit", step.text));
+            }
+        }
+    }
     if !summary.could_not_reach.is_empty() {
         missing.push(summary.could_not_reach.chars().take(ASK_CHARS).collect());
         problems.push(format!("you could not reach {}, so the request is not done", summary.could_not_reach));
@@ -478,6 +592,7 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
         unchecked: receipts.is_empty(),
         failed,
         facts,
+        no_check: false,
         labelled: false,
     };
     Some(Assessment { proof, requirements: confirmed, problems })
@@ -486,14 +601,14 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
 /// What the agent reads when its done conclusion is refused.
 pub fn refusal(problems: &[String]) -> String {
     format!(
-        "{REFUSED}: {}. Run each missing check as a separate command after your last edit and name the proof (the command, verify, or look). Fix what is missing, or conclude needs_you and say what is not verified. Asked at most {MAX_ASKS} times; after that the conclusion shows as not confirmed",
+        "{REFUSED}: {}. Fix every failing or missing check, run each check as a separate command after your last edit until it exits 0, and name the proof (the command, verify, or look), or conclude needs_you if only the person can resolve it. After {MAX_ASKS} failed attempts, Faber stops the task as needs_you (never done).",
         problems.join("; ")
     )
 }
 
 /// Whether the screen has something to say under the conclusion.
 pub fn worth_showing(p: &Proof) -> bool {
-    p.total > 0 || p.labelled || !p.facts.is_empty() || p.failed
+    p.total > 0 || p.labelled || !p.facts.is_empty() || p.failed || p.no_check
 }
 
 #[cfg(test)]
@@ -856,5 +971,59 @@ exit=1
             assert!(assess(&conversation(vec![edit(file)]), &summary(&[]), "/w").is_some(), "{file}");
         }
         assert!(assess(&conversation(vec![edit("/w/README.md")]), &summary(&[]), "/w").is_none(), "notes need none");
+    }
+
+    #[test]
+    fn plan_step_executable_check_blocks_done_until_exact_check_and_all_segments_pass() {
+        let mut c = conversation(vec![edit("/w/src/a.rs"), bash("cargo test", true), bash("npm run lint", true)]);
+        c.plan = Some(
+            serde_json::from_value(json!({
+                "at": 2,
+                "steps": [
+                    {"id": "s1", "text": "Fix foo", "state": "done", "evidence": "ran foo", "check": "cargo test --all-features"},
+                    {"id": "s2", "text": "Lint and test", "state": "done", "evidence": "ok", "check": "npm run lint && npm test"}
+                ]
+            }))
+            .unwrap(),
+        );
+        let s = summary(&[("fix foo", "cargo test")]);
+        let a = assess(&c, &s, "/w").unwrap();
+        assert!(a.problems.iter().any(|p| p.contains("cargo test --all-features")), "weaker command must not pass: {:?}", a.problems);
+        assert!(a.problems.iter().any(|p| p.contains("npm run lint && npm test")), "partial && must not pass: {:?}", a.problems);
+
+        c.messages[1].tools.as_mut().unwrap().extend([bash("cargo test --all-features", true), bash("npm test", true)]);
+        let a = assess(&c, &s, "/w").unwrap();
+        assert!(a.problems.is_empty(), "{:?}", a.problems);
+    }
+
+    #[test]
+    fn failing_check_includes_exit_code_and_error_output_in_problems() {
+        let mut failed = bash("cargo test", false);
+        failed.exit_code = Some(101);
+        failed.output = Some("running 2 tests\ntest auth::rejects_expired ... FAILED\nassertion failed: expected 401".into());
+        let c = conversation(vec![edit("/w/src/auth.rs"), failed]);
+        let a = assess(&c, &summary(&[("auth", "cargo test")]), "/w").unwrap();
+        assert!(a.proof.failed);
+        assert!(a.problems[0].contains("cargo test (exit 101)"), "{:?}", a.problems);
+        assert!(a.problems[0].contains("assertion failed: expected 401"), "{:?}", a.problems);
+        let text = refusal(&a.problems);
+        assert!(text.contains("needs_you (never done)"), "{text}");
+        assert!(!text.contains("shows as not confirmed"), "{text}");
+    }
+
+    #[test]
+    fn has_passing_verify_and_check_receipt_reject_later_failures() {
+        let verify = ToolUse { output: Some(format!("{}checks", crate::nudge::RAN)), ..tool(crate::nudge::TOOL, json!({}), true) };
+        let c = conversation(vec![edit("/w/src/a.rs"), verify.clone()]);
+        assert!(has_source_edits(&c, "/w"));
+        assert!(has_passing_verify_after_last_edit(&c, "/w"));
+        assert!(has_check_receipt_after_last_edit(&c, "/w"));
+
+        let c = conversation(vec![verify.clone(), edit("/w/src/a.rs")]);
+        assert!(!has_passing_verify_after_last_edit(&c, "/w"), "verify before the last edit does not cover it");
+
+        let c = conversation(vec![edit("/w/src/a.rs"), verify, bash("cargo test", false)]);
+        assert!(!has_passing_verify_after_last_edit(&c, "/w"), "a later failing check invalidates the pass");
+        assert!(!has_check_receipt_after_last_edit(&c, "/w"), "a later failing check invalidates check receipt");
     }
 }

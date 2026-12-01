@@ -71,6 +71,7 @@ impl Core {
             if let Some(browser) = &self.browser {
                 browser.clear_live_reload(id);
             }
+            self.stop_verify(id);
             self.command_waits.remove(id);
             self.emit_queue(id);
             self.keep_going_off(id);

@@ -296,6 +296,7 @@ export interface PlanStep {
   text: string;
   state: 'pending' | 'active' | 'done';
   evidence?: string;
+  check?: string;
   conversation?: string;
   member?: 'running' | 'waiting' | 'done' | 'failed' | 'stopped';
 }
@@ -346,7 +347,9 @@ export interface Proof {
   unchecked?: boolean;
   failed?: boolean;
   facts?: GuardFact[];
-  /** Faber let the conclusion through after asking for proof: it is not confirmed. */
+  /** The project declares no executable checks and no check command ran after edits. */
+  noCheck?: boolean;
+  /** Faber refused done after asking for proof and downgraded the conclusion to needsYou. */
   labelled?: boolean;
 }
 /** The closing box of a task (engine `WrapUp`): a recap, and maybe one question with its replies, the recommendation first. */

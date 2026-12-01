@@ -184,6 +184,237 @@ impl Core {
             l.session.helper_reply(call, ok, text);
         }
     }
+
+    /// Whether Faber's code-enforced done gate is actively running checks on this conversation's newest reply.
+    pub(super) fn checks_running(&self, conv: &str) -> bool {
+        self.convs
+            .get(conv)
+            .and_then(|c| c.messages.last())
+            .and_then(|m| m.checks.as_ref())
+            .is_some_and(|k| k.state == ChecksState::Running)
+    }
+
+    /// Code-enforced done gate (R599, amends R571): when a project agent edited source files and attempts to conclude `done`
+    /// without a passing `verify` after its last edit, Faber runs the project's fast checks itself before letting `done`
+    /// stand. Returns `true` when an async verification run was started (the completion tail runs in [`finish_done_gate`]).
+    /// When the project declares no checks and no check command ran after edits, marks `proof.no_check = true` and returns `false`.
+    pub(super) fn start_done_gate(&mut self, conv: &str, turn_id: Option<&str>) -> bool {
+        if self.bench.off(BenchPart::Checks) || self.waiting_command(conv).is_some() {
+            return false;
+        }
+        let Some(reply_id) = turn_id else { return false };
+        let permissions = self.live.get(conv).map(|l| l.permissions).unwrap_or_else(|| self.store.settings().permissions());
+        let (should_gate, root) = {
+            let Some(c) = self.convs.get(conv) else { return false };
+            if c.area != Area::Project
+                || c.stopped
+                || c.archived_at.is_some()
+                || c.waiting_on.is_some()
+                || c.compacting
+                || c.send_after_stop.is_some()
+                || !self.offers_verify(c.area, permissions)
+            {
+                return false;
+            }
+            let Some(m) = c.messages.last().filter(|m| m.id == reply_id && m.role == Role::Assistant && m.status == Some(Status::Done))
+            else {
+                return false;
+            };
+            if m.checks.is_some() || !m.wrap_up.as_ref().is_some_and(|w| w.done) {
+                return false;
+            }
+            let root = self
+                .live
+                .get(conv)
+                .map(|l| l.cwd.to_string_lossy().into_owned())
+                .or_else(|| self.cwd_of(c).ok().map(|p| p.to_string_lossy().into_owned()))
+                .unwrap_or_default();
+            if !crate::proof::has_source_edits(c, &root) || crate::proof::has_passing_verify_after_last_edit(c, &root) {
+                return false;
+            }
+            (true, root)
+        };
+        if !should_gate {
+            return false;
+        }
+        let Ok(prepared) = self.verify_request(conv, verify::Level::Fast) else {
+            return false;
+        };
+        if prepared.request.commands.is_empty() {
+            let ran_check = self.convs.get(conv).is_some_and(|c| crate::proof::has_check_receipt_after_last_edit(c, &root));
+            if !ran_check
+                && let Some(w) = self
+                    .convs
+                    .get_mut(conv)
+                    .and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id))
+                    .and_then(|m| m.wrap_up.as_mut())
+            {
+                let proof = w.proof.get_or_insert_with(Default::default);
+                proof.no_check = true;
+            }
+            return false;
+        }
+        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
+            m.checks = Some(Checks { state: ChecksState::Running, passed: 0, failed: vec![] });
+        }
+        let pending = prepared.start(&self.opts.runtime);
+        let (me, conv, reply_id) = (self.me.clone(), conv.to_string(), reply_id.to_string());
+        self.opts.runtime.spawn(async move {
+            let outcome = pending.await;
+            let Some(core) = me.upgrade() else { return };
+            core.lock().unwrap_or_else(|e| e.into_inner()).finish_done_gate(&conv, &reply_id, outcome);
+        });
+        true
+    }
+
+    /// Settles the code-enforced done gate once its verification run finishes.
+    fn finish_done_gate(&mut self, conv: &str, reply_id: &str, outcome: Outcome) {
+        self.rewind_checks_ended(conv);
+        let still_current = self.convs.get(conv).is_some_and(|c| {
+            !c.stopped
+                && c.archived_at.is_none()
+                && !self.live.get(conv).is_some_and(|l| l.turn.is_some())
+                && c.messages.last().is_some_and(|m| m.id == reply_id && m.role == Role::Assistant)
+        });
+        if !still_current {
+            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id))
+                && m.checks.as_ref().is_some_and(|k| k.state == ChecksState::Running)
+            {
+                m.checks = None;
+                self.save(conv);
+                self.push(conv, Some(reply_id), true);
+                self.refresh_running();
+            }
+            if self.convs.get(conv).is_some_and(|c| c.archived_at.is_none())
+                && let Some(requested) = self.convs.get_mut(conv).and_then(|c| c.send_after_stop.take())
+            {
+                let _ = self.send_queued(conv, &requested);
+            }
+            return;
+        }
+        if outcome.reason.as_deref() == Some("reason.verify.stopped") {
+            // Aborted by another run on the same folder or an internal stop: never leave unverified `done` or wedge Keep going.
+            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
+                m.checks = None;
+                if let Some(w) = m.wrap_up.as_mut() {
+                    w.done = false;
+                    w.outcome = Some(crate::model::Outcome::NeedsYou);
+                    w.proof.get_or_insert_with(Default::default).labelled = true;
+                }
+            }
+            if self.convs.get(conv).is_some_and(|c| c.keep_going.is_some()) {
+                self.halt(conv, reply_id, "reason.keepGoing.checks");
+            } else {
+                self.save(conv);
+                self.push(conv, Some(reply_id), true);
+                self.list_changed();
+                self.refresh_running();
+            }
+            self.turn_ended(conv);
+            self.try_seal_rewind(conv);
+            return;
+        }
+        if outcome.reason.as_deref() == Some("reason.verify.noChecks") {
+            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
+                m.checks = None;
+                if let Some(w) = m.wrap_up.as_mut() {
+                    w.proof.get_or_insert_with(Default::default).no_check = true;
+                }
+            }
+            self.finish_done_gate_pass(conv, reply_id);
+            return;
+        }
+        let passed =
+            outcome.checks.iter().filter(|c| matches!(c.verdict, verify::Verdict::Passed | verify::Verdict::Unchanged)).count() as u32;
+        if outcome.ok() {
+            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
+                m.checks = Some(Checks { state: ChecksState::Passed, passed, failed: vec![] });
+            }
+            self.finish_done_gate_pass(conv, reply_id);
+            return;
+        }
+        let failed: Vec<FailedCheck> = outcome
+            .checks
+            .iter()
+            .filter(|c| matches!(c.verdict, verify::Verdict::Failed | verify::Verdict::NotFinished))
+            .map(|c| {
+                let mut lines = Vec::new();
+                if !c.summary.is_empty() {
+                    lines.push(c.summary.clone());
+                }
+                for f in c.failures.iter().take(6) {
+                    lines.push(f.trim_end().to_string());
+                }
+                FailedCheck { command: c.command.clone(), lines }
+            })
+            .collect();
+        let failed_commands: Vec<String> = failed.iter().map(|f| f.command.clone()).collect();
+        let refusals_before = self.convs.get(conv).map_or(crate::proof::MAX_ASKS, crate::proof::refusals);
+        let has_queued = self.convs.get(conv).is_some_and(|c| c.queued.iter().any(|q| !wait::needs_send(q)));
+        let can_repair = refusals_before < crate::proof::MAX_ASKS && !has_queued && self.room_refusal(conv).is_none();
+        let repair_text = format!(
+            "{}: Faber ran the project's checks and they failed.\n\n{}\n\nFix these failures, re-run the checks until they exit 0, then conclude again with the <|faber-wrap-up|> JSON block. After {} failed attempts, Faber stops the task as needs_you (never done).",
+            crate::proof::REFUSED,
+            outcome.text(),
+            crate::proof::MAX_ASKS,
+        );
+        if can_repair {
+            let saved_wrap_up =
+                self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)).and_then(|m| {
+                    m.proof_asks = m.proof_asks.saturating_add(1);
+                    m.checks = Some(Checks { state: ChecksState::Failed, passed, failed: failed.clone() });
+                    m.conclusion_error = Some(repair_text.clone());
+                    m.wrap_up.take()
+                });
+            self.save(conv);
+            self.push(conv, Some(reply_id), true);
+            self.refresh_running();
+            let wake = Wake { why: "wake.checksFixing".into(), checks: failed_commands, ..Wake::of("wake.checksFixing") };
+            if self.send_by_itself(conv, repair_text, wake).is_ok() {
+                return;
+            }
+            // Repair dispatch failed: restore `reply_id`'s box (never a newly pushed error reply) and downgrade below.
+            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
+                m.wrap_up = saved_wrap_up;
+            }
+        }
+        // Repair budget exhausted, user queued a follow-up, or no AI room: downgrade `reply_id` to needs_you, never done.
+        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
+            m.checks = Some(Checks { state: ChecksState::NeedsYou, passed, failed });
+            if let Some(w) = m.wrap_up.as_mut() {
+                w.done = false;
+                w.outcome = Some(crate::model::Outcome::NeedsYou);
+                let proof = w.proof.get_or_insert_with(Default::default);
+                proof.failed = true;
+                proof.labelled = true;
+            }
+        }
+        if self.convs.get(conv).is_some_and(|c| c.keep_going.is_some()) {
+            self.halt(conv, reply_id, "reason.keepGoing.checks");
+        } else {
+            self.save(conv);
+            self.push(conv, Some(reply_id), true);
+            self.list_changed();
+            self.refresh_running();
+        }
+        self.turn_ended(conv);
+        self.try_seal_rewind(conv);
+    }
+
+    fn finish_done_gate_pass(&mut self, conv: &str, reply_id: &str) {
+        let keep_going = self.keep_going_ended(conv, Some(reply_id));
+        self.save(conv);
+        self.push(conv, Some(reply_id), true);
+        self.list_changed();
+        self.refresh_running();
+        self.drain(conv);
+        self.keep_going_unless_compacting(conv, keep_going);
+        if !self.carry_on(conv) {
+            self.request_conclusion(conv);
+        }
+        self.turn_ended(conv);
+        self.try_seal_rewind(conv);
+    }
 }
 
 #[cfg(test)]
@@ -314,5 +545,270 @@ mod tests {
             });
             engine.shutdown();
         }
+    }
+
+    struct ScriptedRunner(Mutex<std::collections::VecDeque<(i32, &'static str)>>);
+
+    impl verify::Runner for ScriptedRunner {
+        fn start(&self, _spec: &verify::Spec) -> std::io::Result<verify::Started> {
+            let (code, out) = self.0.lock().unwrap().pop_front().unwrap_or((0, ""));
+            Ok(verify::Started {
+                confirmed: None,
+                throttle: None,
+                peak: None,
+                stdout: Box::new(std::io::Cursor::new(out.as_bytes().to_vec())),
+                stderr: Box::new(tokio::io::empty()),
+                exit: Box::pin(async move { Some(code) }),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn done_gate_blocks_done_on_failing_check_sends_error_then_accepts_on_exit_zero() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        engine.save_settings(Settings { permissions: Some(Permissions::FullAccess), ..Default::default() }).unwrap();
+        let runner = Arc::new(ScriptedRunner(Mutex::new(std::collections::VecDeque::from([
+            (1, "src/lib.rs(12,5): error TS2322: expected number\n"),
+            (0, "all tests passed\n"),
+        ]))));
+        engine.set_verifier(Arc::new(Verifier::new(runner)));
+        let folder = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        std::fs::write(folder.path().join("AGENTS.md"), "# Rules\n\n## Proof commands\n\n```bash\nnpm test\n```\n").unwrap();
+        let project = engine.add_project(&folder.path().to_string_lossy()).unwrap();
+        let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
+        let id = super::super::answer::tests::seed(
+            &engine,
+            Session::from_fn(move |command| {
+                if let crate::events::SessionCommand::Send(turn) = command {
+                    let _ = send.send(turn.text);
+                }
+            }),
+            &[("r1", &[])],
+        );
+        let done_box = || {
+            crate::progress::wrap_up(&serde_json::json!({
+                "outcome": "done", "did": "Edited code.", "result": "Fixed.", "verified": "Checked.",
+                "requirements": [{"asked": "fix bug", "proof": "npm test"}]
+            }))
+            .unwrap()
+        };
+        let edit = || {
+            serde_json::from_value(serde_json::json!({
+                "id": "e1", "name": "Edit",
+                "input": {"file_path": "src/lib.rs", "old_string": "a", "new_string": "b"},
+                "ok": true
+            }))
+            .unwrap()
+        };
+        engine.with(|core| {
+            core.opts.clis.insert(Vendor::Claude, Cli { command: "claude".into(), prefix: vec![] });
+            core.ledger.of_mut(Vendor::Claude).billing = Billing::Subscription;
+            let c = core.convs.get_mut(&id).unwrap();
+            c.area = Area::Project;
+            c.project_id = Some(project.id.clone());
+            c.sessions.insert(Vendor::Claude, "synthetic-session".into());
+            c.choice = Some(Choice { vendor: "claude".into(), model: None, effort: None });
+            let cwd = core.cwd_of(&core.convs[&id]).unwrap();
+            let live = core.live.get_mut(&id).unwrap();
+            live.permissions = Permissions::FullAccess;
+            live.runs = Permissions::FullAccess;
+            live.cwd = cwd;
+            live.cli = core.opts.clis[&Vendor::Claude].clone();
+            live.model = Some(crate::router::default_model(Vendor::Claude, None, &[]));
+            live.tuning = core.store.settings().tuning();
+            let c = core.convs.get_mut(&id).unwrap();
+            let reply = c.messages.last_mut().unwrap();
+            reply.status = Some(Status::Done);
+            reply.tools = Some(vec![edit()]);
+            reply.wrap_up = Some(done_box());
+            core.end_turn(&id, Some("r1".into()), None);
+            assert!(core.checks_running(&id));
+        });
+        let repair = tokio::time::timeout(Duration::from_secs(10), receive.recv()).await.unwrap().unwrap();
+        assert!(repair.contains("Faber did not accept done"), "{repair}");
+        assert!(repair.contains("npm test"), "{repair}");
+        assert!(repair.contains("expected number"), "{repair}");
+        engine.with(|core| {
+            let c = &core.convs[&id];
+            let first = c.messages.iter().find(|m| m.id == "r1").unwrap();
+            assert!(first.wrap_up.is_none(), "done must be revoked when Faber's checks fail");
+            assert_eq!(first.checks.as_ref().map(|k| k.state), Some(ChecksState::Failed));
+            assert_eq!(first.proof_asks, 1);
+            assert!(c.messages.iter().any(|m| m.wake.as_ref().is_some_and(|w| w.why == "wake.checksFixing")));
+        });
+        // Second turn fixes the code and passes exit 0.
+        engine.with(|core| {
+            let c = core.convs.get_mut(&id).unwrap();
+            let reply = c.messages.last_mut().unwrap();
+            let r2 = reply.id.clone();
+            reply.status = Some(Status::Done);
+            reply.tools = Some(vec![edit()]);
+            reply.wrap_up = Some(done_box());
+            core.end_turn(&id, Some(r2), None);
+        });
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let passed = engine.with(|core| {
+                    core.convs[&id].messages.last().and_then(|m| m.checks.as_ref()).is_some_and(|k| k.state == ChecksState::Passed)
+                });
+                if passed {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("passing check must settle as Passed");
+        engine.with(|core| {
+            let last = core.convs[&id].messages.last().unwrap();
+            assert!(last.wrap_up.as_ref().is_some_and(|w| w.done));
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn done_gate_downgrades_to_needs_you_and_halts_keep_going_after_max_asks() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        engine.save_settings(Settings { permissions: Some(Permissions::FullAccess), ..Default::default() }).unwrap();
+        let runner = Arc::new(ScriptedRunner(Mutex::new(std::collections::VecDeque::from([(1, "test failed\n")]))));
+        engine.set_verifier(Arc::new(Verifier::new(runner)));
+        let folder = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        std::fs::write(folder.path().join("AGENTS.md"), "# Rules\n\n## Proof commands\n\n```bash\nnpm test\n```\n").unwrap();
+        let project = engine.add_project(&folder.path().to_string_lossy()).unwrap();
+        let id = super::super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("r4", &[])]);
+        engine.with(|core| {
+            let c = core.convs.get_mut(&id).unwrap();
+            c.area = Area::Project;
+            c.project_id = Some(project.id.clone());
+            c.keep_going = Some(KeepGoing { since: now(), ..KeepGoing::default() });
+            let cwd = core.cwd_of(&core.convs[&id]).unwrap();
+            let live = core.live.get_mut(&id).unwrap();
+            live.permissions = Permissions::FullAccess;
+            live.runs = Permissions::FullAccess;
+            live.cwd = cwd;
+            let c = core.convs.get_mut(&id).unwrap();
+            let reply = c.messages.last_mut().unwrap();
+            reply.status = Some(Status::Done);
+            reply.proof_asks = crate::proof::MAX_ASKS as u8;
+            reply.tools = Some(vec![
+                serde_json::from_value(serde_json::json!({
+                    "id": "e1", "name": "Edit",
+                    "input": {"file_path": "src/lib.rs", "old_string": "a", "new_string": "b"},
+                    "ok": true
+                }))
+                .unwrap(),
+            ]);
+            reply.wrap_up = Some(
+                crate::progress::wrap_up(&serde_json::json!({
+                    "outcome": "done", "did": "Edited code.", "result": "Fixed.", "verified": "Checked."
+                }))
+                .unwrap(),
+            );
+            core.end_turn(&id, Some("r4".into()), None);
+        });
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let settled = engine.with(|core| {
+                    core.convs[&id].messages.last().and_then(|m| m.checks.as_ref()).is_some_and(|k| k.state == ChecksState::NeedsYou)
+                });
+                if settled {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("exhausted gate must settle as NeedsYou");
+        engine.with(|core| {
+            let c = &core.convs[&id];
+            let last = c.messages.last().unwrap();
+            let w = last.wrap_up.as_ref().unwrap();
+            assert!(!w.done && w.outcome() == Some(crate::model::Outcome::NeedsYou));
+            assert!(w.proof.as_ref().is_some_and(|p| p.failed && p.labelled));
+            assert_eq!(crate::proof::refusals(c), crate::proof::MAX_ASKS);
+            assert!(c.keep_going.is_none(), "Keep going must halt");
+            assert_eq!(last.halt.as_deref(), Some("reason.keepGoing.checks"));
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn done_gate_stopped_by_another_verify_downgrades_and_halts_keep_going() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let id = super::super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("r1", &[])]);
+        engine.with(|core| {
+            let c = core.convs.get_mut(&id).unwrap();
+            c.area = Area::Project;
+            c.keep_going = Some(KeepGoing { since: now(), ..KeepGoing::default() });
+            let reply = c.messages.last_mut().unwrap();
+            reply.status = Some(Status::Done);
+            reply.checks = Some(Checks { state: ChecksState::Running, passed: 0, failed: vec![] });
+            reply.wrap_up = Some(
+                crate::progress::wrap_up(&serde_json::json!({
+                    "outcome": "done", "did": "Edited code.", "result": "Fixed.", "verified": "Checked."
+                }))
+                .unwrap(),
+            );
+            core.live.get_mut(&id).unwrap().turn = None;
+            core.finish_done_gate(
+                &id,
+                "r1",
+                Outcome { level: verify::Level::Fast, checks: vec![], millis: 0, log: None, reason: Some("reason.verify.stopped".into()) },
+            );
+            let c = &core.convs[&id];
+            let last = c.messages.last().unwrap();
+            let w = last.wrap_up.as_ref().unwrap();
+            assert!(!w.done && w.outcome() == Some(crate::model::Outcome::NeedsYou));
+            assert!(w.proof.as_ref().is_some_and(|p| p.labelled));
+            assert!(c.keep_going.is_none(), "Keep going must not stay wedged after an aborted check");
+            assert_eq!(last.halt.as_deref(), Some("reason.keepGoing.checks"));
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn done_gate_marks_no_check_when_project_declares_no_executable_checks() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        engine.save_settings(Settings { permissions: Some(Permissions::FullAccess), ..Default::default() }).unwrap();
+        let runner = Arc::new(ScriptedRunner(Mutex::new(std::collections::VecDeque::new())));
+        engine.set_verifier(Arc::new(Verifier::new(runner)));
+        let folder = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let project = engine.add_project(&folder.path().to_string_lossy()).unwrap();
+        let id = super::super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("r1", &[])]);
+        engine.with(|core| {
+            let c = core.convs.get_mut(&id).unwrap();
+            c.area = Area::Project;
+            c.project_id = Some(project.id.clone());
+            let cwd = core.cwd_of(&core.convs[&id]).unwrap();
+            let live = core.live.get_mut(&id).unwrap();
+            live.permissions = Permissions::FullAccess;
+            live.runs = Permissions::FullAccess;
+            live.cwd = cwd;
+            let c = core.convs.get_mut(&id).unwrap();
+            let reply = c.messages.last_mut().unwrap();
+            reply.status = Some(Status::Done);
+            reply.tools = Some(vec![
+                serde_json::from_value(serde_json::json!({
+                    "id": "e1", "name": "Edit",
+                    "input": {"file_path": "src/lib.rs", "old_string": "a", "new_string": "b"},
+                    "ok": true
+                }))
+                .unwrap(),
+            ]);
+            reply.wrap_up = Some(
+                crate::progress::wrap_up(&serde_json::json!({
+                    "outcome": "done", "did": "Edited code.", "result": "Fixed.", "verified": "Looked."
+                }))
+                .unwrap(),
+            );
+            assert!(!core.start_done_gate(&id, Some("r1")));
+            let proof = core.convs[&id].messages.last().unwrap().wrap_up.as_ref().unwrap().proof.as_ref().unwrap();
+            assert!(proof.no_check, "projects with no executable checks must be marked explicitly");
+        });
+        engine.shutdown();
     }
 }

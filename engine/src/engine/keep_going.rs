@@ -440,14 +440,16 @@ impl Core {
         let ok = m.status == Some(Status::Done);
         let error = m.error.clone().unwrap_or_else(|| "error.turnFailed".into());
         let asked = ok && unanswered_question(m);
+        let proof_refused = ok && m.conclusion_error.as_deref().is_some_and(|e| e.starts_with(crate::proof::REFUSED));
+        let proof_failed = ok && m.wrap_up.as_ref().and_then(|w| w.proof.as_ref()).is_some_and(|p| p.labelled);
         let done_box = m.wrap_up.as_ref().is_some_and(|w| w.done);
         let boxed = ok && m.wrap_up.as_ref().is_some_and(asks);
-        let said_stop = ok && (stripped || done_box);
+        let said_stop = ok && !proof_refused && (stripped || done_box);
         // A quick turn that changed no file only waited or looked ("still compiling"). Any tool call used to count as work,
         // so an agent that checked a build was sent its next turn at once: 880 such turns in four days of the owner's projects.
         let silent = m.tools.iter().flatten().next().is_none();
         let changed = m.tools.iter().flatten().any(|t| !t.declined && t.ok != Some(false) && !crate::nudge::edited(t).is_empty());
-        let waited = ok && !news && !changed && now().saturating_sub(m.at) < QUICK_MS;
+        let waited = ok && !news && !changed && !proof_refused && now().saturating_sub(m.at) < QUICK_MS;
         let kg = c.keep_going.as_mut()?;
         // A reply `fail_reply` already failed (and decided on) is not decided on twice.
         if !ok && kg.failed_on.as_deref() == Some(reply_id) {
@@ -472,6 +474,8 @@ impl Core {
         self.note_away(conv, &halt_id);
         let decision = if silent_twice {
             Next::Halt("reason.keepGoing.silent")
+        } else if proof_failed {
+            Next::Halt("reason.keepGoing.checks")
         } else {
             next(&before, Ended { asked, said_stop, boxed, idle, command }, self.room_next(conv))
         };
@@ -499,9 +503,11 @@ impl Core {
         let Some(reply_id) = reply_id else { return };
         let Some(c) = self.convs.get_mut(conv).filter(|c| c.keep_going.is_some() && c.waiting_on.is_none()) else { return };
         let busy = self.live.get(conv).is_some_and(|l| l.turn.is_some())
-            || c.messages
-                .last()
-                .is_some_and(|m| m.status == Some(Status::Streaming) || m.permissions.iter().flatten().any(|p| p.tool == "ExitPlanMode"));
+            || c.messages.last().is_some_and(|m| {
+                m.status == Some(Status::Streaming)
+                    || m.checks.as_ref().is_some_and(|k| k.state == ChecksState::Running)
+                    || m.permissions.iter().flatten().any(|p| p.tool == "ExitPlanMode")
+            });
         if busy {
             return;
         }
@@ -619,14 +625,30 @@ impl Core {
         if self.compact_at_boundary(conv, reply_id) {
             return;
         }
-        let mut text = CONTINUE.to_string();
-        let (warning, wake) = match self.dry_gate(conv) {
-            dry_run::Gate::Go => (None, Wake::of("wake.keepGoing")),
-            dry_run::Gate::Ask(t) => (Some(t), Wake::of("wake.stuck")),
-            dry_run::Gate::Halt => {
-                self.halt(conv, reply_id, "reason.keepGoing.stuck");
-                return;
-            }
+        let proof_repair = self
+            .convs
+            .get(conv)
+            .and_then(|c| c.messages.iter().rev().find(|m| m.role == Role::Assistant && m.id == reply_id))
+            .and_then(|m| m.conclusion_error.as_deref())
+            .filter(|e| e.starts_with(crate::proof::REFUSED))
+            .map(|e| {
+                let reason: String = e.chars().take(2000).collect();
+                format!(
+                    "Faber sends this, not the person: your previous done conclusion was rejected.\n{reason}\n\nFix every failing or missing check, run each check after your last edit until it exits 0, then end with the <|faber-wrap-up|> JSON block."
+                )
+            });
+        let (mut text, warning, wake) = if let Some(repair) = proof_repair {
+            (repair, None, Wake::of("wake.conclusion"))
+        } else {
+            let (warning, wake) = match self.dry_gate(conv) {
+                dry_run::Gate::Go => (None, Wake::of("wake.keepGoing")),
+                dry_run::Gate::Ask(t) => (Some(t), Wake::of("wake.stuck")),
+                dry_run::Gate::Halt => {
+                    self.halt(conv, reply_id, "reason.keepGoing.stuck");
+                    return;
+                }
+            };
+            (CONTINUE.to_string(), warning, wake)
         };
         let mut chosen = None;
         if let Some(c) = self.convs.get_mut(conv) {
@@ -1405,5 +1427,73 @@ fim", 2
         assert!(!CONTINUE.contains("check it again,"), "told to check again, it checked a build 18 times in four minutes");
         assert!(CONTINUE.contains("end your turn without checking it again"));
         assert!(CONTINUE.contains("only the person can decide"));
+    }
+
+    #[tokio::test]
+    async fn proof_refusal_during_keep_going_sends_structured_repair_and_halts_when_exhausted() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        engine.save_settings(Settings { permissions: Some(Permissions::Ask), ..Default::default() }).unwrap();
+        let folder = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let project = engine.add_project(&folder.path().to_string_lossy()).unwrap();
+        let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
+        let id = super::super::answer::tests::seed(
+            &engine,
+            Session::from_fn(move |command| {
+                if let crate::events::SessionCommand::Send(turn) = command {
+                    let _ = send.send(turn.text);
+                }
+            }),
+            &[("r1", &[])],
+        );
+        engine.with(|core| {
+            core.opts.clis.insert(Vendor::Claude, Cli { command: "claude".into(), prefix: vec![] });
+            core.ledger.of_mut(Vendor::Claude).billing = Billing::Subscription;
+            let c = core.convs.get_mut(&id).unwrap();
+            c.area = Area::Project;
+            c.project_id = Some(project.id);
+            c.keep_going = Some(KeepGoing { since: now(), ..KeepGoing::default() });
+            c.sessions.insert(Vendor::Claude, "synthetic-session".into());
+            c.choice = Some(Choice { vendor: "claude".into(), model: None, effort: None });
+            let cwd = core.cwd_of(&core.convs[&id]).unwrap();
+            let live = core.live.get_mut(&id).unwrap();
+            live.turn = None;
+            live.cwd = cwd;
+            live.cli = core.opts.clis[&Vendor::Claude].clone();
+            live.model = Some(crate::router::default_model(Vendor::Claude, None, &[]));
+            live.tuning = core.store.settings().tuning();
+            let c = core.convs.get_mut(&id).unwrap();
+            let reply = c.messages.last_mut().unwrap();
+            reply.status = Some(Status::Done);
+            // Even a legacy STOP line cannot bypass a proof refusal.
+            reply.text = format!("All fixed.\n{STOP}");
+            reply.conclusion_error =
+                Some(format!("{}: a check after your last edit failed: cargo test (exit 101): expected 401", crate::proof::REFUSED));
+            let next_reply = core.keep_going_ended(&id, Some("r1"));
+            assert_eq!(next_reply.as_deref(), Some("r1"), "proof refusal must continue into a repair turn");
+            core.keep_going_after(&id, next_reply);
+        });
+        let repair = tokio::time::timeout(Duration::from_secs(10), receive.recv()).await.unwrap().unwrap();
+        assert!(repair.contains("cargo test (exit 101): expected 401"), "{repair}");
+        assert!(!repair.contains(CONTINUE), "repair turn replaces generic CONTINUE with the exact failure");
+
+        // Once retries are exhausted and proof is labelled (downgraded to needs_you), Keep going halts with checks reason.
+        engine.with(|core| {
+            let c = core.convs.get_mut(&id).unwrap();
+            let mut r2 = Message::new("r2".into(), Role::Assistant, "Still failing.".into(), now());
+            r2.status = Some(Status::Done);
+            let mut w = crate::progress::wrap_up(&serde_json::json!({
+                "outcome": "needs_you", "did": "Tried.", "result": "Failing.", "verified": "Failed."
+            }))
+            .unwrap();
+            w.proof = Some(crate::model::Proof { failed: true, labelled: true, ..Default::default() });
+            r2.wrap_up = Some(w);
+            c.messages.push(r2);
+            let next_reply = core.keep_going_ended(&id, Some("r2"));
+            assert!(next_reply.is_none());
+            assert!(core.convs[&id].keep_going.is_none());
+            assert_eq!(core.convs[&id].messages.last().unwrap().halt.as_deref(), Some("reason.keepGoing.checks"));
+        });
+        engine.shutdown();
     }
 }
