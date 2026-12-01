@@ -322,6 +322,21 @@ fn named_command(text: &str) -> &str {
     text
 }
 
+/// A citation can put a command in prose or parentheses. Its first and last words must still be whole.
+fn cites_command(citation: &str, command: &str) -> bool {
+    if citation == command {
+        return true;
+    }
+    command.len() >= NAMED_CHARS
+        && citation.match_indices(command).any(|(at, _)| {
+            let before = &citation[..at];
+            let after = &citation[at + command.len()..];
+            let enclosed = (before.ends_with('(') && after.starts_with(')')) || (before.ends_with('[') && after.starts_with(']'));
+            let left = before.is_empty() || before.ends_with(char::is_whitespace);
+            enclosed || (left && (after.is_empty() || after.starts_with(char::is_whitespace)))
+        })
+}
+
 /// Whether a proof the agent named matches a receipt: `verify` or `check` any passing check, `look` any page opened, and a
 /// command the agent ran: the proof names the command (`npm test (node test.js) exit 0`; at least [`NAMED_CHARS`], so a
 /// bare `npm` proves no `npm test`) or the proof is the complete command. A command that only carries another as text
@@ -351,7 +366,7 @@ fn matches(proof: &str, receipts: &[Receipt]) -> bool {
                 .iter()
                 .filter(|r| matches!(r.kind, Kind::Run | Kind::Check))
                 .flat_map(|r| &r.commands)
-                .any(|c| (c.len() >= NAMED_CHARS && named.contains(c.as_str())) || c == &named)
+                .any(|c| cites_command(&named, c))
         }
     }
 }
@@ -1226,6 +1241,28 @@ exit=1
         c.messages[1].tools.as_mut().unwrap().push(bash(r#"node --test > "test results.log""#, true));
         assert!(assess(&c, &all, "/w").unwrap().problems.is_empty());
         assert!(assess_run(bash("node --test", true), "node --test").problems.is_empty());
+    }
+
+    #[test]
+    fn a_test_filename_prefix_does_not_prove_a_different_file() {
+        let ran = "node --test cart.test.cjs";
+        for run in [bash(ran, true), powershell(ran, true)] {
+            let c = conversation(vec![edit("/w/src/cart.js"), run]);
+            let result = assess(
+                &c,
+                &summary(&[
+                    ("original cart tests", "Ran node --test cart.test.cjs (exit 0)"),
+                    ("archived cart tests", "Ran node --test cart.test.cjs.legacy.cjs (exit 0)"),
+                    ("other executable", "anode --test cart.test.cjs"),
+                    ("terminal punctuation is part of a filename", "node --test cart.test.cjs!"),
+                    ("punctuated file with output", "Ran node --test cart.test.cjs! (exit 0)"),
+                    ("original cart tests in prose", "passed (node --test cart.test.cjs), after editing"),
+                ]),
+                "/w",
+            )
+            .unwrap();
+            assert_eq!(result.requirements, [true, false, false, false, false, true]);
+        }
     }
 
     #[test]
