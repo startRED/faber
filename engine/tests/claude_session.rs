@@ -1062,7 +1062,11 @@ fn only_a_project_agent_given_the_bigger_offer_tool_is_told_to_use_it() {
     assert!(!prompt(launch(Area::Chat)).contains("offer_bigger"));
     // The person's own project agent is told when to lead a small team; a team member, a helper and Chat never are.
     let leads = faber_engine::persona::LEADS;
-    assert!(prompt(ClaudeLaunch { progress: true, leads: true, ..launch(Area::Project) }).ends_with(leads));
+    let lead = prompt(ClaudeLaunch { progress: true, leads: true, ..launch(Area::Project) });
+    assert!(lead.ends_with(leads));
+    assert!(!lead.contains("the verify") && !lead.contains("helper tool"), "a project lead can have neither tool");
+    let equipped = prompt(ClaudeLaunch { progress: true, leads: true, verify: true, ..launch(Area::Project) });
+    assert!(equipped.contains("use verify fast"), "configured sessions still get the verifier instructions");
     assert!(!prompt(ClaudeLaunch { progress: true, ..launch(Area::Project) }).contains(leads));
     assert!(!helper.contains(leads) && !prompt(ClaudeLaunch { leads: true, ..launch(Area::Chat) }).contains(leads));
 }

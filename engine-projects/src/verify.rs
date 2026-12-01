@@ -280,6 +280,11 @@ impl Outcome {
             out.push('\n');
             out.push_str(&rest);
         }
+        if self.level == Level::Fast && !self.checks.is_empty() && self.checks.iter().all(|c| c.verdict == Verdict::Passed) {
+            out.push_str(
+                "\nFast ran every declared check. For a bug fix, exercise the reported behavior if these checks do not cover it.\n",
+            );
+        }
         if let Some(log) = &self.log {
             out.push_str(&format!("\nThe whole output is in {log}."));
         }
@@ -1023,6 +1028,35 @@ mod tests {
         let full = rt().block_on(v.verify(request(dir.path(), Level::Full, &[("engine/src/a.rs", "h1")])));
         assert!(full.checks.iter().all(|c| c.verdict == Verdict::Passed), "{full:?}");
         assert_eq!(runner.started.lock().unwrap().len(), 4, "full never selects and never cuts off");
+    }
+
+    #[test]
+    fn fast_report_names_complete_coverage_only_for_checks_run_in_this_call() {
+        let report = |level, verdicts: &[Verdict]| Outcome {
+            level,
+            checks: verdicts
+                .iter()
+                .map(|&verdict| CheckResult {
+                    command: "node --test".into(),
+                    verdict,
+                    millis: 200,
+                    failures: vec![],
+                    summary: String::new(),
+                })
+                .collect(),
+            millis: 200,
+            log: None,
+            reason: None,
+        };
+        let note = "Fast ran every declared check.";
+        let complete = report(Level::Fast, &[Verdict::Passed]).text();
+        assert!(complete.starts_with("Faber ran the fast checks "));
+        assert!(complete.contains(note), "{complete}");
+        assert!(!report(Level::Full, &[Verdict::Passed]).text().contains(note));
+        assert!(!report(Level::Fast, &[]).text().contains(note));
+        for verdict in [Verdict::Unchanged, Verdict::LeftOut, Verdict::Failed, Verdict::NotFinished] {
+            assert!(!report(Level::Fast, &[Verdict::Passed, verdict]).text().contains(note));
+        }
     }
 
     #[test]
