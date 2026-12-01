@@ -16,6 +16,10 @@
 //! time in every Faber that shares the data folder, under a lock file the leftover sweep needs too, so two never count
 //! the same free room and a sweep never removes a folder being filled. No git call and no process.
 //!
+//! Where the drive can, each file is shared with the project's instead of copied (copy-on-write: APFS, ReFS and Dev
+//! Drive, btrfs, XFS; `faber_winproc::create_cloned`), so a seeded folder takes almost no room until a build changes it;
+//! such a drive seeds even without room for the bytes. Elsewhere the bytes are copied, only with room for all of them.
+//!
 //! What stays open: a folder of the project swapped for a link in the instant between its check and its reading is
 //! followed, so plain files it leads to can be copied into the copy (never written outside it); walking by handles would
 //! close that, at the cost of more unsafe code.
@@ -93,7 +97,7 @@ struct Item {
 /// What happened to one folder, for the log line.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// Copied and moved into place, with the room it was counted at.
+    /// Copied and moved into place, with the room it took: a file shared with the project's counts one cluster.
     Seeded(u64),
     /// The copy already had the folder (a build started first): it kept its own.
     InUse,
@@ -325,10 +329,19 @@ fn measure(root: &Path, largest: u64, cargo: bool) -> Result<u64, Outcome> {
     Ok(total)
 }
 
-/// Copies `from` into the new folder `to`, keeping file times, and stops when it would take more than `budget`. `at` is
-/// where `to` sits in the copied folder, whose real place is `top`; only npm's `.bin` links are made again, and only
-/// when `links`.
-fn copy_tree(from: &Path, to: &Path, top: &Path, at: &Path, links: bool, budget: &mut u64) -> io::Result<()> {
+/// How [`copy_tree`] makes each file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Make {
+    /// Shared with the project's file where the drive can (copy-on-write), else its bytes are copied.
+    CloneOrCopy,
+    /// Shared only: the drive has no room for the bytes, so a file it cannot share stops the copy (`StorageFull`).
+    CloneOnly,
+}
+
+/// Copies `from` into the new folder `to`, keeping file times, and stops when it would take more than `budget`: a file
+/// shared with the project's (copy-on-write) is counted at one cluster, a copied one at its bytes too. `at` is where `to`
+/// sits in the copied folder, whose real place is `top`; only npm's `.bin` links are made again, and only when `links`.
+fn copy_tree(from: &Path, to: &Path, top: &Path, at: &Path, links: bool, make: Make, budget: &mut u64) -> io::Result<()> {
     // Checked again here: the folder, or one above it, may have become a link since it was measured.
     if !still_plain(from, top) {
         return Err(io::ErrorKind::InvalidData.into());
@@ -348,16 +361,24 @@ fn copy_tree(from: &Path, to: &Path, top: &Path, at: &Path, links: bool, budget:
             #[cfg(not(unix))]
             return Err(io::ErrorKind::Unsupported.into());
         } else if meta.is_dir() {
-            copy_tree(&source, &dest, top, &at.join(entry.file_name()), links, budget)?;
+            copy_tree(&source, &dest, top, &at.join(entry.file_name()), links, make, budget)?;
         } else {
             // Opened as a regular file, never through a link and never waiting on a pipe that took its place.
             let mut input = faber_winproc::open_regular(&source)?;
             let held = input.metadata()?;
-            let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&dest)?;
-            // Never more than the budget, even from a file that grows while it is read.
+            // Made new, never over something already there; shared with the project's file where the drive can.
+            let (mut output, cloned) = faber_winproc::create_cloned(&input, &dest)?;
             let cap = *budget;
-            let copied = io::copy(&mut input.by_ref().take(cap.saturating_add(1)), &mut output)?;
-            *budget = cap.checked_sub(copied.saturating_add(PER_FILE)).ok_or(io::ErrorKind::FileTooLarge)?;
+            let taken = if cloned {
+                // The blocks stay the project's until one side changes: only the file's own record takes room.
+                0
+            } else if make == Make::CloneOnly {
+                return Err(io::ErrorKind::StorageFull.into());
+            } else {
+                // Never more than the budget, even from a file that grows while it is read.
+                io::copy(&mut input.by_ref().take(cap.saturating_add(1)), &mut output)?
+            };
+            *budget = cap.checked_sub(taken.saturating_add(PER_FILE)).ok_or(io::ErrorKind::FileTooLarge)?;
             // Cargo orders a build's pieces by their file times: fresh times would make dependencies look newer than
             // what was built on them and build them again.
             output.set_modified(held.modified()?)?;
@@ -509,15 +530,21 @@ fn fill(plan: &Plan, limits: Limits, free: impl Fn(&Path) -> Option<u64>) -> Vec
         let outcome = match measure(&item.from, limits.largest, item.cargo) {
             Err(outcome) => outcome,
             Ok(size) => match free(copies) {
-                Some(room) if room >= size.saturating_add(limits.keep_free) => {
+                // With room for the bytes, each file is shared where the drive can and copied where it cannot. Without
+                // it, a drive that shares blocks still seeds, since a shared file takes almost no room.
+                Some(room) if room > limits.keep_free => {
+                    let make = if room >= size.saturating_add(limits.keep_free) { Make::CloneOrCopy } else { Make::CloneOnly };
                     let staged = plan.staging.join(index.to_string());
-                    let mut budget = limits.largest.min(room - limits.keep_free);
+                    let start = limits.largest.min(room - limits.keep_free);
+                    let mut budget = start;
                     let filled = item
                         .from
                         .canonicalize()
-                        .and_then(|top| copy_tree(&item.from, &staged, &top, Path::new(""), !item.cargo, &mut budget))
+                        .and_then(|top| copy_tree(&item.from, &staged, &top, Path::new(""), !item.cargo, make, &mut budget))
                         .and_then(|()| if item.cargo { scrub(&staged, &plan.own) } else { Ok(()) });
                     match filled {
+                        Err(e) if e.kind() == io::ErrorKind::StorageFull => Outcome::NoRoom,
+                        Err(e) if e.kind() == io::ErrorKind::FileTooLarge && make == Make::CloneOnly => Outcome::NoRoom,
                         Err(e) if e.kind() == io::ErrorKind::FileTooLarge => Outcome::TooBig,
                         Err(_) => Outcome::Failed,
                         // Small files can take more room than counted (a volume with large clusters): what is left
@@ -525,7 +552,7 @@ fn fill(plan: &Plan, limits: Limits, free: impl Fn(&Path) -> Option<u64>) -> Vec
                         Ok(()) if free(copies).is_none_or(|left| left < limits.keep_free) => Outcome::NoRoom,
                         Ok(()) if !still_fits(plan, item) => Outcome::Failed,
                         Ok(()) => match faber_winproc::rename_new(&staged, &item.to) {
-                            Ok(()) => Outcome::Seeded(size),
+                            Ok(()) => Outcome::Seeded(start - budget),
                             // A build the agent started first keeps its own folder, even an empty one.
                             Err(e) if e.kind() == io::ErrorKind::AlreadyExists || std::fs::symlink_metadata(&item.to).is_ok() => {
                                 Outcome::InUse
@@ -763,9 +790,42 @@ mod tests {
         // The folder is measured small, then grows: the copy stops at the budget instead of eating the room kept free.
         let grown = f.root.join("grown");
         write(&grown.join("big.bin"), &"x".repeat(64));
-        let copied = copy_tree(&grown, &to, &grown.canonicalize().unwrap(), Path::new(""), false, &mut budget);
-        assert_eq!(copied.map_err(|e| e.kind()), Err(io::ErrorKind::FileTooLarge));
-        assert!(std::fs::metadata(to.join("big.bin")).unwrap().len() <= 11, "it never read past the budget");
+        let copied = copy_tree(&grown, &to, &grown.canonicalize().unwrap(), Path::new(""), false, Make::CloneOrCopy, &mut budget);
+        if !shares_blocks(&f.root) {
+            assert_eq!(copied.map_err(|e| e.kind()), Err(io::ErrorKind::FileTooLarge));
+            assert!(std::fs::metadata(to.join("big.bin")).unwrap().len() <= 11, "it never read past the budget");
+        }
+    }
+
+    /// Whether the drive under `dir` shares a file's blocks with its copy (APFS, ReFS, btrfs, XFS).
+    fn shares_blocks(dir: &Path) -> bool {
+        let probe = dir.join(".probe-from");
+        std::fs::write(&probe, b"probe").unwrap();
+        let input = faber_winproc::open_regular(&probe).unwrap();
+        let (_, cloned) = faber_winproc::create_cloned(&input, &dir.join(".probe-to")).unwrap();
+        let _ = (std::fs::remove_file(&probe), std::fs::remove_file(dir.join(".probe-to")));
+        cloned
+    }
+
+    #[test]
+    fn a_drive_that_shares_blocks_seeds_without_room_for_the_bytes_and_one_that_cannot_seeds_nothing() {
+        let f = fixture();
+        // Each folder holds more bytes than the room above what stays free.
+        let big = "x".repeat(2 << 20);
+        write(&f.root.join("target/debug/deps/libbig-0011223344556677.rlib"), &big);
+        write(&f.root.join("node_modules/big/blob.bin"), &big);
+        let results = seed(&f, LIMITS, |_| Some(LIMITS.keep_free + (1 << 20)));
+        if shares_blocks(&f.root) {
+            for (_, outcome) in &results {
+                let Outcome::Seeded(taken) = outcome else { panic!("{results:?}") };
+                assert!(*taken < 1 << 20, "a shared file counts one cluster, not its bytes: {taken}");
+            }
+            assert_eq!(std::fs::read(f.copy.join("target/debug/deps/libbig-0011223344556677.rlib")).unwrap(), big.as_bytes());
+        } else {
+            assert!(results.iter().all(|(_, o)| *o == Outcome::NoRoom), "nothing is copied without room for its bytes: {results:?}");
+            assert!(!f.copy.join("target").exists() && !f.copy.join("node_modules").exists());
+        }
+        assert!(!home(&f.data).join(format!(".seed-{ID}")).exists(), "no staging folder is left");
     }
 
     #[test]

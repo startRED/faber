@@ -67,7 +67,7 @@ pub mod dev_security;
 mod pipe;
 #[cfg(windows)]
 mod user_file;
-pub use files::{open_catalog_file, open_plain_file, open_regular, rename_new};
+pub use files::{create_cloned, open_catalog_file, open_plain_file, open_regular, rename_new};
 #[cfg(windows)]
 pub use pipe::{PipeClient, pipe_peer_is_user, user_pipe};
 #[cfg(windows)]

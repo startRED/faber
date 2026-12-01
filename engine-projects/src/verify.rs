@@ -142,7 +142,17 @@ impl Local {
 
     /// The variables a check gets on top of the engine's own.
     fn vars(&self) -> Vec<(String, String)> {
+        self.vars_with(std::env::var_os("CARGO_INCREMENTAL").is_some())
+    }
+
+    /// [`Local::vars`], told whether the person set `CARGO_INCREMENTAL` for Faber. A check builds once and ends, so
+    /// Cargo's incremental state would only fill the copy's `target` (often half of it): it stays off unless the person
+    /// or the project's local file turned it on (R600). It is not part of a check's content key (`result_variable`).
+    fn vars_with(&self, incremental_set: bool) -> Vec<(String, String)> {
         let mut vars: Vec<(String, String)> = self.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        if !incremental_set && !self.env.keys().any(|k| k.eq_ignore_ascii_case("CARGO_INCREMENTAL")) {
+            vars.push(("CARGO_INCREMENTAL".into(), "0".into()));
+        }
         if !self.path.is_empty() {
             let sep = if cfg!(windows) { ";" } else { ":" };
             let now = std::env::var("PATH").or_else(|_| std::env::var("Path")).unwrap_or_default();
@@ -1474,6 +1484,17 @@ mod tests {
         outside.changed = None;
         let all = rt.block_on(v.verify(outside));
         assert!(all.checks.iter().all(|c| c.verdict == Verdict::Passed) && all.checks.len() == 4);
+    }
+
+    #[test]
+    fn a_check_leaves_cargo_incremental_state_off_unless_the_person_turned_it_on() {
+        let incremental = |vars: Vec<(String, String)>| vars.into_iter().find(|(k, _)| k == "CARGO_INCREMENTAL").map(|(_, v)| v);
+        assert_eq!(incremental(Local::default().vars_with(false)).as_deref(), Some("0"), "a one-time build keeps no incremental state");
+        assert_eq!(incremental(Local::default().vars_with(true)), None, "the person's own setting reaches the check as it is");
+        let mut local = Local::default();
+        local.env.insert("cargo_incremental".into(), "1".into());
+        assert_eq!(incremental(local.vars_with(false)), None, "the project's local file wins");
+        assert!(!result_variable("CARGO_INCREMENTAL"), "a pass on the same content counts either way");
     }
 
     #[test]

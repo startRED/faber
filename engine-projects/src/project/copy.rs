@@ -228,7 +228,14 @@ pub fn unsaved(exec: &mut dyn Executor, copy: &WorkCopy) -> bool {
     !tips.iter().all(|tip| held(exec, root, tip, &own))
 }
 
-/// Reclaims only ignored, untracked build folders in an old, stopped copy. Returns freed bytes and entries inspected.
+/// The build folder names a cleanup reclaims, at a copy's top or beside a manifest one or two folders down.
+const BUILD_FOLDERS: [&str; 5] = ["target", "node_modules", ".next", "dist", "__pycache__"];
+
+/// How long a stopped copy keeps its build folders while nothing presses for room.
+pub const BUILD_KEEP: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Reclaims only ignored, untracked build folders in a copy stopped for [`BUILD_KEEP`]. Returns freed bytes and entries
+/// inspected.
 pub fn cleanup(
     exec: &mut dyn Executor,
     data: &Path,
@@ -236,13 +243,56 @@ pub fn cleanup(
     copy: &WorkCopy,
     idle: std::time::Duration,
     running: bool,
+    while_idle: impl FnMut(&mut dyn FnMut()),
+) -> (u64, u64) {
+    cleanup_after(exec, data, id, copy, idle, BUILD_KEEP, running, while_idle)
+}
+
+/// Whether a build folder cleanup could find anything in the copy at `path`: one of [`BUILD_FOLDERS`] at its top or one
+/// or two folders down. A few folder reads and no git, so a copy already cleaned costs a sweep nothing more.
+fn has_build_folder(path: &Path) -> bool {
+    let mut level = vec![path.to_path_buf()];
+    for _ in 0..3 {
+        let mut next = vec![];
+        for dir in level {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                // Windows and macOS find `Target` as `target`, and so does the cleanup: a name in any case counts.
+                if BUILD_FOLDERS.iter().any(|b| name.to_str().is_some_and(|n| n.eq_ignore_ascii_case(b))) {
+                    return true;
+                }
+                if name != ".git" && entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    next.push(entry.path());
+                }
+            }
+        }
+        level = next;
+    }
+    false
+}
+
+/// [`cleanup`] once the copy has been stopped for `wait`: shorter when the project's other copies, or the drive, need
+/// the room (`crate::project::seed` makes a copy's first build cheap again).
+#[allow(clippy::too_many_arguments)]
+pub fn cleanup_after(
+    exec: &mut dyn Executor,
+    data: &Path,
+    id: &str,
+    copy: &WorkCopy,
+    idle: std::time::Duration,
+    wait: std::time::Duration,
+    running: bool,
     mut while_idle: impl FnMut(&mut dyn FnMut()),
 ) -> (u64, u64) {
-    if running || idle < std::time::Duration::from_secs(7 * 24 * 60 * 60) {
+    if running || idle < wait {
         return (0, 0);
     }
     let path = home(data).join(id);
     if !valid_conversation(id) || !same_path(Path::new(&copy.path), &path) || !own_branch(&copy.branch) || !plain_path(&path) {
+        return (0, 0);
+    }
+    if !has_build_folder(&path) {
         return (0, 0);
     }
     let Ok(root) = path.canonicalize() else { return (0, 0) };
@@ -268,7 +318,7 @@ pub fn cleanup(
     }
     let (mut freed, mut inspected) = (0, 0);
     for project in projects {
-        for name in ["target", "node_modules", ".next", "dist", "__pycache__"] {
+        for name in BUILD_FOLDERS {
             let relative = project.join(name);
             let candidate = path.join(&relative);
             let relative = relative.to_string_lossy().replace('\\', "/");
@@ -528,6 +578,22 @@ pub fn orphan(exec: &mut dyn Executor, data: &Path, id: &str) -> Option<WorkCopy
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_build_folder_is_found_at_the_top_or_two_folders_down_in_any_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path();
+        std::fs::write(copy.join("main.rs"), "").unwrap();
+        assert!(!has_build_folder(copy), "no build folder");
+        std::fs::create_dir_all(copy.join("Target/debug")).unwrap();
+        assert!(has_build_folder(copy), "a folder named in another case is one a Windows or macOS cleanup reaches");
+        std::fs::remove_dir_all(copy.join("Target")).unwrap();
+        std::fs::create_dir_all(copy.join("apps/web/node_modules")).unwrap();
+        assert!(has_build_folder(copy));
+        std::fs::remove_dir_all(copy.join("apps")).unwrap();
+        std::fs::create_dir_all(copy.join(".git/target")).unwrap();
+        assert!(!has_build_folder(copy), "git's own folder is not looked into");
+    }
 
     #[test]
     fn a_branch_is_a_few_plain_words_of_the_first_message_and_a_piece_of_the_id() {

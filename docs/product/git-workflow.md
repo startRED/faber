@@ -26,8 +26,10 @@ unsupported tasks and a failed maintenance pass never stop a conversation.
 
 Existing copy-retirement safeguards still apply: only an idle Faber-owned copy whose work is merged and clean is
 automatically retired. Unknown unique work and uncommitted changes stay. Rebuildable ignored folders are reclaimed
-only in a stopped copy unused for seven days, with the existing path, tracked-file and idle checks. Source worktrees
-outside Faber's data folder are never removed by this sweep.
+only in a stopped copy, with the existing path, tracked-file and idle checks (R600): the two stopped copies of a project
+used most recently keep them for seven days, the project's other stopped copies give them up after an hour, and so does
+every stopped copy on a drive under 10 GB free. A copy with no build folder left is passed over without a git call.
+Source worktrees outside Faber's data folder are never removed by this sweep.
 
 A new copy starts its own `target` (beside a `Cargo.toml`) and `node_modules` (beside a `package.json`) as a real copy of
 the project's, on a thread of its own after the copy is made, so its first build reuses the dependencies already built
@@ -37,8 +39,11 @@ programs) is removed, so they always build again from the copy's files. Only the
 beside the copies, one at a time in every Faber on the data folder, and moved in with a move that never replaces: a
 build the agent started first keeps its own, even an empty folder. `node_modules` comes only when the copy's lockfile
 matches the project's, checked again right before the move, and `target` only when every manifest of the project and
-the copy reads. A folder above 8 GB or the room above 10 GB free (counted again once it is copied), any link but npm's `.bin` links on macOS and Linux,
-or a file that is not a plain file seeds nothing. Staging folders a crash left are swept with the copies, never while
+the copy reads. Where the drive can, each file is shared with the project's instead of copied (copy-on-write: APFS,
+ReFS and Dev Drive, btrfs, XFS; R600), so a seeded folder takes about one cluster per file until a build changes it,
+and such a drive seeds even without room for the bytes. Elsewhere the bytes are copied. A folder above 8 GB, a drive
+with no more than 10 GB free, or one that cannot share and lacks room for the bytes above 10 GB free (counted again once
+it is copied), any link but npm's `.bin` links on macOS and Linux, or a file that is not a plain file seeds nothing. Staging folders a crash left are swept with the copies, never while
 a seeding holds the lock beside them. A small Rust project's first build in a new copy: 8.0 s and 30 crates
 without, 1.8 s and 1 crate with.
 

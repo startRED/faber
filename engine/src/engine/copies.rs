@@ -29,6 +29,59 @@ enum SweepAction {
     Retire(copy::Retirement),
 }
 
+/// How many stopped copies of one project keep their build folders for [`copy::BUILD_KEEP`]: the ones used most recently.
+const KEEP_BUILT: usize = 2;
+/// How long any other stopped copy keeps them, and every stopped copy on a drive under seeding's free-space floor.
+const PRESSED_WAIT: Duration = Duration::from_secs(60 * 60);
+
+/// A copy the sweep kept, stopped and with unmerged work, whose build folders may go.
+struct Stopped {
+    data: PathBuf,
+    id: String,
+    record: WorkCopy,
+    mark: (usize, u64),
+    age: Duration,
+}
+
+/// How long each stopped copy keeps its build folders, for copies given from the most recently used, each with its
+/// project's folder and whether its drive has seeding's free room: [`copy::BUILD_KEEP`] for the first [`KEEP_BUILT`] of
+/// each project on a drive with room, [`PRESSED_WAIT`] for the rest.
+fn build_waits<'a>(stopped: impl IntoIterator<Item = (&'a str, bool)>) -> Vec<Duration> {
+    let mut built: Vec<(String, usize)> = vec![];
+    stopped
+        .into_iter()
+        .map(|(root, room)| {
+            // One project however its folder is spelled: Windows ignores case and takes either slash.
+            let project = if cfg!(windows) { root.to_lowercase().replace('\\', "/") } else { root.to_string() };
+            let at = built.iter().position(|(seen, _)| *seen == project).unwrap_or_else(|| {
+                built.push((project, 0));
+                built.len() - 1
+            });
+            built[at].1 += 1;
+            if built[at].1 <= KEEP_BUILT && room { copy::BUILD_KEEP } else { PRESSED_WAIT }
+        })
+        .collect()
+}
+
+/// What the sweep knows of conversation `id`'s copy in the storage folder `data`: its record, whether anything works in
+/// it, and its activity mark. Every writer in the copy counts, including ones outside the conversation's main session.
+fn sweep_state(c: &mut Core, id: &str, data: &Path) -> Option<(WorkCopy, bool, (usize, u64))> {
+    let (record, busy, mark) = c.copy_state(id)?;
+    if c.copy_storage(id, &record).as_deref() != Some(data) {
+        return None;
+    }
+    let busy = busy
+        || c.live.contains_key(id)
+        || !c.session_idle(id)
+        || c.rewind_blocked(id)
+        // A closed session's final rewind scan still reads this folder.
+        || c.rewind_sealing_in(Path::new(&record.path))
+        || c.app_active(id, Path::new(&record.path))
+        || c.asking.values().any(|a| a.conversation() == id)
+        || c.verifier.as_ref().is_some_and(|verifier| verifier.active_in(Path::new(&record.path)));
+    Some((record, busy, mark))
+}
+
 #[derive(Default)]
 struct SweepCounts {
     retired: usize,
@@ -261,6 +314,7 @@ impl Engine {
         let roots = std::iter::once(profile.clone())
             .chain(roots.into_iter().map(|root| (*root).clone()))
             .filter(|root| storage_available(&profile, root));
+        let mut stopped = vec![];
         for (data, id) in roots
             .inspect(|root| crate::project::seed::sweep_leftovers(root))
             .flat_map(|root| copy::found(&root, || self.with(|c| c.copy_sweep_allowed())).into_iter().map(move |id| (root.clone(), id)))
@@ -283,23 +337,7 @@ impl Engine {
                 }
                 continue;
             }
-            // Every writer in this copy counts, including ones outside the conversation's main session.
-            let state = |c: &mut Core| {
-                let (record, busy, mark) = c.copy_state(&id)?;
-                if c.copy_storage(&id, &record).as_ref() != Some(&data) {
-                    return None;
-                }
-                let busy = busy
-                    || c.live.contains_key(&id)
-                    || !c.session_idle(&id)
-                    || c.rewind_blocked(&id)
-                    // A closed session's final rewind scan still reads this folder.
-                    || c.rewind_sealing_in(Path::new(&record.path))
-                    || c.app_active(&id, Path::new(&record.path))
-                    || c.asking.values().any(|a| a.conversation() == id)
-                    || c.verifier.as_ref().is_some_and(|verifier| verifier.active_in(Path::new(&record.path)));
-                Some((record, busy, mark))
-            };
+            let state = |c: &mut Core| sweep_state(c, &id, &data);
             let Some((record, busy, mark)) = self.with(state) else { continue };
             if busy {
                 counts.kept_busy += 1;
@@ -340,14 +378,27 @@ impl Engine {
             if mark.1 != 0 {
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
                 let age = now.saturating_sub(Duration::from_millis(mark.1));
-                copy::cleanup(&mut *exec, &data, &id, &record, age, false, |remove| {
-                    self.with(|c| {
-                        if c.copy_sweep_allowed() && state(c).as_ref().is_some_and(unchanged) {
-                            remove();
-                        }
-                    });
-                });
+                stopped.push(Stopped { data, id, record, mark, age });
             }
+        }
+        // The build folders of stopped copies: the project's most recently used ones keep theirs for a week, the rest
+        // and every one on a drive short of room give them up after an hour (R600).
+        stopped.sort_by_key(|s| s.age);
+        let free = |path: &Path| faber_winproc::rewind::Root::open(path).ok()?.available_space().ok();
+        let floor = crate::project::seed::limits().keep_free;
+        let waits = build_waits(stopped.iter().map(|s| (s.record.root.as_str(), free(&s.data).is_some_and(|room| room >= floor))));
+        for (s, wait) in stopped.into_iter().zip(waits) {
+            if !self.with(|c| c.copy_sweep_allowed()) {
+                break;
+            }
+            let unchanged = |current: &(WorkCopy, bool, (usize, u64))| !current.1 && current.2 == s.mark && current.0 == s.record;
+            copy::cleanup_after(&mut *exec, &s.data, &s.id, &s.record, s.age, wait, false, |remove| {
+                self.with(|c| {
+                    if c.copy_sweep_allowed() && sweep_state(c, &s.id, &s.data).as_ref().is_some_and(unchanged) {
+                        remove();
+                    }
+                });
+            });
         }
         let roots = self
             .with(|c| c.project_storage_idle().then(|| c.store.projects().into_iter().map(|p| PathBuf::from(p.path)).collect::<Vec<_>>()));
@@ -655,6 +706,24 @@ impl Core {
             }
             _ => Some((id.to_string(), copy)),
         }
+    }
+}
+
+#[cfg(test)]
+mod build_wait_tests {
+    use super::*;
+
+    #[test]
+    fn a_project_s_two_most_recent_stopped_copies_keep_their_builds_and_the_rest_free_the_room_soon() {
+        let week = copy::BUILD_KEEP;
+        let waits = build_waits([("/p/app", true), ("/p/site", true), ("/p/app", true), ("/p/app", true), ("/p/site", true)]);
+        assert_eq!(waits, [week, week, week, PRESSED_WAIT, week], "two per project, each project counted on its own");
+        // A drive short of room frees every stopped copy's build folders soon, even the most recent.
+        assert_eq!(build_waits([("/p/app", false), ("/p/app", true)]), [PRESSED_WAIT, week]);
+        if cfg!(windows) {
+            assert_eq!(build_waits([("C:\\P\\App", true), ("c:/p/app", true), ("C:/p/APP", true)])[2], PRESSED_WAIT, "one project");
+        }
+        assert!(PRESSED_WAIT < week);
     }
 }
 

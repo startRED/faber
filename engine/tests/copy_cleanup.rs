@@ -590,6 +590,31 @@ fn idle_ignored_build_folders_are_removed_but_the_copy_stays_openable() {
 }
 
 #[test]
+fn a_copy_pressed_for_room_frees_its_build_folders_after_an_hour_and_an_empty_one_costs_no_git() {
+    let (data, _source, copy, mut git) = cleanup_fixture();
+    let root = Path::new(&copy.path);
+    let data_path = data.path().canonicalize().unwrap();
+    let hour = Duration::from_secs(60 * 60);
+    let clean_after = |git: &mut Git, idle: Duration| {
+        faber_engine::project::copy::cleanup_after(git, &data_path, "idle-copy", &copy, idle, hour, false, |remove| remove())
+    };
+    std::fs::write(root.join("source.rs"), "source").unwrap();
+    assert_eq!(clean_after(&mut git, hour), (0, 0), "nothing to clean: no build folder anywhere");
+    assert!(git.0.lock().unwrap().calls.is_empty(), "an already clean copy is never asked to git");
+    std::fs::create_dir_all(root.join("apps/web/node_modules/pkg")).unwrap();
+    std::fs::write(root.join("apps/web/node_modules/pkg/index.js"), "x").unwrap();
+    std::fs::create_dir_all(root.join("target/debug")).unwrap();
+    std::fs::write(root.join("target/debug/cache"), "cache").unwrap();
+    git.0.lock().unwrap().tracked = "apps/web/package.json\0".into();
+    assert_eq!(clean_after(&mut git, hour - Duration::from_secs(1)), (0, 0), "stopped for less than the wait");
+    assert!(root.join("target").exists());
+    assert_eq!(clean_after(&mut git, hour).0, 6);
+    assert!(!root.join("target").exists() && !root.join("apps/web/node_modules").exists());
+    assert_eq!(std::fs::read_to_string(root.join("source.rs")).unwrap(), "source");
+    assert_eq!(faber_engine::project::copy::BUILD_KEEP, Duration::from_secs(7 * 86400), "the unpressed wait stays a week");
+}
+
+#[test]
 fn tracked_dist_and_nonignored_build_folders_are_kept() {
     let (data, _source, copy, mut git) = cleanup_fixture();
     let dist = Path::new(&copy.path).join("dist");
