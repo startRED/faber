@@ -369,21 +369,20 @@ mod tests {
         wait_for(&record).await;
         assert_eq!(std::fs::read(answers.join("before-my-answer-1.jpg")).unwrap(), [0]);
         end(&engine, &id);
-        tokio::time::timeout(Duration::from_secs(3), async {
-            loop {
-                let pairs: Vec<Pair> = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
-                if let Some(after) = &pairs[0].after {
-                    assert_eq!(pairs.len(), 1);
-                    assert_eq!(pairs[0].before.as_deref(), Some("before-my-answer-1.jpg"));
-                    assert_eq!(after, "after-my-answer-1.jpg");
-                    assert_eq!(std::fs::read(answers.join(after)).unwrap(), [1]);
-                    break;
-                }
+        let after = engine.with(|core| core.after_pictures[&id].0.clone());
+        // Read the manifest after the capture has finished replacing it.
+        tokio::time::timeout(CAPTURE_TIMEOUT + Duration::from_secs(3), async {
+            while !after.is_finished() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         })
         .await
-        .unwrap();
+        .expect("the after capture did not finish");
+        let pairs: Vec<Pair> = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].before.as_deref(), Some("before-my-answer-1.jpg"));
+        assert_eq!(pairs[0].after.as_deref(), Some("after-my-answer-1.jpg"));
+        assert_eq!(std::fs::read(answers.join("after-my-answer-1.jpg")).unwrap(), [1]);
         assert_eq!(*browser.calls.lock().unwrap(), [LOCAL, LOCAL]);
         engine.remove(&id);
         assert!(!dir.exists());

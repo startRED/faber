@@ -1,7 +1,7 @@
 use crate::support::{DataFolder, pipes};
 use faber_engine::cli::Cli;
 use faber_engine::engine::WaitCheck;
-use faber_engine::model::{Area, EndKind, Role, Settings, Vendor};
+use faber_engine::model::{Area, EndKind, Permissions, Role, Settings, Vendor};
 use faber_engine::router::Choice;
 use faber_engine::{Engine, EngineOptions, SendRequest};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -47,12 +47,11 @@ async fn a_queued_wait_is_the_only_continuation_after_update() {
 }
 
 async fn queue_wait(
-    dir: &DataFolder,
-    spawn: faber_engine::proc::Spawner,
+    folder: &std::path::Path,
+    app: Engine,
     made: &Arc<std::sync::Mutex<Vec<crate::support::Pipe>>>,
 ) -> (Engine, String, faber_engine::model::QueuedTurn, crate::support::Pipe) {
-    let app = engine(dir, spawn);
-    let project = app.add_project(&dir.path().to_string_lossy()).unwrap();
+    let project = app.add_project(&folder.to_string_lossy()).unwrap();
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     let clock = Arc::new(AtomicU64::new(now));
     let time = clock.clone();
@@ -81,7 +80,8 @@ async fn queue_wait(
 async fn queued_wait_survives_restart(update: bool) {
     let dir = DataFolder::new();
     let (spawn, made) = pipes();
-    let (app, id, queued, _first) = queue_wait(&dir, spawn.clone(), &made).await;
+    let folder = crate::support::work_folder();
+    let (app, id, queued, _first) = queue_wait(folder.path(), engine(&dir, spawn.clone()), &made).await;
     if update {
         app.note_resume();
     }
@@ -124,7 +124,10 @@ async fn a_lost_permission_holds_a_queued_wait_across_restarts() {
     use serde_json::json;
     let dir = DataFolder::new();
     let (spawn, made) = pipes();
-    let (app, id, queued, mut first) = queue_wait(&dir, spawn.clone(), &made).await;
+    let app = engine(&dir, spawn.clone());
+    app.save_settings(Settings { permissions: Some(Permissions::Ask), ..Default::default() }).unwrap();
+    let folder = crate::support::work_folder();
+    let (app, id, queued, mut first) = queue_wait(folder.path(), app, &made).await;
     first.say(json!({"type":"control_request","request_id":"q","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"notes.txt","content":"x"}}})).await;
     crate::support::until("the earlier reply still needs approval", || {
         app.open(&id).unwrap().messages.last().unwrap().permissions.as_ref().is_some_and(|p| !p.is_empty())
