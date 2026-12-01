@@ -10,9 +10,9 @@
  *     [--model <id>] [--effort <level>] [--timeout-secs 300] [--per-run-usd 1.5] [--out <dir>]
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TASKS, materialize, verifyTask } from '../../bench/done-gate/tasks.mjs';
 
@@ -189,18 +189,46 @@ function buildFaberRunner() {
   return exe;
 }
 
-function runPlainSide(task, folder, cli, timeoutSecs) {
-  const args =
-    cli === 'codex'
-      ? ['exec', '--dangerously-bypass-approvals-and-sandbox', task.prompt]
-      : ['-p', task.prompt, '--permission-mode', 'bypassPermissions', '--output-format', 'json'];
-  const res = spawnSync(cli, args, {
+// npm's Windows command shims need a shell. Open the installed package entry point directly.
+export function windowsPlainCommand(cli, directories, exists = existsSync) {
+  const entries = cli === 'codex' ? ['@openai/codex/bin/codex.js']
+    : ['@anthropic-ai/claude-code/bin/claude.exe', '@anthropic-ai/claude-code/cli.js'];
+  for (const directory of directories.filter(isAbsolute)) {
+    const exe = join(directory, cli + '.exe');
+    if (exists(exe)) return [exe];
+    if (!exists(join(directory, cli + '.cmd'))) continue;
+    for (const name of entries) {
+      const path = join(directory, 'node_modules', name);
+      if (exists(path)) return name.endsWith('.js') ? [process.execPath, path] : [path];
+    }
+  }
+  throw new Error(`Cannot find the ${cli} executable or npm installation on PATH`);
+}
+
+export function plainArgs(prompt, { cli, mode, vendor, model, effort }) {
+  const args = cli === 'codex'
+    ? ['exec', '--dangerously-bypass-approvals-and-sandbox', '--skip-git-repo-check']
+    : ['-p', '--permission-mode', 'bypassPermissions', '--output-format', 'json'];
+  if (mode === 'plain' || cli === vendor) {
+    if (model) args.push('--model', model);
+    if (effort && cli === 'codex') args.push('-c', `model_reasoning_effort=${JSON.stringify(effort)}`);
+    if (effort && cli === 'claude') args.push('--effort', effort);
+  }
+  return [...args, prompt];
+}
+
+function runPlainSide(task, folder, opts) {
+  const started = performance.now();
+  const [program, ...prefix] = opts.command;
+  const res = spawnSync(program, [...prefix, ...plainArgs(task.prompt, opts)], {
     cwd: folder,
     windowsHide: true,
     encoding: 'utf8',
-    timeout: timeoutSecs * 1000,
+    timeout: opts.timeoutSecs * 1000,
     maxBuffer: 16 << 20,
   });
+  if (res.error && res.error.code !== 'ETIMEDOUT') throw res.error;
+  const tookMs = Math.round(performance.now() - started);
   const claimedDone = res.status === 0;
   const proof = verifyTask(task, folder);
   return {
@@ -209,6 +237,8 @@ function runPlainSide(task, folder, cli, timeoutSecs) {
     session: task.session,
     exit: res.status,
     claimedDone,
+    tookMs,
+    error: claimedDone ? null : res.error?.message ?? (res.stderr || '').slice(-500),
     needsYou: false,
     proofPass: proof.pass,
     checks: proof.checks,
@@ -314,9 +344,15 @@ function main(argv) {
     const perRunUsd = Number(value('--per-run-usd') ?? 1.5);
     const model = value('--model');
     const effort = value('--effort');
+    if (effort && !['low', 'medium', 'high', 'xhigh'].includes(effort)) {
+      throw new Error('--effort must be low, medium, high, or xhigh');
+    }
     const outDir = resolve(value('--out') ?? join(tmpdir(), `faber-done-gate-run-${Date.now()}`));
     mkdirSync(outDir, { recursive: true });
 
+    const command = mode !== 'faber' && process.platform === 'win32'
+      ? windowsPlainCommand(cli, (process.env.PATH ?? '').split(delimiter))
+      : [cli];
     let faberExe = null;
     if (mode === 'faber' || mode === 'both') {
       console.log('Building faber-engine example done_gate_turn...');
@@ -331,7 +367,7 @@ function main(argv) {
         mkdirSync(work, { recursive: true });
         materialize(work, task.starterFiles);
         console.log(`Running plain ${cli} on ${task.id}...`);
-        const row = runPlainSide(task, work, cli, timeoutSecs);
+        const row = runPlainSide(task, work, { command, cli, mode, vendor, model, effort, timeoutSecs });
         console.log(`  [plain] claimedDone=${row.claimedDone} proofPass=${row.proofPass}`);
         plainRows.push(row);
       }
@@ -347,7 +383,7 @@ function main(argv) {
       }
     }
 
-    const payload = { mode, cli, vendor, at: new Date().toISOString(), plainRows, faberRows };
+    const payload = { mode, cli, vendor, model: model ?? null, effort: effort ?? null, timeoutSecs, perRunUsd, at: new Date().toISOString(), plainRows, faberRows };
     writeFileSync(join(outDir, 'results.json'), JSON.stringify(payload, null, 2));
     const md =
       mode === 'both'

@@ -8,10 +8,12 @@ import {
   comparisonScorecard,
   parseCargoExecutable,
   parseFaberOutput,
+  plainArgs,
   resolveRunMode,
   scorecard,
   selectTasks,
   validateAll,
+  windowsPlainCommand,
 } from './done-gate.mjs';
 
 test('done-gate eval holds 20 distinct real-session tasks with AGENTS.md proof commands', () => {
@@ -90,4 +92,25 @@ test('cargo executable parser, faber receipt parser, and run mode resolution han
   assert.equal(resolveRunMode(['--run', '--mode', 'faber']), 'faber');
   assert.equal(resolveRunMode(['--run', '--mode', 'both']), 'both');
   assert.throws(() => resolveRunMode(['--run', '--mode', 'invalid']));
+});
+
+test('plain runners pin the requested model and effort only for their own provider', () => {
+  const opts = { cli: 'codex', vendor: 'codex', mode: 'both', model: 'model-a', effort: 'medium' };
+  const prompt = 'Fix the fixture';
+  assert.deepEqual(plainArgs(prompt, opts).slice(-5), ['--model', 'model-a', '-c', 'model_reasoning_effort="medium"', prompt]);
+  assert.deepEqual(plainArgs(prompt, { ...opts, cli: 'claude', mode: 'plain' }).slice(-5),
+    ['--model', 'model-a', '--effort', 'medium', prompt]);
+  assert.ok(!plainArgs(prompt, { ...opts, vendor: 'auto' }).includes('model-a'));
+  assert.ok(!plainArgs(prompt, { ...opts, model: undefined, effort: undefined }).includes('-c'));
+});
+
+test('Windows plain runs open native and npm executables directly and reject a missing provider', () => {
+  const dir = tmpdir();
+  const exists = (...names) => (file) => names.some((name) => file === join(dir, name));
+  assert.deepEqual(windowsPlainCommand('codex', [dir], exists('codex.exe')), [join(dir, 'codex.exe')]);
+  const claude = 'node_modules/@anthropic-ai/claude-code/bin/claude.exe';
+  assert.deepEqual(windowsPlainCommand('claude', [dir], exists('claude.cmd', claude)), [join(dir, claude)]);
+  const codex = 'node_modules/@openai/codex/bin/codex.js';
+  assert.deepEqual(windowsPlainCommand('codex', [dir], exists('codex.cmd', codex)), [process.execPath, join(dir, codex)]);
+  assert.throws(() => windowsPlainCommand('claude', [dir], exists('claude.cmd')), /Cannot find/);
 });

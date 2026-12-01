@@ -21,4 +21,6 @@ Each task supplies an `AGENTS.md` with `## Proof commands` (`node --test`), a bu
   - Head-to-head (Plain CLI vs. Faber's R599 hard done gate via `engine/examples/done_gate_turn.rs`):
     `node scripts/bench/done-gate.mjs --run --faber --plain claude [--vendor claude|codex|auto] [--only id,id] [--out <dir>]`
   - Faber only: `--run --mode faber --vendor claude`
+  - Pin the model and reasoning effort with `--model <id> --effort <level>`. Both sides use them when the providers match. For a mixed or auto-provider comparison they apply only to Faber. Plain-only runs apply them to the plain CLI.
+  - The JSON records the requested settings and each side's elapsed time before hidden checks. The spending limit and cost estimate cover only Faber.
   - Writes `results.json` and `scorecard.md` counting claimed `"done"`, reported `needs_you`, false `"done"`, proof repair asks, and solved tasks.
