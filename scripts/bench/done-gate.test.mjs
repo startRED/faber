@@ -10,6 +10,7 @@ import {
   parseFaberOutput,
   plainArgs,
   resolveRunMode,
+  runOrder,
   scorecard,
   selectTasks,
   validateAll,
@@ -81,6 +82,26 @@ test('scorecard and comparisonScorecard count false done, reported needs_you, an
   assert.match(cmp, /\| False "done" \| \*\*1\/2\*\* \| \*\*0\/2\*\* \|/);
   assert.match(cmp, /\| 01-fee-overflow \| Skin-Sniper v2 \| FALSE DONE \| NEEDS USER \| 3 \|/);
   assert.match(cmp, /\| 02-currency-and-fee-default \| Skin-Sniper v2 \| PASS \| PASS \| 1 \|/);
+});
+
+test('scorecards distinguish elapsed time from measured replies and leave unknown timings empty', () => {
+  const row = { id: 'one', project: 'Sample', checks: [] };
+  const plain = [{ ...row, tookMs: 1000 }, { ...row, id: 'two', tookMs: 3000 }];
+  const faber = [{ ...row, tookMs: 10000, replyMs: 0 }, { ...row, id: 'two', tookMs: 12000, replyMs: null }];
+  const paired = comparisonScorecard(plain, faber);
+  assert.ok(paired.includes('| Median elapsed time | 2.0 s (2/2) | 11.0 s (2/2) |'));
+  assert.ok(paired.includes('| Median time in assistant replies | — | 0.0 s (1/2) |'));
+  assert.ok(scorecard(faber).includes('Median time in assistant replies: 0.0 s (1/2)'));
+  assert.ok(!comparisonScorecard([row], [row]).includes('Median'), 'older rows have no timer');
+});
+
+test('paired scheduling can alternate the first runner without changing the task set or legacy order', () => {
+  const tasks = selectTasks('05-double-buy-5xx,13-bandit-expected-value,17-lock-stale-pid-backoff');
+  const schedule = (mode, alternate) => tasks.map((_, index) => runOrder(mode, index, alternate));
+  assert.deepEqual(schedule('both', true), [['plain', 'faber'], ['faber', 'plain'], ['plain', 'faber']]);
+  assert.deepEqual(schedule('both', false), Array(3).fill(['plain', 'faber']));
+  assert.deepEqual(schedule('faber', false), Array(3).fill(['faber']));
+  assert.deepEqual(schedule('plain', false), Array(3).fill(['plain']));
 });
 
 test('cargo executable parser, faber receipt parser, and run mode resolution handle edge cases', () => {

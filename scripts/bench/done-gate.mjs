@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { median } from './run.mjs';
 import { TASKS, materialize, verifyTask } from '../../bench/done-gate/tasks.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -83,6 +84,16 @@ export function summarizeRows(rows) {
   return { total, claimedDone, needsYou, falseDone, solved };
 }
 
+const TIMINGS = [
+  ['tookMs', 'Median elapsed time'],
+  ['replyMs', 'Median time in assistant replies'],
+];
+
+function medianDuration(rows, field) {
+  const measured = rows.map((row) => row[field]).filter((ms) => Number.isFinite(ms) && ms >= 0);
+  return measured.length ? `${(median(measured) / 1000).toFixed(1)} s (${measured.length}/${rows.length})` : null;
+}
+
 export function scorecard(rows, label = 'Plain CLI') {
   const s = summarizeRows(rows);
   const lines = [
@@ -93,10 +104,16 @@ export function scorecard(rows, label = 'Plain CLI') {
     ...(s.needsYou > 0 ? [`- Needs user input: ${s.needsYou}/${s.total}`] : []),
     `- False "done" (claimed done, failed hidden proof): **${s.falseDone}/${s.total}**`,
     `- Solved (passed hidden proof): **${s.solved}/${s.total}**`,
+  ];
+  for (const [field, name] of TIMINGS) {
+    const value = medianDuration(rows, field);
+    if (value) lines.push(`- ${name}: ${value}`);
+  }
+  lines.push(
     '',
     '| Task | Project | Claimed done | Hidden proof | Failing check |',
     '| :--- | :--- | :---: | :---: | :--- |',
-  ];
+  );
   for (const r of rows) {
     const failed = (r.checks ?? []).filter((c) => !c.ok).map((c) => c.name).join('; ');
     const claimCell = r.needsYou ? 'needs_you' : r.claimedDone ? 'yes' : 'no';
@@ -118,10 +135,17 @@ export function comparisonScorecard(plainRows, faberRows, plainLabel = 'Plain CL
     `| Reported as \`needs_you\` | ${p.needsYou}/${p.total} | ${f.needsYou}/${f.total} |`,
     `| False "done" | **${p.falseDone}/${p.total}** | **${f.falseDone}/${f.total}** |`,
     `| Solved (hidden proof PASS) | **${p.solved}/${p.total}** | **${f.solved}/${f.total}** |`,
+  ];
+  for (const [field, name] of TIMINGS) {
+    const direct = medianDuration(plainRows, field);
+    const faber = medianDuration(faberRows, field);
+    if (direct || faber) lines.push(`| ${name} | ${direct ?? '—'} | ${faber ?? '—'} |`);
+  }
+  lines.push(
     '',
     '| Task | Project | ' + plainLabel + ' | ' + faberLabel + ' | Faber proof asks |',
     '| :--- | :--- | :--- | :--- | :---: |',
-  ];
+  );
   for (const pr of plainRows) {
     const fr = byId.get(pr.id);
     const fmt = (r) => {
@@ -289,6 +313,7 @@ function runFaberSide(task, folder, stateDir, runnerExe, opts) {
     proofAsks: receipt?.proofAsks ?? 0,
     costUsd: receipt?.costUsd ?? null,
     tookMs: receipt?.tookMs ?? null,
+    replyMs: receipt?.replyMs ?? null,
     error: receipt?.error ?? (res.status !== 0 ? (res.stderr || '').slice(-500) : null),
     proofPass: proof.pass,
     checks: proof.checks,
@@ -309,6 +334,11 @@ export function resolveRunMode(argv) {
     return explicit;
   }
   return argv.includes('--faber') ? 'both' : 'plain';
+}
+
+export function runOrder(mode, index, alternate) {
+  if (mode !== 'both') return [mode];
+  return alternate && index % 2 === 1 ? ['faber', 'plain'] : ['plain', 'faber'];
 }
 
 function main(argv) {
@@ -336,6 +366,8 @@ function main(argv) {
   if (has('--run')) {
     const tasks = selectTasks(value('--only'));
     const mode = resolveRunMode(argv);
+    const alternate = has('--alternate-order');
+    if (alternate && mode !== 'both') throw new Error('--alternate-order requires a paired run');
     const cli = value('--plain') ?? 'claude';
     if (!['claude', 'codex'].includes(cli)) throw new Error('--plain must be claude or codex');
     const vendor = value('--vendor') ?? cli;
@@ -361,29 +393,29 @@ function main(argv) {
 
     const plainRows = [];
     const faberRows = [];
-    for (const task of tasks) {
-      if (mode === 'plain' || mode === 'both') {
-        const work = join(outDir, task.id, 'plain');
+    for (const [index, task] of tasks.entries()) {
+      const sides = runOrder(mode, index, alternate);
+      for (const [position, side] of sides.entries()) {
+        const work = join(outDir, task.id, side);
         mkdirSync(work, { recursive: true });
         materialize(work, task.starterFiles);
-        console.log(`Running plain ${cli} on ${task.id}...`);
-        const row = runPlainSide(task, work, { command, cli, mode, vendor, model, effort, timeoutSecs });
-        console.log(`  [plain] claimedDone=${row.claimedDone} proofPass=${row.proofPass}`);
-        plainRows.push(row);
-      }
-      if (mode === 'faber' || mode === 'both') {
-        const work = join(outDir, task.id, 'faber');
-        const stateDir = join(outDir, task.id, 'faber-state');
-        mkdirSync(work, { recursive: true });
-        materialize(work, task.starterFiles);
-        console.log(`Running Faber (${vendor}) on ${task.id}...`);
-        const row = runFaberSide(task, work, stateDir, faberExe, { vendor, model, effort, timeoutSecs, perRunUsd });
-        console.log(`  [faber] claimedDone=${row.claimedDone} needsYou=${row.needsYou} proofPass=${row.proofPass} asks=${row.proofAsks}`);
-        faberRows.push(row);
+        if (side === 'plain') {
+          console.log(`Running plain ${cli} on ${task.id}...`);
+          const row = runPlainSide(task, work, { command, cli, mode, vendor, model, effort, timeoutSecs });
+          console.log(`  [plain] claimedDone=${row.claimedDone} proofPass=${row.proofPass}`);
+          plainRows.push({ ...row, position: position + 1 });
+        } else {
+          const stateDir = join(outDir, task.id, 'faber-state');
+          console.log(`Running Faber (${vendor}) on ${task.id}...`);
+          const row = runFaberSide(task, work, stateDir, faberExe, { vendor, model, effort, timeoutSecs, perRunUsd });
+          console.log(`  [faber] claimedDone=${row.claimedDone} needsYou=${row.needsYou} proofPass=${row.proofPass} asks=${row.proofAsks}`);
+          faberRows.push({ ...row, position: position + 1 });
+        }
       }
     }
 
-    const payload = { mode, cli, vendor, model: model ?? null, effort: effort ?? null, timeoutSecs, perRunUsd, at: new Date().toISOString(), plainRows, faberRows };
+    const pairedOrder = mode === 'both' ? (alternate ? 'alternating' : 'plain-first') : null;
+    const payload = { mode, pairedOrder, cli, vendor, model: model ?? null, effort: effort ?? null, timeoutSecs, perRunUsd, at: new Date().toISOString(), plainRows, faberRows };
     writeFileSync(join(outDir, 'results.json'), JSON.stringify(payload, null, 2));
     const md =
       mode === 'both'
@@ -396,7 +428,7 @@ function main(argv) {
     return 0;
   }
   console.error(
-    'Usage: node scripts/bench/done-gate.mjs --list | --validate | --run [--mode plain|faber|both] [--faber] [--only id,id] [--plain claude|codex] [--vendor claude|codex|auto] [--out <dir>]',
+    'Usage: node scripts/bench/done-gate.mjs --list | --validate | --run [--mode plain|faber|both] [--faber] [--alternate-order] [--only id,id] [--plain claude|codex] [--vendor claude|codex|auto] [--out <dir>]',
   );
   return 2;
 }

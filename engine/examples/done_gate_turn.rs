@@ -165,6 +165,14 @@ fn status_name(status: Option<Status>) -> &'static str {
     }
 }
 
+/// Preserve absent timings for interrupted or older replies instead of reporting a partial sum.
+fn reply_ms(replies: &[&Message]) -> Option<u64> {
+    if replies.is_empty() {
+        return None;
+    }
+    replies.iter().try_fold(0_u64, |sum, reply| sum.checked_add(reply.took?))
+}
+
 fn tail_chars(text: &str, max: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= max { text.to_string() } else { chars[chars.len() - max..].iter().collect() }
@@ -252,6 +260,7 @@ async fn run(args: Args) -> Result<serde_json::Value, String> {
         "turns": replies.len(),
         "proofAsks": proof_asks,
         "tookMs": started.elapsed().as_millis() as u64,
+        "replyMs": reply_ms(&replies),
         "costUsd": cost_usd,
         "timedOut": timed_out,
         "capped": capped,
@@ -275,5 +284,24 @@ async fn main() {
             eprintln!("{error}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reply_time_requires_every_turn_and_preserves_zero() {
+        let reply = |took| {
+            let mut m = Message::new("r".into(), Role::Assistant, String::new(), 0);
+            m.took = took;
+            m
+        };
+        assert_eq!(reply_ms(&[]), None);
+        assert_eq!(reply_ms(&[&reply(Some(0))]), Some(0));
+        assert_eq!(reply_ms(&[&reply(Some(250)), &reply(Some(500))]), Some(750));
+        assert_eq!(reply_ms(&[&reply(Some(250)), &reply(None)]), None);
+        assert_eq!(reply_ms(&[&reply(Some(u64::MAX)), &reply(Some(1))]), None);
     }
 }

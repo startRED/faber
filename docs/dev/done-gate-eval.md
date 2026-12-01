@@ -27,8 +27,10 @@ The manual credential task names its existing setter, `setManualCookie`. Its pro
   - Head-to-head (Plain CLI vs. Faber's R599 hard done gate via `engine/examples/done_gate_turn.rs`):
     `node scripts/bench/done-gate.mjs --run --faber --plain claude [--vendor claude|codex|auto] [--only id,id] [--out <dir>]`
   - Faber only: `--run --mode faber --vendor claude`
+  - Use `--alternate-order` with a paired run to start the direct CLI on the first selected task and Faber on the second, alternating thereafter. The default is direct first on every pair. The JSON records the schedule and the 1-based position of each execution within its task.
   - Pin the model and reasoning effort with `--model <id> --effort <level>`. Both sides use them when the providers match. For a mixed or auto-provider comparison they apply only to Faber. Plain-only runs apply them to the plain CLI.
   - The JSON records the requested settings and each side's elapsed time before hidden checks. The spending limit and cost estimate cover only Faber.
+  - Scorecards show median elapsed time before hidden grading, including the number of timed runs. Faber also reports `replyMs`, the sum of its recorded assistant reply durations for that task. This includes tool use. It is unavailable if any reply lacks a timer. Project setup, time between turns, the final grace period and shutdown are outside these reply timers. Direct CLI runs only expose elapsed time.
   - Writes `results.json` and `scorecard.md` counting claimed `"done"`, reported `needs_you`, false `"done"`, proof repair asks, and solved tasks.
 
 ## December 1, 2026 paired run
@@ -37,12 +39,12 @@ At [`c41537465`](https://github.com/startRED/faber/commit/c415374654382733cc45c0
 Both passed on 17, only Faber on 0, only direct Codex on 1, and neither on 2. [All 40 execution rows](../../bench/done-gate/measurements/2026-12-01.csv)
 
 - Both requested `gpt-6.1-sol` at medium effort. One attempt per task and setup, direct first, same starter and prompt, 300-second timeout. These small tasks were selected from known past bugs.
-- Median elapsed time was 36.8 s direct and 56.9 s in Faber. The runner can wait eight seconds for follow-up work after a Faber reply. Hidden grading ran outside the timers. Other local jobs shared the machine.
+- Median elapsed time was 36.8 s direct and 56.9 s in Faber. The runner can wait eight seconds for follow-up work after a Faber reply. Across the 20 saved conversations, median assistant reply time was 47.9 s, including tools. The median per-task time outside the reply was 8.7 s. The 24 recorded Verify calls took a median of 0.33 s per task, summed within each task. Direct CLI reply timers were unavailable. Hidden grading ran outside the timers. Other local jobs shared the machine.
 - Faber completed 20/20 tasks in one model turn and recorded 0 proof repair requests. Its ledger reported an estimated US$1.9086 across 20 runs. Direct cost was unmeasured.
 - Case 09's original starter omitted the parsed response fields supplied by the hidden grader. Both submissions failed that fixture and passed a two-redirect replay with standard HTTP headers. The original verdicts stand. [Later fixture documentation](https://github.com/startRED/faber/commit/08c55b21507b35d2c3aaffb0bcbd1987906bf719)
 - Case 17 passed only on direct Codex. Faber handled a thrown probe error but missed the returned status shown by the existing interface. In a separate local replay, direct Codex handled both forms.
 - In case 19 both submissions identified the missing target and source, but named the source field `file`; the grader required `from`. The prompt specified no output field names. Both original failures stand.
 - The hidden verdicts and check names were replayed against all 40 saved folders. Raw result SHA-256: `214307d1d35ad0e8ae8c5a662e6a3efd3af5bc4d34b64000a529959cbce829e7`.
 
-In the CSV, `hidden` is the primary pass/fail verdict. Direct `claimed` uses exit zero as a proxy, while Faber reads the structured wrap-up. `ms` is elapsed time before hidden grading. Empty fields are unavailable or inapplicable.
+In the CSV, `hidden` is the primary pass/fail verdict. Direct `claimed` uses exit zero as a proxy, while Faber reads the structured wrap-up. `ms` is elapsed time before hidden grading. For Faber, `replyMs` comes from the stored reply timer. `verifyCalls` counts Verify calls and `verifyMs` adds their non-overlapping start-to-end intervals. Empty fields are unavailable or inapplicable.
 The exploratory `protected` field counts a passing solution whose own tests pass on its final code and report an assertion failure when only the original implementation is restored. Two direct-side suites timed out at 18 seconds after the original code was restored, one after reporting an assertion failure. Neither counted. This additional rule was recorded during the run before the complete score was available.
