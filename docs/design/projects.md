@@ -169,9 +169,10 @@ in R215 (task 060). What stays:
 
 ### How checks run
 
-A project's checks (the commands confirmed in Settings > Projects, R137) run through Faber's `verify` tool as the
-person's own process (`proc::spawn_check`): no window, its own kill-on-close job, below-normal priority on Windows, in
-the project's folder or the conversation's copy. They can do what the person can do there. The isolated proof runner of
-R138 (Low integrity, a sandboxed clone) left with the missions it served (R215).
+Verify runs the project's confirmed checks (Settings > Projects, R137) in its folder or copy with the person's rights.
+On Windows, `proc::spawn_check` uses a windowless, below-normal priority process in a kill-on-close job.
+R215 retired R138's Low integrity sandboxed clone with missions.
+
+After edits, passed or unchanged Verify commands are receipts. Skipped commands are excluded. An unavailable optional review goes in the result. Required reviews stay pending.
 
 Change outlines, the selected region and failed checks per part: [request map](request-map.md).

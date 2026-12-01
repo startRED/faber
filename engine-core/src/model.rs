@@ -147,6 +147,13 @@ pub struct ThinkingMark {
     pub steps: usize,
 }
 
+/// Verifier-owned command identities, independent of the shortened transcript that the driver returns.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VerifyChecks {
+    pub passed: Vec<String>,
+    pub failed: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolUse {
     pub id: String,
@@ -162,6 +169,9 @@ pub struct ToolUse {
     pub interrupted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// Command verdicts taken from the verifier before the CLI shortens its report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verify_checks: Option<Arc<VerifyChecks>>,
     /// Masked end of an oversized failure, kept for a selected-step read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_tail: Option<Arc<str>>,
@@ -1203,6 +1213,7 @@ impl Message {
         self.visual_files.clear();
         // A subagent's words are loaded when its side chat opens (`Engine::child_words`), so they never ride in every update.
         for call in self.tools.iter_mut().flatten() {
+            call.verify_checks = None;
             call.failure_tail = None;
             call.exit_code = None;
             if !call.words.is_empty() {

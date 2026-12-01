@@ -132,6 +132,14 @@ async fn the_agent_runs_the_project_s_own_checks_and_reads_what_failed() {
     let c = engine.state().conversations.into_iter().next().unwrap();
     let reply = engine.open(&c.id).unwrap().messages.last().cloned().unwrap();
     assert!(reply.tools.unwrap().iter().any(|t| t.name == faber_engine::verify::TOOL));
+    engine
+        .view_conversation(&c.id, |conversation, _| {
+            let tool = conversation.messages.last().unwrap().tools.as_ref().unwrap().iter().find(|t| t.id == "toolu_v").unwrap();
+            let checks = tool.verify_checks.as_deref().expect("the verifier records commands before the driver returns its preview");
+            assert_eq!(checks.passed, ["cargo fmt --all --check"]);
+            assert_eq!(checks.failed, ["npm run lint"]);
+        })
+        .unwrap();
     engine.shutdown();
 }
 

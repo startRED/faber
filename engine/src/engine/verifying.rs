@@ -101,6 +101,21 @@ impl Core {
             let Some(core) = me.upgrade() else { return };
             let mut core = core.lock().unwrap_or_else(|e| e.into_inner());
             core.record_part_check(&conv, part.as_ref(), &outcome);
+            if !outcome.checks.is_empty()
+                && core.live.get(&conv).is_some_and(|live| live.sid == sid)
+                && let Some(tool) =
+                    core.turn(&conv).and_then(|m| m.tools.as_mut()?.iter_mut().find(|t| t.id == call && t.name == crate::nudge::TOOL))
+            {
+                let mut checks = crate::model::VerifyChecks::default();
+                for check in &outcome.checks {
+                    match check.verdict {
+                        verify::Verdict::Passed | verify::Verdict::Unchanged => checks.passed.push(check.command.clone()),
+                        verify::Verdict::Failed | verify::Verdict::NotFinished => checks.failed.push(check.command.clone()),
+                        verify::Verdict::LeftOut => {}
+                    }
+                }
+                tool.verify_checks = Some(Arc::new(checks));
+            }
             core.answer_verify(&conv, sid, &call, outcome.ok(), outcome.text());
             core.rewind_checks_ended(&conv);
         });

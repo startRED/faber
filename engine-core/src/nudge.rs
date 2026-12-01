@@ -102,7 +102,8 @@ pub fn stronger_model(now: &Pick, allowed: &[Profile]) -> Option<(Pick, f32)> {
 // ponytail: command-line phrases read in the program position of each command segment; a check hidden in a script
 // (`make ci`) is not seen, and so is anything this small reader does not understand (substitution, subshells,
 // heredocs, an open quote). Better than a nudge nobody can trust, and a list the router could own later.
-const CHECKS: [&[&str]; 14] = [
+const CHECKS: [&[&str]; 15] = [
+    &["node", "--test"],
     &["cargo", "test"],
     &["cargo", "t"],
     &["cargo", "build"],
@@ -597,6 +598,7 @@ mod tests {
             input,
             ok,
             output: None,
+            verify_checks: None,
             failure_tail: None,
             exit_code: None,
             declined: false,

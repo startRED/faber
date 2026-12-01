@@ -41,6 +41,7 @@ pub fn refusals(c: &Conversation) -> usize {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    Verify,
     Check,
     Run,
     Look,
@@ -139,6 +140,36 @@ fn script(tool: &ToolUse) -> Option<Cow<'_, str>> {
     Some(crate::nudge::native_powershell(tool).map_or(Cow::Borrowed(command), Cow::Owned))
 }
 
+/// Only successful Verify reports have exclusively verifier-authored rows. Drop a possibly clipped last row.
+fn verify_commands(tool: &ToolUse) -> Vec<String> {
+    if let Some(commands) = tool.verify_checks.as_deref() {
+        return commands.passed.clone();
+    }
+    let report = tool.output.as_deref().unwrap_or_default();
+    let report = if report.chars().nth(crate::events::TOOL_OUTPUT_CHARS - 1).is_some() {
+        report.rsplit_once('\n').map_or("", |(whole, _)| whole)
+    } else {
+        report
+    };
+    report
+        .lines()
+        .skip(1)
+        .take_while(|line| !line.starts_with("The whole output"))
+        .filter_map(|line| {
+            line.strip_prefix("unchanged since it passed: ").or_else(|| {
+                let (command, duration) = line.strip_prefix("passed: ")?.rsplit_once(" (")?;
+                duration.ends_with(" s)").then_some(command)
+            })
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Declared checks run as whitespace-separated arguments. Keep argument and filename case intact.
+fn verify_key(command: &str) -> String {
+    command.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The receipt of one call, when it ended well: Faber's verify that ran checks, a command that exited cleanly (a check
 /// command counts as a check), or a page or screen opened.
 fn receipt(tool: &ToolUse) -> Option<Receipt> {
@@ -146,7 +177,8 @@ fn receipt(tool: &ToolUse) -> Option<Receipt> {
         return None;
     }
     if crate::nudge::judged(tool) == Some(true) {
-        return Some(Receipt { kind: Kind::Check, commands: vec!["verify".into()] });
+        let commands = verify_commands(tool);
+        return Some(Receipt { kind: Kind::Verify, commands });
     }
     if let Some(command) = crate::nudge::command(tool) {
         // Only what the clean exit covers counts (`crate::nudge::proven_segments`): never a command before `||`, nor the
@@ -202,11 +234,25 @@ pub(crate) fn check_verdict(tool: &ToolUse) -> Option<bool> {
 /// verify, or each check command its exit covers, without its redirections and with the folder a `cd` before it moved to
 /// (`cd api && npm test` and `cd web && npm test` are two checks; `cd` to the project's own folder changes nothing).
 fn check_keys(tool: &ToolUse, root: &str) -> Vec<String> {
-    if crate::nudge::judged(tool).is_some() {
-        return vec!["verify".into()];
+    if let Some(passed) = crate::nudge::judged(tool) {
+        let output = tool.output.as_deref().unwrap_or_default();
+        if !passed {
+            if let Some(checks) = &tool.verify_checks
+                && !checks.failed.is_empty()
+            {
+                return checks.failed.iter().map(|c| verify_key(c)).collect();
+            }
+            // Failure details can include a child's output. Only a later full Verify settles this aggregate failure.
+            return vec!["verify".into()];
+        }
+        let mut keys: Vec<_> = verify_commands(tool).iter().map(|c| verify_key(c)).collect();
+        if output.starts_with("Faber ran the full checks ") {
+            keys.push("verify".into());
+        }
+        return keys;
     }
     let Some(command) = crate::nudge::command(tool) else { return vec![] };
-    let plain = |words: &[String]| normal(&words.iter().take_while(|w| !w.contains(['>', '<'])).cloned().collect::<Vec<_>>().join(" "));
+    let plain = |words: &[String]| words.iter().take_while(|w| !w.contains(['>', '<'])).cloned().collect::<Vec<_>>().join(" ");
     let keys: Vec<String> = match crate::nudge::native_powershell(tool) {
         Some(script) => powershell_commands(&script)
             .unwrap_or_default()
@@ -217,7 +263,7 @@ fn check_keys(tool: &ToolUse, root: &str) -> Vec<String> {
         None => {
             let output = if tool.ok == Some(true) { tool.output.as_deref() } else { None };
             let covered = crate::nudge::proven_segments(command, output).unwrap_or_default();
-            let folder_of = |path: &str| normal(path.trim_end_matches(['/', '\\']));
+            let folder_of = |path: &str| path.trim_end_matches(['/', '\\']).to_owned();
             let root = folder_of(root);
             let mut folder = String::new();
             let mut keys = vec![];
@@ -231,21 +277,16 @@ fn check_keys(tool: &ToolUse, root: &str) -> Vec<String> {
             keys
         }
     };
-    if keys.is_empty() { vec![normal(command)] } else { keys }
+    if keys.is_empty() { vec![command.trim().to_owned()] } else { keys }
 }
 
-/// The checks after the last edit whose newest run failed, each failed call's checks together. A passing verify reruns
-/// the project's checks, so it settles every earlier failure; any other passing call settles only the checks it covered
-/// (`npm run lint` passing does not clear a failed `npm test`, and `npm test && npm run lint` passing clears both).
+/// Unsettled failures since the last edit. A passing Verify settles only the commands its report covers.
 fn failing_checks(after: &[&ToolUse], root: &str) -> Vec<Vec<String>> {
     let mut failures: Vec<Vec<String>> = vec![];
     for tool in after {
         let Some(passed) = check_verdict(tool) else { continue };
         let keys = check_keys(tool, root);
         if passed {
-            if keys.iter().any(|k| k == "verify") {
-                failures.clear();
-            }
             for failure in &mut failures {
                 failure.retain(|k| !keys.contains(k));
             }
@@ -256,6 +297,19 @@ fn failing_checks(after: &[&ToolUse], root: &str) -> Vec<Vec<String>> {
         }
     }
     failures
+}
+
+/// Remove the optional prose prefix without folding case-sensitive command arguments.
+fn named_command(text: &str) -> &str {
+    let text = text.trim().trim_matches('`').trim();
+    for prefix in ["run:", "ran ", "run "] {
+        if let Some(start) = text.get(..prefix.len())
+            && start.eq_ignore_ascii_case(prefix)
+        {
+            return text[prefix.len()..].trim().trim_matches('`');
+        }
+    }
+    text
 }
 
 /// Whether a proof the agent named matches a receipt: `verify` or `check` any passing check, `look` any page opened, and a
@@ -270,13 +324,17 @@ fn matches(proof: &str, receipts: &[Receipt]) -> bool {
     }
     let first = p.split([' ', ':', ',']).next().unwrap_or("");
     match first {
-        "verify" | "check" | "checks" => receipts.iter().any(|r| r.kind == Kind::Check),
+        "verify" | "check" | "checks" => receipts.iter().any(|r| matches!(r.kind, Kind::Check | Kind::Verify)),
         "look" | "looked" | "screenshot" => receipts.iter().any(|r| r.kind == Kind::Look),
-        _ => receipts
-            .iter()
-            .filter(|r| r.kind != Kind::Look)
-            .flat_map(|r| &r.commands)
-            .any(|c| (c.len() >= NAMED_CHARS && p.contains(c.as_str())) || (c.len() >= 3 && c.starts_with(p))),
+        _ => {
+            receipts.iter().any(|r| {
+                r.kind == Kind::Verify && r.commands.iter().any(|c| c.split_whitespace().eq(named_command(proof).split_whitespace()))
+            }) || receipts
+                .iter()
+                .filter(|r| matches!(r.kind, Kind::Run | Kind::Check))
+                .flat_map(|r| &r.commands)
+                .any(|c| (c.len() >= NAMED_CHARS && p.contains(c.as_str())) || (c.len() >= 3 && c.starts_with(p)))
+        }
     }
 }
 
@@ -429,16 +487,21 @@ fn matches_step_check(check: &str, receipts: &[Receipt]) -> bool {
     }
     let first = p.split([' ', ':', ',']).next().unwrap_or("");
     match first {
-        "verify" | "check" | "checks" => return receipts.iter().any(|r| r.kind == Kind::Check),
+        "verify" | "check" | "checks" => return receipts.iter().any(|r| matches!(r.kind, Kind::Check | Kind::Verify)),
         "look" | "looked" | "screenshot" => return receipts.iter().any(|r| r.kind == Kind::Look),
         _ => {}
     }
-    let parts: Vec<String> = p.split("&&").map(normal).filter(|s| !s.is_empty()).collect();
+    let parts: Vec<&str> = named_command(trimmed).split("&&").map(str::trim).filter(|s| !s.is_empty()).collect();
     if parts.is_empty() {
         return false;
     }
     parts.iter().all(|part| {
-        receipts.iter().filter(|r| r.kind != Kind::Look).flat_map(|r| &r.commands).any(|c| c == part || c.starts_with(&format!("{part} ")))
+        let normalized = normal(part);
+        receipts.iter().any(|r| match r.kind {
+            Kind::Verify => r.commands.iter().any(|c| c.split_whitespace().eq(part.trim_matches('`').split_whitespace())),
+            Kind::Run | Kind::Check => r.commands.iter().any(|c| c == &normalized || c.starts_with(&format!("{normalized} "))),
+            Kind::Look => false,
+        })
     })
 }
 
@@ -468,7 +531,7 @@ pub fn has_check_receipt_after_last_edit(c: &Conversation, root: &str) -> bool {
     if !failing_checks(&after, root).is_empty() {
         return false;
     }
-    after.iter().filter_map(|t| receipt(t)).any(|r| r.kind == Kind::Check)
+    after.iter().filter_map(|t| receipt(t)).any(|r| matches!(r.kind, Kind::Check | Kind::Verify))
 }
 
 /// The bounded tail of a failed check's output, kept short so repair turns get the exact error without bloating context.
@@ -532,8 +595,26 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
     let failing = failing_checks(&after, root);
     // A check that passed and then failed proves nothing: its newest run is the failure.
     let stale =
-        |t: &&&ToolUse| check_verdict(t) == Some(true) && check_keys(t, root).iter().any(|k| failing.iter().flatten().any(|f| f == k));
-    let receipts: Vec<Receipt> = after.iter().filter(|t| !stale(t)).filter_map(|t| receipt(t)).collect();
+        |t: &ToolUse| check_verdict(t) == Some(true) && check_keys(t, root).iter().any(|k| failing.iter().flatten().any(|f| f == k));
+    let receipts: Vec<Receipt> = after
+        .iter()
+        .filter_map(|tool| {
+            if crate::nudge::judged(tool) != Some(true) {
+                return if stale(tool) { None } else { receipt(tool) };
+            }
+            let mut result = receipt(tool)?;
+            if failing.iter().flatten().any(|key| key == "verify") {
+                return None;
+            }
+            if !failing.is_empty() {
+                result.commands.retain(|c| !failing.iter().flatten().any(|f| *f == verify_key(c)));
+                if result.commands.is_empty() {
+                    return None;
+                }
+            }
+            Some(result)
+        })
+        .collect();
     let failing_desc = failing_details(&after, &failing, root);
     let failed = !failing_desc.is_empty();
     let confirmed: Vec<bool> = summary.requirements.iter().map(|r| matches(&r.proof, &receipts)).collect();
@@ -692,6 +773,85 @@ mod tests {
                 "nothing ran after your last edit: no check, command or look"
             ]
         );
+    }
+
+    #[test]
+    fn verify_receipts_name_only_covered_commands_after_the_last_edit() {
+        let report = "Faber ran the fast checks of this folder in 0.2 s: 1 passed, 1 unchanged since it passed, 1 left out (no changed file it reads).\n\npassed: node --test (0.2 s)\nunchanged since it passed: npm run lint\nleft out: cargo test\n\nThe whole output is in .faber/verify/log.";
+        let verify = ToolUse { output: Some(report.into()), ..tool(crate::nudge::TOOL, json!({}), true) };
+        let requirements = summary(&[("suite", "node --test"), ("lint", "npm run lint"), ("native", "cargo test")]);
+        let assess_calls = |calls| assess(&conversation(calls), &requirements, "/w").unwrap().requirements;
+        let edit = || edit("/w/src/a.js");
+        assert_eq!(assess_calls(vec![edit(), verify.clone()]), [true, true, false]);
+        assert_eq!(assess_calls(vec![verify.clone(), edit()]), [false; 3]);
+        assert_eq!(assess_calls(vec![edit(), ToolUse { ok: Some(false), ..verify.clone() }]), [false; 3]);
+        let receipts = [receipt(&verify).unwrap()];
+        assert!(matches_step_check("node --test && npm run lint", &receipts));
+        assert!(!matches_step_check("node --test --watch", &receipts));
+        assert!(!matches_step_check("node --test && cargo test", &receipts));
+    }
+
+    #[test]
+    fn a_clipped_verify_preview_cannot_invent_or_drop_structured_commands() {
+        let prefix = format!("{}fast checks: 2 passed.\n", crate::nudge::RAN);
+        let last = "\nunchanged since it passed: node --test";
+        let preview = format!("{prefix}{}{last}", "x".repeat(crate::events::TOOL_OUTPUT_CHARS - prefix.len() - last.len()));
+        let mut verify = ToolUse { output: Some(preview), ..tool(crate::nudge::TOOL, json!({}), true) };
+        assert!(verify_commands(&verify).is_empty(), "a clipped legacy line cannot name a command");
+        verify.verify_checks = Some(
+            crate::model::VerifyChecks { passed: vec!["node --test integration.mjs".into(), "npm run lint".into()], failed: vec![] }.into(),
+        );
+        let a = assess(
+            &conversation(vec![edit("/w/a.js"), verify]),
+            &summary(&[("full", "node --test"), ("specific", "node --test integration.mjs"), ("lint", "npm run lint")]),
+            "/w",
+        )
+        .unwrap();
+        assert_eq!(a.requirements, [false, true, true]);
+    }
+
+    #[test]
+    fn skipped_checks_do_not_revive_stale_verify_receipts() {
+        let verify = |rows: &str| ToolUse {
+            output: Some(format!("Faber ran the fast checks of this folder in 1.0 s:\n\n{rows}")),
+            ..tool(crate::nudge::TOOL, json!({}), true)
+        };
+        let suite = verify("passed: node --test (0.2 s)");
+        let lint = verify("passed: npm run lint (0.1 s)\nleft out: node --test");
+        let mut calls = vec![edit("/w/a.js"), suite.clone(), bash("node --test", false), lint];
+        let requirements = summary(&[("suite", "node --test"), ("lint", "npm run lint")]);
+        let a = assess(&conversation(calls.clone()), &requirements, "/w").unwrap();
+        assert!(a.proof.failed);
+        assert_eq!(a.requirements, [false, true]);
+        calls.push(suite);
+        let a = assess(&conversation(calls), &requirements, "/w").unwrap();
+        assert!(!a.proof.failed);
+        assert_eq!(a.requirements, [true, true]);
+    }
+
+    #[test]
+    fn fast_verify_settles_only_the_same_failed_command() {
+        let check = "node --test A.mjs";
+        let failed = ToolUse {
+            verify_checks: Some(crate::model::VerifyChecks { passed: vec![], failed: vec![check.into()] }.into()),
+            output: Some("Faber ran the fast checks: 1 failed".into()),
+            ..tool(crate::nudge::TOOL, json!({}), false)
+        };
+        let pass = |command: &str| ToolUse {
+            output: Some(format!("Faber ran the fast checks: 1 passed\n\npassed: {command} (0.2 s)")),
+            ..tool(crate::nudge::TOOL, json!({}), true)
+        };
+        for failure in [failed, bash(check, false)] {
+            let mut calls = vec![edit("/w/a.js"), pass(check), failure, pass("node --test a.mjs")];
+            let req = summary(&[("suite A", check)]);
+            let a = assess(&conversation(calls.clone()), &req, "/w").unwrap();
+            assert!(a.proof.failed);
+            assert_eq!(a.requirements, [false]);
+            calls.push(pass("node  --test   A.mjs"));
+            let a = assess(&conversation(calls), &req, "/w").unwrap();
+            assert!(!a.proof.failed);
+            assert_eq!(a.requirements, [true]);
+        }
     }
 
     #[test]

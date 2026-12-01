@@ -3683,6 +3683,7 @@ impl Core {
                         input,
                         ok: None,
                         output: None,
+                        verify_checks: None,
                         failure_tail: None,
                         exit_code: None,
                         declined: false,

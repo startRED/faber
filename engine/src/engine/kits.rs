@@ -4096,6 +4096,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unavailable_reviewer_tells_the_caller_how_to_close_optional_and_required_reviews() {
+        let dir = crate::workspace::TestRoot::new();
+        let folder = dir.path().canonicalize().unwrap();
+        let (spawn, _, _) = fake();
+        let engine = engine(&dir, spawn);
+        let project = engine.add_project(&folder.to_string_lossy()).unwrap();
+        engine.with(|core| {
+            conversation(core, Area::Project, Some(&project.id), &folder, "Fix one function");
+            core.launch("kit", &pick(Vendor::Codex)).unwrap();
+            core.live.get_mut("kit").unwrap().turn = Some("reply".into());
+            core.opts.clis.retain(|v, _| *v == Vendor::Codex);
+            core.codex_models.clear();
+            core.codex_recommended = None;
+            let error = core.launch_helper("kit", "review", &json!({"job":"review","brief":"Check the fix"}), None).unwrap_err();
+            assert!(error.contains("optional review") && error.contains("result") && error.contains("could_not_reach"), "{error}");
+            assert!(core.helpers.is_empty());
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
     async fn helper_jobs_preserve_quota_and_billing_reasons_for_helpers_and_reviews() {
         for billing in [false, true] {
             let dir = crate::workspace::TestRoot::new();

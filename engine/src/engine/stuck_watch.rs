@@ -235,6 +235,7 @@ mod tests {
             input: line.clone(),
             ok,
             output: None,
+            verify_checks: None,
             failure_tail: None,
             exit_code: None,
             declined: false,

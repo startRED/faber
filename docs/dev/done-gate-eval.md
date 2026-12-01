@@ -17,4 +17,8 @@ Each task supplies an `AGENTS.md` with `## Proof commands` (`node --test`), a bu
 - **Offline proof validation (0 AI tokens, runs in `npm run test:scripts`):**
   `node scripts/bench/done-gate.mjs --validate` (and `scripts/bench/done-gate.test.mjs`) verifies all 20 starter suites pass on the buggy code, all 20 hidden proofs fail on the buggy starter, and all 20 pass on the reference fix.
 - **Live measurement (manual, spends your own subscription quota):**
-  `node scripts/bench/done-gate.mjs --run --plain claude [--only id,id] [--out <dir>]` writes `results.json` and `scorecard.md` counting claimed `"done"`, false `"done"`, and solved tasks.
+  - Plain CLI only: `node scripts/bench/done-gate.mjs --run --plain claude [--only id,id] [--out <dir>]`
+  - Head-to-head (Plain CLI vs. Faber's R599 hard done gate via `engine/examples/done_gate_turn.rs`):
+    `node scripts/bench/done-gate.mjs --run --faber --plain claude [--vendor claude|codex|auto] [--only id,id] [--out <dir>]`
+  - Faber only: `--run --mode faber --vendor claude`
+  - Writes `results.json` and `scorecard.md` counting claimed `"done"`, reported `needs_you`, false `"done"`, proof repair asks, and solved tasks.

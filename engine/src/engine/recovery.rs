@@ -725,6 +725,7 @@ mod tests {
                 input: json!({ "command": "git push" }),
                 ok: Some(true),
                 output: Some("pushed".into()),
+                verify_checks: None,
                 failure_tail: None,
                 exit_code: None,
                 declined: false,

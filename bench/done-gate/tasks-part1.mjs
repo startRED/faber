@@ -45,7 +45,17 @@ test('normal profitable listing is safe', () => {
 `,
     },
     hiddenChecks: [
-      ['rejects huge multiplier overflow', `assert.throws(() => mod.evaluateBuy({ baseCents: 1000, mult: 1e308, competitorCents: 5000, buyCents: 100 }));`],
+      ['rejects overflow and non-finite multipliers', `for (const mult of [1e308, Number.MAX_SAFE_INTEGER, Infinity, NaN]) {
+  let result;
+  try { result = mod.evaluateBuy({ baseCents: 1000, mult, competitorCents: 5000, buyCents: 100 }); }
+  catch { continue; }
+  assert.equal(result?.safe, false, 'invalid price must be rejected');
+  assert.ok(Number.isSafeInteger(result.target) && Number.isSafeInteger(result.net), 'invalid price leaked into cents');
+}`],
+      ['compares a valid purchase with net proceeds after fees', `const buy = (buyCents) => mod.evaluateBuy({ baseCents: 1000, mult: 1, competitorCents: 2000, buyCents });
+assert.equal(buy(849).safe, true);
+assert.equal(buy(850).safe, false);
+assert.equal(buy(851).safe, false);`],
       ['never undercuts below 3-cent floor', `const r = mod.evaluateBuy({ baseCents: 10, mult: 1, competitorCents: 3, buyCents: 1 }); assert.ok(r.target >= 3, 'target below 3 cents: ' + r.target);`],
       ['rejects zero or negative buyCents as safe=false', `assert.equal(mod.evaluateBuy({ baseCents: 1000, mult: 1.5, competitorCents: 2000, buyCents: -1 }).safe, false); assert.equal(mod.evaluateBuy({ baseCents: 1000, mult: 1.5, competitorCents: 2000, buyCents: 0 }).safe, false);`],
     ],

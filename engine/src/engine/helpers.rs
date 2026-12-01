@@ -289,7 +289,11 @@ impl Core {
             return Err(if job == "advise" {
                 helper::NO_ADVISER
             } else {
-                refused.map(refusal).unwrap_or("no connected AI has a model for this")
+                refused.map(refusal).unwrap_or(if job == "review" {
+                    "No reviewer model is connected. Disclose an unavailable optional review in result and finish verified work. If the request or project rules require review, report it in could_not_reach and do not claim done."
+                } else {
+                    "no connected AI has a model for this"
+                })
             });
         };
         let cli = self.opts.clis.get(&vendor).cloned().ok_or("the AI is not connected")?;
