@@ -205,6 +205,46 @@ enum Sep {
 
 /// The commands of a line, and what separates each from the next one.
 fn read_parts(line: &str, require_success: bool) -> Option<(Vec<Vec<String>>, Vec<Sep>)> {
+    read_marked_parts(line, require_success, |_, _| {})
+}
+
+/// Remove only output redirects recognized outside quotes by the same parser that produced the receipt.
+/// If identical word lists have different redirect syntax, keep the arguments and require an unambiguous receipt.
+pub(crate) fn command_scope(words: &[String], source: &str) -> String {
+    if !words.iter().any(|word| word.contains('>')) {
+        return words.join(" ");
+    }
+    let mut scope = None;
+    let mut ambiguous = false;
+    let parsed = read_marked_parts(source, false, |segment, redirects| {
+        if segment != words {
+            return;
+        }
+        let mut args = segment.to_vec();
+        for &i in redirects.iter().rev() {
+            // A standalone redirect also consumes the following word (the destination).
+            let separate = matches!(segment[i].as_str(), ">" | ">>" | "1>" | "1>>" | "2>" | "2>>" | "&>" | "&>>");
+            let end = i + 1 + usize::from(separate);
+            if end > args.len() {
+                ambiguous = true;
+                return;
+            }
+            args.drain(i..end);
+        }
+        let command = args.join(" ");
+        ambiguous |= scope.as_ref().is_some_and(|other| other != &command);
+        scope = Some(command);
+    });
+    scope.filter(|_| parsed.is_some() && !ambiguous).unwrap_or_else(|| words.join(" "))
+}
+
+fn read_marked_parts(
+    line: &str,
+    require_success: bool,
+    mut segment: impl FnMut(&[String], &[usize]),
+) -> Option<(Vec<Vec<String>>, Vec<Sep>)> {
+    let mut redirects = Vec::new();
+    let mut quoted_word = false;
     let (mut all, mut words, mut word, mut started) = (vec![], vec![], String::new(), false);
     let mut seps: Vec<Sep> = vec![];
     let mut quote: Option<char> = None;
@@ -213,13 +253,16 @@ fn read_parts(line: &str, require_success: bool) -> Option<(Vec<Vec<String>>, Ve
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
         let next = chars.peek().copied();
+        if c == '>' && quote.is_none() && !quoted_word && (!started || matches!(word.as_str(), "1" | "2" | "&")) {
+            redirects.push(words.len());
+        }
         match (quote, c) {
             (Some(q), _) if c == q => quote = None,
             (Some('"'), '\\') if matches!(next, Some('"' | '\\')) => word.extend(chars.next()),
             (Some('"'), '`') => return None,
             (Some('"'), '$') if next == Some('(') => return None,
             (Some(_), _) => word.push(c),
-            (None, '\'' | '"') => (quote, started) = (Some(c), true),
+            (None, '\'' | '"') => (quote, started, quoted_word) = (Some(c), true, true),
             (None, '`' | '(' | ')') => return None,
             (None, '$') if next == Some('(') => return None,
             (None, '<') if next == Some('<') => {
@@ -261,6 +304,7 @@ fn read_parts(line: &str, require_success: bool) -> Option<(Vec<Vec<String>>, Ve
                 }
                 word.push(c);
                 started = true;
+                quoted_word = false;
             }
             (None, '&' | '|' | ';' | '\n') => {
                 if require_success && !(c == '&' && next == Some('&')) {
@@ -270,6 +314,9 @@ fn read_parts(line: &str, require_success: bool) -> Option<(Vec<Vec<String>>, Ve
                     words.push(std::mem::take(&mut word));
                     started = false;
                 }
+                segment(&words, &redirects);
+                redirects.clear();
+                quoted_word = false;
                 all.push(std::mem::take(&mut words));
                 seps.push(match (c, next) {
                     ('&', Some('&')) => Sep::And,
@@ -304,6 +351,7 @@ fn read_parts(line: &str, require_success: bool) -> Option<(Vec<Vec<String>>, Ve
                 }
             }
             (None, _) if c.is_whitespace() => {
+                quoted_word = false;
                 if started {
                     words.push(std::mem::take(&mut word));
                     started = false;
@@ -321,6 +369,7 @@ fn read_parts(line: &str, require_success: bool) -> Option<(Vec<Vec<String>>, Ve
     if started {
         words.push(word);
     }
+    segment(&words, &redirects);
     all.push(words);
     seps.push(Sep::End);
     Some((all, seps))

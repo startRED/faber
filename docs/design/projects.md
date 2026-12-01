@@ -173,6 +173,6 @@ Verify runs the project's confirmed checks (Settings > Projects, R137) in its fo
 On Windows, `proc::spawn_check` uses a windowless, below-normal priority process in a kill-on-close job.
 R215 retired R138's Low integrity sandboxed clone with missions.
 
-Cite exact passed or unchanged Verify commands after edits. Reuse them to repair citations. Report skipped optional reviews in the result. Required reviews stay pending.
+Reproduce missed bugs with a focused test before and after a fix when safe. Cite complete commands. A filtered run cannot prove the suite. Disclose skipped optional reviews; required reviews stay pending.
 
 Change outlines, the selected region and failed checks per part: [request map](request-map.md).

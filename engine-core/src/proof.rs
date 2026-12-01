@@ -49,6 +49,7 @@ enum Kind {
 
 struct Receipt {
     kind: Kind,
+    verify_level: Option<&'static str>,
     /// The whole command line, then each command of a chain (`cd app && npm test` also gives `npm test`).
     commands: Vec<String>,
 }
@@ -178,7 +179,11 @@ fn receipt(tool: &ToolUse) -> Option<Receipt> {
     }
     if crate::nudge::judged(tool) == Some(true) {
         let commands = verify_commands(tool);
-        return Some(Receipt { kind: Kind::Verify, commands });
+        let report = tool.output.as_deref().unwrap_or_default();
+        let verify_level = ["full", "fast"].into_iter().find(|level| {
+            report.strip_prefix(crate::nudge::RAN).and_then(|s| s.strip_prefix(level)).is_some_and(|s| s.starts_with(" checks"))
+        });
+        return Some(Receipt { kind: Kind::Verify, commands, verify_level });
     }
     if let Some(command) = crate::nudge::command(tool) {
         // Only what the clean exit covers counts (`crate::nudge::proven_segments`): never a command before `||`, nor the
@@ -197,12 +202,12 @@ fn receipt(tool: &ToolUse) -> Option<Receipt> {
         let whole = crate::nudge::successful_segments(command).is_some();
         let mut commands = if whole { vec![normal(command)] } else { vec![] };
         // Each command of a chain, without its redirections (`npm test > out.txt 2>&1` reads as `npm test`).
-        let plain = |words: Vec<String>| words.into_iter().take_while(|w| !w.contains(['>', '<'])).collect::<Vec<_>>().join(" ");
+        let plain = |words: Vec<String>| crate::nudge::command_scope(&words, shell_script.as_deref().unwrap_or(command));
         commands.extend(proven.into_iter().flatten().map(|words| normal(&plain(words))));
         commands.extend(nested.into_iter().flatten().filter(|words| native_process(words)).map(|words| normal(&plain(words))));
-        return Some(Receipt { kind, commands });
+        return Some(Receipt { kind, commands, verify_level: None });
     }
-    is_look(tool).then(|| Receipt { kind: Kind::Look, commands: vec![] })
+    is_look(tool).then(|| Receipt { kind: Kind::Look, commands: vec![], verify_level: None })
 }
 
 /// What a call says about the checks it ran: passed (`Some(true)`), failed, or nothing when it has no result yet or its
@@ -252,9 +257,10 @@ fn check_keys(tool: &ToolUse, root: &str) -> Vec<String> {
         return keys;
     }
     let Some(command) = crate::nudge::command(tool) else { return vec![] };
-    let plain = |words: &[String]| words.iter().take_while(|w| !w.contains(['>', '<'])).cloned().collect::<Vec<_>>().join(" ");
-    let keys: Vec<String> = match crate::nudge::native_powershell(tool) {
-        Some(script) => powershell_commands(&script)
+    let shell_script = crate::nudge::native_powershell(tool);
+    let plain = |words: &[String]| crate::nudge::command_scope(words, shell_script.as_deref().unwrap_or(command));
+    let keys: Vec<String> = match shell_script.as_deref() {
+        Some(script) => powershell_commands(script)
             .unwrap_or_default()
             .iter()
             .filter(|run| crate::nudge::runs_check(run, 0))
@@ -314,13 +320,20 @@ fn named_command(text: &str) -> &str {
 
 /// Whether a proof the agent named matches a receipt: `verify` or `check` any passing check, `look` any page opened, and a
 /// command the agent ran: the proof names the command (`npm test (node test.js) exit 0`; at least [`NAMED_CHARS`], so a
-/// bare `npm` proves no `npm test`) or the command starts with the proof. A command that only carries another as text
+/// bare `npm` proves no `npm test`) or the proof is the complete command. A command that only carries another as text
 /// (`echo npm test`) proves nothing.
 fn matches(proof: &str, receipts: &[Receipt]) -> bool {
     let p = normal(proof);
     let p = p.strip_prefix("run:").or_else(|| p.strip_prefix("ran ")).or_else(|| p.strip_prefix("run ")).unwrap_or(&p).trim();
     if p.len() < 3 {
         return false;
+    }
+    if let Some(level) = p
+        .strip_prefix("verify ")
+        .and_then(|s| s.split(|c: char| !c.is_alphanumeric() && c != '_').next())
+        .filter(|s| matches!(*s, "full" | "fast"))
+    {
+        return receipts.iter().any(|r| r.verify_level == Some(level));
     }
     let first = p.split([' ', ':', ',']).next().unwrap_or("");
     match first {
@@ -333,7 +346,7 @@ fn matches(proof: &str, receipts: &[Receipt]) -> bool {
                 .iter()
                 .filter(|r| matches!(r.kind, Kind::Run | Kind::Check))
                 .flat_map(|r| &r.commands)
-                .any(|c| (c.len() >= NAMED_CHARS && p.contains(c.as_str())) || (c.len() >= 3 && c.starts_with(p)))
+                .any(|c| (c.len() >= NAMED_CHARS && p.contains(c.as_str())) || c == p)
         }
     }
 }
@@ -480,26 +493,18 @@ fn matches_step_check(check: &str, receipts: &[Receipt]) -> bool {
     if trimmed.is_empty() {
         return true;
     }
-    let p = normal(trimmed);
-    let p = p.strip_prefix("run:").or_else(|| p.strip_prefix("ran ")).or_else(|| p.strip_prefix("run ")).unwrap_or(&p).trim();
-    if p.len() < 3 {
-        return false;
-    }
-    let first = p.split([' ', ':', ',']).next().unwrap_or("");
-    match first {
-        "verify" | "check" | "checks" => return receipts.iter().any(|r| matches!(r.kind, Kind::Check | Kind::Verify)),
-        "look" | "looked" | "screenshot" => return receipts.iter().any(|r| r.kind == Kind::Look),
-        _ => {}
-    }
     let parts: Vec<&str> = named_command(trimmed).split("&&").map(str::trim).filter(|s| !s.is_empty()).collect();
     if parts.is_empty() {
         return false;
     }
     parts.iter().all(|part| {
         let normalized = normal(part);
+        if matches!(normalized.as_str(), "verify" | "verify fast" | "verify full" | "check" | "checks" | "look" | "looked" | "screenshot") {
+            return matches(part, receipts);
+        }
         receipts.iter().any(|r| match r.kind {
             Kind::Verify => r.commands.iter().any(|c| c.split_whitespace().eq(part.trim_matches('`').split_whitespace())),
-            Kind::Run | Kind::Check => r.commands.iter().any(|c| c == &normalized || c.starts_with(&format!("{normalized} "))),
+            Kind::Run | Kind::Check => r.commands.iter().any(|c| c == &normalized),
             Kind::Look => false,
         })
     })
@@ -869,7 +874,7 @@ mod tests {
 
     #[test]
     fn verify_and_look_are_named_by_kind() {
-        let verify = ToolUse { output: Some(format!("{}checks", crate::nudge::RAN)), ..tool(crate::nudge::TOOL, json!({}), true) };
+        let verify = ToolUse { output: Some(format!("{}fast checks", crate::nudge::RAN)), ..tool(crate::nudge::TOOL, json!({}), true) };
         let c = conversation(vec![edit("/w/src/a.rs"), verify, tool(crate::browser::TOOL, json!({"url": "http://localhost"}), true)]);
         let a = assess(&c, &summary(&[("saves", "verify fast"), ("shows", "look at the page on a phone")]), "/w").unwrap();
         assert_eq!(a.requirements, [true, true]);
@@ -1170,6 +1175,52 @@ exit=1
     }
 
     #[test]
+    fn a_single_test_file_cannot_cover_the_full_suite() {
+        let assess_run = |run: ToolUse, check: &str| {
+            let mut c = conversation(vec![edit("/w/src/price.js"), run]);
+            c.plan = Some(
+                serde_json::from_value(json!({
+                    "at": 2, "steps": [{"id": "s1", "text": "Test pricing", "state": "done", "check": check}]
+                }))
+                .unwrap(),
+            );
+            assess(&c, &summary(&[("Test pricing", check)]), "/w").unwrap()
+        };
+        for run in [bash("node --test basic.test.js", true), powershell("node --test basic.test.js", true)] {
+            let a = assess_run(run.clone(), "node --test");
+            assert!(a.problems.iter().any(|p| p.contains("plan step")), "{:?}", a.problems);
+            assert_eq!(a.requirements, [false]);
+            assert!(assess_run(run, "node --test basic.test.js").problems.is_empty());
+        }
+        for line in ["node --test > out.log basic.test.js", "node --test basic.test.js > out.log", "node --test '>basic.test.js'"] {
+            let a = assess_run(bash(line, true), "node --test");
+            assert!(!a.requirements[0] && !a.problems.is_empty(), "{line}");
+        }
+        for line in [r#"node --test > "test results.log""#, "echo 'a > b' && node --test > out.log"] {
+            assert!(assess_run(bash(line, true), "node --test").problems.is_empty(), "{line}");
+        }
+        let reported = |level| ToolUse {
+            output: Some(format!("{}{level} checks of this folder in 0.2 s: 1 passed.\npassed: node --test (0.2 s)", crate::nudge::RAN)),
+            ..tool(crate::nudge::TOOL, json!({}), true)
+        };
+        for partial in [bash("node --test basic.test.js", true), reported("fast")] {
+            let punctuated = assess_run(partial.clone(), "verify full.");
+            assert_eq!(punctuated.requirements, [false]);
+            let a = assess_run(partial, "verify full");
+            assert_eq!(a.requirements, [false]);
+            assert!(a.problems.iter().any(|p| p.contains("plan step")));
+        }
+        assert!(assess_run(reported("full"), "verify full").problems.is_empty());
+        let mut c =
+            conversation(vec![edit("/w/src/price.js"), bash("node --test", false), bash("node --test > out.log basic.test.js", true)]);
+        let all = summary(&[("Test pricing", "node --test")]);
+        assert!(assess(&c, &all, "/w").unwrap().proof.failed);
+        c.messages[1].tools.as_mut().unwrap().push(bash(r#"node --test > "test results.log""#, true));
+        assert!(assess(&c, &all, "/w").unwrap().problems.is_empty());
+        assert!(assess_run(bash("node --test", true), "node --test").problems.is_empty());
+    }
+
+    #[test]
     fn failing_check_includes_exit_code_and_error_output_in_problems() {
         let mut failed = bash("cargo test", false);
         failed.exit_code = Some(101);
@@ -1186,7 +1237,7 @@ exit=1
 
     #[test]
     fn has_passing_verify_and_check_receipt_reject_later_failures() {
-        let verify = ToolUse { output: Some(format!("{}checks", crate::nudge::RAN)), ..tool(crate::nudge::TOOL, json!({}), true) };
+        let verify = ToolUse { output: Some(format!("{}fast checks", crate::nudge::RAN)), ..tool(crate::nudge::TOOL, json!({}), true) };
         let c = conversation(vec![edit("/w/src/a.rs"), verify.clone()]);
         assert!(has_source_edits(&c, "/w"));
         assert!(has_passing_verify_after_last_edit(&c, "/w"));
