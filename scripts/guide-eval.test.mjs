@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import {
-  ARMS, CEILING, MARGIN, armScores, codexNote, createdFiles, digest, emptied, frontMatter, globToRegExp, grade, loadGuides, needsShell, parseClaudeStream,
+  ARMS, CEILING, MARGIN, PER_RUN_USD, armScores, codexNote, createdFiles, digest, emptied, frontMatter, globToRegExp, grade, loadGuides, needsShell, parseClaudeStream,
   parseCodexStream, parsePluginEval, parseYaml, plan, previewLines, previousVerdict, readGrader, route, sampleResult, score, validateGuide, verdict,
 } from './guide-eval.mjs';
 
@@ -128,7 +128,7 @@ test('the preview prints every guide per tool with its runs and cost, and leaves
   assert.equal(rows.length, guides.length * 2);
   const craft = rows.find((r) => r.guide === 'frontend-craft' && r.tool === 'claude');
   assert.equal(craft.runs, 4 * ARMS.length * 3);
-  assert.equal(craft.usd.toFixed(2), (4 * 0.2 * ARMS.length * 3).toFixed(2));
+  assert.equal(craft.usd.toFixed(2), (4 * PER_RUN_USD.build * ARMS.length * 3).toFixed(2));
   const lines = previewLines(rows, { samples: 3 });
   for (const g of guides) assert.ok(lines.some((l) => l.startsWith(g.name) && /\d+\.\d\d$/.test(l)), g.name);
   assert.ok(lines.some((l) => l.startsWith('total:')) && lines.some((l) => l.startsWith('Antigravity: left for later')));

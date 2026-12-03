@@ -39,11 +39,11 @@ export const TOOLS = ['claude', 'codex'];
 const READ_ONLY = new Set(['Read', 'Glob', 'Grep', 'NotebookRead', 'Skill', 'AskUserQuestion', 'Agent', 'TodoWrite', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TaskStop']);
 const SHELLS = new Set(['Bash', 'PowerShell']);
 
-/** What one run of a case costs, in US$ at list price, by its tag. A guess from Claude Code's own figures: the done-gate
- * runs of 2026-12-01 cost US$ 0.06 to 0.12 for a small fix with tests (median 0.10). A written answer costs less, a page
- * more, and a case that renders, records or measures (a browser, ffmpeg, speech) the most. Codex on a subscription gives
- * no price, so its runs count at the same rate against the budget. */
-export const PER_RUN_USD = { light: 0.05, build: 0.2, tools: 0.5 };
+/** What one run of a case costs, in US$ at list price, by its tag: Claude Code's own figures from the first measurement
+ * (2026-12-03, its default model, one sample): an answer about 0.10 (roblox-game-dev, 11 runs), files written about 0.13
+ * (project-notes, 9 runs), a browser at work about 0.43 (frontend-proof, 9 runs, 0.23 to 0.72), rounded up. Codex on a
+ * subscription gives no price, so its runs count at the same rate against the budget. */
+export const PER_RUN_USD = { light: 0.1, build: 0.15, tools: 0.45 };
 /** A difference smaller than this, in score points (0 to 1), is noise for a few cases and samples. */
 export const MARGIN = 0.15;
 /** A side scoring at least this passes almost everything: no lift of a full margin is left for the guide to show. */

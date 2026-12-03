@@ -44,10 +44,10 @@ session that read the guide holds them.
   and passes its grader tests. `scripts/guide-eval.test.mjs` (in `npm run test:scripts`) runs the same and fails when any
   grader is removed or loosened.
 - `--preview [--only <guide,...>] [--tools claude,codex] [--samples 3]` prints, per guide and tool, how it would run,
-  how many runs and what they would cost, and starts nothing but `claude plugin eval --help`. The cost per run is a guess
-  in the script from Claude Code's own figures (done-gate runs of 2026-12-01: US$ 0.06 to 0.12 for a small fix); Codex
-  on a subscription has no price and counts at the same rate. On 2026-12-03 the whole set at three samples was 432 runs,
-  about US$ 121.
+  how many runs and what they would cost, and starts nothing but `claude plugin eval --help`. The cost per run comes
+  from Claude Code's own figures in the first measurement (an answer about US$ 0.10, files written 0.15, a browser at
+  work 0.45); Codex on a subscription has no price and counts at the same rate. On 2026-12-03 the whole set at three
+  samples was 432 runs, about US$ 112.
 - `--run --budget <usd>` runs every case `--samples` times per tool in three arms: `guide`, `empty` (the same
   `SKILL.md` with its body removed, the control) and `none`, each in a fresh folder under `--work` (default: the
   system's temporary folder, outside any repository whose instructions would leak in). It stops before a run would pass
@@ -66,6 +66,12 @@ of `empty` and `none`) and a verdict. A lift of 0.15 or more keeps the guide; le
 of the same guide text without lift proposes removing it to the owner, who decides. No verdict when the emptied guide
 scores more than 0.15 above none (the control failed: noise, or the description alone helps), when none already scores
 0.85 or more and the real guide cannot be told from the emptied one (the cases are too easy), or when the budget or a
-failed run stopped it early. A run never gets more than what is left of the budget after the runs in flight, and one
-that never reports its cost counts at that whole cap. Run it when a guide changes and when a new model or tool version arrives. `guide.rs` compiles in only each
+failed run stopped it early. A run of the script's own pair never gets more than what is left of the budget after the
+runs in flight, and one that never reports its cost counts at that whole cap; Claude Code's own eval checks its ceiling
+before each run, so it may pass it by the run in flight.
+
+The first measurement (2026-12-03, Claude Code only, one sample, US$ 6.09 of a US$ 8 cap) was for calibrating cost.
+`frontend-proof`: guide 1.00, emptied 0.42, none 0.42, keep. `project-notes`: guide 1.00, none 0.00, but the emptied
+guide 0.78, so no verdict: its description alone (`.faber/notes/`) carries most of the lift. `roblox-game-dev`: guide
+0.79, none 0.46, no verdict, since the cap stopped the emptied arm after three of four cases. Run it when a guide changes and when a new model or tool version arrives. `guide.rs` compiles in only each
 `SKILL.md`: on 2026-12-03 the release `faber-sidecar` was 23,508,480 bytes before and after the `evals/` folders.
