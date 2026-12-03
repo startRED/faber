@@ -108,7 +108,14 @@ impl Core {
                 && (*vendor != Vendor::Codex || self.codex_models.iter().any(|m| m == model))
                 && self.allows(*vendor, family_of(model), Purpose::Router, false).is_ok()
         })?;
-        let opened = self.open_aux(vendor, (model, effort), INSTRUCTIONS, Purpose::Router, Some((2048, id.into())))?;
+        let opened = self.open_aux(
+            vendor,
+            (model, effort),
+            INSTRUCTIONS,
+            Purpose::Router,
+            crate::usage::UsagePart::Clarify,
+            Some((2048, id.into())),
+        )?;
         if self.begin_unbounded(vendor).is_err() {
             opened.session.close();
             return None;
@@ -122,7 +129,14 @@ impl Core {
             let got = tokio::time::timeout(BUDGET, answer).await.ok().and_then(Result::ok).flatten();
             session.close();
             if let (Some(at), Some(core)) = (asked.lock().unwrap_or_else(|e| e.into_inner()).take(), me.upgrade()) {
-                core.lock().unwrap_or_else(|e| e.into_inner()).note_span(vendor, at, model, None, true);
+                core.lock().unwrap_or_else(|e| e.into_inner()).note_span_part(
+                    crate::usage::UsagePart::Clarify,
+                    vendor,
+                    at,
+                    model,
+                    None,
+                    true,
+                );
             }
             drop(tx.send(got));
         });
@@ -134,6 +148,29 @@ impl Core {
         if let Some(v) = answer.as_deref().and_then(verdict) {
             self.judge_notes.insert(id.to_string(), (reply_id.to_string(), note(&v)));
         }
+    }
+
+    /// Apply a clarify verdict already returned by Faber's unified one-read call (R602), avoiding a second small-model call.
+    pub(super) fn judged_from_one_read(
+        &mut self,
+        id: &str,
+        reply_id: &str,
+        text: &str,
+        from_person: bool,
+        decision: &crate::route::ClarifyDecision,
+    ) {
+        if self.bench.off(BenchPart::AskJudge) || !self.judge_on {
+            return;
+        }
+        if !self.convs.get(id).is_some_and(|c| wanted(c, text, from_person)) {
+            return;
+        }
+        let v = match decision {
+            crate::route::ClarifyDecision::Clear => return,
+            crate::route::ClarifyDecision::Directions => Verdict::Directions,
+            crate::route::ClarifyDecision::Ask(q) => Verdict::Ask(q.clone()),
+        };
+        self.judge_notes.insert(id.to_string(), (reply_id.to_string(), note(&v)));
     }
 
     /// The turn's text with the judge's note after the person's words, for the reply it was kept for.

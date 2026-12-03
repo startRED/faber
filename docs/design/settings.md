@@ -82,7 +82,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   Unreadable sizes say "Unknown". A partial scan says sizes may be larger. Loading keeps old figures and announces
   "Measuring…"; failure offers "Try again". Copy cleanup runs automatically and has no button here. Below 600 px the
   bars go under their rows.
-- Reply style is one select row for both AIs in General, before the Codex fold: AI's own way (default), Short, Explained,
+- Reply style is one select row for both AIs in General, before the Codex fold: AI's own way, Short (default, R605), Explained,
   My own words. My own words opens a three-line text field below the row, named by the row's label, limited to 400
   characters. Leaving the field or closing Settings (including Escape while typing) saves trimmed plain text;
   switching away keeps it for next time. Failed saves restore

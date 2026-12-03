@@ -1378,7 +1378,7 @@ check('reply_style: one shared Settings row saves each choice and restores the p
     await tick();
   };
   try {
-    equal(pick().value, 'default', 'no account is needed to choose a style');
+    equal(pick().value, 'short', 'no account is needed to choose a style, and concise answers are the default (R605)');
     deepEqual([...pick().options].map((o) => o.textContent), [en['set.replyStyle.default'], en['set.replyStyle.short'], en['set.replyStyle.explained'], en['set.replyStyle.own']]);
     for (const style of ['short', 'explained', 'default', 'own'] as const) {
       await choose(style);

@@ -120,7 +120,7 @@ async fn retired_shared_server_closes_after_replacing_a_session_before_settings_
     .await;
     // A drained closed thread now has its own confirmed exit, before the shared process and its answering peer stop.
     assert!(!stopped.load(Ordering::Acquire), "a closed thread cannot tear down its answering peer's container");
-    app.save_settings(Settings { reply_style: Some(ReplyStyle::Short), ..Default::default() }).unwrap();
+    app.save_settings(Settings { reply_style: Some(ReplyStyle::Explained), ..Default::default() }).unwrap();
     assert_eq!(app.open(&peer).unwrap().messages.last().unwrap().status, Some(Status::Streaming));
     for (thread, turn) in [("a", "a2"), ("b", "b1")] {
         write(&mut output, json!({"method":"turn/completed","params":{"threadId":thread,"turn":{"id":turn,"status":"completed"}}})).await;
