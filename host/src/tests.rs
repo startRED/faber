@@ -894,6 +894,11 @@ mod faber_tool {
         // A project's skill is instructions for every AI: turning one on, or removing one, is never an agent's call.
         assert_eq!(run("set_project_skill", json!({"projectId": "p1", "name": "deploy", "on": true, "revision": "r"})).await, person);
         assert_eq!(run("remove_project_skill", json!({"projectId": "p1", "name": "deploy"})).await, person);
+        // What Faber learned: an AI can neither read a lesson that waits for a yes, nor approve, reword or ask for one.
+        assert_eq!(run("project_lessons", json!({"projectId": "p1"})).await, person);
+        assert_eq!(run("change_lesson", json!({"projectId": "p1", "id": "l1", "change": {"state": "kept"}})).await, person);
+        assert_eq!(run("learn_from_answer", json!({"id": "c1", "messageId": "m1"})).await, person);
+        assert_eq!(run("answer_lesson", json!({"id": "c1", "lessonId": "l1", "keep": true})).await, person);
         // Trust.
         assert_eq!(run("save_settings", json!({"patch": {"faberTrust": true}})).await, person);
         // Hooks.

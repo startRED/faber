@@ -264,6 +264,8 @@ export interface Message {
   selfCheck?: boolean;
   /** A reply that went from red to green: the offer to look for the same mistake elsewhere (`engine-core/src/look.rs`). */
   look?: { reason: string; places?: string[] };
+  /** What Faber kept, or asks to keep, from this finished project answer (R607). */
+  lesson?: LessonNote;
   /** The pull request this reply opened or pushed, followed until its checks pass or it closes. */
   follow?: Follow;
   /** A message Faber sent by itself, and why (`wake.keepGoing`, `wake.checksFailed`, `wake.conflict`): drawn as a quiet line, not as the person's words. */
@@ -1220,6 +1222,64 @@ export interface MemoryEdit {
   overTarget?: boolean;
 }
 
+/** The line or the card under a finished project answer (R607): `learned` is the quiet line with Undo, `asking` the card
+ * with two buttons, `undone` the line that says it was undone. */
+export interface LessonNote {
+  id: string;
+  state: 'learned' | 'asking' | 'undone';
+  /** One sentence, in the person's language: what Faber does from now on. */
+  say: string;
+  /** What happened in this task that shows it. */
+  example?: string;
+  /** What the AI will read, as written: the moment it applies and its steps. */
+  when?: string;
+  how?: string[];
+}
+
+export type LessonState = 'asked' | 'kept' | 'off' | 'gone';
+
+/** One lesson of a project, as Faber stores it outside the project. */
+export interface Lesson {
+  id: string;
+  topic: string;
+  when: string;
+  how: string[];
+  say: string;
+  example?: string;
+  state: LessonState;
+  /** Its evidence: what a machine checked in the task it came from, or the person's own word. */
+  checked: { kind: 'command' | 'fix' | 'path'; value: string } | { kind: 'person' };
+  conversation: string;
+  at: number;
+  uses: number;
+  passes: number;
+  failures: number;
+  /** Turned off after two failures in a row: the list offers to remove it. */
+  failed?: boolean;
+}
+
+export interface LessonList {
+  lessons: Lesson[];
+  /** At the cap, the least used lesson. */
+  offered?: string;
+  cap: number;
+  /** Kept lessons no session gets now, by id, with the skill each belongs to: that skill is off, changed or gone. */
+  blocked?: Record<string, string>;
+}
+
+export interface LessonChange {
+  state?: LessonState;
+  when?: string;
+  how?: string[];
+  say?: string;
+}
+
+/** What "Do it this way next time" came to; `reason` is a key (`reason.lesson.*`) when the lesson was refused. */
+export interface LessonOutcome {
+  result: 'learned' | 'asking' | 'nothing' | 'known' | 'refused' | 'failed';
+  reason?: string;
+}
+
 /** A Firefox profile Faber's browser can bring sign-ins from; 'default' names the one Firefox made itself. */
 export type CookieProfile = { id: string; name: string; lastUsed: boolean };
 /** A site with cookies in that profile: the screen gets names and counts, never a cookie. */
@@ -1464,6 +1524,10 @@ export const api = {
   setProjectSkill: (projectId: string, name: string, on: boolean, revision?: string) =>
     invoke<void>('set_project_skill', { projectId, name, on, revision }),
   removeProjectSkill: (projectId: string, name: string) => invoke<void>('remove_project_skill', { projectId, name }),
+  projectLessons: (projectId: string) => invoke<LessonList>('project_lessons', { projectId }),
+  changeLesson: (projectId: string, id: string, change: LessonChange) => invoke<void>('change_lesson', { projectId, id, change }),
+  answerLesson: (id: string, lessonId: string, keep: boolean) => invoke<void>('answer_lesson', { id, lessonId, keep }),
+  learnFromAnswer: (id: string, messageId: string) => invoke<LessonOutcome>('learn_from_answer', { id, messageId }),
   projectProofConfirm: (projectId: string, commands: string[], setup: string[], declared: string[]) =>
     invoke<ProofView>('project_proof_confirm', { projectId, commands, setup, declared }),
   on: (listener: (event: AppEvent) => void) => listen<AppEvent>('faber:event', (e) => listener(e.payload)),

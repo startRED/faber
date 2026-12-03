@@ -27,6 +27,7 @@ import { StallNote } from './StallNote.tsx';
 import { ResultsNote } from './Results.tsx';
 import { ChecksLine, DetailsLine, FollowLine } from './Details.tsx';
 import { PlanList, PlanNotice, WrapUpBox } from './Plan.tsx';
+import { LessonUnder, useLearn } from './Lesson.tsx';
 import { PlanMap, type PlanComparison } from './PlanMap.tsx';
 import { PlanBeforeAfter } from './PlanBeforeAfter.tsx';
 import { Rewind } from './Rewind.tsx';
@@ -537,6 +538,9 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   // CLI closes its turn (its Stop hooks, say), and more words after that would undo it.
   const working = () => streaming() && m().finishedAt === undefined;
   const [closedRefused, setClosedRefused] = createSignal('');
+  const learn = useLearn(() => props.conversationId, () => m().id);
+  // "Do it this way next time" (R607): a project's newest finished answer, until it has its lesson.
+  const canLearn = () => !!props.last && props.area === 'project' && m().status === 'done' && !m().lesson;
   // The caret means words are arriving. It shows before the first word, and after that only while the text grew in the last
   // moment: never while the agent runs a step or thinks after writing (a reply on 2026-10-19 blinked for nine minutes while a
   // command waited, and looked finished and stuck at once). One timer, reset by each change of the text.
@@ -766,6 +770,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
           copyItem(m().text),
           ...(!working() && props.prompt ? [{ id: 'redo', label: retry(), run: () => props.onBranch(props.prompt!.id, props.prompt!.text) }] : []),
           ...(!working() && props.onBranchHere ? [{ id: 'branch', label: t('answer.branchHere'), run: () => props.onBranchHere!(m().id) }] : []),
+          ...(canLearn() && !learn.busy() ? [{ id: 'learn', label: t('answer.learn'), run: () => void learn.learn() }] : []),
         ], link ?? undefined);
       }}
     >
@@ -975,6 +980,9 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
         </p>
       </Show>
       <Show when={m().wrapUp}>{(box) => <WrapUpBox box={box()} written={m().text.trim() !== ''} open={!!props.last && !working() && !m().permissions?.some((p) => p.tool === 'ExitPlanMode')} onReply={props.onReply} />}</Show>
+      {/* What Faber learned from this answer (R607): one quiet line with Undo, or a card that asks first. */}
+      <Show when={props.area === 'project' && !streaming() && m().lesson}>{(note) => <LessonUnder conversationId={props.conversationId} note={note()} />}</Show>
+      <Show when={learn.said()}>{(text) => <p class="pace lesson" role="status">{text()}</p>}</Show>
       <Show when={!streaming() && props.reviewable !== false && props.prompt?.rewind}>{(point) => <AnswerChanges conversationId={props.conversationId} messageId={props.prompt!.id} point={point()} />}</Show>
       <Show when={!working() || foot()}>
         {/* While the agent works the row holds only the foot line; `.actions` is the finished reply's row, which screen tests wait for.
@@ -1035,6 +1043,12 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
                 {t('answer.look')}
               </button>
             )}
+          </Show>
+          {/* The row holds one text button at most: beside a step up, a check or a look around, this one is in the menu only. */}
+          <Show when={canLearn() && !m().selfCheck && !m().nudge && !m().look}>
+            <button type="button" class="nudge" title={t('answer.learn.hint')} disabled={learn.busy()} onClick={() => void learn.learn()}>
+              {t(learn.busy() ? 'answer.learning' : 'answer.learn')}
+            </button>
           </Show>
           </Show>
           <Show when={!working()}>

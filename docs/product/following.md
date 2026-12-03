@@ -1,6 +1,6 @@
 # Following the work
 
-How a person follows and watches the agent work, visual answers, and learning and memory.
+How a person follows and watches the agent work, and visual answers. Learning and memory are in [learning.md](learning.md).
 
 ## Following the work
 
@@ -208,12 +208,4 @@ approval counter every result must pass before it enters the project.
 
 ## Learning and memory
 
-Faber learns from use, in a way that stays visible and organized.
-
-- What belongs to a project stays in that project. Global memory keeps only what holds 100% in every situation.
-- A clear objective improvement becomes global by itself after it repeats in 3 or more projects, and it can be deleted.
-  A personal preference becomes global only with the user's approval. When in doubt, Faber treats a lesson as a
-  preference and asks.
-- Everything sits in a visible list with one-click delete.
-- Decisions, taste, plans, recipes and indexed notes (`.faber/notes/`) live in plain files in `.faber/`, readable by
-  other tools and AIs (including Obsidian). Conversation history stays private inside Faber.
+In [learning.md](learning.md): where memory lives, and what a project learns by itself (R607).
