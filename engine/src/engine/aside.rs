@@ -316,7 +316,7 @@ impl Core {
         self.save_side(&asking.conv);
         if let Some(vendor) = vendor {
             let (cost, incomplete) = done.as_ref().map_or((None, true), |e| usage::fresh_price(e, &asking.model));
-            self.note_span(vendor, asking.started, &asking.model, cost, incomplete);
+            self.note_span_part(crate::usage::UsagePart::Aside, vendor, asking.started, &asking.model, cost, incomplete);
             // A quick question is part of the job's spend (rule 7), though it is no reply.
             self.add_spend(&asking.conv, cost);
             if cost.is_some_and(|usd| usd > 0.0) {

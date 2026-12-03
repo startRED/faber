@@ -5,10 +5,11 @@ use super::*;
 use crate::auto_learned::{self, Signal};
 use crate::budget::{Purpose, Shape, Snap, Why, family_of, gate};
 use crate::route::{
-    Asked, Factor, INSTRUCTIONS, PROFILES, Profile, ROUTER, Reading, Routed, asked, candidates, choose_effort, choose_paced_scoped, lifted,
-    limit_note, question, read_cost,
+    Asked, Factor, ONE_READ_INSTRUCTIONS, ONE_READ_NO_CLARIFY_INSTRUCTIONS, OneRead, PROFILES, Profile, ROUTER, Reading, Routed,
+    candidates, choose_effort, choose_paced_scoped, lifted, limit_note, one_read, question, read_cost,
 };
 use crate::router::pinned;
+use crate::usage::UsagePart;
 use tokio::sync::oneshot;
 
 /// How long a sent message may wait before the last choice or the usual model of its area answers.
@@ -23,12 +24,12 @@ const ASK_LIMIT: Duration = Duration::from_secs(30);
 /// How many times the draft of one message is routed while the person types it.
 const DRAFT_ROUTES: u8 = 2;
 
-type RouteAnswer = Option<(Option<Asked>, crate::act::Actor)>;
+type RouteAnswer = Option<(Option<OneRead>, crate::act::Actor)>;
 
 /// A route that is known already, in the shape `route_for` answers.
 pub(super) fn ready(verdict: Asked) -> oneshot::Receiver<RouteAnswer> {
     let (tx, rx) = oneshot::channel();
-    let _ = tx.send(Some((Some(verdict), crate::act::Actor::Faber)));
+    let _ = tx.send(Some((Some(OneRead::from_asked(verdict)), crate::act::Actor::Faber)));
     rx
 }
 
@@ -115,7 +116,7 @@ impl Core {
         pick_model(choice, &vendors, self.codex_recommended.as_deref())
     }
 
-    fn route_profiles(&self, only: Option<Vendor>) -> Vec<Profile> {
+    pub(super) fn route_profiles(&self, only: Option<Vendor>) -> Vec<Profile> {
         let vendors = self.routing_vendors(only);
         candidates(&vendors, &self.codex_models)
             .into_iter()
@@ -448,9 +449,9 @@ impl Core {
     }
 
     /// The router answered (or gave up): the waiting message starts, and a routed draft gets its CLI ready.
-    fn guessed(&mut self, request: &str, only: Option<Vendor>, verdict: Option<Asked>, attempted: bool) {
+    fn guessed(&mut self, request: &str, only: Option<Vendor>, verdict: Option<OneRead>, attempted: bool) {
         let Some(g) = self.guess.as_mut().filter(|g| g.request == request && g.only == only && g.result.is_none()) else { return };
-        let routed = attempted.then(|| (verdict, g.actor.clone()));
+        let routed = attempted.then(|| (verdict.clone(), g.actor.clone()));
         g.result = Some(routed.clone());
         let (waiters, warm) = (std::mem::take(&mut g.waiters), g.warm.take());
         for waiter in waiters {
@@ -460,8 +461,8 @@ impl Core {
         // process started here is replaced.
         if let (Some(r), Some(id)) = (
             warm.as_ref().and_then(|id| {
-                verdict.and_then(|v| {
-                    self.table_first(&v, only, self.convs.get(id).is_some_and(|c| c.area == Area::Project), &Reading::default())
+                verdict.as_ref().and_then(|v| {
+                    self.table_first(&v.asked, only, self.convs.get(id).is_some_and(|c| c.area == Area::Project), &Reading::default())
                 })
             }),
             warm,
@@ -487,7 +488,7 @@ impl Core {
         let me = self.me.clone();
         tokio::spawn(async move {
             let routed = match answer {
-                Some(rx) => tokio::time::timeout(ASK_LIMIT, rx).await.ok().and_then(|r| r.ok()).flatten().and_then(|a| asked(&a)),
+                Some(rx) => tokio::time::timeout(ASK_LIMIT, rx).await.ok().and_then(|r| r.ok()).flatten().and_then(|a| one_read(&a)),
                 None => None,
             };
             if let Some(core) = me.upgrade() {
@@ -524,7 +525,7 @@ impl Core {
         tokio::spawn(async move {
             tokio::time::sleep(ASK_LIMIT).await;
             if let (Some(at), Some(core)) = (asked.lock().unwrap_or_else(|e| e.into_inner()).take(), me.upgrade()) {
-                core.lock().unwrap_or_else(|e| e.into_inner()).note_span(vendor, at, model_name, None, true);
+                core.lock().unwrap_or_else(|e| e.into_inner()).note_span_part(UsagePart::Router, vendor, at, model_name, None, true);
             }
         });
         (
@@ -545,10 +546,18 @@ impl Core {
                 && self.allows(*vendor, family_of(model), Purpose::Router, false).is_ok()
         });
         let (vendor, model, effort) = router?;
-        self.open_aux(vendor, (model, effort), INSTRUCTIONS, Purpose::Router, None)
+        let instructions = if self.bench.off(BenchPart::AskJudge) { ONE_READ_NO_CLARIFY_INSTRUCTIONS } else { ONE_READ_INSTRUCTIONS };
+        self.open_aux(vendor, (model, effort), instructions, Purpose::Router, UsagePart::Router, None)
     }
 
-    fn aux_events(&self, vendor: Vendor, model: &'static str, purpose: Purpose, bounded: Option<(usize, String)>) -> AuxEvents {
+    fn aux_events(
+        &self,
+        vendor: Vendor,
+        model: &'static str,
+        purpose: Purpose,
+        part: UsagePart,
+        bounded: Option<(usize, String)>,
+    ) -> AuxEvents {
         let (tx, answer) = oneshot::channel();
         let text = Arc::new(Mutex::new(Some(String::new())));
         let tx = Arc::new(Mutex::new(Some(tx)));
@@ -588,11 +597,11 @@ impl Core {
                     let (cost, incomplete) = usage::fresh_price(&e, model);
                     let mut core = core.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(start) = start {
-                        core.note_span(vendor, start, model, cost, incomplete);
+                        core.note_span_part(part, vendor, start, model, cost, incomplete);
                     } else if final_cost && bounded.is_some() && cost.is_some() {
-                        // Cancellation already settled the in-flight count. A late price must not settle another request.
+                        // Cancellation already settled the in-flight count and call count. A late price adds USD only.
                         let (now, offset) = (core.secs(), core.utc_offset);
-                        core.ledger.of_mut(vendor).spend(cost, incomplete, now, offset);
+                        core.ledger.of_mut(vendor).settle_late_part(part, cost, now, offset);
                         core.save_ledger(true);
                         core.emit_usage();
                     }
@@ -635,12 +644,13 @@ impl Core {
         profile: (&'static str, &str),
         instructions: &str,
         purpose: Purpose,
+        part: UsagePart,
         bounded: Option<(usize, String)>,
     ) -> Option<Spare> {
         let (model, effort) = profile;
         self.allows(vendor, family_of(model), purpose, false).ok()?;
         let cli = self.opts.clis.get(&vendor)?.clone();
-        let AuxEvents { sink, answer, asked, stop } = self.aux_events(vendor, model, purpose, bounded);
+        let AuxEvents { sink, answer, asked, stop } = self.aux_events(vendor, model, purpose, part, bounded);
         let model_name = model;
         let (cwd, instructions) = (self.opts.data_dir.clone(), Some(instructions.to_string()));
         let (model, effort) = (Some(model.to_string()), Some(effort.to_string()));
@@ -1121,7 +1131,13 @@ mod tests {
                     conversation: id.into(),
                     only: Some(Vendor::Claude),
                     answer: Some((
-                        Some(Asked { kind: "code", difficulty: "hard", check: "machine", scope: "open", confidence: 0.95 }),
+                        Some(OneRead::from_asked(Asked {
+                            kind: "code",
+                            difficulty: "hard",
+                            check: "machine",
+                            scope: "open",
+                            confidence: 0.95,
+                        })),
                         crate::act::Actor::Faber,
                     )),
                 },
@@ -1531,7 +1547,7 @@ mod tests {
         let line = r#"{"kind":"writing","difficulty":"hard","check":"glance","scope":"open","best":true,"confidence":0.9}"#;
         verdict_tx.send(Some(line.to_string())).unwrap();
         let (verdict, _) = tokio::time::timeout(FIRST_BUDGET, &mut cold).await.unwrap().unwrap().unwrap();
-        assert_eq!(verdict.unwrap().scope, "open best");
+        assert_eq!(verdict.unwrap().asked.scope, "open best");
         engine.with(|c| {
             assert!(waits(true, true), "a finished route is always used");
             assert!(!waits(false, true), "a later message keeps its model and never waits");
@@ -1629,7 +1645,13 @@ mod tests {
         let id = super::super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("turn", &[])]);
         let AuxEvents { sink, answer, asked, stop } = engine.with(|c| {
             c.begin_unbounded(Vendor::Claude).unwrap();
-            c.aux_events(Vendor::Claude, "claude-sonnet-5-5", Purpose::UserTurn { by_hand: false }, Some((4, id.clone())))
+            c.aux_events(
+                Vendor::Claude,
+                "claude-sonnet-5-5",
+                Purpose::UserTurn { by_hand: false },
+                UsagePart::CreativeJudge,
+                Some((4, id.clone())),
+            )
         });
         *asked.lock().unwrap() = Some(engine.with(|c| c.secs()));
         let closed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1669,7 +1691,13 @@ mod tests {
         let dir = crate::workspace::TestRoot::new();
         let (engine, _) = super::super::answer::tests::engine(&dir);
         let AuxEvents { sink, answer, stop, .. } = engine.with(|c| {
-            c.aux_events(Vendor::Claude, "claude-sonnet-5-5", Purpose::UserTurn { by_hand: false }, Some((4096, "synthetic".into())))
+            c.aux_events(
+                Vendor::Claude,
+                "claude-sonnet-5-5",
+                Purpose::UserTurn { by_hand: false },
+                UsagePart::CreativeJudge,
+                Some((4096, "synthetic".into())),
+            )
         });
         let closed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let got = closed.clone();
@@ -1691,7 +1719,13 @@ mod tests {
         let id = super::super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("turn", &[])]);
         let AuxEvents { sink, asked, .. } = engine.with(|c| {
             c.begin_unbounded(Vendor::Claude).unwrap();
-            c.aux_events(Vendor::Claude, "claude-sonnet-5-5", Purpose::UserTurn { by_hand: false }, Some((4096, id.clone())))
+            c.aux_events(
+                Vendor::Claude,
+                "claude-sonnet-5-5",
+                Purpose::UserTurn { by_hand: false },
+                UsagePart::CreativeJudge,
+                Some((4096, id.clone())),
+            )
         });
         *asked.lock().unwrap() = Some(engine.with(|c| c.secs()));
         engine.with(|c| {
@@ -1749,7 +1783,7 @@ mod tests {
             vec![EngineEvent::Signals(crate::signals::Signals { billing: Some(Billing::Subscription), ..Default::default() })],
         );
         engine.with(|core| {
-            let verdict = asked(r#"{"kind":"code","difficulty":"easy","confidence":0.95}"#).unwrap();
+            let verdict = crate::route::asked(r#"{"kind":"code","difficulty":"easy","confidence":0.95}"#).unwrap();
             assert!(core.table(&verdict, None, false).is_some(), "the route must have a launchable pick");
             for area in [Area::Project, Area::Chat] {
                 let conversation = serde_json::from_value(serde_json::json!({
@@ -1767,7 +1801,7 @@ mod tests {
                     only: None,
                     stop: None,
                 });
-                core.guessed("fix", None, Some(verdict), true);
+                core.guessed("fix", None, Some(OneRead::from_asked(verdict)), true);
                 assert!(core.live.is_empty(), "a guessed draft route waits for its baseline in either area");
             }
         });

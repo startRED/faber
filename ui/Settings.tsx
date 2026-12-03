@@ -291,7 +291,7 @@ export function Settings(props: Props) {
               <Opt id="set-reply-style" label={t('set.replyStyle')} hint={t('set.replyStyle.line')} more={t('set.replyStyle.more')}>
                 <Select
                   label={t('set.replyStyle')}
-                  value={props.saved.replyStyle ?? 'default'}
+                  value={props.saved.replyStyle ?? 'short'}
                   options={REPLY_STYLE.map(([v, key]): [ReplyStyle, string] => [v, t(key)])}
                   onPick={(replyStyle) => save({ replyStyle })}
                 />

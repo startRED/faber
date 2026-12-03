@@ -155,10 +155,27 @@ impl Engine {
         vendor: Option<Vendor>,
         project: Option<String>,
     ) -> Result<UsageHistory, String> {
-        use faber_engine_core::usage_history::{Meter, ReplyUsage, SavedUsage};
-        let (now, input, live, limits) = self.with(|c| {
-            let now = (c.secs() * 1000.0) as u64;
+        use faber_engine_core::usage_history::{Meter, ReplyUsage, SavedUsage, part_rows};
+        let (now, input, live, limits, part_totals) = self.with(|c| {
+            let now_secs = c.secs();
+            let now = (now_secs * 1000.0) as u64;
             let since = window.start(now);
+            let start_day = ((since as f64 / 1000.0 + c.utc_offset as f64) / 86_400.0).floor() as i64;
+            let end_day = ((now_secs + c.utc_offset as f64) / 86_400.0).floor() as i64;
+            let mut totals: std::collections::BTreeMap<crate::usage::UsagePart, crate::usage::PartTotals> =
+                std::collections::BTreeMap::new();
+            // The vendor ledger is account-wide, so per-part totals apply only to unfiltered (all-projects) views.
+            if project.is_none() {
+                let vendors_to_sum: Vec<Vendor> = match vendor {
+                    Some(v) => vec![v],
+                    None => vec![Vendor::Claude, Vendor::Codex, Vendor::Gemini],
+                };
+                for v in vendors_to_sum {
+                    for (part, t) in c.ledger.of(v).part_totals(start_day, end_day) {
+                        totals.entry(part).or_default().merge(&t);
+                    }
+                }
+            }
             let input = c.store.usage_input(since, project.as_deref());
             let live = c
                 .convs
@@ -171,13 +188,17 @@ impl Engine {
                     messages: thread.messages.iter().filter(|message| message.at >= since).map(ReplyUsage::from_message).collect(),
                 })
                 .collect();
-            (now, input, live, c.usage())
+            (now, input, live, c.usage(), totals)
         });
         self.runtime
             .spawn_blocking(move || {
                 let mut meter = Meter::new(window, now, vendor);
                 input.collect(&mut meter, live);
-                UsageHistory { report: meter.finish(), limits }
+                let mut report = meter.finish();
+                let (parts, overhead_usd) = part_rows(part_totals);
+                report.parts = parts;
+                report.overhead_usd = overhead_usd;
+                UsageHistory { report, limits }
             })
             .await
             .map_err(|_| "error.store.corrupt".into())

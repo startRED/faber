@@ -1284,7 +1284,7 @@ mod tests {
             (BenchPart::Review, "\"name\":\"review\""),
             (BenchPart::Router, "You classify a user"),
             (BenchPart::Title, "at most six words"),
-            (BenchPart::AskJudge, "You read the first request"),
+            (BenchPart::AskJudge, "clarify"),
             (BenchPart::FollowUps, "your closing box leaves work"),
             (BenchPart::Delegation, "\"name\":\"conversation\""),
             (BenchPart::CreativeJudge, "\"name\":\"judge_creative\""),
@@ -1292,13 +1292,21 @@ mod tests {
         assert_eq!(markers.len(), BenchPart::ALL.len());
         let (baseline, calls) = recorded_project(None).await;
         let baseline = baseline.iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
+        assert!(!baseline.contains("You read the first request"), "unified one-read replaces the standalone ask-judge call on baseline");
         for (part, marker) in markers {
             assert!(baseline.contains(marker), "{part:?} missing from baseline: {baseline}");
             let (wire, off_calls) = recorded_project(Some(part)).await;
             let wire = wire.iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
             assert!(!wire.contains(marker), "{part:?} was still sent: {wire}");
-            if matches!(part, BenchPart::Title | BenchPart::AskJudge | BenchPart::Router | BenchPart::FollowUps) {
-                assert_eq!(off_calls + 1, calls, "{part:?}");
+            match part {
+                BenchPart::Title | BenchPart::FollowUps => assert_eq!(off_calls + 1, calls, "{part:?}"),
+                // AskJudge rides inside unified one-read (0 extra calls); disabling Router falls back to standalone AskJudge.
+                BenchPart::AskJudge => assert_eq!(off_calls, calls, "{part:?}"),
+                BenchPart::Router => {
+                    assert!(wire.contains("You read the first request"), "disabling Router falls back to standalone AskJudge");
+                    assert_eq!(off_calls, calls, "{part:?}");
+                }
+                _ => {}
             }
         }
     }

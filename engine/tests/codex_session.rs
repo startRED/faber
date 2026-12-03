@@ -5020,9 +5020,11 @@ fn r140_web_search_defaults_to_live_and_summary_and_verbosity_to_the_models_own(
             let (_, params) = thread_params(Area::Chat, &t);
             assert_eq!(params["config"]["web_search"], "live", "{permissions:?}");
             assert!(params["config"].get("model_reasoning_summary").is_none());
-            assert!(params["config"].get("model_verbosity").is_none());
+            // R605: concise answers (`short` -> `model_verbosity: low`) are the default when unset.
+            assert_eq!(params["config"]["model_verbosity"], "low");
             let (_, bare) = thread_params(Area::Chat, &CodexThread { tuning: Tuning::default(), ..t });
             assert_eq!(bare["config"]["web_search"], "disabled", "a launch nobody chose for gets no web");
+            assert!(bare["config"].get("model_verbosity").is_none(), "explicit Default tuning omits model_verbosity");
         }
         for (web, name) in [(WebSearch::Off, "disabled"), (WebSearch::Cached, "cached"), (WebSearch::Live, "live")] {
             let (_, params) = thread_params(Area::Project, &mode_thread(permissions, Tuning { web, ..Default::default() }));

@@ -1787,8 +1787,8 @@ fn r140_old_saved_settings_load_as_before_and_the_new_ones_are_stored_by_name() 
     assert_eq!((old.web_search, old.reasoning_summary, old.reply_style), (None, None, None));
     assert_eq!(
         old.tuning(),
-        faber_engine::model::Tuning { web: WebSearch::Live, ..Default::default() },
-        "no saved web choice means live and the models' own summary and verbosity"
+        faber_engine::model::Tuning { web: WebSearch::Live, reply_style: ReplyStyle::Short, ..Default::default() },
+        "no saved web choice means live, concise answers are the default (R605), and summary stays the model's own"
     );
     assert_eq!(faber_engine::model::Tuning::default().web, WebSearch::Off, "a launch nobody chose for gets no web");
     let full: Settings = serde_json::from_str(r#"{"permissions":"dontAsk"}"#).unwrap();
