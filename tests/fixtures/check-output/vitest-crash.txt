@@ -1,0 +1,48 @@
+
+> demo@1.0.0 test
+> vitest run
+
+failed to load config from C:\work\demo\vitest.config.ts
+
+⎯⎯⎯⎯⎯⎯⎯ Startup Error ⎯⎯⎯⎯⎯⎯⎯
+Error: Cannot find package 'vite-plugin-solid' imported from C:\work\demo\node_modules\.vite-temp\vitest.config.ts.timestamp-1733240000000-1a2b3c.mjs
+    at packageResolve (node:internal/modules/esm/resolve:839:9)
+    at moduleResolve (node:internal/modules/esm/resolve:908:18)
+    at defaultResolve (node:internal/modules/esm/resolve:1038:11)
+    at ModuleLoader.defaultResolve (node:internal/modules/esm/loader:557:12)
+    at ModuleLoader.resolve (node:internal/modules/esm/loader:525:25)
+    at ModuleLoader.getModuleJob (node:internal/modules/esm/loader:246:38)
+    at ModuleJob._link (node:internal/modules/esm/module_job:126:49)
+{
+  code: 'ERR_MODULE_NOT_FOUND'
+}
+    at async step 1 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:100:7)
+    at async step 2 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:101:7)
+    at async step 3 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:102:7)
+    at async step 4 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:103:7)
+    at async step 5 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:104:7)
+    at async step 6 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:105:7)
+    at async step 7 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:106:7)
+    at async step 8 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:107:7)
+    at async step 9 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:108:7)
+    at async step 10 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:109:7)
+    at async step 11 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:110:7)
+    at async step 12 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:111:7)
+    at async step 13 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:112:7)
+    at async step 14 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:113:7)
+    at async step 15 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:114:7)
+    at async step 16 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:115:7)
+    at async step 17 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:116:7)
+    at async step 18 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:117:7)
+    at async step 19 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:118:7)
+    at async step 20 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:119:7)
+    at async step 21 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:120:7)
+    at async step 22 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:121:7)
+    at async step 23 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:122:7)
+    at async step 24 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:123:7)
+    at async step 25 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:124:7)
+    at async step 26 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:125:7)
+    at async step 27 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:126:7)
+    at async step 28 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:127:7)
+    at async step 29 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:128:7)
+    at async step 30 (file:///C:/work/demo/node_modules/vitest/dist/chunks/cac.js:129:7)

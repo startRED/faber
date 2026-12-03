@@ -1,0 +1,112 @@
+=== RUN   TestAdd1
+--- PASS: TestAdd1 (0.00s)
+=== RUN   TestAdd2
+--- PASS: TestAdd2 (0.00s)
+=== RUN   TestAdd3
+--- PASS: TestAdd3 (0.00s)
+=== RUN   TestAdd4
+--- PASS: TestAdd4 (0.00s)
+=== RUN   TestAdd5
+--- PASS: TestAdd5 (0.00s)
+=== RUN   TestAdd6
+--- PASS: TestAdd6 (0.00s)
+=== RUN   TestAdd7
+--- PASS: TestAdd7 (0.00s)
+=== RUN   TestAdd8
+--- PASS: TestAdd8 (0.00s)
+=== RUN   TestAdd9
+--- PASS: TestAdd9 (0.00s)
+=== RUN   TestAdd10
+--- PASS: TestAdd10 (0.00s)
+=== RUN   TestAdd11
+--- PASS: TestAdd11 (0.00s)
+=== RUN   TestAdd12
+--- PASS: TestAdd12 (0.00s)
+=== RUN   TestAdd13
+--- PASS: TestAdd13 (0.00s)
+=== RUN   TestAdd14
+--- PASS: TestAdd14 (0.00s)
+=== RUN   TestAdd15
+--- PASS: TestAdd15 (0.00s)
+=== RUN   TestAdd16
+--- PASS: TestAdd16 (0.00s)
+=== RUN   TestAdd17
+--- PASS: TestAdd17 (0.00s)
+=== RUN   TestAdd18
+--- PASS: TestAdd18 (0.00s)
+=== RUN   TestAdd19
+--- PASS: TestAdd19 (0.00s)
+=== RUN   TestAdd20
+--- PASS: TestAdd20 (0.00s)
+=== RUN   TestAdd21
+--- PASS: TestAdd21 (0.00s)
+=== RUN   TestAdd22
+--- PASS: TestAdd22 (0.00s)
+=== RUN   TestAdd23
+--- PASS: TestAdd23 (0.00s)
+=== RUN   TestAdd24
+--- PASS: TestAdd24 (0.00s)
+=== RUN   TestAdd25
+--- PASS: TestAdd25 (0.00s)
+=== RUN   TestAdd26
+--- PASS: TestAdd26 (0.00s)
+=== RUN   TestAdd27
+--- PASS: TestAdd27 (0.00s)
+=== RUN   TestAdd28
+--- PASS: TestAdd28 (0.00s)
+=== RUN   TestAdd29
+--- PASS: TestAdd29 (0.00s)
+=== RUN   TestAdd30
+--- PASS: TestAdd30 (0.00s)
+=== RUN   TestAddWrong
+--- PASS: TestAddWrong (0.00s)
+=== RUN   TestTable
+=== RUN   TestTable/case
+=== RUN   TestTable/case#01
+--- PASS: TestTable (0.00s)
+    --- PASS: TestTable/case (0.00s)
+    --- PASS: TestTable/case#01 (0.00s)
+PASS
+ok  	example.com/demo/calc	0.606s
+=== RUN   TestKeep1
+--- PASS: TestKeep1 (0.00s)
+=== RUN   TestKeep2
+--- PASS: TestKeep2 (0.00s)
+=== RUN   TestKeep3
+--- PASS: TestKeep3 (0.00s)
+=== RUN   TestKeep4
+--- PASS: TestKeep4 (0.00s)
+=== RUN   TestKeep5
+--- PASS: TestKeep5 (0.00s)
+=== RUN   TestKeep6
+--- PASS: TestKeep6 (0.00s)
+=== RUN   TestKeep7
+--- PASS: TestKeep7 (0.00s)
+=== RUN   TestKeep8
+--- PASS: TestKeep8 (0.00s)
+=== RUN   TestKeep9
+--- PASS: TestKeep9 (0.00s)
+=== RUN   TestKeep10
+--- PASS: TestKeep10 (0.00s)
+=== RUN   TestKeep11
+--- PASS: TestKeep11 (0.00s)
+=== RUN   TestKeep12
+--- PASS: TestKeep12 (0.00s)
+=== RUN   TestKeep13
+--- PASS: TestKeep13 (0.00s)
+=== RUN   TestKeep14
+--- PASS: TestKeep14 (0.00s)
+=== RUN   TestKeep15
+--- PASS: TestKeep15 (0.00s)
+=== RUN   TestKeep16
+--- PASS: TestKeep16 (0.00s)
+=== RUN   TestKeep17
+--- PASS: TestKeep17 (0.00s)
+=== RUN   TestKeep18
+--- PASS: TestKeep18 (0.00s)
+=== RUN   TestKeep19
+--- PASS: TestKeep19 (0.00s)
+=== RUN   TestKeep20
+--- PASS: TestKeep20 (0.00s)
+PASS
+ok  	example.com/demo/text	0.561s

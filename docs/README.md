@@ -78,6 +78,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/first-run.md](design/first-run.md) | The first run and the tutorial |
 | [design/projects.md](design/projects.md) | The Projects screens, what a project stores, and how its checks run |
 | [design/request-map.md](design/request-map.md) | The map below a project reply, its proof, and how saved captures compare |
+| [design/test-runs.md](design/test-runs.md) | What the AI reads after a test run, and which AI can get the short form of its own runs |
 | [dev/testing.md](dev/testing.md) | Tests: `cargo t`, screen tests, build folder and slots, what a run prints |
 | [dev/update-proof.md](dev/update-proof.md) | The real install on a throwaway Windows runner that updates itself and must come back, and its reopen scenarios |
 | [dev/eyes-proof.md](dev/eyes-proof.md) | Running the hidden desktop window capture and UI Automation experiment |

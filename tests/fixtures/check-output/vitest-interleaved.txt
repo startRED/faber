@@ -1,0 +1,77 @@
+
+> demo@1.0.0 test
+> vitest run
+
+
+ RUN  v3.2.4 C:/work/demo
+
+stdout | src/calc.test.ts > calc > adds 1
+computing 1
+
+stdout | src/calc.test.ts > calc > adds 2
+computing 2
+
+stdout | src/calc.test.ts > calc > adds 3
+computing 3
+
+stdout | src/calc.test.ts > calc > adds 4
+computing 4
+
+stdout | src/calc.test.ts > calc > adds 5
+computing 5
+
+stdout | src/calc.test.ts > calc > adds 6
+computing 6
+
+stdout | src/calc.test.ts > calc > adds 7
+computing 7
+
+stdout | src/calc.test.ts > calc > adds 8
+computing 8
+
+stdout | src/calc.test.ts > calc > adds 9
+computing 9
+
+stdout | src/calc.test.ts > calc > adds 10
+computing 10
+
+stdout | src/calc.test.ts > calc > adds 11
+computing 11
+
+stdout | src/calc.test.ts > calc > adds 12
+computing 12
+
+stderr | src/calc.test.ts > parse > reads words
+warning: input is not a number
+
+ ✓ src/text.test.ts (20 tests) 4ms
+ ❯ src/calc.test.ts (43 tests | 1 failed | 1 skipped) 15ms
+   × parse > reads words 1ms
+     → expected NaN to be 7 // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/calc.test.ts > parse > reads words
+AssertionError: expected NaN to be 7 // Object.is equality
+
+- Expected
++ Received
+
+- 7
++ NaN
+
+ ❯ src/calc.test.ts:54:12
+     52| describe('parse', () => {
+     53|   it('reads words', () => {
+     54|     expect(parse('seven')).toBe(7)
+       |            ^
+     55|   })
+     56|   it.skip('slow', () => {})
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 failed | 61 passed | 1 skipped (63)
+   Start at  14:03:12
+   Duration  700ms (transform 92ms, setup 0ms, collect 120ms, tests 19ms, environment 0ms, prepare 210ms)
+

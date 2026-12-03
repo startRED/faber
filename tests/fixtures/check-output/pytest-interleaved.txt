@@ -1,0 +1,53 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.4, pytest-8.3.3, pluggy-1.5.0
+rootdir: C:\work\demo
+configfile: pyproject.toml
+collected 63 items
+
+tests\test_calc.py computing 1
+.computing 2
+.computing 3
+.computing 4
+.computing 5
+.computing 6
+.computing 7
+.computing 8
+.computing 9
+.computing 10
+.computing 11
+.computing 12
+.computing 13
+.computing 14
+.computing 15
+.computing 16
+.computing 17
+.computing 18
+.computing 19
+.computing 20
+.computing 21
+.computing 22
+.computing 23
+.computing 24
+.computing 25
+.computing 26
+.computing 27
+.computing 28
+.computing 29
+.computing 30
+.F...........s
+tests\test_text.py warming the cache
+....................
+
+================================== FAILURES ===================================
+_______________________________ test_adds_wrong _______________________________
+
+    def test_adds_wrong():
+>       assert add(2, 2) == 5, "two and two"
+E       AssertionError: two and two
+E       assert 4 == 5
+E        +  where 4 = add(2, 2)
+
+tests\test_calc.py:71: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_calc.py::test_adds_wrong - AssertionError: two and two
+=================== 1 failed, 61 passed, 1 skipped in 0.27s ===================

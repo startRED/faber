@@ -19,6 +19,7 @@ mod changes;
 mod journal;
 mod run;
 mod select;
+mod shorten;
 
 use crate::nudge::RAN;
 pub use crate::nudge::{TOOL, judged};
@@ -26,6 +27,7 @@ pub use changes::{Changed, changed, own_log};
 pub use journal::{Entry, Journal, Known};
 pub use run::{GAME_CPU, GUARD_EVERY, Guard, KEPT_LOGS, Real, Runner, Spec, Started};
 pub use select::{Scripts, Watch, heavy, scripts, watch};
+pub use shorten::shorten;
 
 use crate::project::proof::output;
 use serde::{Deserialize, Serialize};
@@ -1072,6 +1074,33 @@ mod tests {
         assert!(text.contains("2 of 2 tests passed") && text.contains("reports a returned error"), "{text}");
         assert_eq!(text.lines().filter(|line| line.starts_with("passed: ")).count(), 3);
         assert_eq!(text.lines().filter(|line| line.starts_with("Reporter for ")).count(), 1);
+    }
+
+    #[test]
+    fn a_failing_test_run_returns_its_failures_and_tally_instead_of_its_last_lines() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/check-output/pytest-fail.txt");
+        let ran = run::Ran {
+            exit: Some(1),
+            output: std::fs::read_to_string(path).unwrap(),
+            took: Duration::from_millis(240),
+            refused: None,
+            timed_out: false,
+            peak: None,
+        };
+        let check = result("python -m pytest -v", &ran, r"C:\work\demo");
+        assert_eq!(check.summary, "failed (exit 1): 2 failed, 60 passed, 1 skipped in 0.24s");
+        assert_eq!(
+            check.failures,
+            [
+                "tests\\test_calc.py:71: test test_adds_wrong: AssertionError: two and two\n    assert 4 == 5\n    +  where 4 = add(2, 2)\n",
+                "demo\\calc.py:6: test TestParse.test_words: ValueError: invalid literal for int() with base 10: 'seven'\n",
+            ]
+        );
+        let report =
+            Outcome { level: Level::Full, checks: vec![check], millis: 240, log: Some(".faber/verify/1-full.log".into()), reason: None };
+        let text = report.text();
+        assert!(!text.contains("test_keeps_20 PASSED") && !text.contains("short test summary"), "{text}");
+        assert!(text.ends_with("The whole output is in .faber/verify/1-full.log."), "{text}");
     }
 
     #[test]
