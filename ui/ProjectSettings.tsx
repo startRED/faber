@@ -173,10 +173,8 @@ function Body(props: { project: Project }) {
     const p = proof();
     if (!p) return t('projects.status.reading');
     if (p.commands.length === 0) return t('set.projects.noChecks');
-    if (p.autoFound && !p.confirmed && !p.changed) return t('projects.proof.autoFound');
     return `${proofCount(p)} · ${p.confirmed ? t('projects.proof.confirmed') : t('projects.proof.unconfirmed')}`;
   };
-  const quietProof = (p: ProofView) => p.confirmed || (p.autoFound === true && !p.changed);
   const row = (name: string) => `pset-${props.project.id}-${name}`;
 
   return (
@@ -205,7 +203,7 @@ function Body(props: { project: Project }) {
           <Show when={proof()}>
             {(p) => (
               <span class="pset-acts">
-                <Show when={!quietProof(p()) && p().commands.length > 0 && !editing()}>
+                <Show when={!p().confirmed && p().commands.length > 0 && !editing()}>
                   <button type="button" class="btn primary" data-testid="proof-confirm" disabled={busy()} onClick={() => void confirm(p().declared.length ? p().declared : p().commands)}>
                     {t('projects.proof.confirm')}
                   </button>
@@ -228,9 +226,9 @@ function Body(props: { project: Project }) {
               <Show
                 when={editing()}
                 fallback={
-                  // Confirm is pressable only while the list and the setup it sends are on screen; confirmed or auto-discovered checks fold calmly.
+                  // Confirm is pressable only while the list and the setup it sends are on screen; a confirmed list may fold.
                   <Show when={p().commands.length > 0}>
-                    <Show when={quietProof(p())} fallback={<ProofList proof={p()} />}>
+                    <Show when={p().confirmed} fallback={<ProofList proof={p()} />}>
                       <More label={t('projects.proof.view')} open={t('projects.proof.hide')}>
                         <ProofList proof={p()} />
                       </More>
