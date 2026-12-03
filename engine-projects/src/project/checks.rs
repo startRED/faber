@@ -29,6 +29,9 @@ pub struct ProofView {
     /// What runs first in the clean copy, found from the project's lock files (shown with the proof; the owner does not edit it).
     #[serde(default)]
     pub setup: Vec<String>,
+    /// True when Faber automatically discovered standard safe checks for the project (R603).
+    #[serde(default)]
+    pub auto_found: bool,
 }
 
 /// The lines of the first code block under a heading that says "Proof commands". A line may chain commands with `&&`.
@@ -59,15 +62,27 @@ pub fn parse_declared(markdown: &str) -> Vec<String> {
     commands
 }
 
+fn is_regular_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).ok().is_some_and(|m| m.file_type().is_file())
+}
+
 fn read_doc(path: &Path) -> Option<String> {
-    let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > DOC_MAX {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() || meta.len() > DOC_MAX {
         return None;
     }
     String::from_utf8(std::fs::read(path).ok()?).ok()
 }
 
-/// What the project declares: the "Proof commands" of AGENTS.md or CLAUDE.md, else a detected default.
+fn makefile_has_test_target(text: &str) -> bool {
+    text.lines().any(|line| {
+        let Some(rest) = line.strip_prefix("test") else { return false };
+        let rest = rest.trim_start_matches([' ', '\t']);
+        rest.starts_with(':') && !rest.starts_with(":=")
+    })
+}
+
+/// What the project declares: the "Proof commands" of AGENTS.md or CLAUDE.md, else a detected default (R603).
 pub fn declared(root: &Path) -> (Vec<String>, &'static str) {
     for (file, source) in [("AGENTS.md", "agents"), ("CLAUDE.md", "claude")] {
         let commands = read_doc(&root.join(file)).map(|text| parse_declared(&text)).unwrap_or_default();
@@ -76,15 +91,40 @@ pub fn declared(root: &Path) -> (Vec<String>, &'static str) {
         }
     }
     let mut detected = vec![];
-    let scripts = read_doc(&root.join("package.json"))
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .is_some_and(|json| json["scripts"]["test"].as_str().is_some_and(|s| !s.trim().is_empty()));
-    if scripts {
-        detected.push("npm test".to_string());
+    if let Some(json) = read_doc(&root.join("package.json")).and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        && let Some(scripts) = json.get("scripts").and_then(|v| v.as_object())
+    {
+        let usable = |key: &str| {
+            scripts
+                .get(key)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty() && !(key == "test" && s.to_ascii_lowercase().contains("no test specified")))
+        };
+        if usable("test") {
+            detected.push("npm test".to_string());
+        }
+        for (key, cmd) in [("typecheck", "npm run typecheck"), ("lint", "npm run lint"), ("build", "npm run build")] {
+            if usable(key) {
+                detected.push(cmd.to_string());
+            }
+        }
     }
-    if root.join("Cargo.toml").is_file() {
+    if is_regular_file(&root.join("Cargo.toml")) {
         detected.push("cargo test".to_string());
     }
+    if is_regular_file(&root.join("go.mod")) {
+        detected.push("go test ./...".to_string());
+    }
+    let has_pytest =
+        is_regular_file(&root.join("pytest.ini")) || read_doc(&root.join("pyproject.toml")).is_some_and(|text| text.contains("pytest"));
+    if has_pytest {
+        detected.push("pytest".to_string());
+    }
+    if detected.is_empty() && read_doc(&root.join("Makefile")).is_some_and(|text| makefile_has_test_target(&text)) {
+        detected.push("make test".to_string());
+    }
+    detected.truncate(MAX_COMMANDS);
     let source = if detected.is_empty() { "none" } else { "detected" };
     (detected, source)
 }
@@ -129,10 +169,12 @@ pub fn view_in(project: &Project, folder: &Path) -> ProofView {
     let shown = if folder == person { setup.clone() } else { setup_commands(&|path| person.join(path).is_file()) };
     match stored(project) {
         Some((was, commands, seen)) if was == declared && !commands.is_empty() && seen.as_ref() == Some(&shown) => {
-            ProofView { commands, declared, source: source.into(), confirmed: true, changed: false, setup }
+            ProofView { commands, declared, source: source.into(), confirmed: true, changed: false, setup, auto_found: false }
         }
         saved => {
-            ProofView { commands: declared.clone(), declared, source: source.into(), confirmed: false, changed: saved.is_some(), setup }
+            let changed = saved.is_some();
+            let auto_found = source == "detected" && !declared.is_empty() && !changed && declared.iter().all(|c| command_tokens(c).is_ok());
+            ProofView { commands: declared.clone(), declared, source: source.into(), confirmed: false, changed, setup, auto_found }
         }
     }
 }
@@ -273,8 +315,31 @@ mod tests {
         assert_eq!(declared(&none), (vec![], "none"));
         let node = folder("node", &[("package.json", r#"{"scripts":{"test":"vitest"}}"#)]);
         assert_eq!(declared(&node), (vec!["npm test".to_string()], "detected"));
-        let no_script = folder("noscript", &[("package.json", r#"{"scripts":{"build":"x"}}"#), ("Cargo.toml", "[package]")]);
-        assert_eq!(declared(&no_script), (vec!["cargo test".to_string()], "detected"));
+        let multi = folder(
+            "multi",
+            &[
+                (
+                    "package.json",
+                    r#"{"scripts":{"test":"echo \"Error: no test specified\" && exit 1","typecheck":"tsc --noEmit","lint":"eslint .","build":"vite build"}}"#,
+                ),
+                ("Cargo.toml", "[package]"),
+            ],
+        );
+        assert_eq!(
+            declared(&multi),
+            (
+                vec!["npm run typecheck".to_string(), "npm run lint".to_string(), "npm run build".to_string(), "cargo test".to_string(),],
+                "detected"
+            )
+        );
+        let py = folder("py", &[("pyproject.toml", "[tool.pytest.ini_options]\naddopts = '-q'\n")]);
+        assert_eq!(declared(&py), (vec!["pytest".to_string()], "detected"));
+        let go = folder("go", &[("go.mod", "module example.com/app\n")]);
+        assert_eq!(declared(&go), (vec!["go test ./...".to_string()], "detected"));
+        let mk = folder("mk", &[("Makefile", "all:\n\techo hi\ntest:\n\techo ok\n")]);
+        assert_eq!(declared(&mk), (vec!["make test".to_string()], "detected"));
+        let project = Project::new("p-auto".into(), "Node".into(), node.to_string_lossy().into_owned());
+        assert!(view(&project).auto_found, "safe detected checks are marked auto_found");
         let agents =
             folder("agents", &[("AGENTS.md", AGENTS), ("package.json", r#"{"scripts":{"test":"x"}}"#), ("CLAUDE.md", "@AGENTS.md")]);
         assert_eq!(declared(&agents).1, "agents");

@@ -600,6 +600,8 @@ export interface ProofView {
   changed: boolean;
   /** What installs the dependencies first, found from the lock files; shown with the checks, not confirmed separately. */
   setup?: string[];
+  /** True when Faber automatically discovered safe standard checks for this project (R603). */
+  autoFound?: boolean;
 }
 
 /** One standing goal as the screen shows it (engine-projects/src/project/goals.rs). */
