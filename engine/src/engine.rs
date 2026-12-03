@@ -751,8 +751,6 @@ struct Core {
     protected_seen: HashMap<String, Vec<String>>,
     /// The ask judge's note for a conversation's first reply, read once when that turn goes out (`clarify.rs`).
     judge_notes: HashMap<String, (String, String)>,
-    /// Latest unified one-read result per conversation (R602): size, risk, subject switch and request contract.
-    last_reads: HashMap<String, crate::route::OneRead>,
     #[cfg(test)]
     title_ask: Option<Ask>,
     /// The subagents of each running reply, followed for signs of being stuck.
@@ -970,7 +968,6 @@ impl Engine {
                     judge_on: false,
                     protected_seen: HashMap::new(),
                     judge_notes: HashMap::new(),
-                    last_reads: HashMap::new(),
                     watched: HashMap::new(),
                     goals: Default::default(),
                     schedules: Default::default(),
@@ -2080,7 +2077,6 @@ impl Engine {
             }
             core.apps.clear();
             core.after_pictures.clear();
-            core.last_reads.clear();
             for heard in core.heard.values_mut() {
                 heard.pictures = None;
             }
@@ -2498,24 +2494,11 @@ impl Core {
     /// A request Faber made itself (an answer, a router question, a pulse): the learning has to know when it ran, so that use
     /// it did not cause can be told from use it did.
     fn note_span(&mut self, vendor: Vendor, start: f64, model: &str, cost: Option<f64>, incomplete: bool) {
-        self.note_span_part(crate::usage::UsagePart::Main, vendor, start, model, cost, incomplete);
-    }
-
-    /// Record one call with its `UsagePart` in the per-part cost ledger (R602: "every part pays its way").
-    fn note_span_part(
-        &mut self,
-        part: crate::usage::UsagePart,
-        vendor: Vendor,
-        start: f64,
-        model: &str,
-        cost: Option<f64>,
-        incomplete: bool,
-    ) {
         let now = self.secs();
         let v = self.ledger.of(vendor);
         let end =
             v.primary(now).and_then(|name| v.readings.get(name)).map(|r| r.read_at).filter(|at| *at >= start && *at <= now).unwrap_or(now);
-        self.ledger.of_mut(vendor).spend_part(part, cost, incomplete, now, self.utc_offset);
+        self.ledger.of_mut(vendor).spend(cost, incomplete, now, self.utc_offset);
         self.ledger.of_mut(vendor).span(Span { start, end, model: model.to_string(), cost, incomplete });
         self.ledger.of_mut(vendor).worked(Work { start, finished: now, model: model.to_string(), cost, incomplete }, now);
         self.quota_event();
@@ -5183,9 +5166,7 @@ impl Core {
                 let failed = verdict.as_ref().is_some_and(|(v, _)| v.is_none());
                 let actor = verdict.as_ref().map(|(_, actor)| actor.clone()).unwrap_or(crate::act::Actor::Faber);
                 let routed = verdict.and_then(|(v, _)| v).and_then(|v| {
-                    let asked = v.asked;
-                    self.last_reads.insert(id.to_string(), v);
-                    self.table_at(id, &asked, only, before.as_ref(), self.convs.get(id).is_some_and(|c| c.area == Area::Project), &reading)
+                    self.table_at(id, &v, only, before.as_ref(), self.convs.get(id).is_some_and(|c| c.area == Area::Project), &reading)
                 });
                 self.after_route(id, &reply_id, routed, (pick, actor, failed), text, images);
                 return Ok(());
@@ -5200,11 +5181,9 @@ impl Core {
                     let mut core = core.lock().unwrap_or_else(|e| e.into_inner());
                     let actor = verdict.as_ref().map(|(_, actor)| actor.clone()).unwrap_or(crate::act::Actor::Faber);
                     let routed = verdict.and_then(|(v, _)| {
-                        let asked = v.asked;
-                        core.last_reads.insert(conv.clone(), v);
                         core.table_at(
                             &conv,
-                            &asked,
+                            &v,
                             only,
                             before.as_ref(),
                             core.convs.get(&conv).is_some_and(|c| c.area == Area::Project),
@@ -6459,18 +6438,9 @@ impl Core {
                 confidence: 0.95,
             },
         );
-        // One read per request (R602): when Auto routes the first request, that single cheap call returns routing, size,
-        // risk, clarification and title together, avoiding a second ask-judge call and a third title call. Keep the
-        // separate ask_judge only when a test installed `judge_ask` or when Auto's router is disabled/unavailable or has
-        // <=1 routable profile (where `route_for` returns None immediately).
-        let route_only = route.as_ref().and_then(|before| before.as_ref().map(|p| p.vendor));
-        let unified_router = route.is_some()
-            && self.judge_ask.is_none()
-            && !self.bench.off(BenchPart::Router)
-            && !self.given.contains_key(&id)
-            && self.route_profiles(route_only).len() > 1;
-        let judge = if route.is_some() && !unified_router { self.ask_judge(&id, &req.text, from_person) } else { None };
-        let req_text = req.text.clone();
+        // The ask judge reads a first request while Auto's router does, so it adds no wait of its own; the turn waits for
+        // both, each within its budget. A model chosen by hand starts at once, unjudged.
+        let judge = if route.is_some() { self.ask_judge(&id, &req.text, from_person) } else { None };
         if let Some(before) = route {
             // A conversation a lead started carries the work it stated: the table picks from that, and nothing is asked.
             let given = self.given.remove(&id).filter(|_| before.is_none());
@@ -6486,16 +6456,7 @@ impl Core {
                 let failed = verdict.as_ref().is_some_and(|(v, _)| v.is_none());
                 let actor = verdict.as_ref().map(|(_, actor)| actor.clone()).unwrap_or(crate::act::Actor::Faber);
                 let routed = verdict.and_then(|(v, _)| v).and_then(|v| {
-                    let asked = v.asked;
-                    self.last_reads.insert(id.clone(), v);
-                    self.table_at(
-                        &id,
-                        &asked,
-                        only,
-                        before.as_ref(),
-                        self.convs.get(&id).is_some_and(|c| c.area == Area::Project),
-                        &reading,
-                    )
+                    self.table_at(&id, &v, only, before.as_ref(), self.convs.get(&id).is_some_and(|c| c.area == Area::Project), &reading)
                 });
                 self.after_route(&id, &reply_id, routed, (pick, actor, failed), text, req.images);
                 return Ok(id);
@@ -6508,29 +6469,14 @@ impl Core {
                 let verdict = result.ok().and_then(|r| r.ok()).flatten().and_then(|(v, actor)| v.map(|v| (v, actor)));
                 if let Some(core) = me.upgrade() {
                     let mut core = core.lock().unwrap_or_else(|e| e.into_inner());
-                    let still_waiting = core.convs.get(&conv).is_some_and(|c| {
-                        !c.stopped && c.messages.last().is_some_and(|m| m.id == reply_id && m.status == Some(Status::Streaming))
-                    });
-                    if still_waiting {
-                        if !unified_router {
-                            core.judged(&conv, &reply_id, judged);
-                        } else if let Some((read, _)) = &verdict {
-                            core.judged_from_one_read(&conv, &reply_id, &req_text, from_person, &read.clarify);
-                        }
-                        if let Some((read, _)) = &verdict {
-                            if let Some(title) = &read.title {
-                                core.apply_one_read_title(&conv, title);
-                            }
-                            core.last_reads.insert(conv.clone(), read.clone());
-                        }
-                    }
+                    core.judged(&conv, &reply_id, judged);
                     // The table runs now, on the quota of this moment, not on the quota the user saw while typing. A
                     // conversation under way only moves up.
                     let actor = verdict.as_ref().map(|(_, actor)| actor.clone()).unwrap_or(crate::act::Actor::Faber);
                     let routed = verdict.and_then(|(v, _)| {
                         core.table_at(
                             &conv,
-                            &v.asked,
+                            &v,
                             only,
                             before.as_ref(),
                             core.convs.get(&conv).is_some_and(|c| c.area == Area::Project),
@@ -6909,7 +6855,6 @@ impl Core {
         self.stop_removed_app(id);
         self.after_pictures.remove(id);
         self.titles.remove(id);
-        self.last_reads.remove(id);
         self.kit_checks.retain(|_, check| check.owner != id);
         self.saves.completed.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         self.save_failed.lock().unwrap_or_else(|e| e.into_inner()).remove(id);

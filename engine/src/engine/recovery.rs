@@ -342,9 +342,7 @@ impl Core {
                     return Ok(());
                 };
                 let instructions = "Summarise the conversation in at most 600 words. Keep goals, decisions, file changes, tool effects and unfinished work. Do not execute tools or answer the user.";
-                let Some(spare) =
-                    self.open_aux(pick.vendor, (model, effort), instructions, Purpose::Summary, crate::usage::UsagePart::Recovery, None)
-                else {
+                let Some(spare) = self.open_aux(pick.vendor, (model, effort), instructions, Purpose::Summary, None) else {
                     self.move_failed(id, &t.reply);
                     return Ok(());
                 };
@@ -362,7 +360,7 @@ impl Core {
                     let Some(core) = me.upgrade() else { return };
                     let mut c = core.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(at) = spare.asked.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                        c.note_span_part(crate::usage::UsagePart::Recovery, spare.vendor, at, spare.model_name, None, true);
+                        c.note_span(spare.vendor, at, spare.model_name, None, true);
                     }
                     if !c.active_reply(&id, &reply) {
                         return;
@@ -469,7 +467,7 @@ impl Core {
         Ok(())
     }
 
-    pub(super) fn active_reply(&self, id: &str, reply: &str) -> bool {
+    fn active_reply(&self, id: &str, reply: &str) -> bool {
         self.transfers.get(id).is_some_and(|t| t.reply == reply)
             && self.convs.get(id).and_then(|c| c.messages.last()).is_some_and(|m| m.id == reply && m.status == Some(Status::Streaming))
     }

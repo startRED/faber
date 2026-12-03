@@ -92,7 +92,7 @@ fn patch(permissions: bool) -> Settings {
     if permissions {
         Settings { permissions: Some(Permissions::FullAccess), ..Settings::default() }
     } else {
-        Settings { reply_style: Some(ReplyStyle::Explained), ..Settings::default() }
+        Settings { reply_style: Some(ReplyStyle::Short), ..Settings::default() }
     }
 }
 

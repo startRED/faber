@@ -35,7 +35,7 @@ impl Drop for Judges {
             let mut core = core.lock().unwrap_or_else(|e| e.into_inner());
             for (vendor, model, asked) in &self.meters {
                 if let Some(start) = asked.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                    core.note_span_part(crate::usage::UsagePart::CreativeJudge, *vendor, start, model, None, true);
+                    core.note_span(*vendor, start, model, None, true);
                 }
             }
             core.creative_runs.remove(&self.conv);
@@ -77,14 +77,7 @@ impl Core {
         // All admission checks finish before either judge receives the drafts.
         let mut spares = Vec::new();
         for p in &profiles {
-            let Some(spare) = self.open_aux(
-                p.vendor,
-                (p.model, p.effort),
-                INSTRUCTIONS,
-                PURPOSE,
-                crate::usage::UsagePart::CreativeJudge,
-                Some((4096, conv.into())),
-            ) else {
+            let Some(spare) = self.open_aux(p.vendor, (p.model, p.effort), INSTRUCTIONS, PURPOSE, Some((4096, conv.into()))) else {
                 for spare in spares {
                     let spare: super::auto::Spare = spare;
                     spare.session.close();

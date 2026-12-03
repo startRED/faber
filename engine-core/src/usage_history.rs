@@ -159,16 +159,6 @@ pub struct UsageRow {
     pub usage: Totals,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PartRow {
-    pub part: crate::usage::UsagePart,
-    pub calls: u64,
-    pub api_value_usd: f64,
-    pub unmetered: u32,
-    pub overhead: bool,
-}
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
@@ -177,12 +167,6 @@ pub struct Report {
     pub total: Totals,
     pub rows: Vec<UsageRow>,
     pub unreadable_conversations: u64,
-    /// Per-part cost ledger breakdown (R602: "every part pays its way"), sorted costliest first.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub parts: Vec<PartRow>,
-    /// API-equivalent USD added by Faber's own auxiliary parts (everything except `Main`).
-    #[serde(default)]
-    pub overhead_usd: f64,
 }
 
 pub struct Meter {
@@ -221,28 +205,8 @@ impl Meter {
             total: self.total,
             rows: self.rows.into_iter().map(|((vendor, project_id), usage)| UsageRow { vendor, project_id, usage }).collect(),
             unreadable_conversations: self.unreadable_conversations,
-            parts: Vec::new(),
-            overhead_usd: 0.0,
         }
     }
-}
-
-/// Build sorted `PartRow`s and total Faber overhead USD from aggregated per-part totals.
-pub fn part_rows(totals: BTreeMap<crate::usage::UsagePart, crate::usage::PartTotals>) -> (Vec<PartRow>, f64) {
-    let mut overhead_usd = 0.0;
-    let mut rows: Vec<PartRow> = totals
-        .into_iter()
-        .filter(|(_, t)| t.calls > 0)
-        .map(|(part, t)| {
-            let overhead = part.is_overhead();
-            if overhead && t.api_value_usd.is_finite() && t.api_value_usd >= 0.0 {
-                overhead_usd = (overhead_usd + t.api_value_usd).min(f64::MAX);
-            }
-            PartRow { part, calls: t.calls, api_value_usd: t.api_value_usd, unmetered: t.unmetered, overhead }
-        })
-        .collect();
-    rows.sort_by(|a, b| b.api_value_usd.total_cmp(&a.api_value_usd).then(b.calls.cmp(&a.calls)));
-    (rows, overhead_usd)
 }
 
 #[cfg(test)]

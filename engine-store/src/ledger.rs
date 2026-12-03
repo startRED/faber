@@ -94,9 +94,6 @@ pub struct VendorLedger {
     /// Own API-equivalent USD per local day, independent of account percentages.
     pub own_spend: BTreeMap<i64, f64>,
     pub unmetered: BTreeMap<i64, u32>,
-    /// Per-part API-equivalent USD and call counts per local day (R602: "every part pays its way"), bounded to 31 days.
-    /// Keyed by `UsagePart::as_str()` so unknown future parts never break older builds reading `budget.json`.
-    pub part_spend: BTreeMap<i64, BTreeMap<String, crate::usage::PartTotals>>,
     pub learned: Learned,
     pub weights: Weights,
     pub stretches: Vec<Stretch>,
@@ -183,13 +180,6 @@ impl Ledger {
 impl VendorLedger {
     fn sanitize(&mut self) {
         self.own_spend.retain(|_, cost| cost.is_finite() && *cost >= 0.0);
-        for parts in self.part_spend.values_mut() {
-            parts.retain(|_, t| t.api_value_usd.is_finite() && t.api_value_usd >= 0.0);
-        }
-        self.part_spend.retain(|_, parts| !parts.is_empty());
-        while self.part_spend.len() > 31 {
-            self.part_spend.pop_first();
-        }
         self.readings.retain(|_, r| plausible(r.used, r.resets_at) && r.read_at.is_finite());
         for list in self.history.values_mut() {
             list.retain(|p| plausible(p.used, p.resets_at) && p.at.is_finite());
@@ -543,11 +533,6 @@ impl VendorLedger {
     }
 
     pub fn spend(&mut self, cost: Option<f64>, incomplete: bool, now: f64, offset: i64) {
-        self.spend_part(crate::usage::UsagePart::Main, cost, incomplete, now, offset);
-    }
-
-    /// Record one call's cost both in the daily total and under its `UsagePart` (R602).
-    pub fn spend_part(&mut self, part: crate::usage::UsagePart, cost: Option<f64>, incomplete: bool, now: f64, offset: i64) {
         let day = ((now + offset as f64) / 86_400.0).floor() as i64;
         if let Some(cost) = cost.filter(|c| c.is_finite() && *c >= 0.0) {
             *self.own_spend.entry(day).or_default() += cost;
@@ -555,52 +540,14 @@ impl VendorLedger {
         if incomplete || cost.is_none() {
             *self.unmetered.entry(day).or_default() += 1;
         }
-        self.part_spend.entry(day).or_default().entry(part.as_str().to_string()).or_default().add(cost, incomplete);
         self.own_spend.retain(|d, _| *d >= day - 30);
         self.unmetered.retain(|d, _| *d >= day - 30);
-        self.part_spend.retain(|d, _| *d >= day - 30);
         while self.own_spend.len() > 31 {
             self.own_spend.pop_first();
         }
         while self.unmetered.len() > 31 {
             self.unmetered.pop_first();
         }
-        while self.part_spend.len() > 31 {
-            self.part_spend.pop_first();
-        }
-    }
-
-    /// Record a late cost for an auxiliary call already counted on cancellation without double-counting `calls`.
-    pub fn settle_late_part(&mut self, part: crate::usage::UsagePart, cost: Option<f64>, now: f64, offset: i64) {
-        let day = ((now + offset as f64) / 86_400.0).floor() as i64;
-        if let Some(cost) = cost.filter(|c| c.is_finite() && *c >= 0.0) {
-            *self.own_spend.entry(day).or_default() += cost;
-            self.part_spend.entry(day).or_default().entry(part.as_str().to_string()).or_default().settle_late_cost(Some(cost));
-        }
-        self.own_spend.retain(|d, _| *d >= day - 30);
-        self.part_spend.retain(|d, _| *d >= day - 30);
-        while self.own_spend.len() > 31 {
-            self.own_spend.pop_first();
-        }
-        while self.part_spend.len() > 31 {
-            self.part_spend.pop_first();
-        }
-    }
-
-    /// Aggregate per-part totals across local days in `[start_day, end_day]`.
-    pub fn part_totals(&self, start_day: i64, end_day: i64) -> BTreeMap<crate::usage::UsagePart, crate::usage::PartTotals> {
-        let mut out: BTreeMap<crate::usage::UsagePart, crate::usage::PartTotals> = BTreeMap::new();
-        if start_day > end_day {
-            return out;
-        }
-        for (_, parts) in self.part_spend.range(start_day..=end_day) {
-            for (key, totals) in parts {
-                if let Some(part) = crate::usage::UsagePart::from_key(key) {
-                    out.entry(part).or_default().merge(totals);
-                }
-            }
-        }
-        out
     }
 }
 
@@ -620,46 +567,6 @@ mod canonical_reset_tests {
         assert_eq!(days[0], (71, 1.25, 0));
         assert_eq!(days[1], (72, 0.0, 3));
         assert_eq!(days[29], (100, 2.5, 0));
-    }
-
-    #[test]
-    fn spend_part_tracks_overhead_and_prunes_beyond_thirty_one_days() {
-        use crate::usage::UsagePart;
-        use crate::usage_history::part_rows;
-        let mut ledger = VendorLedger::default();
-        let day_secs = |d: i64| (d as f64) * 86_400.0 + 3600.0;
-        ledger.spend_part(UsagePart::Router, Some(0.02), false, day_secs(60), 0);
-        ledger.spend_part(UsagePart::Main, Some(1.50), false, day_secs(100), 0);
-        ledger.spend_part(UsagePart::Router, Some(0.03), false, day_secs(100), 0);
-        ledger.spend_part(UsagePart::Review, Some(0.25), false, day_secs(100), 0);
-        ledger.spend_part(UsagePart::Title, None, true, day_secs(100), 0);
-        assert!(!ledger.part_spend.contains_key(&60), "entries older than 30 days are pruned");
-        let totals = ledger.part_totals(70, 100);
-        let (rows, overhead) = part_rows(totals);
-        assert_eq!(rows[0].part, UsagePart::Main);
-        assert!(!rows[0].overhead);
-        assert!((overhead - 0.28).abs() < 1e-9, "overhead sums Router + Review, excluding Main");
-        assert_eq!(rows.iter().find(|r| r.part == UsagePart::Title).unwrap().unmetered, 1);
-        assert!(ledger.part_totals(105, 100).is_empty(), "reversed day range returns empty without panicking");
-
-        // Legacy JSON without `part_spend` and future unknown part keys both load and sanitize cleanly.
-        let legacy: VendorLedger = serde_json::from_str(r#"{"own_spend":{"100":1.0}}"#).unwrap();
-        assert!(legacy.part_spend.is_empty());
-        let mut future: VendorLedger = serde_json::from_str(
-            r#"{"part_spend":{"100":{"futurePart":{"calls":2,"apiValueUsd":0.5},"router":{"calls":1,"apiValueUsd":-3.0}}}}"#,
-        )
-        .unwrap();
-        for d in 1..=40 {
-            future
-                .part_spend
-                .entry(d)
-                .or_default()
-                .insert("main".into(), crate::usage::PartTotals { calls: 1, api_value_usd: 0.1, unmetered: 0 });
-        }
-        future.sanitize();
-        assert!(future.part_spend.len() <= 31, "sanitize caps part_spend to 31 days");
-        assert!(!future.part_spend[&100].contains_key("router"), "negative spend removed by sanitize");
-        assert!(future.part_spend[&100].contains_key("futurePart"), "unknown future keys preserved");
     }
 
     #[test]

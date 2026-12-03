@@ -7069,7 +7069,7 @@ async fn reply_style_replaces_a_warm_claude_before_the_next_turn() {
     let (engine, _) = engine(&dir, Vendor::Claude, f.spawn.clone());
     let warm = || engine.warm(WarmRequest { conversation_id: None, area: Area::Chat, project_id: None, choice: choice("claude", None) });
     warm();
-    for style in [ReplyStyle::Default, ReplyStyle::Explained, ReplyStyle::Own, ReplyStyle::Short] {
+    for style in [ReplyStyle::Short, ReplyStyle::Explained, ReplyStyle::Own, ReplyStyle::Default] {
         engine
             .save_settings(Settings { reply_style: Some(style), reply_style_text: Some("Use my words.".into()), ..Settings::default() })
             .unwrap();
@@ -7078,8 +7078,7 @@ async fn reply_style_replaces_a_warm_claude_before_the_next_turn() {
     engine.shutdown();
     let args = f.args.lock().unwrap();
     assert_eq!(args.len(), 5);
-    assert!(appended(&args[0]).unwrap().contains("Keep replies short"), "unset replyStyle defaults to Short (R605)");
-    assert!(!appended(&args[1]).unwrap().contains("Keep replies short"), "explicit Default omits brevity");
+    assert!(appended(&args[1]).unwrap().contains("Keep replies short"));
     assert!(appended(&args[2]).unwrap().contains("Explain replies"));
     assert!(appended(&args[3]).unwrap().ends_with("Use my words."));
     assert_eq!(appended(&args[0]), appended(&args[4]));

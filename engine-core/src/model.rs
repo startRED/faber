@@ -2258,8 +2258,7 @@ impl Settings {
             // Live is the default for the person's chat settings (R140); `Tuning::default()` is Off.
             web: self.web_search.unwrap_or(WebSearch::Live),
             summary: self.reasoning_summary.unwrap_or_default(),
-            // Concise, result-first answers are the default unless the person chose another style (R605).
-            reply_style: self.reply_style.unwrap_or(ReplyStyle::Short),
+            reply_style: self.reply_style.unwrap_or_default(),
             reply_style_text: self.reply_style_text.as_deref().map(clean_reply_style_text).unwrap_or_default(),
             language: self.language.clone(),
             assumptions: self.show_assumptions == Some(true),

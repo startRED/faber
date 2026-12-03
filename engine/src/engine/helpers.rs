@@ -968,8 +968,7 @@ impl Core {
         h.session.close();
         self.add_spend(&h.conv, cost);
         let cost = h.command_cost.map(|spent| spent + cost.unwrap_or(0.0)).or(cost);
-        let part = if h.reviewer { crate::usage::UsagePart::Review } else { crate::usage::UsagePart::Helper };
-        self.note_span_part(part, h.vendor, h.started, &h.model, cost, incomplete);
+        self.note_span(h.vendor, h.started, &h.model, cost, incomplete);
         let reason = h.stopping.map(|why| match error {
             Some(error) => format!("{why}; helper result: {error}"),
             None => why.to_string(),

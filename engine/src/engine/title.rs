@@ -101,14 +101,7 @@ impl Core {
             });
             rx
         } else {
-            let Some(opened) = self.open_aux(
-                vendor,
-                (model, effort),
-                INSTRUCTIONS,
-                Purpose::Summary,
-                crate::usage::UsagePart::Title,
-                Some((2048, id.into())),
-            ) else {
+            let Some(opened) = self.open_aux(vendor, (model, effort), INSTRUCTIONS, Purpose::Summary, Some((2048, id.into()))) else {
                 self.titles.remove(id);
                 return;
             };
@@ -136,28 +129,10 @@ impl Core {
             if let Some((_, asked)) = spare
                 && let Some(at) = asked.lock().unwrap_or_else(|e| e.into_inner()).take()
             {
-                core.note_span_part(crate::usage::UsagePart::Title, vendor, at, model, None, true);
+                core.note_span(vendor, at, model, None, true);
             }
             core.finish_title(&id, answer.as_deref());
         });
-    }
-
-    /// Apply a title already returned by Faber's unified one-read call (R602) so no separate title model call is needed.
-    pub(super) fn apply_one_read_title(&mut self, id: &str, raw: &str) {
-        if self.bench.off(BenchPart::Title) {
-            return;
-        }
-        let cleaned = clean(raw);
-        if cleaned.is_empty() {
-            return;
-        }
-        let Some(pending) = self.titles.get(id) else { return };
-        let expected = pending.expected.clone();
-        let Some(c) = self.load(id).filter(|c| c.title == expected) else { return };
-        c.title = cleaned;
-        self.titles.remove(id);
-        self.save(id);
-        self.list_changed();
     }
 
     fn finish_title(&mut self, id: &str, answer: Option<&str>) {
