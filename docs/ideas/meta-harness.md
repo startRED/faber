@@ -141,7 +141,7 @@ bug that comes back, a pause of days and a request to change how something looks
 4. **Know the work.** Guides per kind of work with their tests (tasks 450, 451), the project map at the start, the
    lesson loop (task 453), a global memory of preferences.
 5. **Off hours.** Script-gated watchers, quota that would expire, a notice when an update broke something
-   ([update-sentinels.md](update-sentinels.md), task 452).
+   (built: [tool-updates.md](../design/tool-updates.md)).
 6. **Screen.** Take away what became automatic.
 
 Tasks 450 to 455 fit this order unchanged; 455 has landed ([short-test-output.md](short-test-output.md)).

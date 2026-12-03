@@ -21,6 +21,9 @@ pub struct CheckResult {
     pub installed: bool,
     pub account: AccountStatus,
     pub can_install: bool,
+    /// What the tool's latest update stopped from reaching it, read from its start report (`faber_engine::sentinels`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub broken: Vec<faber_engine::sentinels::Broken>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -110,7 +113,13 @@ pub(crate) async fn check(h: &Host, vendor: String) -> Res<CheckResult> {
             if was_connected || models_cleared {
                 h.announce(&AppEvent::List);
             }
-            return Ok(CheckResult { vendor: v, installed: false, account: AccountStatus::Unknown, can_install: cfg!(windows) });
+            return Ok(CheckResult {
+                vendor: v,
+                installed: false,
+                account: AccountStatus::Unknown,
+                can_install: cfg!(windows),
+                broken: vec![],
+            });
         };
         // The check opens an empty session, which the CLI lists under this folder: it stays inside Faber's data folder.
         let scratch = h.data_dir.join("agy-check");
@@ -133,7 +142,7 @@ pub(crate) async fn check(h: &Host, vendor: String) -> Res<CheckResult> {
         if models_changed || was_connected != h.engine.vendors().contains(&v) {
             h.announce(&AppEvent::List);
         }
-        return Ok(CheckResult { vendor: v, installed: true, account, can_install: cfg!(windows) });
+        return Ok(CheckResult { vendor: v, installed: true, account, can_install: cfg!(windows), broken: h.engine.tool_breaks(v) });
     }
     let clis = detect_clis();
     let installed = clis.contains_key(&v);
@@ -155,7 +164,8 @@ pub(crate) async fn check(h: &Host, vendor: String) -> Res<CheckResult> {
     }
 
     let can_install = cfg!(windows);
-    Ok(CheckResult { vendor: v, installed, account, can_install })
+    let broken = if installed { h.engine.tool_breaks(v) } else { vec![] };
+    Ok(CheckResult { vendor: v, installed, account, can_install, broken })
 }
 
 pub(crate) async fn sign_in(vendor: String) -> Res<()> {
@@ -320,8 +330,37 @@ mod tests {
 
     #[test]
     fn c3_4_can_install_verdict() {
-        let res = CheckResult { vendor: Vendor::Claude, installed: false, account: AccountStatus::Unknown, can_install: cfg!(windows) };
+        let res = CheckResult {
+            vendor: Vendor::Claude,
+            installed: false,
+            account: AccountStatus::Unknown,
+            can_install: cfg!(windows),
+            broken: vec![],
+        };
         assert_eq!(res.can_install, cfg!(windows));
+        assert!(!serde_json::to_string(&res).unwrap().contains("broken"), "a tool with nothing broken sends no list");
+    }
+
+    #[test]
+    fn a_broken_part_reaches_the_card_with_its_version_and_what_was_seen() {
+        let broken = faber_engine::sentinels::Broken {
+            vendor: Vendor::Claude,
+            kind: "guide",
+            version: "2.1.401".into(),
+            saw: "faber-guide not listed".into(),
+        };
+        let res = CheckResult {
+            vendor: Vendor::Claude,
+            installed: true,
+            account: AccountStatus::SignedIn,
+            can_install: true,
+            broken: vec![broken],
+        };
+        let json: serde_json::Value = serde_json::to_value(&res).unwrap();
+        assert_eq!(
+            json["broken"][0],
+            serde_json::json!({"vendor":"claude","kind":"guide","version":"2.1.401","saw":"faber-guide not listed"})
+        );
     }
 
     #[test]

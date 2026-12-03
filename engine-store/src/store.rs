@@ -165,6 +165,7 @@ pub struct Store {
     adoptions: PathBuf,
     budget: PathBuf,
     auto_learned: PathBuf,
+    tool_checks: PathBuf,
     cache_health: PathBuf,
     disk: Arc<dyn Disk>,
     budget_owner: Mutex<Option<fs::File>>,
@@ -463,6 +464,7 @@ impl Store {
             adoptions: data_dir.join("faber-trust/adoptions.json"),
             budget: data_dir.join("budget.json"),
             auto_learned: data_dir.join("auto-learned.json"),
+            tool_checks: data_dir.join("tool-checks.json"),
             disk,
             budget_owner: Mutex::new(None),
             owner_required: false,
@@ -1719,6 +1721,15 @@ impl Store {
 
     pub fn save_auto_learned(&self, learned: &crate::auto_learned::Learned) -> Result<(), Fault> {
         self.write(&self.auto_learned, learned)
+    }
+
+    /// What each tool's last version broke of Faber's (`sentinels`); a missing or unreadable file knows nothing yet.
+    pub fn tool_checks(&self) -> crate::sentinels::ToolChecks {
+        read::<crate::sentinels::ToolChecks>(&self.tool_checks).unwrap_or_default().sanitized()
+    }
+
+    pub fn save_tool_checks(&self, checks: &crate::sentinels::ToolChecks) -> Result<(), Fault> {
+        self.write(&self.tool_checks, checks)
     }
 
     /// Compact on purpose: it is rewritten often and a person never has to read it.

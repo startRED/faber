@@ -31,6 +31,7 @@ pub mod review;
 pub mod route;
 pub mod router;
 pub mod screens;
+pub mod sentinels;
 pub mod signals;
 pub mod startup;
 pub mod stuck;

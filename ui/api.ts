@@ -939,11 +939,23 @@ export interface McpServerList {
   rows: McpServerRow[];
 }
 
+/** A part of Faber that a tool's latest update stopped from reaching it, read from that tool's start report. */
+export interface ToolBreak {
+  vendor: Vendor;
+  /** The sentinel's kind, also its screen key (`sentinel.<kind>`). */
+  kind: 'guide' | 'tools' | 'skills' | 'models';
+  /** The tool's version that broke it. */
+  version: string;
+  /** What the tool said instead; "Report" copies it. */
+  saw: string;
+}
 export interface CheckResult {
   vendor: Vendor;
   installed: boolean;
   account: AccountStatus;
   canInstall: boolean;
+  /** Absent when nothing is broken. */
+  broken?: ToolBreak[];
 }
 export interface SetupProgressEvent {
   type: 'setup';

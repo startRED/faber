@@ -691,6 +691,8 @@ struct Core {
     spare: Option<auto::Spare>,
     /// What Auto learned from the answers the person redid or kept (`auto-learned.json`).
     learned: crate::auto_learned::Learned,
+    /// What each tool's latest version broke of Faber's, from its start report (`tool-checks.json`, `crate::sentinels`).
+    tool_checks: crate::sentinels::ToolChecks,
     /// What Faber remembers about each vendor's quota (`budget.json`).
     ledger: Ledger,
     ledger_saved: f64,
@@ -859,6 +861,7 @@ impl Engine {
         });
         let search = store.search();
         let learned = store.auto_learned();
+        let tool_checks = store.tool_checks();
         let owned = store.claim_budget().is_ok();
         let mut ledger = store.ledger();
         let projects_closed = !owned
@@ -945,6 +948,7 @@ impl Engine {
                     queued_routes: HashMap::new(),
                     spare: None,
                     learned,
+                    tool_checks,
                     ledger,
                     ledger_saved: 0.0,
                     ledger_failed: false,
@@ -1202,6 +1206,11 @@ impl Engine {
     /// The newer flags the installed Claude Code is known to take (none until the help has been read).
     pub fn claude_flags(&self) -> crate::claude::ClaudeFlags {
         self.with(|c| c.claude_flags)
+    }
+
+    /// What this tool's latest update stopped from reaching it, one line each for its card in Settings.
+    pub fn tool_breaks(&self, vendor: Vendor) -> Vec<crate::sentinels::Broken> {
+        self.with(|c| c.tool_checks.broken(vendor))
     }
 
     /// Reads once which newer flags the installed Claude Code lists in `--help` (`autocompact`, `permission-prompts`). Until it
@@ -3173,7 +3182,19 @@ impl Core {
             self.claude_fork = false;
             self.probe_claude_flags();
         }
-        self.claude_flags
+        // A part this version's start report said did not arrive is turned off for Claude Code until the next version.
+        let mut flags = self.claude_flags;
+        let off = |switch| self.tool_checks.off(Vendor::Claude, switch);
+        flags.plugin_dir &= !off(crate::sentinels::Switch::ClaudePluginDir);
+        flags
+    }
+
+    /// One start report for the update sentinels. Only a new version or a first verdict on it changes anything and is saved; a
+    /// start of a known version with every part already judged reads nothing more.
+    fn note_start(&mut self, seen: &crate::sentinels::Seen) {
+        if self.tool_checks.note(seen) && self.store.save_tool_checks(&self.tool_checks).is_err() {
+            eprintln!("faber: the tool checks could not be saved");
+        }
     }
 
     /// A tool of the conversation's replies. A message steered into the turn starts a new reply, so a tool that began in one
@@ -3341,6 +3362,10 @@ impl Core {
     }
 
     fn handle_with_failure_tail(&mut self, conv: &str, sid: u64, event: EngineEvent, failure_tail: Option<Arc<str>>) {
+        // What a tool said it loaded is about the tool, whichever process said it.
+        if let EngineEvent::StartReport(seen) = event {
+            return self.note_start(&seen);
+        }
         let current = self.live.get(conv).is_some_and(|entry| entry.sid == sid);
         if let EngineEvent::Background(update) = event {
             let started = matches!(update, crate::background::Update::Start { .. });
@@ -3567,7 +3592,9 @@ impl Core {
                 }
                 return;
             }
-            EngineEvent::Background(_) | EngineEvent::Capabilities(_) => unreachable!("handled before reply events"),
+            EngineEvent::Background(_) | EngineEvent::Capabilities(_) | EngineEvent::StartReport(_) => {
+                unreachable!("handled before reply events")
+            }
             EngineEvent::Writers { .. } | EngineEvent::WriterExit { .. } | EngineEvent::Cursor { .. } => return,
             EngineEvent::Commands(commands) => {
                 if let Some(c) = self.convs.get_mut(conv) {
@@ -7441,6 +7468,85 @@ mod tool_in_tests {
         assert!(!json.contains("SNAPSHOT-BYTES") && !json.contains("visualFiles"));
         assert_eq!(moved.messages[0].visual_file_count, Some(3));
         assert_eq!(engine.open(&id).unwrap().messages[0].visual_files.len(), 3, "move response does not discard stored versions");
+        engine.shutdown();
+    }
+
+    /// Task 452 in the engine: a start that lacks one part gives exactly that line and turns its feature off for Claude Code only;
+    /// the same version again reads and writes nothing; a restart keeps the line; the next version gets the feature back, and
+    /// once it passes the line leaves.
+    #[tokio::test]
+    async fn a_tool_update_that_drops_a_part_says_so_until_a_newer_version_passes() {
+        use crate::sentinels::Seen;
+        let data = tempfile::tempdir().unwrap();
+        #[cfg(windows)]
+        let work = tempfile::tempdir().unwrap();
+        let open = || {
+            Engine::new(
+                EngineOptions {
+                    data_dir: data.path().to_path_buf(),
+                    #[cfg(windows)]
+                    chat_dir: work.path().join("private"),
+                    clis: Default::default(),
+                    spawn: Arc::new(|_, _, _| panic!("the test must never spawn a process")),
+                    windows: cfg!(windows),
+                    claude_env_billed: false,
+                    max_warm: 0,
+                    idle: Duration::from_secs(60),
+                    runtime: tokio::runtime::Handle::current(),
+                    ask: None,
+                },
+                Arc::new(|_| {}),
+            )
+            .unwrap()
+        };
+        // Claude Code's start report as 2.1.296 writes it, with Faber's guide and server, or without the guide.
+        let init = |version: &str, guide: bool| {
+            let plugins = if guide { serde_json::json!([{"name":"faber-guide","path":"C:/data/guide"}]) } else { serde_json::json!([]) };
+            serde_json::json!({"type":"system","subtype":"init","claude_code_version":version,"plugins":plugins,"skills":["review"],
+                "mcp_servers":[{"name":"faber","status":"connected"}]})
+        };
+        let report = |version: &str, guide_listed: bool, guide_passed: bool| {
+            EngineEvent::StartReport(Box::new(Seen::claude(&init(version, guide_listed), guide_passed, true)))
+        };
+        let cli = Cli { command: "unused".into(), prefix: vec![] };
+        let all = crate::claude::ClaudeFlags { plugin_dir: true, agents: true, ..Default::default() };
+        let kinds = |engine: &Engine| engine.tool_breaks(Vendor::Claude).iter().map(|b| b.kind).collect::<Vec<_>>();
+        let file = data.path().join("tool-checks.json");
+
+        let engine = open();
+        engine.with(|core| core.handle("a", 1, report("2.1.400", true, true)));
+        assert!(kinds(&engine).is_empty(), "everything arrived: no line");
+        engine.with(|core| core.handle("a", 1, report("2.1.401", false, true)));
+        assert_eq!(kinds(&engine), ["guide"], "only the dropped part's line");
+        assert!(engine.tool_breaks(Vendor::Codex).is_empty() && engine.tool_breaks(Vendor::Gemini).is_empty());
+        let flags = engine.with(|core| {
+            core.claude_flags = all;
+            core.claude_flags_for(&cli)
+        });
+        assert!(!flags.plugin_dir && flags.agents, "the guide's switch alone is off, for Claude Code only: {flags:?}");
+
+        // The same version again, from another conversation: nothing is judged and nothing is written.
+        let (written, at) = (std::fs::read(&file).unwrap(), std::fs::metadata(&file).unwrap().modified().unwrap());
+        engine.with(|core| core.handle("b", 7, report("2.1.401", true, false)));
+        assert_eq!((std::fs::read(&file).unwrap(), std::fs::metadata(&file).unwrap().modified().unwrap()), (written, at));
+        engine.shutdown();
+
+        // A restart keeps the line and the switch.
+        let engine = open();
+        assert_eq!(kinds(&engine), ["guide"]);
+        let flags = engine.with(|core| {
+            core.claude_flags = all;
+            core.claude_flags_for(&cli)
+        });
+        assert!(!flags.plugin_dir);
+
+        // The next version's first start ran without the guide: the feature comes back, the line waits for a verdict.
+        engine.with(|core| core.handle("a", 1, report("2.1.402", false, false)));
+        assert_eq!(kinds(&engine), ["guide"]);
+        assert!(engine.with(|core| core.claude_flags_for(&cli)).plugin_dir);
+        // Its next start passes the guide and the tool lists it: the line leaves by itself.
+        engine.with(|core| core.handle("a", 1, report("2.1.402", true, true)));
+        assert!(kinds(&engine).is_empty());
         engine.shutdown();
     }
 

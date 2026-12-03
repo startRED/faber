@@ -1959,6 +1959,10 @@ async fn serve(
     let mut received_open = false;
     let mut guarded_mxc = false;
     let mut release_subscription = false;
+    // The start report for the update sentinels (`crate::sentinels`): the greeting's version and the answer to the catalog's
+    // skills folder. Sent with the first threads that open, until it holds that answer, then never again for this process.
+    let mut start_seen: Option<crate::sentinels::Seen> = None;
+    let mut start_sent = false;
     let mut tools = opts.tools.clone();
     let (command_tx, mut command_rx) = unbounded_channel::<CommandNotice>();
 
@@ -2664,6 +2668,13 @@ async fn serve(
                     }
                     continue;
                 }
+                if method.is_none() && msg["id"] == "faber-skills" {
+                    if let Some(seen) = &mut start_seen {
+                        let refused = msg["error"]["message"].as_str().map(String::from).or_else(|| msg["error"].is_object().then(|| "error".into()));
+                        seen.skills = Some(refused.map_or(Ok(()), Err));
+                    }
+                    continue;
+                }
                 match (method, msg.get("id")) {
                     // An answer to one of Faber's requests.
                     (None, Some(id)) => {
@@ -2976,6 +2987,9 @@ async fn serve(
                             }
                             Waiting::Initialize => {
                                 let version = cli_version(&msg["result"]);
+                                let printed = msg["result"]["userAgent"].as_str().and_then(|a| a.split_ascii_whitespace().next()?.strip_prefix("faber/"));
+                                start_seen = Some(crate::sentinels::Seen::new(Vendor::Codex, printed.unwrap_or_default()));
+                                start_sent = false;
                                 // 0.166.0 is the first release checked with the protected writable and Plan profiles.
                                 guarded_mxc = opts.windows && version.is_some_and(|v| v >= (0, 166, 0));
                                 // 0.166.0 is verified to notify when an unsubscribed runtime finishes shutting down.
@@ -3030,6 +3044,10 @@ async fn serve(
                                 let shown = if actual_model.is_empty() { "codex".into() } else { actual_model.clone() };
                                 t.state.model = actual_model;
                                 (t.sink)(EngineEvent::Started { session_id: id.clone(), model: shown });
+                                if !start_sent && let Some(seen) = &start_seen {
+                                    (t.sink)(EngineEvent::StartReport(Box::new(seen.clone())));
+                                    start_sent = tools.skills.is_none() || seen.skills.is_some();
+                                }
                                 let replaced = by_id.insert(id.clone(), key);
                                 t.id = Some(id.clone());
                                 if matches!(t.goal_resume, GoalResume::Rearm { .. }) && t.params.resume.as_ref() == Some(&id) {

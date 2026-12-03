@@ -29,7 +29,11 @@ fn a_chat_gets_faber_s_own_server_for_its_commands_only_when_the_engine_holds_th
 }
 
 fn visible(event: &EngineEvent) -> bool {
-    !matches!(event, EngineEvent::Writers { .. } | EngineEvent::Cursor { .. } | EngineEvent::WriterExit { .. })
+    // The start report is about the tool, not the reply (`sentinels`).
+    !matches!(
+        event,
+        EngineEvent::Writers { .. } | EngineEvent::Cursor { .. } | EngineEvent::WriterExit { .. } | EngineEvent::StartReport(_)
+    )
 }
 
 async fn next_visible(rx: &mut tokio::sync::mpsc::UnboundedReceiver<EngineEvent>) -> Option<EngineEvent> {
@@ -2336,4 +2340,28 @@ fn the_persons_never_touch_paths_are_denied_to_the_file_tools_even_in_full_acces
     }
     let deny = deny_rules(&claude_args(&ClaudeLaunch { permissions: Permissions::FullAccess, ..launch(Area::Project) }));
     assert!(!deny.iter().any(|rule| rule.contains("legacy")), "no rule, no refusal");
+}
+
+/// Task 452: a Claude Code process gives the update sentinels its first start report once, with what that start passed. The
+/// recorded 2.1.296 start lists no servers, so Faber's own server, which this start passed, is not listed: no verdict, since
+/// that cannot tell broken from not reported. The guide was not passed, so its row has nothing to judge either.
+#[tokio::test]
+async fn the_first_start_report_reaches_the_engine_once_with_what_was_passed() {
+    let launch = ClaudeLaunch { faber: true, ..launch(Area::Chat) };
+    let (events, _) = drive(
+        fixture("claude", "chat"),
+        |spawn, sink| start_claude(ClaudeOptions { bin: "claude".into(), cwd: ".".into(), launch, spawn, sandbox: None }, sink),
+        "In one sentence: why is the sky blue?",
+        |e, _| matches!(e, EngineEvent::Done { .. }),
+    )
+    .await;
+    let reports: Vec<_> = events.iter().filter_map(|e| if let EngineEvent::StartReport(seen) = e { Some(seen) } else { None }).collect();
+    assert_eq!(reports.len(), 1, "one report per process");
+    let seen = reports[0];
+    assert_eq!(seen.version, "2.1.296");
+    assert_eq!(seen.tools, Some(None), "Faber's server was passed and is not listed");
+    assert_eq!(seen.guide, None, "the guide was not passed");
+    let mut checks = faber_engine::sentinels::ToolChecks::default();
+    assert!(checks.note(seen), "the version is new");
+    assert!(checks.broken(faber_engine::model::Vendor::Claude).is_empty(), "no false alarm");
 }

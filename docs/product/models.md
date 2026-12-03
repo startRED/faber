@@ -170,7 +170,7 @@ phase.
    interrupt with a stopped result follows the usual retry rules. An unanswered interrupt leaves Stop available.
 6. **Read the CLI's start-up capabilities, the result subtype and the terminal reason, and map them to `reason.*`
    keys.** Faber detects features from the `capabilities` list in `system/init`, never by comparing version strings, and never
-   shows a raw reason string.
+   shows a raw reason string. A new version only triggers the [update sentinels](../design/tool-updates.md).
 7. **Keep Faber's own running budget, and apply the big-work rules when it is passed.** The CLI's budget flag is only a
    client-side estimate, so Faber counts spend per turn itself. Passing the estimate only warns and changes to economy
    mode.

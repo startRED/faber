@@ -72,13 +72,13 @@ Checked on `origin/phase-1-base` at `3226530e2`.
 - [learn-by-itself.md](learn-by-itself.md): what Faber learns is written as skills, so three AIs share one memory.
 - [recipes.md](recipes.md): the person saves a finished piece of work as a skill.
 - [guides-with-tests.md](guides-with-tests.md): a guide stays only while a with-and-without run shows it helps.
-- [update-sentinels.md](update-sentinels.md): after a tool updates, Faber says what broke.
+- Built: after a tool updates, Faber says what broke ([tool-updates.md](../design/tool-updates.md)).
 - [slim-standing-text.md](slim-standing-text.md): each always-loaded rule becomes a guide, code at the moment, or stays.
 - [short-test-output.md](short-test-output.md): after a test run the AI gets the failures, through the after-tool hook.
 
 ## What could make it wrong
 
-- **A maker renames or drops a structure.** Hence [update-sentinels.md](update-sentinels.md).
+- **A maker renames or drops a structure.** Hence the update sentinels ([tool-updates.md](../design/tool-updates.md)).
 - **The shared part is the smallest part.** Building only on what all three share gives up what one maker does best;
   the seam rule above is the answer, and it costs a second implementation each time.
 - **The table goes stale within weeks.** Its date is in the heading; whoever uses it re-reads the pages it cites.

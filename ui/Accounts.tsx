@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
-import { api, type CheckResult, type Vendor, type VendorUsage } from './api.ts';
+import { api, type CheckResult, type ToolBreak, type Vendor, type VendorUsage } from './api.ts';
 import { Fold, Group, Opt } from './controls.tsx';
 import { VendorMark } from './Glyphs.tsx';
 import { fromEngine, lang, money, percent, t } from './i18n.ts';
@@ -91,6 +91,38 @@ function ForgetLearned() {
   );
 }
 
+/** What a tool's latest update stopped from reaching it: one calm line per part (C001), under the card's name where the AI's
+ * state already is. "Report" copies what Faber saw, for whoever helps the person. The engine clears a line by itself once a
+ * newer version of the tool passes. */
+function Broken(props: { vendor: Vendor; broken: ToolBreak[] }) {
+  const [copied, setCopied] = createSignal(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(timer));
+  const report = () => props.broken.map((b) => `${shownName(b.vendor)} ${b.version} · ${b.kind}: ${b.saw}`).join('\n');
+  return (
+    <div class="acct-broke" data-broken={props.broken.map((b) => b.kind).join(' ')}>
+      <div>
+        <For each={props.broken}>{(b) => <p>{t(`sentinel.${b.kind}`, { tool: shownName(props.vendor) })}</p>}</For>
+      </div>
+      <button
+        type="button"
+        class="btn ghost"
+        title={t('sentinel.reportHint')}
+        onClick={() => {
+          void navigator.clipboard.writeText(report()).then(() => {
+            setCopied(true);
+            clearTimeout(timer);
+            timer = setTimeout(() => setCopied(false), 2500);
+          });
+        }}
+      >
+        {copied() ? t('answer.copied') : t('sentinel.report')}
+      </button>
+      <span class="sr-only" role="status" aria-live="polite">{copied() ? t('answer.copied') : ''}</span>
+    </div>
+  );
+}
+
 /** The notes about how the figures are read, in the order a person would want them. */
 function notes(u: VendorUsage): string[] {
   const out: string[] = [];
@@ -133,6 +165,9 @@ function Card(props: { vendor: Vendor; check: CheckResult | 'failed' | undefined
           {word()}
         </span>
       </header>
+      <Show when={typeof props.check === 'object' && props.check.broken?.length ? props.check.broken : undefined}>
+        {(broken) => <Broken vendor={v()} broken={broken()} />}
+      </Show>
       <Show when={v() === 'gemini'}>
         <p class="acct-foot">{t('setup.antigravityPlan')}</p>
       </Show>

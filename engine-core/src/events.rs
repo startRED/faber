@@ -113,6 +113,8 @@ mod tests {
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineEvent {
     McpServers(Vec<Reported>),
+    /// What the tool said it loaded at start, for the update sentinels (`crate::sentinels`).
+    StartReport(Box<crate::sentinels::Seen>),
     Background(crate::background::Update),
     /// This session has ended; true means every process it owns was confirmed stopped.
     WriterExit {

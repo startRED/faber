@@ -949,8 +949,22 @@ pub fn start_claude_in_copy(
     Ok(start_configured(opts, on_event, args, copy))
 }
 
+/// What this start passed of the parts the update sentinels read (`crate::sentinels`): the guide as a plugin and Faber's own
+/// tool server. Read from the arguments themselves, so a fork or an aside judges what it really got.
+fn start_asked(args: &[String], guide: &crate::guide::Guide) -> (bool, bool) {
+    let value = |flag: &'static str| args.windows(2).filter(move |a| a[0] == flag).map(|a| a[1].as_str());
+    let guide = match guide {
+        crate::guide::Guide::Plugin { dir, .. } => value("--plugin-dir").any(|d| std::path::Path::new(d) == dir.as_path()),
+        _ => false,
+    };
+    let tools = value("--mcp-config").any(|c| serde_json::from_str::<Value>(c).unwrap_or_default()["mcpServers"]["faber"].is_object());
+    (guide, tools)
+}
+
 fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>, copy: Option<GuardedCopy>) -> Session {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    // Read once from the first start report of this process; later turns repeat it and are not read again.
+    let mut asked = Some(start_asked(&args, &opts.launch.tools.guide));
     // The process starts right away, so a warmed-up session is already booting while the user types.
     // A denial in the result only means "nobody could answer" when the CLI ran with no prompts; with the host answering, a denial is
     // the person's own refusal (or the engine's), which is no request to keep.
@@ -1272,6 +1286,9 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                                     answer_hook!(id, json!({}));
                                 }
                                 continue;
+                            }
+                            if msg["type"] == "system" && msg["subtype"] == "init" && let Some((guide, tools)) = asked.take() {
+                                on_event(EngineEvent::StartReport(Box::new(crate::sentinels::Seen::claude(&msg, guide, tools))));
                             }
                             for mut event in parse_claude_message(&msg) {
                                 if search_stop.as_ref().is_some_and(|(_, request, _)| match &event {

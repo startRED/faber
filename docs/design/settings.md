@@ -130,7 +130,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
 - Antigravity has a card in Accounts and limits when connected. It shows the tier name and the same quota bars as the
   other accounts, labeled with their shared model group and reset window. The sidebar shows its tightest live window and
   names the others in the tooltip. A CLI without a valid quota reading still shows the existing no-reading state.
-- Accounts and limits has one card per AI (the former Connected accounts and Usage limits, one section): its mark, name,
+- Accounts and limits has one card per AI: its mark, name, a line per part a tool update broke ([tool-updates.md](tool-updates.md)),
   the plan with its first letter capital, and one status word in a pill that is amber only when a window is really near
   its limit (C002; fast use is said calmly). Then one row per quota window the vendor has reported (name, used share, a
   bar with a mark at the share of the window's clock time gone, and the reset time in days and hours, such as "3 d 13 h"); an old reading, or none, has no bar and reads "No reading yet", and the card says once, above its spend line, to check the limits with the provider. The card ends

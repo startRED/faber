@@ -1412,6 +1412,10 @@ textarea.field { height: auto; max-width: none; padding: 8px 10px; resize: verti
 .acct-pill.warn { background: var(--amber-soft); box-shadow: inset 0 0 0 1px var(--amber-line); color: var(--amber-ink); }
 .st-card.acct > * + *:not(.st-fold) { border-top: 0; }
 .acct-ask { padding: 0 16px 12px; }
+/* What a tool's update broke: calm words, not an error (C001); Report sits beside them and drops under them when narrow. */
+.acct-broke { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 12px; padding: 0 16px 14px; font-size: var(--fs-sm); color: var(--ink-2); }
+.acct-broke > div { flex: 1 1 280px; min-width: 0; display: grid; gap: 4px; }
+.acct-broke p { margin: 0; overflow-wrap: anywhere; }
 .acct-rows { display: grid; gap: 12px; padding: 4px 16px 14px; }
 .urow { display: grid; grid-template-columns: minmax(96px, 150px) max-content minmax(80px, 1fr) auto; align-items: center; gap: 12px; font-size: var(--fs-sm); }
 .urow .share { text-align: right; white-space: nowrap; color: var(--ink); }

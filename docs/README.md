@@ -76,6 +76,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/permissions.md](design/permissions.md) | Permission choices and safeguards |
 | [design/first-run.md](design/first-run.md) | The first run and the tutorial |
 | [design/project-skills.md](design/project-skills.md) | A project's own skills: what each AI's session gets, the trust record, the listing budget, what is not confirmed |
+| [design/tool-updates.md](design/tool-updates.md) | What a tool update broke: the line on its account card, the rows read from each tool's start report, when they run |
 | [design/projects.md](design/projects.md) | The Projects screens, what a project stores, and how its checks run |
 | [design/meta-harness.md](design/meta-harness.md) | Declarative plan of action, risk-sized review, auto-discovered checks, project map and global preferences (R602–R605) |
 | [design/request-map.md](design/request-map.md) | The map below a project reply, its proof, and how saved captures compare |

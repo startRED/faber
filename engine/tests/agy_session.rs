@@ -846,3 +846,45 @@ async fn agy_never_sends_a_prompt_when_the_selected_variant_is_refused() {
     assert_eq!(tokio::time::timeout(support::DEADLINE, wire.0.read_line(&mut line)).await.unwrap().unwrap(), 0);
     engine.shutdown();
 }
+
+/// Task 452: Antigravity's start report reaches the update sentinels. Its first version is the baseline; a newer one whose
+/// `session/new` no longer lists a model of Auto's table gives that one line on its card, and the other tools stay silent.
+#[tokio::test]
+async fn agy_start_report_feeds_the_update_sentinels() {
+    let dir = DataFolder::new();
+    let recording = entries("plain");
+    let gone = "gemini-4-neon-high";
+    for (version, drop) in [("1.5.14", None), ("1.5.15", Some(gone))] {
+        let (engine, mut wire) = start(&dir, Permissions::Ask);
+        let id = send(&engine, None, prompt_text(&recording));
+        let mut hello = response(&recording, 1);
+        hello["result"]["agentInfo"]["version"] = json!(version);
+        let mut opened = response(&recording, 2);
+        let models = opened["result"]["models"]["availableModels"].as_array_mut().unwrap();
+        assert!(models.iter().any(|m| m["modelId"] == gone), "the recording lists {gone}");
+        models.retain(|m| Some(m["modelId"].as_str().unwrap()) != drop);
+        support::expect_method(&mut wire.0, "initialize").await;
+        support::emit(&mut wire.1, hello).await;
+        let open = support::expect_method(&mut wire.0, "session/new").await;
+        opened["id"] = open["id"].clone();
+        support::emit(&mut wire.1, opened).await;
+        default_startup(&mut wire).await;
+        let turn = recording.clone();
+        let replay = tokio::spawn(async move {
+            replay_turn(&mut wire, &turn, None).await;
+            wire
+        });
+        settled(&engine, &id).await;
+        let _wire = replay.await.unwrap();
+        let broken = engine.tool_breaks(Vendor::Gemini);
+        match drop {
+            None => assert!(broken.is_empty(), "the first version is the baseline: {broken:?}"),
+            Some(model) => {
+                assert_eq!(broken.iter().map(|b| (b.kind, b.version.as_str())).collect::<Vec<_>>(), [("models", "1.5.15")]);
+                assert!(broken[0].saw.contains(model), "{}", broken[0].saw);
+            }
+        }
+        assert!(engine.tool_breaks(Vendor::Claude).is_empty() && engine.tool_breaks(Vendor::Codex).is_empty());
+        engine.shutdown();
+    }
+}

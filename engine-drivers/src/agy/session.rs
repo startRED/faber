@@ -377,6 +377,7 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
         let mut bridge_ready = false;
         let mut queued = VecDeque::new();
         let mut startup = VecDeque::from([initialize(1, env!("CARGO_PKG_VERSION")), open]);
+        let mut agy_version = String::new();
         let mut waiting = None;
         let mut next_id = 2;
         let mut ready = false;
@@ -482,7 +483,13 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
                             let lost = msg["id"] == 2 && opts.resume.is_some();
                             break Some(reason.or(limit).unwrap_or(if lost { "error.sessionLost" } else { "error.driverStopped" }));
                         }
+                        // The version from `initialize`, read with the models of the session's answer by the update sentinels.
+                        if msg["id"] == 1 {
+                            agy_version = msg["result"]["agentInfo"]["version"].as_str().unwrap_or_default().to_string();
+                        }
                         if msg["id"] == 2 {
+                            let models = msg["result"]["models"]["availableModels"].as_array();
+                            on_event(EngineEvent::StartReport(Box::new(crate::sentinels::Seen::antigravity(&agy_version, models))));
                             if reader.session().is_empty() || opts.resume.as_deref().is_some_and(|id| id != reader.session()) {
                                 break Some("error.sessionLost");
                             }

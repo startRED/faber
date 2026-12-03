@@ -232,7 +232,7 @@ closed). Opening Settings focuses Back; native Tab order reaches the five sectio
   swatches, any colour, hex). *Text and layout*: background, text font, heading font, text size, spacing, corners,
   motion. A closed "Advanced" fold holds the contrast readings, the three effect switches, the fixed-meaning colours (read
   only) and the theme file (save or open). Back to default. Windows contrast themes keep controls, selections, quota marks and keyboard focus visible (`tests/ui/styles.check.ts`: `forced colors`).
-- **Accounts and limits**: one card per AI: its mark, name, plan (capitalised; a question when the CLI cannot tell), one
+- **Accounts and limits**: one card per AI: its mark, name, one calm line per part of Faber its last update stopped reaching, with Report (copies what Faber saw; [tool-updates](design/tool-updates.md), `tests/ui/settings.check.ts`: `tool update`), plan (capitalised; a question when the CLI cannot tell), one
   status word (amber only near a real limit), one row per quota window (name, share, bar with a mark at the share of the window's time gone (clock time, R481),
   reset time) and Faber's own spend today in API value ("Faber today: $1.25 in API value", the words of a reply's cost too). A missing current reading has no bar: its window row reads "No reading yet" and the card says once to check the limits with the provider (the sidebar keeps its short line and says it in the tooltip). Every note about how the figures are read sits behind one
   "Details" fold per card, including a last-30-days API value total that opens daily bars and explains unknown costs are excluded (`tests/ui/settings.check.ts`: `accounts spend days`; `engine-store/src/ledger.rs`: `spend_over_thirty_days_fills_gaps`). "Manage accounts" opens the account cards, once, at the top; an install request that fails before reporting progress leaves Try again available. After the cards, an "Auto" card with one row, "What Auto learned" (a Forget button that reads "Forgotten" for a moment: Auto forgets every nudge it took from the answers retried or kept on this PC; an error shows under the row).
@@ -331,6 +331,7 @@ Message search keeps a word index in memory and finds matching conversations new
 | `qualification/` | Older hidden checks of installed CLIs. | Nothing: left alone, never read or deleted |
 | `recents.json` | Recent folders and environments. | Opening folders, Recents |
 | `auto-learned.json` | What Auto learned from answers the person retried or kept. | The engine (`engine-store/src/auto_learned.rs`, `engine-store/src/store.rs`) |
+| `tool-checks.json` | Per tool: the version last seen and which parts of Faber its start report showed missing, with what it listed instead. | The engine, from each tool's start report (`engine-core/src/sentinels.rs`, `engine-store/src/store.rs`) |
 | `decisions-kept.json` | Decisions the person kept in each project's Memory (R16). | Keep in Memory; `engine-store/src/store.rs`, `engine/tests/project_security.rs` |
 | `faber-trust/learning-kept.json` | Approvals for project taste and lesson entries. | `append_project_learning`, `approved_learning_reader`; `engine/tests/project_security.rs` |
 | `faber-trust/skills-kept.json` | The hashes a project's own skill may load with (the last 16 per skill): written when Faber writes a skill or the person turns one on, dropped on Turn off and Remove. A missing or damaged file approves nothing. | `keep_skill`, `revoke_skill`, `kept_skills_reader`; `engine-store/src/store.rs` |
@@ -468,6 +469,8 @@ The screen, the `faber` [command line](product/cli.md) and a conversation's `fab
 Events: `faber:event` carries `message`, `queue`, `quota`, `usage`, `running`, `list`, `context`, `plan`, `settings`, `halted`, `saveFailed`, `catalog` and `setup` updates.
 
 ## Features and their checks
+
+Update sentinels (task 452): one list of rows in `engine-core/src/sentinels.rs` reads, from each tool's own start report, whether Faber's guide, its own tools, the catalog's skills and Auto's models still reach it. They run once per new tool version, store the verdicts in `tool-checks.json`, turn off `--plugin-dir` for Claude Code while the guide fails, and give the `sentinel.*` line on the tool's card. Checks: `engine-core/src/sentinels.rs`, `engine/src/engine.rs` (`a_tool_update_that_drops_a_part`), `engine/tests/claude_session.rs`, `engine/tests/agy_session.rs`, `tests/ui/settings.check.ts` (`tool update`).
 
 Chat groups organize chats in expandable sidebar rows, with instructions and knowledge files for new sessions. Checks: `engine/tests/groups.rs`, `engine/tests/engine.rs`, `tests/ui/chat-groups.check.ts`, and `testkit/src/screen/chat_groups.rs`.
 

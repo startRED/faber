@@ -1961,3 +1961,64 @@ check('storage: the move at start shows its tool and bytes over the first frame'
     ok(getComputedStyle(status).position === 'fixed' && Number(getComputedStyle(status).zIndex) > 100, 'it sits above the first frame');
   } finally { stop(); host.remove(); }
 });
+
+check('tool update: only the broken part\'s line shows on its own card, calm and inside the card at 720 px in the longest language, and Report copies what Faber saw', async () => {
+  const languages = { en, 'pt-BR': ptBR, es, fr, de } as const;
+  const kinds = ['guide', 'tools', 'skills', 'models'] as const;
+  for (const [language, words] of Object.entries(languages)) {
+    for (const kind of kinds) {
+      const key = `sentinel.${kind}` as const;
+      ok(words[key].includes('{tool}'), `${language}: ${key} names the tool`);
+      if (language !== 'en') ok(words[key] !== en[key], `${language}: ${key} is written in its language`);
+    }
+  }
+  const longest = (Object.keys(languages) as (keyof typeof languages)[])
+    .reduce((a, b) => (Math.max(...kinds.map((k) => languages[b][`sentinel.${k}`].length)) > Math.max(...kinds.map((k) => languages[a][`sentinel.${k}`].length)) ? b : a));
+  const words = languages[longest];
+  useLanguage(longest);
+  const broken = [{ vendor: 'claude', kind: 'guide', version: '2.1.401', saw: 'faber-guide not listed among 2 plugins and skills' }] as const;
+  const wasCheck = api.setupCheck;
+  api.setupCheck = async (vendor): Promise<CheckResult> => ({ vendor, installed: true, account: 'signedIn', canInstall: false, ...(vendor === 'claude' ? { broken: [...broken] } : {}) });
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  let copied = '';
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied = text; } } });
+  const motion = document.documentElement.dataset.motion;
+  document.documentElement.dataset.motion = 'none';
+  const view = mount(() => createComponent(Settings, {
+    look: look(), saved: {}, vendors: ['claude', 'codex'], start: 'accounts', now: Date.now(), quotas: {},
+    onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
+  }));
+  try {
+    view.host.querySelector<HTMLElement>('.settings')!.style.cssText = 'position:fixed;inset:0;width:720px;height:700px';
+    await tick(); await tick();
+    const card = view.host.querySelector<HTMLElement>('.acct[data-vendor="claude"]')!;
+    const lines = card.querySelectorAll('.acct-broke p');
+    equal(lines.length, 1, 'exactly the broken part has a line');
+    equal(lines[0].textContent, words['sentinel.guide'].replace('{tool}', 'Claude'));
+    for (const other of ['codex', 'gemini']) {
+      equal(view.host.querySelector(`.acct[data-vendor="${other}"] .acct-broke`), null, `${other}: nothing broken, no line`);
+    }
+    const line = card.querySelector<HTMLElement>('.acct-broke')!;
+    ok(!line.closest('.err') && !line.querySelector('[role="alert"]'), 'a calm line, not an error (C001)');
+    const right = card.getBoundingClientRect().right;
+    const wide = [...card.querySelectorAll<HTMLElement>('*')].filter((e) => e.getBoundingClientRect().right > right + 1)
+      .map((e) => `${e.tagName.toLowerCase()}.${e.className} ${Math.round(e.getBoundingClientRect().right - right)}px`);
+    ok(card.scrollWidth <= card.clientWidth + 1, `${longest}: the line fits the card at 720 px (${card.scrollWidth} > ${card.clientWidth}: ${wide.join(', ')})`);
+    const report = line.querySelector<HTMLButtonElement>('button')!;
+    const box = report.getBoundingClientRect();
+    const inside = card.getBoundingClientRect();
+    ok(box.left >= inside.left && box.right <= inside.right + 1, `${longest}: Report stays inside the card`);
+    equal(report.textContent, words['sentinel.report']);
+    report.click();
+    await tick(); await tick();
+    ok(copied.includes('Claude 2.1.401') && copied.includes('guide: faber-guide not listed'), `Report copies what Faber saw: ${copied}`);
+    equal(report.textContent, words['answer.copied']);
+  } finally {
+    view.stop();
+    api.setupCheck = wasCheck;
+    document.documentElement.dataset.motion = motion;
+    if (oldClipboard) Object.defineProperty(navigator, 'clipboard', oldClipboard);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+    useLanguage('en');
+  }
+});

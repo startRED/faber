@@ -817,7 +817,11 @@ async fn r160_resumed_plan_sends_default_once_then_omits_collaboration_mode() {
 }
 
 fn visible(event: &EngineEvent) -> bool {
-    !matches!(event, EngineEvent::Writers { .. } | EngineEvent::Cursor { .. } | EngineEvent::WriterExit { .. })
+    // The start report is about the tool, not the reply (`sentinels`).
+    !matches!(
+        event,
+        EngineEvent::Writers { .. } | EngineEvent::Cursor { .. } | EngineEvent::WriterExit { .. } | EngineEvent::StartReport(_)
+    )
 }
 
 async fn next_visible<T>(rx: &mut tokio::sync::mpsc::UnboundedReceiver<(T, EngineEvent)>) -> Option<(T, EngineEvent)> {
@@ -4892,7 +4896,14 @@ async fn slash_skills_are_requested_once_with_the_thread_folder_and_become_comma
         spawn: f.spawn.clone(),
         tools: Default::default(),
     });
-    let session = server.open(mode_thread(Permissions::Ask, Default::default()), Arc::new(move |event| drop(tx.send(event))));
+    let session = server.open(
+        mode_thread(Permissions::Ask, Default::default()),
+        Arc::new(move |event| {
+            if !matches!(event, EngineEvent::StartReport(_)) {
+                drop(tx.send(event))
+            }
+        }),
+    );
     assert!(matches!(rx.recv().await, Some(EngineEvent::Started { .. })));
     let event = tokio::time::timeout(Duration::from_secs(3), rx.recv()).await.unwrap().unwrap();
     let EngineEvent::Commands(commands) = event else { panic!("skills answer advertises commands") };
@@ -4931,7 +4942,14 @@ async fn slash_failed_or_odd_skills_answers_are_silent_and_notes_are_bounded() {
             spawn,
             tools: Default::default(),
         });
-        let session = server.open(mode_thread(Permissions::Ask, Default::default()), Arc::new(move |e| drop(tx.send(e))));
+        let session = server.open(
+            mode_thread(Permissions::Ask, Default::default()),
+            Arc::new(move |e| {
+                if !matches!(e, EngineEvent::StartReport(_)) {
+                    drop(tx.send(e))
+                }
+            }),
+        );
         support::expect_method(&mut input, "initialize").await;
         support::emit(&mut output, json!({"id":1,"result":{}})).await;
         support::expect_method(&mut input, "initialized").await;
@@ -5339,7 +5357,11 @@ async fn mcp_servers_codex_lists_only_on_request_and_keeps_project_launch_choice
         spawn: f.spawn.clone(),
         tools: tools(None),
     });
-    let sink = Arc::new(move |e| drop(tx.send(e)));
+    let sink = Arc::new(move |e| {
+        if !matches!(e, EngineEvent::StartReport(_)) {
+            drop(tx.send(e))
+        }
+    });
     let on = server.open_with_tools(mode_thread(Permissions::FullAccess, Default::default()), sink.clone(), tools(None));
     let mut disabled = tools(None);
     disabled.disabled_servers.push("measure".into());
