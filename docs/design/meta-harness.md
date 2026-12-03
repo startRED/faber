@@ -52,3 +52,23 @@ through `command_tokens`:
 - `Makefile` with a `test:` target (excluding `:=` variable assignments) when nothing else was found: `make test`
 
 Discovered checks that pass validation are marked `ProofView::auto_found = true`.
+
+## Compact project map at start
+
+`engine-projects/src/project_map.rs` scans a project root deterministically with zero LLM calls, zero child processes,
+and `symlink_metadata` (never following symlinks) to produce a compact summary (`<= 1,500` bytes: stack, top-level
+folders, entry points, key config files, and discovered checks). Results are cached per project root by structural
+fingerprint (`CACHE_CAP = 32`) and injected once into the 6 KiB `faber-start-card` at session start (`rules::card_with_context`),
+adding zero per-turn overhead.
+
+## Global preferences memory
+
+`engine-store/src/global_memory.rs` stores cross-project preferences (`language`, `taste`, `stack`, `lesson`) in
+`<data_dir>/global-memory.json`, never touching `~/.claude`, `~/.codex`, or CLI credentials. Mutations require
+`Write Person` host commands (`global_memory_add`, `global_memory_remove`, `global_memory_promote`, `global_memory_dismiss`),
+viewable and editable inside a closed fold under Settings > General > You (`ui/GlobalMemory.tsx`, zero DOM when closed).
+Every preference is validated on both write and read (`validate_text` + defense-in-depth in `for_card`), rejecting URLs,
+secrets, credentials, private CLI paths, control/bidi characters, backtick fences, and permission-widening or check-skipping
+instructions. Repeating patterns seen across 3 distinct projects (`PROMOTION_PROJECTS = 3`) surface as promotion suggestions
+for the person to keep or dismiss.
+
