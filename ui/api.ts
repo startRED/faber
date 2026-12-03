@@ -656,6 +656,8 @@ export interface GoalsView {
   /** A crash goal can be added: this is Faber's own project. */
   canWatchCrashes: boolean;
   goals: GoalRow[];
+  /** Calm one-line morning summary of off-hours checks, fixes or expiring-quota reviews today (R605). */
+  awaySummary?: { key: string; n: number };
 }
 
 // The shapes the look engine sends and takes (src-tauri/src/look.rs). The screen never computes a colour.

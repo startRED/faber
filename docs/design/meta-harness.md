@@ -72,3 +72,15 @@ secrets, credentials, private CLI paths, control/bidi characters, backtick fence
 instructions. Repeating patterns seen across 3 distinct projects (`PROMOTION_PROJECTS = 3`) surface as promotion suggestions
 for the person to keep or dismiss.
 
+## Off hours: expiring quota and script-gated morning summary (R605)
+
+Background AI work runs only on expiring subscription quota (`engine-core/src/budget.rs::expiring_quota_candidate`):
+`Billing::Subscription`, fresh reading (`<= 1 h`), no overage/paid fallback/counting/shared-account jump,
+all vendor-wide windows below 80%, and a live window with `<= 20%` remaining (`> 10 min` left) and `>= 30%` unused quota.
+`engine/src/engine/expiring_quota.rs` rides on the existing 30-second `watch_accounts` tick (checked every 5 minutes,
+at most once per expiring window via cooldown, zero new timers/processes at rest) and runs one bounded read-only pass
+tagged `UsagePart::Watcher` on a quiet project with off-hours watching enabled. Standing goals record zero-spend passing
+script checks, fixes, and expiring-quota reviews in `Goals::Day` and surface a calm one-line morning summary (`away.summary.*`)
+in the project's Standing goals fold.
+
+

@@ -8,6 +8,11 @@ import { keep, kept, release, useDraft } from './unsent.ts';
 // Two activations inside one double-click interval cannot confirm a removal (as in the Memory fold and the context menu).
 const SAME_GESTURE = 500;
 const WORDS_MAX = 160;
+const AWAY_SUMMARY_KEYS: Record<string, Key> = {
+  'away.summary.fixed': 'away.summary.fixed',
+  'away.summary.reviewed': 'away.summary.reviewed',
+  'away.summary.clean': 'away.summary.clean',
+};
 
 const checked = (seconds: number) =>
   new Intl.DateTimeFormat(lang(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(seconds * 1000);
@@ -106,6 +111,13 @@ function GoalList(props: { projectId: string }) {
       <Show when={view()}>
         {(v) => (
           <>
+            {/* Calm one-line morning summary of off-hours checks, fixes, or expiring-quota passes (R605). */}
+            <Show when={v().awaySummary}>
+              {(note) => {
+                const key = () => AWAY_SUMMARY_KEYS[note().key];
+                return <Show when={key()}>{(k) => <p class="hint" data-testid="away-summary">{t(k(), { n: note().n })}</p>}</Show>;
+              }}
+            </Show>
             {/* With no goal the empty line is enough: the switch only matters once there is something to watch. */}
             <Show when={!v().auto && v().goals.length}><p class="hint">{t('goals.off')}</p></Show>
             <Show when={!v().goals.length}><p class="hint">{t('goals.empty')}</p></Show>

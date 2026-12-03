@@ -163,6 +163,23 @@ pub struct Day {
     /// Conversations started on that day.
     #[serde(default)]
     pub started: u32,
+    /// Script-gated checks that passed today with zero AI tokens spent (R602).
+    #[serde(default)]
+    pub passed: u32,
+    /// Broken goals fixed and confirmed holding today.
+    #[serde(default)]
+    pub fixed: u32,
+    /// Expiring-quota off-hours reviews completed today (R605).
+    #[serde(default)]
+    pub reviewed: u32,
+}
+
+/// Calm one-line morning summary of off-hours activity (`meta-harness.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AwayNote {
+    pub key: String,
+    pub n: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -256,7 +273,23 @@ impl Goals {
     /// What the day `today` (the PC's day number) holds so far. Only a later day starts over: a clock set back keeps the
     /// stored day, so moving it never gives the cap back.
     pub fn spent(&self, today: i64) -> Day {
-        if today > self.day.n { Day { n: today, usd: 0.0, started: 0 } } else { self.day.clone() }
+        if today > self.day.n { Day { n: today, ..Day::default() } } else { self.day.clone() }
+    }
+
+    /// Calm one-line morning summary of today's off-hours watcher and expiring-quota activity (R605).
+    /// Suppressed when any goal is currently broken or waiting on the person so we never claim everything passed.
+    pub fn morning_summary(&self, today: i64) -> Option<AwayNote> {
+        let day = self.spent(today);
+        let unresolved = self.items.iter().any(|g| matches!(g.state, State::NeedsYou | State::Broke));
+        if !unresolved && day.fixed > 0 {
+            Some(AwayNote { key: "away.summary.fixed".into(), n: day.fixed })
+        } else if day.reviewed > 0 {
+            Some(AwayNote { key: "away.summary.reviewed".into(), n: day.reviewed })
+        } else if !unresolved && day.passed > 0 && day.started == 0 && day.usd == 0.0 {
+            Some(AwayNote { key: "away.summary.clean".into(), n: day.passed })
+        } else {
+            None
+        }
     }
 
     /// Whether the day's spending reached the cap: after that no turn Faber starts by itself and no conversation an agent
@@ -279,7 +312,7 @@ impl Goals {
     /// Today's bucket, started over when a later day came.
     pub fn today(&mut self, today: i64) -> &mut Day {
         if today > self.day.n {
-            self.day = Day { n: today, usd: 0.0, started: 0 };
+            self.day = Day { n: today, ..Day::default() };
         }
         &mut self.day
     }
@@ -467,6 +500,9 @@ pub struct View {
     /// A crash goal can be added: the project is Faber's own repository and the installed Faber's data folder is known.
     pub can_watch_crashes: bool,
     pub goals: Vec<Row>,
+    /// Calm one-line summary of off-hours checks, fixes, or expiring-quota passes today (R605).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub away_summary: Option<AwayNote>,
 }
 
 #[cfg(test)]

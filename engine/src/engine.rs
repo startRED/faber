@@ -52,6 +52,7 @@ mod creative_judges;
 mod dry_run;
 mod ended;
 mod evict;
+mod expiring_quota;
 mod faber_tool;
 pub mod media;
 mod slow_lock;
@@ -784,6 +785,8 @@ struct Core {
     watched: HashMap<String, stuck_watch::Watched>,
     /// Standing goals: what the 30 second loop keeps between looks (`goals.rs`).
     goals: goals::Watch,
+    /// Off-hours expiring-quota watcher (R605): rides on the same 30 second loop with zero idle cost.
+    expiring_quota: expiring_quota::Watch,
     schedules: schedules::Watch,
     /// When each running reply last heard from its CLI, and the one check that looks for silence (`silence.rs`).
     heard: HashMap<String, silence::Heard>,
@@ -1011,6 +1014,7 @@ impl Engine {
                     second_opinions: HashMap::new(),
                     watched: HashMap::new(),
                     goals: Default::default(),
+                    expiring_quota: Default::default(),
                     schedules: Default::default(),
                     heard: HashMap::new(),
                     after_pictures: HashMap::new(),
@@ -1258,6 +1262,7 @@ impl Engine {
                 let now = engine.with(|c| {
                     c.quota_tick();
                     c.goals_tick();
+                    c.expiring_quota_tick();
                     c.schedules_tick();
                     c.secs()
                 });
@@ -2131,6 +2136,7 @@ impl Engine {
             for (_, stop) in core.second_opinions.drain() {
                 auto::stop_router(Some(stop));
             }
+            core.expiring_quota.stop();
             for heard in core.heard.values_mut() {
                 heard.pictures = None;
             }

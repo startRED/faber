@@ -419,6 +419,69 @@ pub fn background_gate(s: &Snap, family: Option<&str>, purpose: Purpose, now: f6
     gate(s, family, purpose, false, now)
 }
 
+/// Maximum share of a quota window remaining (`<= 20%`) for expiring-quota background work (R605).
+pub const EXPIRING_WINDOW_LEFT_MAX: f64 = 0.20;
+/// Minimum seconds remaining (`> 10 min`) so an expiring-quota pass has time to finish before reset.
+pub const EXPIRING_MIN_SECS_LEFT: f64 = 600.0;
+/// Minimum unused share (`>= 30%`, i.e. `used <= 0.70`) that would otherwise be lost at reset.
+pub const EXPIRING_UNUSED_MIN: f64 = 0.30;
+/// No other vendor-wide window may be at or above this share (`80%`).
+pub const EXPIRING_OTHER_MAX_USED: f64 = 0.80;
+/// Expiring-quota decisions require a fresh quota reading (at most 1 hour old).
+pub const EXPIRING_READING_MAX_AGE: f64 = 3600.0;
+
+/// A live subscription window with substantial unused quota about to expire (R605).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExpiringQuota {
+    pub window: String,
+    pub resets_at: f64,
+    pub unused_share: f64,
+    pub secs_left: f64,
+}
+
+/// Returns `Some` when a vendor's subscription has unused quota (`>= 30%`) in a window about to reset
+/// (`<= 20%` of window left, `> 10 min` remaining), with a fresh reading, no overage/paid fallback,
+/// no active turn counting, no shared-account jump, and no other vendor-wide window tight (`>= 80%`).
+pub fn expiring_quota_candidate(s: &Snap, now: f64) -> Option<ExpiringQuota> {
+    if !now.is_finite()
+        || s.billing != Billing::Subscription
+        || !s.plan_ok
+        || s.overage_active
+        || s.paid_fallback
+        || s.counting
+        || s.jumped
+        || s.relearning
+        || s.exhausted(now)
+    {
+        return None;
+    }
+    let live_wide: Vec<(&str, &Window)> =
+        s.windows.iter().filter(|(n, w)| vendor_wide(n) && w.live(now)).map(|(n, w)| (n.as_str(), w)).collect();
+    if live_wide.is_empty()
+        || live_wide.iter().any(|(_, w)| {
+            !w.read_at.is_finite() || !(0.0..=EXPIRING_READING_MAX_AGE).contains(&(now - w.read_at)) || w.used >= EXPIRING_OTHER_MAX_USED
+        })
+    {
+        return None;
+    }
+    live_wide
+        .into_iter()
+        .filter_map(|(name, w)| {
+            if w.length <= 0.0 || !w.length.is_finite() {
+                return None;
+            }
+            let secs_left = w.resets_at - now;
+            let left_share = secs_left / w.length;
+            let unused_share = 1.0 - w.used;
+            if secs_left > EXPIRING_MIN_SECS_LEFT && left_share <= EXPIRING_WINDOW_LEFT_MAX && unused_share >= EXPIRING_UNUSED_MIN {
+                Some(ExpiringQuota { window: name.to_string(), resets_at: w.resets_at, unused_share, secs_left })
+            } else {
+                None
+            }
+        })
+        .min_by(|a, b| a.secs_left.total_cmp(&b.secs_left))
+}
+
 #[cfg(test)]
 mod background_account_tests {
     use super::*;
@@ -432,5 +495,55 @@ mod background_account_tests {
         assert!(background_gate(&snap, None, Purpose::UserTurn { by_hand: true }, 0.0).is_ok());
         snap.jumped = false;
         assert!(background_gate(&snap, None, Purpose::UserTurn { by_hand: false }, 0.0).is_ok());
+    }
+
+    #[test]
+    fn expiring_quota_triggers_only_on_fresh_unused_expiring_subscription_windows() {
+        let now = 1_000_000.0;
+        let expiring = Window {
+            used: 0.40,
+            resets_at: now + 1_800.0, // 30 min left out of 5h (10% left, > 10m)
+            read_at: now - 120.0,
+            length: 18_000.0,
+        };
+        let weekly_ok = Window { used: 0.50, resets_at: now + 3.0 * DAY_SECS, read_at: now - 120.0, length: WEEK_SECS };
+        let base = Snap {
+            windows: vec![("five_hour".into(), expiring), ("seven_day".into(), weekly_ok)],
+            billing: Billing::Subscription,
+            plan_ok: true,
+            ..Snap::default()
+        };
+        let cand = expiring_quota_candidate(&base, now).expect("valid expiring window");
+        assert_eq!(cand.window, "five_hour");
+        assert!((cand.unused_share - 0.60).abs() < 1e-9);
+
+        // Any safety guard blocks it.
+        assert!(expiring_quota_candidate(&Snap { billing: Billing::UsageBilled, ..base.clone() }, now).is_none());
+        assert!(expiring_quota_candidate(&Snap { overage_active: true, ..base.clone() }, now).is_none());
+        assert!(expiring_quota_candidate(&Snap { paid_fallback: true, ..base.clone() }, now).is_none());
+        assert!(expiring_quota_candidate(&Snap { counting: true, ..base.clone() }, now).is_none());
+        assert!(expiring_quota_candidate(&Snap { jumped: true, ..base.clone() }, now).is_none());
+
+        // Another tight vendor-wide window (>= 80% used) blocks it.
+        let mut tight_week = base.clone();
+        tight_week.windows[1].1.used = 0.85;
+        assert!(expiring_quota_candidate(&tight_week, now).is_none());
+
+        // Too little time left (<= 10m), too much time left (> 20%), too little unused (< 30%), or stale reading (> 1h) blocks it.
+        let mut too_soon = base.clone();
+        too_soon.windows[0].1.resets_at = now + 500.0;
+        assert!(expiring_quota_candidate(&too_soon, now).is_none());
+
+        let mut too_early = base.clone();
+        too_early.windows[0].1.resets_at = now + 5_000.0;
+        assert!(expiring_quota_candidate(&too_early, now).is_none());
+
+        let mut mostly_used = base.clone();
+        mostly_used.windows[0].1.used = 0.75;
+        assert!(expiring_quota_candidate(&mostly_used, now).is_none());
+
+        let mut stale = base.clone();
+        stale.windows[0].1.read_at = now - 4_000.0;
+        assert!(expiring_quota_candidate(&stale, now).is_none());
     }
 }

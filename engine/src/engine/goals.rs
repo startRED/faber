@@ -138,7 +138,7 @@ impl Core {
     /// The goals of every project that has some. Read once; `None` while the list cannot be read, and it is asked again at the
     /// next look (never taken for an empty one, which would undercount the day's spending). A project whose record cannot be
     /// read is left out: nothing is watched or started for it.
-    fn goals_all(&mut self) -> Option<&HashMap<String, Goals>> {
+    pub(super) fn goals_all(&mut self) -> Option<&HashMap<String, Goals>> {
         if self.goals.loaded.is_none()
             && let Ok(projects) = self.store.projects_checked()
         {
@@ -191,7 +191,7 @@ impl Core {
     }
 
     /// The PC's day number, for the day's cap.
-    fn goal_day(&self) -> i64 {
+    pub(super) fn goal_day(&self) -> i64 {
         ((self.secs() + self.utc_offset as f64) / 86_400.0).floor() as i64
     }
 
@@ -436,6 +436,9 @@ impl Core {
             },
         };
         let entering = goal.state != State::NeedsYou;
+        let was_broke = goal.state == State::Broke;
+        let passed_now = matches!(next, Next::Holding);
+        let today = self.goal_day();
         let mut needs_you = false;
         let id = goal_id.to_string();
         let saved = self
@@ -447,6 +450,13 @@ impl Core {
                         watch.remember(&retried);
                     }
                     needs_you = g.state == State::NeedsYou && entering;
+                    if passed_now {
+                        let day = goals.today(today);
+                        day.passed = day.passed.saturating_add(1);
+                        if was_broke {
+                            day.fixed = day.fixed.saturating_add(1);
+                        }
+                    }
                 }
                 Ok(())
             })
@@ -629,6 +639,7 @@ impl Core {
             checks: if proof.confirmed { proof.commands } else { vec![] },
             can_watch_crashes: self.goals.installed.is_some() && goals::faber_repo(Path::new(&project.path)),
             goals,
+            away_summary: g.morning_summary(today),
         })
     }
 
