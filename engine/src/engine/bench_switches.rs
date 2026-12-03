@@ -60,6 +60,11 @@ impl BenchSwitches {
         self.disabled == Some(part)
     }
 
+    /// A benchmark's disposable engine: it gets no model call a paired run did not ask for.
+    pub(super) fn benchmark(&self) -> bool {
+        self.calls.is_some()
+    }
+
     pub(super) fn launch_tuning(&self, tuning: crate::model::Tuning) -> crate::model::Tuning {
         crate::model::Tuning {
             bench_persona_off: self.off(BenchPart::Persona),

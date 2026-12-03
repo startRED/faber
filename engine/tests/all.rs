@@ -213,7 +213,8 @@ fn every_test_file_is_listed() {
         let name = entry.unwrap().file_name().into_string().unwrap();
         let alone = [
             "all.rs",
-            "title.rs", // Unit tests linked from engine/title.rs, where Core is accessible.
+            "title.rs",   // Unit tests linked from engine/title.rs, where Core is accessible.
+            "lessons.rs", // Unit tests linked from engine/lessons.rs, for the same reason.
             "install_memory.rs",
             "rewind_cost.rs",
             "background_cost.rs",

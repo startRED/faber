@@ -1126,6 +1126,34 @@ table! {
         let engine = h.engine.clone();
         off("error.skills.write", move || engine.remove_project_skill(&project_id, &name)).await?
     }
+    /// Lists what Faber learned in a project (R607): the lessons its sessions carry, the ones waiting for a yes and the
+    /// ones turned off, each with its evidence. The person's alone, like the commands that change them.
+    Read Person fn project_lessons(h, project_id: String) -> faber_engine::engine::LessonList {
+        project_commands::id(&project_id)?;
+        let engine = h.engine.clone();
+        off("error.memory.read", move || engine.project_lessons(&project_id)).await?
+    }
+    /// Approves, declines, undoes, turns off or on, rewords or removes one lesson (R607). The person's alone: a kept
+    /// lesson is carried by every later session of the project, which is the agent's own standing instructions (R585).
+    Write Person fn change_lesson(h, project_id: String, id: String, change: faber_engine::engine::LessonChange) -> () {
+        project_commands::id(&project_id)?;
+        let engine = h.engine.clone();
+        off("error.memory.write", move || engine.change_lesson(&project_id, &id, &change)).await?
+    }
+    /// The two buttons of a lesson's card and the Undo of its line, under the answer it came from (R607): yes keeps a
+    /// waiting lesson, no declines it or undoes a kept one. The person's alone, like `change_lesson`.
+    Write Person fn answer_lesson(h, id: String, lesson_id: String, keep: bool) -> () {
+        let engine = h.engine.clone();
+        off("error.memory.write", move || engine.answer_lesson(&id, &lesson_id, keep)).await?
+    }
+    /// "Do it this way next time" on a finished project answer (R607): asks the cheapest model for one lesson from that
+    /// work and keeps it on the person's word, unless its text is one Faber never keeps. The person's alone: it spends
+    /// their plan and writes standing instructions.
+    Write Person fn learn_from_answer(h, id: String, message_id: String) -> faber_engine::engine::LessonOutcome {
+        let engine = h.engine.clone();
+        let outcome = off("error.lesson.unavailable", move || engine.learn_from_answer(&id, &message_id)).await??;
+        outcome.await.map_err(|_| "error.lesson.unavailable".to_string())
+    }
     /// The owner confirms the commands Faber checks a project's work with (R137): the project's declared list, or the edited one.
     Write Person fn project_proof_confirm(h, project_id: String, commands: Vec<String>, setup: Vec<String>, declared: Vec<String>) -> checks::ProofView {
         project_commands::id(&project_id)?;

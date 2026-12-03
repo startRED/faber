@@ -161,6 +161,7 @@ pub struct Store {
     decisions_kept: PathBuf,
     learning_kept: PathBuf,
     skills_kept: PathBuf,
+    lessons: PathBuf,
     rules_sources: PathBuf,
     adoptions: PathBuf,
     budget: PathBuf,
@@ -460,6 +461,7 @@ impl Store {
             decisions_kept: data_dir.join("decisions-kept.json"),
             learning_kept: data_dir.join("faber-trust/learning-kept.json"),
             skills_kept: data_dir.join("faber-trust/skills-kept.json"),
+            lessons: data_dir.join("faber-trust/lessons.json"),
             rules_sources: data_dir.join("rules-sources.json"),
             adoptions: data_dir.join("faber-trust/adoptions.json"),
             budget: data_dir.join("budget.json"),
@@ -1660,6 +1662,33 @@ impl Store {
             return Ok(());
         }
         self.write(&self.skills_kept, &all)
+    }
+
+    /// A project's lessons for a session or a list, read when the closure is called. A missing or damaged record gives none:
+    /// nothing unapproved can come out of a file Faber cannot read.
+    pub fn lessons_reader(&self, project: &str) -> impl FnOnce() -> Vec<crate::lessons::Lesson> + Send + 'static + use<> {
+        let (path, project) = (self.lessons.clone(), project.to_string());
+        move || read::<BTreeMap<String, Vec<crate::lessons::Lesson>>>(&path).unwrap_or_default().remove(&project).unwrap_or_default()
+    }
+
+    /// A project's lessons before a change. A record that cannot be read is an error, never an empty list a save would
+    /// then write over the lessons the person has.
+    pub fn lessons(&self, project: &str) -> Result<Vec<crate::lessons::Lesson>, Fault> {
+        let mut all: BTreeMap<String, Vec<crate::lessons::Lesson>> = read_checked(&self.lessons)?.unwrap_or_default();
+        Ok(all.remove(project).unwrap_or_default())
+    }
+
+    /// Called under the engine lock with the list `lessons` gave; a failed write never reports a lesson as kept.
+    pub fn save_lessons(&self, project: &str, mut lessons: Vec<crate::lessons::Lesson>) -> Result<(), Fault> {
+        let mut all: BTreeMap<String, Vec<crate::lessons::Lesson>> = read_checked(&self.lessons)?.unwrap_or_default();
+        crate::lessons::trim(&mut lessons);
+        if lessons.is_empty() {
+            all.remove(project);
+        } else {
+            all.insert(project.into(), lessons);
+        }
+        fs::create_dir_all(self.lessons.parent().expect("record has a parent")).map_err(|e| Fault::of_write(&e))?;
+        self.write(&self.lessons, &all)
     }
 
     /// `kept_decisions` for a worker: the file is read when the closure is called, away from the engine lock.

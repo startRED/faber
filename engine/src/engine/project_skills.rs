@@ -25,7 +25,19 @@ impl Engine {
             return Err("error.skills.refused".into());
         }
         if !on {
-            return self.with(|c| c.store.revoke_skill(id, name).map_err(|e| e.key().to_string()));
+            // A lesson's skill follows its lessons (R607): turned off here, the topic's lessons go off in the record,
+            // first. When that cannot be saved nothing has changed, and the person is told. One at a time with the
+            // writer of the lessons' skills, so a write on its way does not approve the skill again behind this.
+            let writing = self.with(|c| c.lesson_writing.clone());
+            let _turn = writing.hold();
+            return self.with(|c| {
+                c.lessons_off_with_skill(id, name)?;
+                c.store.revoke_skill(id, name).map_err(|e| e.key().to_string())
+            });
+        }
+        // Faber writes a lesson's skill from its record. The bytes in the folder are never what is approved for it.
+        if self.with(|c| c.lesson_skill_stays_off(id, name, revision)) {
+            return Err("error.skills.lesson".into());
         }
         // Listed as a recorded skill is, first, so a folder with more than the list holds can still be turned on.
         let asked = [(name.to_string(), Vec::new())].into_iter().collect();
@@ -35,7 +47,14 @@ impl Engine {
         if revision != Some(now) {
             return Err("error.skills.changed".into());
         }
-        self.with(|c| c.store.keep_skill(id, name, now.to_string()).map_err(|e| e.key().to_string()))
+        self.with(|c| {
+            // Under a lessons' name the person's yes is for this text alone: an earlier one, Faber's or theirs, put back
+            // later does not load on it.
+            if name.starts_with(&crate::lessons::skill_name("")) {
+                c.store.revoke_skill(id, name).map_err(|e| e.key().to_string())?;
+            }
+            c.store.keep_skill(id, name, now.to_string()).map_err(|e| e.key().to_string())
+        })
     }
 
     /// The person's alone. The record goes first: a removal that fails leaves a skill that is not in use.
@@ -44,7 +63,14 @@ impl Engine {
         if !plain(name) {
             return Err("error.skills.refused".into());
         }
-        self.with(|c| c.store.revoke_skill(id, name).map_err(|e| e.key().to_string()))?;
+        // One at a time with the writer of the lessons' skills, which removes the folders it wrote.
+        let writing = self.with(|c| c.lesson_writing.clone());
+        let _turn = writing.hold();
+        // A lesson's skill follows its lessons (R607), as when it is turned off.
+        self.with(|c| {
+            c.lessons_off_with_skill(id, name)?;
+            c.store.revoke_skill(id, name).map_err(|e| e.key().to_string())
+        })?;
         project_skills::remove(Path::new(&project.path), name).map_err(str::to_string)
     }
 
@@ -67,36 +93,38 @@ impl Engine {
             return Err("error.skills.refused".into());
         }
         let hash = project_skills::write(folder, name, description, text).map_err(str::to_string)?;
-        self.with(|c| c.store.keep_skill(id, name, hash).map_err(|e| e.key().to_string()))
+        // What Faber writes replaces what it wrote before: an earlier text of this skill is approved no longer, so a file
+        // put back as it was does not load. Between the two writes the skill is in no session.
+        self.with(|c| c.store.revoke_skill(id, name).and_then(|()| c.store.keep_skill(id, name, hash)).map_err(|e| e.key().to_string()))
     }
 }
 
 /// What each maker's tool is started with, read from a recorded tool: a skill Faber wrote is there, one that came with
 /// the repository is not until the person turns it on, and one changed outside Faber is out again.
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::kits::tests::{Arguments, Messages, engine, fake, input_with, pick};
     use super::*;
     use serde_json::{Value, json};
 
-    const FOREIGN: &str = "came-with-repo";
+    pub(in crate::engine) const FOREIGN: &str = "came-with-repo";
 
-    struct Fixture {
+    pub(in crate::engine) struct Fixture {
         _data: crate::workspace::TestRoot,
         _work: tempfile::TempDir,
-        data: PathBuf,
-        folder: PathBuf,
-        engine: Engine,
-        project: String,
+        pub(in crate::engine) data: PathBuf,
+        pub(in crate::engine) folder: PathBuf,
+        pub(in crate::engine) engine: Engine,
+        pub(in crate::engine) project: String,
         args: Arguments,
-        messages: Messages,
+        pub(in crate::engine) messages: Messages,
         turns: usize,
         /// The check of a session's tools runs on the launch worker, as it does outside tests.
-        worker: bool,
+        pub(in crate::engine) worker: bool,
     }
 
     /// A project with one skill Faber wrote (`deploy`) and one that came with the repository.
-    fn fixture() -> Fixture {
+    pub(in crate::engine) fn fixture() -> Fixture {
         let data = crate::workspace::TestRoot::new();
         let work = tempfile::tempdir().unwrap();
         let folder = work.path().canonicalize().unwrap();
@@ -128,7 +156,7 @@ mod tests {
 
     impl Fixture {
         /// A new conversation of the project. `send` also sends its first turn, which is when Codex opens its thread.
-        fn open(&mut self, vendor: Vendor, send: bool) -> String {
+        pub(in crate::engine) fn open(&mut self, vendor: Vendor, send: bool) -> String {
             self.turns += 1;
             let (id, turn) = (format!("skills-{}", self.turns), format!("SKILLS_TURN_{}", self.turns));
             let reply = format!("{id}-reply");
@@ -173,7 +201,7 @@ mod tests {
     }
 
     /// The skills in the plugin folder the last Claude Code process was started with.
-    fn copied(fixture: &Fixture) -> Vec<String> {
+    pub(in crate::engine) fn copied(fixture: &Fixture) -> Vec<String> {
         let args = fixture.args.lock().unwrap();
         let (_, argv) = args.iter().rev().find(|(bin, _)| bin == "claude").expect("Claude Code was started");
         let mut own = argv.windows(2).filter(|pair| pair[0] == "--plugin-dir").map(|pair| PathBuf::from(&pair[1]));
@@ -232,7 +260,7 @@ mod tests {
     }
 
     /// The `skills.config` entries of the last thread Codex was asked to open.
-    fn switched_off(fixture: &Fixture) -> Vec<Value> {
+    pub(in crate::engine) fn switched_off(fixture: &Fixture) -> Vec<Value> {
         let messages = fixture.messages.lock().unwrap();
         let (_, opened) = messages.iter().rev().find(|(_, message)| message["method"] == "thread/start").expect("Codex opened a thread");
         opened["params"]["config"]["skills.config"].as_array().cloned().unwrap_or_default()

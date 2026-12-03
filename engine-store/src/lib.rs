@@ -13,6 +13,7 @@ pub mod global_memory;
 pub mod history;
 pub mod install;
 pub mod ledger;
+pub mod lessons;
 pub mod look_log;
 pub mod method_log;
 pub mod permissions;

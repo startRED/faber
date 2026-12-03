@@ -72,6 +72,8 @@ pub use crate::store::{ChatGroup, GroupFile};
 mod install_gate;
 mod keep_going;
 mod kits;
+mod lessons;
+pub use lessons::{LessonChange, LessonList, LessonOutcome, LessonResult};
 mod look;
 mod mcp_servers;
 mod memory_search;
@@ -747,6 +749,15 @@ struct Core {
     asides: HashMap<String, Vec<aside::Aside>>,
     asking: HashMap<String, aside::Asking>,
     titles: HashMap<String, title::Pending>,
+    /// The lesson question under way, by conversation, and the last finished answer each conversation was read for one.
+    lessons: HashMap<String, lessons::Pending>,
+    lesson_seen: HashMap<String, lessons::Seen>,
+    lesson_writing: Arc<lessons::Writing>,
+    /// The projects whose lesson skills were checked against the record in this run.
+    lesson_reconciled: HashSet<String>,
+    /// Answers the lesson question in place of a model; tests only.
+    #[cfg(test)]
+    lesson_ask: Option<Ask>,
     /// Answers the ask judge in place of a model (`set_judge_ask`); tests only.
     judge_ask: Option<Ask>,
     /// Whether a project's first request gets the ask judge's read; the app turns it on (`enable_ask_judge`).
@@ -980,6 +991,12 @@ impl Engine {
                     asides: HashMap::new(),
                     asking: HashMap::new(),
                     titles: HashMap::new(),
+                    lessons: HashMap::new(),
+                    lesson_seen: HashMap::new(),
+                    lesson_writing: Arc::default(),
+                    lesson_reconciled: HashSet::new(),
+                    #[cfg(test)]
+                    lesson_ask: None,
                     #[cfg(test)]
                     title_ask: None,
                     judge_ask: None,
@@ -2150,6 +2167,7 @@ impl Engine {
             c.close_helpers();
             c.close_asides(None);
             c.titles.clear();
+            c.lessons.clear();
             for (_, server) in c.codex.drain() {
                 server.retire();
             }
@@ -6667,6 +6685,8 @@ impl Core {
                 m.closed = false;
                 // The pull request stays the source's to follow: two conversations never wake on the same one.
                 m.follow = None;
+                // The lesson's line and card stay under the answer they came from: its Undo and its buttons act there.
+                m.lesson = None;
                 m
             })
             .collect();
@@ -6745,6 +6765,10 @@ impl Core {
             && let Some((again, choice)) = lesson
         {
             self.learn_from_redo(&source.messages[at + 1], again, &choice);
+        }
+        // The same request asked again says the answer was not the one to learn from.
+        if sent.is_ok() && source.messages.get(at + 1).is_some_and(|m| m.lesson.is_some()) {
+            self.lesson_retried(&source.id, &source.messages[at + 1].id);
         }
         sent
     }
@@ -6968,6 +6992,8 @@ impl Core {
         self.second_opinion_sent.remove(id);
         self.prepared_replies.remove(id);
         self.stop_second_opinion(id);
+        self.lessons.remove(id);
+        self.lesson_seen.remove(id);
         self.kit_checks.retain(|_, check| check.owner != id);
         self.saves.completed.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         self.save_failed.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
