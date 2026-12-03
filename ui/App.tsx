@@ -2087,6 +2087,13 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               } : undefined}
               onError={(err) => setSaveError(failureText(err))}
               onClose={closeSettings}
+              onOpenConversation={(id, projectId) => {
+                // As from the sidebar when the list has it (a damaged copy stays closed); else straight to its place.
+                const known = state().conversations.find((c) => c.id === id);
+                if (known) return openSummary(known);
+                closeSettings();
+                void go(openPlace(place(), { id, area: projectId ? 'project' : 'chat', projectId: projectId ?? undefined }));
+              }}
               onTour={() => {
                 // The tutorial plays again where it starts, a new conversation, once Settings has gone.
                 void saveSettings({ tutorialDone: false }).then((saved) => {

@@ -138,6 +138,18 @@ pub fn api_price(model: &str, input: u64, output: u64, read: u64, write: u64, wr
 
 /// Price a counter delta at its request's context tier; a turn may contain many short requests.
 pub fn api_price_for_prompt(model: &str, input: u64, output: u64, read: u64, write: u64, write_1h: u64, prompt: u64) -> Option<f64> {
+    let [base, hit, creation, hour, answer] = rates(model, prompt)?;
+    let fresh = input.checked_sub(read.checked_add(write)?)?;
+    let short = write.checked_sub(write_1h)?;
+    if input == 0 && output == 0 {
+        return None;
+    }
+    Some((fresh as f64 * base + read as f64 * hit + short as f64 * creation + write_1h as f64 * hour + output as f64 * answer) / 1e6)
+}
+
+/// Per million tokens: fresh input, cache read, cache write (five minutes), cache write (one hour) and output, at the
+/// request's context tier. None for a model without a published price.
+fn rates(model: &str, prompt: u64) -> Option<[f64; 5]> {
     let (mut base, mut hit, mut creation, mut hour, mut answer) = match model {
         m if m.starts_with("gpt-6-astra") => (10.0, 1.0, 12.5, 12.5, 50.0),
         m if m.starts_with("gpt-6.2-astra") => (8.0, 0.4, 10.0, 10.0, 40.0),
@@ -164,12 +176,41 @@ pub fn api_price_for_prompt(model: &str, input: u64, output: u64, read: u64, wri
         hour *= 2.0;
         answer *= 1.5;
     }
+    Some([base, hit, creation, hour, answer])
+}
+
+/// What one reply's counters come to at API rates, by kind of token, and what reading from the cache saved against
+/// sending the same tokens fresh. Parts sum to `api_price` for the same counters (up to rounding).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PriceParts {
+    pub input: f64,
+    pub cache_read: f64,
+    pub cache_write: f64,
+    pub output: f64,
+    pub cache_savings: f64,
+}
+
+impl PriceParts {
+    pub fn total(&self) -> f64 {
+        self.input + self.cache_read + self.cache_write + self.output
+    }
+}
+
+/// `api_price` split by kind of token; None where `api_price` is None.
+pub fn api_price_parts(model: &str, input: u64, output: u64, read: u64, write: u64, write_1h: u64) -> Option<PriceParts> {
+    let [base, hit, creation, hour, answer] = rates(model, input)?;
     let fresh = input.checked_sub(read.checked_add(write)?)?;
     let short = write.checked_sub(write_1h)?;
     if input == 0 && output == 0 {
         return None;
     }
-    Some((fresh as f64 * base + read as f64 * hit + short as f64 * creation + write_1h as f64 * hour + output as f64 * answer) / 1e6)
+    Some(PriceParts {
+        input: fresh as f64 * base / 1e6,
+        cache_read: read as f64 * hit / 1e6,
+        cache_write: (short as f64 * creation + write_1h as f64 * hour) / 1e6,
+        output: output as f64 * answer / 1e6,
+        cache_savings: read as f64 * (base - hit).max(0.0) / 1e6,
+    })
 }
 
 /// A fresh auxiliary session has only one request: its native API-rated total is that request's own cost.
