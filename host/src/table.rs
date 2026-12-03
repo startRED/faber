@@ -368,6 +368,13 @@ table! {
             Ok(())
         }
     }
+    /// Faber's own usage over the last 24h, 7d, 30d or 90d (by AI, model, day, project and costliest conversation) and the
+    /// current subscription limits. Read when Settings > Usage opens; nothing is kept after.
+    Read Screen fn usage_history(h, window: String, vendor: Option<String>, project_id: Option<String>) -> faber_engine::engine::UsageHistory {
+        let window = serde_json::from_value(Value::String(window)).map_err(|_| "error.host.badArgs".to_string())?;
+        let vendor = vendor.map(|vendor| serde_json::from_value(Value::String(vendor))).transpose().map_err(|_| "error.host.badArgs".to_string())?;
+        h.engine.usage_history(window, vendor, project_id).await
+    }
     /// What a conversation delivered (files, checks, commits, answers) and what it cost; none before its first reply.
     Read Free fn results(h, id: String) -> Option<faber_engine::results::Results> {
         Ok(h.engine.results(&id).filter(|r| r.cost.turns > 0))

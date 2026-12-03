@@ -1212,7 +1212,42 @@ export type CookieProfile = { id: string; name: string; lastUsed: boolean };
 /** A site with cookies in that profile: the screen gets names and counts, never a cookie. */
 export type CookieSite = { name: string; cookies: number; kind: 'money' | 'email' | 'signin' | null };
 
+/** Settings > Usage: Faber's own replies over a period, read when the section opens (`usage_history`). */
+export type UsageWindow = '24h' | '7d' | '30d' | '90d';
+export interface UsageTotals {
+  replies: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  apiValueUsd: number;
+  cost: { inputUsd: number; cacheReadUsd: number; cacheWriteUsd: number; outputUsd: number; otherUsd: number };
+  cacheSavingsUsd: number;
+  unpricedReplies: number;
+  partialReplies: number;
+  mixedReplies: number;
+  cacheHitShare: number | null;
+}
+export interface UsageHistory {
+  start: number;
+  end: number;
+  total: UsageTotals;
+  /** One row per AI and project; a null AI is older usage whose helpers blended two AIs, a null project is Chat. */
+  rows: { vendor: Vendor | null; projectId: string | null; usage: UsageTotals }[];
+  unreadableConversations: number;
+  conversations: number;
+  vendors: { vendor: Vendor | null; conversations: number; usage: UsageTotals }[];
+  models: { vendor: Vendor | null; model: string | null; usage: UsageTotals }[];
+  /** Step i starts at start + i * step (hours over the last day, local days otherwise). */
+  /** Step `i` starts at `start + i * step`; read `start + i * step + utcOffset` as UTC to name it with the clock that cut it. */
+  timeline: { start: number; step: number; steps: number; utcOffset: number; series: { vendor: Vendor | null; apiValueUsd: number[]; tokens: number[] }[] };
+  top: { id: string; title: string; projectId: string | null; usage: UsageTotals }[];
+  limits: VendorUsage[];
+}
+
 export const api = {
+  usageHistory: (window: UsageWindow, vendor?: Vendor, projectId?: string) =>
+    invoke<UsageHistory>('usage_history', { window, vendor, projectId }),
   state: () => invoke<AppState>('state'),
   results: (id: string) => invoke<Results | null>('results', { id }),
   projectResults: (projectId: string) => invoke<ProjectResultsView>('project_results', { projectId }),

@@ -114,6 +114,14 @@ never load all transcripts into the renderer or core at startup.
 
 The first Usage data slice reads reply counters on demand, off the engine lock, and reuses the existing quota snapshot. It counts a saved reply once. Old replies whose helper counters are blended across providers stay in an unattributed row so neither provider is overcounted.
 
+The Usage screen slice adds, in the same single pass, rows per AI (with its conversation count), per model, a timeline of
+API value and tokens per local day (per hour over 24 hours, cut on the account clock, which the report returns so the
+screen names each step on it) and the eight costliest
+conversations with their titles; the meter keeps at most 64 of those in memory while it reads. Each reply's value is
+split by kind of token with the model's published rates; a CLI-reported total is split in its counters' proportions and
+one that cannot be split (no published price, blended helpers) is "other". What the cache saved is the cache reads priced
+at fresh input minus their cache price. The command is screen-only, so agents' reach is unchanged.
+
 ## Reach through the shared command table
 
 The screen, terminal and agent use the same command table (R459/R499/R585). Find and run apply the same reach
