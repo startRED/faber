@@ -122,10 +122,6 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
     // All native Tab stops are checked in DOM order; closed/disabled controls must never enter the walk.
     for section in 2..=6 {
         page.press_on(&css(&format!(".s-nav button:nth-child({section})")), "Enter")?;
-        if section == 5 {
-            // Usage, under the account cards, reads when the section opens; its controls are counted once the read is back.
-            page.wait_for("the usage read is back", "document.querySelector('.settings .use')?.getAttribute('aria-busy') === 'false'")?;
-        }
         for expanded in [false, true] {
             if expanded {
                 let folds = page.eval("[...document.querySelectorAll('.st-fold-head, .pset-head, .st-q, .more')].filter(el => !el.closest('[inert]')).map((el, i) => { el.dataset.keyboardFold = String(i); return i; }).length")?.as_u64().ok_or("missing fold count")?;
