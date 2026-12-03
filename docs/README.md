@@ -98,6 +98,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [dev/benchmark.md](dev/benchmark.md) | Running the light benchmark: the one command, what a run measures, what it leaves out |
 | [dev/done-gate-eval.md](dev/done-gate-eval.md) | The 20-task real-session false-"done" suite, the 10-case contract suite, offline proof validation and live runner |
 | [dev/bench-parts.md](dev/bench-parts.md) | The benchmark's paired runs that switch off one part Faber adds to a turn, and what each part is |
+| [dev/week-test.md](dev/week-test.md) | The 12-request multi-day week test across layperson-direct, expert-direct and layperson-faber arms |
 | [research/aside-study.md](research/aside-study.md) | A static study of another app's browser and desk, and the build order the browser lane follows |
 | [research/harness-study-2026-11.md](research/harness-study-2026-11.md) | Before changing how the lead agent reviews, verifies, hands off or asks: what measured studies and user complaints say raises quality and cuts cost, and which figures are still unverified |
 | [research/harness-rivals-and-build-order-2026-11.md](research/harness-rivals-and-build-order-2026-11.md) | Before borrowing an idea from another harness: what each rival does best, its weakness, and the proposed build order (quality, then cost, then time) |
