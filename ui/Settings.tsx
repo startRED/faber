@@ -4,7 +4,6 @@ import { AccountsSection } from './Accounts.tsx';
 import { AppearanceSection } from './Appearance.tsx';
 import { Fold, Group, Opt, PickMenu, Segmented, Toggle } from './controls.tsx';
 import { factory } from './draft.ts';
-import { GlobalMemoryFold } from './GlobalMemory.tsx';
 import { Icon } from './Glyphs.tsx';
 import { failureText, LANGUAGES, t } from './i18n.ts';
 import { hasBrowserExtensions } from './shell.ts';
@@ -252,7 +251,6 @@ export function Settings(props: Props) {
                   {t('set.keysShow')}
                 </button>
               </Opt>
-              <GlobalMemoryFold />
             </Group>
             <Group title={t('set.group.ai')}>
               <Opt id="set-default-model" label={t('set.defaultModel')} hint={t('set.defaultModelHint')}>

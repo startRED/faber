@@ -755,27 +755,6 @@ table! {
     Write Person fn storage_move_remove(h) -> () {
         crate::storage_choice::remove_old_copies(h).await
     }
-    /// Global cross-project preferences (R602): screen-only read so agents cannot inspect cross-project candidates; mutations are Person-only.
-    Read Screen fn global_memory_list(h) -> faber_engine::global_memory::GlobalMemoryView {
-        let engine = h.engine.clone();
-        off("error.store.read", move || engine.global_memory()).await?
-    }
-    Write Person fn global_memory_add(h, category: String, text: String) -> faber_engine::global_memory::GlobalMemoryView {
-        let engine = h.engine.clone();
-        off("error.store.write", move || engine.global_memory_add(&category, &text)).await?
-    }
-    Write Person fn global_memory_remove(h, id: String) -> faber_engine::global_memory::GlobalMemoryView {
-        let engine = h.engine.clone();
-        off("error.store.write", move || engine.global_memory_remove(&id)).await?
-    }
-    Write Person fn global_memory_promote(h, id: String) -> faber_engine::global_memory::GlobalMemoryView {
-        let engine = h.engine.clone();
-        off("error.store.write", move || engine.global_memory_promote(&id)).await?
-    }
-    Write Person fn global_memory_dismiss(h, id: String) -> faber_engine::global_memory::GlobalMemoryView {
-        let engine = h.engine.clone();
-        off("error.store.write", move || engine.global_memory_dismiss(&id)).await?
-    }
     /// A theme file comes from other people, so an appearance is checked here before anything is saved.
     Write Ask fn save_settings(h, patch: Settings) -> SavedSettings [Failure] {
         let mut patch = patch;

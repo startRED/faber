@@ -61,7 +61,6 @@ pub use crate::facts;
 pub use browse::TabStep;
 pub use copies::GitRunner;
 pub use session::NewSession;
-mod global_memory;
 mod goals;
 #[path = "groups.rs"]
 mod groups;
