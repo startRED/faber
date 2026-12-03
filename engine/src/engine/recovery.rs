@@ -230,10 +230,8 @@ impl Core {
         images: Vec<Image>,
         by_hand: bool,
     ) -> Result<(), String> {
-        let text = self.prepare_turn_action_plan(id, reply, text);
         if let Some(t) = self.transfers.get_mut(id) {
             t.pick = pick.clone();
-            t.text = text.clone();
         }
         match self.start(id, reply, pick, text, images, by_hand) {
             Err(e) if e == "error.quotaOut" => self.recover(id, false),

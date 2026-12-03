@@ -62,12 +62,6 @@ impl Core {
             return;
         }
         if let Some(c) = self.convs.remove(id) {
-            self.last_reads.remove(id);
-            self.last_plans.remove(id);
-            self.debug_failures.remove(id);
-            self.second_opinion_sent.remove(id);
-            self.prepared_replies.remove(id);
-            self.stop_second_opinion(id);
             self.transcript_saved(id);
             self.evicted.insert(id.to_string(), Evicted { commands: c.commands, reported: c.reported });
         }

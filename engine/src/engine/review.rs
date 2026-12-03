@@ -1,7 +1,5 @@
 use super::*;
-use crate::action_plan::ReviewDepth;
 use crate::review::{self, Next, Reason, Role, Verdict};
-use crate::route::WorkSize;
 
 /// The inline excerpt, the body of each patch, and the space reserved for omitted paths.
 const DIFF_BYTES: usize = 40_000;
@@ -98,25 +96,9 @@ pub(super) struct Run {
     same_vendor: bool,
 }
 
-/// Who reviews (R146, R604): sized by risk.
-/// - `ReviewDepth::None`: no reviewer (small, low-risk changes).
-/// - `ReviewDepth::Single`: one independent reviewer (other maker if connected and has quota, else a fresh skeptical
-///   session of the writer's AI).
-/// - `ReviewDepth::CrossMaker`: two reviewers (other maker first + fresh skeptical session of the writer's AI).
-pub(super) fn reviewers_for(depth: ReviewDepth, own: Vendor, mut alternates: impl Iterator<Item = Vendor>) -> Vec<(Vendor, Role)> {
-    match depth {
-        ReviewDepth::None => vec![],
-        ReviewDepth::Single => match alternates.next() {
-            Some(other) => vec![(other, Role::Defects)],
-            None => vec![(own, Role::Skeptic)],
-        },
-        ReviewDepth::CrossMaker => reviewers(own, alternates).into_iter().collect(),
-    }
-}
-
-/// Who reviews for a full two-reviewer cross-maker pass: the AI that did not write the change when it is connected and has
-/// quota, with a fresh session of the writer's own AI as R543's second reviewer in the skeptical role; with one AI, two
-/// fresh sessions of it, the second skeptical. Never the writer's own session.
+/// Who reviews (the owner's rule of 2026-11-13): the AI that did not write the change when it is connected and has quota,
+/// with a fresh session of the writer's own AI as R543's second reviewer in the skeptical role; with one AI, two fresh
+/// sessions of it, the second skeptical. Never the writer's own session.
 pub(super) fn reviewers(own: Vendor, mut alternates: impl Iterator<Item = Vendor>) -> [(Vendor, Role); 2] {
     let first = alternates.next().unwrap_or(own);
     let second = if own == Vendor::Gemini { alternates.next().unwrap_or(first) } else { own };
@@ -179,18 +161,6 @@ impl Core {
             return;
         }
         let requested: Vec<String> = files.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
-        let engine_depth = self.last_plans.get(conv).map_or(ReviewDepth::CrossMaker, |p| p.review_depth);
-        // Caller-supplied risk can only raise review depth, never downgrade below what Faber assessed (R146, R604).
-        let depth = if let Some(risk) = review::parse_risk(&input) {
-            let size = if requested.len() <= 2 { WorkSize::Small } else { WorkSize::Medium };
-            engine_depth.max(ReviewDepth::from_risk(risk, size))
-        } else {
-            engine_depth
-        };
-        if depth == ReviewDepth::None {
-            reply("Next: stop (not needed for small low-risk work)");
-            return;
-        }
         let mut note = "Compare with the copy base.\n".to_string();
         append_review_paths(&mut note, "Author-reported paths to check:", requested.iter().map(String::as_str), DIFF_BYTES);
         let c = &self.convs[conv];
@@ -200,8 +170,7 @@ impl Core {
         let claim = request.to_string();
         let source = self.git.clone().zip(c.copy.clone().filter(|copy| !copy.root.is_empty()));
         let alternates = Vendor::ALL.into_iter().filter(|v| *v != own && self.has_quota(*v));
-        let picked = reviewers_for(depth, own, alternates);
-        let same_vendor = picked.len() >= 2 && picked.iter().all(|(v, _)| *v == picked[0].0);
+        let picked = reviewers(own, alternates);
         let mut pending = HashMap::new();
         let mut jobs = Vec::new();
         for (i, (vendor, role)) in picked.into_iter().enumerate() {
@@ -212,7 +181,16 @@ impl Core {
         }
         self.reviews.insert(
             call.clone(),
-            Run { conv: conv.into(), sid, call: call.clone(), pending, answers: vec![], omitted: vec![], quota_only: true, same_vendor },
+            Run {
+                conv: conv.into(),
+                sid,
+                call: call.clone(),
+                pending,
+                answers: vec![],
+                omitted: vec![],
+                quota_only: true,
+                same_vendor: picked[0].0 == picked[1].0,
+            },
         );
         // The diff is read with git off the lock, then the reviewers start; a stopped or replaced reply cancels them.
         let Some((run, copy)) = source else {
@@ -446,25 +424,6 @@ mod tests {
         assert_eq!(
             reviewers(Vendor::Gemini, [Vendor::Claude, Vendor::Codex].into_iter()),
             [(Vendor::Claude, Role::Defects), (Vendor::Codex, Role::Skeptic)]
-        );
-    }
-
-    #[test]
-    fn review_depth_scales_from_none_to_single_to_cross_maker() {
-        assert!(reviewers_for(ReviewDepth::None, Vendor::Codex, [Vendor::Claude].into_iter()).is_empty());
-        assert_eq!(
-            reviewers_for(ReviewDepth::Single, Vendor::Codex, [Vendor::Claude].into_iter()),
-            vec![(Vendor::Claude, Role::Defects)],
-            "single review prefers the other maker when available"
-        );
-        assert_eq!(
-            reviewers_for(ReviewDepth::Single, Vendor::Codex, std::iter::empty()),
-            vec![(Vendor::Codex, Role::Skeptic)],
-            "single review falls back to a fresh skeptical session of the writer's AI"
-        );
-        assert_eq!(
-            reviewers_for(ReviewDepth::CrossMaker, Vendor::Codex, [Vendor::Claude].into_iter()),
-            vec![(Vendor::Claude, Role::Defects), (Vendor::Codex, Role::Skeptic)]
         );
     }
 }

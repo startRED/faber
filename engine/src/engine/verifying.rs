@@ -404,7 +404,6 @@ impl Core {
                 proof.labelled = true;
             }
         }
-        self.note_turn_outcome_action_plan(conv, Some(reply_id));
         if self.convs.get(conv).is_some_and(|c| c.keep_going.is_some()) {
             self.halt(conv, reply_id, "reason.keepGoing.checks");
         } else {
@@ -419,7 +418,6 @@ impl Core {
 
     fn finish_done_gate_pass(&mut self, conv: &str, reply_id: &str) {
         let keep_going = self.keep_going_ended(conv, Some(reply_id));
-        self.note_turn_outcome_action_plan(conv, Some(reply_id));
         self.save(conv);
         self.push(conv, Some(reply_id), true);
         self.list_changed();

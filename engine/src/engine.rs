@@ -76,7 +76,6 @@ mod mcp_servers;
 mod memory_search;
 mod native_fork;
 pub use crate::rewind::{NativeFork, NativePoint};
-mod action_plan;
 mod agy;
 mod move_chat;
 mod overload;
@@ -754,16 +753,6 @@ struct Core {
     judge_notes: HashMap<String, (String, String)>,
     /// Latest unified one-read result per conversation (R602): size, risk, subject switch and request contract.
     last_reads: HashMap<String, crate::route::OneRead>,
-    /// Latest declarative plan-of-action decision per conversation (R602–R605).
-    last_plans: HashMap<String, crate::action_plan::ActionPlan>,
-    /// Consecutive failed check/fix attempts on a project conversation's current bug-fix request.
-    debug_failures: HashMap<String, u32>,
-    /// Reply id for which a cross-maker second opinion was already requested, preventing duplicates.
-    second_opinion_sent: HashMap<String, String>,
-    /// Reply id already prepared by `prepare_turn_action_plan`, preventing duplicate preparation on retries.
-    prepared_replies: HashMap<String, String>,
-    /// In-flight read-only second-opinion sessions, cancelled on stop, remove, evict, or shutdown.
-    second_opinions: HashMap<String, auto::Stop>,
     #[cfg(test)]
     title_ask: Option<Ask>,
     /// The subagents of each running reply, followed for signs of being stuck.
@@ -982,11 +971,6 @@ impl Engine {
                     protected_seen: HashMap::new(),
                     judge_notes: HashMap::new(),
                     last_reads: HashMap::new(),
-                    last_plans: HashMap::new(),
-                    debug_failures: HashMap::new(),
-                    second_opinion_sent: HashMap::new(),
-                    prepared_replies: HashMap::new(),
-                    second_opinions: HashMap::new(),
                     watched: HashMap::new(),
                     goals: Default::default(),
                     schedules: Default::default(),
@@ -2097,13 +2081,6 @@ impl Engine {
             core.apps.clear();
             core.after_pictures.clear();
             core.last_reads.clear();
-            core.last_plans.clear();
-            core.debug_failures.clear();
-            core.second_opinion_sent.clear();
-            core.prepared_replies.clear();
-            for (_, stop) in core.second_opinions.drain() {
-                auto::stop_router(Some(stop));
-            }
             for heard in core.heard.values_mut() {
                 heard.pictures = None;
             }
@@ -3276,7 +3253,6 @@ impl Core {
             "the engine interrupted the calling conversation"
         };
         self.stop_helpers_because(id, false, helper_stop);
-        self.stop_second_opinion(id);
         if waiting {
             let reply = self.live.get(id).and_then(|l| l.turn.clone());
             if let Some(m) = self.turn(id) {
@@ -4465,7 +4441,6 @@ impl Core {
             self.keep_going_unless_compacting(conv, keep_going);
         }
         // A reply that stopped short of the job with no real question for the person goes on by itself (`carry_on.rs`).
-        self.note_turn_outcome_action_plan(conv, turn_id.as_deref());
         if !self.carry_on(conv) {
             self.request_conclusion(conv);
         }
@@ -6935,11 +6910,6 @@ impl Core {
         self.after_pictures.remove(id);
         self.titles.remove(id);
         self.last_reads.remove(id);
-        self.last_plans.remove(id);
-        self.debug_failures.remove(id);
-        self.second_opinion_sent.remove(id);
-        self.prepared_replies.remove(id);
-        self.stop_second_opinion(id);
         self.kit_checks.retain(|_, check| check.owner != id);
         self.saves.completed.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         self.save_failed.lock().unwrap_or_else(|e| e.into_inner()).remove(id);

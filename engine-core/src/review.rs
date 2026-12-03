@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 pub const TOOL: &str = "Review";
 pub const NAME: &str = "review";
 pub const CLAUDE_NAME: &str = "mcp__faber__review";
-const DESCRIPTION: &str = "Score your changes by independent review sized to risk (none on small low-risk changes, one reviewer on medium risk, two cross-maker reviewers on high risk). Fix only the problems the result lists as agreed; call it again after fixing and follow its last line (fix, put back, or stop).";
+const DESCRIPTION: &str = "Score your changes by two independent reviewers. Fix only the problems the result lists as agreed; call it again after fixing and follow its last line (fix, put back, or stop). Use it when asked for a review and at the close of a task that changed five or more files, never for a small change.";
 
 pub fn codex_tool() -> serde_json::Value {
     serde_json::json!({"type":"function", "name":NAME, "description":DESCRIPTION, "inputSchema":schema()})
@@ -14,26 +14,7 @@ pub fn mcp_tool() -> serde_json::Value {
     serde_json::json!({"name":NAME, "description":DESCRIPTION, "inputSchema":schema()})
 }
 fn schema() -> serde_json::Value {
-    serde_json::json!({
-        "type":"object",
-        "properties":{
-            "request":{"type":"string"},
-            "files":{"type":"array", "items":{"type":"string"}},
-            "risk":{"type":"string", "enum":["low", "medium", "high"]}
-        },
-        "required":["request", "files"],
-        "additionalProperties":false
-    })
-}
-
-/// Optional risk level supplied by the caller (`low`, `medium`, or `high`).
-pub fn parse_risk(input: &serde_json::Value) -> Option<crate::route::WorkRisk> {
-    match input.get("risk").and_then(|v| v.as_str()).map(str::trim) {
-        Some("low") => Some(crate::route::WorkRisk::Low),
-        Some("medium") => Some(crate::route::WorkRisk::Medium),
-        Some("high") => Some(crate::route::WorkRisk::High),
-        _ => None,
-    }
+    serde_json::json!({"type":"object", "properties":{"request":{"type":"string"}, "files":{"type":"array", "items":{"type":"string"}}}, "required":["request", "files"], "additionalProperties":false})
 }
 
 pub const LINES: [&str; 5] = ["review.line.asked", "review.line.correct", "review.line.safe", "review.line.simple", "review.line.checked"];
