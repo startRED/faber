@@ -15,6 +15,7 @@ pub mod memory_search;
 pub mod mention;
 pub mod open_search;
 pub mod project;
+pub mod project_map;
 pub mod project_skills;
 pub mod rewind;
 pub mod tool_inventory;

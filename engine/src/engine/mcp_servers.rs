@@ -349,7 +349,7 @@ impl Core {
                 owner_sid: self.live.get(owner).filter(|_| name.starts_with("helper:")).map(|live| live.sid),
             },
         );
-        let (me, name, gate) = (self.me.clone(), name.to_string(), self.kit_check_gate.clone());
+        let (me, name, gate, data_dir) = (self.me.clone(), name.to_string(), self.kit_check_gate.clone(), self.opts.data_dir.clone());
         let kept = (area == Area::Project && name == owner && !self.bench.off(BenchPart::StartCard))
             .then(|| self.convs.get(owner).and_then(|c| c.project_id.as_deref()))
             .flatten()
@@ -401,10 +401,14 @@ impl Core {
                     use crate::project::{memory, rules};
                     let decisions = memory::kept_for_card(&key.cwd, &read_kept()).unwrap_or_default();
                     let taste = memory::taste_for_card(&key.cwd, &read_learning()).unwrap_or_default();
-                    raw.0.start_card = Some(rules::card(
+                    let proj_map = crate::project_map::render_cached(&key.cwd);
+                    let global_prefs = crate::global_memory::load(&data_dir).map(|m| m.for_card()).unwrap_or_default();
+                    raw.0.start_card = Some(rules::card_with_context(
                         facts.as_ref().unwrap_or(&rules::Facts::default()),
                         &decisions.iter().map(String::as_str).collect::<Vec<_>>(),
                         &taste.iter().map(String::as_str).collect::<Vec<_>>(),
+                        proj_map.as_deref(),
+                        &global_prefs.iter().map(String::as_str).collect::<Vec<_>>(),
                     ));
                 }
                 if let Some((kept, data)) = project_skills {

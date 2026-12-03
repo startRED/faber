@@ -606,6 +606,29 @@ export interface ProofView {
   autoFound?: boolean;
 }
 
+export type GlobalMemoryCategory = 'language' | 'taste' | 'stack' | 'lesson';
+
+export interface GlobalPreference {
+  id: string;
+  category: GlobalMemoryCategory;
+  text: string;
+  addedAt: number;
+  sourceProjects?: string[];
+}
+
+export interface GlobalPromotionCandidate {
+  id: string;
+  category: GlobalMemoryCategory;
+  text: string;
+  projects: string[];
+  firstSeen: number;
+}
+
+export interface GlobalMemoryView {
+  items: GlobalPreference[];
+  readyPromotions: GlobalPromotionCandidate[];
+}
+
 /** One standing goal as the screen shows it (engine-projects/src/project/goals.rs). */
 export interface GoalRow {
   id: string;
@@ -1416,6 +1439,11 @@ export const api = {
   previewLook: (appearance: Appearance) => invoke<Look>('preview_look', { appearance }),
   hookList: () => invoke<HookPreview[]>('hook_list'),
   saveSettings: (patch: Settings) => invoke<SavedSettings>('save_settings', { patch }),
+  globalMemoryList: () => invoke<GlobalMemoryView>('global_memory_list'),
+  globalMemoryAdd: (category: GlobalMemoryCategory, text: string) => invoke<GlobalMemoryView>('global_memory_add', { category, text }),
+  globalMemoryRemove: (id: string) => invoke<GlobalMemoryView>('global_memory_remove', { id }),
+  globalMemoryPromote: (id: string) => invoke<GlobalMemoryView>('global_memory_promote', { id }),
+  globalMemoryDismiss: (id: string) => invoke<GlobalMemoryView>('global_memory_dismiss', { id }),
   storageUsage: () => invoke<StorageUsage>('storage_usage'),
   storageChoice: () => invoke<StorageChoice>('storage_choice'),
   storageChoose: (reset: boolean) => invoke<StorageChoice | null>('storage_choose', { reset }),
