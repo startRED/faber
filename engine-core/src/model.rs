@@ -413,38 +413,6 @@ pub struct FileInfo {
     pub size: u64,
 }
 
-/// The line or the card under a finished project answer that says what Faber learned from it. The lesson itself lives in
-/// Faber's own records, outside the project; this is only what the person is shown, in their language.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LessonNote {
-    /// The lesson's id in the project's records.
-    pub id: String,
-    pub state: LessonNoteState,
-    /// One sentence: what Faber does from now on.
-    pub say: String,
-    /// What happened in this task that shows it. Only the card draws it.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub example: String,
-    /// What the AI will read, as written: the moment it applies and its steps. The card and the line show them, so a yes
-    /// is never to a sentence alone.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub when: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub how: Vec<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum LessonNoteState {
-    /// Kept: one quiet line with Undo.
-    Learned,
-    /// Waiting for the person's yes: a card with two buttons. In no session until then.
-    Asking,
-    /// The person undid it: one quiet line, no button.
-    Undone,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
@@ -577,9 +545,6 @@ pub struct Message {
     /// A reply that went from red to green, marked for the offer to look for the same mistake elsewhere (see `look`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<crate::look::Look>,
-    /// What Faber kept, or asks to keep, from this finished project answer (`LessonNote`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lesson: Option<LessonNote>,
     /// The pull request this reply opened or pushed, followed until its checks pass or it closes (`crate::follow`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow: Option<Follow>,
@@ -1322,7 +1287,6 @@ impl Message {
             nudge: None,
             self_check: false,
             look: None,
-            lesson: None,
             follow: None,
             wake: None,
             acts: vec![],

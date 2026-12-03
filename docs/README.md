@@ -28,8 +28,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [product/roblox.md](product/roblox.md) | Roblox concept, playable slices, Studio and Rojo, Blender and Figma, playtests and launch |
 | [product/media.md](product/media.md) | Original media craft/proof skills for narration, music and sound effects, how a session gets them, what they prove |
 | [research/audio-runtimes.md](research/audio-runtimes.md) | Building the catalog's audio runtimes: item fields, install path, VRAM gate, licence warnings, checks |
-| [product/following.md](product/following.md) | Following and watching the agent work, visual answers |
-| [product/learning.md](product/learning.md) | Learning and memory: where memory lives, and what a project keeps by itself, asks about or refuses (R607) |
+| [product/following.md](product/following.md) | Following and watching the agent work, visual answers, learning and memory |
 | [product/cli.md](product/cli.md) | The `faber` command line: the local channel, the five reaches, conversation states, verbs, JSON and exit codes, `watch` and `wait` |
 | [product/cli-conversations.md](product/cli-conversations.md) | Conversation states, numbered messages and their tool steps |
 | [product/architecture.md](product/architecture.md) | Processes, memory and CPU budgets, updates, the curated catalog |
@@ -48,7 +47,6 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/icons.md](design/icons.md) | The drawing of each kind of step and each state, and who is speaking: when a screen needs a picture for one |
 | [design/homes.md](design/homes.md) | Chat and project homes, including recent conversations |
 | [design/answer-line.md](design/answer-line.md) | The line under an answer: its buttons, hover bar, the reply's state and why it stopped |
-| [design/lessons.md](design/lessons.md) | What Faber learned: the line and the card under a project reply, "Do it this way next time", the list in Memory |
 | [design/conversation.md](design/conversation.md) | An open conversation: the answers and their bar, your messages, the viewer and linked research reports |
 | [design/answer-review.md](design/answer-review.md) | Per-answer saved file comparisons, paging, loading and read failures; shared restore history |
 | [design/chat-workspace.md](design/chat-workspace.md) | Private Chat files, Windows startup recovery and ownership of selected folders |

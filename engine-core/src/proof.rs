@@ -313,19 +313,6 @@ fn failing_checks(after: &[&ToolUse], root: &str) -> Vec<Vec<String>> {
     failures
 }
 
-/// Every check the request under way ran, oldest first, with how it ended: each check command a call's exit covers, by the
-/// name a later run of the same check has (`check_keys`). Faber's own reading of the tool record, never the agent's words:
-/// a lesson may cite one of these as checked by a machine. The aggregate `verify` names no command, so it is left out.
-pub fn check_runs(c: &Conversation, root: &str) -> Vec<(String, bool)> {
-    request(c)
-        .iter()
-        .filter(|m| m.role == Role::Assistant)
-        .flat_map(|m| m.tools.iter().flatten())
-        .filter_map(|tool| check_verdict(tool).map(|passed| (tool, passed)))
-        .flat_map(|(tool, passed)| check_keys(tool, root).into_iter().filter(|key| key != "verify").map(move |key| (key, passed)))
-        .collect()
-}
-
 /// Remove the optional prose prefix without folding case-sensitive command arguments.
 fn named_command(text: &str) -> &str {
     let text = text.trim().trim_matches('`').trim();

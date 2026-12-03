@@ -72,7 +72,7 @@ name that is not text, it does not start those two tools there.
 `<data>/faber-trust/skills-kept.json`: project id, skill name, and the hashes (SHA-256 of every file's path, length and
 bytes; a text file whose every line ends the Windows way is counted with plain line ends, so a Windows checkout is
 the same skill, and one line changed alone is a change) it may load with, the last
-16 (one alone for a skill Faber writes: what it wrote before is dropped). It lives outside the project, like `learning-kept.json`: no repository can write an approval and no agent tool
+16. It lives outside the project, like `learning-kept.json`: no repository can write an approval and no agent tool
 does (a Full access session can write any file the person can, here as everywhere). A missing or damaged file
 approves nothing. Turning a skill on records the files as
 they are, and only if they are still the ones on the list the person was looking at; turning it off or removing it
@@ -123,16 +123,8 @@ the folder.
   Faber does not read as the tool does, Continue in a terminal (the tool runs there as the person's own, with no skip
   list), and a Chat conversation whose working folder holds skills (Chat sessions get none from Faber, and Codex and
   Antigravity read the folder as before).
-- `write_project_skill` has one caller: what Faber learned (R607, [lessons.md](lessons.md)), which writes a
-  `learned-<topic>` skill for each topic with a lesson in use and removes it when none is left. What Faber writes is
-  the only text approved for that skill: the hashes of what it wrote before are dropped. The lessons replace or remove
-  a folder only when its files hash to a text their own record remembers writing; a skill of such a name that the
-  person turned on is never touched. For a lesson's skill, Turn on is refused (`error.skills.lesson`: the skill of a
-  topic with a lesson in use or off, a folder holding a text the lessons wrote, and any `learned-` name while the
-  lessons' record cannot be read), and Turn off and Remove turn the topic's lessons off first, then drop the approval.
-  Both take their turn with the lessons' writer, so a write on its way approves nothing behind them and the two never
-  delete one folder at once. Under a `learned-` name a Turn on records its hash alone, dropping the earlier ones. Every other skill in use is one
-  the person turned on. A record is not dropped when its project is removed.
+- Nothing writes a skill yet: `write_project_skill` is ready for the features that will (task 453). Until then every
+  skill in use is one the person turned on. A record is not dropped when its project is removed.
 - A person's own skills (`~/.agents/skills`, `~/.claude/skills`) are theirs and unchanged.
 
 Code: `engine-projects/src/project_skills.rs` (reading, hashing, copies, the count), `engine-store/src/store.rs` (the

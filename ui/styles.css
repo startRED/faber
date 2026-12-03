@@ -1685,18 +1685,6 @@ html.away-win :is(.amb, .amb *) { animation-play-state: paused !important; }
 .follow a:hover { text-decoration-color: currentColor; }
 .follow .btn { height: var(--h-sm); }
 .follow.need, .run-held { color: var(--amber-ink); }
-/* What Faber learned from a finished project answer (R607): the same quiet line, its Undo beside the words; the card that
-   asks first is the closing box's neutral frame, never amber, because the work is not waiting on it. */
-.lesson { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0 0; overflow-wrap: anywhere; }
-.lesson > span { min-width: 0; }
-.lesson .btn { height: var(--h-sm); }
-.lesson-card .hint, .lesson-card .q, .lesson-example { margin: 0; overflow-wrap: anywhere; }
-.lesson-card .q { font-weight: 580; }
-.lesson-example { color: var(--ink-2); font-size: var(--fs-sm); }
-.lesson-card .lesson-reads { margin: 6px 0 0; }
-.lesson-how { margin: 2px 0 0; color: var(--ink-2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
-.lesson-more { margin: 2px 0 0; color: var(--ink-3); font-size: var(--fs-sm); }
-.lesson-more summary { cursor: default; width: fit-content; }
 /* Faber's own checks of a reply (R146): the same quiet line, amber only when they wait for the person; what failed sits
    behind the work log's disclosure, in the data face. */
 .checks { margin: 6px 0 0; }
@@ -2005,13 +1993,6 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .memory-actions .btn { white-space: normal; height: auto; min-height: var(--h-sm); }
 .skills-title { margin: 0 0 2px; font-size: var(--fs-sm); font-weight: 580; color: var(--ink); }
 .skills-name { color: var(--ink); overflow-wrap: anywhere; }
-/* What Faber learned (R607) sits above the files, in the same rows: the sentence the person reads, then what the AI reads. */
-.memory-lessons { margin-top: 12px; }
-.memory-lessons h3 { margin: 0 0 4px; font-size: inherit; font-weight: 580; }
-.lesson-reads { margin: 8px 0 0; }
-.lesson-edit { display: grid; gap: 8px; margin-top: 8px; }
-.lesson-edit label { display: grid; gap: 4px; color: var(--ink-2); font-size: var(--fs-sm); }
-.lesson-edit .field { width: 100%; box-sizing: border-box; font: inherit; color: var(--ink); }
 /* Group pages keep file bytes out of the DOM; only their names are drawn. */
 .chat-group-page {
   grid-column: 1;

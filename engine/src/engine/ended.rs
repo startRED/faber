@@ -27,7 +27,6 @@ impl Core {
         {
             return;
         }
-        self.lessons_after_work(conv);
         self.drain(conv);
         self.tell_parent(conv);
         self.schedule_copy_sweep();

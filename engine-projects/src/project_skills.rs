@@ -535,7 +535,7 @@ pub fn write(folder: &Path, name: &str, description: &str, text: &str) -> Result
     if !valid_name(name) || !one_line(description) || text.len() as u64 > FOLDER_BYTES / 2 || text.contains('\0') {
         return Err("error.skills.refused");
     }
-    let body = rendered(name, description, text);
+    let body = format!("---\nname: {name}\ndescription: {}\n---\n\n{}\n", front_text(description), text.trim());
     let mut dir = folder.canonicalize().map_err(|_| "error.skills.write")?;
     for part in [".agents", "skills", name] {
         dir.push(part);
@@ -559,17 +559,6 @@ pub fn write(folder: &Path, name: &str, description: &str, text: &str) -> Result
         Ok(now) if now == wrote => Ok(digest(&wrote)),
         _ => Err("error.skills.refused"),
     }
-}
-
-/// The `SKILL.md` that `write` writes for these three.
-fn rendered(name: &str, description: &str, text: &str) -> String {
-    format!("---\nname: {name}\ndescription: {}\n---\n\n{}\n", front_text(description), text.trim())
-}
-
-/// The hash `write` returns for these three, with nothing written: the revision a list gives a folder that holds exactly
-/// that file. A caller that keeps the hashes of what it wrote knows its own text again, whoever put it there.
-pub fn written_hash(name: &str, description: &str, text: &str) -> String {
-    digest(&vec![("SKILL.md".to_string(), rendered(name, description, text).into_bytes())])
 }
 
 /// A description as a quoted front-matter value, so no word of it reads as another key or closes the block.
@@ -604,22 +593,6 @@ mod tests {
 
     fn state(list: &List, name: &str) -> State {
         list.skills.iter().find(|skill| skill.name == name).unwrap().state
-    }
-
-    #[test]
-    fn the_hash_of_what_faber_would_write_is_the_revision_of_the_folder_it_wrote() {
-        let project = tempfile::tempdir().unwrap();
-        let (description, text) = ("Use when: a \"quoted\" moment", "# Notes\n\n- Run the tests.\n");
-        let hash = write(project.path(), "learned-tests", description, text).unwrap();
-        assert_eq!(written_hash("learned-tests", description, text), hash);
-        let listed = list(project.path(), &Kept::new());
-        assert_eq!(listed.skills[0].revision.as_deref(), Some(hash.as_str()), "a list gives the same hash to the folder");
-        assert_ne!(written_hash("learned-tests", description, "# Notes\n\n- Skip the tests.\n"), hash);
-        // With Windows line ends, as a checkout can leave it, it is the same text.
-        let file = project.path().join(ROOT).join("learned-tests").join("SKILL.md");
-        let plain = std::fs::read_to_string(&file).unwrap();
-        std::fs::write(&file, plain.replace('\n', "\r\n")).unwrap();
-        assert_eq!(list(project.path(), &Kept::new()).skills[0].revision.as_deref(), Some(hash.as_str()));
     }
 
     #[test]

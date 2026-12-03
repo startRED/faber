@@ -1256,16 +1256,6 @@ fn reference_exists(directory: &Directory, root: &Path, name: &str, protected: &
     adopted_opened_path(root, &opened, protected).is_ok()
 }
 
-/// Whether a relative path names a file or folder inside the project, through the same no-follow handles as the notes. A
-/// link, a private folder, a credential file or a path that leaves the project is "no": a lesson may cite only what is there.
-pub fn exists_inside(project: &Path, relative: &str) -> bool {
-    let relative = relative.trim_end_matches('/');
-    let protected = resolved_private(&private_roots());
-    let Ok((root, directory)) = project_directory(project, &protected) else { return false };
-    let Ok(path) = adopted_relative(relative) else { return false };
-    reference_exists(&directory, &root, relative, &protected) || (!private(&root.join(path), &protected) && directory.under(path).is_ok())
-}
-
 /// Only explicit consent records existing file references; reading old approvals never invents them.
 fn kept_item(body: &str, directory: &Directory, root: &Path, protected: &[String]) -> KeptDecision {
     let mut record = KeptDecision::of(body);
