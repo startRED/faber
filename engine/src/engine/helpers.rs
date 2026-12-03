@@ -337,6 +337,10 @@ impl Core {
             )
             .map_err(|_| super::mcp_servers::CHECK_PENDING)?;
         self.finish_worker_admission(&check_name);
+        // The same rule as the lead's (R606). Antigravity helps from an empty folder and reads no project skill there.
+        if vendor == Vendor::Codex && tools.project_skills.as_ref().is_some_and(|skills| skills.uncovered) {
+            return Err("that AI cannot start here: the project's .agents/skills folder is too large or unreadable for Faber to check");
+        }
         let flags = if vendor == Vendor::Claude { self.claude_flags_for(&cli) } else { Default::default() };
         if vendor == Vendor::Claude && !flags.plugin_dir {
             tools.plugin = None;
@@ -378,6 +382,7 @@ impl Core {
                         builtin: None,
                         leads: false,
                         persona: None,
+                        skills_off: tools.project_skills.as_ref().map(|skills| skills.off_names.clone()).unwrap_or_default(),
                         spawn: spawner(&self.opts.spawn, &cli),
                     },
                     &[],

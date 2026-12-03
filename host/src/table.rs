@@ -1086,6 +1086,25 @@ table! {
         let engine = h.engine.clone();
         off("error.memory.write", move || engine.edit_project_memory(&project_id, &edit)).await?
     }
+    /// The project's own skills (`.agents/skills`) as Memory lists them (R606): which are in use, and why the others are not.
+    Read Free fn project_skills(h, project_id: String) -> faber_engine::project_skills::List {
+        project_commands::id(&project_id)?;
+        let engine = h.engine.clone();
+        off("error.skills.read", move || engine.project_skills(&project_id)).await?
+    }
+    /// Turns one of the project's skills on or off. The person's alone: a skill in use is instructions for every AI in the
+    /// project, so no agent turns on what a repository brought or what it wrote itself (R598).
+    Write Person fn set_project_skill(h, project_id: String, name: String, on: bool, revision: Option<String>) -> () {
+        project_commands::id(&project_id)?;
+        let engine = h.engine.clone();
+        off("error.skills.write", move || engine.set_project_skill(&project_id, &name, on, revision.as_deref())).await?
+    }
+    /// Removes one skill's folder from the project. The person's alone, like deleting a memory entry.
+    Write Person fn remove_project_skill(h, project_id: String, name: String) -> () {
+        project_commands::id(&project_id)?;
+        let engine = h.engine.clone();
+        off("error.skills.write", move || engine.remove_project_skill(&project_id, &name)).await?
+    }
     /// The owner confirms the commands Faber checks a project's work with (R137): the project's declared list, or the edited one.
     Write Person fn project_proof_confirm(h, project_id: String, commands: Vec<String>, setup: Vec<String>, declared: Vec<String>) -> checks::ProofView {
         project_commands::id(&project_id)?;

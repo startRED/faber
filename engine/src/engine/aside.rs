@@ -136,6 +136,12 @@ impl Core {
             Some(_) => format!("{earlier}Question: {question}"),
             None => format!("{}\n\n{earlier}Question: {question}", record(&c.messages)),
         };
+        // A quick question needs no skill, and Codex would read every one in the project's folder (R606): all are told
+        // off, by folder listing alone. A folder Faber cannot cover gets no Codex question.
+        let skipped = (vendor == Vendor::Codex && area == Area::Project).then(|| crate::project_skills::skip_all(&cwd));
+        if skipped.as_ref().is_some_and(|skills| skills.uncovered) {
+            return Err("error.skills.uncovered".into());
+        }
         self.begin_unbounded(vendor)?;
         let id = new_id();
         let (me, key) = (self.me.clone(), id.clone());
@@ -188,32 +194,35 @@ impl Core {
                 false,
                 Permissions::Isolated,
                 &cli,
-                CodexOpen::new(
-                    CodexThread {
-                        subagents: None,
-                        temporary: false,
-                        title: None,
-                        leave_plan: false,
-                        cwd,
-                        model: model.clone(),
-                        effort,
-                        resume: None,
-                        instructions: Some(RECORDED.to_string()),
-                        research: None,
-                        user_name: None,
-                        group_instructions: None,
-                        permissions: Permissions::Isolated,
-                        tuning: Default::default(),
-                        helper: Helper::Aside,
-                        browse: false,
-                        conversations: false,
-                        leads: false,
-                        progress: false,
-                        faber: false,
-                        verify: false,
-                    },
-                    sink,
-                ),
+                CodexOpen {
+                    tools: skipped.map(|skills| crate::tools::Delivery { project_skills: Some(Arc::new(skills)), ..Default::default() }),
+                    ..CodexOpen::new(
+                        CodexThread {
+                            subagents: None,
+                            temporary: false,
+                            title: None,
+                            leave_plan: false,
+                            cwd,
+                            model: model.clone(),
+                            effort,
+                            resume: None,
+                            instructions: Some(RECORDED.to_string()),
+                            research: None,
+                            user_name: None,
+                            group_instructions: None,
+                            permissions: Permissions::Isolated,
+                            tuning: Default::default(),
+                            helper: Helper::Aside,
+                            browse: false,
+                            conversations: false,
+                            leads: false,
+                            progress: false,
+                            faber: false,
+                            verify: false,
+                        },
+                        sink,
+                    )
+                },
             ),
         };
         self.worker_memory.registry.register(session.owned_tree());

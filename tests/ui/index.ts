@@ -43,6 +43,7 @@ import './checks.check.ts';
 import './changes.check.ts';
 import './answer-changes.check.ts';
 import './project-memory.check.ts';
+import './project-skills.check.ts';
 import './goals.check.ts';
 import './optimistic.check.ts';
 import './visual-answers.check.ts';

@@ -88,6 +88,7 @@ mod rooms;
 pub use rooms::{ChangedBy, Room, RoomPicture};
 mod plan;
 mod pr_watch;
+mod project_skills;
 mod quiet_child;
 mod quota_watch;
 mod recovery;
@@ -5730,6 +5731,11 @@ impl Core {
             }
         }
         let (mut project_tools, mut tool_kit) = self.checked_session_tools(conv, pick.vendor, permissions, &cwd, facts)?;
+        // A skills folder Faber cannot cover (R606): a tool that reads `.agents/skills` itself is not started in it, since
+        // Faber could not tell it everything to skip.
+        if pick.vendor != Vendor::Claude && project_tools.project_skills.as_ref().is_some_and(|skills| skills.uncovered) {
+            return Err("error.skills.uncovered".into());
+        }
         if pick.vendor == Vendor::Claude && !flags.plugin_dir {
             project_tools.without_plugin();
         }
@@ -5989,6 +5995,7 @@ impl Core {
                         }
                         words
                     }),
+                    skills_off: project_tools.project_skills.as_ref().map(|skills| skills.off_names.clone()).unwrap_or_default(),
                     spawn,
                 },
                 &project_tools.servers,

@@ -1195,6 +1195,19 @@ export interface MemoryList {
   files: MemoryFile[];
   incomplete: boolean;
 }
+/** One of the project's own skills (`.agents/skills`): `revision` is what turning it on approves. */
+export interface ProjectSkill {
+  name: string;
+  description: string;
+  state: 'inUse' | 'off' | 'changed' | 'refused';
+  revision?: string;
+}
+export interface ProjectSkillList {
+  skills: ProjectSkill[];
+  cost: number;
+  target: number;
+  limited: boolean;
+}
 export interface MemoryEdit {
   path: string;
   revision: string;
@@ -1447,6 +1460,10 @@ export const api = {
   projectGoalResume: (projectId: string, goalId: string) => invoke<GoalsView>('project_goal_resume', { projectId, goalId }),
   projectMemory: (projectId: string) => invoke<MemoryList>('project_memory', { projectId }),
   editProjectMemory: (projectId: string, edit: MemoryEdit) => invoke<void>('edit_project_memory', { projectId, edit }),
+  projectSkills: (projectId: string) => invoke<ProjectSkillList>('project_skills', { projectId }),
+  setProjectSkill: (projectId: string, name: string, on: boolean, revision?: string) =>
+    invoke<void>('set_project_skill', { projectId, name, on, revision }),
+  removeProjectSkill: (projectId: string, name: string) => invoke<void>('remove_project_skill', { projectId, name }),
   projectProofConfirm: (projectId: string, commands: string[], setup: string[], declared: string[]) =>
     invoke<ProofView>('project_proof_confirm', { projectId, commands, setup, declared }),
   on: (listener: (event: AppEvent) => void) => listen<AppEvent>('faber:event', (e) => listener(e.payload)),

@@ -1444,6 +1444,17 @@ pub fn add_servers(params: &mut Value, servers: &[crate::tools::Launch]) {
     }
 }
 
+/// The project's own skills that are not in use (R606) are switched off for this thread alone: one `skills.config` entry
+/// per `SKILL.md`, which the CLI reads from the thread's own settings (its session layer) and compares with the file it
+/// found. The person's `config.toml` is never written. A CLI that refuses the entry fails the thread, so nothing starts;
+/// one that ignored it would load the skill, and only a live run can show which a given version does
+/// (`docs/design/project-skills.md`).
+pub fn skip_project_skills(params: &mut Value, delivery: &crate::tools::Delivery) {
+    let Some(skills) = delivery.project_skills.as_ref().filter(|skills| !skills.off_files.is_empty()) else { return };
+    let off: Vec<Value> = skills.off_files.iter().map(|path| json!({ "path": path, "enabled": false })).collect();
+    params["config"]["skills.config"] = off.into();
+}
+
 pub fn thread_params(area: Area, t: &CodexThread) -> (&'static str, Value) {
     // Rule 2 of docs/product/models.md: a thread always names its model. The engine resolves its choice first, from the
     // account's list; this is the last resort for a caller that chose none and knows no account.
@@ -2156,6 +2167,7 @@ async fn serve(
                         server["enabled"] = false.into();
                     }
                 }
+                skip_project_skills(&mut params, delivery);
                 send_thread_open!(method, params, $key);
             }
         }};
@@ -2599,6 +2611,9 @@ async fn serve(
                     }
                     let disabled: Map<String, Value> = result.config.mcp_servers.into_keys().map(|name| (name, json!({"enabled":false}))).collect();
                     params["config"]["mcp_servers"] = disabled.into();
+                    if let Some(delivery) = &t.tools {
+                        skip_project_skills(&mut params, delivery);
+                    }
                     send_thread_open!(method, params, key);
                     continue;
                 }

@@ -79,8 +79,8 @@ changing its own permissions, trust and hooks. Those are `person` reach: `setup_
 money: `approve_credits`, `answer_plan`, and every turn started outside the conversation's own (`branch`, `branch_here`,
 `follow_up`, `ask_aside`, `edit_queued`, `send_queued`), so no agent escapes the project cap or `startedBy` through a new
 root; `answer`, `approve_plan`, `answer_question`, `answer_ask`, `chat_folder`, `open_folders`, `add_project`,
-`repoint_project`, `set_mcp_server`, `project_proof_confirm`, `run_app_*` and `edit_project_memory` (a kept decision can
-be a "never touch" rule); a project's own switches `start_environment`, `project_copies` and `project_goals_auto`; and
+`repoint_project`, `set_mcp_server`, `project_proof_confirm`, `run_app_*`, `edit_project_memory` (a kept decision can
+be a "never touch" rule), `set_project_skill` and `remove_project_skill` (what a session may load); a project's own switches `start_environment`, `project_copies` and `project_goals_auto`; and
 `save_settings` touching `permissions`, `beforePlan`, `permissionsRevision`, `grantsEpoch`, `blockedHosts`,
 `extensionsDeveloperMode`, `faberTrust` or `userHooks` (`PERSON_SETTINGS`). Installing, removing, enabling or replacing a
 tool stays `ask`. A temporary chat is closed only by a send from the screen, never by an agent's. The tool costs one

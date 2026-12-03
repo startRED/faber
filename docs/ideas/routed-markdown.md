@@ -1,7 +1,7 @@
 # One line that points to a file, everywhere
 
-Status: chosen, the owner's (2026-12-03). Briefs: tasks 450 (the tools pick the guide) and 454 (Faber's own text) in
-`docs/tasks/`. Nothing here is built unless "What exists today" says so.
+Status: chosen, the owner's (2026-12-03). Task 450 (the tools pick the guide) shipped as R601 and R606; the brief of
+task 454 (Faber's own text) is in `docs/tasks/`. Nothing here is built unless "What exists today" says so.
 
 ## In the owner's words
 
@@ -55,8 +55,10 @@ Checked on `origin/phase-1-base` at `3226530e2` (2026-12-01).
   cited files that disappeared (half of rule 3): `engine-projects/src/knowledge-skills/project-notes/SKILL.md`.
 - **Guides for a kind of work** exist as skills: `engine-projects/src/frontend-skills/` (frontend-craft, frontend-proof,
   media-craft, media-proof, workflow-proof), `engine-projects/src/game-skills/roblox-game-dev/`, and the catalog.
-- **The router** is the local branch `lane/skills-by-model` at `4e05fab60` (a work-in-progress from 2026-11-30, no proof
-  run, not shipped): the AI picks a guide from the index instead of Faber matching keywords.
+- **The router** shipped with task 450 (R601, checked at `44f398895`): the AI picks a catalog guide from one frozen index
+  and Faber loads only what is pinned or named, with no keyword matching (`engine-projects/src/tools/kits/`,
+  [catalog](../design/catalog.md)). A project's own guides in `.agents/skills/` reach the three tools the same way,
+  one line each, when in use (R606, [project skills](../design/project-skills.md)).
 
 ## What is missing
 

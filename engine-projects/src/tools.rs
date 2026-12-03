@@ -210,6 +210,9 @@ pub struct Delivery {
     pub prepared: Option<std::sync::Arc<kits::PreparedText>>,
     /// How Faber's own guide (`crate::guide`) reaches this session, decided once when the session starts.
     pub guide: crate::guide::Guide,
+    /// The project's own skills this session may get and the ones it is told to skip (`crate::project_skills`), read on
+    /// the launch worker. `None` outside Projects.
+    pub project_skills: Option<std::sync::Arc<crate::project_skills::Session>>,
 }
 
 /// One server as both CLIs start it: Node, the package's script and Faber's arguments, and the environment Faber sets.
@@ -518,6 +521,7 @@ impl Store {
             lease: None,
             prepared: None,
             guide: Default::default(),
+            project_skills: None,
         }
     }
 
@@ -1173,7 +1177,7 @@ enum Below {
 /// a plain or closed quoted scalar (never a flow map or list, tag, anchor, alias, directive or explicit key); a
 /// `description` block scalar or plain continuation; and a `metadata:` map. Indentation is spaces. The body is not
 /// checked: three shipped skills quote `!`, `@/` or shell lines in their documentation, which a body check would refuse.
-fn standalone_skill(skill: &str) -> Result<(), String> {
+pub(crate) fn standalone_skill(skill: &str) -> Result<(), String> {
     if let Some(front) = front_matter(skill) {
         let mut keys: Vec<&str> = Vec::new();
         let (mut below, mut floor, mut closed) = (Below::Nothing, None::<usize>, false);

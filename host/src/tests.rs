@@ -891,6 +891,9 @@ mod faber_tool {
         assert_eq!(run("save_settings", json!({"patch": {"blockedHosts": []}})).await, person);
         let edit = json!({"projectId": "p1", "edit": {"path": ".faber/decisions.md", "revision": "r", "start": 0, "end": 1, "keep": true}});
         assert_eq!(run("edit_project_memory", edit).await, person);
+        // A project's skill is instructions for every AI: turning one on, or removing one, is never an agent's call.
+        assert_eq!(run("set_project_skill", json!({"projectId": "p1", "name": "deploy", "on": true, "revision": "r"})).await, person);
+        assert_eq!(run("remove_project_skill", json!({"projectId": "p1", "name": "deploy"})).await, person);
         // Trust.
         assert_eq!(run("save_settings", json!({"patch": {"faberTrust": true}})).await, person);
         // Hooks.

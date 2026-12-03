@@ -1991,6 +1991,8 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .memory-entry textarea { width: 100%; min-height: 96px; resize: vertical; box-sizing: border-box; font: inherit; }
 .memory-actions .danger { color: var(--danger); }
 .memory-actions .btn { white-space: normal; height: auto; min-height: var(--h-sm); }
+.skills-title { margin: 0 0 2px; font-size: var(--fs-sm); font-weight: 580; color: var(--ink); }
+.skills-name { color: var(--ink); overflow-wrap: anywhere; }
 /* Group pages keep file bytes out of the DOM; only their names are drawn. */
 .chat-group-page {
   grid-column: 1;

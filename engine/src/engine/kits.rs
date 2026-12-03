@@ -303,7 +303,7 @@ pub(super) fn session_card(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::tools::{Item, Store as ToolStore, digest};
     use serde_json::{Value, json};
@@ -328,10 +328,10 @@ mod tests {
         assert_eq!(session_card(None, None, Some(&native), true, SessionStart::Compact), (None, false));
     }
 
-    type Arguments = Arc<Mutex<Vec<(String, Vec<String>)>>>;
-    type Messages = Arc<Mutex<Vec<(String, Value)>>>;
+    pub(in crate::engine) type Arguments = Arc<Mutex<Vec<(String, Vec<String>)>>>;
+    pub(in crate::engine) type Messages = Arc<Mutex<Vec<(String, Value)>>>;
 
-    fn fake() -> (Spawner, Arguments, Messages) {
+    pub(in crate::engine) fn fake() -> (Spawner, Arguments, Messages) {
         fake_reply(false)
     }
 
@@ -644,7 +644,7 @@ mod tests {
         store.wait_prepared_for_test();
     }
 
-    fn engine(root: &crate::workspace::TestRoot, spawn: Spawner) -> Engine {
+    pub(in crate::engine) fn engine(root: &crate::workspace::TestRoot, spawn: Spawner) -> Engine {
         let dir = root.path().canonicalize().unwrap();
         let dir = dir.as_path();
         let engine = Engine::new(
@@ -691,7 +691,7 @@ mod tests {
         core.convs.insert("kit".into(), c);
     }
 
-    fn pick(vendor: Vendor) -> Pick {
+    pub(in crate::engine) fn pick(vendor: Vendor) -> Pick {
         Pick { vendor, model: None, effort: "medium".into(), reason: "reason.manual".into(), pace: None }
     }
 
@@ -754,7 +754,7 @@ mod tests {
         .expect("the off-lock launch check did not reach its gate")
     }
 
-    async fn input_with(messages: &Messages, needle: &str) {
+    pub(in crate::engine) async fn input_with(messages: &Messages, needle: &str) {
         tokio::time::timeout(Duration::from_secs(3), async {
             while !messages.lock().unwrap().iter().any(|(_, message)| message.to_string().contains(needle)) {
                 tokio::task::yield_now().await;

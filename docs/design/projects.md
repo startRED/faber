@@ -77,7 +77,7 @@ limit.
 ### Memory
 
 The project page extends its existing single column with one quiet Memory fold below the pick-up list
-(`ui/ProjectMemory.tsx`); it remains available with no AI connected. It is the project’s work, not a setting.
+(`ui/ProjectMemory.tsx`); it remains available with no AI connected. It is the project’s work, not a setting. [Skills](project-skills.md) come first.
 Opening it reads the files; Refresh reads again, and closing it drops the list and its editors. Nothing polls or
 watches. The shared Collapse follows the look’s normal/reduced/no-motion rules; entries and text never animate.
 

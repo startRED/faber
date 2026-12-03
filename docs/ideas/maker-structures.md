@@ -60,8 +60,11 @@ Checked on `origin/phase-1-base` at `3226530e2`.
   `--append-system-prompt`, `--agents` and streamed JSON in `engine-drivers/src/claude.rs`; Codex's app-server in
   `engine-drivers/src/codex.rs`; ACP for Antigravity.
 - Faber's first-party guides are already `SKILL.md` folders, handed over as a session plugin: `engine-projects/src/guide.rs`.
-- Faber's own formats, the candidates to move: the lead's appended instructions (11,800-byte budget), the `.faber/`
-  notes, rules and decisions, and the keyword matching the branch `lane/skills-by-model` removes.
+- Faber's own formats, the candidates to move: the lead's appended instructions (11,800-byte budget) and the `.faber/`
+  notes, rules and decisions. The keyword matching is gone: the AI picks catalog skills from one index (task 450, R601).
+- A project's own `SKILL.md` folders in `.agents/skills/` reach the three tools, each through its maker's way, when
+  the person has them in use (task 450, R606): [project skills](../design/project-skills.md),
+  `engine-projects/src/project_skills.rs`. No real CLI was run to confirm that Codex and Antigravity skip the rest.
 - No hook of Faber's own was found in the engine sources by a search for the event names; they appear only in tests.
 
 ## Ideas that follow from it

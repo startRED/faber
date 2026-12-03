@@ -563,6 +563,7 @@ async fn agy_tools_offered_in_full_access_only() {
             builtin: None,
             leads: false,
             persona: None,
+            skills_off: Vec::new(),
             spawn,
         };
         let session = faber_engine::agy::session::start(options, &[server], Arc::new(|_| {})).unwrap();

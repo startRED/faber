@@ -368,7 +368,11 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         // What a guarded session may use without a card (R140): Chat's web tools and Faber's own guide, a skill or one file to read.
         if launch.permissions.guarded() {
             let web = web_allowed(launch.tuning.web).filter(|_| launch.area == Area::Chat).map(String::from);
-            let allowed: Vec<String> = web.into_iter().chain(guide_allowed(&tools.guide, guide_plugin_loaded(launch))).collect();
+            // A project skill in use is one Faber wrote or the person turned on: reading it needs no second card. Its name is
+            // a checked folder name (lowercase letters, digits and dashes), so it cannot widen the rule.
+            let own = tools.project_skills.as_ref().filter(|skills| skills.plugin.is_some() && guide_plugin_loaded(launch));
+            let own = own.into_iter().flat_map(|skills| skills.in_use.iter().map(|name| format!("Skill(project-skills:{name})")));
+            let allowed: Vec<String> = web.into_iter().chain(guide_allowed(&tools.guide, guide_plugin_loaded(launch))).chain(own).collect();
             if !allowed.is_empty() {
                 args.push("--allowedTools".into());
                 args.extend(allowed);
@@ -385,6 +389,11 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         }
         if let Some(guide) = tools.guide.folder() {
             let path = crate::permissions::claude_rule_path(&crate::project::git::native_path(guide));
+            catalog_deny.extend([format!("Edit({path}/**)"), format!("Write({path}/**)")]);
+        }
+        // The copies of the project's skills are Faber's: a skill is changed in the project, where the change is seen.
+        if let Some(copy) = tools.project_skills.as_ref().and_then(|skills| skills.plugin.as_ref()) {
+            let path = crate::permissions::claude_rule_path(&crate::project::git::native_path(copy));
             catalog_deny.extend([format!("Edit({path}/**)"), format!("Write({path}/**)")]);
         }
         // The person's "never touch" rules (decided 2026-11-13): deny rules hold in bypassPermissions too, so Full access keeps them
@@ -532,6 +541,13 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         }
         // Faber's own guide (R18), a plugin of its own, so only the skill's short description costs tokens on a turn.
         if let crate::guide::Guide::Plugin { dir, .. } = &tools.guide
+            && guide_plugin_loaded(launch)
+        {
+            args.extend(["--plugin-dir".into(), dir.to_string_lossy().into_owned()]);
+        }
+        // The project's own skills in use (R606). The CLI never reads `.agents/skills`, and its own project folder stays
+        // out with the project's settings (R598), so the checked copies under Faber's data are the only way in.
+        if let Some(dir) = tools.project_skills.as_ref().and_then(|skills| skills.plugin.as_ref())
             && guide_plugin_loaded(launch)
         {
             args.extend(["--plugin-dir".into(), dir.to_string_lossy().into_owned()]);

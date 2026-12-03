@@ -27,7 +27,87 @@ pub struct AgyOptions {
     /// Faber's persona and the chat group's instructions, as Claude and Codex get them: sent once, ahead of the first
     /// request of a new native session. None for helpers and bench runs that turn the persona off.
     pub persona: Option<String>,
+    /// The folder names of the project's own skills that are not in use (R606): the CLI is told to skip them.
+    pub skills_off: Vec<String>,
     pub spawn: Spawner,
+}
+
+/// The project skills the CLI is told to skip. Antigravity reads `.agents/skills` of the folder it works in by itself and
+/// has no setting for one session; what it has is `exclude` in `config/skills.json` of its profile, read before each turn
+/// and applied by folder name wherever it looks. Faber runs it with a profile of its own, so the list there is the names
+/// every open session needs skipped: a name is skipped for all of them while one of them needs it, which errs on the
+/// side of not loading. A read-only session works in an empty folder and names none.
+mod skipped {
+    use super::open_folder;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::io;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static OPEN: Mutex<BTreeMap<u64, (PathBuf, Vec<String>)>> = Mutex::new(BTreeMap::new());
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    const LIMIT: u64 = 1024 * 1024;
+
+    /// Held by a session for as long as its process may read the profile; dropping it takes its names off the list.
+    pub struct Skips(u64, PathBuf);
+
+    impl Drop for Skips {
+        fn drop(&mut self) {
+            let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+            open.remove(&self.0);
+            let _ = write(&self.1, &open);
+        }
+    }
+
+    /// Registers this session's names and writes the list before its process starts. An error means the CLI could load a
+    /// skill that is not in use: the caller does not start it.
+    pub fn skip(profile: &Path, names: &[String]) -> io::Result<Skips> {
+        let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+        let skips = Skips(NEXT.fetch_add(1, Ordering::Relaxed), profile.to_path_buf());
+        open.insert(skips.0, (profile.to_path_buf(), names.to_vec()));
+        let written = write(profile, &open);
+        drop(open);
+        // A session with nothing to skip starts even when a stale list could not be cleared: that only skips more.
+        match written {
+            Err(error) if !names.is_empty() => Err(error),
+            _ => Ok(skips),
+        }
+    }
+
+    fn write(profile: &Path, open: &BTreeMap<u64, (PathBuf, Vec<String>)>) -> io::Result<()> {
+        let names: BTreeSet<&str> =
+            open.values().filter(|(of, _)| of == profile).flat_map(|(_, names)| names.iter().map(String::as_str)).collect();
+        let file = profile.join("config").join("skills.json");
+        let found = match std::fs::symlink_metadata(&file) {
+            Ok(meta) if meta.is_file() && meta.len() <= LIMIT => std::fs::read(&file).ok(),
+            Ok(_) => return Err(io::Error::other("the skills list of Antigravity's profile is not a plain file")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        if found.is_none() && names.is_empty() {
+            return Ok(());
+        }
+        // Whatever else the file says is kept as it is; only `exclude` is Faber's.
+        let mut list = found.and_then(|bytes| serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&bytes).ok());
+        let list = list.get_or_insert_with(Default::default);
+        if names.is_empty() {
+            list.remove("exclude");
+        } else {
+            list.insert("exclude".into(), names.into_iter().collect());
+        }
+        if list.is_empty() {
+            return std::fs::remove_file(&file);
+        }
+        let config = open_folder(profile, "config")?;
+        let part = config.join(format!(".skills-{}", uuid::Uuid::new_v4().simple()));
+        let saved =
+            std::fs::write(&part, serde_json::to_vec_pretty(list).map_err(io::Error::other)?).and_then(|()| std::fs::rename(&part, &file));
+        if saved.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        saved
+    }
 }
 
 /// What the first turn of a process sends ahead of the person's request. A new native session gets the persona and,
@@ -233,6 +313,10 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
     }
     let folder = open_folder(&opts.data, "antigravity").map_err(|_| "error.driverStopped")?;
     let profile = open_folder(&folder, "profile").map_err(|_| "error.driverStopped")?;
+    let skips = skipped::skip(&profile, if read_only { &[] } else { &opts.skills_off }).map_err(|error| {
+        eprintln!("faber: Antigravity was not started, its list of skills to skip could not be written: {error}");
+        "error.driverStopped"
+    })?;
     // One temp folder per process, new each time and removed with it: the CLI reads and writes its temp folder unasked,
     // so nothing one conversation left there may wait for the next.
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
@@ -271,6 +355,8 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
     let secret = bridge.as_ref().map(|link| link.secret.clone());
 
     tokio::spawn(async move {
+        // The names stay on the list until this task ends, which is when the process is gone or given up on.
+        let _skips = skips;
         let mut child = match started {
             Ok(child) => child,
             Err(error) => {
@@ -633,6 +719,44 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
 mod tests {
     use super::*;
 
+    /// The skills not in use (R606) stay on the profile's list for as long as a session that needs them skipped is
+    /// open, whatever else the file says is kept, and a list that cannot be written stops the start.
+    #[test]
+    fn skills_not_in_use_are_listed_in_the_profile_while_a_session_is_open() {
+        let profile = tempfile::tempdir().unwrap();
+        let file = profile.path().join("config").join("skills.json");
+        let saved = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&file).unwrap()).unwrap();
+        let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+
+        let nothing = skipped::skip(profile.path(), &[]).unwrap();
+        assert!(!file.exists(), "nothing to skip writes nothing");
+        let first = skipped::skip(profile.path(), &names(&["came-with-repo"])).unwrap();
+        assert_eq!(saved(), serde_json::json!({ "exclude": ["came-with-repo"] }));
+        let second = skipped::skip(profile.path(), &names(&["other", "came-with-repo"])).unwrap();
+        assert_eq!(saved(), serde_json::json!({ "exclude": ["came-with-repo", "other"] }));
+        drop(first);
+        assert_eq!(saved(), serde_json::json!({ "exclude": ["came-with-repo", "other"] }), "the other session still needs both");
+        drop(second);
+        assert!(!file.exists(), "the last session takes the list away");
+        drop(nothing);
+
+        // Another profile's sessions never reach this list.
+        let elsewhere = tempfile::tempdir().unwrap();
+        let _theirs = skipped::skip(elsewhere.path(), &names(&["theirs"])).unwrap();
+        std::fs::write(&file, r#"{"include":["mine"],"exclude":["stale"]}"#).unwrap();
+        let kept = skipped::skip(profile.path(), &names(&["new"])).unwrap();
+        assert_eq!(saved(), serde_json::json!({ "include": ["mine"], "exclude": ["new"] }));
+        drop(kept);
+        assert_eq!(saved(), serde_json::json!({ "include": ["mine"] }));
+
+        // Not a plain file: a session with something to skip does not start; one with nothing to skip does.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(skipped::skip(profile.path(), &names(&["new"])).is_err());
+        assert!(skipped::skip(profile.path(), &[]).is_ok());
+        assert!(file.is_dir());
+    }
+
     #[test]
     fn resolves_paths() {
         let dir = tempfile::tempdir().unwrap();
@@ -697,6 +821,7 @@ mod tests {
             builtin: None,
             leads: false,
             persona: None,
+            skills_off: Vec::new(),
             spawn,
         };
         assert!(start(opts, &[], std::sync::Arc::new(|_| {})).is_err());
@@ -769,6 +894,7 @@ mod tests {
             builtin: None,
             leads: false,
             persona: None,
+            skills_off: Vec::new(),
             spawn,
         };
         let server = Launch { name: "catalog".into(), command: "server".into(), args: vec![], env: Default::default() };
@@ -903,6 +1029,7 @@ mod tests {
                 builtin: Some(("fake-faber".into(), crate::helper::Tools { progress: true, ..Default::default() })),
                 leads: true,
                 persona: None,
+                skills_off: Vec::new(),
                 spawn,
             };
             let (events, mut emitted) = tokio::sync::mpsc::unbounded_channel();

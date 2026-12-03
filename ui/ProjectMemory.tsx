@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { api, type MemoryEntry, type MemoryFile, type MemoryList } from './api.ts';
 import { Collapse } from './controls.tsx';
+import { ProjectSkills } from './ProjectSkills.tsx';
 import { t } from './i18n.ts';
 import type { Key } from './locales/en.ts';
 import { setDirty, useDraft } from './unsent.ts';
@@ -16,7 +17,7 @@ export function ProjectMemory(props: { projectId: string }) {
       <button type="button" class="btn ghost" aria-describedby="memory-summary" aria-expanded={open()} onClick={() => setOpen(!open())}>{t('memory.title')}</button>
       <p id="memory-summary" class="project-summary">{t('memory.summary')}</p>
       <Collapse open={open()}>
-        <Show when={open() && props.projectId} keyed>{(id) => <MemoryList projectId={id} />}</Show>
+        <Show when={open() && props.projectId} keyed>{(id) => <><ProjectSkills projectId={id} /><MemoryList projectId={id} /></>}</Show>
       </Collapse>
     </section>
   );

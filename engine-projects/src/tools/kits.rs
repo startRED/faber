@@ -577,9 +577,15 @@ pub(super) fn checked_description(body: &str, fallback: &str) -> String {
 }
 
 fn skill_description(body: &str, fallback: &str) -> String {
+    front_value(body, "description").unwrap_or_else(|| fallback.into())
+}
+
+/// One top-level value of a skill's front matter as plain text: a plain or quoted scalar, with indented or folded
+/// continuation lines joined by spaces. None when the key is absent, empty or longer than any description.
+pub(crate) fn front_value(body: &str, key: &str) -> Option<String> {
     let mut lines = body.trim_start_matches('\u{feff}').lines();
     if lines.next().map(str::trim) != Some("---") {
-        return fallback.into();
+        return None;
     }
     let mut value = None::<String>;
     for line in lines.take_while(|line| line.trim() != "---") {
@@ -589,18 +595,18 @@ fn skill_description(body: &str, fallback: &str) -> String {
             }
             value.push(' ');
             value.push_str(line.trim());
-        } else if let Some((key, text)) = line.split_once(':')
+        } else if let Some((found, text)) = line.split_once(':')
             && !line.starts_with(char::is_whitespace)
-            && key.trim().trim_matches(['\'', '"']).eq_ignore_ascii_case("description")
+            && found.trim().trim_matches(['\'', '"']).eq_ignore_ascii_case(key)
         {
             let text = text.trim();
             value = Some(if matches!(text, ">" | ">-" | ">+" | "|" | "|-" | "|+") { String::new() } else { text.into() });
         }
         if value.as_ref().is_some_and(|value| value.len() > 4096) {
-            return fallback.into();
+            return None;
         }
     }
-    let Some(value) = value else { return fallback.into() };
+    let value = value?;
     let value = value.trim();
     let decoded = if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
         serde_json::from_str::<String>(value).unwrap_or_else(|_| value[1..value.len() - 1].to_string())
@@ -610,7 +616,7 @@ fn skill_description(body: &str, fallback: &str) -> String {
         value.to_string()
     };
     let normalized = decoded.split_whitespace().collect::<Vec<_>>().join(" ");
-    if normalized.is_empty() { fallback.into() } else { normalized }
+    (!normalized.is_empty()).then_some(normalized)
 }
 
 impl Store {

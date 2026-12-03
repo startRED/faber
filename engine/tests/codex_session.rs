@@ -5292,6 +5292,7 @@ fn tools(skills: Option<&str>) -> faber_engine::tools::Delivery {
         prepared: None,
         catalog_root: None,
         plugin: None,
+        project_skills: None,
         skills: skills.map(Into::into),
         skill_ids: None,
         servers: vec![faber_engine::tools::Launch {

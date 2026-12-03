@@ -141,6 +141,11 @@ fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
 static DATA_ROOTS: Mutex<Vec<Weak<PathBuf>>> = Mutex::new(Vec::new());
 static EXTERNAL_DATA_ROOTS: Mutex<Vec<Weak<PathBuf>>> = Mutex::new(Vec::new());
 
+/// One project's skills that may load: folder name, then the hashes it may load with.
+pub type SkillRecords = BTreeMap<String, Vec<String>>;
+/// How many versions of one skill stay approved: the current one and the ones older copies of the project still hold.
+const SKILL_HASHES: usize = 16;
+
 pub struct Store {
     _data_root: Arc<PathBuf>,
     pub transcripts: crate::transcript::TranscriptStore,
@@ -155,6 +160,7 @@ pub struct Store {
     recents: PathBuf,
     decisions_kept: PathBuf,
     learning_kept: PathBuf,
+    skills_kept: PathBuf,
     rules_sources: PathBuf,
     adoptions: PathBuf,
     budget: PathBuf,
@@ -452,6 +458,7 @@ impl Store {
             recents: data_dir.join("recents.json"),
             decisions_kept: data_dir.join("decisions-kept.json"),
             learning_kept: data_dir.join("faber-trust/learning-kept.json"),
+            skills_kept: data_dir.join("faber-trust/skills-kept.json"),
             rules_sources: data_dir.join("rules-sources.json"),
             adoptions: data_dir.join("faber-trust/adoptions.json"),
             budget: data_dir.join("budget.json"),
@@ -1622,6 +1629,37 @@ impl Store {
         self.write(&self.learning_kept, &all)
     }
 
+    /// The project skills that may load (R606): each skill's folder name and the hashes of the files Faber wrote or the
+    /// person turned on. Kept here and not in the project, so no agent and no repository can write an approval. Read on a
+    /// worker; a missing or damaged file approves nothing.
+    pub fn kept_skills_reader(&self, project: &str) -> impl FnOnce() -> SkillRecords + Send + 'static + use<> {
+        let (path, project) = (self.skills_kept.clone(), project.to_string());
+        move || read::<BTreeMap<String, SkillRecords>>(&path).unwrap_or_default().remove(&project).unwrap_or_default()
+    }
+
+    /// Called under the engine lock; a failed write never reports an approval as saved. The newest hashes are kept, so a
+    /// copy of the project made a few versions ago still finds its own.
+    pub fn keep_skill(&self, project: &str, name: &str, hash: String) -> Result<(), Fault> {
+        let mut all: BTreeMap<String, SkillRecords> = read_checked(&self.skills_kept)?.unwrap_or_default();
+        let hashes = all.entry(project.into()).or_default().entry(name.into()).or_default();
+        hashes.retain(|kept| *kept != hash);
+        hashes.push(hash);
+        let extra = hashes.len().saturating_sub(SKILL_HASHES);
+        hashes.drain(..extra);
+        fs::create_dir_all(self.skills_kept.parent().expect("record has a parent")).map_err(|e| Fault::of_write(&e))?;
+        self.write(&self.skills_kept, &all)
+    }
+
+    /// Turning a skill off or removing it: every hash goes, before the project is touched. An unreadable record is an
+    /// error, never a skill left in use.
+    pub fn revoke_skill(&self, project: &str, name: &str) -> Result<(), Fault> {
+        let mut all: BTreeMap<String, SkillRecords> = read_checked(&self.skills_kept)?.unwrap_or_default();
+        if all.get_mut(project).and_then(|skills| skills.remove(name)).is_none() {
+            return Ok(());
+        }
+        self.write(&self.skills_kept, &all)
+    }
+
     /// `kept_decisions` for a worker: the file is read when the closure is called, away from the engine lock.
     pub fn kept_decisions_reader(&self, project: &str) -> impl FnOnce() -> Vec<KeptDecision> + Send + 'static {
         let (path, project) = (self.decisions_kept.clone(), project.to_string());
@@ -2734,5 +2772,32 @@ mod busy_retry {
             assert_eq!(busy_delay(windows, &error, 0).is_some(), retried, "{error:?} on windows={windows}");
         }
         assert!(busy_delay(true, &denied(), 8).is_none());
+    }
+
+    #[test]
+    fn a_skill_loads_only_with_a_recorded_hash_and_a_damaged_record_approves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        assert!(store.kept_skills_reader("project")().is_empty());
+        store.revoke_skill("project", "deploy").unwrap();
+        assert!(!store.skills_kept.exists(), "revoking nothing writes nothing");
+        for version in 0..SKILL_HASHES + 3 {
+            store.keep_skill("project", "deploy", format!("hash-{version}")).unwrap();
+        }
+        store.keep_skill("project", "deploy", "hash-5".into()).unwrap();
+        store.keep_skill("other", "deploy", "theirs".into()).unwrap();
+        let kept = store.kept_skills_reader("project")();
+        assert_eq!(kept["deploy"].len(), SKILL_HASHES, "only the newest versions stay approved");
+        assert_eq!(kept["deploy"].last().map(String::as_str), Some("hash-5"), "a hash kept again is the newest, never twice");
+        assert!(!kept["deploy"].contains(&"hash-0".to_string()) && !kept["deploy"].contains(&"theirs".to_string()));
+        store.revoke_skill("project", "deploy").unwrap();
+        assert!(store.kept_skills_reader("project")().is_empty());
+        assert_eq!(store.kept_skills_reader("other")()["deploy"], ["theirs"], "another project keeps its own");
+        // A record nobody can read approves nothing and is never replaced by a guess.
+        fs::write(&store.skills_kept, "{ damaged").unwrap();
+        assert!(store.kept_skills_reader("other")().is_empty());
+        assert!(matches!(store.keep_skill("other", "deploy", "again".into()), Err(Fault::Corrupt)));
+        assert!(matches!(store.revoke_skill("other", "deploy"), Err(Fault::Corrupt)));
+        assert_eq!(fs::read_to_string(&store.skills_kept).unwrap(), "{ damaged");
     }
 }

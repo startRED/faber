@@ -98,7 +98,7 @@ fn plain_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 256 && !name.chars().any(char::is_control)
 }
 
-fn linked(metadata: &std::fs::Metadata) -> bool {
+pub(crate) fn linked(metadata: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -111,7 +111,7 @@ fn linked(metadata: &std::fs::Metadata) -> bool {
 }
 
 /// Check every component: a junction inside an otherwise safe root must never reach another CLI's setup.
-fn scoped(root: &Path, relative: &Path) -> io::Result<PathBuf> {
+pub(crate) fn scoped(root: &Path, relative: &Path) -> io::Result<PathBuf> {
     let root = root.canonicalize()?;
     let mut path = root.clone();
     for component in relative.components() {

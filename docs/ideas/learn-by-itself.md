@@ -1,7 +1,7 @@
 # Faber learns by itself
 
-Status: chosen, the owner's (2026-12-03). Briefs: tasks 450 (where a lesson lives) and 453 (the loop) in `docs/tasks/`.
-Nothing here is built unless "What exists today" says so.
+Status: chosen, the owner's (2026-12-03). Task 450 (where a lesson lives) shipped as R606; the brief of task 453 (the
+loop) is in `docs/tasks/`. Nothing here is built unless "What exists today" says so.
 
 ## In the owner's words
 
@@ -77,6 +77,10 @@ Checked on `origin/phase-1-base` at `3226530e2` (2026-12-01).
 - Approvals for taste and lesson entries, without which they stay out of sessions: `engine/src/engine.rs`
   (`append_project_learning`), stored in `faber-trust/learning-kept.json`.
 - Search over a project's past conversations and notes: `engine-projects/src/memory_search.rs`.
+- Where a lesson lives (task 450, R606): a skill folder in the project's `.agents/skills/` reaches Claude Code, Codex
+  and Antigravity while its files are the ones recorded in `faber-trust/skills-kept.json`; Memory lists them with Turn
+  on, Turn off and Remove; `Engine::write_project_skill` (`engine/src/engine/project_skills.rs`) writes one and records
+  it, and has no caller yet. Limits and what no real CLI confirmed: [project skills](../design/project-skills.md).
 - Auto learns which model to pick from answers retried or kept, with Forget: `engine-store/src/auto_learned.rs`.
 - The design rules for project and global memory: [following.md](../product/following.md#learning-and-memory).
 

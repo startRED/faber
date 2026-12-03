@@ -313,8 +313,19 @@ impl Core {
             self.kit_checks.remove(name);
             return Ok(raw);
         }
+        // The project's own skills (R606): which of them this session may get is read with the record of what Faber wrote
+        // or the person turned on, for the lead and for every helper, in the folder the session works in.
+        // A conversation of no known project has no record: everything in its folder is told off, nothing is in use. Only
+        // the tool that does not read the folder itself gets copies.
+        let project_skills = (area == Area::Project).then(|| {
+            let project = self.convs.get(owner).and_then(|c| c.project_id.clone()).unwrap_or_default();
+            (self.store.kept_skills_reader(&project), (vendor == Vendor::Claude).then(|| self.opts.data_dir.clone()))
+        });
         #[cfg(test)]
         if self.synchronous_kit_checks {
+            if let Some((kept, data)) = project_skills {
+                raw.0.project_skills = Some(Arc::new(crate::project_skills::session(&key.cwd, &kept(), data.as_deref())));
+            }
             return Ok(verify_kit(store, key, raw));
         }
         if let Some(check) = self.kit_checks.get_mut(name).filter(|check| check.key == key && (facts.is_none() || check.rules_refreshed)) {
@@ -395,6 +406,9 @@ impl Core {
                         &decisions.iter().map(String::as_str).collect::<Vec<_>>(),
                         &taste.iter().map(String::as_str).collect::<Vec<_>>(),
                     ));
+                }
+                if let Some((kept, data)) = project_skills {
+                    raw.0.project_skills = Some(Arc::new(crate::project_skills::session(&key.cwd, &kept(), data.as_deref())));
                 }
                 let checked = verify_kit(store, key, raw);
                 #[cfg(test)]
