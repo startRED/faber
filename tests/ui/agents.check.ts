@@ -885,7 +885,13 @@ check('review rounds: two scored rows, nested reviewers and the final line', () 
     root.querySelector<HTMLButtonElement>('.team-fold')!.click();
     const rows = [...root.querySelectorAll('.agents .agent b, .team-member b')].map((el) => el.textContent);
     deepEqual(rows, ['Round 1: 17 of 25', 'Check changes', 'Round 2: 22 of 25']);
-    ok(root.textContent!.includes('Review: 22 of 25 · good enough'));
+    const toggle = root.querySelector<HTMLButtonElement>('.review-toggle')!;
+    equal(toggle.textContent?.trim(), 'Reviewed by another AI');
+    equal(toggle.getAttribute('aria-expanded'), 'false');
+    equal(root.querySelector('.review-detail'), null, 'score stays one click away until opened');
+    toggle.click();
+    equal(toggle.getAttribute('aria-expanded'), 'true');
+    ok(root.querySelector('.review-detail')!.textContent!.includes('Review: 22 of 25 · good enough'));
     equal(root.querySelector('.team-member')?.getAttribute('data-call'), 'h1');
   } finally { dispose(); root.remove(); }
   const detail = document.createElement('div'); document.body.append(detail);

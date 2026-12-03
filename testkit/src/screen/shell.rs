@@ -1133,7 +1133,13 @@ fn subagent_column(ctx: &mut Ctx, language: &str) -> Result {
 /// conversation to Claude Code's own `/compact`; the meter then says the summary's size. The recording is `chat.jsonl` with
 /// Claude Code's answers to `get_context_usage` and `/compact` after it.
 fn compacts_now(ctx: &mut Ctx) -> Result {
-    start_settings(ctx, "en")?;
+    ctx.write_settings(&serde_json::json!({
+        "language": "en",
+        "setup": "done",
+        "appearance": { "base": "sala" },
+        "tutorialDone": true,
+        "experience": "experienced"
+    }))?;
     let mut app = ctx.launch(Launch {
         claude: CliSlot::Fake,
         codex: CliSlot::Off,

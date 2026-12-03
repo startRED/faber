@@ -170,6 +170,21 @@ check('settings projects: Confirm is never pressable while the list or the setup
   });
 });
 
+check('settings projects: auto-discovered checks stay calm and fold raw commands until opened', () => {
+  const proof = { ...proofView(false), autoFound: true };
+  return withProjectSettings(() => {
+    api.projectProof = async () => proof;
+  }, async (root) => {
+    await click(root.querySelector('.pset-head'));
+    const body = root.querySelector('.pset-body')!;
+    ok(body.querySelector('[data-testid="pset-checks"]')?.textContent?.includes('Faber found how to check this project'));
+    equal(body.querySelector('[data-testid="proof-confirm"]'), null, 'auto-found checks need no confirm click');
+    equal(body.querySelector('[data-testid="proof-commands"]'), null, 'raw commands stay folded');
+    await click([...body.querySelectorAll('button.more')].find((b) => b.textContent === 'View commands'));
+    ok(body.querySelector('[data-testid="proof-commands"]')?.textContent?.includes('npm run lint'), 'View opens the commands');
+  });
+});
+
 check('settings projects: a refusal swaps the draft for the refreshed list and setup before Save is possible again', () => {
   let current = proofView(false);
   let sent: string[][] = [];

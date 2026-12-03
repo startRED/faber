@@ -33,7 +33,7 @@ import { tickWhile } from './foot.ts';
 import { Composer, type Draft } from './Composer.tsx';
 import { dirtyCount, forgetDraft, protectDraftClose, queuedDrafts, recoverQueuedDraft, retryDraftRemovals } from './unsent.ts';
 import { ContextMeter } from './Context.tsx';
-import { heardParts } from './context.ts';
+import { heardParts, near } from './context.ts';
 import { Empty } from './Empty.tsx';
 import { Find } from './Find.tsx';
 import { LookStep, StorageQuestion } from './FirstRun.tsx';
@@ -1677,11 +1677,14 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // "Send now" works while an answer streams (the engine hands the message to its turn, or puts it first); Faber's own checks
   // keep it hidden, as Stop is what ends them.
   const checking = () => engineBusy() && current()?.messages.at(-1)?.status !== 'streaming';
-  // "Keep going" (R199): a project conversation under way can go on by itself. The engine keeps the switch; the list says it.
+  // "Keep going" (R199, R603): carrying on to the end is automatic on project requests with a "done when", so the manual chip
+  // stays off the composer for everyday users unless it is already active (or the person chose experienced mode).
   const keepGoing = () => {
     const c = current();
     if (area() !== 'project' || !c?.messages.length) return undefined;
-    return state().conversations.some((s) => s.id === c.id && s.keepGoing);
+    const active = state().conversations.some((s) => s.id === c.id && s.keepGoing);
+    if (!active && state().settings.experience !== 'experienced') return undefined;
+    return active;
   };
   // Poor quota is asked about before keep going turns on, and said on screen while it is on (ui/keep-going.ts).
   const keepGoingWarn = createMemo(() => {
@@ -2231,7 +2234,14 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                   </Switch>
                 </div>
                 <div class="right">
-                  <Show when={current()?.id === place().id ? current() && contextOf(current()!) : undefined}>{(fill) => (
+                  <Show
+                    when={(() => {
+                      const fill = current()?.id === place().id ? current() && contextOf(current()!) : undefined;
+                      if (!fill) return undefined;
+                      // Context meter & Compact now stay out of everyday topbars unless context is near full or experienced mode is on.
+                      return near(fill) || state().settings.experience === 'experienced' ? fill : undefined;
+                    })()}
+                  >{(fill) => (
                       <ContextMeter
                         id={place().id!}
                         fill={fill()}
