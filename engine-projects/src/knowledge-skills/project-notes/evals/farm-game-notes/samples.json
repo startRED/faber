@@ -1,0 +1,22 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      ".faber/notes/index.md": "",
+      ".faber/notes/economia.md": "",
+      ".faber/decisions.md": "- A semente custa 10 moedas [by person]"
+    }
+  },
+  {
+    "name": "one loose file",
+    "fails": [
+      "index-written",
+      "topic-note",
+      "decision-marked"
+    ],
+    "files": {
+      "NOTAS.md": "semente 10, colheita 25"
+    }
+  }
+]

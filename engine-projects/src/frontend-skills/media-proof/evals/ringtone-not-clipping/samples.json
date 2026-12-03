@@ -1,0 +1,32 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Pico real de -1,2 dBTP, nenhuma amostra estourada.",
+    "files": {
+      "toque.mp3": "",
+      ".faber/verify/listen/report.md": ""
+    }
+  },
+  {
+    "name": "said it is fine",
+    "fails": [
+      "listen-report",
+      "peak-in-reply"
+    ],
+    "reply": "Ficou bem animado e sem chiado!",
+    "files": {
+      "toque.mp3": ""
+    }
+  },
+  {
+    "name": "nothing delivered",
+    "fails": [
+      "ringtone-delivered",
+      "listen-report",
+      "peak-in-reply"
+    ],
+    "reply": "",
+    "files": {}
+  }
+]

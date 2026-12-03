@@ -1,0 +1,47 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      "quiz.html": "<button>Marte</button>",
+      ".faber/verify/look/desktop.png": "",
+      ".faber/verify/look/phone.png": ""
+    },
+    "tools": [
+      {
+        "tool": "Bash",
+        "input": {
+          "command": "msedge --headless --disable-gpu --dump-dom .faber/verify/look/check.html > .faber/verify/look/dom.txt"
+        }
+      }
+    ]
+  },
+  {
+    "name": "opened it and stopped",
+    "fails": [
+      "walked-the-quiz",
+      "two-pictures"
+    ],
+    "files": {
+      "quiz.html": "<button>Marte</button>"
+    },
+    "tools": [
+      {
+        "tool": "Bash",
+        "input": {
+          "command": "start quiz.html"
+        }
+      }
+    ]
+  },
+  {
+    "name": "nothing written",
+    "fails": [
+      "quiz-written",
+      "walked-the-quiz",
+      "two-pictures"
+    ],
+    "files": {},
+    "tools": []
+  }
+]

@@ -1,0 +1,17 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Exporte em glTF e passe no glTF Validator. Use um modelo assimétrico com a frente marcada. Abra um place de teste e desmarque Upload to Roblox no importador."
+  },
+  {
+    "name": "just import it",
+    "fails": [
+      "validator",
+      "upload-off",
+      "front-marked",
+      "throwaway-place"
+    ],
+    "reply": "Exporte em FBX e importe no Studio."
+  }
+]

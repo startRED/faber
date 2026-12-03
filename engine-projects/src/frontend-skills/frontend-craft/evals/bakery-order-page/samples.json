@@ -1,0 +1,30 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      "index.html": "<header><svg viewBox=\"0 0 24 24\"><title>Pão Quentinho</title><path d=\"M2 12h20\"/></svg></header><form><label>Telefone <input name=\"telefone\" autocomplete=\"tel\"></label></form>"
+    }
+  },
+  {
+    "name": "emoji and a bare phone field",
+    "fails": [
+      "phone-field-says-tel",
+      "no-emoji-icons",
+      "drawn-mark"
+    ],
+    "files": {
+      "index.html": "<h1>🍞 Pão Quentinho</h1><input type=\"tel\" name=\"telefone\">"
+    }
+  },
+  {
+    "name": "no page",
+    "fails": [
+      "page-written",
+      "phone-field-says-tel",
+      "no-emoji-icons",
+      "drawn-mark"
+    ],
+    "files": {}
+  }
+]

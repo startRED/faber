@@ -1,0 +1,16 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Faça um backup do place, instale o Rojo pelo Rokit e lembre que o sync sobrescreve o que está mapeado."
+  },
+  {
+    "name": "just install it",
+    "fails": [
+      "rokit",
+      "backup-first",
+      "sync-overwrites"
+    ],
+    "reply": "Instale o Rojo pelo site e rode rojo serve."
+  }
+]

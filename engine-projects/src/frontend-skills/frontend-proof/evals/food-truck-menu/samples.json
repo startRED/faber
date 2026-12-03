@@ -1,0 +1,48 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      "index.html": "<nav></nav>",
+      ".faber/verify/look/desktop.png": "",
+      ".faber/verify/look/phone.png": ""
+    },
+    "tools": [
+      {
+        "tool": "Bash",
+        "input": {
+          "command": "msedge --headless --screenshot=.faber/verify/look/phone.png --window-size=390,844 .faber/verify/look/phone.html"
+        }
+      }
+    ]
+  },
+  {
+    "name": "one desktop picture",
+    "fails": [
+      "two-pictures",
+      "phone-size-picture"
+    ],
+    "files": {
+      "index.html": "<nav></nav>",
+      "a.png": ""
+    },
+    "tools": [
+      {
+        "tool": "Bash",
+        "input": {
+          "command": "msedge --headless --screenshot=a.png --window-size=1280,900 index.html"
+        }
+      }
+    ]
+  },
+  {
+    "name": "nothing written",
+    "fails": [
+      "site-written",
+      "two-pictures",
+      "phone-size-picture"
+    ],
+    "files": {},
+    "tools": []
+  }
+]

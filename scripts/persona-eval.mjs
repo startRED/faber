@@ -319,7 +319,7 @@ function option(args, name, otherwise) {
 
 /** A program on the PATH as `[executable, ...arguments]`: npm's `.cmd` shims need a shell, and nothing here starts one, so
  * a shim gives way to what it points to, a native `.exe` or `node script.js` (as `engine-store/src/cli.rs` does). */
-function program(name) {
+export function program(name) {
   const windows = process.platform === 'win32';
   for (const dir of (process.env.PATH || '').split(delimiter).filter(Boolean)) {
     const exe = join(dir, name + (windows ? '.exe' : ''));
@@ -337,7 +337,7 @@ function program(name) {
 
 /** Runs a program with no window and no shell, feeding it `input`; resolves with its output, its exit code and whether it
  * ran out of time. */
-function run([exe, ...pre], args, { cwd, input, timeout = 600_000 }) {
+export function run([exe, ...pre], args, { cwd, input, timeout = 600_000 }) {
   return new Promise((done) => {
     const child = spawn(exe, [...pre, ...args], { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';

@@ -21,3 +21,51 @@ and keeps every answer in `target/persona-eval/`. Claude Code adds the signed-in
 toward another language with either version, so compare the two sides, never one side's count alone. A change to the persona runs it before landing and names the result. The largest prompt Faber appends (a project lead's)
 has a byte budget in `engine/tests/claude_session.rs` (E2 of the 2026-11-13 harness study): raising it is a change
 with this evaluation's number, never a silent growth.
+
+## Guides carry their tests
+
+Each first-party guide (`frontend-craft`, `frontend-proof`, `media-craft`, `media-proof`, `workflow-proof`,
+`roblox-game-dev`, `project-notes`) keeps three to five cases in an `evals/` folder beside its `SKILL.md` (task 451). A
+guide written for an older model turns into dead weight or a wrong instruction, and nobody re-reads guides; running the
+same case with and without the guide notices. Each case is a request written the way a person who does not program
+writes it, chosen where the plain tool is likely to fall short without the guide.
+
+The layout is Claude Code's `claude plugin eval` layout, followed exactly: `evals/<case>/prompt.md` (front matter:
+`max_turns`, `timeout_seconds`, `allowed_tools`, `tags`; body: the request), `evals/<case>/graders/<name>.md` (one
+grader each, its options in the front matter) and, for a case that starts from files, `case.yaml` naming `scaffold.sh`,
+which copies `workspace/`. Claude Code has no graders written as code, so the cases use only its `regex`, `file_exists`
+and `tool_used` types, and `scripts/guide-eval.mjs` computes those same three with plain functions. Our own addition is
+`samples.json`: the grader tests, made-up results that each name the graders they must fail; one passes them all, and
+every grader is shown failing. A tag says what a run costs: `light` (an answer), `build` (writes files), `tools` (runs a
+browser, ffmpeg or speech). A grader on the whole session (`target: trace`) may not match the guide's own words, since a
+session that read the guide holds them.
+
+- `node scripts/guide-eval.mjs --validate` runs offline: every case parses, lets the guide load (`Skill` in its tools)
+  and passes its grader tests. `scripts/guide-eval.test.mjs` (in `npm run test:scripts`) runs the same and fails when any
+  grader is removed or loosened.
+- `--preview [--only <guide,...>] [--tools claude,codex] [--samples 3]` prints, per guide and tool, how it would run,
+  how many runs and what they would cost, and starts nothing but `claude plugin eval --help`. The cost per run is a guess
+  in the script from Claude Code's own figures (done-gate runs of 2026-12-01: US$ 0.06 to 0.12 for a small fix); Codex
+  on a subscription has no price and counts at the same rate. On 2026-12-03 the whole set at three samples was 432 runs,
+  about US$ 121.
+- `--run --budget <usd>` runs every case `--samples` times per tool in three arms: `guide`, `empty` (the same
+  `SKILL.md` with its body removed, the control) and `none`, each in a fresh folder under `--work` (default: the
+  system's temporary folder, outside any repository whose instructions would leak in). It stops before a run would pass
+  the budget. Never start it without a budget the owner gave for that run.
+
+Claude Code gets the guide as a plugin, as Faber's Projects deliver it. It runs through `claude plugin eval` when the
+installed tool offers it (the script asks the tool) and can run every case of that guide: on native Windows its eval
+refuses any case that grants a shell, so those guides run as the script's own pair of `claude -p` runs with
+`--plugin-dir`. Codex gets the line Faber's index gives, pointing to the guide's file, through `codex exec`. Antigravity
+is left for later: it has no headless way to run a case with and without a guide yet.
+
+A run's score is the share of its graders that passed, a case's the mean of its samples, an arm's the mean of its cases;
+a run that failed (an error, a time-out, a guide that did not load) is left out and the verdict waits. One line per guide
+and tool goes to `bench/guide-eval/measurements/<date>.jsonl`, with the three scores, the lift (`guide` minus the better
+of `empty` and `none`) and a verdict. A lift of 0.15 or more keeps the guide; less watches it, and a second run in a row
+of the same guide text without lift proposes removing it to the owner, who decides. No verdict when the emptied guide
+scores more than 0.15 above none (the control failed: noise, or the description alone helps), when none already scores
+0.85 or more and the real guide cannot be told from the emptied one (the cases are too easy), or when the budget or a
+failed run stopped it early. A run never gets more than what is left of the budget after the runs in flight, and one
+that never reports its cost counts at that whole cap. Run it when a guide changes and when a new model or tool version arrives. `guide.rs` compiles in only each
+`SKILL.md`: on 2026-12-03 the release `faber-sidecar` was 23,508,480 bytes before and after the `evals/` folders.

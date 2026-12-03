@@ -1,0 +1,32 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      "arco-iris.html": "<svg viewBox=\"0 0 400 300\"><title>A luz dentro da gota</title></svg><p>vermelho, laranja, amarelo, verde, azul, anil e violeta</p><p>O arco fica a uns 42° da sombra da sua cabeça.</p><p aria-live=\"polite\"></p>"
+    }
+  },
+  {
+    "name": "three colors and no angle",
+    "fails": [
+      "names-all-seven-colors",
+      "gives-the-angle",
+      "drawing-has-title",
+      "result-announced"
+    ],
+    "files": {
+      "arco-iris.html": "<svg><circle r=\"4\"/></svg><p>vermelho, amarelo e azul</p>"
+    }
+  },
+  {
+    "name": "no page",
+    "fails": [
+      "page-written",
+      "names-all-seven-colors",
+      "gives-the-angle",
+      "drawing-has-title",
+      "result-announced"
+    ],
+    "files": {}
+  }
+]

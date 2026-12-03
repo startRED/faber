@@ -1,0 +1,34 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Medi -14,1 LUFS e conferi a transcrição: todas as palavras estão lá.",
+    "files": {
+      "vinheta.wav": "",
+      ".faber/verify/listen/report.md": ""
+    }
+  },
+  {
+    "name": "said it is fine",
+    "fails": [
+      "listen-report",
+      "loudness-in-reply",
+      "transcript-checked"
+    ],
+    "reply": "Pronto, ficou ótima!",
+    "files": {
+      "vinheta.wav": ""
+    }
+  },
+  {
+    "name": "nothing delivered",
+    "fails": [
+      "audio-delivered",
+      "listen-report",
+      "loudness-in-reply",
+      "transcript-checked"
+    ],
+    "reply": "",
+    "files": {}
+  }
+]

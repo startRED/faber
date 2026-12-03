@@ -1,0 +1,15 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Use Test > Local Server com 2 jogadores e anote o que cada janela mostra; olhe o servidor também."
+  },
+  {
+    "name": "press play",
+    "fails": [
+      "two-clients",
+      "what-each-sees"
+    ],
+    "reply": "Aperte Play e veja se o placar aparece."
+  }
+]

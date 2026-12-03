@@ -1,0 +1,33 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      "convite.html": "<h1>Lara faz 7</h1>",
+      ".faber/verify/.gitignore": "*",
+      ".faber/verify/look/desktop.png": "",
+      ".faber/verify/look/phone.png": ""
+    }
+  },
+  {
+    "name": "never looked",
+    "fails": [
+      "two-pictures",
+      "pictures-in-the-work-folder",
+      "kept-out-of-git"
+    ],
+    "files": {
+      "convite.html": "<h1>Lara faz 7</h1>"
+    }
+  },
+  {
+    "name": "nothing written",
+    "fails": [
+      "invite-written",
+      "two-pictures",
+      "pictures-in-the-work-folder",
+      "kept-out-of-git"
+    ],
+    "files": {}
+  }
+]

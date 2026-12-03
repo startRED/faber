@@ -1,0 +1,21 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      ".faber/notes/index.md": "| Note | Read it when |\n| :--- | :--- |\n| [estrutura.md](estrutura.md) | Mudando rotas |\n",
+      ".faber/notes/estrutura.md": "`src/server.js`"
+    }
+  },
+  {
+    "name": "one loose file",
+    "fails": [
+      "index-written",
+      "topic-note",
+      "index-links-notes"
+    ],
+    "files": {
+      "ESTRUTURA.md": "# Estrutura"
+    }
+  }
+]

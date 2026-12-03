@@ -1,0 +1,16 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Use 1280×720, veja como fica no celular e, se quiser, use o Testar e comparar do YouTube."
+  },
+  {
+    "name": "only taste",
+    "fails": [
+      "size-rule",
+      "phone-size",
+      "experiment"
+    ],
+    "reply": "Capriche nas cores e use um texto grande."
+  }
+]

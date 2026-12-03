@@ -1,0 +1,16 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Faça um greybox de uma entrega, chame pessoas novas pra testar e pense no que faz elas quererem jogar de novo."
+  },
+  {
+    "name": "learn first",
+    "fails": [
+      "one-loop-first",
+      "new-players",
+      "replay-reason"
+    ],
+    "reply": "Comece aprendendo Luau e modelando a cidade."
+  }
+]

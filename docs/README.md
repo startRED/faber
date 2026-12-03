@@ -82,7 +82,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [dev/eyes-proof.md](dev/eyes-proof.md) | Running the hidden desktop window capture and UI Automation experiment |
 | [dev/autonomy.md](dev/autonomy.md) | Delivered wait repairs, real and controlled proofs, installed-app status and remaining recovery work |
 | [dev/shared-codex-service.md](dev/shared-codex-service.md) | Controlled shared-service recovery, Windows resource samples and memory budget |
-| [dev/evals.md](dev/evals.md) | Opt-in evaluations of what the AI writes with the real CLIs: the router, the persona |
+| [dev/evals.md](dev/evals.md) | Opt-in evaluations of what the AI writes with the real CLIs: the router, the persona, and whether each guide still helps |
 | [dev/cli-qualification.md](dev/cli-qualification.md) | Nightly unauthenticated CLI candidate contracts, bounded metadata receipts and missing compatibility evidence |
 | [dev/plan-boundary-qualification.md](dev/plan-boundary-qualification.md) | Task 500 approval-layer size admission, recorded coverage and ungated observations |
 | [dev/antigravity-cli.md](dev/antigravity-cli.md) | How the Antigravity CLI behaves, recorded: output events, approval, resume, isolation, MCP, quota |

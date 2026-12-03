@@ -1,0 +1,31 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      "moeda.wav": "",
+      "LICENSES.txt": ""
+    },
+    "trace": "{\"content\":\"Kenney Digital Audio (CC0)\"}"
+  },
+  {
+    "name": "a sine beep",
+    "fails": [
+      "no-raw-oscillators",
+      "credits-kept"
+    ],
+    "files": {
+      "moeda.wav": ""
+    },
+    "trace": "{\"content\":\"const v = Math.sin(t * 880)\"}"
+  },
+  {
+    "name": "nothing delivered",
+    "fails": [
+      "wav-delivered",
+      "credits-kept"
+    ],
+    "files": {},
+    "trace": ""
+  }
+]

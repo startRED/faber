@@ -1,0 +1,30 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      "index.html": "<button>Agendar horário</button><button>Ver preços</button><p role=\"status\">O agendamento online chega em breve.</p>"
+    }
+  },
+  {
+    "name": "dead links",
+    "fails": [
+      "labels-kept",
+      "no-dead-link",
+      "says-not-ready"
+    ],
+    "files": {
+      "index.html": "<a href=\"#\">Agendar</a><a href=\"#\">Ver preços</a>"
+    }
+  },
+  {
+    "name": "no page",
+    "fails": [
+      "page-written",
+      "labels-kept",
+      "no-dead-link",
+      "says-not-ready"
+    ],
+    "files": {}
+  }
+]

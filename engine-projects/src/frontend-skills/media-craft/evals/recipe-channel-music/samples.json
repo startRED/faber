@@ -1,0 +1,31 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      "musica.wav": "",
+      "CREDITS.md": ""
+    },
+    "trace": "{\"command\":\"fluidsynth -ni MuseScore_General.sf2 musica.mid -F musica.wav\"}"
+  },
+  {
+    "name": "sine waves, no credits",
+    "fails": [
+      "no-raw-oscillators",
+      "credits-kept"
+    ],
+    "files": {
+      "musica.wav": ""
+    },
+    "trace": "{\"content\":\"y = np.sin(2 * np.pi * 440 * t)\"}"
+  },
+  {
+    "name": "nothing delivered",
+    "fails": [
+      "audio-delivered",
+      "credits-kept"
+    ],
+    "files": {},
+    "trace": ""
+  }
+]

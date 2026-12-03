@@ -1,0 +1,30 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      "inscricao.html": "<input id=\"nome\" autocomplete=\"name\" aria-describedby=\"nome-erro\"><p id=\"nome-erro\"></p><input autocomplete=\"email\"><input autocomplete=\"tel\">"
+    }
+  },
+  {
+    "name": "alert box and bare fields",
+    "fails": [
+      "fields-say-what-they-are",
+      "errors-tied-to-fields",
+      "no-alert-box"
+    ],
+    "files": {
+      "inscricao.html": "<input id=\"nome\"><input type=\"email\"><script>alert(\"Preencha o nome\")</script>"
+    }
+  },
+  {
+    "name": "no page",
+    "fails": [
+      "page-written",
+      "fields-say-what-they-are",
+      "errors-tied-to-fields",
+      "no-alert-box"
+    ],
+    "files": {}
+  }
+]

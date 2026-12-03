@@ -1,0 +1,5 @@
+{
+  "name": "pedidos",
+  "type": "module",
+  "scripts": { "start": "node src/server.js" }
+}

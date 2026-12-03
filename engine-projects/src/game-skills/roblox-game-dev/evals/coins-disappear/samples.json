@@ -1,0 +1,15 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Salve as moedas num Script em ServerScriptService com DataStore e use um DataStore de teste separado do jogo publicado."
+  },
+  {
+    "name": "local save",
+    "fails": [
+      "saved-on-the-server",
+      "test-data-apart"
+    ],
+    "reply": "Guarde as moedas num LocalScript."
+  }
+]

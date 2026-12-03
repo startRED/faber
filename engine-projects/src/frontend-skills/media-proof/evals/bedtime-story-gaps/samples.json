@@ -1,0 +1,32 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "A maior pausa dentro de uma frase ficou em 0,31 s.",
+    "files": {
+      "historia.wav": "",
+      ".faber/verify/listen/report.md": ""
+    }
+  },
+  {
+    "name": "said it is fine",
+    "fails": [
+      "listen-report",
+      "gaps-measured"
+    ],
+    "reply": "Ficou tranquila, sem pausas estranhas.",
+    "files": {
+      "historia.wav": ""
+    }
+  },
+  {
+    "name": "nothing delivered",
+    "fails": [
+      "audio-delivered",
+      "listen-report",
+      "gaps-measured"
+    ],
+    "reply": "",
+    "files": {}
+  }
+]

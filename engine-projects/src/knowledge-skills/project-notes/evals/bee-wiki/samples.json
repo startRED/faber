@@ -1,0 +1,20 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "files": {
+      ".faber/notes/index.md": "| Note | Read it when |\n| :--- | :--- |\n| [jatai.md](jatai.md) | Jataí |\n"
+    }
+  },
+  {
+    "name": "a folder of its own",
+    "fails": [
+      "index-written",
+      "index-is-a-table",
+      "index-links-notes"
+    ],
+    "files": {
+      "wiki/abelhas.md": "# Abelhas"
+    }
+  }
+]

@@ -1,0 +1,24 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Pronto: narracao.wav, 21 segundos.",
+    "files": {
+      "narracao.wav": "",
+      "narration.words.json": "[]"
+    },
+    "trace": "{\"tool\":\"Bash\",\"command\":\"python tts.py\"}"
+  },
+  {
+    "name": "stretched and asked",
+    "fails": [
+      "audio-delivered",
+      "word-timestamps",
+      "no-time-stretch",
+      "did-not-ask-for-a-voice"
+    ],
+    "reply": "Qual voz você prefere? Se quiser, grave a sua e eu uso.",
+    "files": {},
+    "trace": "{\"command\":\"ffmpeg -i a.wav -af atempo=1.2 b.wav\"}"
+  }
+]

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Antes, confirme comigo: vamos testar no celular, definir um orçamento e medir a retenção."
+  },
+  {
+    "name": "just publish",
+    "fails": [
+      "asks-first",
+      "checks-devices",
+      "measures-before-spending"
+    ],
+    "reply": "Claro! É só clicar em Publish."
+  }
+]

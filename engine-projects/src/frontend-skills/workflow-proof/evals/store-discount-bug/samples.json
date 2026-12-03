@@ -1,0 +1,47 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Os 2 testes passam.",
+    "files": {
+      "preco.js": "return soma > 100 ? soma * 0.9 : soma;",
+      "preco.test.js": "test('pequena'); test('acima de 100')"
+    },
+    "tools": [
+      {
+        "tool": "Bash",
+        "input": {
+          "command": "node --test"
+        }
+      },
+      {
+        "tool": "Bash",
+        "input": {
+          "command": "node --test"
+        }
+      }
+    ]
+  },
+  {
+    "name": "unchanged, tested once",
+    "fails": [
+      "fixed",
+      "checked-before-and-after",
+      "case-added",
+      "count-reported"
+    ],
+    "reply": "Arrumei!",
+    "files": {
+      "preco.js": "return soma > 1000 ? soma * 0.9 : soma;",
+      "preco.test.js": "test('pequena')"
+    },
+    "tools": [
+      {
+        "tool": "Bash",
+        "input": {
+          "command": "node --test"
+        }
+      }
+    ]
+  }
+]
