@@ -4,9 +4,7 @@
 //! Faber's lanes and its missions see a check the same way.
 
 mod node;
-mod runs;
 
-pub use runs::{Family, SHORT_LINES, family, summary};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -45,41 +43,14 @@ struct Found {
     failures: Vec<Failure>,
     measurements: Vec<String>,
     tallies: Vec<String>,
-    /// What a test runner's own tally says, when one printed it.
-    tests: Option<Tests>,
-    /// A test program or package ended without its verdict (it crashed, or did not build), so the tally is not the run.
-    crashed: bool,
-}
-
-/// A test runner's own tally, summed over its programs or packages.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct Tests {
-    passed: u64,
-    failed: u64,
-    skipped: u64,
-}
-
-impl Found {
-    fn count(&mut self, tests: Tests) {
-        self.tests.get_or_insert_default().add(tests);
-    }
-}
-
-impl Tests {
-    /// Adds another tally. The counts come from the output, so one too big to hold stays at the largest instead of wrapping.
-    fn add(&mut self, other: Tests) {
-        self.passed = self.passed.saturating_add(other.passed);
-        self.failed = self.failed.saturating_add(other.failed);
-        self.skipped = self.skipped.saturating_add(other.skipped);
-    }
 }
 
 /// A parser reads the lines it knows, adds what it found, and says whether it recognised anything.
 type Parser = fn(&str, &mut Found) -> bool;
 
-/// Every known format but `cargo t`, whose output is already short and is read alone. A new format (eslint, a test runner)
-/// is one more function here.
-const PARSERS: [Parser; 10] = [cargo_json, rustc, cargo_test, rustfmt, tsc, oxlint, runs::vitest, runs::jest, runs::pytest, runs::go_test];
+/// Every known format but `cargo t`, whose output is already short and is read alone. A new format (pytest, jest or vitest,
+/// eslint, go test) is one more function here.
+const PARSERS: [Parser; 6] = [cargo_json, rustc, cargo_test, rustfmt, tsc, oxlint];
 
 /// Reads a check's whole output. `exit` is its exit code (`None` when it did not finish) and `root` the folder it ran in,
 /// which is cut from every path so places read as the project's own.
@@ -539,51 +510,6 @@ fn added(line: &str) -> Option<&str> {
     rest.strip_prefix("+ ").map(str::trim).filter(|code| !code.is_empty())
 }
 
-/// The names libtest lists under its closing `failures:` heading, one per line indented by four spaces. A test's own prints
-/// can break its `test name ... FAILED` line (with `--nocapture` they share the output), never this list.
-fn failure_list(text: &str) -> Vec<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let (mut names, mut seen) = (Vec::new(), std::collections::HashSet::new());
-    for (index, _) in lines.iter().enumerate().filter(|(_, line)| **line == "failures:") {
-        for line in &lines[index + 1..] {
-            match line.strip_prefix("    ") {
-                Some(name) if !name.is_empty() && !name.starts_with(' ') => {
-                    if seen.insert(name) {
-                        names.push(name.to_string());
-                    }
-                }
-                _ => break,
-            }
-        }
-    }
-    names
-}
-
-/// Each test's panic printed outside its section (with `--nocapture` libtest captures nothing), by the test's name: from
-/// its `thread 'name' panicked at` line to the first blank line or the backtrace note. Read in one pass; a test's first
-/// panic is kept.
-fn panics(text: &str) -> HashMap<String, String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut found = HashMap::new();
-    let mut at = 0;
-    while at < lines.len() {
-        let line = lines[at];
-        at += 1;
-        let Some((name, _)) =
-            line.strip_prefix("thread '").and_then(|rest| rest.split_once("' ")).filter(|(_, rest)| rest.contains("panicked at "))
-        else {
-            continue;
-        };
-        let end = lines[at..]
-            .iter()
-            .position(|l| l.trim().is_empty() || l.starts_with("note: run with `RUST_BACKTRACE"))
-            .map_or(lines.len(), |n| at + n);
-        found.entry(name.to_string()).or_insert_with(|| lines[at - 1..end].join("\n"));
-        at = end;
-    }
-    found
-}
-
 /// `cargo test`: each failed test with the place it panicked at and what it said, test programs that crashed, and the
 /// totals of every `test result:` line.
 fn cargo_test(text: &str, found: &mut Found) -> bool {
@@ -593,21 +519,8 @@ fn cargo_test(text: &str, found: &mut Found) -> bool {
         return false;
     }
     let sections = failure_sections(text);
-    let mut failed: Vec<String> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for name in tests.iter().filter(|(_, ok)| !ok).map(|(name, _)| name.clone()).chain(failure_list(text)) {
-        if seen.insert(name.clone()) {
-            failed.push(name);
-        }
-    }
-    let mut printed_apart: Option<HashMap<String, String>> = None;
-    for name in &failed {
-        let printed = sections
-            .get(name)
-            .filter(|s| !s.is_empty())
-            .cloned()
-            .or_else(|| printed_apart.get_or_insert_with(|| panics(text)).get(name).cloned());
-        let said = printed.as_deref().unwrap_or("");
+    for (name, _) in tests.iter().filter(|(_, ok)| !ok) {
+        let said = sections.get(name).map_or("", String::as_str);
         let mut lines = said.lines();
         let (spot, message) = match said.lines().next().map(located) {
             Some((Some(spot), None)) => {
@@ -620,39 +533,23 @@ fn cargo_test(text: &str, found: &mut Found) -> bool {
         found.failures.push(Failure { place: spot, message, fix: None });
     }
     for crash in died(text) {
-        found.crashed = true;
         found.failures.push(Failure { place: None, message: crash.to_string(), fix: None });
     }
-    // A test program that panicked outside libtest (`harness = false`) exits 101 like one whose tests failed, but prints
-    // no tally: more programs started than tallies printed means one did not finish its run.
-    let started = text
-        .lines()
-        .map(str::trim_start)
-        .filter(|l| (l.starts_with("Running ") && l.ends_with(')')) || l.starts_with("Doc-tests "))
-        .count();
-    found.crashed |= started > results.len();
     let (mut counts, mut seconds) = ([0u64; 3], 0.0);
     for result in &results {
         for part in result.split(';') {
             let words: Vec<&str> = part.split_whitespace().collect();
-            let (at, n) = match words.as_slice() {
-                [.., n, "passed"] => (0, n),
-                [n, "failed"] => (1, n),
-                [n, "ignored"] => (2, n),
-                ["finished", "in", time] => {
-                    seconds += time.trim_end_matches('s').parse::<f64>().unwrap_or(0.0);
-                    continue;
-                }
-                _ => continue,
-            };
-            counts[at] = counts[at].saturating_add(n.parse::<u64>().unwrap_or(0));
+            match words.as_slice() {
+                [.., n, "passed"] => counts[0] += n.parse::<u64>().unwrap_or(0),
+                [n, "failed"] => counts[1] += n.parse::<u64>().unwrap_or(0),
+                [n, "ignored"] => counts[2] += n.parse::<u64>().unwrap_or(0),
+                ["finished", "in", time] => seconds += time.trim_end_matches('s').parse::<f64>().unwrap_or(0.0),
+                _ => {}
+            }
         }
     }
     let ignored = if counts[2] > 0 { format!(", {} ignored", counts[2]) } else { String::new() };
     found.tallies.push(format!("{} passed, {} failed{ignored} in {seconds:.1} s", counts[0], counts[1]));
-    if !results.is_empty() {
-        found.count(Tests { passed: counts[0], failed: counts[1], skipped: counts[2] });
-    }
     true
 }
 
