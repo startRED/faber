@@ -1,7 +1,8 @@
 # After a test run, the AI gets the failures
 
 Status: chosen. An AI proposal of 2026-12-03 (four idea runs, a skeptic's pass, a check against the base); the owner
-said "gostei" the same day. Brief: task 455 in `docs/tasks/`.
+said "gostei" the same day. Brief: task 455 in `docs/tasks/`. Built for Faber's checks and for Claude Code's own shell
+([test runs](../design/test-runs.md)); Codex and Antigravity keep the whole output. Not measured yet: no paired run.
 
 ## What the person gets
 

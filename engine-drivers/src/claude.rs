@@ -2,6 +2,7 @@
 
 mod background;
 mod commands;
+mod test_runs;
 
 use crate::events::{Capabilities, Delivery, EngineEvent, QuietSearchInterrupt, Session, SessionCommand, UserTurn, failure_reason};
 pub use crate::model::ClaudeFlags;
@@ -1038,6 +1039,24 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
         let mut background = background::Background::default();
         let mut writers = background::Writers::default();
         let mut tree_check = None;
+        // Faber's own hook on the agent's shell commands (task 455), registered before the first turn. It is a callback
+        // answered below, never a command, so the `disableAllHooks` of guarded modes still keeps every other hook off.
+        let hooked = test_runs::wanted(&opts.launch);
+        // Answers whose log is being written, each with the id of the request that waits for it.
+        let (hook_answer, mut hook_answers) = mpsc::unbounded_channel::<(Value, Value)>();
+        let mut hooks_waiting = 0usize;
+        // The CLI waits for each answer: one that could not be written whole leaves it waiting for nothing, so it stops.
+        macro_rules! answer_hook {
+            ($id:expr, $answer:expr) => {{
+                let reply = json!({ "type": "control_response", "response": { "subtype": "success", "request_id": $id, "response": $answer } });
+                if proc::write_line(&mut *stdin, &reply).await.is_err() {
+                    shutdown_confirmed |= proc::stop(&mut *stdin, &mut child, &mut job).await;
+                }
+            }};
+        }
+        if hooked {
+            let _ = write_checked!(&test_runs::initialize(test_runs::REGISTER));
+        }
         on_event(writers.snapshot());
         'driver: loop {
             if retiring && !watch.active() && !writers.busy() && command_reads.is_empty() {
@@ -1102,6 +1121,9 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                     }
                     match serde_json::from_str::<Value>(&line) {
                         Ok(msg) => {
+                            if msg["type"] == "control_response" && msg["response"]["request_id"] == test_runs::REGISTER {
+                                continue;
+                            }
                             if msg["type"] == "control_response" && usage_request.is_some() && msg["response"]["request_id"].as_str() == usage_request.as_deref() {
                                 usage_request = None;
                                 if msg["response"]["subtype"] == "success" {
@@ -1232,6 +1254,25 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                                 }
                                 continue;
                             }
+                            // Faber's own hook (task 455): the shell's result waits for this answer. The log is written on a
+                            // blocking thread, in the conversation's folder, never in one the request names, while this loop
+                            // keeps taking a stop or an interrupt; a write that failed or panicked answers with nothing.
+                            if msg["type"] == "control_request" && msg["request"]["subtype"] == "hook_callback" {
+                                let id = msg["request_id"].clone();
+                                if hooked {
+                                    let (request, folder, done) = (msg["request"].clone(), opts.cwd.clone(), hook_answer.clone());
+                                    hooks_waiting += 1;
+                                    tokio::spawn(async move {
+                                        let answer = tokio::task::spawn_blocking(move || test_runs::answer(&request, &folder, unix_ms()))
+                                            .await
+                                            .unwrap_or_else(|_| json!({}));
+                                        let _ = done.send((id, answer));
+                                    });
+                                } else {
+                                    answer_hook!(id, json!({}));
+                                }
+                                continue;
+                            }
                             for mut event in parse_claude_message(&msg) {
                                 if search_stop.as_ref().is_some_and(|(_, request, _)| match &event {
                                     EngineEvent::Tool { id, .. } => id != &request.tool,
@@ -1355,6 +1396,11 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                             on_event(EngineEvent::Error { message: format!("Unexpected output from Claude Code: {}", line.chars().take(200).collect::<String>()), fatal: false });
                         }
                     }
+                }
+                hook = hook_answers.recv(), if hooks_waiting > 0 => {
+                    let Some((id, answer)) = hook else { continue };
+                    hooks_waiting -= 1;
+                    answer_hook!(id, answer);
                 }
                 answer = copy_answers.recv(), if !preparing.is_empty() => {
                     let Some((request_id, turn, updated, ack)) = answer else { continue };
@@ -1604,6 +1650,12 @@ fn user_message(turn: &UserTurn) -> Value {
 mod allow_tests {
     use super::*;
 
+    /// The first line a project session writes: the request that registers Faber's own hook (task 455).
+    async fn registration<R: tokio::io::AsyncBufRead + Unpin>(lines: &mut tokio::io::Lines<R>) {
+        let line: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(line["request"]["subtype"], "initialize", "{line}");
+    }
+
     fn project_launch() -> ClaudeLaunch {
         ClaudeLaunch {
             subagents: None,
@@ -1696,6 +1748,7 @@ mod allow_tests {
                 "dangerouslyDisableSandbox":disabled}}})
         };
         tokio::time::timeout(Duration::from_secs(5), async {
+            registration(&mut lines).await;
             session.send(UserTurn::text("work"));
             assert!(lines.next_line().await.unwrap().is_some());
             let refused = request("outside-sandbox", true);
@@ -1776,6 +1829,7 @@ mod allow_tests {
         );
         assert!(session.owned_tree().is_some(), "worker memory retains the actual container before the driver takes it");
         let exchange = async {
+            registration(&mut input).await;
             session.send(UserTurn::text("command"));
             input.next_line().await.unwrap().unwrap();
             let started = json!({"type":"system", "subtype":"task_started", "task_type":"local_bash", "task_id":"command"});
@@ -1849,6 +1903,7 @@ mod allow_tests {
             });
         };
         timeout(Duration::from_secs(20), async {
+            registration(&mut input).await;
             for mode in ["confirmed", "resumed", "queued", "no receipt", "finished normally", "stopped manually"] {
                 confirmed.store(false, Ordering::Release);
                 session.send(UserTurn::text("find docs"));
@@ -1932,6 +1987,7 @@ mod allow_tests {
                 Arc::new(move |event| drop(send.send(event))),
             );
             timeout(Duration::from_secs(10), async {
+                registration(&mut input).await;
                 session.send(UserTurn::text("run a command"));
                 assert!(input.next_line().await.unwrap().is_some());
                 let call = json!({"type":"assistant","message":{"content":[{"type":"tool_use",

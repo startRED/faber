@@ -23,7 +23,7 @@ for a brief each; the briefs are tasks 450 to 455. Later that day he chose the m
 | [guides-with-tests.md](guides-with-tests.md) | chosen, an AI proposal; task 451 | Adding, measuring or removing a guide; deciding whether an instruction earns its bytes |
 | [update-sentinels.md](update-sentinels.md) | chosen, an AI proposal; task 452 | Detecting or reporting that a tool update broke something of Faber's |
 | [slim-standing-text.md](slim-standing-text.md) | chosen, an AI proposal; task 454 | Changing the instructions Faber appends to every session, or using hooks to enforce a rule |
-| [short-test-output.md](short-test-output.md) | chosen, an AI proposal; task 455 | Changing what a tool's output looks like to the AI, or cutting tokens on equal work |
+| [short-test-output.md](short-test-output.md) | built, not measured; task 455 | Changing what a tool's output looks like to the AI, or cutting tokens on equal work |
 
 ## Raised, not discussed yet
 

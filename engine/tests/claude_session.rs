@@ -649,6 +649,124 @@ fn chat_is_lean_and_guarded_projects_keep_only_user_settings_without_hooks() {
     assert!(on["permissions"]["deny"].is_array());
 }
 
+/// Task 455: a project session registers Faber's own hook, after Bash or PowerShell only, as a callback the driver answers.
+/// Every mode but Full access keeps the person's and the project's hooks as off as before (`disableAllHooks`, no project
+/// settings, no hook in the settings), and Chat, a side question and a quick question on the side register nothing.
+#[tokio::test]
+async fn t455_only_faber_s_own_hook_is_registered_and_every_other_hook_stays_as_off_as_before() {
+    use faber_engine::helper::Helper;
+    use tokio::io::AsyncBufReadExt;
+    let registered = json!({ "subtype": "initialize",
+        "hooks": { "PostToolUse": [{ "matcher": "Bash|PowerShell", "hookCallbackIds": ["faber-test-runs"] }] } });
+    let modes =
+        [Permissions::Ask, Permissions::AcceptEdits, Permissions::Plan, Permissions::Auto, Permissions::Isolated, Permissions::FullAccess];
+    for permissions in modes {
+        for user_hooks in [false, true] {
+            let base = ClaudeLaunch { permissions, user_hooks, ..launch(Area::Project) };
+            let starts = [
+                ("chat", ClaudeLaunch { area: Area::Chat, ..base.clone() }, false),
+                ("project agent", base.clone(), true),
+                ("helper", ClaudeLaunch { helper: Helper::Is, ..base.clone() }, true),
+                ("side question", ClaudeLaunch { instructions: Some("Route.".into()), ..base.clone() }, false),
+                ("quick question", ClaudeLaunch { helper: Helper::Aside, ..base.clone() }, false),
+            ];
+            for (name, start, hooked) in starts {
+                let case = format!("{name}, {permissions:?}, person's hooks {user_hooks}");
+                let args = claude_args(&start);
+                if let Some(at) = args.iter().position(|a| a == "--setting-sources") {
+                    assert!(["", "user"].contains(&args[at + 1].as_str()), "{case}: no project settings, so no project hook");
+                }
+                let settings = args.iter().position(|a| a == "--settings").map(|_| settings_of(&args));
+                assert!(settings.as_ref().is_none_or(|s| s.get("hooks").is_none()), "{case}: no hook travels in the settings");
+                if permissions != Permissions::FullAccess && start.area == Area::Project {
+                    assert_eq!(settings.expect("settings")["disableAllHooks"], true, "{case}");
+                }
+                let (spawn, mut input, _output) = support::controlled();
+                let session = start_claude(
+                    ClaudeOptions { bin: "claude".into(), cwd: ".".into(), launch: start, spawn, sandbox: None },
+                    Arc::new(|_| {}),
+                );
+                session.send(UserTurn::text("hi"));
+                let mut line = String::new();
+                tokio::time::timeout(Duration::from_secs(5), input.read_line(&mut line)).await.expect("a first line").unwrap();
+                let first: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let turn = if hooked {
+                    assert_eq!(first["type"], "control_request", "{case}");
+                    assert_eq!(first["request"], registered, "{case}: this callback and nothing else");
+                    line.clear();
+                    tokio::time::timeout(Duration::from_secs(5), input.read_line(&mut line)).await.expect("the turn").unwrap();
+                    serde_json::from_str(&line).unwrap()
+                } else {
+                    first
+                };
+                assert_eq!(turn["type"], "user", "{case}: registered once, before the turn: {turn}");
+                session.close();
+            }
+        }
+    }
+}
+
+/// Task 455, on a session in the recorded shape: a long `cargo test` that passed reaches the agent as its tally and the
+/// whole path of its log, which holds every line, in the conversation's folder and not in the one the request names.
+#[tokio::test]
+async fn t455_a_long_passing_test_run_reaches_the_agent_short_and_its_log_holds_all_of_it() {
+    let entries = fixture("claude", "test-run-hook");
+    let hook = entries.iter().find(|e| e.msg["request"]["subtype"] == "hook_callback").expect("a hook request").msg.clone();
+    let stdout = hook["request"]["input"]["tool_response"]["stdout"].as_str().unwrap().to_owned();
+    let folder = support::canonical_tempdir().unwrap();
+    let fake = fake(entries);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let start = ClaudeLaunch { permissions: Permissions::FullAccess, ..launch(Area::Project) };
+    let session = start_claude(
+        ClaudeOptions { bin: "claude".into(), cwd: folder.path().into(), launch: start, spawn: fake.spawn.clone(), sandbox: None },
+        Arc::new(move |e| drop(tx.send(e))),
+    );
+    session.send(UserTurn::text("Run the tests."));
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("the turn ends").expect("session ended early");
+        if matches!(event, EngineEvent::Done { .. }) {
+            break;
+        }
+    }
+    session.close();
+    assert_eq!(*fake.mismatches.lock().unwrap(), Vec::<String>::new());
+    let answer = fake.wire.messages().into_iter().find(|m| m["response"]["request_id"] == "hook-1").expect("the hook was answered");
+    let replaced = &answer["response"]["response"]["hookSpecificOutput"];
+    assert_eq!(replaced["hookEventName"], "PostToolUse");
+    assert!(replaced.get("permissionDecision").is_none() && answer["response"]["response"].get("decision").is_none(), "it decides nothing");
+    let short = replaced["updatedToolOutput"]["stdout"].as_str().unwrap();
+    assert!(short.starts_with("cargo test passed: 62 passed, 0 failed, 1 ignored"), "{short}");
+    assert!(short.len() * 2 <= stdout.len(), "{short}");
+    let log = std::path::Path::new(short.rsplit("all of it is in ").next().unwrap().trim_end_matches('.'));
+    assert!(log.starts_with(folder.path()), "the conversation's folder: {log:?}");
+    assert_eq!(std::fs::read_to_string(log).unwrap(), stdout, "the agent can read every line");
+    assert!(!std::path::Path::new(r"C:\elsewhere\.faber").exists());
+}
+
+/// Task 455: the CLI waits for the hook's answer, so one that could not be written ends the session with an error
+/// instead of leaving the turn waiting for nothing.
+#[tokio::test]
+async fn t455_a_hook_answer_that_could_not_be_written_ends_the_session_instead_of_a_silent_wait() {
+    let folder = support::canonical_tempdir().unwrap();
+    let fake = fake(fixture("claude", "test-run-hook"));
+    fake.wire.refuse_words("hookSpecificOutput");
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let start = ClaudeLaunch { permissions: Permissions::FullAccess, ..launch(Area::Project) };
+    let session = start_claude(
+        ClaudeOptions { bin: "claude".into(), cwd: folder.path().into(), launch: start, spawn: fake.spawn.clone(), sandbox: None },
+        Arc::new(move |e| drop(tx.send(e))),
+    );
+    session.send(UserTurn::text("Run the tests."));
+    loop {
+        match tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.expect("the session ends, not waits").expect("an error first")
+        {
+            EngineEvent::Error { fatal: true, .. } => break,
+            EngineEvent::Done { .. } => panic!("the turn cannot end: the CLI never got its answer"),
+            _ => {}
+        }
+    }
+}
+
 #[test]
 fn rule_2_every_claude_start_names_its_permission_mode_model_and_effort() {
     use faber_engine::helper::Helper;

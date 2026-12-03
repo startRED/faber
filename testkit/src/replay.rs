@@ -82,16 +82,27 @@ pub struct Replay {
     pub mismatches: Vec<String>,
     /// (thread, recorded steer tag) to the tag the app sent: a CLI echoes the live tag, not the recorded one.
     steering_tags: HashMap<(String, String), String>,
+    /// Whether the app wrote anything yet: only its first line may be an unrecorded registration of Faber's hook.
+    started: bool,
 }
 
 impl Replay {
     pub fn new(entries: Vec<Entry>) -> Replay {
-        Replay { entries, at: 0, mismatches: Vec::new(), steering_tags: HashMap::new() }
+        Replay { entries, at: 0, mismatches: Vec::new(), steering_tags: HashMap::new(), started: false }
     }
 
     /// One line the app wrote. Returns the lines to send back: the recorded outputs up to the next recorded input.
     pub fn feed(&mut self, line: &str) -> io::Result<Vec<String>> {
         let msg: Value = serde_json::from_str(line).map_err(|e| io::Error::other(format!("not JSON ({e}): {line}")))?;
+        // A recording made before Faber registered its own hook (task 455) answers the registration as the CLI does, once
+        // and only as the first line; a second one, or one later, is a mismatch.
+        let first = !std::mem::replace(&mut self.started, true);
+        let registers =
+            |m: &Value| m["type"] == "control_request" && m["request_id"] == "faber-hooks" && m["request"]["subtype"] == "initialize";
+        if first && registers(&msg) && self.entries.get(self.at).is_none_or(|entry| !(entry.input && registers(&entry.msg))) {
+            let answer = serde_json::json!({"type":"control_response","response":{"subtype":"success","request_id":msg["request_id"],"response":{}}});
+            return Ok(vec![answer.to_string()]);
+        }
         if matches!(msg["method"].as_str(), Some("skills/list" | "thread/name/set"))
             && self.entries.get(self.at).is_none_or(|entry| entry.msg["method"] != msg["method"])
         {
@@ -227,6 +238,33 @@ mod tests {
         let mut current = Replay::new(vec![entry(true, request.clone()), entry(false, answer.clone())]);
         assert_eq!(current.feed(&request.to_string()).unwrap(), [answer.to_string()]);
         assert!(current.mismatches.is_empty());
+    }
+
+    #[test]
+    fn the_hook_registration_can_be_recorded_or_absent_from_an_older_fixture() {
+        let request = json!({"type":"control_request","request_id":"faber-hooks","request":{"subtype":"initialize","hooks":{}}});
+        let turn = json!({"type":"user","message":{"content":"hi"}});
+        let mut old = Replay::new(vec![entry(true, turn.clone())]);
+        let answer: Value = serde_json::from_str(&old.feed(&request.to_string()).unwrap()[0]).unwrap();
+        assert_eq!(answer["response"]["request_id"], "faber-hooks");
+        old.feed(&turn.to_string()).unwrap();
+        assert!(old.mismatches.is_empty(), "{:?}", old.mismatches);
+        for late in [request.clone(), json!({"type":"control_request","request_id":"other","request":{"subtype":"initialize"}})] {
+            let mut twice = Replay::new(vec![entry(true, turn.clone())]);
+            twice.feed(&request.to_string()).unwrap();
+            twice.feed(&late.to_string()).unwrap();
+            assert_eq!(twice.mismatches.len(), 1, "a second registration is not skipped: {late}");
+        }
+        let mut late = Replay::new(vec![entry(true, turn.clone()), entry(true, turn.clone())]);
+        late.feed(&turn.to_string()).unwrap();
+        late.feed(&request.to_string()).unwrap();
+        assert_eq!(late.mismatches.len(), 1, "only the first line may be the registration");
+        let recorded =
+            json!({"type":"control_response","response":{"subtype":"success","request_id":"faber-hooks","response":{"commands":[]}}});
+        let mut current = Replay::new(vec![entry(true, request.clone()), entry(false, recorded.clone()), entry(true, turn.clone())]);
+        assert_eq!(current.feed(&request.to_string()).unwrap(), [recorded.to_string()]);
+        current.feed(&turn.to_string()).unwrap();
+        assert!(current.mismatches.is_empty(), "{:?}", current.mismatches);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! A long test run the AI started in its own shell (task 455): its whole output goes to `.faber/verify/<millis>-run.log`
-//! in the folder it ran in, where the AI may read it, and the AI gets the run's short form instead
+//! in the conversation's folder, where the AI may read it, and the AI gets the run's short form instead
 //! ([`output::summary`]). Nothing here starts a process; the CLI ran the command, and its driver hands the output over.
 
 use super::run::{Log, MAX_LOG};
@@ -25,8 +25,10 @@ fn save(command: &str, whole: &str, exit: Option<i32>, folder: &Path, millis: u6
     let root = folder.to_string_lossy();
     for n in millis..millis.saturating_add(1000) {
         let name = format!("{n}-run.log");
-        // The short form names its log, so it is made again for each name tried; a taken name is rare.
-        let text = output::summary(command, whole, exit, &root, &format!(".faber/verify/{name}"))?;
+        // The short form names its log by its whole path, since the shell may have moved to another folder since; it is
+        // made again for each name tried, and a taken name is rare.
+        let path = folder.join(".faber").join("verify").join(&name);
+        let text = output::summary(command, whole, exit, &root, &path.to_string_lossy())?;
         match Log::create(folder, &name) {
             Ok((log, _)) => {
                 let mut log = log.limit(limit);
@@ -50,6 +52,11 @@ mod tests {
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
+    /// How the short form names run log `n` in `folder`: by its whole path.
+    fn named(folder: &Path, n: u64) -> String {
+        folder.join(".faber").join("verify").join(format!("{n}-run.log")).display().to_string()
+    }
+
     #[test]
     fn a_long_test_run_is_saved_whole_and_the_ai_reads_its_short_form() {
         let dir = tempfile::tempdir().unwrap();
@@ -58,7 +65,7 @@ mod tests {
         let (stderr, stdout) = output.split_at(output.find("running 63 tests").unwrap());
         let text = shorten("cargo test", stdout, stderr, Some(101), dir.path(), 7).unwrap();
         assert!(text.starts_with("cargo test failed (exit 101): 60 passed, 2 failed, 1 ignored"), "{text}");
-        assert!(text.ends_with("all of it is in .faber/verify/7-run.log."), "{text}");
+        assert!(text.ends_with(&format!("all of it is in {}.", named(dir.path(), 7))), "{text}");
         let saved = std::fs::read_to_string(dir.path().join(".faber/verify/7-run.log")).unwrap();
         assert_eq!(saved, format!("{}\n{stderr}", stdout.trim_end_matches('\n')), "both streams are kept whole");
         assert_eq!(std::fs::read_to_string(dir.path().join(".faber/verify/.gitignore")).unwrap(), "*\n");
@@ -83,7 +90,7 @@ mod tests {
         log.write(b"overwritten");
         log.flush();
         let text = shorten("cargo test", &fixture("cargo-run-pass.txt"), "", Some(0), project.path(), 7).unwrap();
-        assert!(text.ends_with(".faber/verify/8-run.log."), "{text}");
+        assert!(text.ends_with(&format!("{}.", named(project.path(), 8))), "{text}");
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "the person's file");
     }
 
@@ -93,7 +100,8 @@ mod tests {
         let (pass, fail) = (fixture("cargo-run-pass.txt"), fixture("cargo-run-fail.txt"));
         let first = shorten("cargo test", &pass, "", Some(0), dir.path(), 7).unwrap();
         let second = shorten("cargo test", &fail, "", Some(101), dir.path(), 7).unwrap();
-        assert!(first.ends_with(".faber/verify/7-run.log.") && second.ends_with(".faber/verify/8-run.log."), "{first}\n{second}");
+        let ends = |text: &str, n| text.ends_with(&format!("{}.", named(dir.path(), n)));
+        assert!(ends(&first, 7) && ends(&second, 8), "{first}\n{second}");
         let read = |n| std::fs::read_to_string(dir.path().join(format!(".faber/verify/{n}-run.log"))).unwrap();
         assert_eq!((read(7), read(8)), (pass, fail));
     }
@@ -123,7 +131,7 @@ mod tests {
         std::fs::write(&theirs, "another run").unwrap();
         assert_eq!(Log::create(dir.path(), "7-run.log").err().map(|e| e.kind()), Some(io::ErrorKind::AlreadyExists));
         let text = shorten("cargo test", &fixture("cargo-run-pass.txt"), "", Some(0), dir.path(), 7).unwrap();
-        assert!(text.ends_with(".faber/verify/8-run.log."), "{text}");
+        assert!(text.ends_with(&format!("{}.", named(dir.path(), 8))), "{text}");
         assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "another run");
     }
 

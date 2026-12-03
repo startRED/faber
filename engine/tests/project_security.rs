@@ -1831,7 +1831,11 @@ async fn refuse_write_requests(project: &std::path::Path, targets: &[std::path::
             };
             session.send(UserTurn::text("work"));
             if vendor == Vendor::Claude {
-                let user: Value = serde_json::from_str(&output.next_line().await.unwrap().unwrap()).unwrap();
+                let mut user: Value = serde_json::from_str(&output.next_line().await.unwrap().unwrap()).unwrap();
+                // A project session registers Faber's own hook first (task 455).
+                if crate::support::registers_hook(&user) {
+                    user = serde_json::from_str(&output.next_line().await.unwrap().unwrap()).unwrap();
+                }
                 assert_eq!(user["type"], "user");
             } else {
                 loop {

@@ -1074,7 +1074,8 @@ pub(crate) async fn contained_message(input: &mut tokio::io::BufReader<tokio::io
             let mut line = String::new();
             input.read_line(&mut line).await.unwrap();
             let msg: serde_json::Value = serde_json::from_str(&line).unwrap();
-            if msg["method"] != "skills/list" {
+            // A Claude Code project session registers Faber's own hook first (task 455).
+            if msg["method"] != "skills/list" && !crate::support::registers_hook(&msg) {
                 return msg;
             }
         }

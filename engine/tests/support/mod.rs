@@ -66,13 +66,25 @@ pub fn controlled() -> (Spawner, BufReader<tokio::io::DuplexStream>, tokio::io::
     (Arc::new(move |_, _, _| Ok(process.lock().unwrap().take().unwrap())), BufReader::new(input), output)
 }
 
+/// The next line the driver wrote, past the request that registers Faber's own hook at a project session's start (task
+/// 455), which no test reading the wire this way is about.
 pub async fn read_message(input: &mut BufReader<tokio::io::DuplexStream>) -> Value {
-    let mut line = String::new();
-    tokio::time::timeout(DEADLINE, input.read_line(&mut line))
-        .await
-        .unwrap_or_else(|_| panic!("no message on fake wire (waited {DEADLINE:?})"))
-        .unwrap();
-    serde_json::from_str(&line).unwrap()
+    loop {
+        let mut line = String::new();
+        tokio::time::timeout(DEADLINE, input.read_line(&mut line))
+            .await
+            .unwrap_or_else(|_| panic!("no message on fake wire (waited {DEADLINE:?})"))
+            .unwrap();
+        let msg: Value = serde_json::from_str(&line).unwrap();
+        if !registers_hook(&msg) {
+            return msg;
+        }
+    }
+}
+
+/// The `initialize` request that registers Faber's own hook, under its own id.
+pub fn registers_hook(msg: &Value) -> bool {
+    msg["type"] == "control_request" && msg["request_id"] == "faber-hooks" && msg["request"]["subtype"] == "initialize"
 }
 
 pub async fn expect_method(input: &mut BufReader<tokio::io::DuplexStream>, method: &str) -> Value {
@@ -350,6 +362,8 @@ pub fn replay(mut entries: Vec<Entry>, mismatches: Mismatches) -> Proc {
     tokio::spawn(async move {
         let mut at = 0;
         let mut steering_tags = HashMap::new();
+        // Whether the driver wrote anything yet: only its first line may be an unrecorded registration.
+        let mut started = false;
         let mut lines = BufReader::new(&mut fake_in).lines();
         loop {
             while at < entries.len() && !entries[at].input {
@@ -385,6 +399,17 @@ pub fn replay(mut entries: Vec<Entry>, mismatches: Mismatches) -> Proc {
             if sent["method"] == "config/read" && entries.get(at).is_none_or(|entry| entry.msg["method"] != "config/read") {
                 let reply = format!("{}\n", serde_json::json!({"id":sent["id"],"result":{"config":{}}}));
                 if fake_out.write_all(reply.as_bytes()).await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            // A recording made before Faber registered its own hook (task 455) answers the registration as the CLI does, once
+            // and only as the first line; a second one, or one later, is a mismatch.
+            let first = !std::mem::replace(&mut started, true);
+            if first && registers_hook(&sent) && entries.get(at).is_none_or(|entry| !(entry.input && registers_hook(&entry.msg))) {
+                let answer =
+                    json!({"type":"control_response","response":{"subtype":"success","request_id":sent["request_id"],"response":{}}});
+                if fake_out.write_all(format!("{answer}\n").as_bytes()).await.is_err() {
                     return;
                 }
                 continue;

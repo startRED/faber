@@ -409,7 +409,12 @@ async fn guarded_commands_wrap_even_remembered_approvals_and_fail_closed_without
                         Arc::new(move |event| drop(sent.send(event))),
                     );
                     session.send(UserTurn::text("work"));
-                    assert_eq!(serde_json::from_str::<Value>(&output.next_line().await.unwrap().unwrap()).unwrap()["type"], "user");
+                    let mut user: Value = serde_json::from_str(&output.next_line().await.unwrap().unwrap()).unwrap();
+                    // A project session registers Faber's own hook first (task 455).
+                    if crate::support::registers_hook(&user) {
+                        user = serde_json::from_str(&output.next_line().await.unwrap().unwrap()).unwrap();
+                    }
+                    assert_eq!(user["type"], "user");
                     let monitor = json!({"type":"control_request","request_id":"monitor","request":{
                         "subtype":"can_use_tool","tool_name":"Monitor","input":{"command":"node project-task.js"}}});
                     write.write_all(format!("{monitor}\n").as_bytes()).await.unwrap();

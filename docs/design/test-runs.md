@@ -19,9 +19,11 @@ and agrees; and the short form is under half the size. Anything else passes thro
 checked on recorded runs; no pytest, Vitest or Jest was installed, so theirs follow each runner's documented output.
 
 The whole output goes to `.faber/verify/<millis>-run.log` in the conversation's folder, ignored by git, where the AI may
-read it; run logs keep their own last 20, apart from the checks' logs. A name already taken, by a link or another run's
-log, is left alone and the next number is tried; no log or `.gitignore` is written through a link. No log written whole,
-no short form. Not covered: a `.faber/verify` swapped for a link between Faber's check of it and its write.
+read it, and the short form names it by its whole path; run logs keep their own last 20, apart from the checks' logs. A
+name already taken, by a link or another run's log, is left alone and the next number is tried; no log or `.gitignore`
+is written through a link. No log written whole, no short form. Not covered: a `.faber/verify` swapped for a link
+between Faber's check of it and its write, which would take a command racing Faber's own (in a guarded mode, one the
+person approved); closing it needs file calls relative to a held folder handle.
 
 Which AI gets it for the commands it runs itself, read on 2026-12-03 on the makers' pages (Claude Code 2.1.335, Codex
 0.173.0):
@@ -31,12 +33,22 @@ Which AI gets it for the commands it runs itself, read on 2026-12-03 on the make
   `PostToolUse` answer's `updatedToolOutput` replaces a built-in tool's output. Faber's driver already answers the
   stream-json control protocol those hooks use (`can_use_tool`, `mcp_message`), so its hook is a callback of its own, never
   a command, and guarded modes keep `"disableAllHooks": true`: the person's and the project's hooks stay exactly as off.
-  Two limits, not confirmed without a live run: whether `--safe-mode` (Isolated) keeps such a hook, since that page lists
-  hooks among what it turns off without naming these; and failing runs. A command that exits with an error comes back as
-  an error result (`tests/fixtures/security-probes/claude.json`: `Exit code 1`, not ok), and the Bash output type has no
-  exit code, its `returnCodeInterpretation` being only for "non-error exit codes". Such a result most likely fires
-  `PostToolUseFailure`, which may only add `additionalContext`, so there the hook would shorten only runs that pass.
-  The hook waits for task 450, which changes the same driver.
+  The driver (`engine-drivers/src/claude/test_runs.rs`) registers it with the `initialize` request before a project
+  session's first turn (its agent, a helper, a reviewer; never Chat, a side question or a quick question on the side),
+  for `PostToolUse` after Bash and PowerShell only, and answers each `hook_callback`. A long run that passed comes back as
+  its short form, its log named by its whole path, since the shell may have changed folder; anything else gets an empty
+  answer and keeps its output. The answer never carries a permission decision, and the log goes to the folder Faber
+  started the session in, never one the request names. Not confirmed without a live run: whether `--safe-mode`
+  (Isolated) keeps such a hook, since that page lists hooks among what it turns off without naming these; whether the
+  `tool_response` a hook gets holds the whole output or the copy Claude Code cut for the model (with a cut copy the
+  tally or a failure may be missing, and the run passes through, or the log holds only that copy); and failing runs. A
+  command that exits with an error comes back as an error result (`tests/fixtures/security-probes/claude.json`:
+  `Exit code 1`, not ok), and the Bash output type has no exit code, its `returnCodeInterpretation` being only for
+  "non-error exit codes". Such a result most likely fires `PostToolUseFailure`, which may only add `additionalContext`,
+  so the hook registers only `PostToolUse` and shortens only runs that pass. A command Faber wraps for its sandbox in a
+  guarded Windows session most likely reaches the hook as the wrapped command, which names no runner, so there the run
+  keeps its output. The engine test's session
+  (`tests/fixtures/claude/test-run-hook.jsonl`) is written in the recorded shape from the protocol, not recorded.
 - Codex: no. A hook that is not managed runs only after the person trusts its exact definition, recorded against its
   hash in Codex's own state. The only way past that, `--dangerously-bypass-hook-trust`, would run the person's and the
   project's hooks too, and guarded modes start Codex with `--disable hooks`. The app-server reports hooks
