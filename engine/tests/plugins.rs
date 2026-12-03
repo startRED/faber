@@ -151,7 +151,8 @@ fn a_skill_only_plugin_needs_no_node_and_keeps_its_lifecycle_and_vendor_delivery
     );
     assert!(store.verify_plugin_sources());
     for vendor in [Vendor::Claude, Vendor::Codex] {
-        let (kit, report) = store.kit_for(vendor, "debug the failing behavior", None, Area::Project, Permissions::FullAccess, &[]);
+        let (kit, report) =
+            store.kit_for(vendor, "Use @fixture--careful on the failing behavior", None, Area::Project, Permissions::FullAccess, &[]);
         assert_eq!(report.ids.iter().filter(|id| *id == "fixture--careful").count(), 1, "{report:?}");
         assert_eq!(std::fs::read_to_string(kit.skills.as_ref().unwrap().join("fixture--careful/SKILL.md")).unwrap(), SKILL);
         assert!(kit.servers.is_empty());
@@ -220,8 +221,9 @@ fn a_plugin_installs_switches_removes_and_undoes_as_one_checked_item() {
     reopened.kit_for(Vendor::Claude, "debug", None, Area::Project, Permissions::FullAccess, &[]);
     reopened.set_enabled("fixture", true).unwrap();
     for vendor in [Vendor::Claude, Vendor::Codex] {
-        let (kit, report) = reopened.kit_for(vendor, "debug the failing behavior", None, Area::Project, Permissions::FullAccess, &[]);
-        assert!(report.ids.contains(&"fixture--careful".to_string()), "the existing selector sees plugin skills: {report:?}");
+        let (kit, report) =
+            reopened.kit_for(vendor, "Use @fixture on the failing behavior", None, Area::Project, Permissions::FullAccess, &[]);
+        assert!(report.ids.contains(&"fixture--careful".to_string()), "naming a plugin names each part of it: {report:?}");
         assert!(kit.skills.unwrap().join("fixture--careful/SKILL.md").is_file());
         assert!(kit.servers.iter().any(|server| server.name == "faber-fixture--server"));
         if vendor == Vendor::Claude {
@@ -384,7 +386,8 @@ fn plugin_native_parts_stay_in_projects_while_chat_gets_only_picked_skill_text()
         Store::with_plugins(&temporary.path().join("data"), vec![], vec![definition.clone()]).with_node(PathBuf::from("C:/node.exe"));
     store.install_sources(&definition.item, &archive, &packages).unwrap();
     for vendor in [Vendor::Claude, Vendor::Codex] {
-        let (chat, report) = store.kit_for(vendor, "debug the failing behavior", None, Area::Chat, Permissions::Ask, &[]);
+        let (chat, report) =
+            store.kit_for(vendor, "Use @fixture--careful on the failing behavior", None, Area::Chat, Permissions::Ask, &[]);
         assert!(report.ids.contains(&"fixture--careful".to_owned()), "{report:?}");
         // Snapshot paths remain internal for launch verification; the drivers expose them only in Projects.
         assert!(chat.servers.is_empty());
@@ -526,7 +529,8 @@ fn a_tampered_codex_role_layer_is_dropped_at_launch_and_never_reaches_a_thread()
     let store =
         Store::with_plugins(&temporary.path().join("data"), vec![], vec![definition.clone()]).with_node(PathBuf::from("C:/node.exe"));
     store.install_sources(&definition.item, &archive, &packages).unwrap();
-    let (kit, _) = store.kit_for(Vendor::Codex, "debug the failing behavior", None, Area::Project, Permissions::Ask, &[]);
+    let (kit, _) =
+        store.kit_for(Vendor::Codex, "Use @fixture--careful on the failing behavior", None, Area::Project, Permissions::Ask, &[]);
     let overrides = kit.codex_agent_overrides();
     assert_eq!(overrides.len(), 2, "{overrides:?}");
     let role = PathBuf::from(overrides.iter().find(|(key, _)| key.ends_with(".config_file")).unwrap().1.as_str().unwrap());
@@ -555,7 +559,7 @@ async fn a_codex_project_thread_carries_the_plugin_roles_and_a_chat_thread_none(
         let store =
             Store::with_plugins(&temporary.path().join("data"), vec![], vec![definition.clone()]).with_node(PathBuf::from("C:/node.exe"));
         store.install_sources(&definition.item, &archive, &packages).unwrap();
-        let (kit, _) = store.kit_for(Vendor::Codex, "debug the failing behavior", None, area, Permissions::Ask, &[]);
+        let (kit, _) = store.kit_for(Vendor::Codex, "Use @fixture--careful on the failing behavior", None, area, Permissions::Ask, &[]);
         let f = fake(vec![
             Entry { input: true, msg: json!({"id":1,"method":"initialize"}) },
             Entry { input: false, msg: json!({"id":1,"result":{}}) },

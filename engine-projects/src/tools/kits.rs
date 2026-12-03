@@ -1,12 +1,12 @@
 //! One verified catalog snapshot; each session selects its own bounded kit in memory.
 
-mod matching;
 mod profile;
+mod selection;
 pub use crate::project_rules::known_stack;
-pub use matching::{TurnHint, format_turn_hint, is_meta_question, job_allows_skill};
-use matching::{item_capability, item_stack, labels, match_score, matches_task, request_scorer, stack_labels};
-pub use profile::{COMPACT_INDEX_BUDGET, UsageProfile, sanitize_profile_text};
+pub use profile::{ABOUT, CHOOSE, COMPACT_INDEX_BUDGET, UsageProfile, sanitize_profile_text};
 use profile::{profile_for_item, render_compact_index};
+pub use selection::job_allows_skill;
+use selection::{item_capability, item_stack, named};
 
 use super::{Delivery, Item, Launch, Store, digest, lock, manifest_bytes, retry_busy, small_file};
 pub use crate::model::KitReport as Report;
@@ -152,12 +152,6 @@ pub struct Selection {
     pub disabled: BTreeSet<String>,
     #[serde(default)]
     pub always: BTreeSet<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Choice {
-    ids: Vec<String>,
-    pub jobs: Vec<String>,
 }
 
 /// A cached catalog state stays on disk; shared OS leases keep sweeping away from active sessions.
@@ -721,18 +715,26 @@ impl Store {
             disabled_servers: disabled.to_vec(),
             ..Default::default()
         };
-        let (jobs, explicit) = labels(request, cwd);
-        let stacks = matching::stack_labels_from_facts(request, cwd, facts);
-        let score_item = request_scorer(request, &jobs, &explicit, &stacks);
-        let mut report = Report { jobs: jobs.iter().cloned().collect(), method: "code".into(), ..Default::default() };
+        // The model chooses catalog skills from the index (R601); code keeps only the pins, the names a person typed, the
+        // delegated set, installed runtimes and the stack, role, permission and on/off gates.
+        let stacks = selection::project_stacks(cwd, facts);
+        let mut report = Report { method: "code".into(), ..Default::default() };
         let Ok(data) = self.ready.data.try_lock() else { return (empty(), report) };
         if permissions == Permissions::Isolated {
             return (Delivery { catalog_ready: true, ..empty() }, report);
         }
         report.error = data.error.clone();
-        let meta = matching::is_meta_question_for(request, self.resource_catalog());
         let always = |item: &Item| data.selection.always.contains(&item.id);
-        let on_stack = |item: &Item| always(item) || item_stack(&item.id).is_none_or(|stack| stacks.contains(stack));
+        let score_item = |item: &Item| {
+            let delegated = requested_skills.is_some_and(|ids| ids.contains(&item.id));
+            u32::from(always(item)) * 50
+                + u32::from(named(request, item)) * 100
+                + u32::from(delegated) * 200
+                + u32::from(item.runtime.is_some()) * 10
+        };
+        // A pin or a name is the person's own word: it loads whatever the project's stack says. Chat has no stack at all.
+        let on_stack =
+            |item: &Item| always(item) || named(request, item) || item_stack(&item.id).is_none_or(|stack| stacks.contains(stack));
         let job_ok = |item: &Item| item.server.is_some() || job_filter.is_none_or(|job| job_allows_skill(job, item));
         let in_scope = |item: &Item| match requested_skills {
             Some(ids) => ids.contains(&item.id) && job_ok(item),
@@ -744,22 +746,18 @@ impl Store {
                 && !data.failed_items.contains(&item.id)
                 && eligible(item, area, permissions, disabled)
         };
-        report.suggested = (!meta && requested_skills.is_none())
+        // Only a skill the person names is offered for installing: Faber no longer guesses one from the words.
+        report.suggested = requested_skills
+            .is_none()
             .then(|| {
                 self.resource_catalog()
                     .iter()
                     .find(|item| {
                         in_scope(item)
-                            && explicit.contains(&item.job)
-                            && matches_task(item, request, &stacks)
+                            && named(request, item)
                             && eligible(item, area, permissions, disabled)
                             && !data.installed.contains_key(&item.id)
                             && !data.selection.disabled.contains(&item.id)
-                            && !self
-                                .resource_catalog()
-                                .iter()
-                                .filter(enabled)
-                                .any(|other| other.job == item.job && matches_task(other, request, &stacks))
                     })
                     .map(|item| item.id.clone())
             })
@@ -785,7 +783,7 @@ impl Store {
             .filter(current)
             .filter(|item| on_stack(item))
             .filter_map(|item| {
-                let score = if meta { 0 } else { score_item(item, always(item)) + if requested_skills.is_some() { 200 } else { 0 } };
+                let score = score_item(item);
                 (score > 0).then(|| (item.id.clone(), score))
             })
             .collect();
@@ -823,11 +821,11 @@ impl Store {
         delivery.manifest_stacks = facts.map_or_else(Vec::new, |facts| facts.stacks.clone());
         delivery.catalog_ready = true;
         let filtered = requested_skills.is_some() || matches!(job_filter, Some("read" | "review" | "advise"));
-        if vendor == Vendor::Claude && (filtered || (meta && area == Area::Chat)) {
+        if vendor == Vendor::Claude && filtered {
             // The native plugin would expose every skill in the shared snapshot.
             delivery.plugin = None;
         }
-        let description_items: Vec<_> = if vendor == Vendor::Claude && !filtered && !(meta && area == Area::Chat) {
+        let description_items: Vec<_> = if vendor == Vendor::Claude && !filtered {
             entry
                 .items
                 .iter()
@@ -880,55 +878,6 @@ impl Store {
             report.method = "catalog".into();
         }
         (delivery, report)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn turn_skill_hint(
-        &self,
-        _vendor: Vendor,
-        request: &str,
-        area: Area,
-        permissions: Permissions,
-        disabled: &[String],
-        facts: Option<&crate::project::rules::Facts>,
-        delegated_skills: Option<&[String]>,
-    ) -> Option<TurnHint> {
-        if permissions == Permissions::Isolated
-            || area == Area::Chat
-            || request.trim_start().starts_with('/')
-            || matching::is_meta_question_for(request, self.resource_catalog())
-        {
-            return None;
-        }
-        let (jobs, explicit) = labels(request, None);
-        let stacks = matching::stack_labels_from_facts(request, None, facts);
-        let score_item = request_scorer(request, &jobs, &explicit, &stacks);
-        let data = self.ready.data.try_lock().ok()?;
-        let entry = data.entry.as_ref().filter(|entry| entry.generation == data.generation)?;
-        let mut skills = entry
-            .items
-            .iter()
-            .filter(|item| {
-                item.server.is_none()
-                    && item.runtime.is_none()
-                    && data.installed.contains_key(&item.id)
-                    && !data.selection.disabled.contains(&item.id)
-                    && !data.failed_items.contains(&item.id)
-                    && eligible(item, area, permissions, disabled)
-                    && delegated_skills.is_none_or(|ids| ids.contains(&item.id))
-            })
-            .filter_map(|item| {
-                let always = data.selection.always.contains(&item.id);
-                let score = score_item(item, always);
-                (score > 0).then_some((!always, Reverse(score), item))
-            })
-            .collect::<Vec<_>>();
-        skills.sort_by_key(|(always, score, item)| (*always, *score, &item.id));
-        skills.truncate(4);
-        let names = skills.iter().map(|(_, _, item)| item.cli_name.as_ref().unwrap_or(&item.id).clone()).collect::<Vec<_>>();
-        let mut hint = format_turn_hint(&names)?;
-        hint.ids = skills.into_iter().map(|(_, _, item)| item.id.clone()).collect();
-        Some(hint)
     }
 
     /// Prepare every switched-on resource, independently of any conversation or permission mode.
@@ -1342,40 +1291,6 @@ impl Store {
         self.save_selection(&selection)?;
         self.refresh_ready();
         Ok(())
-    }
-
-    pub fn shortlist(
-        &self,
-        request: &str,
-        cwd: Option<&Path>,
-        area: Area,
-        permissions: Permissions,
-        disabled_servers: &[String],
-    ) -> Choice {
-        let Some(selection) = self.resource_selection() else { return Choice::default() };
-        let installed = self.installed_resources();
-        let (jobs, explicit) = labels(request, cwd);
-        let stacks = if area == Area::Project { stack_labels(request, cwd) } else { matching::request_stack_labels(request, cwd) };
-        let mut items: Vec<_> = self
-            .resource_catalog()
-            .iter()
-            .filter(|item| {
-                eligible(item, area, permissions, disabled_servers)
-                    && installed.contains_key(&item.id)
-                    && !selection.disabled.contains(&item.id)
-            })
-            .filter_map(|item| {
-                let always = selection.always.contains(&item.id);
-                let score = match_score(item, request, &jobs, &explicit, &stacks, always);
-                (score > 0).then_some((!always, Reverse(score), item))
-            })
-            .collect();
-        items.sort_by_key(|(always, score, item)| (*always, *score, &item.id));
-        items.truncate(12);
-        Choice {
-            ids: items.iter().map(|(_, _, item)| item.id.clone()).collect(),
-            jobs: items.iter().map(|(_, _, item)| item.job.clone()).collect(),
-        }
     }
 
     pub fn kit(
@@ -1867,40 +1782,30 @@ fn copy_file(source: &Path, target: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn meta_questions_do_not_select_or_suggest_tools() {
+    fn a_question_about_tools_is_left_to_the_index_and_pins_still_load() {
         let tmp = tempfile::tempdir().unwrap();
-        let store = store(tmp.path(), &[("systematic-debugging", "debugging", 100)]);
+        let store = store(tmp.path(), &[("systematic-debugging", "debugging", 100), ("design", "design", 100)]);
         store.set_always("systematic-debugging", true).unwrap();
-        for area in [Area::Chat, Area::Project] {
-            let (kit, report) = store.kit("How does systematic-debugging work?", None, area, Permissions::Ask, &[]);
-            assert!(report.ids.is_empty());
-            assert!(report.suggested.is_none());
-            assert!(kit.verified_for_launch(Vendor::Codex).0.skill_instructions().is_none());
-        }
+        let (kit, report) = store.kit_for(Vendor::Codex, "Which skills do you have?", None, Area::Project, Permissions::Ask, &[]);
+        assert_eq!(report.ids, ["systematic-debugging"], "a pin is the person's choice, whatever the words");
+        let index = kit.verified_for_launch(Vendor::Codex).0.project_skill_descriptions(Vendor::Codex).unwrap();
+        assert!(index.contains(profile::ABOUT) && index.contains(profile::CHOOSE), "{index}");
+        assert!(index.contains("faber:design;"), "every enabled skill is in the index for the model to choose");
     }
 
     #[test]
-    fn discovery_and_turn_hints_require_stack_evidence_or_a_pin() {
+    fn discovery_requires_stack_evidence_or_a_pin() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("stripe-best-practices", "payments", 100), ("debug", "debugging", 100)]);
-        let request = "Fix the checkout bug";
+        let request = "Fix the stripe checkout bug";
         let area = Area::Project;
         let vendor = Vendor::Gemini;
         let facts = crate::project::rules::Facts { stacks: vec!["stripe"], ..Default::default() };
-        let (kit, _) = store.kit_for(vendor, request, None, area, Permissions::Ask, &[]);
+        let (kit, report) = store.kit_for(vendor, request, None, area, Permissions::Ask, &[]);
+        assert!(report.ids.is_empty(), "no word picks a skill: {:?}", report.ids);
         assert!(!kit.project_skill_descriptions(vendor).unwrap().contains("stripe-best-practices"));
-        let hint = |facts, ids| store.turn_skill_hint(vendor, request, area, Permissions::Ask, &[], facts, ids).unwrap();
-        assert_eq!(hint(None, None).ids, ["debug"]);
-        assert_eq!(hint(Some(&facts), None).ids, ["stripe-best-practices", "debug"]);
-        assert_eq!(hint(Some(&facts), Some(&["debug".into()])).ids, ["debug"]);
-        for (text, area, permissions) in [
-            ("How does Stripe-best-practices work?", area, Permissions::Ask),
-            ("/debug", area, Permissions::Ask),
-            (request, Area::Chat, Permissions::Ask),
-            (request, area, Permissions::Isolated),
-        ] {
-            assert!(store.turn_skill_hint(vendor, text, area, permissions, &[], Some(&facts), None).is_none());
-        }
+        let (kit, _) = store.ready_kit_from_facts_filtered(vendor, request, None, area, Permissions::Ask, &[], Some(&facts), None, None);
+        assert!(kit.project_skill_descriptions(vendor).unwrap().contains("stripe-best-practices"));
         store.set_always("stripe-best-practices", true).unwrap();
         let (kit, _) = store.kit_for(vendor, request, None, area, Permissions::Ask, &[]);
         let verified = kit.verified_for_launch(vendor).0;
@@ -1922,7 +1827,7 @@ mod tests {
         let get = |permissions, ids| {
             store.kit_from_facts_filtered(
                 Vendor::Claude,
-                "Debug the failing test with Stageshow",
+                "Debug the failing test with @stageshow",
                 tmp.path(),
                 permissions,
                 &[],
@@ -1933,7 +1838,8 @@ mod tests {
         };
         let (kit, report) = get(Permissions::Ask, None);
         let index = kit.project_skill_descriptions(Vendor::Claude).unwrap();
-        assert_eq!(report.ids, ["systematic-debugging"]);
+        assert!(report.ids.is_empty(), "a named skill outside the role never joins: {:?}", report.ids);
+        assert!(index.contains("systematic-debugging"), "the helper chooses from the eligible set: {index}");
         assert!(!index.contains("test-driven-development") && !index.contains("stageshow"));
         store.mark_failed_items(&["systematic-debugging".into()]);
         let ids = ["stageshow", "off", "unknown", "systematic-debugging"].map(str::to_owned);
@@ -1954,7 +1860,7 @@ mod tests {
         let ids = ["design-taste-frontend".into(), "systematic-debugging".into()];
         let (_, report) = store.kit_from_facts_filtered(
             Vendor::Claude,
-            "Review and debug",
+            "Review and @debug",
             tmp.path(),
             Permissions::Ask,
             &[],
@@ -1995,11 +1901,12 @@ mod tests {
             assert!(text.contains("Installed audio runtime processor-audio: qa;") && text.contains("MIT"));
             assert!(text.contains(&store.dir(&processor).display().to_string().replace('\\', "\\\\")));
             assert!(
-                !store
+                store
                     .kit("A plain hello", None, crate::model::Area::Project, crate::model::Permissions::Ask, &[])
                     .1
                     .ids
-                    .contains(&processor.id)
+                    .contains(&processor.id),
+                "an installed runtime joins every kit, whatever the words"
             );
         }
     }
@@ -2103,7 +2010,7 @@ mod tests {
         store.checked_statuses();
         store.wait_prepared_for_test();
         assert_eq!(notices.load(Ordering::Relaxed), 1, "a Catalog refresh must not create a notification loop");
-        let (kit, _) = store.ready_kit_for(Vendor::Codex, "debug", None, Area::Project, Permissions::Ask, &[]);
+        let (kit, _) = store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Project, Permissions::Ask, &[]);
         std::fs::write(kit.skills.as_ref().unwrap().join("debug/SKILL.md"), "damaged source and snapshot").unwrap();
         kit.verified_for_launch(Vendor::Codex);
         assert_eq!(notices.load(Ordering::Relaxed), 2, "a launch failure refreshes an already mounted Catalog");
@@ -2117,7 +2024,7 @@ mod tests {
         let store = store(tmp.path(), &[("a-large", "design", CONTEXT_BUDGET + 1), ("b-small", "design", 100), ("off", "design", 100)]);
         store.set_enabled("off", false).unwrap();
         for permissions in [Permissions::Ask, Permissions::AcceptEdits, Permissions::FullAccess] {
-            let (project, report) = store.kit_for(Vendor::Codex, "design", None, Area::Project, permissions, &[]);
+            let (project, report) = store.kit_for(Vendor::Codex, "Use a-large and b-small", None, Area::Project, permissions, &[]);
             assert_eq!(report.ids, ["a-large", "b-small"]);
             let index = project.project_skill_descriptions(Vendor::Codex).unwrap();
             assert!(index.contains("a-large/SKILL.md") && index.contains("b-small/SKILL.md"));
@@ -2125,10 +2032,10 @@ mod tests {
             assert!(index.len() <= COMPACT_INDEX_BUDGET);
             assert!(project.skill_instructions().is_none());
             assert!(project.verified_for_launch(Vendor::Codex).0.skill_instructions().is_none());
-            let (chat, report) = store.kit_for(Vendor::Codex, "design", None, Area::Chat, permissions, &[]);
+            let (chat, report) = store.kit_for(Vendor::Codex, "Use a-large and b-small", None, Area::Chat, permissions, &[]);
             assert_eq!(report.ids, ["b-small"]);
             assert!(chat.project_skill_descriptions(Vendor::Codex).is_none());
-            let (claude, _) = store.kit_for(Vendor::Claude, "design", None, Area::Project, permissions, &[]);
+            let (claude, _) = store.kit_for(Vendor::Claude, "Use a-large and b-small", None, Area::Project, permissions, &[]);
             let native = claude.project_skill_descriptions(Vendor::Claude).unwrap();
             assert!(native.contains("faber:a-large") && !native.contains("Read") && !native.contains("SKILL.md"));
             let mut fallback = claude.clone();
@@ -2233,7 +2140,7 @@ mod tests {
         };
         let (selected, report) = store.kit_for(
             Vendor::Codex,
-            "Measure my page with Lighthouse and debug its crash",
+            "Measure my page with @chrome-devtools and debug its crash",
             None,
             Area::Project,
             Permissions::FullAccess,
@@ -2277,11 +2184,11 @@ mod tests {
         store.wait_prepared_for_test();
         assert!(store.ready.data.lock().unwrap().retry_at.is_none());
         store.set_enabled("debug", true).unwrap();
-        let (kit, report) = store.kit("debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (kit, report) = store.kit("@debug", None, Area::Chat, Permissions::Ask, &[]);
         assert!(kit.catalog_ready && report.error.is_none());
         store.ready.snapshot_error();
         store.ready.data.lock().unwrap().retry_at = Some(std::time::Instant::now());
-        let (kit, report) = store.kit("debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (kit, report) = store.kit("@debug", None, Area::Chat, Permissions::Ask, &[]);
         assert!(kit.catalog_ready && report.error.is_none(), "transient errors are retried after their deadline");
     }
 
@@ -2306,13 +2213,13 @@ mod tests {
         std::fs::write(staging.join("skills"), "cannot create a directory here").unwrap();
         gate.wait();
         worker.join().unwrap();
-        let (unavailable, report) = store.ready_kit_for(Vendor::Codex, "debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (unavailable, report) = store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Chat, Permissions::Ask, &[]);
         assert!(!unavailable.catalog_ready);
         assert_eq!(report.error.as_deref(), Some("error.tools.snapshot"));
         assert!(store.item_status("debug").is_none());
         assert!(!store.enqueue(), "a repeated transient failure is not rebuilt for every launch");
         store.ready.data.lock().unwrap().retry_at = Some(std::time::Instant::now());
-        let (retried, report) = store.kit("debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (retried, report) = store.kit("@debug", None, Area::Chat, Permissions::Ask, &[]);
         assert!(retried.catalog_ready && report.error.is_none());
         assert_eq!(report.ids, ["debug"]);
     }
@@ -2321,7 +2228,7 @@ mod tests {
     fn launch_io_and_snapshot_only_damage_retry_without_marking_the_source() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 100)]);
-        let (kit, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+        let (kit, _) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
         let path = kit.skills.as_ref().unwrap().join("debug");
         let hidden = path.with_extension("hidden");
         std::fs::rename(&path, &hidden).unwrap();
@@ -2329,7 +2236,7 @@ mod tests {
         assert!(io_failed && damaged.is_empty());
         std::fs::rename(hidden, &path).unwrap();
         store.ready.data.lock().unwrap().retry_at = Some(std::time::Instant::now());
-        let (recovered, report) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+        let (recovered, report) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
         assert!(recovered.catalog_ready && report.error.is_none());
         std::fs::remove_file(path.join("SKILL.md")).unwrap();
         std::fs::write(path.join("SKILL.md"), "only the snapshot changed").unwrap();
@@ -2337,7 +2244,7 @@ mod tests {
         assert!(io_failed && damaged.is_empty());
         assert!(store.item_status("debug").is_none());
         store.ready.data.lock().unwrap().retry_at = Some(std::time::Instant::now());
-        let (repaired, report) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+        let (repaired, report) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
         assert!(repaired.catalog_ready && report.error.is_none());
         assert_ne!(repaired.plugin, kit.plugin);
         assert_eq!(std::fs::read(repaired.skills.unwrap().join("debug/SKILL.md")).unwrap(), vec![b'x'; 100]);
@@ -2347,7 +2254,7 @@ mod tests {
     fn launch_drops_a_kit_that_holds_a_native_part_no_plugin_placed() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 100)]);
-        let (kit, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+        let (kit, _) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
         let root = kit.plugin.as_ref().unwrap();
         for folder in ["commands", "agents"] {
             std::fs::create_dir(root.join(folder)).unwrap();
@@ -2366,7 +2273,7 @@ mod tests {
         for part in ["", "skills", "skills/debug", ".claude-plugin"] {
             let tmp = tempfile::tempdir().unwrap();
             let store = store(tmp.path(), &[("debug", "debugging", 100)]);
-            let (kit, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+            let (kit, _) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
             let original = kit.plugin.as_ref().unwrap();
             let alias = tmp.path().join("alias");
             let target = if part.is_empty() { original.clone() } else { original.join(part) };
@@ -2407,7 +2314,7 @@ mod tests {
     fn snapshot_mismatch_never_hashes_a_linked_catalog_source_to_classify_damage() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 100)]);
-        let (kit, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+        let (kit, _) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
         let snapshot = kit.skills.as_ref().unwrap().join("debug/SKILL.md");
         std::fs::remove_file(&snapshot).unwrap();
         std::fs::write(&snapshot, "only the snapshot changed").unwrap();
@@ -2466,7 +2373,7 @@ mod tests {
             ..store.items[0].clone()
         });
         store.write_ledger(&store.items.iter().map(|item| (item.id.clone(), item.commit.clone())).collect()).unwrap();
-        let (kit, _) = store.kit("devtools", None, Area::Project, Permissions::FullAccess, &[]);
+        let (kit, _) = store.kit("@measure", None, Area::Project, Permissions::FullAccess, &[]);
         for vendor in [Vendor::Claude, Vendor::Codex] {
             assert_eq!(kit.verified_for_launch(vendor).0.servers.len(), 1);
         }
@@ -2508,7 +2415,7 @@ mod tests {
             ..store.items[0].clone()
         });
         store.write_ledger(&store.items.iter().map(|item| (item.id.clone(), item.commit.clone())).collect()).unwrap();
-        let (kit, _) = store.kit("debug devtools", None, Area::Project, Permissions::FullAccess, &[]);
+        let (kit, _) = store.kit("@debug with @measure", None, Area::Project, Permissions::FullAccess, &[]);
         std::fs::write(kit.skills.as_ref().unwrap().join("debug/scripts/run.py"), "injected script").unwrap();
         std::fs::write(&kit.servers[0].args[0], "injected server").unwrap();
         std::fs::write(server_dir.join("run.js"), "injected server").unwrap();
@@ -2542,11 +2449,11 @@ mod tests {
         ready.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         // The worker cannot continue until this thread mutates the store and releases the barrier.
         store.set_enabled("debug", false).unwrap();
-        assert!(!store.ready_kit_for(Vendor::Codex, "debug", None, Area::Chat, Permissions::Ask, &[]).0.catalog_ready);
+        assert!(!store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Chat, Permissions::Ask, &[]).0.catalog_ready);
         gate.wait();
         worker.join().unwrap();
         store.wait_prepared_for_test();
-        let (kit, report) = store.ready_kit_for(Vendor::Codex, "design", None, Area::Chat, Permissions::Ask, &[]);
+        let (kit, report) = store.ready_kit_for(Vendor::Codex, "@design", None, Area::Chat, Permissions::Ask, &[]);
         assert!(kit.catalog_ready);
         assert_eq!(report.ids, ["design"]);
         assert!(!kit.skills.unwrap().join("debug").exists());
@@ -2554,53 +2461,26 @@ mod tests {
     }
 
     #[test]
-    fn animation_performance_requires_animation_or_interface_evidence_in_five_languages() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = store(tmp.path(), &[("animation-performance", "performance", 1000)]);
-        store.prepare_kit_for(Vendor::Codex, "", None, Area::Chat, Permissions::Ask, &[]);
-        for (positive, negative) in [
-            ("Optimize memory and FPS of my web animations", "Optimize memory usage in my Rust backend"),
-            ("Otimize a memória e o desempenho das animações da minha interface", "Otimize o uso de memória do meu servidor Rust"),
-            ("Optimiza el rendimiento de las animaciones de mi interfaz", "Optimiza el uso de memoria de mi servidor Rust"),
-            ("Optimise la mémoire des animations de mon interface", "Optimise la mémoire de mon serveur Rust"),
-            ("Optimiere die Leistung der Animationen meiner Oberfläche", "Optimiere den Speicherverbrauch meines Rust Servers"),
-        ] {
-            assert_eq!(
-                store.ready_kit_for(Vendor::Codex, positive, None, Area::Chat, Permissions::Ask, &[]).1.ids,
-                ["animation-performance"],
-                "{positive}"
-            );
-            assert!(store.ready_kit_for(Vendor::Codex, negative, None, Area::Chat, Permissions::Ask, &[]).1.ids.is_empty(), "{negative}");
-        }
-    }
-
-    #[test]
-    fn stageshow_matches_product_demos_in_five_languages_for_both_vendors() {
+    fn stageshow_is_indexed_for_projects_and_loads_when_named() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("stageshow", "design", 1000)]);
         for vendor in [Vendor::Claude, Vendor::Codex] {
             store.prepare_kit_for(vendor, "", None, Area::Project, Permissions::Ask, &[]);
             store.wait_prepared_for_test();
-            for request in [
-                "Create an animated product demo",
-                "Create an animated product demo for my database",
-                "Crie uma demonstração animada do meu produto",
-                "Crea una demostración animada de mi producto",
-                "Crée une démo animée de mon produit",
-                "Erstelle eine animierte Produktdemo",
-                "Use Stageshow",
-            ] {
-                assert_eq!(
-                    store.ready_kit_for(vendor, request, None, Area::Project, Permissions::Ask, &[]).1.ids,
-                    ["stageshow"],
-                    "{vendor:?}: {request}"
-                );
+            for request in ["Create an animated product demo", "Crie uma demonstração animada do meu produto", "Fix my API"] {
+                let (kit, report) = store.ready_kit_for(vendor, request, None, Area::Project, Permissions::Ask, &[]);
+                assert!(report.ids.is_empty(), "{vendor:?}: the model picks it, not the words: {request}");
+                assert!(kit.project_skill_descriptions(vendor).unwrap().contains("faber:stageshow;"), "{request}");
             }
-            for request in ["Improve the CSS layout of my website", "Build a demo database", "Fix my API"] {
+            for request in ["Use @stageshow", "Use faber:stageshow"] {
+                assert_eq!(store.ready_kit_for(vendor, request, None, Area::Project, Permissions::Ask, &[]).1.ids, ["stageshow"]);
+            }
+            // Code and a slash command are not a request for a skill.
+            for request in ["Use `stageshow`", "/stageshow the onboarding"] {
                 assert!(store.ready_kit_for(vendor, request, None, Area::Project, Permissions::Ask, &[]).1.ids.is_empty(), "{request}");
             }
             store.set_enabled("stageshow", false).unwrap();
-            assert!(store.ready_kit_for(vendor, "Use Stageshow", None, Area::Project, Permissions::Ask, &[]).1.ids.is_empty());
+            assert!(store.ready_kit_for(vendor, "Use @stageshow", None, Area::Project, Permissions::Ask, &[]).1.ids.is_empty());
             store.set_enabled("stageshow", true).unwrap();
         }
     }
@@ -2635,24 +2515,24 @@ mod tests {
     fn unavailable_failed_and_genuinely_empty_catalogs_are_distinct() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 100)]);
-        let cold = store.ready_kit_for(Vendor::Codex, "debug", None, Area::Chat, Permissions::Ask, &[]).0;
+        let cold = store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Chat, Permissions::Ask, &[]).0;
         assert!(!cold.catalog_ready);
         assert_eq!(cold.server_identity(), None);
         std::fs::write(store.root.join("kits"), "not a snapshot directory").unwrap();
         store.prepare_kit_for(Vendor::Codex, "", None, Area::Chat, Permissions::Ask, &[]);
-        let (failed, report) = store.ready_kit_for(Vendor::Codex, "debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (failed, report) = store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Chat, Permissions::Ask, &[]);
         assert!(!failed.catalog_ready);
         assert_eq!(report.error.as_deref(), Some("error.tools.snapshot"));
         std::fs::remove_file(store.root.join("kits")).unwrap();
         store.ready.data.lock().unwrap().retry_at = Some(std::time::Instant::now());
         store.prepare_kit_for(Vendor::Codex, "", None, Area::Chat, Permissions::Ask, &[]);
         assert!(
-            store.ready_kit_for(Vendor::Codex, "debug", None, Area::Chat, Permissions::Ask, &[]).0.catalog_ready,
+            store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Chat, Permissions::Ask, &[]).0.catalog_ready,
             "ordinary I/O failures retry after their bounded backoff"
         );
         store.set_enabled("debug", false).unwrap();
         store.wait_prepared_for_test();
-        let (empty, report) = store.ready_kit_for(Vendor::Codex, "debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (empty, report) = store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Chat, Permissions::Ask, &[]);
         assert!(empty.catalog_ready && empty.servers.is_empty() && empty.plugin.is_none());
         assert!(report.error.is_none());
         assert_eq!(empty.server_identity().as_deref(), Some("servers:none"));
@@ -2669,18 +2549,18 @@ mod tests {
         let statuses = store.checked_statuses();
         assert_eq!(statuses.get("debug").map(String::as_str), Some("error.tools.reinstall"));
         assert!(!statuses.contains_key("design"));
-        let (healthy, report) = store.ready_kit_for(Vendor::Codex, "design and debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (healthy, report) = store.ready_kit_for(Vendor::Codex, "@design and @debug", None, Area::Chat, Permissions::Ask, &[]);
         assert_eq!(report.ids, ["design"]);
         assert!(report.error.is_none() && healthy.catalog_ready);
         std::fs::write(source, "x".repeat(100)).unwrap();
         for _ in 0..3 {
             store.prepare_kit_for(Vendor::Codex, "debug", None, Area::Chat, Permissions::Ask, &[]);
-            assert!(store.ready_kit_for(Vendor::Codex, "debug", None, Area::Chat, Permissions::Ask, &[]).1.ids.is_empty());
+            assert!(store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Chat, Permissions::Ask, &[]).1.ids.is_empty());
             assert_eq!(store.item_status("debug").as_deref(), Some("error.tools.reinstall"));
         }
         store.set_enabled("design", false).unwrap();
         store.wait_prepared_for_test();
-        assert_eq!(store.kit("debug", None, Area::Chat, Permissions::Ask, &[]).1.ids, ["debug"]);
+        assert_eq!(store.kit("@debug", None, Area::Chat, Permissions::Ask, &[]).1.ids, ["debug"]);
         assert!(store.item_status("debug").is_none());
     }
 
@@ -2688,14 +2568,14 @@ mod tests {
     fn a_held_tampered_snapshot_is_never_retrusted_after_switching_back_to_its_state() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 100), ("design", "design", 100)]);
-        let (held, _) = store.kit("debug and design", None, Area::Project, Permissions::Ask, &[]);
+        let (held, _) = store.kit("@debug and @design", None, Area::Project, Permissions::Ask, &[]);
         std::fs::create_dir(held.plugin.as_ref().unwrap().join("unexpected")).unwrap();
         store.set_enabled("design", false).unwrap();
         store.wait_prepared_for_test();
         store.set_enabled("design", true).unwrap();
         store.wait_prepared_for_test();
         for vendor in [Vendor::Claude, Vendor::Codex] {
-            let (kit, report) = store.ready_kit_for(vendor, "debug and design", None, Area::Project, Permissions::Ask, &[]);
+            let (kit, report) = store.ready_kit_for(vendor, "@debug and @design", None, Area::Project, Permissions::Ask, &[]);
             assert!(kit.catalog_ready && report.error.is_none());
             assert_eq!(report.ids, ["debug", "design"], "a held malformed cache never damages healthy source items");
             assert_ne!(kit.plugin, held.plugin, "publish beside the held non-intact root");
@@ -2721,7 +2601,7 @@ mod tests {
         std::fs::write(store.skills().join("debug/SKILL.md"), "changed after the source check").unwrap();
         gate.wait();
         worker.join().unwrap();
-        let (kit, report) = store.ready_kit_for(Vendor::Claude, "debug and design", None, Area::Project, Permissions::Ask, &[]);
+        let (kit, report) = store.ready_kit_for(Vendor::Claude, "@debug and @design", None, Area::Project, Permissions::Ask, &[]);
         assert_eq!(report.ids, ["design"]);
         assert!(kit.catalog_ready && report.error.is_none());
         assert!(!kit.skills.unwrap().join("debug").exists());
@@ -2765,31 +2645,7 @@ mod tests {
         gate.wait();
         worker.join().unwrap();
         assert!(!staging.exists());
-        assert!(store.ready_kit_for(Vendor::Codex, "debug", None, Area::Chat, Permissions::Ask, &[]).0.catalog_ready);
-    }
-
-    #[test]
-    fn pages_plants_and_arithmetic_do_not_select_software_tools_in_any_shipped_language() {
-        for (positive, negative) in [
-            ("Create a web page for my shop", "Create a summary of page 3"),
-            ("Crie uma página web pra minha loja", "Crie um resumo da página 5"),
-            ("Crea una página web para mi tienda", "Crea un resumen de la página 3"),
-            ("Crée une page web pour ma boutique", "Fais un résumé de cette page"),
-            ("Erstelle eine Webseite für meinen Laden", "Erstelle eine Zusammenfassung von Seite 3"),
-        ] {
-            assert!(labels(positive, None).0.contains("design"), "{positive}");
-            assert!(!labels(negative, None).0.contains("design"), "{negative}");
-        }
-        for (positive, negative) in [
-            ("Fix the error in my app", "What is the error in this calculation?"),
-            ("Corrige o erro no meu aplicativo", "Qual o erro nesta conta?"),
-            ("Arregla el error en mi aplicación", "Cuál es el error en esta cuenta?"),
-            ("Mon application plante, répare-la", "Quelle plante pour mon salon ?"),
-            ("Behebe den Fehler in meiner Anwendung", "Welcher Fehler steckt in dieser Rechnung?"),
-        ] {
-            assert!(labels(positive, None).0.contains("debugging"), "{positive}");
-            assert!(!labels(negative, None).0.contains("debugging"), "{negative}");
-        }
+        assert!(store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Chat, Permissions::Ask, &[]).0.catalog_ready);
     }
 
     #[test]
@@ -2799,29 +2655,29 @@ mod tests {
         store.prepare_kit_for(Vendor::Codex, "debug", None, Area::Project, Permissions::FullAccess, &[]);
         store.wait_prepared_for_test();
         let _gate = lock();
-        let (kit, report) = store.ready_kit_for(Vendor::Codex, "debug", None, Area::Project, Permissions::FullAccess, &[]);
+        let (kit, report) = store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Project, Permissions::FullAccess, &[]);
         assert_eq!(report.ids, ["debug"]);
         assert!(kit.skill_instructions().is_none());
         assert!(kit.project_skill_descriptions(Vendor::Codex).unwrap().contains("faber:debug;"));
         drop(_gate);
         store.set_enabled("debug", false).unwrap();
-        assert!(store.ready_kit_for(Vendor::Codex, "debug", None, Area::Project, Permissions::FullAccess, &[]).1.ids.is_empty());
+        assert!(store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Project, Permissions::FullAccess, &[]).1.ids.is_empty());
         store.prepare_kit_for(Vendor::Claude, "debug", None, Area::Chat, Permissions::Ask, &[]);
         store.wait_prepared_for_test();
-        assert!(store.ready_kit_for(Vendor::Claude, "debug", None, Area::Chat, Permissions::Ask, &[]).1.ids.is_empty());
-        assert!(store.ready_kit_for(Vendor::Claude, "debug", None, Area::Chat, Permissions::Isolated, &[]).1.ids.is_empty());
+        assert!(store.ready_kit_for(Vendor::Claude, "@debug", None, Area::Chat, Permissions::Ask, &[]).1.ids.is_empty());
+        assert!(store.ready_kit_for(Vendor::Claude, "@debug", None, Area::Chat, Permissions::Isolated, &[]).1.ids.is_empty());
     }
 
     #[test]
-    fn startup_prepares_every_resource_and_alternating_tasks_and_helpers_pick_immediately() {
+    fn startup_prepares_every_resource_and_alternating_named_skills_load_immediately() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 1000), ("design", "design", 1000)]);
         store.prepare_kit_for(Vendor::Codex, "", None, Area::Chat, Permissions::Ask, &[]);
         for (task, expected) in [
-            ("debug the failing test", "debug"),
-            ("Create a website", "design"),
-            ("Crie um site", "design"),
-            ("debug helper task", "debug"),
+            ("@debug the failing test", "debug"),
+            ("@design a website", "design"),
+            ("Crie um site com faber:design", "design"),
+            ("faber:debug helper task", "debug"),
         ] {
             let (kit, report) = store.ready_kit_for(Vendor::Codex, task, None, Area::Project, Permissions::FullAccess, &[]);
             assert!(kit.catalog_ready);
@@ -2829,9 +2685,15 @@ mod tests {
             assert!(kit.skill_instructions().is_none());
             assert!(kit.project_skill_descriptions(Vendor::Codex).unwrap().contains(&format!("faber:{expected};")));
         }
+        for words in ["hello", "debug the failing test", "Create a website", "Crie um site"] {
+            let (kit, report) = store.ready_kit_for(Vendor::Codex, words, None, Area::Project, Permissions::FullAccess, &[]);
+            assert!(report.ids.is_empty(), "{words}: no word of a request loads a skill");
+            let index = kit.project_skill_descriptions(Vendor::Codex).unwrap();
+            assert!(index.contains("faber:debug;") && index.contains("faber:design;"), "{words}: the model chooses from the index");
+        }
         assert!(store.ready_kit_for(Vendor::Codex, "hello", None, Area::Chat, Permissions::Ask, &[]).1.ids.is_empty());
-        let (claude, report) = store.ready_kit_for(Vendor::Claude, "debug", None, Area::Chat, Permissions::Ask, &[]);
-        assert_eq!(report.ids, ["debug"], "visible line describes only task matches");
+        let (claude, report) = store.ready_kit_for(Vendor::Claude, "@debug", None, Area::Chat, Permissions::Ask, &[]);
+        assert_eq!(report.ids, ["debug"], "the visible line names only what Faber loaded");
         assert!(claude.skill_descriptions().unwrap().contains("faber:design;"));
     }
 
@@ -2839,11 +2701,11 @@ mod tests {
     fn cached_verified_resources_are_reused_without_rehashing_source() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 1000), ("design", "design", 1000)]);
-        let (kit, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+        let (kit, _) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
         let text = kit.project_skill_descriptions(Vendor::Codex).unwrap();
         assert!(kit.skills.as_ref().unwrap().join("design").exists());
         std::fs::write(store.skills().join("debug/SKILL.md"), "source modified after verified snapshot").unwrap();
-        assert_eq!(store.kit("debug", None, Area::Project, Permissions::Ask, &[]).0.project_skill_descriptions(Vendor::Codex), Some(text));
+        assert_eq!(store.kit("@debug", None, Area::Project, Permissions::Ask, &[]).0.project_skill_descriptions(Vendor::Codex), Some(text));
     }
 
     #[test]
@@ -2857,13 +2719,13 @@ mod tests {
         assert!(store.ready.data.lock().unwrap().pending);
         store.drain_pending();
         for (area, permissions) in [(Area::Chat, Permissions::Ask), (Area::Project, Permissions::FullAccess)] {
-            assert_eq!(store.ready_kit_for(Vendor::Codex, "debug", None, area, permissions, &[]).1.ids, ["debug"]);
+            assert_eq!(store.ready_kit_for(Vendor::Codex, "@debug", None, area, permissions, &[]).1.ids, ["debug"]);
         }
         let mut changed = store.items.clone();
         changed[0].digest = "different trusted pin".into();
         let other = Store::with_catalog(tmp.path(), changed);
         assert!(!Arc::ptr_eq(&store.ready, &other.ready));
-        assert!(other.ready_kit_for(Vendor::Codex, "debug", None, Area::Project, Permissions::FullAccess, &[]).1.ids.is_empty());
+        assert!(other.ready_kit_for(Vendor::Codex, "@debug", None, Area::Project, Permissions::FullAccess, &[]).1.ids.is_empty());
     }
 
     #[test]
@@ -2885,7 +2747,7 @@ mod tests {
         store.refresh_ready_inventory_locked();
         drop(gate);
         worker.join().unwrap();
-        assert!(store.ready_kit_for(Vendor::Codex, "debug", None, Area::Project, Permissions::FullAccess, &[]).1.ids.is_empty());
+        assert!(store.ready_kit_for(Vendor::Codex, "@debug", None, Area::Project, Permissions::FullAccess, &[]).1.ids.is_empty());
     }
 
     #[test]
@@ -2893,11 +2755,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 1000), ("design", "design", 1000)]);
         store.prepare_kit_for(Vendor::Claude, "debug", None, Area::Chat, Permissions::Ask, &[]);
-        store.ready_kit_for(Vendor::Claude, "debug", None, Area::Chat, Permissions::Ask, &[]);
+        store.ready_kit_for(Vendor::Claude, "@debug", None, Area::Chat, Permissions::Ask, &[]);
         let changed = store.clone();
         std::thread::spawn(move || changed.set_enabled("debug", false).unwrap()).join().unwrap();
         store.wait_prepared_for_test();
-        let (kit, report) = store.ready_kit_for(Vendor::Claude, "debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (kit, report) = store.ready_kit_for(Vendor::Claude, "@debug", None, Area::Chat, Permissions::Ask, &[]);
         assert!(report.ids.is_empty());
         assert!(kit.skill_descriptions().unwrap().contains("faber:design;"));
         assert!(!kit.skill_descriptions().unwrap().contains("faber:debug;"));
@@ -2926,13 +2788,13 @@ mod tests {
             ..store.items[0].clone()
         });
         store.write_ledger(&store.items.iter().map(|item| (item.id.clone(), item.commit.clone())).collect()).unwrap();
-        let (first, _) = store.kit("debug devtools", None, Area::Project, Permissions::FullAccess, &[]);
+        let (first, _) = store.kit("@debug with @measure", None, Area::Project, Permissions::FullAccess, &[]);
         let key = first.server_identity();
         let script = first.servers[0].args[0].clone();
         let mut old_delivery = first.clone();
         let (mut old_continuation, _) = store.kit("Go on", None, Area::Project, Permissions::FullAccess, &[]);
         assert!(Path::new(&script).is_file());
-        let (mut design, report) = store.kit("Design a landing page", None, Area::Project, Permissions::FullAccess, &[]);
+        let (mut design, report) = store.kit("@design a landing page", None, Area::Project, Permissions::FullAccess, &[]);
         assert_eq!(report.ids, ["design"]);
         assert!(design.skill_instructions().is_none());
         assert!(store.retain_servers(&mut design, &["measure".into()], Area::Project, Permissions::FullAccess, &[]));
@@ -2940,7 +2802,7 @@ mod tests {
         assert!(design.skill_instructions().is_none());
         drop(design);
         store.set_enabled("design", false).unwrap();
-        let (same, _) = store.kit("debug devtools", None, Area::Project, Permissions::FullAccess, &[]);
+        let (same, _) = store.kit("@debug with @measure", None, Area::Project, Permissions::FullAccess, &[]);
         assert!(
             !store.retain_servers(&mut old_delivery, &["measure".into()], Area::Project, Permissions::FullAccess, &[]),
             "publication cannot attach current paths to a delivery that only leases the previous snapshot"
@@ -2964,7 +2826,7 @@ mod tests {
         );
         assert!(!store.retain_servers(&mut continuation, &["measure".into()], Area::Project, Permissions::Ask, &[]));
         store.set_enabled("debug", false).unwrap();
-        let (changed_skills, _) = store.kit("devtools", None, Area::Project, Permissions::FullAccess, &[]);
+        let (changed_skills, _) = store.kit("@measure", None, Area::Project, Permissions::FullAccess, &[]);
         assert_eq!(changed_skills.server_identity(), key);
         assert_ne!(changed_skills.servers[0].args[0], script);
         drop(first);
@@ -2973,7 +2835,7 @@ mod tests {
         store.sweep_kits();
         assert!(!Path::new(&script).is_file(), "released obsolete snapshots are swept");
         store.set_enabled("measure", false).unwrap();
-        assert_ne!(store.kit("devtools", None, Area::Project, Permissions::FullAccess, &[]).0.server_identity(), key);
+        assert_ne!(store.kit("@measure", None, Area::Project, Permissions::FullAccess, &[]).0.server_identity(), key);
     }
 
     #[test]
@@ -3124,7 +2986,7 @@ mod tests {
     fn full_skill_text_has_a_conservative_context_budget() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("one", "design", 9_000), ("two", "design", 9_000), ("huge", "design", CONTEXT_BUDGET + 1)]);
-        let (kit, report) = store.kit("design a website", None, Area::Chat, Permissions::FullAccess, &[]);
+        let (kit, report) = store.kit("@one @two @huge", None, Area::Chat, Permissions::FullAccess, &[]);
         assert_eq!(report.ids.len(), 1);
         let text = kit.skill_instructions().unwrap();
         assert!(text.len() <= CONTEXT_BUDGET);
@@ -3136,7 +2998,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let mut store = store(tmp.path(), &[("catalog-debug", "debugging", 10)]);
         store.items[0].cli_name = Some("native-debug".into());
-        let (kit, report) = store.kit_for(Vendor::Claude, "debug my app crash", None, Area::Project, Permissions::Ask, &[]);
+        let (kit, report) = store.kit_for(Vendor::Claude, "Use catalog-debug on my app crash", None, Area::Project, Permissions::Ask, &[]);
         assert_eq!(report.ids, ["catalog-debug"]);
         assert_eq!(kit.skill_ids.as_deref(), Some(["catalog-debug".to_string()].as_slice()));
         let (checked, damaged, io_failed) = kit.verified_for_launch(Vendor::Claude);
@@ -3147,35 +3009,23 @@ mod tests {
     }
 
     #[test]
-    fn code_choices_stay_task_specific() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = store(tmp.path(), &[("debug", "debugging", 10), ("design", "design", 10), ("test", "testing", 10)]);
-        let args = ("debug and design", None, Area::Chat, Permissions::FullAccess, &[][..]);
-        let choice = store.shortlist(args.0, args.1, args.2, args.3, args.4);
-        assert_eq!(choice.jobs, ["debugging", "design"]);
-        let (_, report) = store.kit(args.0, args.1, args.2, args.3, args.4);
-        assert_eq!(report.ids, ["debug", "design"]);
-        assert_eq!(report.method, "code");
-    }
-
-    #[test]
     fn switched_off_or_uninstalled_items_never_reach_a_new_kit() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 10), ("test", "testing", 10)]);
         store.set_enabled("debug", false).unwrap();
         store.remove("test").unwrap();
-        let (kit, report) = store.kit("debug and test", None, Area::Project, Permissions::FullAccess, &[]);
+        let (kit, report) = store.kit("@debug and @test", None, Area::Project, Permissions::FullAccess, &[]);
         assert!(kit.plugin.is_none() && kit.servers.is_empty());
         assert!(report.ids.is_empty());
         store.set_always("debug", true).unwrap();
-        assert!(store.kit("debug", None, Area::Project, Permissions::Ask, &[]).1.ids.is_empty(), "off wins over always");
+        assert!(store.kit("@debug", None, Area::Project, Permissions::Ask, &[]).1.ids.is_empty(), "off wins over always");
     }
 
     #[test]
     fn a_session_snapshot_stays_whole_until_a_stale_cache_is_swept() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 10)]);
-        let (kit, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+        let (kit, _) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
         let root = kit.plugin.clone().unwrap();
         let copy = kit.clone();
         store.remove("debug").unwrap();
@@ -3191,8 +3041,8 @@ mod tests {
     fn identical_sessions_reuse_one_cached_state_after_the_last_lease_ends() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 10)]);
-        let (first, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
-        let (second, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+        let (first, _) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
+        let (second, _) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
         let path = first.plugin.clone().unwrap();
         assert_eq!(second.plugin.as_ref(), Some(&path));
         assert!(
@@ -3205,7 +3055,7 @@ mod tests {
         assert!(path.is_dir(), "closing one session leaves the other session's files");
         drop(second);
         assert!(path.exists(), "closing the last session retains the current catalog cache");
-        let (resumed, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+        let (resumed, _) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
         assert_eq!(resumed.plugin.as_ref(), Some(&path), "native resumed threads may retain the earlier server script paths");
     }
 
@@ -3213,7 +3063,7 @@ mod tests {
     fn a_mutated_shared_snapshot_fails_closed_without_deleting_other_sessions_files() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 10)]);
-        let (active, _) = store.kit("debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (active, _) = store.kit("@debug", None, Area::Chat, Permissions::Ask, &[]);
         let path = active.plugin.clone().unwrap();
         std::fs::write(path.join("skills/debug/SKILL.md"), "mutated").unwrap();
         {
@@ -3221,7 +3071,7 @@ mod tests {
             data.entry = None;
             data.attempted = None;
         } // Simulate application restart.
-        let (excluded, report) = store.kit("debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (excluded, report) = store.kit("@debug", None, Area::Chat, Permissions::Ask, &[]);
         assert!(excluded.catalog_ready && excluded.plugin.is_none() && report.ids.is_empty());
         assert_eq!(store.item_status("debug").as_deref(), Some("error.tools.reinstall"));
         assert!(path.is_dir(), "failed reuse cannot delete a live session's copy");
@@ -3231,7 +3081,7 @@ mod tests {
         std::fs::write(store.skills().join("debug/SKILL.md"), b"xxxxxxxxxx").unwrap();
         store.set_enabled("debug", false).unwrap();
         store.set_enabled("debug", true).unwrap();
-        let (recreated, _) = store.kit("debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (recreated, _) = store.kit("@debug", None, Area::Chat, Permissions::Ask, &[]);
         assert_eq!(recreated.plugin, Some(path.clone()));
         assert_eq!(std::fs::read(path.join("skills/debug/SKILL.md")).unwrap(), b"xxxxxxxxxx");
     }
@@ -3240,12 +3090,12 @@ mod tests {
     fn a_changed_catalog_digest_gets_a_distinct_snapshot_path() {
         let tmp = tempfile::tempdir().unwrap();
         let mut store = store(tmp.path(), &[("debug", "debugging", 10)]);
-        let (old, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+        let (old, _) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
         let installed = store.dir(&store.items[0]);
         std::fs::remove_file(installed.join("SKILL.md")).unwrap();
         std::fs::write(installed.join("SKILL.md"), "new pinned instructions").unwrap();
         store.items[0].digest = digest(&installed).unwrap();
-        let (new, _) = store.kit("debug", None, Area::Project, Permissions::Ask, &[]);
+        let (new, _) = store.kit("@debug", None, Area::Project, Permissions::Ask, &[]);
         assert_ne!(old.plugin, new.plugin);
         assert_eq!(std::fs::read(old.skills.as_ref().unwrap().join("debug/SKILL.md")).unwrap(), b"xxxxxxxxxx");
         let previous = old.plugin.clone().unwrap();
@@ -3258,7 +3108,7 @@ mod tests {
     }
 
     #[test]
-    fn all_vendors_areas_and_modes_share_one_snapshot_with_independent_task_picks() {
+    fn all_vendors_areas_and_modes_share_one_snapshot_with_independent_named_picks() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 20), ("design", "design", 20)]);
         store.prepare_kit_for(Vendor::Codex, "debug", None, Area::Project, Permissions::FullAccess, &[]);
@@ -3268,7 +3118,7 @@ mod tests {
                 for permissions in
                     [Permissions::Ask, Permissions::AcceptEdits, Permissions::Auto, Permissions::Plan, Permissions::FullAccess]
                 {
-                    for (task, expected) in [("debug", "debug"), ("design", "design")] {
+                    for (task, expected) in [("@debug", "debug"), ("@design", "design")] {
                         let (kit, report) = store.ready_kit_for(vendor, task, None, area, permissions, &[]);
                         assert_eq!(report.ids, [expected]);
                         roots.insert(kit.plugin.unwrap());
@@ -3284,18 +3134,18 @@ mod tests {
     fn cached_instruction_bytes_decide_the_budget_even_if_the_source_is_later_shrunk() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("one", "design", 9000), ("two", "design", 9000)]);
-        let (first, report) = store.kit("design", None, Area::Chat, Permissions::Ask, &[]);
+        let (first, report) = store.kit("@one @two", None, Area::Chat, Permissions::Ask, &[]);
         assert_eq!(report.ids.len(), 1);
         for item in &store.items {
             std::fs::write(store.dir(item).join("SKILL.md"), b"x").unwrap();
         }
         drop(first);
-        let (next, report) = store.kit("design", None, Area::Chat, Permissions::Ask, &[]);
+        let (next, report) = store.kit("@one @two", None, Area::Chat, Permissions::Ask, &[]);
         assert_eq!(report.ids.len(), 1, "the verified snapshot, not changed source bytes, determines the budget");
         assert!(next.skill_instructions().unwrap().len() <= CONTEXT_BUDGET);
         store.set_enabled("two", false).unwrap();
         assert!(
-            store.kit("design", None, Area::Chat, Permissions::Ask, &[]).1.ids.is_empty(),
+            store.kit("@one @two", None, Area::Chat, Permissions::Ask, &[]).1.ids.is_empty(),
             "a changed state must validate source digests again"
         );
     }
@@ -3309,7 +3159,7 @@ mod tests {
         }
         assert!(store.set_always("four", true).is_err());
         assert_eq!(store.kit("hello", None, Area::Chat, Permissions::Ask, &[]).1.ids.len(), 3);
-        assert!(store.kit("design", None, Area::Project, Permissions::Isolated, &[]).0.catalog_ready);
+        assert!(store.kit("@design", None, Area::Project, Permissions::Isolated, &[]).0.catalog_ready);
     }
 
     #[test]
@@ -3317,141 +3167,13 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("lean", "lean", 10)]);
         std::fs::write(tmp.path().join("Cargo.toml"), "not parsed or sent to any model").unwrap();
-        assert_eq!(store.kit("hello", Some(tmp.path()), Area::Project, Permissions::Ask, &[]).1.ids, ["lean"]);
+        let (kit, report) = store.kit_for(Vendor::Codex, "hello", Some(tmp.path()), Area::Project, Permissions::Ask, &[]);
+        assert!(report.ids.is_empty(), "a manifest's presence loads nothing by itself");
+        assert!(kit.project_skill_descriptions(Vendor::Codex).unwrap().contains("faber:lean;"));
+        assert_eq!(store.kit("@lean", Some(tmp.path()), Area::Project, Permissions::Ask, &[]).1.ids, ["lean"]);
         std::fs::write(store.root.join("selection.json"), b"broken").unwrap();
-        assert!(store.kit("code", None, Area::Chat, Permissions::FullAccess, &[]).1.ids.is_empty());
+        assert!(store.kit("@lean", None, Area::Chat, Permissions::FullAccess, &[]).1.ids.is_empty());
         assert!(store.set_enabled("lean", true).is_err());
-    }
-
-    #[test]
-    fn shipped_stack_identities_prevent_cross_framework_and_consumer_matches() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ids = [
-            ("swift-concurrency", "mobile", 20),
-            ("expo-router", "mobile", 20),
-            ("flutter-add-widget-test", "mobile", 20),
-            ("jetpack-compose-performance", "mobile", 20),
-            ("react-native-best-practices", "mobile", 20),
-            ("prisma-client-api", "database", 20),
-            ("firebase-firestore", "database", 20),
-            ("supabase-postgres-best-practices", "database", 20),
-            ("grill-me", "plan", 20),
-            ("systematic-debugging", "debugging", 20),
-            ("design-taste-frontend", "design", 20),
-            ("mcp-builder", "mcp", 20),
-            ("skill-creator", "skills", 20),
-        ];
-        for (id, job, _) in &ids {
-            assert_eq!(super::super::find(id).unwrap().job, *job, "test realistic shipped identities");
-        }
-        let store = store(tmp.path(), &ids);
-        for task in ["Fix Swift concurrency in my iOS app", "Corrige a concorrência Swift no meu aplicativo iOS"] {
-            let choice = store.shortlist(task, None, Area::Chat, Permissions::Ask, &[]);
-            assert!(choice.ids.iter().any(|id| id == "swift-concurrency"));
-            assert!(!choice.ids.iter().any(|id| {
-                ["expo-router", "flutter-add-widget-test", "jetpack-compose-performance", "react-native-best-practices"]
-                    .contains(&id.as_str())
-            }));
-        }
-        for task in [
-            "Qual o melhor plano de celular?",
-            "Analise os dados desta planilha",
-            "Meu banco tem um aplicativo e site",
-            "Como publicar a tela de login no servidor?",
-            "What are your skills?",
-        ] {
-            assert!(store.shortlist(task, None, Area::Chat, Permissions::Ask, &[]).ids.is_empty(), "{task}");
-        }
-        for task in ["corrige meu app", "conserta meu site", "não funciona", "travando"] {
-            assert_eq!(store.shortlist(task, None, Area::Chat, Permissions::Ask, &[]).ids, ["systematic-debugging"]);
-        }
-        std::fs::write(tmp.path().join("schema.prisma"), "ignored contents").unwrap();
-        assert_eq!(store.shortlist("hello", Some(tmp.path()), Area::Project, Permissions::Ask, &[]).ids, ["prisma-client-api"]);
-        std::fs::remove_file(tmp.path().join("schema.prisma")).unwrap();
-        std::fs::write(tmp.path().join("pubspec.yaml"), "ignored contents").unwrap();
-        assert_eq!(store.shortlist("hello", Some(tmp.path()), Area::Project, Permissions::Ask, &[]).ids, ["flutter-add-widget-test"]);
-    }
-
-    #[test]
-    fn realistic_creation_design_and_failure_requests_work_in_every_shipped_language() {
-        let tmp = tempfile::tempdir().unwrap();
-        let store = store(tmp.path(), &[("systematic-debugging", "debugging", 20), ("design-taste-frontend", "design", 20)]);
-        for (language, design, debug, unrelated) in [
-            (
-                "en",
-                vec!["Create a website for my bakery", "Make a sales page", "Create a landing page", "Improve the look of my website"],
-                "My app crashes when opening",
-                vec!["What's the best mobile plan?", "My bank has an app and a website", "Fix the typo in README"],
-            ),
-            (
-                "pt",
-                vec![
-                    "Crie um site pra minha padaria",
-                    "Faça uma página de vendas",
-                    "Crie uma landing page",
-                    "Melhore o visual do meu site",
-                ],
-                "Meu app trava ao abrir",
-                vec!["Qual o melhor plano de celular?", "Meu banco tem um aplicativo e site", "Corrija o erro de digitação no README"],
-            ),
-            (
-                "es",
-                vec![
-                    "Crea un sitio para mi panadería",
-                    "Haz una página de ventas",
-                    "Crea una landing page",
-                    "Mejora el aspecto de mi sitio",
-                ],
-                "Mi app se bloquea al abrir",
-                vec!["¿Cuál es el mejor plan de móvil?", "Mi banco tiene una aplicación y un sitio", "Corrige la errata en README"],
-            ),
-            (
-                "fr",
-                vec![
-                    "Crée un site pour ma boulangerie",
-                    "Fais une page de vente",
-                    "Crée une landing page",
-                    "Améliore l'apparence de mon site",
-                ],
-                "Mon application plante au démarrage",
-                vec![
-                    "Quel est le meilleur forfait mobile ?",
-                    "Ma banque a une application et un site",
-                    "Corrige la faute de frappe dans README",
-                ],
-            ),
-            (
-                "de",
-                vec![
-                    "Erstelle eine Website für meine Bäckerei",
-                    "Baue eine Verkaufsseite",
-                    "Erstelle eine Landing Page",
-                    "Verbessere das Aussehen meiner Webseite",
-                ],
-                "Meine App stürzt beim Öffnen ab",
-                vec![
-                    "Welcher Handytarif ist am besten?",
-                    "Meine Bank hat eine App und eine Website",
-                    "Korrigiere den Tippfehler in README",
-                ],
-            ),
-        ] {
-            for task in design {
-                assert_eq!(
-                    store.shortlist(task, None, Area::Chat, Permissions::Ask, &[]).ids,
-                    ["design-taste-frontend"],
-                    "{language}: {task}"
-                );
-            }
-            assert_eq!(
-                store.shortlist(debug, None, Area::Chat, Permissions::Ask, &[]).ids,
-                ["systematic-debugging"],
-                "{language}: {debug}"
-            );
-            for task in unrelated {
-                assert!(store.shortlist(task, None, Area::Chat, Permissions::Ask, &[]).ids.is_empty(), "{language}: {task}");
-            }
-        }
     }
 
     #[test]
@@ -3459,9 +3181,9 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 10), ("design", "design", CONTEXT_BUDGET + 1), ("off", "design", 10)]);
         store.set_enabled("off", false).unwrap();
-        let (_kit, report) = store.kit("debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (_kit, report) = store.kit("@debug", None, Area::Chat, Permissions::Ask, &[]);
         assert_eq!(report.ids, ["debug"]);
-        let (claude, report) = store.kit_for(Vendor::Claude, "debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (claude, report) = store.kit_for(Vendor::Claude, "@debug", None, Area::Chat, Permissions::Ask, &[]);
         assert_eq!(report.ids, ["debug"]);
         assert!(
             claude.skills.as_ref().unwrap().join("design/SKILL.md").is_file(),
@@ -3478,14 +3200,14 @@ mod tests {
             let path = PathBuf::from(line.split_once("; Read ").unwrap().1);
             assert!(path.is_relative() && root.join(path).is_file());
         }
-        assert!(store.kit_for(Vendor::Claude, "debug", None, Area::Chat, Permissions::Isolated, &[]).0.catalog_ready);
+        assert!(store.kit_for(Vendor::Claude, "@debug", None, Area::Chat, Permissions::Isolated, &[]).0.catalog_ready);
     }
 
     #[test]
     fn startup_removes_abandoned_copies_but_never_live_other_store_leases() {
         let tmp = tempfile::tempdir().unwrap();
         let store = store(tmp.path(), &[("debug", "debugging", 10)]);
-        let (kit, _) = store.kit("debug", None, Area::Chat, Permissions::Ask, &[]);
+        let (kit, _) = store.kit("@debug", None, Area::Chat, Permissions::Ask, &[]);
         let live = kit.plugin.clone().unwrap();
         let parent = store.root.join("kits");
         let orphan = parent.join(uuid::Uuid::new_v4().to_string());

@@ -1825,7 +1825,7 @@ mod tests {
         assert_eq!(store.checked_statuses().get("tidy").map(String::as_str), Some("error.tools.reinstall"));
         assert!(
             store
-                .ready_kit_for(crate::model::Vendor::Codex, "debug", None, crate::model::Area::Chat, crate::model::Permissions::Ask, &[])
+                .ready_kit_for(crate::model::Vendor::Codex, "@tidy", None, crate::model::Area::Chat, crate::model::Permissions::Ask, &[])
                 .1
                 .ids
                 .is_empty()
@@ -1834,7 +1834,7 @@ mod tests {
         store.wait_prepared_for_test();
         assert!(store.checked_statuses().is_empty(), "same-commit reinstall must clear the failed-state cache");
         for vendor in [crate::model::Vendor::Claude, crate::model::Vendor::Codex] {
-            let (kit, report) = store.ready_kit_for(vendor, "debug", None, crate::model::Area::Chat, crate::model::Permissions::Ask, &[]);
+            let (kit, report) = store.ready_kit_for(vendor, "@tidy", None, crate::model::Area::Chat, crate::model::Permissions::Ask, &[]);
             assert_eq!(report.ids, ["tidy"]);
             assert!(kit.skills.unwrap().join("tidy/SKILL.md").is_file());
         }

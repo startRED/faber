@@ -185,7 +185,7 @@ async fn a_pinned_two_level_server_tree_installs_rechecks_every_dependency_and_r
     assert_eq!(std::fs::read_to_string(root.join(leaf)).unwrap(), "module.exports = 'leaf';");
     assert_eq!(store.delivery().servers.len(), 1);
     let (kit, _) = store.kit(
-        "Benchmark browser performance with devtools",
+        "Benchmark browser performance with @measure",
         None,
         faber_engine::model::Area::Project,
         faber_engine::model::Permissions::FullAccess,
@@ -554,7 +554,7 @@ fn moved_catalog_pin_survives_removal_and_undo_until_manual_replacement() {
         second.digest = faber_engine::tools::digest_of(&archive, &second.path).unwrap();
         let store = Store::with_catalog(data.path(), vec![second.clone()]);
         store.install_from(&second, &archive).unwrap();
-        let previous_kit = enabled.then(|| store.kit("debug", None, Area::Project, Permissions::FullAccess, &[]).0);
+        let previous_kit = enabled.then(|| store.kit("@other", None, Area::Project, Permissions::FullAccess, &[]).0);
         let backup = data.path().join("tools/replacements/careful/old/SKILL.md");
         assert_eq!(std::fs::read(&backup).unwrap(), SKILL);
 
@@ -570,7 +570,7 @@ fn moved_catalog_pin_survives_removal_and_undo_until_manual_replacement() {
         let store = Store::with_catalog(data.path(), vec![newer.clone(), other.clone()]);
         store.install_from(&other, &other_archive).unwrap();
         let plan = store.capture_replacement(&newer.id).unwrap();
-        let (held, report) = store.kit("debug", None, Area::Project, Permissions::FullAccess, &[]);
+        let (held, report) = store.kit("@other", None, Area::Project, Permissions::FullAccess, &[]);
         assert_eq!(report.ids, ["other"], "new sessions keep healthy tools and exclude outdated bytes");
         let held_skill = held.skills.as_ref().unwrap().join("other/SKILL.md");
         assert_eq!(store.item_status(&newer.id).as_deref(), Some("error.tools.update"));
@@ -845,7 +845,7 @@ fn catalog_switch_remove_and_undo_apply_to_next_kits_and_preserve_held_sessions(
     std::fs::write(&archive, zip_of(&[("skills/careful/SKILL.md", SKILL)])).unwrap();
     let store = Store::with_catalog(data.path(), vec![item()]);
     store.install_from(&item(), &archive).unwrap();
-    let task = "debug my app crash";
+    let task = "Use @careful on my app crash";
     let kit = |vendor| store.kit_for(vendor, task, None, Area::Project, Permissions::Ask, &[]);
     let (held, _) = kit(Vendor::Claude);
     let held_path = held.skills.as_ref().unwrap().join("careful/SKILL.md");
@@ -883,13 +883,13 @@ fn catalog_preserves_previous_kit_switches_when_adopting_inventory_folders() {
     store.install_from(&item(), &archive).unwrap();
     std::fs::write(data.path().join("tools/selection.json"), br#"{"disabled":["careful"],"always":[]}"#).unwrap();
     assert!(!store.enabled("careful"));
-    assert!(store.kit("debug my app crash", None, Area::Project, Permissions::Ask, &[]).1.ids.is_empty());
+    assert!(store.kit("Use @careful on my app crash", None, Area::Project, Permissions::Ask, &[]).1.ids.is_empty());
     store.remove("careful").unwrap();
     store.restore("careful").unwrap();
     assert!(!store.enabled("careful"), "Undo keeps a pre-Catalog disabled choice");
     assert!(data.path().join("tools/disabled/careful/SKILL.md").is_file());
     store.set_enabled("careful", true).unwrap();
-    assert_eq!(store.kit("debug my app crash", None, Area::Project, Permissions::Ask, &[]).1.ids, ["careful"]);
+    assert_eq!(store.kit("Use @careful on my app crash", None, Area::Project, Permissions::Ask, &[]).1.ids, ["careful"]);
 }
 
 #[test]

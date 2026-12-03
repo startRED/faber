@@ -317,7 +317,6 @@ struct Live {
     kit_resources: Option<String>,
     kit_index_note: Option<String>,
     kit_index_in_input: bool,
-    last_hint_ids: Vec<String>,
     project_stacks: Vec<&'static str>,
     kit_disabled_servers: Vec<String>,
     group_files: Option<(Vec<String>, Vec<Image>)>,
@@ -5577,12 +5576,7 @@ impl Core {
             l.by_hand = by_hand;
             l.approved = approved;
             l.break_pending |= self.convs.get(id).and_then(|c| c.messages.last()).is_some_and(|m| !m.text.is_empty());
-            let hint = if text.starts_with('/') {
-                None
-            } else {
-                self.convs.get(id).and_then(|c| kits::turn_hint(self.catalog_store.as_ref()?, c, l))
-            };
-            let text = kits::first_input(text, &mut l.kit_resources, &mut l.guide, hint);
+            let text = kits::first_input(text, &mut l.kit_resources, &mut l.guide);
             l.digests_pending = true;
             let (text, images) = match l.group_files.take() {
                 Some((paths, mut group_images)) => {
@@ -5894,14 +5888,6 @@ impl Core {
         let kit_index_in_input = pick.vendor != Vendor::Codex || resumed;
         let project_stacks = project_tools.manifest_stacks.clone();
         let kit_disabled_servers = project_tools.disabled_servers.clone();
-        let last_hint_ids = if resumed && !kit_reset && !self.repins.contains(conv) {
-            c.session_kits
-                .get(&pick.vendor)
-                .filter(|(native, _, _)| Some(native) == resume.as_ref())
-                .map_or_else(Vec::new, |(_, ids, _)| ids.clone())
-        } else {
-            Vec::new()
-        };
         let mut kit_resource_digest = Some(kits::resource_digest(kit_index_note.as_deref()));
         let kit_resources = if mode == kits::SessionStart::Compact
             || !kits::resources_changed(
@@ -6113,7 +6099,6 @@ impl Core {
                 kit_resources,
                 kit_index_note,
                 kit_index_in_input,
-                last_hint_ids,
                 project_stacks,
                 kit_disabled_servers,
                 group_files: Some(group_files),
@@ -7403,7 +7388,6 @@ mod tool_in_tests {
             kit_resources: None,
             kit_index_note: None,
             kit_index_in_input: false,
-            last_hint_ids: Vec::new(),
             project_stacks: Vec::new(),
             kit_disabled_servers: Vec::new(),
             group_files: None,
@@ -7505,7 +7489,6 @@ mod tool_in_tests {
                         kit_resources: None,
                         kit_index_note: None,
                         kit_index_in_input: false,
-                        last_hint_ids: Vec::new(),
                         project_stacks: Vec::new(),
                         kit_disabled_servers: Vec::new(),
                         group_files: None,

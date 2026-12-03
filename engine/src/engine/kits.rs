@@ -148,35 +148,6 @@ pub(super) fn text_resources(vendor: Vendor, area: Area, delivery: &crate::tools
     }
 }
 
-pub(super) fn turn_hint(store: &crate::tools::Store, conversation: &Conversation, live: &mut Live) -> Option<String> {
-    if conversation.area != Area::Project || live.permissions == Permissions::Isolated {
-        return None;
-    }
-    let raw_request = &conversation.messages.iter().rev().find(|m| m.role == Role::User)?.text;
-    if raw_request.starts_with('/') {
-        return None;
-    }
-    let facts = crate::project::rules::Facts { stacks: live.project_stacks.clone(), ..Default::default() };
-    let hint = store.turn_skill_hint(
-        live.vendor,
-        raw_request,
-        conversation.area,
-        live.permissions,
-        &live.kit_disabled_servers,
-        Some(&facts),
-        (!conversation.delegated_skills.is_empty()).then_some(conversation.delegated_skills.as_slice()),
-    );
-    if let Some(hint) = hint {
-        if hint.ids != live.last_hint_ids {
-            live.last_hint_ids = hint.ids;
-            return Some(hint.line);
-        }
-    } else {
-        live.last_hint_ids.clear();
-    }
-    None
-}
-
 pub(super) fn with_resources(text: String, resources: Option<String>) -> String {
     match resources {
         Some(resources) => format!("{RESOURCE_PREFIX}{resources}\n\n{text}"),
@@ -184,20 +155,13 @@ pub(super) fn with_resources(text: String, resources: Option<String>) -> String 
     }
 }
 
-pub(super) fn with_hint(text: String, hint: Option<String>) -> String {
-    match hint {
-        Some(hint) => format!("{hint}\n\n{text}"),
-        None => text,
-    }
-}
-
 /// A first input: the guide's line, then the changed catalog resources, then the words. A slash command goes alone, where
 /// Claude Code reads it, and what waits goes with the next ordinary message.
-pub(super) fn first_input(text: String, resources: &mut Option<String>, guide: &mut LiveGuide, hint: Option<String>) -> String {
+pub(super) fn first_input(text: String, resources: &mut Option<String>, guide: &mut LiveGuide) -> String {
     if text.starts_with('/') {
         return text;
     }
-    let text = with_resources(with_hint(text, hint), resources.take());
+    let text = with_resources(text, resources.take());
     match guide.take() {
         Some(note) => format!("{note}\n\n{text}"),
         None => text,
@@ -508,7 +472,7 @@ mod tests {
         let engine = engine(&dir, spawn);
         assert!(engine.tools_in_use("kit").is_empty(), "an unknown conversation has none");
         engine.with(|core| {
-            conversation(core, Area::Chat, None, &folder, "Debug this failure");
+            conversation(core, Area::Chat, None, &folder, "@debug this failure");
             let c = core.convs.get_mut("kit").unwrap();
             c.messages[1].vendor = Some(Vendor::Claude);
             c.session_kits.insert(Vendor::Claude, ("claude-native".into(), vec!["systematic-debugging".into(), "gone".into()], None));
@@ -537,7 +501,7 @@ mod tests {
         let engine = engine(&dir, spawn);
         let missing = || crate::tools::kits::Report { suggested: Some("systematic-debugging".into()), ..Default::default() };
         engine.with(|core| {
-            conversation(core, Area::Chat, None, &folder, "Debug this failure");
+            conversation(core, Area::Chat, None, &folder, "@debug this failure");
             let first = core.session_tool_report("kit", "reply", missing()).unwrap();
             assert_eq!(first.suggested.as_deref(), Some("systematic-debugging"));
             let mut second = core.convs["kit"].clone();
@@ -662,14 +626,21 @@ mod tests {
         }
         let store = ToolStore::with_catalog(dir, items).with_node("C:/node.exe".into());
         store.install_from(&item, &path).unwrap();
-        store.prepare_kit_for(Vendor::Codex, "Measure lighthouse performance", Some(dir), Area::Project, Permissions::FullAccess, &[]);
+        store.prepare_kit_for(
+            Vendor::Codex,
+            "Measure lighthouse performance with @browser",
+            Some(dir),
+            Area::Project,
+            Permissions::FullAccess,
+            &[],
+        );
         store.wait_prepared_for_test();
         store
     }
 
     fn prepare(store: &ToolStore, folder: &Path) {
         // Preparing one task must cache resources, never that task's selection or permission scope.
-        store.prepare_kit_for(Vendor::Codex, "Debug this failure", Some(folder), Area::Chat, Permissions::FullAccess, &[]);
+        store.prepare_kit_for(Vendor::Codex, "@debug this failure", Some(folder), Area::Chat, Permissions::FullAccess, &[]);
         store.wait_prepared_for_test();
     }
 
@@ -734,7 +705,7 @@ mod tests {
             let project = engine.add_project(&folder.to_string_lossy()).unwrap();
             engine.with(|core| {
                 core.opts.clis.insert(Vendor::Gemini, Cli { command: "agy".into(), prefix: vec![] });
-                conversation(core, Area::Project, Some(&project.id), &folder, "Debug this failure");
+                conversation(core, Area::Project, Some(&project.id), &folder, "@debug this failure");
                 if vendor == Vendor::Codex {
                     core.convs.get_mut("kit").unwrap().sessions.insert(vendor, "native-thread".into());
                 }
@@ -747,57 +718,26 @@ mod tests {
                     assert!(index.contains("Read debug/SKILL.md"), "{index}");
                     assert!(!index.contains("debug_KIT_INSTRUCTIONS"), "{index}");
                 }
-                live.last_hint_ids.push("debug".into());
                 let conversation = core.convs.get_mut("kit").unwrap();
                 conversation.session_resource_digests.insert(vendor, resource_digest(Some(&index)));
                 core.note_compacted("kit", vendor, None);
                 assert_eq!(core.live["kit"].kit_resources.as_deref(), Some(index.as_str()));
-                assert!(core.live["kit"].last_hint_ids.is_empty());
                 assert!(!core.convs["kit"].session_resource_digests.contains_key(&vendor));
             });
             engine.shutdown();
         }
     }
 
-    #[tokio::test]
-    async fn turn_hints_follow_the_current_phase_and_ignore_slash_commands() {
-        let dir = crate::workspace::TestRoot::new();
-        let folder = dir.path().canonicalize().unwrap();
-        let (spawn, _, _) = fake();
-        let engine = engine(&dir, spawn);
-        let project = engine.add_project(&folder.to_string_lossy()).unwrap();
-        engine.with(|core| {
-            conversation(core, Area::Project, Some(&project.id), &folder, "Debug this failure");
-            core.launch("kit", &pick(Vendor::Claude)).unwrap();
-            let conversation = core.convs.get_mut("kit").unwrap();
-            let live = core.live.get_mut("kit").unwrap();
-            let store = core.catalog_store.as_ref().unwrap();
-            for (request, hinted, phase) in [
-                ("Debug this failure", true, &["debug"][..]),
-                ("/compact", false, &["debug"][..]),
-                ("Debug the next failure", false, &["debug"][..]),
-                ("Design a landing page", true, &["design"][..]),
-                ("What skills do you have?", false, &[][..]),
-                ("Design a landing page", true, &["design"][..]),
-            ] {
-                conversation.messages.push(Message::new("turn".into(), Role::User, request.into(), 2));
-                let hint = turn_hint(store, conversation, live);
-                assert_eq!(hint.is_some(), hinted, "{request}");
-                assert_eq!(live.last_hint_ids, phase, "{request}");
-            }
-        });
-        engine.shutdown();
-    }
-
     #[test]
-    fn first_input_keeps_guide_index_and_hint_in_order() {
+    fn first_input_keeps_guide_and_index_in_order_and_adds_no_per_turn_line() {
         let mut resources = Some("index".into());
         let mut guide = LiveGuide { pending: Some("guide".into()), ..Default::default() };
-        assert_eq!(first_input("/help".into(), &mut resources, &mut guide, Some("hint".into())), "/help");
+        assert_eq!(first_input("/help".into(), &mut resources, &mut guide), "/help");
         assert_eq!(
-            first_input("request".into(), &mut resources, &mut guide, Some("hint".into())),
-            format!("guide\n\n{RESOURCE_PREFIX}index\n\nhint\n\nrequest")
+            first_input("Debug this failure".into(), &mut resources, &mut guide),
+            format!("guide\n\n{RESOURCE_PREFIX}index\n\nDebug this failure")
         );
+        assert_eq!(first_input("@design a landing page".into(), &mut resources, &mut guide), "@design a landing page");
     }
 
     async fn checked_signal<T>(signal: &std::sync::mpsc::Receiver<T>) -> T {
@@ -834,7 +774,7 @@ mod tests {
         let (finished, ended) = std::sync::mpsc::channel();
         let gate = Arc::new(std::sync::Barrier::new(2));
         engine.with(|core| {
-            conversation(core, Area::Chat, None, &folder, "Debug the failure");
+            conversation(core, Area::Chat, None, &folder, "@debug the failure");
             core.convs.get_mut("kit").unwrap().working_folder = None;
             let mut peer = core.convs["kit"].clone();
             peer.id = "peer".into();
@@ -1350,7 +1290,11 @@ mod tests {
         gate.wait();
         let worker = checked_signal(&ended).await;
         input_with(&messages, "SHARED_FACTS_TURN").await;
-        engine.with(|core| assert_eq!(core.live["kit"].tool_kit.ids, ["stripe-best-practices"]));
+        engine.with(|core| {
+            assert!(core.live["kit"].tool_kit.ids.is_empty(), "no word of the request loads a skill");
+            let index = core.live["kit"].kit_index_note.as_deref().unwrap_or_default();
+            assert!(index.contains("faber:stripe-best-practices;"), "the rules snapshot's manifest opens the stack gate: {index}");
+        });
         let seen = args.lock().unwrap();
         let prompt = &seen.iter().flat_map(|(_, argv)| argv.windows(2)).find(|pair| pair[0] == "--append-system-prompt").unwrap()[1];
         assert!(prompt.contains("npm run test") && !prompt.contains("npm run lint"), "the start card uses the rules snapshot");
@@ -1394,11 +1338,13 @@ mod tests {
         assert!(args.lock().unwrap().is_empty(), "selection must finish before spawning the session");
         input_with(&messages, "FACTS_KIT_TURN").await;
         engine.with(|core| {
+            let index = core.live["kit"].kit_index_note.as_deref().unwrap_or_default();
             assert!(
-                core.live["kit"].tool_kit.ids.contains(&"stripe-best-practices".into()),
-                "the actual working copy supplies dependency evidence on the first launch"
+                index.contains("faber:stripe-best-practices;"),
+                "the actual working copy supplies dependency evidence on the first launch: {index}"
             );
-            assert!(core.live["kit"].tool_kit.ids.contains(&"debug".into()), "unconstrained matching resources remain eligible");
+            assert!(index.contains("faber:debug;"), "unconstrained resources stay in the index for the model to choose");
+            assert!(!index.contains("expo"), "the original folder's manifest is not this session's evidence");
             assert!(core.kit_checks.is_empty());
         });
         engine.shutdown();
@@ -1451,7 +1397,7 @@ mod tests {
         let (spawn, args, messages) = fake();
         let engine = engine(&dir, spawn);
         let sid = engine.with(|core| {
-            conversation(core, Area::Chat, None, &folder, "Debug this failure");
+            conversation(core, Area::Chat, None, &folder, "@debug this failure");
             core.convs.get_mut("kit").unwrap().working_folder = None;
             core.warm_launch("kit", &pick(Vendor::Claude));
             assert!(core.live["kit"].prepared);
@@ -1479,13 +1425,13 @@ mod tests {
             let (finished, ended) = std::sync::mpsc::channel();
             let gate = Arc::new(std::sync::Barrier::new(2));
             let source = engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug the failure");
+                conversation(core, Area::Chat, None, &folder, "@debug the failure");
                 core.synchronous_kit_checks = false;
                 core.kit_check_hook = Some((started, gate.clone(), finished));
                 core.rewind.captured_for_test("reply");
                 let source = core
                     .catalog_store()
-                    .ready_kit_for(Vendor::Codex, "Debug", None, Area::Chat, Permissions::FullAccess, &[])
+                    .ready_kit_for(Vendor::Codex, "@debug", None, Area::Chat, Permissions::FullAccess, &[])
                     .0
                     .skills
                     .unwrap()
@@ -1521,7 +1467,7 @@ mod tests {
                         core.retire("kit").unwrap().session.close();
                         let c = core.convs.get_mut("kit").unwrap();
                         c.messages.extend([
-                            Message::new("design-request".into(), Role::User, "Design a layout".into(), 3),
+                            Message::new("design-request".into(), Role::User, "@design a layout".into(), 3),
                             Message::new("design-reply".into(), Role::Assistant, String::new(), 4),
                         ]);
                         core.rewind.captured_for_test("design-reply");
@@ -1552,7 +1498,7 @@ mod tests {
         let (finished_first, ended_first) = std::sync::mpsc::channel();
         let gate_first = Arc::new(std::sync::Barrier::new(2));
         engine.with(|core| {
-            conversation(core, Area::Chat, None, &folder, "Debug the failure");
+            conversation(core, Area::Chat, None, &folder, "@debug the failure");
             let mut second = core.convs["kit"].clone();
             second.id = "second".into();
             core.convs.insert("second".into(), second);
@@ -1595,9 +1541,9 @@ mod tests {
                 let engine = engine(&dir, spawn);
                 let project = engine.add_project(&folder.to_string_lossy()).unwrap();
                 engine.with(|core| {
-                    conversation(core, area, Some(&project.id), &folder, "Debug this failure");
+                    conversation(core, area, Some(&project.id), &folder, "@debug this failure");
                     let assembly_started = std::time::Instant::now();
-                    let (measured, _) = core.catalog_store().kit("Debug this failure", Some(&folder), area, Permissions::FullAccess, &[]);
+                    let (measured, _) = core.catalog_store().kit("@debug this failure", Some(&folder), area, Permissions::FullAccess, &[]);
                     let assembly_time = assembly_started.elapsed();
                     let bytes = measured.skill_instructions().or_else(|| measured.project_skill_descriptions(Vendor::Codex)).unwrap().len();
                     assert!(args.lock().unwrap().is_empty(), "assembling a kit adds no process");
@@ -1611,7 +1557,7 @@ mod tests {
                     let expected = vec!["debug"];
                     assert_eq!(core.live["kit"].tool_kit.ids, expected);
                     core.catalog_store().set_enabled("debug", false).unwrap();
-                    core.convs.get_mut("kit").unwrap().messages[0].text = "Design a layout".into();
+                    core.convs.get_mut("kit").unwrap().messages[0].text = "@design a layout".into();
                     core.launch("kit", &pick(vendor)).unwrap();
                     assert_eq!(core.live["kit"].sid, first);
                     assert_eq!(args.lock().unwrap().len(), 1, "reusing a session adds no process");
@@ -1636,7 +1582,7 @@ mod tests {
             let engine = engine(&dir, spawn);
             let project = engine.add_project(&folder.to_string_lossy()).unwrap();
             engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug this failure");
+                conversation(core, Area::Chat, None, &folder, "@debug this failure");
                 let c = core.convs.get_mut("kit").unwrap();
                 c.sessions.insert(vendor, "previous-chat-session".into());
                 c.session_kits.insert(vendor, ("previous-chat-session".into(), vec!["debug".into()], Some("servers:none".into())));
@@ -1648,7 +1594,7 @@ mod tests {
                 core.convs.get_mut("kit").unwrap().messages.push(Message::new(
                     "project-task".into(),
                     Role::User,
-                    "Design a landing page".into(),
+                    "@design a landing page".into(),
                     2,
                 ));
                 core.launch("kit", &pick(vendor)).unwrap();
@@ -1756,7 +1702,7 @@ mod tests {
     async fn faber_guide_is_a_line_or_a_skill_in_every_fresh_session_never_the_whole_text() {
         for vendor in [Vendor::Claude, Vendor::Codex] {
             for area in [Area::Chat, Area::Project] {
-                for task in ["How do I switch the theme?", "Debug this failing test"] {
+                for task in ["How do I switch the theme?", "@debug this failing test"] {
                     let dir = crate::workspace::TestRoot::new();
                     let folder = dir.path().canonicalize().unwrap();
                     let (spawn, args, messages) = fake();
@@ -1852,9 +1798,9 @@ mod tests {
         let first = engine(&dir, spawn);
         first.with(|core| {
             set_screen(core, "de", Permissions::Ask);
-            conversation(core, Area::Chat, None, &folder, "Debug this failing test");
+            conversation(core, Area::Chat, None, &folder, "@debug this failing test");
             core.rewind.captured_for_test("reply");
-            core.start("kit", "reply", &pick(Vendor::Claude), "Debug this failing test".into(), vec![], true).unwrap();
+            core.start("kit", "reply", &pick(Vendor::Claude), "@debug this failing test".into(), vec![], true).unwrap();
         });
         let text = claude_input(&messages).await;
         assert!(text.contains("Faber guide.") && text.contains("Selbst weitermachen") && !text.contains("Continuar sozinho"), "{text}");
@@ -1870,9 +1816,9 @@ mod tests {
         engine.with(|core| {
             set_screen(core, "fr", Permissions::Ask);
             core.claude_flags.plugin_dir = false;
-            conversation(core, Area::Project, Some(&project.id), &folder, "Debug this failing test");
+            conversation(core, Area::Project, Some(&project.id), &folder, "@debug this failing test");
             core.rewind.captured_for_test("reply");
-            core.start("kit", "reply", &pick(Vendor::Claude), "Debug this failing test".into(), vec![], true).unwrap();
+            core.start("kit", "reply", &pick(Vendor::Claude), "@debug this failing test".into(), vec![], true).unwrap();
         });
         let text = claude_input(&messages).await;
         assert!(text.starts_with("Faber's own guide: ") && text.contains("French") && !text.contains("Continuer seul"), "{text}");
@@ -1894,9 +1840,9 @@ mod tests {
                 let project = engine.add_project(&folder.to_string_lossy()).unwrap();
                 engine.with(|core| {
                     set_screen(core, "en", permissions);
-                    conversation(core, area, (area == Area::Project).then_some(project.id.as_str()), &folder, "Debug this failing test");
+                    conversation(core, area, (area == Area::Project).then_some(project.id.as_str()), &folder, "@debug this failing test");
                     core.rewind.captured_for_test("reply");
-                    core.start("kit", "reply", &pick(Vendor::Claude), "Debug this failing test".into(), vec![], true).unwrap();
+                    core.start("kit", "reply", &pick(Vendor::Claude), "@debug this failing test".into(), vec![], true).unwrap();
                 });
                 claude_input(&messages).await;
                 let which = format!("{permissions:?} {area:?}");
@@ -1942,7 +1888,7 @@ mod tests {
             let engine = engine(&dir, spawn);
             let note = engine.with(|core| {
                 set_screen(core, "en", Permissions::Ask);
-                conversation(core, Area::Chat, None, &folder, "Debug this failure");
+                conversation(core, Area::Chat, None, &folder, "@debug this failure");
                 let (delivery, report) = core.choose_session_tools("kit", Vendor::Claude, Permissions::Ask, &folder);
                 let identity = session_tool_identity(Vendor::Claude, &delivery);
                 let kit_digest = resource_digest(claude_resources(Area::Chat, &delivery).as_deref());
@@ -1958,7 +1904,7 @@ mod tests {
                 };
                 set_screen(core, language, Permissions::Ask);
                 core.rewind.captured_for_test("reply");
-                core.start("kit", "reply", &pick(Vendor::Claude), "Debug this failure".into(), vec![], true).unwrap();
+                core.start("kit", "reply", &pick(Vendor::Claude), "@debug this failure".into(), vec![], true).unwrap();
                 guide_note(core, Vendor::Claude, Area::Chat).unwrap()
             });
             let text = claude_input(&messages).await;
@@ -1967,7 +1913,7 @@ mod tests {
             assert_eq!(text.starts_with(&note), told, "{which}: {text}");
             assert_eq!(text.contains(RESOURCE_PREFIX), !kit_current, "{which}: {text}");
             if !told && kit_current {
-                assert_eq!(text, "Debug this failure", "{which}");
+                assert_eq!(text, "@debug this failure", "{which}");
             }
             engine.with(|core| {
                 let sid = core.live["kit"].sid;
@@ -1990,7 +1936,7 @@ mod tests {
             let engine = engine(&dir, spawn);
             let note = engine.with(|core| {
                 set_screen(core, "es", Permissions::Ask);
-                conversation(core, Area::Chat, None, &folder, "Debug this failing test");
+                conversation(core, Area::Chat, None, &folder, "@debug this failing test");
                 let (delivery, report) = core.choose_session_tools("kit", Vendor::Codex, Permissions::Ask, &folder);
                 let identity = session_tool_identity(Vendor::Codex, &delivery);
                 let note = delivery.guide.note().unwrap();
@@ -2001,7 +1947,7 @@ mod tests {
                     c.session_guide_digests.insert(Vendor::Codex, guide_digest(Some(&note)));
                 }
                 core.rewind.captured_for_test("reply");
-                core.start("kit", "reply", &pick(Vendor::Codex), "Debug this failing test".into(), vec![], true).unwrap();
+                core.start("kit", "reply", &pick(Vendor::Codex), "@debug this failing test".into(), vec![], true).unwrap();
                 note
             });
             let thread = until_message(&messages, "thread/resume").await;
@@ -2024,12 +1970,12 @@ mod tests {
         let first = engine(&dir, spawn);
         let note = first.with(|core| {
             set_screen(core, "en", Permissions::Ask);
-            conversation(core, Area::Chat, None, &folder, "/compact Debug this failing test");
+            conversation(core, Area::Chat, None, &folder, "/compact @debug this failing test");
             core.rewind.captured_for_test("reply");
-            core.start("kit", "reply", &pick(Vendor::Claude), "/compact Debug this failing test".into(), vec![], true).unwrap();
+            core.start("kit", "reply", &pick(Vendor::Claude), "/compact @debug this failing test".into(), vec![], true).unwrap();
             guide_note(core, Vendor::Claude, Area::Chat).unwrap()
         });
-        assert_eq!(claude_input(&messages).await, "/compact Debug this failing test", "a slash command is not preceded by anything");
+        assert_eq!(claude_input(&messages).await, "/compact @debug this failing test", "a slash command is not preceded by anything");
         first.with(|core| {
             assert_eq!(core.live["kit"].guide.pending.as_deref(), Some(note.as_str()));
             assert!(core.live["kit"].guide.digest.is_none() && core.convs["kit"].session_guide_digests.is_empty(), "not told yet");
@@ -2038,11 +1984,11 @@ mod tests {
             core.handle("kit", sid, EngineEvent::Text("slash reply".into()));
             assert!(core.convs["kit"].session_resource_digests.is_empty(), "resources still wait behind the slash command");
             let l = core.live.get_mut("kit").unwrap();
-            let next = first_input("How do I switch the theme?".into(), &mut l.kit_resources, &mut l.guide, None);
+            let next = first_input("How do I switch the theme?".into(), &mut l.kit_resources, &mut l.guide);
             assert!(next.starts_with(&note) && next.ends_with("How do I switch the theme?"), "{next}");
             assert!(next.contains("debug_KIT_INSTRUCTIONS"), "deferred kit instructions reach the ordinary message: {next}");
             assert!(l.guide.pending.is_none() && l.guide.digest.is_some(), "told now");
-            let again = first_input("And the language?".into(), &mut l.kit_resources, &mut l.guide, None);
+            let again = first_input("And the language?".into(), &mut l.kit_resources, &mut l.guide);
             assert_eq!(again, "And the language?", "told once");
 
             let sid = core.live["kit"].sid;
@@ -2051,7 +1997,7 @@ mod tests {
             assert_eq!(core.live["kit"].guide.pending.as_deref(), Some(note.as_str()), "the summary lost the line");
             assert!(core.convs["kit"].session_guide_digests.is_empty(), "a restart before the next message tells it too");
             let l = core.live.get_mut("kit").unwrap();
-            assert!(first_input("Next".into(), &mut l.kit_resources, &mut l.guide, None).starts_with(&note));
+            assert!(first_input("Next".into(), &mut l.kit_resources, &mut l.guide).starts_with(&note));
         });
         first.shutdown();
 
@@ -2061,9 +2007,9 @@ mod tests {
         let engine = engine(&dir, spawn);
         engine.with(|core| {
             set_screen(core, "en", Permissions::Ask);
-            conversation(core, Area::Chat, None, &folder, "Debug this failing test");
+            conversation(core, Area::Chat, None, &folder, "@debug this failing test");
             core.rewind.captured_for_test("reply");
-            core.start("kit", "reply", &pick(Vendor::Codex), "Debug this failing test".into(), vec![], true).unwrap();
+            core.start("kit", "reply", &pick(Vendor::Codex), "@debug this failing test".into(), vec![], true).unwrap();
         });
         until_message(&messages, "turn/start").await;
         engine.with(|core| {
@@ -2084,10 +2030,10 @@ mod tests {
         let engine = engine(&dir, spawn);
         let note = engine.with(|core| {
             set_screen(core, "en", Permissions::Ask);
-            conversation(core, Area::Chat, None, &folder, "Debug this failing test");
+            conversation(core, Area::Chat, None, &folder, "@debug this failing test");
             core.convs.get_mut("kit").unwrap().sessions.insert(Vendor::Codex, "native-history".into());
             core.rewind.captured_for_test("reply");
-            core.start("kit", "reply", &pick(Vendor::Codex), "Debug this failing test".into(), vec![], true).unwrap();
+            core.start("kit", "reply", &pick(Vendor::Codex), "@debug this failing test".into(), vec![], true).unwrap();
             guide_note(core, Vendor::Codex, Area::Chat).unwrap()
         });
         let turn = until_message(&messages, "turn/start").await;
@@ -2139,7 +2085,7 @@ mod tests {
         let engine = engine(&dir, spawn);
         let project = engine.add_project(&folder.to_string_lossy()).unwrap();
         engine.with(|core| {
-            conversation(core, Area::Project, Some(&project.id), &folder, "Debug this failing test");
+            conversation(core, Area::Project, Some(&project.id), &folder, "@debug this failing test");
             let (delivery, report) = core.choose_session_tools("kit", Vendor::Claude, Permissions::FullAccess, &folder);
             let crate::guide::Guide::Plugin { dir: plugin, .. } = &delivery.guide else { panic!("{:?}", delivery.guide) };
             assert_eq!(report.ids, ["debug"], "the kit's choice is the catalog's alone");
@@ -2163,9 +2109,9 @@ mod tests {
             let engine = engine(&dir, spawn);
             engine.with(|core| {
                 core.store.save_settings(&Settings { permissions: Some(permissions), ..Default::default() }).unwrap();
-                conversation(core, Area::Chat, None, &folder, "Debug this failing test");
+                conversation(core, Area::Chat, None, &folder, "@debug this failing test");
                 core.rewind.captured_for_test("reply");
-                core.start("kit", "reply", &pick(Vendor::Claude), "Debug this failing test".into(), vec![], true).unwrap();
+                core.start("kit", "reply", &pick(Vendor::Claude), "@debug this failing test".into(), vec![], true).unwrap();
                 assert_eq!(core.live["kit"].tool_kit.ids, ["debug"]);
             });
             let text = claude_input(&messages).await;
@@ -2173,7 +2119,7 @@ mod tests {
             assert!(text.contains("debug_KIT_INSTRUCTIONS"));
             assert!(!text.contains("design_KIT_INSTRUCTIONS"));
             assert!(!text.contains("SKILL.md"), "Chat never needs a catalog path outside its working folder");
-            assert!(text.len() < crate::tools::kits::CONTEXT_BUDGET + "Debug this failing test".len());
+            assert!(text.len() < crate::tools::kits::CONTEXT_BUDGET + "@debug this failing test".len());
             let recorded = args.lock().unwrap();
             let argv = &recorded[0].1;
             assert!(argv.windows(2).any(|a| a == ["--input-format", "stream-json"]));
@@ -2199,12 +2145,12 @@ mod tests {
         let engine = engine(&dir, spawn);
         let project = engine.add_project(&folder.to_string_lossy()).unwrap();
         engine.with(|core| {
-            conversation(core, Area::Project, Some(&project.id), &folder, "Design a landing page");
+            conversation(core, Area::Project, Some(&project.id), &folder, "@design a landing page");
             core.convs.get_mut("kit").unwrap().sessions.insert(Vendor::Claude, "native-history".into());
             core.catalog_store().set_enabled("debug", false).unwrap();
             prepare(&core.catalog_store(), &folder);
             core.rewind.captured_for_test("reply");
-            core.start("kit", "reply", &pick(Vendor::Claude), "Design a landing page".into(), vec![], true).unwrap();
+            core.start("kit", "reply", &pick(Vendor::Claude), "@design a landing page".into(), vec![], true).unwrap();
         });
         let text = claude_input(&messages).await;
         assert!(text.contains("replacing earlier catalog selections and paths"));
@@ -2232,9 +2178,9 @@ mod tests {
                 let (spawn, args, messages) = fake();
                 let engine = engine(&dir, spawn);
                 let project = engine.add_project(&folder.to_string_lossy()).unwrap();
-                let task = if change == "ids" { "Design a landing page" } else { "Debug this failure" };
+                let task = if change == "ids" { "@design a landing page" } else { "@debug this failure" };
                 engine.with(|core| {
-                    conversation(core, area, Some(&project.id), &folder, "Debug this failure");
+                    conversation(core, area, Some(&project.id), &folder, "@debug this failure");
                     let (delivery, report) = core.choose_session_tools("kit", Vendor::Claude, Permissions::FullAccess, &folder);
                     let identity = session_tool_identity(Vendor::Claude, &delivery);
                     let digest = resource_digest(claude_resources(area, &delivery).as_deref());
@@ -2281,9 +2227,9 @@ mod tests {
             let folder = dir.path().canonicalize().unwrap();
             let (spawn, args, messages) = fake();
             let engine = engine(&dir, spawn);
-            let task = if change == "ids" { "Design a landing page" } else { "Debug the next failure too" };
+            let task = if change == "ids" { "@design a landing page" } else { "@debug the next failure too" };
             engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug the failure");
+                conversation(core, Area::Chat, None, &folder, "@debug the failure");
                 core.shown = Some("kit".into());
                 let (delivery, report) = core.choose_session_tools("kit", Vendor::Claude, Permissions::FullAccess, &folder);
                 let identity = session_tool_identity(Vendor::Claude, &delivery);
@@ -2347,14 +2293,18 @@ mod tests {
                 let project = engine.add_project(&folder.to_string_lossy()).unwrap();
                 engine.with(|core| {
                     core.claude_flags.plugin_dir = plugin_dir;
-                    conversation(core, Area::Project, Some(&project.id), &folder, "Design a landing page");
+                    conversation(core, Area::Project, Some(&project.id), &folder, "@design a landing page");
                     if helper {
                         core.launch("kit", &pick(Vendor::Codex)).unwrap();
-                        core.start_helper("kit", "child".into(), json!({"title":"Design", "brief":"Design a landing page", "job":"build"}));
+                        core.start_helper(
+                            "kit",
+                            "child".into(),
+                            json!({"title":"@design", "brief":"@design a landing page", "job":"build"}),
+                        );
                         assert!(core.helpers.contains_key("child"));
                     } else {
                         core.rewind.captured_for_test("reply");
-                        core.start("kit", "reply", &pick(Vendor::Claude), "Design a landing page".into(), vec![], true).unwrap();
+                        core.start("kit", "reply", &pick(Vendor::Claude), "@design a landing page".into(), vec![], true).unwrap();
                     }
                 });
                 let text = claude_input(&messages).await;
@@ -2387,12 +2337,15 @@ mod tests {
                     let version = "X".repeat(crate::tools::kits::CONTEXT_BUDGET + 100);
                     core.catalog_store =
                         Some(catalog_items_versions(&folder, &[("design-large", "design", &version), ("design-small", "design", "")]));
-                    conversation(core, area, Some(&project.id), &folder, "Design a landing page");
+                    // Chat has no index, so the person names both; a project lists both and loads neither.
+                    let task =
+                        if area == Area::Chat { "A landing page with @design-large and @design-small" } else { "Design a landing page" };
+                    conversation(core, area, Some(&project.id), &folder, task);
                     if resumed {
                         core.convs.get_mut("kit").unwrap().sessions.insert(Vendor::Codex, "native-history".into());
                     }
                     core.rewind.captured_for_test("reply");
-                    core.start("kit", "reply", &pick(Vendor::Codex), "Design a landing page".into(), vec![], true).unwrap();
+                    core.start("kit", "reply", &pick(Vendor::Codex), task.into(), vec![], true).unwrap();
                     if area == Area::Chat {
                         assert_eq!(core.live["kit"].tool_kit.ids, ["design-small"]);
                     }
@@ -2441,14 +2394,14 @@ mod tests {
         let (spawn, args, messages) = fake();
         let engine = engine(&dir, spawn);
         engine.with(|core| {
-            conversation(core, Area::Chat, None, &folder, "Debug this failure");
+            conversation(core, Area::Chat, None, &folder, "@debug this failure");
             let c = core.convs.get_mut("kit").unwrap();
             c.sessions.insert(Vendor::Codex, "old-native-thread".into());
             c.messages.insert(0, Message::new("earlier-user".into(), Role::User, "Keep the earlier requirement".into(), 1));
             c.messages.insert(1, Message::new("earlier-answer".into(), Role::Assistant, "Earlier answer retained".into(), 1));
             c.messages[1].tool_kit = Some(crate::tools::kits::Report { ids: vec!["design".into()], ..Default::default() });
             core.rewind.captured_for_test("reply");
-            core.start("kit", "reply", &pick(Vendor::Codex), "Debug this failure".into(), vec![], true).unwrap();
+            core.start("kit", "reply", &pick(Vendor::Codex), "@debug this failure".into(), vec![], true).unwrap();
             assert_eq!(core.live["kit"].tool_kit.ids, ["debug"]);
         });
         let thread = until_message(&messages, "thread/resume").await;
@@ -2456,7 +2409,7 @@ mod tests {
         assert_eq!(thread["params"]["threadId"], "old-native-thread");
         assert!(!messages.lock().unwrap().iter().any(|(_, msg)| msg["method"] == "thread/start"));
         let sent = turn["params"]["input"][0]["text"].as_str().unwrap();
-        assert!(sent.contains("debug_KIT_INSTRUCTIONS") && sent.ends_with("Debug this failure"), "{sent}");
+        assert!(sent.contains("debug_KIT_INSTRUCTIONS") && sent.ends_with("@debug this failure"), "{sent}");
         assert!(!sent.contains("Earlier answer retained") && !sent.contains("Earlier conversation"), "native history is not replayed");
         assert!(!sent.contains("design_KIT_INSTRUCTIONS"));
         assert_eq!(args.lock().unwrap().len(), 1, "new native threads share the existing app-server process");
@@ -2475,7 +2428,7 @@ mod tests {
             let store = core.catalog_store();
             store.set_enabled("design", false).unwrap();
             prepare(&store, &folder);
-            conversation(core, Area::Project, Some(&project.id), &folder, "Debug this failure");
+            conversation(core, Area::Project, Some(&project.id), &folder, "@debug this failure");
             let (delivery, _) = core.choose_session_tools("kit", Vendor::Codex, Permissions::FullAccess, &folder);
             let resources = codex_resources(Area::Project, &delivery).unwrap();
             core.rewind.captured_for_test("reply");
@@ -2585,7 +2538,7 @@ mod tests {
         let (spawn, args, messages) = fake_backend(true, Some(effective.clone()));
         let engine = engine(&dir, spawn);
         engine.with(|core| {
-            conversation(core, Area::Chat, None, &folder, "Debug this failure");
+            conversation(core, Area::Chat, None, &folder, "@debug this failure");
             core.rewind.captured_for_test("reply");
             core.start("kit", "reply", &pick(Vendor::Codex), "WITH_RESOURCES".into(), vec![], true).unwrap();
         });
@@ -2684,12 +2637,12 @@ mod tests {
                 let (spawn, _, messages) = fake();
                 let engine = engine(&dir, spawn);
                 let project = engine.add_project(&folder.to_string_lossy()).unwrap();
-                let task = if change == "ids" { "Design a landing page" } else { "Debug this failure" };
+                let task = if change == "ids" { "@design a landing page" } else { "@debug this failure" };
                 engine.with(|core| {
-                    conversation(core, area, Some(&project.id), &folder, "Debug this failure");
+                    conversation(core, area, Some(&project.id), &folder, "@debug this failure");
                     let (delivery, report) = core.catalog_store().ready_kit_for(
                         Vendor::Codex,
-                        "Debug this failure",
+                        "@debug this failure",
                         Some(&folder),
                         area,
                         Permissions::FullAccess,
@@ -2766,7 +2719,7 @@ mod tests {
             let (spawn, args, messages) = fake();
             let engine = engine(&dir, spawn);
             engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug this failure");
+                conversation(core, Area::Chat, None, &folder, "@debug this failure");
                 let c = core.convs.get_mut("kit").unwrap();
                 c.sessions.insert(Vendor::Codex, "saved-native-thread".into());
                 let last = c.messages.last_mut().unwrap();
@@ -2778,7 +2731,7 @@ mod tests {
                     core.compact_now("kit").unwrap();
                 } else {
                     core.rewind.captured_for_test("reply");
-                    core.start("kit", "reply", &pick(Vendor::Codex), "Debug this failure".into(), vec![], true).unwrap();
+                    core.start("kit", "reply", &pick(Vendor::Codex), "@debug this failure".into(), vec![], true).unwrap();
                 }
                 assert_eq!(core.live["kit"].tool_kit.ids, ["debug"]);
             });
@@ -2790,7 +2743,7 @@ mod tests {
                 let turn = until_message(&messages, "turn/start").await;
                 let sent = turn["params"]["input"][0]["text"].as_str().unwrap();
                 assert!(!sent.contains("Earlier conversation"), "native history is never replayed as text");
-                assert!(sent.ends_with("Debug this failure"));
+                assert!(sent.ends_with("@debug this failure"));
             }
             assert!(!messages.lock().unwrap().iter().any(|(_, msg)| msg["method"] == "thread/start"));
             assert_eq!(args.lock().unwrap().len(), 1);
@@ -2810,9 +2763,9 @@ mod tests {
             core.warm_router();
             let spare = core.spare.as_ref().expect("Auto's Claude router is prepared").asked.clone();
             core.opts.ask = Some(Arc::new(|_| panic!("kit selection must never call a model")));
-            conversation(core, Area::Chat, None, &folder, "Debug this failure");
+            conversation(core, Area::Chat, None, &folder, "@debug this failure");
             core.rewind.captured_for_test("reply");
-            core.start("kit", "reply", &pick(Vendor::Codex), "Debug this failure".into(), vec![], true).unwrap();
+            core.start("kit", "reply", &pick(Vendor::Codex), "@debug this failure".into(), vec![], true).unwrap();
             assert_eq!(core.live["kit"].tool_kit.ids, ["debug"]);
             assert_eq!(core.live["kit"].tool_kit.method, "code");
             assert!(Arc::ptr_eq(&core.spare.as_ref().expect("kit selection leaves Auto's spare alone").asked, &spare));
@@ -2834,7 +2787,7 @@ mod tests {
             core.store.save_settings(&Settings { permissions: Some(Permissions::Plan), ..Default::default() }).unwrap();
             // The worker below holds the store lock; the session's own preparation must stay detached.
             core.synchronous_kit_checks = false;
-            conversation(core, Area::Chat, None, &folder, "Debug this failure");
+            conversation(core, Area::Chat, None, &folder, "@debug this failure");
             core.catalog_store().clear_prepared_for_test();
             core.catalog_store()
         });
@@ -2851,13 +2804,13 @@ mod tests {
         let prepared = catalog.clone();
         let worker = tokio::task::spawn_blocking(move || {
             entered.send(()).unwrap();
-            catalog.prepare_kit_for(Vendor::Codex, "Debug this failure", Some(&root), Area::Chat, Permissions::Plan, &[]);
+            catalog.prepare_kit_for(Vendor::Codex, "@debug this failure", Some(&root), Area::Chat, Permissions::Plan, &[]);
         });
         worker_entered.recv_timeout(Duration::from_secs(2)).unwrap();
         let started = std::time::Instant::now();
         engine.with(|core| {
             core.rewind.captured_for_test("reply");
-            core.start("kit", "reply", &pick(Vendor::Codex), "Debug this failure".into(), vec![], true).unwrap();
+            core.start("kit", "reply", &pick(Vendor::Codex), "@debug this failure".into(), vec![], true).unwrap();
             assert!(core.live["kit"].tool_kit.ids.is_empty(), "an unready scope starts without waiting for its snapshot");
         });
         assert!(started.elapsed() < Duration::from_secs(1), "synchronous snapshot I/O must not delay dispatch");
@@ -2902,7 +2855,7 @@ mod tests {
                     Area::Project,
                     Permissions::FullAccess,
                     None,
-                    "Design a website and measure devtools performance",
+                    "@design a website and measure devtools performance",
                     &folder,
                 );
                 let (delivery, damaged, io_failed) = delivery.verified_for_launch(vendor);
@@ -2923,11 +2876,11 @@ mod tests {
         let started = std::time::Instant::now();
         engine.with(|core| {
             core.convs.get_mut("kit").unwrap().messages.extend([
-                Message::new("sent".into(), Role::User, "Debug this failing test".into(), 1),
+                Message::new("sent".into(), Role::User, "@debug this failing test".into(), 1),
                 Message::new("answer".into(), Role::Assistant, String::new(), 2),
             ]);
             core.rewind.captured_for_test("answer");
-            core.start("kit", "answer", &pick(Vendor::Claude), "Debug this failing test".into(), vec![], true).unwrap();
+            core.start("kit", "answer", &pick(Vendor::Claude), "@debug this failing test".into(), vec![], true).unwrap();
         });
         let dispatch = started.elapsed();
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -2960,7 +2913,7 @@ mod tests {
             } else {
                 engine.with(|core| core.catalog_store())
             };
-            store.prepare_kit_for(Vendor::Codex, "Debug this failure", Some(&folder), Area::Chat, Permissions::FullAccess, &[]);
+            store.prepare_kit_for(Vendor::Codex, "@debug this failure", Some(&folder), Area::Chat, Permissions::FullAccess, &[]);
             store.wait_prepared_for_test();
             let installed = store.installed().len();
             engine.with(|core| {
@@ -2969,12 +2922,12 @@ mod tests {
                     core.store.save_settings(&Settings { permissions: Some(Permissions::Plan), ..Default::default() }).unwrap();
                     core.catalog_store().clear_prepared_for_test();
                 }
-                conversation(core, Area::Chat, None, &folder, "Debug this failure");
+                conversation(core, Area::Chat, None, &folder, "@debug this failure");
                 core.rewind.captured_for_test("reply");
             });
             let started = std::time::Instant::now();
             engine.with(|core| {
-                core.start("kit", "reply", &pick(Vendor::Codex), "Debug this failure".into(), vec![], true).unwrap();
+                core.start("kit", "reply", &pick(Vendor::Codex), "@debug this failure".into(), vec![], true).unwrap();
                 assert_eq!(core.live["kit"].tool_kit.ids.is_empty(), !ready);
             });
             let dispatch = started.elapsed();
@@ -3058,7 +3011,7 @@ mod tests {
             core.rewind.captured_for_test("reply");
             core.start("kit", "reply", &pick(Vendor::Codex), "Go on".into(), vec![], true).unwrap();
             assert!(core.live["kit"].resumed);
-            assert_eq!(core.live["kit"].tool_kit.ids, ["ponytail"]);
+            assert!(core.live["kit"].tool_kit.ids.is_empty(), "the index offers ponytail; a manifest alone loads nothing");
         });
         assert_eq!(until_message(&messages, "thread/resume").await["params"]["threadId"], "terminal-thread");
         let turn = until_message(&messages, "turn/start").await;
@@ -3078,14 +3031,14 @@ mod tests {
             let (spawn, _, messages) = fake();
             let engine = engine(&dir, spawn);
             engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug this failure");
+                conversation(core, Area::Chat, None, &folder, "@debug this failure");
                 let (delivery, report) = core.choose_session_tools("kit", Vendor::Codex, Permissions::FullAccess, &folder);
                 let c = core.convs.get_mut("kit").unwrap();
                 c.sessions.insert(Vendor::Codex, "keep-native-thread".into());
                 c.session_kits.insert(Vendor::Codex, ("keep-native-thread".into(), report.ids, delivery.server_identity()));
                 c.session_resource_digests.insert(Vendor::Codex, resource_digest(codex_resources(Area::Chat, &delivery).as_deref()));
                 if change_task {
-                    c.messages[0].text = "Design a layout".into();
+                    c.messages[0].text = "@design a layout".into();
                 } else if remove {
                     core.catalog_store().remove("design").unwrap();
                 } else {
@@ -3093,7 +3046,7 @@ mod tests {
                 }
                 prepare(&core.catalog_store(), &folder);
                 core.rewind.captured_for_test("reply");
-                let request = if change_task { "Design a layout" } else { "Debug this failure" };
+                let request = if change_task { "@design a layout" } else { "@debug this failure" };
                 core.start("kit", "reply", &pick(Vendor::Codex), request.into(), vec![], true).unwrap();
                 assert!(core.live["kit"].resumed);
                 assert_eq!(core.live["kit"].tool_kit.ids, [if change_task { "design" } else { "debug" }]);
@@ -3122,7 +3075,7 @@ mod tests {
             let project = engine.add_project(&folder.to_string_lossy()).unwrap();
             let identity = engine.with(|core| {
                 core.catalog_store = Some(server_catalog(&folder, "before"));
-                conversation(core, Area::Project, Some(&project.id), &folder, "Measure lighthouse performance");
+                conversation(core, Area::Project, Some(&project.id), &folder, "Measure lighthouse performance with @browser");
                 let (tools, report) = core.choose_session_tools("kit", Vendor::Codex, Permissions::FullAccess, &folder);
                 let identity = tools.server_identity().unwrap();
                 let c = core.convs.get_mut("kit").unwrap();
@@ -3187,7 +3140,7 @@ mod tests {
             let store = core.catalog_store();
             let (tools, report) = store.ready_kit_for(
                 Vendor::Codex,
-                "Measure lighthouse performance",
+                "Measure lighthouse performance with @browser",
                 Some(&folder),
                 Area::Project,
                 Permissions::FullAccess,
@@ -3229,7 +3182,7 @@ mod tests {
                 conversation(core, Area::Project, Some(&project.id), &folder, "Go on");
                 let (tools, report) = core.catalog_store().ready_kit_for(
                     Vendor::Codex,
-                    "Measure lighthouse performance",
+                    "Measure lighthouse performance with @browser",
                     Some(&folder),
                     Area::Project,
                     Permissions::FullAccess,
@@ -3275,7 +3228,7 @@ mod tests {
         let project = engine.add_project(&folder.to_string_lossy()).unwrap();
         engine.with(|core| {
             core.catalog_store = Some(server_catalog(&folder, "before"));
-            conversation(core, Area::Project, Some(&project.id), &folder, "Measure lighthouse performance");
+            conversation(core, Area::Project, Some(&project.id), &folder, "Measure lighthouse performance with @browser");
             let (tools, report) = core.choose_session_tools("kit", Vendor::Codex, Permissions::FullAccess, &folder);
             assert_eq!(report.ids, ["browser"]);
             let c = core.convs.get_mut("kit").unwrap();
@@ -3322,7 +3275,7 @@ mod tests {
             let (spawn, _, messages) = fake();
             let engine = engine(&dir, spawn);
             engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug this failure");
+                conversation(core, Area::Chat, None, &folder, "@debug this failure");
                 core.catalog_store().set_enabled("debug", false).unwrap();
                 core.catalog_store().set_enabled("design", false).unwrap();
                 let c = core.convs.get_mut("kit").unwrap();
@@ -3367,7 +3320,7 @@ mod tests {
             let (spawn, _, messages) = fake();
             let engine = engine(&dir, spawn);
             let old_identity = engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug this failure");
+                conversation(core, Area::Chat, None, &folder, "@debug this failure");
                 let (delivery, report) = core.choose_session_tools("kit", Vendor::Codex, Permissions::FullAccess, &folder);
                 let identity = delivery.server_identity().expect("verified kit has a server identity");
                 drop(delivery);
@@ -3385,7 +3338,7 @@ mod tests {
                 assert_eq!(core.live["kit"].tool_kit.ids, ["debug"]);
                 assert_eq!(core.live["kit"].kit_identity.as_ref(), Some(&identity));
                 core.rewind.captured_for_test("reply");
-                core.start("kit", "reply", &pick(Vendor::Codex), "Debug this failure".into(), vec![], true).unwrap();
+                core.start("kit", "reply", &pick(Vendor::Codex), "@debug this failure".into(), vec![], true).unwrap();
                 identity
             });
             let resumed = until_message(&messages, "thread/resume").await;
@@ -3396,10 +3349,10 @@ mod tests {
                 assert!(
                     sent.starts_with(RESOURCE_PREFIX)
                         && sent.contains("debug_KIT_INSTRUCTIONS_UPDATED")
-                        && sent.ends_with("Debug this failure")
+                        && sent.ends_with("@debug this failure")
                 );
             } else {
-                assert_eq!(sent, "Debug this failure", "unchanged resources need no repeated prefix");
+                assert_eq!(sent, "@debug this failure", "unchanged resources need no repeated prefix");
             }
             tokio::time::timeout(Duration::from_secs(2), async {
                 loop {
@@ -3428,7 +3381,7 @@ mod tests {
         let (spawn, _, messages) = fake();
         let engine = engine(&dir, spawn);
         engine.with(|core| {
-            conversation(core, Area::Chat, None, &folder, "Debug this failure");
+            conversation(core, Area::Chat, None, &folder, "@debug this failure");
             let (delivery, report) = core.choose_session_tools("kit", Vendor::Codex, Permissions::FullAccess, &folder);
             let old_identity = delivery.server_identity().unwrap();
             let digest = resource_digest(codex_resources(Area::Chat, &delivery).as_deref());
@@ -3469,8 +3422,8 @@ mod tests {
 
     #[tokio::test]
     async fn claude_blank_or_previous_task_warmup_reuses_the_process_and_reports_the_sent_task() {
-        for earlier in [None, Some("Design a landing page")] {
-            for task in ["Debug this failing test", "Meu app trava ao abrir"] {
+        for earlier in [None, Some("@design a landing page")] {
+            for task in ["@debug this failing test", "Meu app trava ao abrir, use faber:debug"] {
                 let dir = crate::workspace::TestRoot::new();
                 let folder = dir.path().canonicalize().unwrap();
                 let (spawn, args, messages) = fake();
@@ -3516,7 +3469,7 @@ mod tests {
         let store = server_catalog(&folder, "one");
         engine.with(|core| {
             core.catalog_store = Some(store.clone());
-            conversation(core, Area::Project, Some(&project.id), &folder, "Measure lighthouse performance");
+            conversation(core, Area::Project, Some(&project.id), &folder, "Measure lighthouse performance with @browser");
             let (tools, report) = core.choose_session_tools("kit", Vendor::Codex, Permissions::FullAccess, &folder);
             let c = core.convs.get_mut("kit").unwrap();
             c.sessions.insert(Vendor::Codex, "old-browser-thread".into());
@@ -3525,7 +3478,14 @@ mod tests {
         });
         std::fs::write(folder.join("tools/servers/browser/server.js"), "corrupted server").unwrap();
         store.set_enabled("debug", false).unwrap();
-        store.prepare_kit_for(Vendor::Codex, "Measure performance", Some(&folder), Area::Project, Permissions::FullAccess, &[]);
+        store.prepare_kit_for(
+            Vendor::Codex,
+            "Measure performance with @browser",
+            Some(&folder),
+            Area::Project,
+            Permissions::FullAccess,
+            &[],
+        );
         store.wait_prepared_for_test();
         assert_eq!(store.checked_statuses().get("browser").map(String::as_str), Some("error.tools.reinstall"));
         store.clear_prepared_for_test();
@@ -3546,7 +3506,7 @@ mod tests {
             let project = engine.add_project(&folder.to_string_lossy()).unwrap();
             engine.with(|core| {
                 core.catalog_store = Some(server_catalog(&folder, "one"));
-                conversation(core, Area::Project, Some(&project.id), &folder, "Measure lighthouse performance");
+                conversation(core, Area::Project, Some(&project.id), &folder, "Measure lighthouse performance with @browser");
                 let (tools, report) = core.choose_session_tools("kit", Vendor::Codex, Permissions::FullAccess, &folder);
                 let script = tools.servers[0].args[0].clone();
                 let c = core.convs.get_mut("kit").unwrap();
@@ -3595,7 +3555,7 @@ mod tests {
             core.convs.get_mut("kit").unwrap().messages.push(Message::new(
                 "sent".into(),
                 Role::User,
-                "Measure lighthouse performance".into(),
+                "Measure lighthouse performance with @browser".into(),
                 1,
             ));
             core.launch("kit", &pick(Vendor::Claude)).unwrap();
@@ -3615,7 +3575,7 @@ mod tests {
                 let (spawn, args, messages) = fake();
                 let engine = engine(&dir, spawn);
                 engine.with(|core| {
-                    conversation(core, Area::Chat, None, &folder, "Debug this failure");
+                    conversation(core, Area::Chat, None, &folder, "@debug this failure");
                     core.convs.get_mut("kit").unwrap().working_folder = None;
                     if off {
                         core.catalog_store().set_enabled("debug", false).unwrap();
@@ -3640,7 +3600,7 @@ mod tests {
                 assert_eq!(args.lock().unwrap().len(), 1, "a catalog install never suppresses preparation");
                 engine.with(|core| {
                     core.rewind.captured_for_test("reply");
-                    core.start("kit", "reply", &pick(vendor), "Debug this failure".into(), vec![], true).unwrap();
+                    core.start("kit", "reply", &pick(vendor), "@debug this failure".into(), vec![], true).unwrap();
                     assert_eq!(args.lock().unwrap().len(), 1, "sending the warm kit adds no cold process");
                 });
                 if vendor == Vendor::Codex {
@@ -3665,9 +3625,9 @@ mod tests {
                         core.catalog_store().set_enabled("debug", false).unwrap();
                         core.catalog_store().set_enabled("design", false).unwrap();
                     }
-                    conversation(core, Area::Chat, None, &folder, "Debug this failure");
+                    conversation(core, Area::Chat, None, &folder, "@debug this failure");
                     core.rewind.captured_for_test("reply");
-                    core.start("kit", "reply", &pick(vendor), "Debug this failure".into(), vec![], true).unwrap();
+                    core.start("kit", "reply", &pick(vendor), "@debug this failure".into(), vec![], true).unwrap();
                     assert_eq!(core.convs["kit"].messages.last().unwrap().tool_kit.is_some(), !empty);
                     assert_eq!(core.convs["kit"].messages.last().unwrap().acts.iter().any(|a| a.kind == crate::act::ActKind::Kit), !empty);
                     core.convs.get_mut("kit").unwrap().messages.push(Message::new("second".into(), Role::Assistant, String::new(), 2));
@@ -3688,9 +3648,9 @@ mod tests {
             let (spawn, _, _) = fake();
             let engine = engine(&dir, spawn);
             engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug this failure");
+                conversation(core, Area::Chat, None, &folder, "@debug this failure");
                 core.rewind.captured_for_test("reply");
-                core.start("kit", "reply", &pick(vendor), "Debug this failure".into(), vec![], true).unwrap();
+                core.start("kit", "reply", &pick(vendor), "@debug this failure".into(), vec![], true).unwrap();
                 assert!(core.convs["kit"].messages.last().unwrap().tool_kit.is_some());
                 core.retire("kit").unwrap().session.close();
                 core.convs.get_mut("kit").unwrap().messages.push(Message::new("second".into(), Role::Assistant, String::new(), 2));
@@ -3710,7 +3670,7 @@ mod tests {
             let (spawn, _, messages) = fake();
             let engine = engine(&dir, spawn);
             let server = engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug this failure");
+                conversation(core, Area::Chat, None, &folder, "@debug this failure");
                 core.convs.get_mut("kit").unwrap().working_folder = None;
                 core.warm_launch("kit", &pick(Vendor::Codex));
                 let server = core.codex.values().next().unwrap().clone();
@@ -3773,7 +3733,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_debugging_preparation_serves_a_new_design_task_without_preparing_that_task() {
-        for request in ["Create a website", "Crie um site"] {
+        for request in ["Create a website with @design", "Crie um site com faber:design"] {
             let dir = crate::workspace::TestRoot::new();
             let folder = dir.path().canonicalize().unwrap();
             let (spawn, _, messages) = fake();
@@ -4194,14 +4154,14 @@ mod tests {
             let engine = engine(&dir, spawn);
             let project = engine.add_project(&folder.to_string_lossy()).unwrap();
             engine.with(|core| {
-                conversation(core, Area::Project, Some(&project.id), &folder, "Debug this failure");
+                conversation(core, Area::Project, Some(&project.id), &folder, "@debug this failure");
                 core.launch("kit", &pick(caller)).unwrap();
                 let expected = vec!["debug"];
                 assert_eq!(core.live["kit"].tool_kit.ids, expected);
                 core.start_helper(
                     "kit",
                     "child".into(),
-                    json!({"title":"Design the page", "brief":"Design a landing page", "job":"build"}),
+                    json!({"title":"@design the page", "brief":"@design a landing page", "job":"build"}),
                 );
                 assert!(core.helpers.contains_key("child"), "the helper must launch, not merely compute a prospective selection");
                 assert_eq!(core.live["kit"].tool_kit.ids, expected);
@@ -4239,7 +4199,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn review_helper_hints_only_include_its_job_filtered_kit() {
+    async fn a_review_helper_gets_only_the_skills_its_job_allows() {
         let dir = crate::workspace::TestRoot::new();
         let folder = dir.path().canonicalize().unwrap();
         let (spawn, _, messages) = fake();
@@ -4265,9 +4225,13 @@ mod tests {
             assert!(core.helpers.contains_key("child"));
         });
         let text = claude_input(&messages).await;
-        let hint = text.lines().find(|line| line.contains("Likely skills for this turn:")).expect("review hint");
-        assert!(hint.contains("faber:systematic-debugging"), "{hint}");
-        assert!(!hint.contains("faber:stageshow") && !hint.contains("faber:test-driven-development"), "{hint}");
+        assert!(!text.contains("Likely skills for this turn:"), "no per-turn hint: {text}");
+        assert!(text.contains("systematic-debugging_KIT_INSTRUCTIONS") || text.contains("systematic-debugging/SKILL.md"), "{text}");
+        for excluded in ["stageshow", "test-driven-development"] {
+            for form in [format!("faber:{excluded};"), format!("{excluded}/SKILL.md"), format!("{excluded}_KIT_INSTRUCTIONS")] {
+                assert!(!text.contains(&form), "{form}: {text}");
+            }
+        }
         engine.shutdown();
     }
 
@@ -4290,7 +4254,7 @@ mod tests {
                 Area::Project,
                 Permissions::FullAccess,
                 Some(&project.id),
-                "Measure lighthouse performance",
+                "Measure lighthouse performance with @browser",
                 &folder,
                 Some("read"),
                 Some(&["browser".into()]),
@@ -4300,8 +4264,8 @@ mod tests {
                 "kit",
                 "child".into(),
                 json!({
-                    "title": "Design a landing page",
-                    "brief": "Design and debug the page. Measure lighthouse performance.",
+                    "title": "@design a landing page",
+                    "brief": "@design and @debug the page. Measure lighthouse performance with @browser.",
                     "job": "read",
                     "skills": ["design", "debug", "disabled-or-unknown", "browser"]
                 }),
@@ -4334,7 +4298,7 @@ mod tests {
                 conversation(core, Area::Project, Some(&project.id), &folder, "A task");
                 core.convs.get_mut("kit").unwrap().delegated_skills = vec!["debug".into()];
                 core.launch("kit", &pick(Vendor::Codex)).unwrap();
-                let mut input = json!({"title": "Debug and design", "brief": "Debug and design the page", "job": "read"});
+                let mut input = json!({"title": "@debug and @design", "brief": "@debug and @design the page", "job": "read"});
                 if let Some(ids) = skills {
                     input["skills"] = json!(ids);
                 }
@@ -4362,7 +4326,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_child_keeps_its_delegation_and_rechecks_it_for_the_index_and_hint() {
+    async fn a_child_keeps_its_delegation_and_rechecks_it_for_the_index() {
         let dir = crate::workspace::TestRoot::new();
         let folder = dir.path().canonicalize().unwrap();
         let (spawn, _, _) = fake();
@@ -4376,7 +4340,7 @@ mod tests {
                     "kit",
                     NewSession {
                         title: "Child".into(),
-                        brief: "Debug this failure and design a landing page".into(),
+                        brief: "@debug this failure and @design a landing page".into(),
                         ai: crate::sibling::Ai::Named(Vendor::Codex),
                         model: None,
                         effort: None,
@@ -4398,10 +4362,6 @@ mod tests {
                 let index = delivery.project_skill_descriptions(Vendor::Codex).unwrap_or_default();
                 assert_eq!(index.contains("faber:debug;"), enabled);
                 assert!(!index.contains("faber:design;"));
-                let live = core.live.get_mut("kit").unwrap();
-                let hint = turn_hint(&store, &core.convs[&child], live);
-                assert_eq!(hint.is_some(), enabled);
-                assert_eq!(live.last_hint_ids, if enabled { &["debug"][..] } else { &[][..] });
             }
         });
         engine.shutdown();
@@ -4418,7 +4378,7 @@ mod tests {
             let (finished, ended) = std::sync::mpsc::channel();
             let gate = Arc::new(std::sync::Barrier::new(2));
             engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug the failure");
+                conversation(core, Area::Chat, None, &folder, "@debug the failure");
                 let c = core.convs.get_mut("kit").unwrap();
                 c.working_folder = None;
                 c.sessions.insert(Vendor::Claude, "native-history".into());
@@ -4501,7 +4461,7 @@ mod tests {
         let (finished, ended) = std::sync::mpsc::channel();
         let gate = Arc::new(std::sync::Barrier::new(2));
         let server = engine.with(|core| {
-            conversation(core, Area::Chat, None, &folder, "Debug the failure");
+            conversation(core, Area::Chat, None, &folder, "@debug the failure");
             core.convs.get_mut("kit").unwrap().working_folder = None;
             core.warm_launch("kit", &pick(Vendor::Codex));
             let server = core.codex.values().next().unwrap().clone();
@@ -4541,11 +4501,11 @@ mod tests {
         let (finished, ended) = std::sync::mpsc::channel();
         let gate = Arc::new(std::sync::Barrier::new(2));
         engine.with(|core| {
-            conversation(core, Area::Project, Some(&project.id), &folder, "Debug the failure");
+            conversation(core, Area::Project, Some(&project.id), &folder, "@debug the failure");
             core.launch("kit", &pick(Vendor::Claude)).unwrap();
             core.synchronous_kit_checks = false;
             core.kit_check_hook = Some((started, gate.clone(), finished));
-            core.start_helper("kit", "rejected-child".into(), json!({"title":"Design", "brief":"Design a landing page"}));
+            core.start_helper("kit", "rejected-child".into(), json!({"title":"@design", "brief":"@design a landing page"}));
         });
         checked_signal(&entered).await;
         let (child_cli, parent_cli) =
@@ -4566,11 +4526,11 @@ mod tests {
             core.opts.clis.insert(Vendor::Claude, parent_cli);
             core.synchronous_kit_checks = true;
             for call in ["first-child", "second-child", "third-child"] {
-                core.start_helper("kit", call.into(), json!({"title":"Design", "brief":"Design a landing page"}));
+                core.start_helper("kit", call.into(), json!({"title":"@design", "brief":"@design a landing page"}));
             }
             assert_eq!(core.helpers.len(), 3, "a rejected pending helper consumes none of the three slots");
             assert_eq!(
-                core.launch_helper("kit", "fourth-child", &json!({"title":"Design", "brief":"Design a landing page"}), None),
+                core.launch_helper("kit", "fourth-child", &json!({"title":"@design", "brief":"@design a landing page"}), None),
                 Err("three helpers are already working; wait for one to finish")
             );
         });
@@ -4588,7 +4548,7 @@ mod tests {
             let (finished, ended) = std::sync::mpsc::channel();
             let gate = Arc::new(std::sync::Barrier::new(2));
             engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug the failure");
+                conversation(core, Area::Chat, None, &folder, "@debug the failure");
                 core.convs.get_mut("kit").unwrap().working_folder = None;
                 if draft {
                     core.draft = Some("kit".into());
@@ -4626,7 +4586,7 @@ mod tests {
         let (finished, ended) = std::sync::mpsc::channel();
         let gate = Arc::new(std::sync::Barrier::new(2));
         engine.with(|core| {
-            conversation(core, Area::Chat, None, &folder, "Debug the failure");
+            conversation(core, Area::Chat, None, &folder, "@debug the failure");
             let c = core.convs.get_mut("kit").unwrap();
             c.working_folder = None;
             c.sessions.insert(Vendor::Claude, "native-history".into());
@@ -4680,7 +4640,7 @@ mod tests {
             let (finished, ended) = std::sync::mpsc::channel();
             let gate = Arc::new(std::sync::Barrier::new(2));
             engine.with(|core| {
-                conversation(core, Area::Chat, None, &folder, "Debug the failure");
+                conversation(core, Area::Chat, None, &folder, "@debug the failure");
                 core.convs.get_mut("kit").unwrap().working_folder = None;
                 core.opts.clis.remove(&Vendor::Codex);
                 core.synchronous_kit_checks = false;
@@ -4692,8 +4652,8 @@ mod tests {
                     recovery::Transfer {
                         reply: "reply".into(),
                         pick: pick.clone(),
-                        request: "Debug the failure".into(),
-                        text: "Debug the failure".into(),
+                        request: "@debug the failure".into(),
+                        text: "@debug the failure".into(),
                         images: vec![],
                         by_hand: false,
                         approved: None,
@@ -4708,7 +4668,7 @@ mod tests {
                     core.recover("kit", false).unwrap();
                     assert!(core.transfers["kit"].retried, "the fallback has consumed the reply's one recovery attempt");
                 } else {
-                    core.dispatch("kit", "reply", &pick, "Debug the failure".into(), vec![], false).unwrap();
+                    core.dispatch("kit", "reply", &pick, "@debug the failure".into(), vec![], false).unwrap();
                 }
             });
             checked_signal(&entered).await;
@@ -4763,7 +4723,7 @@ mod tests {
                 sampled.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
                 Ok(crate::worker_memory::Snapshot { used: 0, total: 16 << 30, available: 4 << 30 })
             }));
-            conversation(core, Area::Project, Some(&project.id), &folder, "Debug the failure");
+            conversation(core, Area::Project, Some(&project.id), &folder, "@debug the failure");
             core.convs.get_mut("kit").unwrap().messages[0].wake = Some(Wake::of("wake.keepGoing"));
             core.dispatch("kit", "reply", &pick(Vendor::Claude), "UNATTENDED_TURN_READY".into(), vec![], false).unwrap();
         });
@@ -4773,9 +4733,9 @@ mod tests {
             assert!(!core.workers_waiting());
             assert!(core.worker_memory.admitted.is_empty());
             assert!(core.kit_checks.is_empty());
-            core.start_helper("kit", "helper-call".into(), json!({"title":"Design", "brief":"Design a landing page"}));
+            core.start_helper("kit", "helper-call".into(), json!({"title":"@design", "brief":"@design a landing page"}));
         });
-        input_with(&messages, "Design a landing page").await;
+        input_with(&messages, "@design a landing page").await;
         assert_eq!(samples.load(std::sync::atomic::Ordering::Acquire), 2, "helper passes memory admission and kit check in one cycle");
         engine.with(|core| {
             assert!(!core.workers_waiting());

@@ -1516,7 +1516,6 @@ mod tests {
                     kit_resources: None,
                     kit_index_note: None,
                     kit_index_in_input: false,
-                    last_hint_ids: Vec::new(),
                     project_stacks: Vec::new(),
                     kit_disabled_servers: Vec::new(),
                     group_files: None,

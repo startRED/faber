@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 
-const TASK: &str = "Debug this failing test.";
+const TASK: &str = "@debug this failing test.";
 const DEBUG: &str = "---\nname: debug\ndescription: Debug failures.\n---\nDEBUG_KIT_INSTRUCTIONS";
 
 fn skill(id: &str, job: &str, body: &str) -> Item {
@@ -51,49 +51,61 @@ fn skills(root: &Path) -> Store {
     store
 }
 
-#[test]
-fn project_manifest_stack_only_widens_task_matches() {
-    let dir = tempfile::tempdir().unwrap();
-    let body = "---\nname: prisma-client-api\n---\nDatabase instructions.";
-    let item = skill("prisma-client-api", "database", body);
-    let store = Store::with_catalog(&dir.path().join("data"), vec![item.clone()]);
-    install_skill(&store, &item, body, dir.path());
-    let project = dir.path().join("project");
-    std::fs::create_dir(&project).unwrap();
-    let select = |task| store.kit_for(Vendor::Codex, task, Some(&project), Area::Project, Permissions::FullAccess, &[]).1.ids;
+/// A stack skill reaches the model's index only when the project's manifests or marker files name its stack; the words of
+/// the request never select it (R601).
+fn prisma_indexed(store: &Store, project: &Path, task: &str) -> bool {
+    let (kit, report) = store.kit_for(Vendor::Codex, task, Some(project), Area::Project, Permissions::FullAccess, &[]);
+    assert!(report.ids.is_empty(), "{task}: no word picks a skill: {:?}", report.ids);
+    kit.verified_for_launch(Vendor::Codex)
+        .0
+        .project_skill_descriptions(Vendor::Codex)
+        .is_some_and(|index| index.contains("faber:prisma-client-api;"))
+}
 
-    let baseline = select("Optimize database queries");
-    assert!(baseline.is_empty());
-    std::fs::write(project.join("package.json"), r#"{"description":"prisma","dependencies":{"unknown-prisma":"1"}}"#).unwrap();
-    assert_eq!(select("Optimize database queries"), baseline);
-    std::fs::write(project.join("package.json"), r#"{"dependencies":{"prisma":"1"}}"#).unwrap();
-    assert_eq!(select("Optimize database queries"), ["prisma-client-api"]);
-    assert!(select("Improve frontend layout").is_empty());
+fn prisma_store(dir: &Path) -> (Store, std::path::PathBuf) {
+    let body = "---
+name: prisma-client-api
+---
+Database instructions.";
+    let item = skill("prisma-client-api", "database", body);
+    let store = Store::with_catalog(&dir.join("data"), vec![item.clone()]);
+    install_skill(&store, &item, body, dir);
+    let project = dir.join("project");
+    std::fs::create_dir(&project).unwrap();
+    (store, project)
 }
 
 #[test]
-fn project_python_dependencies_widen_only_requested_stack_tools() {
+fn project_manifest_stack_only_widens_the_index() {
     let dir = tempfile::tempdir().unwrap();
-    let body = "---\nname: prisma-client-api\n---\nDatabase instructions.";
-    let item = skill("prisma-client-api", "database", body);
-    let store = Store::with_catalog(&dir.path().join("data"), vec![item.clone()]);
-    install_skill(&store, &item, body, dir.path());
-    let project = dir.path().join("project");
-    std::fs::create_dir(&project).unwrap();
-    let select = |task| store.kit_for(Vendor::Codex, task, Some(&project), Area::Project, Permissions::FullAccess, &[]).1;
-    let baseline = select("Optimize database queries");
+    let (store, project) = prisma_store(dir.path());
+    assert!(!prisma_indexed(&store, &project, "Optimize prisma database queries"));
+    std::fs::write(project.join("package.json"), r#"{"description":"prisma","dependencies":{"unknown-prisma":"1"}}"#).unwrap();
+    assert!(!prisma_indexed(&store, &project, "Optimize prisma database queries"));
+    std::fs::write(project.join("package.json"), r#"{"dependencies":{"prisma":"1"}}"#).unwrap();
+    assert!(prisma_indexed(&store, &project, "Optimize database queries"));
+    assert!(prisma_indexed(&store, &project, "Improve frontend layout"), "the index is the same whatever the request");
+}
+
+#[test]
+fn project_python_dependencies_and_marker_files_widen_the_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, project) = prisma_store(dir.path());
     for manifest in [
-        "[project]\ndependencies = ['unknown', 'prisma>=1']\n",
-        "[project.optional-dependencies]\nrender = ['unknown', 'prisma[client]>=1; python_version > \"3.9\"']\n",
+        "[project]
+dependencies = ['unknown', 'prisma>=1']
+",
+        "[project.optional-dependencies]
+render = ['unknown', 'prisma[client]>=1; python_version > \"3.9\"']
+",
     ] {
         std::fs::write(project.join("pyproject.toml"), manifest).unwrap();
-        assert_eq!(select("Optimize database queries").ids, ["prisma-client-api"]);
-        assert_eq!(select("Improve frontend layout").ids, baseline.ids);
-        assert_eq!(
-            store.shortlist("Optimize database queries", Some(&project), Area::Project, Permissions::FullAccess, &[]).jobs,
-            ["database"]
-        );
+        assert!(prisma_indexed(&store, &project, "Optimize database queries"), "{manifest}");
     }
+    std::fs::remove_file(project.join("pyproject.toml")).unwrap();
+    assert!(!prisma_indexed(&store, &project, "Optimize database queries"));
+    std::fs::write(project.join("schema.prisma"), "ignored contents").unwrap();
+    assert!(prisma_indexed(&store, &project, "hello"));
 }
 
 #[test]
@@ -408,7 +420,7 @@ async fn internal_claude_requests_never_load_catalog_descriptions_or_extra_read_
 fn a_helper_task_gets_its_own_kit_and_disabled_or_removed_items_never_enter_a_fresh_session() {
     let dir = tempfile::tempdir().unwrap();
     let store = skills(dir.path());
-    let (caller, caller_report) = store.kit("Design a new layout", None, Area::Project, Permissions::FullAccess, &[]);
+    let (caller, caller_report) = store.kit("@design a new layout", None, Area::Project, Permissions::FullAccess, &[]);
     let (helper, helper_report) = store.kit(TASK, None, Area::Project, Permissions::FullAccess, &[]);
     assert_eq!(caller_report.ids, ["design"]);
     assert_eq!(helper_report.ids, ["debug"]);
@@ -503,7 +515,7 @@ fn server_fixture(item: &mut Item, root: &Path) -> (std::path::PathBuf, std::col
 
 #[tokio::test]
 async fn a_checked_two_level_server_tree_starts_through_both_fake_native_sessions_and_removes_together() {
-    let task = "Benchmark browser performance with devtools";
+    let task = "Benchmark browser performance with @measure";
     for vendor in [Vendor::Claude, Vendor::Codex] {
         let (item, archives) = crate::tools::pinned_tree_fixture(Value::Null, &[]);
         let source = crate::tools::tree_source(archives);
@@ -539,12 +551,12 @@ async fn a_checked_two_level_server_tree_starts_through_both_fake_native_session
 }
 
 #[tokio::test]
-async fn each_admitted_server_is_picked_for_its_task_and_keeps_its_reviewed_session_boundaries() {
+async fn each_admitted_server_joins_when_named_and_keeps_its_reviewed_session_boundaries() {
     for (id, task, chat_safe) in [
-        ("chrome-devtools", "Benchmark browser performance with devtools", false),
-        ("playwright-mcp", "Automate browser tests with Playwright", false),
-        ("sequential-thinking", "Plan the project step by step with sequential thinking", true),
-        ("context7", "Look up library docs with Context7", true),
+        ("chrome-devtools", "Benchmark browser performance with @chrome-devtools", false),
+        ("playwright-mcp", "Automate browser tests with @playwright-mcp", false),
+        ("sequential-thinking", "Plan the project step by step with @sequential-thinking", true),
+        ("context7", "Look up library docs with @context7", true),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let mut item = faber_engine::tools::find(id).expect("each audited server is listed").clone();
@@ -596,7 +608,7 @@ async fn each_admitted_server_is_picked_for_its_task_and_keeps_its_reviewed_sess
                     .0
                     .servers
                     .is_empty(),
-                "{id}: a project switch wins over task selection"
+                "{id}: a project switch wins over a named server"
             );
         }
         store.set_enabled(id, false).unwrap();
@@ -613,7 +625,7 @@ async fn each_admitted_server_is_picked_for_its_task_and_keeps_its_reviewed_sess
 
 #[tokio::test]
 async fn the_kept_server_installs_and_reaches_both_native_sessions_until_switched_off_or_removed() {
-    let task = "Benchmark browser performance with devtools";
+    let task = "Benchmark browser performance with @chrome-devtools";
     for vendor in [Vendor::Claude, Vendor::Codex] {
         let dir = tempfile::tempdir().unwrap();
         let mut item = faber_engine::tools::find("chrome-devtools").unwrap().clone();
@@ -703,7 +715,7 @@ fn chat_servers_require_an_explicit_review_and_never_cross_guarded_modes_or_proj
     for (item, (archive, packages)) in items.iter().zip(&fixtures) {
         store.install_sources(item, archive, packages).unwrap();
     }
-    let task = "Benchmark browser performance with devtools";
+    let task = "Benchmark browser performance with @reviewed and @not-reviewed";
     for area in [Area::Chat, Area::Project] {
         for permissions in [Permissions::FullAccess, Permissions::Ask, Permissions::Auto, Permissions::Isolated] {
             let (kit, _) = store.kit(task, None, area, permissions, &[]);

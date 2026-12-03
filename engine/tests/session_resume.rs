@@ -200,7 +200,7 @@ async fn guide_and_kit_digests_wait_for_a_reply_and_retry_the_same_native_sessio
         let catalog = faber_engine::tools::Store::with_catalog(dir.path(), vec![item.clone()]);
         // Keep a verified fixture snapshot alive across engine restarts; catalog preparation runs in the background.
         let (_kit, report) =
-            catalog.kit_for(Vendor::Codex, "Debug this failing test.", None, Area::Chat, faber_engine::model::Permissions::Ask, &[]);
+            catalog.kit_for(Vendor::Codex, "@debug this failing test.", None, Area::Chat, faber_engine::model::Permissions::Ask, &[]);
         assert_eq!(report.ids, ["debug"]);
         let native = if vendor == Vendor::Claude { "kit-session" } else { "kit-thread" };
         let saved = json!({
@@ -257,7 +257,7 @@ async fn guide_and_kit_digests_wait_for_a_reply_and_retry_the_same_native_sessio
             )
             .unwrap();
             engine.set_catalog_items(vec![item.clone()]);
-            let mut request = send(Some("retry-kit"), "Debug this failing test.", Effort::High);
+            let mut request = send(Some("retry-kit"), "@debug this failing test.", Effort::High);
             request.choice.vendor = vendor.name().into();
             engine.send(request).unwrap();
             let reply = finished(&mut rx).await;

@@ -108,7 +108,6 @@ impl Core {
         // The summary replaces a first input that told the session of Faber's guide (Claude Code, a resumed Codex thread); a new
         // Codex thread's instructions are kept.
         if let Some(l) = self.live.get_mut(conv) {
-            l.last_hint_ids.clear();
             let guide_compacted = l.guide.compacted();
             let rearm_index = l.kit_index_in_input && l.kit_index_note.is_some();
             if rearm_index {

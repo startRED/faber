@@ -99,8 +99,8 @@ These mechanisms do not add up to a cheaper total yet. Measured end to end on ei
 
 <br />
 
-- **A small context.** From the Catalog, a session gets at most six skills and tool servers picked for the task; in
-  Projects the other skills are a short index it can open. Faber's own standing instructions have a size budget that
+- **A small context.** From the Catalog, a session loads at most six skills and tool servers, the ones you pinned or
+  named; in Projects the other skills are a short index the AI chooses from. Faber's own standing instructions have a size budget that
   a test enforces. Faber's browser rereads a page as only what changed.
 - **Waiting costs no tokens.** A timer follows the pull request a project conversation opened, and quota is read by
   local commands, not by a model (one tiny fallback request on Claude Code aside).

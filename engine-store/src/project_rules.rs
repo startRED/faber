@@ -781,33 +781,34 @@ pub fn refresh_cached(project: &Path, previous: Option<&Record>) -> Result<(Reco
     Ok((Record { version: RULES_VERSION, sources, hash: hash(text.as_bytes()) }, facts))
 }
 
-pub const STACKS: &[(&str, &str)] = &[
-    ("swift", "swift swiftui"),
-    ("flutter", "flutter dart"),
-    ("expo", "expo"),
-    ("react-native", "react-native"),
-    ("compose", "compose jetpack"),
-    ("prisma", "prisma"),
-    ("firestore", "firestore firebase"),
-    ("postgres", "postgres postgresql supabase sql"),
-    ("stripe", "stripe"),
-    ("cloudflare", "cloudflare wrangler"),
-    ("auth0", "auth0"),
-    ("android", "android jetpack"),
-    ("godot", "godot gdscript"),
-    ("unity", "unity"),
-    ("roblox", "roblox luau"),
-    ("minecraft", "minecraft neoforge fabric"),
-    ("unreal", "unreal ue5"),
-    ("bevy", "bevy"),
-    ("love2d", "love2d love2d-core"),
-    ("phaser", "phaser"),
-    ("pixijs", "pixijs"),
-    ("threejs", "threejs three.js"),
+/// The stack names a manifest dependency or a marker file can give a project; a request's words never add one (R601).
+pub const STACKS: &[&str] = &[
+    "swift",
+    "flutter",
+    "expo",
+    "react-native",
+    "compose",
+    "prisma",
+    "firestore",
+    "postgres",
+    "stripe",
+    "cloudflare",
+    "auth0",
+    "android",
+    "godot",
+    "unity",
+    "roblox",
+    "minecraft",
+    "unreal",
+    "bevy",
+    "love2d",
+    "phaser",
+    "pixijs",
+    "threejs",
 ];
 
 pub fn known_stack(name: &str) -> Option<&'static str> {
-    STACKS.iter().find_map(|(stack, _)| (*stack == name).then_some(*stack))
+    STACKS.iter().copied().find(|stack| *stack == name)
 }
 
 #[cfg(test)]

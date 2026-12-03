@@ -5,7 +5,7 @@ Stageshow's [optional demos](../product/frontend.md#evidence-and-limits) use Mor
 Faber's [frontend](../product/frontend.md), [media](../product/media.md) and workflow proof skills ride its guide without cards or switches.
 [Roblox pipeline](../product/roblox.md) cards appear in searches and their own filter, and copy requests for Projects.
 
-Installed browser tools match performance requests by intent within existing permission, project and on/off boundaries.
+The model chooses catalog skills from the session index (R601); servers join a kit when pinned, named or delegated.
 
 Catalog is beside Chat and Projects (R344), replacing tool controls in Settings. It has no composer, project instructions or AI picker.
 
@@ -62,8 +62,8 @@ A plugin is one checked item containing skills, slash-command prompts, subagent 
 servers. Its card summarizes the parts and names delivery limits; its detail lists each part and its access. Commands
 guide the project agent within its current permissions; subagents inherit those permissions; servers need Full access.
 The Claude Code limit line appears only for a plugin that has a command or subagent, with Claude connected and its flags
-already read. A plugin's parts have no intent words of their own: a task that matches the plugin's job loads all its skills
-and servers together, within the same six-item budget as other items.
+already read. A plugin's skills are listed in the index like other skills; naming the plugin (`@plugin`) or pinning it loads its skills and
+servers together, within the same six-item budget as other items.
 A bundled server requires Node before Install, like a standalone server. Plugins stay out of the Skills filter.
 Install, On/Off, Remove and Undo apply to the whole plugin through the existing store, lock, ledger and journal;
 parts never acquire independent installation rows or switches. Installed opens the parent plugin detail.
@@ -73,7 +73,7 @@ when the installed CLI declares its plugin flag. Otherwise the card and detail s
 unavailable and skills use the existing instruction fallback. Codex skills keep their existing delivery; subagents
 use checked role TOML files through per-session agent configuration. Codex gets no plugin slash-command prompts,
 which the card and detail say plainly. Faber never writes personal command/agent folders or CLI configuration.
-Chat receives only task-picked catalog skill text, including plugin skills; plugin commands and agents stay in Projects.
+Chat receives only pinned or named catalog skill text, including plugin skills; plugin commands and agents stay in Projects.
 Bundled servers use the existing project picker and saved preferences with namespaced identities. Turning the parent
 off disables their project switches without replacing saved choices. Every plugin source folder and delivered part is
 checked again before use; hooks, binaries, shipped scripts, postinstall and unsupported parts keep a candidate out.
@@ -89,22 +89,33 @@ record precedes the file move; interrupted restores complete before launch pruni
 save leaves the recoverable copy and intent in place. Only the latest manual removal is shown for Undo; opening Catalog or restarting
 the engine expires unreachable copies after recovery. An agent removal uses this same Undo notice and retains its prior on/off choice; its receipt survives opening Catalog so the person can reach Undo, then expires at engine restart. Restoring one offers the next pending agent removal through that same notice, without reopening Catalog. Disabled copies are checked by name, ledger and folder type on
 launch; their files are hashed when enabling. Future sessions in Chat and Projects follow the saved choice and existing
-permission boundaries. The session kit selects verified installed instructions and servers for each task; Claude
-Projects also discovers descriptions of all enabled catalog skills. Chat receives only selected catalog instructions,
+permission boundaries. The session kit loads verified pinned, named and runtime items and servers; Projects list every
+enabled catalog skill in the index for the model to choose. Chat receives only selected catalog instructions,
 never personal or external plugin skills; servers there need an explicit file-free, setup-free catalog review and Full access.
 Existing conversation kits retain their checked files; these choices apply to new sessions.
 
 Every shipped item has one hand-written `catalog.name.*` name in each of the five locales. Cards, details, installed
 catalog rows, removal messages, conversation work logs and the context panel's list of a conversation's tools use that same source; CLI aliases remain a separate detail.
-Usage profiles describe `use_when` and `not_when`; text is hardened against injected instructions. Hard stack gates use project Facts and stack labels in the request.
-Projects receive a frozen, domain-grouped index capped at 6,000 bytes (about 1,500 tokens), ordered by pins, active stack and job diversity. Codex and Antigravity read unpinned skill files on demand; Chat keeps bounded verified inline
-instructions without external file reads or per-turn hints. Questions about tools in English, Portuguese, Spanish, French and German
-suppress all skill bodies, including pinned items, and hints. Phase-deduplicated soft hints require no extra AI calls, work with Auto or manual model
-choice, and stay outside session identity and cache keys. Compaction re-arms hints and input-delivered indexes.
+Usage profiles describe `use_when` and `not_when`; text is hardened against injected instructions. Hard stack gates use
+the project's manifest dependencies and fixed marker files (`project.godot`, `pubspec.yaml`, `schema.prisma`,
+`wrangler.toml`...), never words in the request.
+The model chooses catalog skills (R601). Projects receive a frozen, domain-grouped index capped at 6,000 bytes (about
+1,500 tokens), ordered by pins, active stack and job diversity; it is the same for every request of a project, so prompt
+caches stay warm, and compaction re-arms it where it went in input. Its header tells the model to choose by each line's
+use and not parts and that a question about these tools is answered from the index without loading any. Codex and
+Antigravity read skill files on demand; Chat keeps bounded verified inline instructions without external file reads.
+Faber loads a skill itself only when pinned, named by the person or delegated, and an installed runtime joins every
+session; it adds no per-turn hint and offers to install only a named, uninstalled item. A name is `@name` or `faber:name`,
+with the item's id, the short name its skill is listed under, or its plugin; a skill's own id with a hyphen or a digit
+also counts bare (`systematic-debugging`). `/name` and backticks are not names (a slash is the CLI's own command or a
+route, backticks hold code), and a server always needs the mark, so no process starts from a word in pasted text. A pin
+or a name loads whatever the project's stack; the index holds as many lines as fit in its 6,000 bytes, pins first, and
+a skill left out of it still loads when named in Chat or pinned.
 
-Helpers and child conversations receive at most eight validated skills, intersected with any parent delegated skill limit, the live verified, enabled
-scope and current permissions, with job-aware filtering. Delegating a late MCP need preserves the leader's prompt cache.
-Matching uses cached manifest stacks in memory, with no hot-path disk I/O. This adds no process, timer or persistent DOM.
+A helper or child conversation gets the eligible set its parent may pass on (the leader may narrow it to at most eight
+names), intersected with any parent delegated limit, the live verified, enabled scope, current permissions and its role,
+and chooses from its own index. Delegating a late MCP need preserves the leader's prompt cache.
+Stack gates read cached manifest stacks and a fixed list of file names. This adds no process, timer or persistent DOM.
 
 Updates, the update check and repairs: [Catalog updates](catalog-updates.md).
 

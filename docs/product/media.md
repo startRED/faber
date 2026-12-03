@@ -50,14 +50,13 @@ scores (DNSMOS through speechmos on the processor; UTMOSv2 and Audiobox Aestheti
 cannot run is written as not run and the agent goes on; it never stops the job. The scores stay advisory until they
 are calibrated on known good and bad examples. `report.md` lists each problem with its exact time for the reviewer.
 
-## Kit matching
+## Kit choice
 
-Requests about narration, voice-over, music, sound effects, podcasts or audiobooks in the five screen languages carry
-the `audio` job (`engine-projects/src/tools/kits/matching.rs`), so catalog items of that job join the kit on their own.
-A video or page without sound does not. Audio runtimes are installed on demand through Catalog, from their original
-sources with exact sizes and SHA-256 pins. The session kit lists each selected capability, absolute command and licence;
-the skills use the installed one first. Processor tools join audio jobs; CUDA tools join only when the cached available
-video memory fits. Unknown memory keeps them out. See [catalog design](../design/catalog.md#audio-runtimes).
+The model picks audio catalog skills from the session's index (R601); Faber no longer guesses them from words about
+sound. Audio runtimes are installed on demand through Catalog, from their original sources with exact sizes and SHA-256
+pins. Installed runtimes join every eligible kit: it lists each capability, absolute command and licence, and the skills
+use the installed one first. Processor tools always join; CUDA tools join only when the cached available video memory
+fits. Unknown memory keeps them out. See [catalog design](../design/catalog.md#audio-runtimes).
 
 The processor tier offers faster-whisper with a local multilingual tiny model and int8 processing, official Windows
 FluidSynth, MuseScore General SF2, four recorded Kenney CC0 packs, and DNSMOS through speechmos. The CUDA tier offers

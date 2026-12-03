@@ -101,7 +101,8 @@ unchanged. If the record is temporarily unreadable during recovery, the conversa
 
 **Powers, not tracks.** A fixed line per kind of request (thumbnail, video, site, research) runs steps a request does
 not need and has nothing for a request no line covers. Faber gives the lead agent the powers those lines rely on and
-lets it compose them per request, the way a senior professional would. The agent has 15 powers, and the toolbox below
+lets it compose them per request, the way a senior professional would. Catalog skills follow the same rule: the agent
+chooses them from its index, never Faber from words in the request (R601). The agent has 15 powers, and the toolbox below
 is how they work:
 
 | Power | What it gives the agent |

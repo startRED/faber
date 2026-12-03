@@ -1,9 +1,13 @@
 use super::Item;
-use super::matching::{GENERIC_CAPABILITY, item_capability, item_stack};
+use super::selection::{GENERIC_CAPABILITY, item_capability, item_stack};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 
 pub const COMPACT_INDEX_BUDGET: usize = 6_000;
+/// Faber does not pick catalog skills from the words of a request: the model chooses them from this index (R601).
+pub const CHOOSE: &str = "Choose the ones that fit the request from each line's use and not parts; Faber picks none for you.";
+/// Replaces the keyword detector for questions about tools: the index already answers them.
+pub const ABOUT: &str = "A question about these skills or tools is answered from this index without loading any of them.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsageProfile {
@@ -156,12 +160,12 @@ pub fn render_compact_index(
     always_ids: &BTreeSet<String>,
 ) -> Option<String> {
     let mut text = if native_plugin {
-        String::from(
-            "Faber catalog skills available through the native Skill tool. Load a skill only when the current step genuinely needs it within current permissions. When planning multi-phase work, note which skills apply to each phase and load each when that phase begins. Personal and project skills discovered natively by this CLI remain available alongside these catalog skills.\n",
+        format!(
+            "Faber catalog skills available through the native Skill tool. {CHOOSE} Load a skill only when the current step genuinely needs it within current permissions. When planning multi-phase work, note which skills apply to each phase and load each when that phase begins. {ABOUT} Personal and project skills discovered natively by this CLI remain available alongside these catalog skills.\n",
         )
     } else {
         format!(
-            "Faber catalog skills. Read a SKILL.md only when the current step genuinely needs it within current permissions. When planning multi-phase work, note which skills apply to each phase and load each when that phase begins. Personal and project skills discovered natively by this CLI remain available. Paths below are relative to {}.\n",
+            "Faber catalog skills. {CHOOSE} Read a SKILL.md only when the current step genuinely needs it within current permissions. When planning multi-phase work, note which skills apply to each phase and load each when that phase begins. {ABOUT} Personal and project skills discovered natively by this CLI remain available. Paths below are relative to {}.\n",
             serde_json::to_string(&crate::project::git::native_path(skills_root)).ok()?
         )
     };
