@@ -31,6 +31,9 @@ const HISTORY = ['docs/history/', 'docs/superpowers/', 'docs/brand/'];
 /** A task of the queue: a brief that leaves with the pull request that does it, listed by docs/tasks/README.md. */
 const isTask = (file) => file.startsWith('docs/tasks/') && file !== 'docs/tasks/README.md';
 
+/** An idea page: listed by docs/ideas/README.md instead of docs/README.md, checked for size and links like a living page. */
+const isIdea = (file) => file.startsWith('docs/ideas/') && file !== 'docs/ideas/README.md';
+
 /** Living pages: every Markdown file under docs/ except history, the logo sources and the queue's tasks. */
 export const isLiving = (file) =>
   file.startsWith('docs/') && file.endsWith('.md') && !HISTORY.some((h) => file.startsWith(h)) && !isTask(file);
@@ -101,6 +104,8 @@ export function problems(files, read, exists) {
   }
   const index = read('docs/README.md');
   const listed = new Set(links(index).map((href) => posix.join('docs', href.split('#')[0])));
+  const ideasIndex = files.includes('docs/ideas/README.md') ? read('docs/ideas/README.md') : '';
+  const listedIdeas = new Set(links(ideasIndex).map((href) => posix.join('docs/ideas', href.split('#')[0])));
   const anchorsOf = new Map();
   const anchorSet = (file) => {
     if (!anchorsOf.has(file)) anchorsOf.set(file, anchors(read(file)));
@@ -117,7 +122,11 @@ export function problems(files, read, exists) {
     const bytes = Buffer.byteLength(text);
     if (!LARGE[page] && (lines > MAX_LINES || bytes > MAX_BYTES))
       found.push(`${page}: ${lines} lines, ${bytes} bytes; the limit is ${MAX_LINES} lines and ${MAX_BYTES} bytes: split it by topic`);
-    if (page !== 'docs/README.md' && !listed.has(page)) found.push(`${page}: not in docs/README.md; add a row that says when to read it`);
+    if (isIdea(page)) {
+      if (!listedIdeas.has(page)) found.push(`${page}: not in docs/ideas/README.md; add a row that says when to read it`);
+    } else if (page !== 'docs/README.md' && !listed.has(page)) {
+      found.push(`${page}: not in docs/README.md; add a row that says when to read it`);
+    }
   }
 
   // Links in the living pages and the agents' own guides.

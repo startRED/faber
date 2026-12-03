@@ -5,6 +5,7 @@ with the user's own subscriptions. [docs/README.md](docs/README.md) lists the li
 a folder; `docs/history/` and dated specs are never a source. Before changing scope read [docs/product/](docs/product/README.md);
 before changing what a person sees, sets or calls follow [docs/product-rules.md](docs/product-rules.md) and search
 [docs/product-map.md](docs/product-map.md) and [docs/decisions.md](docs/decisions.md) for its words, never reading them whole.
+Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](docs/ideas/README.md).
 
 ## Rules
 

@@ -107,6 +107,30 @@ test('a task of the queue needs no row of its own in docs/README.md', () => {
   );
 });
 
+test('an idea page is listed in docs/ideas/README.md instead of docs/README.md', () => {
+  const withIdeas = `${index}| [ideas/README.md](ideas/README.md) | Ideas |\n`;
+  assert.deepEqual(
+    tree({
+      'docs/README.md': withIdeas,
+      'docs/a.md': '# A\n',
+      'docs/design/b.md': '# B\n',
+      'docs/ideas/README.md': '# Ideas\n\n| [one.md](one.md) | One |\n',
+      'docs/ideas/one.md': '# One\n',
+    }),
+    [],
+  );
+  assert.deepEqual(
+    tree({
+      'docs/README.md': withIdeas,
+      'docs/a.md': '# A\n',
+      'docs/design/b.md': '# B\n',
+      'docs/ideas/README.md': '# Ideas\n',
+      'docs/ideas/unlisted.md': '# Unlisted\n',
+    }),
+    ['docs/ideas/unlisted.md: not in docs/ideas/README.md; add a row that says when to read it'],
+  );
+});
+
 test('the guide every session loads and a task brief have their own, lower limit', () => {
   const base = { 'docs/README.md': index, 'docs/a.md': '# A\n', 'docs/design/b.md': '# B\n' };
   const big = (n) => 'x'.repeat(n);

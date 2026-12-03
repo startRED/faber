@@ -9,11 +9,11 @@
 [![Downloads](https://img.shields.io/github/downloads/startRED/faber/total?style=flat-square&label=downloads&labelColor=141a11)](https://github.com/startRED/faber/releases)
 [![Discord](https://img.shields.io/discord/1576416130543788062?style=flat-square&label=discord&logo=discord&logoColor=white&color=5865f2&labelColor=141a11)](https://discord.gg/upP7DSKYp9)
 
-<h1>The agent harness that proves the work is done.</h1>
+<h1>Faber is the expert who uses the AI for you.</h1>
 
-Claude Code, Codex and Antigravity in one harness, on the plans you already pay for.<br />
-Routed by your quota. In Projects, every "done" checked against what really ran, and reviewed by an AI that did not
-write the code.
+Claude Code, Codex and Antigravity in one meta-harness, on the plans you already pay for.<br />
+Say what you want and judge the result. Faber picks the model and effort, plans big work, starts fresh on new topics,
+checks every "done" against what really ran, and calls another AI to review risky changes.
 
 **[Download for Windows, macOS or Linux](#install)** · free · open source (MIT) · no API keys · no Faber account · [Discord](https://discord.gg/upP7DSKYp9)
 
