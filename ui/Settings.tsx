@@ -16,7 +16,6 @@ import { showPictureChanges, setShowPictureChanges } from './picture-diff.ts';
 import { Recents } from './Recents.tsx';
 import { ReportProblem } from './ReportProblem.tsx';
 import { StorageLocation, StorageUse } from './StorageUse.tsx';
-import { UsageSection } from './UsageSection.tsx';
 import type { Quotas } from './sidebar.ts';
 import './settings.css';
 
@@ -87,8 +86,6 @@ interface Props {
   onOpenSetup: (keep: Keep) => void;
   /** Closes Settings and plays the tutorial again on a new conversation. */
   onTour?: () => void;
-  /** Closes Settings and opens a conversation named in Usage. */
-  onOpenConversation?: (id: string, projectId: string | null) => void;
 }
 
 /** A select for a setting that saves at once: it goes back to the saved value when the save is refused. */
@@ -365,8 +362,6 @@ export function Settings(props: Props) {
           </Match>
           <Match when={section() === 'accounts'}>
             <AccountsSection vendors={props.vendors} quotas={props.quotas} usage={props.usage} now={props.now} onManage={() => props.onOpenSetup({ section: section(), draft: draft() })} />
-            {/* Spending sits under the limits it eats into: one page, read only while it is open. */}
-            <UsageSection projects={props.projects ?? []} onOpenConversation={props.onOpenConversation} />
           </Match>
           <Match when={section() === 'projects'}>
             <div class="psets">

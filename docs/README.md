@@ -73,7 +73,6 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/catalog-search.md](design/catalog-search.md) | Catalog's search-first question, its three shelves (yours, Faber Kit, open world), seals and who installed each item |
 | [design/audio-runtimes.md](design/audio-runtimes.md) | Pinned audio downloads, offline Python environments, GPU matching, licences and runtime recovery |
 | [design/settings.md](design/settings.md) | The Settings screen |
-| [design/usage.md](design/usage.md) | Usage under Accounts and limits: spending by AI, day, kind, model, project and conversation |
 | [design/permissions.md](design/permissions.md) | Permission choices and safeguards |
 | [design/first-run.md](design/first-run.md) | The first run and the tutorial |
 | [design/projects.md](design/projects.md) | The Projects screens, what a project stores, and how its checks run |

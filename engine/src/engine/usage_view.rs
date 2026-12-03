@@ -156,7 +156,7 @@ impl Engine {
         project: Option<String>,
     ) -> Result<UsageHistory, String> {
         use faber_engine_core::usage_history::{Meter, ReplyUsage, SavedUsage};
-        let (now, utc_offset, input, live, limits) = self.with(|c| {
+        let (now, input, live, limits) = self.with(|c| {
             let now = (c.secs() * 1000.0) as u64;
             let since = window.start(now);
             let input = c.store.usage_input(since, project.as_deref());
@@ -167,16 +167,15 @@ impl Engine {
                 .filter(|thread| project.as_deref().is_none_or(|id| thread.project_id.as_deref() == Some(id)))
                 .map(|thread| SavedUsage {
                     id: thread.id.clone(),
-                    title: thread.title.clone(),
                     project_id: thread.project_id.clone(),
                     messages: thread.messages.iter().filter(|message| message.at >= since).map(ReplyUsage::from_message).collect(),
                 })
                 .collect();
-            (now, c.utc_offset, input, live, c.usage())
+            (now, input, live, c.usage())
         });
         self.runtime
             .spawn_blocking(move || {
-                let mut meter = Meter::new(window, now, vendor, utc_offset);
+                let mut meter = Meter::new(window, now, vendor);
                 input.collect(&mut meter, live);
                 UsageHistory { report: meter.finish(), limits }
             })

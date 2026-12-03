@@ -101,7 +101,6 @@ import './catalog.check.ts';
 import './plugins.check.ts';
 import './worklog.check.ts';
 import './quota.check.ts';
-import './usage.check.ts';
 import './recents.check.ts';
 import './setup.check.ts';
 import './sign-in-card.check.ts';
