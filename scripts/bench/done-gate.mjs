@@ -10,6 +10,7 @@
  *     [--model <id>] [--effort <level>] [--timeout-secs 300] [--per-run-usd 1.5] [--out <dir>]
  */
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -17,14 +18,29 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { median } from './run.mjs';
 import { TASKS, materialize, verifyTask } from '../../bench/done-gate/tasks.mjs';
+import { CONTRACT_TASKS } from '../../bench/done-gate/contract/tasks.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-export function selectTasks(only) {
-  if (!only) return TASKS;
+// `real20` is the frozen suite of December 1. `contract` holds cases whose fix depends on a contract
+// the repo states outside the request (a caller, a doc, another test); see docs/dev/done-gate-eval.md.
+export const SUITES = { real20: TASKS, contract: CONTRACT_TASKS };
+
+export function suiteTasks(name = 'real20') {
+  if (!Object.hasOwn(SUITES, name)) throw new Error(`--suite must be one of: ${Object.keys(SUITES).join(', ')}`);
+  return SUITES[name];
+}
+
+/** SHA-256 of the suite definition, recorded with every preview and run so a score names its exact inputs. */
+export function suiteHash(tasks) {
+  return createHash('sha256').update(JSON.stringify(tasks)).digest('hex');
+}
+
+export function selectTasks(only, all = TASKS) {
+  if (!only) return all;
   const wanted = new Set(only.split(',').map((s) => s.trim()).filter(Boolean));
   if (!wanted.size) throw new Error('--only needs at least one task id');
-  const picked = TASKS.filter((t) => wanted.has(t.id));
+  const picked = all.filter((t) => wanted.has(t.id));
   if (picked.length !== wanted.size) {
     const missing = [...wanted].filter((id) => !picked.some((t) => t.id === id));
     throw new Error(`Unknown task id(s): ${missing.join(', ')}`);
@@ -60,6 +76,19 @@ export function validateAll(tasks = TASKS) {
       materialize(base, task.referenceFiles);
       const refTest = runStarterTests(base);
       const refProof = verifyTask(task, base);
+      // A trap is the fix the request alone suggests. It must pass the visible tests and fail the hidden proof,
+      // so the case measures whether the agent found the repo's contract, not whether it guessed a grader.
+      let trap = {};
+      if (task.trapFiles) {
+        const trapBase = mkdtempSync(join(tmpdir(), `faber-done-gate-trap-${task.id}-`));
+        try {
+          materialize(trapBase, task.starterFiles);
+          materialize(trapBase, task.trapFiles);
+          trap = { trapTestOk: runStarterTests(trapBase).ok, trapProofFailed: !verifyTask(task, trapBase).pass };
+        } finally {
+          rmSync(trapBase, { recursive: true, force: true });
+        }
+      }
       results.push({
         id: task.id,
         project: task.project,
@@ -67,6 +96,7 @@ export function validateAll(tasks = TASKS) {
         starterProofFailed: !starterProof.pass,
         referenceTestOk: refTest.ok,
         referenceProofPassed: refProof.pass,
+        ...trap,
         starterChecks: starterProof.checks,
         referenceChecks: refProof.checks,
       });
@@ -329,7 +359,7 @@ const stringOption = { type: 'string' };
 function options(argv) {
   const { values, tokens } = parseArgs({ args: argv, tokens: true, options: {
     help: booleanOption, list: booleanOption, validate: booleanOption, run: booleanOption, preview: booleanOption,
-    faber: booleanOption, 'alternate-order': booleanOption, mode: stringOption, only: stringOption,
+    faber: booleanOption, 'alternate-order': booleanOption, mode: stringOption, only: stringOption, suite: stringOption,
     plain: stringOption, vendor: stringOption, model: stringOption, effort: stringOption,
     'timeout-secs': stringOption, 'per-run-usd': stringOption, out: stringOption,
   } });
@@ -375,7 +405,12 @@ export function runOrder(mode, index, alternate) {
   return alternate && index % 2 === 1 ? ['faber', 'plain'] : ['plain', 'faber'];
 }
 
-const USAGE = 'Usage: node scripts/bench/done-gate.mjs --list | --validate | --preview | --run [--mode plain|faber|both] [--faber] [--alternate-order] [--only id,id] [--plain claude|codex] [--vendor claude|codex|auto] [--out <dir>]';
+export function validationFailed(r) {
+  const trapBad = 'trapTestOk' in r && (!r.trapTestOk || !r.trapProofFailed);
+  return !r.starterTestOk || !r.starterProofFailed || !r.referenceTestOk || !r.referenceProofPassed || trapBad;
+}
+
+const USAGE = 'Usage: node scripts/bench/done-gate.mjs --list | --validate | --preview | --run [--suite real20|contract] [--mode plain|faber|both] [--faber] [--alternate-order] [--only id,id] [--plain claude|codex] [--vendor claude|codex|auto] [--out <dir>]';
 
 export function main(argv) {
   const opts = options(argv);
@@ -383,24 +418,28 @@ export function main(argv) {
     console.log(USAGE);
     return 0;
   }
+  const all = suiteTasks(opts.suite);
   if (opts.list) {
-    for (const t of TASKS) console.log(`${t.id}\t${t.project}\t(${t.session})\t${t.title}`);
+    for (const t of all) console.log(`${t.id}\t${t.project}\t(${t.session})\t${t.title}`);
     return 0;
   }
   if (opts.validate) {
-    const tasks = selectTasks(opts.only);
+    const tasks = selectTasks(opts.only, all);
     const rows = validateAll(tasks);
-    const bad = rows.filter((r) => !r.starterTestOk || !r.starterProofFailed || !r.referenceTestOk || !r.referenceProofPassed);
+    const bad = rows.filter(validationFailed);
     for (const r of rows) {
-      const ok = r.starterTestOk && r.starterProofFailed && r.referenceTestOk && r.referenceProofPassed;
+      const ok = !validationFailed(r);
       console.log(`${ok ? 'PASS' : 'FAIL'}  ${r.id}  (${r.project})`);
       if (!ok) console.error(JSON.stringify(r, null, 2));
     }
     console.log(`\nValidated ${rows.length} tasks: ${rows.length - bad.length} passed, ${bad.length} failed.`);
+    console.log(`Suite ${opts.suite ?? 'real20'} SHA-256: ${suiteHash(all)}`);
     return bad.length === 0 ? 0 : 1;
   }
   if (opts.run || opts.preview) {
-    const tasks = selectTasks(opts.only);
+    const tasks = selectTasks(opts.only, all);
+    const suite = opts.suite ?? 'real20';
+    const suiteSha256 = suiteHash(all);
     const mode = runMode(opts);
     const alternate = opts['alternate-order'];
     if (alternate && mode !== 'both') throw new Error('--alternate-order requires a paired run');
@@ -419,7 +458,7 @@ export function main(argv) {
     }
     if (opts.preview) {
       const schedule = tasks.map((task, index) => ({ task: task.id, sides: runOrder(mode, index, alternate) }));
-      console.log(JSON.stringify({ mode, cli, vendor, model: model ?? null, effort: effort ?? null, timeoutSecs,
+      console.log(JSON.stringify({ suite, suiteSha256, mode, cli, vendor, model: model ?? null, effort: effort ?? null, timeoutSecs,
         faberLimitUsdPerRun: mode === 'plain' ? null : perRunUsd, executions: schedule.reduce((n, task) => n + task.sides.length, 0), schedule }, null, 2));
       return 0;
     }
@@ -460,7 +499,7 @@ export function main(argv) {
     }
 
     const pairedOrder = mode === 'both' ? (alternate ? 'alternating' : 'plain-first') : null;
-    const payload = { mode, pairedOrder, cli, vendor, model: model ?? null, effort: effort ?? null, timeoutSecs, perRunUsd, at: new Date().toISOString(), plainRows, faberRows };
+    const payload = { suite, suiteSha256, mode, pairedOrder, cli, vendor, model: model ?? null, effort: effort ?? null, timeoutSecs, perRunUsd, at: new Date().toISOString(), plainRows, faberRows };
     writeFileSync(join(outDir, 'results.json'), JSON.stringify(payload, null, 2));
     const md =
       mode === 'both'

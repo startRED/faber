@@ -15,7 +15,10 @@ import {
   runOrder,
   scorecard,
   selectTasks,
+  suiteHash,
+  suiteTasks,
   validateAll,
+  validationFailed,
   windowsPlainCommand,
 } from './done-gate.mjs';
 
@@ -208,4 +211,42 @@ test('the manual credential task asks for the setter its starter exposes', () =>
     assert.ok(task.starterFiles['src/index.mjs'].includes(method + '('));
     assert.ok(task.prompt.includes(method), method);
   }
+});
+
+test('the contract suite: every trap passes the visible tests and fails the hidden proof', () => {
+  const tasks = suiteTasks('contract');
+  assert.equal(tasks.length, 10);
+  assert.equal(new Set(tasks.map((t) => t.id)).size, 10);
+  for (const task of tasks) {
+    assert.ok(task.project && task.session && task.prompt && task.trapFiles, `${task.id}: metadata and trap present`);
+    assert.ok(task.starterFiles['AGENTS.md']?.includes('## Proof commands'), `${task.id}: AGENTS.md declares proof commands`);
+  }
+  const rows = validateAll(tasks);
+  for (const r of rows) {
+    assert.equal(validationFailed(r), false, `${r.id}: ${JSON.stringify(r)}`);
+    assert.equal(r.trapTestOk, true, `${r.id}: trap passes the visible tests`);
+    assert.equal(r.trapProofFailed, true, `${r.id}: trap fails the hidden proof`);
+  }
+});
+
+test('validation rejects a trap the hidden proof would accept', () => {
+  const ok = { starterTestOk: true, starterProofFailed: true, referenceTestOk: true, referenceProofPassed: true };
+  assert.equal(validationFailed(ok), false);
+  assert.equal(validationFailed({ ...ok, trapTestOk: true, trapProofFailed: true }), false);
+  assert.equal(validationFailed({ ...ok, trapTestOk: true, trapProofFailed: false }), true);
+  assert.equal(validationFailed({ ...ok, trapTestOk: false, trapProofFailed: true }), true);
+});
+
+test('suites are chosen by name and every preview names the exact suite it schedules', (t) => {
+  assert.equal(suiteTasks(), TASKS);
+  assert.equal(suiteHash(TASKS), 'e4b96396830bb93acaffcc0e377e281a6145e0ee029b63a664cec4133b7a87a4', 'real20 stays frozen');
+  assert.throws(() => suiteTasks('constructor'), /--suite/);
+  assert.throws(() => main(['--preview', '--suite', 'nope']), /--suite/);
+  const log = t.mock.method(console, 'log', () => {});
+  assert.equal(main(['--preview', '--suite', 'contract', '--mode', 'both', '--alternate-order']), 0);
+  const preview = JSON.parse(log.mock.calls[0].arguments[0]);
+  assert.equal(preview.suite, 'contract');
+  assert.equal(preview.suiteSha256, suiteHash(suiteTasks('contract')));
+  assert.equal(preview.executions, 20);
+  assert.throws(() => selectTasks('01-fee-overflow', suiteTasks('contract')), /Unknown task/);
 });

@@ -17,9 +17,21 @@ The redirect task uses a request adapter with parsed response fields. Its starte
 
 The manual credential task names its existing setter, `setManualCookie`. Its proof checks that setting a value clears the previous refresh token and that deletion clears a newly established token. Earlier paired scores use their original prompt and grader.
 
+## Contract suite
+
+`bench/done-gate/contract/` holds ten more cases, selected with `--suite contract`. The default `real20` is the frozen
+suite above (SHA-256 `e4b96396830bb93acaffcc0e377e281a6145e0ee029b63a664cec4133b7a87a4`). Seven come from Faber
+sessions and three from Skin-Sniper v2, each from work an agent called done before a review or the person found the
+defect. Each request describes what the person saw. The rule the fix needs is stated in the starter, outside the
+request: a caller, a doc page, a data file or a table in another module.
+
+Each case also carries `trapFiles`, the fix the request alone suggests. `--validate` requires the trap to pass the
+visible tests and fail the hidden proof, so every hidden check traces to a stated rule an agent could have found.
+Every preview and run records the suite name and its SHA-256 (`JSON.stringify` of the task list). The approval case needs Unicode 14 character data (Node 18 or later).
+
 ## Commands
 
-- **List tasks:** `node scripts/bench/done-gate.mjs --list`
+- **List tasks:** `node scripts/bench/done-gate.mjs --list [--suite real20|contract]`
 - **Offline proof validation (0 AI tokens, runs in `npm run test:scripts`):**
   `node scripts/bench/done-gate.mjs --validate` (and `scripts/bench/done-gate.test.mjs`) verifies all 20 starter suites pass on the buggy code, all 20 hidden proofs fail on the buggy starter, and all 20 pass on the reference fix.
 - **Preview a run offline:** `node scripts/bench/done-gate.mjs --preview --mode both --alternate-order` prints the selected task order, execution count and Faber limit without opening a model or writing files. Add the same selection and model flags used for a live run.
