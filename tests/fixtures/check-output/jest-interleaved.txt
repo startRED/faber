@@ -1,0 +1,97 @@
+
+> demo@1.0.0 test
+> jest
+
+PASS src/text.test.js
+  ● Console
+
+    console.log
+      warming 1
+
+      at log (src/text.js:1:11)
+
+    console.log
+      warming 2
+
+      at log (src/text.js:2:11)
+
+    console.log
+      warming 3
+
+      at log (src/text.js:3:11)
+
+    console.log
+      warming 4
+
+      at log (src/text.js:4:11)
+
+    console.log
+      warming 5
+
+      at log (src/text.js:5:11)
+
+    console.log
+      warming 6
+
+      at log (src/text.js:6:11)
+
+    console.log
+      warming 7
+
+      at log (src/text.js:7:11)
+
+    console.log
+      warming 8
+
+      at log (src/text.js:8:11)
+
+FAIL src/calc.test.js
+  ● Console
+
+    console.log
+      computing 1
+
+      at log (src/calc.js:3:11)
+
+    console.log
+      computing 2
+
+      at log (src/calc.js:3:11)
+
+    console.log
+      computing 3
+
+      at log (src/calc.js:3:11)
+
+    console.log
+      computing 4
+
+      at log (src/calc.js:3:11)
+
+    console.warn
+      input is not a number
+
+      at warn (src/calc.js:7:13)
+
+  ● parse › reads words
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 7
+    Received: NaN
+
+      52 | describe('parse', () => {
+      53 |   test('reads words', () => {
+    > 54 |     expect(parse('seven')).toBe(7);
+         |                            ^
+      55 |   });
+      56 |   test.skip('slow', () => {});
+      57 | });
+
+      at Object.toBe (src/calc.test.js:54:28)
+
+Test Suites: 1 failed, 1 passed, 2 total
+Tests:       1 failed, 1 skipped, 61 passed, 63 total
+Snapshots:   0 total
+Time:        0.92 s
+Ran all test suites.

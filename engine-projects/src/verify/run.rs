@@ -210,10 +210,14 @@ pub const KEPT_LOGS: usize = 20;
 /// The most one log holds: a check that prints without end fills no disk, and the pipes are still read to their end.
 pub const MAX_LOG: u64 = 64 * 1024 * 1024;
 
-/// Whether a file in the log folder is one of Faber's logs (`<millis>-<fast|full>.log`): nothing else there is removed.
-fn log_name(name: &str) -> bool {
-    let Some(stem) = name.strip_suffix("-fast.log").or_else(|| name.strip_suffix("-full.log")) else { return false };
-    !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit())
+/// Which of Faber's logs a file in the log folder is: a check's (`<millis>-<fast|full>.log`) or a test run's the AI started
+/// itself (`<millis>-run.log`, `super::shorten`). Nothing else there is removed, and each kind keeps its own last 20.
+fn log_kind(name: &str) -> Option<&'static str> {
+    let (stem, kind) = match name.strip_suffix("-fast.log").or_else(|| name.strip_suffix("-full.log")) {
+        Some(stem) => (stem, "check"),
+        None => (name.strip_suffix("-run.log")?, "run"),
+    };
+    (!stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit())).then_some(kind)
 }
 
 /// Whether `path` is a link (a symbolic link or, on Windows, a junction), which the log folder never follows.
@@ -222,27 +226,66 @@ fn linked(path: &Path) -> bool {
 }
 
 impl Log {
-    /// A new log in `<folder>/.faber/verify/`, which ignores itself in git; the oldest beyond the last 20 go. A `.faber`
-    /// or `verify` that is a link, or that resolves outside the folder, gets no log: Faber never writes or removes a file
-    /// somewhere a repository pointed it to.
+    /// A new log in `<folder>/.faber/verify/`, which ignores itself in git; the oldest of its kind beyond the last 20 go. A
+    /// `.faber` or `verify` that is a link, or that resolves outside the folder, gets no log: Faber never writes or removes a
+    /// file somewhere a repository pointed it to.
     pub fn open(folder: &Path, name: &str) -> (Log, Option<String>) {
         let none = (Log::none(), None);
+        let Some(path) = Log::room(folder, name) else { return none };
+        // A file left under the same name is replaced, never written through: a link there could point anywhere. The new
+        // file is created only if nothing took the name meanwhile.
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_file() => {
+                if std::fs::remove_file(&path).is_err() {
+                    return none;
+                }
+            }
+            Ok(_) => return none,
+            Err(_) => {}
+        }
+        Log::create_at(&path, name).map_or(none, |(log, at)| (log, Some(at)))
+    }
+
+    /// Like [`Log::open`], but a name already taken, by a link or by another writer's log, is left as it is: the error is
+    /// then `AlreadyExists`, and the caller moves to another name.
+    pub fn create(folder: &Path, name: &str) -> io::Result<(Log, String)> {
+        let path = Log::room(folder, name).ok_or_else(|| io::Error::other("no log folder"))?;
+        Log::create_at(&path, name)
+    }
+
+    fn create_at(path: &Path, name: &str) -> io::Result<(Log, String)> {
+        let file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+        Ok((Log { file: Some(io::BufWriter::new(file)), left: MAX_LOG }, format!(".faber/verify/{name}")))
+    }
+
+    /// At most `left` bytes more, below [`MAX_LOG`].
+    pub fn limit(mut self, left: u64) -> Log {
+        self.left = self.left.min(left);
+        self
+    }
+
+    /// The log folder checked and ready, with the oldest logs of `name`'s kind beyond the last 20 removed: the path `name`
+    /// takes there.
+    fn room(folder: &Path, name: &str) -> Option<PathBuf> {
+        let kind = log_kind(name);
         let (faber, dir) = (folder.join(".faber"), folder.join(".faber").join("verify"));
         if linked(&faber) || linked(&dir) || std::fs::create_dir_all(&dir).is_err() || linked(&faber) || linked(&dir) {
-            return none;
+            return None;
         }
         match (folder.canonicalize(), dir.canonicalize()) {
             (Ok(root), Ok(real)) if real.starts_with(&root) => {}
-            _ => return none,
+            _ => return None,
         }
-        let ignore = dir.join(".gitignore");
-        if !ignore.is_file() {
-            let _ = std::fs::write(&ignore, "*\n");
+        // Written once and never through a link: `create_new` leaves anything already under the name alone.
+        if let Ok(mut ignore) = std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(".gitignore")) {
+            let _ = ignore.write_all(b"*\n");
         }
         let mut logs: Vec<PathBuf> = std::fs::read_dir(&dir)
             .map(|d| {
                 d.filter_map(Result::ok)
-                    .filter(|e| e.file_type().is_ok_and(|t| t.is_file()) && e.file_name().to_str().is_some_and(log_name))
+                    .filter(|e| {
+                        e.file_type().is_ok_and(|t| t.is_file()) && kind.is_some() && e.file_name().to_str().and_then(log_kind) == kind
+                    })
                     .map(|e| e.path())
                     .collect()
             })
@@ -251,10 +294,7 @@ impl Log {
         for old in logs.iter().take((logs.len() + 1).saturating_sub(KEPT_LOGS)) {
             let _ = std::fs::remove_file(old);
         }
-        match std::fs::File::create(dir.join(name)) {
-            Ok(file) => (Log { file: Some(io::BufWriter::new(file)), left: MAX_LOG }, Some(format!(".faber/verify/{name}"))),
-            Err(_) => none,
-        }
+        Some(dir.join(name))
     }
 
     pub fn none() -> Log {
@@ -283,9 +323,16 @@ impl Log {
     }
 
     pub fn flush(&mut self) {
-        if let Some(file) = &mut self.file {
-            let _ = file.flush();
+        if let Some(file) = &mut self.file
+            && file.flush().is_err()
+        {
+            self.file = None;
         }
+    }
+
+    /// Whether everything written so far reached the file.
+    pub fn whole(&self) -> bool {
+        self.file.is_some()
     }
 }
 
@@ -505,7 +552,10 @@ mod tests {
             Log::open(dir.path(), &format!("{n}-full.log")).0.flush();
         }
         assert!(folder.join("notes.log").is_file(), "a file Faber did not write stays");
-        assert!(log_name("17-fast.log") && !log_name("x-fast.log") && !log_name("-fast.log") && !log_name("1-fast.txt"));
+        assert_eq!(
+            ["17-fast.log", "3-full.log", "17-run.log", "x-fast.log", "-fast.log", "1-fast.txt", "a1-run.log"].map(log_kind),
+            [Some("check"), Some("check"), Some("run"), None, None, None, None]
+        );
         // A `.faber` that points somewhere else is never written to.
         let elsewhere = tempfile::tempdir().unwrap();
         let project = tempfile::tempdir().unwrap();

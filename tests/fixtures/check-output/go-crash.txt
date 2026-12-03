@@ -1,0 +1,5 @@
+# example.com/demo/calc [example.com/demo/calc.test]
+calc\calc.go:6:28: cannot use "x" (untyped string constant) as int value in return statement
+FAIL	example.com/demo/calc [build failed]
+ok  	example.com/demo/text	0.489s
+FAIL
