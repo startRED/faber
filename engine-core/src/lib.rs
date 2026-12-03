@@ -3,6 +3,7 @@
 //! every module here, so callers keep one path (`faber_engine::model`). Nothing here knows about windows or screens.
 
 pub mod act;
+pub mod action_plan;
 pub mod background;
 pub mod browser;
 pub mod budget;

@@ -21,14 +21,24 @@
 use super::*;
 use crate::model::Wake;
 
-/// Carry-on turns at most between two messages of the person.
+/// Carry-on turns at most between two messages of the person when no "done when" contract is active.
 pub(super) const MAX_CARRY_ON: usize = 3;
+
+/// Carry-on turns at most when the plan of action activated automatic carry-on to the end (R603: a request with a
+/// "done when" contract or medium/large scope). Still well below Keep going's 200-turn cap and still stops on Stop,
+/// unanswered questions, failing checks, unchanged files, or quota refusal.
+pub(super) const AUTO_CARRY_ON_MAX: usize = 20;
 
 /// What the agent is told; `{left}` is its own `not_done`.
 const CARRY_ON: &str = "Faber sends this, not the person: your closing box leaves work for later ({left}). The person asked for the whole job, so do not stop at a checkpoint or ask leave to go on: carry on now until it is done and verified. Stop only for what only the person can give (a choice of direction or taste, money, an account or access, or something only they can see or do); then end with outcome needs_you and ask exactly that, saying why it is theirs. If your question was already one only the person can answer, end again with the same box and change nothing. If what is left is only what the person did not ask for, end again with your closing box and move it to left_out; a requested part or check you cannot do here is could_not_reach, never left_out.";
 
 /// What is left, when the conversation's latest reply stopped short of the job with no real question for the person.
+#[cfg(test)]
 pub(super) fn left_undone(c: &Conversation) -> Option<String> {
+    left_undone_with_limit(c, MAX_CARRY_ON)
+}
+
+pub(super) fn left_undone_with_limit(c: &Conversation, max_turns: usize) -> Option<String> {
     if c.area != Area::Project
         || c.keep_going.is_some()
         || c.waiting_on.is_some()
@@ -58,7 +68,7 @@ pub(super) fn left_undone(c: &Conversation) -> Option<String> {
     let sent = since.iter().filter(|m| is_carry_on(m)).count();
     let answered_carry_on = c.messages.len() >= 2 && is_carry_on(&c.messages[c.messages.len() - 2]);
     let changed = reply.tools.iter().flatten().any(|t| !t.declined && t.ok != Some(false) && !crate::nudge::edited(t).is_empty());
-    if sent >= MAX_CARRY_ON || (answered_carry_on && !changed) {
+    if sent >= max_turns || (answered_carry_on && !changed) {
         return None;
     }
     Some(left.chars().take(600).collect())
@@ -80,7 +90,8 @@ impl Core {
         {
             return false;
         }
-        let Some(left) = self.convs.get(conv).and_then(left_undone) else { return false };
+        let limit = if self.last_plans.get(conv).is_some_and(|p| p.carry_on) { AUTO_CARRY_ON_MAX } else { MAX_CARRY_ON };
+        let Some(left) = self.convs.get(conv).and_then(|c| left_undone_with_limit(c, limit)) else { return false };
         self.send_by_itself(conv, CARRY_ON.replace("{left}", &left), Wake::of("wake.carryOn")).is_ok()
     }
 }
