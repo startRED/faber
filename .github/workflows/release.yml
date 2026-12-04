@@ -64,9 +64,11 @@ jobs:
           # Windows also ships the command line as bin/faber.exe (scripts/cli-bin.mjs).
           - os: windows-latest
             args: --config src-tauri/tauri.cli.conf.json
-          # Build both chips in one runner allocation.
+          # One build per chip.
           - os: macos-latest
             args: --target aarch64-apple-darwin
+          - os: macos-latest
+            args: --target x86_64-apple-darwin
           - os: ubuntu-latest
             args: ''
     runs-on: ${{ matrix.os }}
@@ -96,16 +98,6 @@ jobs:
         with:
           releaseId: ${{ needs.create.outputs.id }}
           args: ${{ matrix.args }}
-          uploadUpdaterJson: false
-      - name: Build and sign macOS Intel
-        if: runner.os == 'macOS'
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        with:
-          releaseId: ${{ needs.create.outputs.id }}
-          args: --target x86_64-apple-darwin
           uploadUpdaterJson: false
 
   # Publishes only after every platform uploaded and latest.json is there, so the updater never sees a release without

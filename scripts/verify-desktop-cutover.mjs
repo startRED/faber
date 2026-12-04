@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer as serveHttps } from 'node:https';
+import { createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 
@@ -31,6 +32,7 @@ const fixture = JSON.parse(readFileSync(new URL('../tests/fixtures/desktop-elect
 const report = { baseline, version, digest, observations: [] };
 const started = [];
 let feed;
+let socket;
 
 function run(file, args, options = {}) {
   return spawnSync(file, args, { windowsHide: true, encoding: 'utf8', timeout: 120_000, ...options });
@@ -46,10 +48,7 @@ function launch(file, args = [], options = {}) {
 function powershell(source) {
   const prelude = "$ProgressPreference = 'SilentlyContinue'; Import-Module Microsoft.PowerShell.Security -ErrorAction Stop; ";
   const encoded = Buffer.from(prelude + source, 'utf16le').toString('base64');
-  const home = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0');
-  const result = run(join(home, 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
-    env: { ...process.env, PSModulePath: join(home, 'Modules') },
-  });
+  const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded]);
   assert.equal(result.status, 0, result.error?.message ?? result.stderr);
   return result.stdout;
 }
@@ -148,7 +147,7 @@ async function selfUpdate(manifest, url) {
     await eventually('The original Faber did not download and finish installing the signed update', () =>
       !existsSync(legacy) && installedVersion(program), 250_000);
     assert.ok(requests.includes(url.pathname), 'The old app itself downloaded the exact signed asset');
-    await eventually('The installed Faber did not relaunch itself', () => {
+    const processes = await eventually('The installed Faber did not relaunch itself', () => {
       const rows = JSON.parse(powershell(`
         $rows = @(Get-CimInstance Win32_Process -Filter "Name='faber.exe'" | Select-Object ProcessId,ExecutablePath,CommandLine)
         ConvertTo-Json -Compress -InputObject $rows
@@ -157,6 +156,17 @@ async function selfUpdate(manifest, url) {
         && row.CommandLine?.includes('--autostart'));
     }, 60_000);
     report.observations.push('The original updater fetched the signed asset and reopened the new app');
+    // The runner owns this exact process. Start it with a local debugging port to read the migrated renderer.
+    process.kill(processes.ProcessId);
+    await eventually('The relaunched app did not release its instance before the screen test', () => {
+      try {
+        process.kill(processes.ProcessId, 0);
+        return false;
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
+        return true;
+      }
+    }, 15_000);
   } finally {
     report.requests = requests;
     const log = join(data, 'update.log');
@@ -176,9 +186,74 @@ async function selfUpdate(manifest, url) {
   }
 }
 
-function call(name, args = {}) {
-  const result = run(cli, ['--json', '--no-start', '--data', data, 'call', name, JSON.stringify(args)], { timeout: 5_000 });
-  return result.status === 0 ? JSON.parse(result.stdout) : undefined;
+async function verifyDraft() {
+  const reservation = createServer();
+  await new Promise((resolve) => reservation.listen(0, '127.0.0.1', resolve));
+  const { port } = reservation.address();
+  await new Promise((resolve) => reservation.close(resolve));
+  const app = launch(program, [], {
+    stdio: ['ignore', 'ignore', 'pipe'],
+    env: {
+      ...process.env,
+      FABER_HIDDEN: '1',
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-component-update`,
+    },
+  });
+  let stderr = '';
+  app.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-8000); });
+  let page;
+  try {
+    page = await eventually('The installed Faber renderer did not launch', async () => {
+      if (app.exitCode !== null) throw new Error(`The installed app exited with code ${app.exitCode}`);
+      const pages = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => []);
+      return pages.find((entry) => entry.type === 'page' && new URL(entry.url).hostname === 'tauri.localhost');
+    });
+  } finally {
+    report.appStderr = stderr;
+  }
+  socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', reject, { once: true });
+  });
+  socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: {
+    awaitPromise: true,
+    returnByValue: true,
+    expression: `(async () => {
+      for (let i = 0; i < 300 && localStorage.getItem('faber.legacy-drafts-imported') !== '1'; i++)
+        await new Promise(resolve => setTimeout(resolve, 200));
+      if (localStorage.getItem('faber.legacy-drafts-imported') !== '1') throw new Error('draft import did not complete');
+      const opening = indexedDB.open('faber.unsent');
+      const db = await new Promise((resolve, reject) => {
+        opening.onsuccess = () => resolve(opening.result);
+        opening.onerror = () => reject(opening.error);
+      });
+      const read = db.transaction('attachments').objectStore('attachments').get('project:fixture');
+      const file = (await new Promise((resolve, reject) => {
+        read.onsuccess = () => resolve(read.result);
+        read.onerror = () => reject(read.error);
+      })).files[0];
+      db.close();
+      return {
+        text: localStorage.getItem('faber.unsent.project:fixture'),
+        consumed: localStorage.getItem('faber.unsent-attachments.chat:consumed'),
+        name: file.name,
+        bytes: Array.from(new Uint8Array(await file.bytes.arrayBuffer())),
+      };
+    })()`,
+  }}));
+  const reply = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('The installed app did not return draft data')), 70_000);
+    socket.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id !== 1) return;
+      clearTimeout(timeout);
+      if (message.error || message.result.exceptionDetails) reject(new Error(JSON.stringify(message.error ?? message.result.exceptionDetails)));
+      else resolve(message.result.result.value);
+    });
+  });
+  assert.deepEqual(reply, { text: 'Rascunho sintético 🧪', consumed: null, name: 'fixture.txt', bytes: [0, 1, 7, 255] });
+  report.observations.push('Opened the installed app and read the exact migrated text and attachment');
 }
 
 try {
@@ -199,15 +274,7 @@ try {
   assert.deepEqual(release.platforms['windows-x86_64'], windows);
   seed();
   if (baseline === '1.0.2') await selfUpdate(manifest, url);
-  else {
-    await installConcurrently();
-    launch(program, ['--autostart'], {
-      stdio: ['ignore', 'ignore', 'pipe'],
-      env: { ...process.env, FABER_HIDDEN: '1', FABER_DATA_DIR: data },
-    }).stderr.on('data', (chunk) => {
-      report.appStderr = ((report.appStderr ?? '') + chunk).slice(-8000);
-    });
-  }
+  else await installConcurrently();
   assert.ok(installedVersion(program), 'The app must report the tested version');
   assert.equal(existsSync(legacy), false);
   assert.equal(existsSync(join(install, 'resources', 'faber-sidecar.exe')), false);
@@ -220,8 +287,13 @@ try {
       assert.equal(readFileSync(join(data, 'webview', name)).toString('base64'), encoded);
     }
   }
-  const saved = await eventually('The installed command line could not read settings from the running app', () => call('settings'));
-  assert.equal(saved.language, settings.language);
+  await verifyDraft();
+  const call = (name, args = {}) => {
+    const result = run(cli, ['--json', '--no-start', '--data', data, 'call', name, JSON.stringify(args)]);
+    assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.equal(call('settings').language, settings.language);
   assert.equal(call('conversation', { id }).messages[0].text, message);
   report.observations.push('The installed command line read the original conversation and settings from Faber');
   report.pass = true;
@@ -229,6 +301,7 @@ try {
   report.error = error.stack ?? String(error);
   process.exitCode = 1;
 } finally {
+  socket?.close();
   feed?.closeAllConnections();
   feed?.close();
   for (const child of started) child.kill();
