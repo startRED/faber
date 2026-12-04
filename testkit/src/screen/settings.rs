@@ -260,11 +260,16 @@ fn walks_the_sections(ctx: &mut Ctx) -> Result {
     page.wait_for("the quota to show", "/^(at least )?47%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")?;
     open_settings(page)?;
 
-    // General: the language, hooks, both notification switches, keep-awake, resume-interrupted, autostart, full trust for Faber's own setup
-    // and the stronger AI if stuck.
+    // General: notify, sound, keep-awake, resume-interrupted, autostart and previews start visible (6 switches);
+    // hooks, full trust and stronger AI if stuck live inside Advanced until opened (9 total).
     let language = page.labelled("set.language")?;
     page.wait_visible(&language)?;
-    same(page.count(&role_any("switch"))?, 9, "switches on General")?;
+    same(page.count(&role_any("switch"))?, 6, "switches on General")?;
+    page.click(&css("#set-ai-advanced"))?;
+    same(page.count(&role_any("switch"))?, 9, "switches on General with Advanced open")?;
+    page.click(&css("#set-ai-advanced"))?;
+    page.wait_for("the Advanced controls to leave the page", "!document.getElementById('set-ai-advanced-body')")?;
+    same(page.count(&role_any("switch"))?, 6, "Advanced closes again")?;
     for key in ["set.notifyMe", "set.playSound", "set.keepAwake"] {
         let toggle = page.named("switch", key)?;
         same(page.is_checked(&toggle)?, true, "defaults on")?;

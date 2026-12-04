@@ -880,7 +880,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
           );
         }}
       </Index>
-      <Show when={m().review?.rounds.at(-1)}>{(round) => <p class="side-meta">{t('review.summary', { total: round().total })}<Show when={reviewStop(m().review!)}>{(stop) => <> · {fromEngine(stop())}</>}</Show></p>}</Show>
+      <Show when={m().review?.rounds.at(-1)}>{(round) => <ReviewSummary review={m().review!} total={round().total} />}</Show>
       <Show when={props.visuals?.some((a) => a.versions.some((v) => v.file && v.messageId === m().id))}>
         <div class="md">
           <VisualFiles answers={props.visuals ?? []} messageId={m().id} conversationId={props.conversationId} />
@@ -1496,5 +1496,23 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
       <Quote />
     </AnswerPictures.Provider>
     </ReplyMediaContext.Provider>
+  );
+}
+
+/** Calm review summary on a finished reply: shows "Reviewed by another AI" by default, with the score and stop reason one click away (R125: zero detail DOM while closed). */
+function ReviewSummary(props: { review: NonNullable<Message['review']>; total: number }) {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <p class="review-summary">
+      <button type="button" class="review-toggle" aria-expanded={open()} onClick={() => setOpen((was) => !was)}>
+        {t('review.calm')}
+      </button>
+      <Show when={open()}>
+        <span class="side-meta review-detail">
+          {t('review.summary', { total: props.total })}
+          <Show when={reviewStop(props.review)}>{(stop) => <> · {fromEngine(stop())}</>}</Show>
+        </span>
+      </Show>
+    </p>
   );
 }
