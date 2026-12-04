@@ -1,7 +1,7 @@
 //! Building the test app: the screen with Vite in test mode, then the shell with the Tauri CLI. Both are started as
 //! `node <script>`, never through `npm`, a `.cmd` shim or a shell. The production `dist/` is never touched.
 
-use crate::app::{Paths, Shell};
+use crate::app::Paths;
 use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
@@ -36,21 +36,6 @@ pub fn tauri_args(target_dir: &Path, jobs: usize) -> Vec<String> {
     args.push(target_dir.to_string_lossy().into_owned());
     args.extend(["-j".to_string(), jobs.to_string()]);
     args
-}
-
-/// The arguments of the build of the Electron shell's own code: the TypeScript compiler on `electron/`, into `out/electron/`.
-pub fn electron_args() -> Vec<String> {
-    ["node_modules/typescript/bin/tsc", "-p", "electron"].map(String::from).to_vec()
-}
-
-/// The arguments of the build of the Rust host the Electron shell starts, with the host's test hooks (the commands the
-/// screen's checks report through) switched on from here. It builds into the same target folder as the Tauri build would.
-pub fn sidecar_args(target_dir: &Path, jobs: usize) -> Vec<String> {
-    ["build", "--package", "faber-sidecar", "--features", "faber-host/test-hooks", "--target-dir"]
-        .map(String::from)
-        .into_iter()
-        .chain([target_dir.to_string_lossy().into_owned(), "-j".to_string(), jobs.to_string()])
-        .collect()
 }
 
 /// What the Vite build of the test screen reads: the screen, its checks, the one shell file they import, and the build's
@@ -253,20 +238,9 @@ pub fn ensure_fake_cli(paths: &Paths, jobs: usize) -> Result<(), String> {
 /// The programs a screen run starts: what `--build-only` leaves and `--prebuilt` needs. CI hands
 /// exactly these from its build job to its screen parts (R163), so a scenario that needs another one fails there at once.
 pub fn built_programs(paths: &Paths) -> Vec<std::path::PathBuf> {
-    built_for_shell(paths, Shell::chosen())
-}
-
-fn built_for_shell(paths: &Paths, shell: Shell) -> Vec<std::path::PathBuf> {
     let suffix = std::env::consts::EXE_SUFFIX;
     let debug = paths.fake_cli.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut list = vec![paths.app.clone(), paths.fake_cli.clone(), debug.join(format!("faber-test{suffix}"))];
-    if shell == Shell::Electron {
-        list.push(paths.sidecar());
-        list.extend(
-            ["main.js", "orders.js", "preload.cjs", "sidecar.js", "testmode.js"].map(|name| paths.root.join("out/electron").join(name)),
-        );
-        list.push(paths.root.join(TEST_DIST).join("index.html"));
-    }
     if cfg!(windows) {
         list.push(debug.join(format!("examples/cache_probe{suffix}")));
     }
@@ -310,47 +284,22 @@ fn validate_tauri_test_config(source: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The build of the shell. Tauri's embeds the test screen Vite left in `dist-test`; Electron's is its compiled code and the
-/// Rust host beside it, and serves `dist-test` from the folder (`FABER_TEST_DIST`).
+/// The build of the Tauri shell, embedding the test screen Vite left in `dist-test`.
 fn build_shell(paths: &Paths, jobs: usize) -> Result<(), String> {
-    match Shell::chosen() {
-        Shell::Tauri => {
-            let config =
-                std::fs::read_to_string(paths.root.join(TAURI_TEST_CONFIG)).map_err(|e| format!("cannot read {TAURI_TEST_CONFIG}: {e}"))?;
-            validate_tauri_test_config(&config)?;
-            let mut tauri = build_priority(without_run_env(Command::new("node")));
-            let mut args = tauri_args(&paths.target, jobs);
-            if std::env::var_os("FABER_CARGO_WRAPPER").is_some() {
-                wrapper_target(&mut args);
-                tauri
-                    .current_dir(&paths.root)
-                    .env("CARGO_TARGET_DIR", &paths.target)
-                    .args(["scripts/cargo.mjs", "--tauri"])
-                    .args(&args[1..]);
-            } else {
-                tauri.current_dir(&paths.root).args(args);
-            }
-            run("Tauri build", tauri)?;
-        }
-        Shell::Electron => {
-            let mut tsc = build_priority(without_run_env(Command::new("node")));
-            tsc.current_dir(&paths.root).args(electron_args());
-            run("Electron shell build", tsc)?;
-            let mut host = cargo_command();
-            let mut args = sidecar_args(&paths.target, jobs);
-            if std::env::var_os("FABER_CARGO_WRAPPER").is_some() {
-                wrapper_target(&mut args);
-                host.env("CARGO_TARGET_DIR", &paths.target);
-            }
-            host.current_dir(&paths.root).args(args);
-            run("host build", host)?;
-        }
+    let config =
+        std::fs::read_to_string(paths.root.join(TAURI_TEST_CONFIG)).map_err(|e| format!("cannot read {TAURI_TEST_CONFIG}: {e}"))?;
+    validate_tauri_test_config(&config)?;
+    let mut tauri = build_priority(without_run_env(Command::new("node")));
+    let mut args = tauri_args(&paths.target, jobs);
+    if std::env::var_os("FABER_CARGO_WRAPPER").is_some() {
+        wrapper_target(&mut args);
+        tauri.current_dir(&paths.root).env("CARGO_TARGET_DIR", &paths.target).args(["scripts/cargo.mjs", "--tauri"]).args(&args[1..]);
+    } else {
+        tauri.current_dir(&paths.root).args(args);
     }
+    run("Tauri build", tauri)?;
     if !paths.app.exists() {
         return Err(format!("the test build did not produce {}", paths.app.display()));
-    }
-    if Shell::chosen() == Shell::Electron && !paths.sidecar().exists() {
-        return Err(format!("the test build did not produce {}", paths.sidecar().display()));
     }
     Ok(())
 }
@@ -377,32 +326,6 @@ fn both(first: impl FnOnce() -> Result<(), String> + Send, second: impl FnOnce()
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn electron_prebuilt_includes_the_shell_and_test_screen() {
-        let root = std::path::PathBuf::from("repo");
-        let paths = Paths {
-            app: root.join("electron"),
-            fake_cli: root.join("debug/fake-cli"),
-            fixtures: root.join("fixtures"),
-            shots: root.join("shots"),
-            target: root.join("target/faber-test"),
-            root: root.clone(),
-        };
-        let files = built_for_shell(&paths, Shell::Electron);
-        for file in [
-            "out/electron/main.js",
-            "out/electron/orders.js",
-            "out/electron/preload.cjs",
-            "out/electron/sidecar.js",
-            "out/electron/testmode.js",
-            "dist-test/index.html",
-        ] {
-            assert!(files.contains(&root.join(file)), "missing {file}");
-        }
-        assert!(files.contains(&paths.sidecar()));
-        assert!(!built_for_shell(&paths, Shell::Tauri).contains(&root.join("dist-test/index.html")));
-    }
 
     #[test]
     fn the_two_builds_run_at_the_same_time_and_both_failures_are_told() {
@@ -448,15 +371,14 @@ mod tests {
     #[test]
     fn wrapper_moves_the_build_target_to_the_environment_without_losing_other_arguments() {
         let target = std::path::Path::new("test-target");
-        for mut args in [tauri_args(target, 2), sidecar_args(target, 2)] {
-            let before = args.clone();
-            wrapper_target(&mut args);
-            assert!(!args.iter().any(|arg| arg == "--target-dir" || arg == "test-target"));
-            let mut expected = before;
-            let index = expected.iter().position(|arg| arg == "--target-dir").unwrap();
-            expected.drain(index..index + 2);
-            assert_eq!(args, expected);
-        }
+        let mut args = tauri_args(target, 2);
+        let before = args.clone();
+        wrapper_target(&mut args);
+        assert!(!args.iter().any(|arg| arg == "--target-dir" || arg == "test-target"));
+        let mut expected = before;
+        let index = expected.iter().position(|arg| arg == "--target-dir").unwrap();
+        expected.drain(index..index + 2);
+        assert_eq!(args, expected);
     }
 
     #[test]
@@ -502,14 +424,6 @@ mod tests {
         assert_eq!(before_cargo[at("--config") + 1], "src-tauri/tauri.test.conf.json");
         let cargo_args = &args[args.iter().position(|a| a == "--").unwrap() + 1..];
         assert_eq!(cargo_args, ["--target-dir", "/work/target/faber-test", "-j", "4"]);
-    }
-
-    #[test]
-    fn the_electron_shell_builds_its_code_and_a_host_with_the_test_hooks_into_the_runs_own_folder() {
-        assert_eq!(electron_args(), ["node_modules/typescript/bin/tsc", "-p", "electron"], "node runs the compiler's own script");
-        let args = sidecar_args(Path::new("/work/target/faber-test"), 4);
-        assert_eq!(args[..5], ["build", "--package", "faber-sidecar", "--features", "faber-host/test-hooks"]);
-        assert_eq!(args[5..], ["--target-dir", "/work/target/faber-test", "-j", "4"]);
     }
 
     #[test]

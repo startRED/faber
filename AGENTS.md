@@ -39,10 +39,11 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
   enter the daily preview and weekly stable (R591); `docs`, `test`, `ci`, `refactor` and `chore` do not trigger a release.
 
 Stack: `engine/` (Rust: the `Engine`) on `engine-drivers/` (the CLI drivers) on `engine-projects/` (projects, tools,
-checks) on `engine-store/` (JSON files) on `engine-core/` (the model; no windows); `host/` (the one command table every
-front end calls, R459) with `sidecar/`, `channel/`, `cli/`; `electron/` (the shell; `src-tauri/` ships until the release
-switch); `winproc/` (unsafe process calls); `builds/` (one build budget, a ledger of passed proofs); `ui/` (SolidJS +
-TypeScript); `tests/` (screen checks); `testkit/` (`cargo t`). [Memory and processes](docs/product/architecture.md#architecture).
+checks) on `engine-store/` (JSON files) on `engine-core/` (the model; no windows); `host/` (the command table for the
+window, command line and agent tools); `src-tauri/` (Tauri 2 desktop app); `channel/`, `cli/` (local command line);
+`winproc/` (unsafe process calls); `builds/` (one build budget and proof ledger); `ui/` (SolidJS + TypeScript);
+`tests/` (screen checks); `testkit/` (`cargo t`). Windows is the primary platform. macOS and Linux are
+community-supported. [Memory and processes](docs/product/architecture.md#architecture).
 
 ## Proof commands
 

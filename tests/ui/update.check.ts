@@ -4,15 +4,15 @@ import type { UpdateStatus } from '../../ui/api.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
 import { en } from '../../ui/locales/en.ts';
 import { Sidebar } from '../../ui/Sidebar.tsx';
-import { UpdateLine, UpdateStage, updateText } from '../../ui/UpdateStage.tsx';
+import { UpdateLine, updateText } from '../../ui/UpdateStage.tsx';
 import { check, equal, ok } from './check.ts';
 
-// The update's progress (ui/UpdateStage.tsx): the sidebar's quiet line and the opening screen, in every state.
+// The update's progress (ui/UpdateStage.tsx): the sidebar's quiet line in every state.
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 /** Draws `Part` on the page for a status the test can change, and takes it away after. */
-async function drawn(Part: typeof UpdateLine | typeof UpdateStage, first: UpdateStatus, body: (host: HTMLElement, set: (s: UpdateStatus) => void) => Promise<void>) {
+async function drawn(Part: typeof UpdateLine, first: UpdateStatus, body: (host: HTMLElement, set: (s: UpdateStatus) => void) => Promise<void>) {
   const host = document.createElement('div');
   document.body.append(host);
   const [status, set] = createSignal(first);
@@ -62,41 +62,6 @@ check('update: the sidebar line follows the download and the install, and is qui
     // The line shrinks away over --dur-exit (180 ms) before it leaves the page.
     await new Promise((resolve) => setTimeout(resolve, 400));
     equal(host.querySelector('.upd'), null, 'a kept update has its own control, not this line');
-  }));
-
-check('update: the opening screen shows the mark and the words of each state, with a bar only when the size is known', () =>
-  drawn(UpdateStage, { phase: 'checking' }, async (host, set) => {
-    const stage = host.querySelector<HTMLElement>('.ustage')!;
-    ok(stage, 'the screen is on the page');
-    ok(stage.querySelector('svg'), 'the mark');
-    equal(stage.querySelector('.ustage-text')!.textContent, t('update.checking'));
-    equal(stage.querySelector('.ubar'), null, 'no bar while looking');
-    set({ phase: 'downloading', percent: 42 });
-    await settle();
-    equal(stage.querySelector('.ustage-text')!.textContent, t('update.downloadingPercent', { percent: 42 }));
-    const bar = stage.querySelector<HTMLElement>('.ubar')!;
-    equal(bar.getAttribute('role'), 'progressbar');
-    equal(bar.getAttribute('aria-valuenow'), '42');
-    equal(bar.firstElementChild!.getAttribute('style')?.replace(/\s/g, ''), 'transform:scaleX(0.42);');
-    set({ phase: 'downloading', mb: 12 });
-    await settle();
-    equal(stage.querySelector('.ustage-text')!.textContent, t('update.downloadingSize', { mb: 12 }));
-    equal(stage.querySelector('.ubar'), null, 'an unknown size has no bar to fill');
-    set({ phase: 'installing' });
-    await settle();
-    equal(stage.querySelector('.ustage-text')!.textContent, t('update.installing'));
-    equal(stage.querySelector('.ubar'), null);
-  }));
-
-check('update: the opening screen covers the window below the title bar and the bar moves by transform only', () =>
-  drawn(UpdateStage, { phase: 'downloading', percent: 10 }, async (host) => {
-    const stage = host.querySelector<HTMLElement>('.ustage')!;
-    const style = getComputedStyle(stage);
-    equal(style.position, 'fixed');
-    ok(Number(style.zIndex) < 60, 'the window buttons stay in reach');
-    const rect = stage.getBoundingClientRect();
-    ok(rect.width >= innerWidth - 1 && rect.height >= innerHeight - 1, 'it covers the whole window');
-    equal(getComputedStyle(host.querySelector('.ubar > span')!).transitionProperty, 'transform', 'only transform moves');
   }));
 
 check('update: "Update ready, restart" is one press, never greyed out, and says the work picks up again', () => {

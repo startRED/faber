@@ -27,14 +27,10 @@ impl Core {
     /// The screen opened `id`: it stays, and the conversations nothing uses leave memory.
     pub(super) fn shown(&mut self, id: &str) {
         self.shown = Some(id.to_string());
-        if self.evict_idle() {
-            faber_winproc::release_freed_memory();
-        }
+        let _ = self.evict_idle();
     }
 
-    /// Drops every conversation nothing uses, after saving it, so its file holds all it had. True when one left: a conversation
-    /// is millions of small allocations, and the caller then asks the allocator to give them back
-    /// (`faber_winproc::release_freed_memory`), outside the engine's lock where it can.
+    /// Drops every conversation nothing uses, after saving it, so its file holds all it had. True when one left.
     #[must_use]
     pub(super) fn evict_idle(&mut self) -> bool {
         // A run that just ended leaves its done card while the conversation is still here (`ended.rs`).

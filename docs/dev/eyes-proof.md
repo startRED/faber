@@ -4,11 +4,10 @@ The Windows-only `faber-winproc` example lists top-level windows, prints a UI Au
 invokes or sets a control by its exact name or automation ID. It measures elapsed time and compares the foreground
 window and pointer position before and after each command. A tree defaults to depth 8 and stops at 400 nodes.
 
-Run the five fixtures on an interactive Windows desktop with Edge or Chrome installed. Pass an Electron executable.
-The example builds the Electron fixture and creates fresh profiles for it and Edge in a temporary directory.
+Run the fixtures on an interactive Windows desktop with Edge or Chrome installed. The browser uses a fresh temporary profile.
 
 ```powershell
-cargo run -p faber-winproc --example eyes -- suite eyes-results --electron node_modules/electron/dist/electron.exe
+cargo run -p faber-winproc --example eyes -- suite eyes-results
 ```
 
 The suite creates an invisible desktop, launches each fixture in its own kill-on-close job, and waits up to 15 seconds

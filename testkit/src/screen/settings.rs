@@ -85,7 +85,7 @@ fn wait_keyboard_switch(page: &mut Page, what: &str, condition: &str) -> Result 
     );
     let saved = page.eval(
         r#"(async () => {
-        const invoke = window.faberShell?.invoke ?? window.__TAURI_INTERNALS__?.invoke;
+        const invoke = window.__TAURI_INTERNALS__?.invoke;
         return invoke ? (await invoke('state')).settings.autostart ?? false : null;
     })()"#,
     );
@@ -177,7 +177,7 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
                             || dom.clone(),
                             |key| {
                                 format!(
-                                    "(async () => {{ const invoke = window.faberShell?.invoke ?? window.__TAURI_INTERNALS__.invoke; return {dom} && (await invoke('state')).settings.{key} === {expected}; }})()"
+                                    "(async () => {{ const invoke = window.__TAURI_INTERNALS__.invoke; return {dom} && (await invoke('state')).settings.{key} === {expected}; }})()"
                                 )
                             },
                         )

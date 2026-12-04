@@ -28,7 +28,7 @@ Open with Ctrl+, or "Settings" at the bottom of the sidebar; Esc goes back. Five
 - "Projects": each project's "Checks" and "A separate copy for each conversation".
 - "Appearance": "Look" has six looks (default "Dark Room"; "Morning" is the light one), plus "Accent color", "Text size", "Motion", background, spacing, corners and fonts. Nothing applies until "Use this look"; "Back to default" restores it; "Look file" saves or opens a theme file.
 - "Accounts and limits": a card per AI with its plan and quota bars (5-hour and 7-day, with reset times). "Manage accounts" connects or installs an AI.
-- "Privacy": "Blocked sites" (sites Faber’s browser never opens), "Developer mode for extensions" (off by default; loads unpacked extensions in a separate profile), "Let the AI see other windows" (off; only the person turns it on) and "Kept out of reach"; AI tool logins are never read.
+- "Privacy": "Blocked sites" (sites Faber’s browser never opens), "Let the AI see other windows" (off; only the person turns it on) and "Kept out of reach"; AI tool logins are never read.
 
 Permission modes: "Ask" (every change waits for OK), "Accept edits" (edits run, commands may ask), "Plan" (plans, changes wait), "Auto" (the AI's own reviewer approves safe actions), "Full access" (the default: no cards, the whole computer). A change applies from the next message. "Reply style": "AI's own way", "Short", "Explained" or "My own words". "Web search" is "Off" or "Live" (Codex also has a cached copy).
 
@@ -124,7 +124,6 @@ Accounts and limits | Contas e limites | Cuentas y límites | Comptes et limites
 Manage accounts | Gerenciar contas | Gestionar cuentas | Gérer les comptes | Konten verwalten
 Privacy | Privacidade | Privacidad | Confidentialité | Datenschutz
 Blocked sites | Sites bloqueados | Sitios bloqueados | Sites bloqués | Gesperrte Websites
-Developer mode for extensions | Modo desenvolvedor para extensões | Modo de desarrollador para extensiones | Mode développeur pour les extensions | Entwicklermodus für Erweiterungen
 Let the AI see other windows | Deixar a IA ver outras janelas | Dejar que la IA vea otras ventanas | Laisser l’IA voir les autres fenêtres | Die KI andere Fenster sehen lassen
 Kept out of reach | Fora do alcance | Fuera de alcance | Tenus à l’écart | Außer Reichweite
 Ask | Perguntar | Preguntar | Demander | Nachfragen

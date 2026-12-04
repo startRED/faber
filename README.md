@@ -243,7 +243,7 @@ privately as described in [SECURITY.md](SECURITY.md).
 
 | Question | Answer |
 | :--- | :--- |
-| What it is | A desktop app (Rust engine, SolidJS screen, Electron shell) that drives the official Claude Code, Codex and Antigravity command-line tools, unmodified, never through a shell, on the user's own subscriptions |
+| What it is | A desktop app (Rust engine, SolidJS screen, Tauri 2 shell) that drives the official Claude Code, Codex and Antigravity command-line tools, unmodified, never through a shell, on the user's own subscriptions |
 | What it is not | An API client, a model host or a fork of those tools. It holds no API key and reads none of their sign-in files |
 | Where data lives | JSON files on the user's computer; project memory in the project's `.faber/` folder |
 | Drive it from outside | The `faber` command (in the Windows installer today) and `faber mcp`: [command line](docs/product/cli.md) |
@@ -262,8 +262,8 @@ for your system. On Windows that means the C++ build tools and WebView2. On Linu
 sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
 ```
 
-Then `npm ci` and `npm run dev` (the Tauri shell with live reload), or `npm run electron` for the Electron shell the
-installers ship. Before a change goes in, all of these exit 0:
+Then run `npm ci` and `npm run dev` to open the Tauri app with live reload. Windows is the primary platform.
+macOS and Linux are community-supported. Before a change goes in, all of these exit 0:
 
 ```bash
 npm run lint && npm run typecheck && npm run docs && npm run build && cargo fmt --all --check && npm run test:scripts && node scripts/cargo.mjs t --claims

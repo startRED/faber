@@ -3,8 +3,6 @@ import { api, errorText, type Message, type RunAppView, type SitePick, type Site
 import { PAGE_PICK, type PagePick } from './Composer.tsx';
 import { appliedLook } from './appearance.ts';
 import { Cookies, cookieProfiles } from './Cookies.tsx';
-import { SiteExtensions } from './SiteExtensions.tsx';
-import { hasBrowserExtensions, hasPagePick } from './shell.ts';
 import { type MenuItem, openMenu } from './contextmenu.ts';
 import { Icon } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
@@ -429,8 +427,8 @@ function paintedCover(box: HTMLElement, departing: boolean): boolean {
   }));
 }
 
-/** Whether this shell offers pick mode (`site_pick`, only the host's pane has it); the screen's checks turn it on. */
-export const pagePick = { supported: hasPagePick };
+/** Whether this shell offers pick mode (`site_pick`); Tauri's own pane has no such command yet. */
+export const pagePick = { supported: false };
 /** How long pick mode lasts without a pick, in ms (`act.js` holds the same limit in the page). */
 const PICK_LIMIT = 60_000;
 
@@ -457,7 +455,7 @@ export function sendPick(owner: string, answer: SitePick): boolean {
 /** The page in the right column: Faber's browser sits over this box, measured here, and leaves when the box goes. Every
  * move of the box moves it, and it is placed again whenever the window changes size. The address field above it takes
  * the person anywhere on the web; with no page yet, only the field shows. */
-export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: boolean; onWide?: () => void; extensionsDeveloperMode?: boolean; runApp?: boolean }) {
+export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: boolean; onWide?: () => void; runApp?: boolean }) {
   let box: HTMLDivElement | undefined;
   // The shell never places a box again once it let the page go, so coming back from a step of the log takes a new one.
   let id = boxId();
@@ -733,13 +731,6 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
       run: () => void pickSize(name),
     })), from);
   const [signingIn, setSigningIn] = createSignal(false);
-  const [extensions, setExtensions] = createSignal(false);
-  const developerMode = () => hasBrowserExtensions && props.extensionsDeveloperMode === true;
-  createEffect(on(developerMode, () => {
-    setSigningIn(false);
-    setExtensions(false);
-    if (!blank()) void step('new');
-  }, { defer: true }));
   let address: HTMLInputElement | undefined;
   const addressKeys = (e: KeyboardEvent) => {
     if (e.key === 'Enter') {
@@ -959,8 +950,7 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
       });
     }
     // The person's own sign-ins, from their Firefox, for this conversation's pages: only where a profile exists.
-    if (developerMode()) items.push({ id: 'extensions', label: t('site.extensions'), run: () => setExtensions(true) });
-    else if (profiles()?.length) items.push({ id: 'signin', label: t('cookies.open'), run: () => setSigningIn(true) });
+    if (profiles()?.length) items.push({ id: 'signin', label: t('cookies.open'), run: () => setSigningIn(true) });
     items.push({ id: 'clear', label: t('site.clear'), danger: true, confirm: t('site.clear.confirm'), run: () => void clear() });
     openMenu(e, items, from);
   };
@@ -1121,9 +1111,6 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
           <span>{t('site.preview', { size: sizeWords(sizes()?.now) })}</span>
           <button class="btn site-fit" disabled={sizing()} onClick={() => void pickSize(null).then((fitted) => fitted && address?.focus())}>{t('site.size.fit')}</button>
         </div>
-      </Show>
-      <Show when={developerMode() && extensions()}>
-        <SiteExtensions conversationId={props.site.conversationId} onClose={() => setExtensions(false)} />
       </Show>
       <Show when={signingIn()}>
         <Cookies conversationId={props.site.conversationId} onClose={() => setSigningIn(false)} />

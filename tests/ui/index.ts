@@ -13,7 +13,6 @@ import type { Key } from '../../ui/locales/en.ts';
 import { runAll, type Result } from './check.ts';
 import { mojibake } from '../ux/mojibake.ts';
 import { crash, progress, report } from './crash.ts';
-import { shellGaps } from './shell-gaps.ts';
 import { ignoreSystemMotion } from './system-motion.ts';
 import './appearance.check.ts';
 import './thread-stall.check.ts';
@@ -105,7 +104,6 @@ import './quota.check.ts';
 import './recents.check.ts';
 import './setup.check.ts';
 import './sign-in-card.check.ts';
-import './start-failed.check.ts';
 import './styles.check.ts';
 import './grammar.check.ts';
 import './lighter.check.ts';
@@ -166,7 +164,7 @@ export async function runChecksOnBoot(): Promise<void> {
   try {
     await ignoreSystemMotion();
     const filter = new URLSearchParams(location.search).get('filter') ?? window.__faberChecksFilter;
-    report(await runAll(progress, filter, undefined, await shellGaps()));
+    report(await runAll(progress, filter));
   } catch (error: unknown) {
     crash(String(error));
   }

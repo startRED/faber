@@ -27,7 +27,7 @@ import { resolve } from 'node:path';
 
 const TAG = /^v(\d+)\.(\d+)\.(\d+)(?:-preview\.(\d+))?$/;
 /** Files whose change a person can see; the same list auto-release.yml has always used. */
-export const SHIPS = ['ui', 'engine', 'engine-core', 'engine-store', 'engine-projects', 'engine-drivers', 'host', 'electron', 'installer', 'sidecar', 'update', 'src-tauri', 'package.json', 'vite.config.ts'];
+export const SHIPS = ['ui', 'engine', 'engine-core', 'engine-store', 'engine-projects', 'engine-drivers', 'host', 'src-tauri', 'package.json', 'vite.config.ts'];
 const USER_FACING = /^(feat|fix|perf)(\(|!|:)/;
 const DAY = 24 * 3600;
 

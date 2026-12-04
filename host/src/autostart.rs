@@ -1,5 +1,5 @@
 //! Start with the system (opt-in): the arguments a start at login carries, and what the setting's switch shows. Registering
-//! Faber with the system (the registry on Windows, a login item in Electron) is the shell's own call. Faber started this way
+//! Faber with the system (the registry on Windows) is the shell's own call. Faber started this way
 //! begins in the tray, with no window.
 
 /// The argument the system start passes, so Faber knows to begin in the tray.

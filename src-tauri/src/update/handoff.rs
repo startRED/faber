@@ -7,14 +7,16 @@
 //! plugin checked its signature) and a copy of its own program into a new temporary folder, starts that copy with
 //! `--faber-update-install`, and ends. The copy (`finish`) waits until no process runs the installed `faber.exe`, runs the
 //! installer into the same folder, and opens Faber again in every case: the new version when the install worked, the same
-//! version when it did not, so the person never has to guess whether to open it. When Faber comes back with its window the
-//! person is looking, so the installer shows its progress with nothing to press (`/P`, passive); when it comes back in the
-//! tray (the idle install, an `--autostart` start) it shows nothing (`/S`), so no window ever covers a game.
+//! version when it did not. The installer is silent (`/S`) in both modes.
 //!
 //! No shell runs: the installer is started directly. Its `/D=<folder>` must be last and unquoted (NSIS), so the line is
 //! written as is; `install_dir_arg` already refused a folder with a quote in it.
 
-use std::ffi::OsString;
+use sha2::{Digest, Sha256};
+use std::ffi::{OsStr, OsString};
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,9 +28,9 @@ pub(crate) const FLAG: &str = "--faber-update-install";
 const FOLDER: &str = "faber-update-";
 /// The copy's name in that folder.
 const COPY: &str = "faber-update.exe";
-/// How long the copy waits for Faber to end before it runs the installer anyway (the installer then closes it itself).
+/// How long the copy waits for Faber to end before leaving the installation alone.
 const CLOSE_WAIT: Duration = Duration::from_secs(60);
-/// An installer still running after this is left to finish on its own, and Faber opens anyway.
+/// An installer still running after this is left to finish on its own before Faber can reopen.
 const INSTALL_WAIT: Duration = Duration::from_secs(300);
 /// Windows: start the process without a console window.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -45,37 +47,74 @@ pub(crate) fn start(bytes: &[u8], version: &str, install_dir: &OsString, data_di
     let folder = install_folder(install_dir).ok_or("no install folder")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let name = exe.file_name().ok_or("no program name")?;
-    let temp = std::env::temp_dir().join(format!("{FOLDER}{}-{}", safe(version), std::process::id()));
-    std::fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
-    let installer = temp.join("Faber-setup.exe");
-    std::fs::write(&installer, bytes).map_err(|e| e.to_string())?;
-    let copy = temp.join(COPY);
-    std::fs::copy(&exe, &copy).map_err(|e| e.to_string())?;
+    let temp = tempfile::Builder::new().prefix(&format!("{FOLDER}{}-", safe(version))).tempdir().map_err(|e| e.to_string())?;
+    let installer = temp.path().join("Faber-setup.exe");
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&installer).map_err(|e| e.to_string())?;
+    file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|e| e.to_string())?;
+    drop(file);
+    let copy = temp.path().join(COPY);
+    keep(&exe, &copy).map_err(|e| e.to_string())?;
     Command::new(copy)
         .arg(FLAG)
         .arg(&installer)
         .arg(folder.join(name))
         .arg(data_dir)
         .arg(if tray { "tray" } else { "window" })
+        .arg(faber_engine::hex(&Sha256::digest(bytes)))
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map(drop)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    let _ = temp.keep();
+    Ok(())
 }
 
-/// The copy's work: `[installer, installed faber.exe, data folder, "window" | "tray"]`. Returns the exit code.
+/// Recheck the authenticated download after handoff, holding the file against writes or replacement until execution.
+fn checked_installer(path: &Path, expected: &OsStr) -> io::Result<File> {
+    const FILE_SHARE_READ: u32 = 1;
+    let mut file = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path)?;
+    let mut hash = Sha256::new();
+    let mut chunk = vec![0; 64 * 1024];
+    loop {
+        let read = file.read(&mut chunk)?;
+        if read == 0 {
+            break;
+        }
+        hash.update(&chunk[..read]);
+    }
+    if OsStr::new(&faber_engine::hex(&hash.finalize())) != expected {
+        return Err(io::Error::other("installer changed after download"));
+    }
+    Ok(file)
+}
+
+/// Finish the install with the original download hash. Returns the exit code.
 pub(crate) fn finish(args: &[OsString]) -> i32 {
-    let [installer, exe, data, reopen] = args else { return 1 };
+    let [installer, exe, data, reopen, expected] = args else { return 1 };
     let (exe, data) = (PathBuf::from(exe), PathBuf::from(data));
-    let Some(folder) = exe.parent() else { return 1 };
     if !wait_until(CLOSE_WAIT, || is_free(&exe)) {
-        super::log(&data, "install-wait", "Faber was still closing; the installer closes it");
+        super::log(&data, "install-wait", "Faber was still closing; the install was skipped");
+        return 1;
+    }
+    let Some(folder) = super::install_dir_arg(&exe, &data).as_ref().and_then(install_folder) else {
+        super::log(&data, "install-failed", "install folder overlaps data or could not be resolved");
+        return 1;
+    };
+    // A manual install can replace Faber while this helper waits. Keep that version in place.
+    if !std::env::current_exe().ok().is_some_and(|copy| same(&exe, &copy).unwrap_or(false)) {
+        super::log(&data, "install-skipped", "the installed program changed before handoff");
+        return 1;
     }
     // The program is kept beside the installer, in the folder `start` made new for this install.
     match Path::new(installer).parent() {
-        Some(here) => {
-            install_or_put_back(&exe, here, &data, || run_installer(installer, folder, reopen != "tray", &data));
-        }
+        Some(here) => match checked_installer(Path::new(installer), expected) {
+            Ok(_file) => {
+                let outcome = install_or_put_back(&exe, here, &data, || run_installer(installer, &folder, &data));
+                if outcome == Installed::StillRunning {
+                    return 1;
+                }
+            }
+            Err(error) => super::log(&data, "install-failed", &error.to_string()),
+        },
         None => super::log(&data, "install-failed", "no folder to keep Faber in"),
     }
     // Back in every case: the new version, or the same one when the install did not happen.
@@ -100,9 +139,9 @@ enum Installed {
     StillRunning,
 }
 
-fn run_installer(installer: &OsString, folder: &Path, shown: bool, data: &Path) -> Installed {
+fn run_installer(installer: &OsString, folder: &Path, data: &Path) -> Installed {
     let began = Instant::now();
-    match Command::new(installer).raw_arg(installer_line(folder, shown)).creation_flags(CREATE_NO_WINDOW).spawn() {
+    match Command::new(installer).raw_arg(installer_line(folder)).creation_flags(CREATE_NO_WINDOW).spawn() {
         Ok(mut child) => {
             let mut status = None;
             wait_until(INSTALL_WAIT, || {
@@ -119,7 +158,7 @@ fn run_installer(installer: &OsString, folder: &Path, shown: bool, data: &Path) 
                     Installed::Failed
                 }
                 None => {
-                    super::log(data, "install-slow", "the installer still runs; Faber opens anyway");
+                    super::log(data, "install-slow", "the installer still runs; Faber stays closed");
                     Installed::StillRunning
                 }
             }
@@ -231,10 +270,9 @@ fn install_folder(arg: &OsString) -> Option<PathBuf> {
     arg.to_str()?.strip_prefix("/D=").filter(|dir| !dir.is_empty()).map(PathBuf::from)
 }
 
-/// The installer's command line: passive (its progress, nothing to press) when `shown`, else silent; an update, into
-/// `folder`, with `/D=` last and unquoted, as NSIS wants.
-fn installer_line(folder: &Path, shown: bool) -> String {
-    format!("{} /UPDATE /D={}", if shown { "/P" } else { "/S" }, folder.display())
+/// The installer's command line: a silent update into `folder`, with `/D=` last and unquoted, as NSIS wants.
+fn installer_line(folder: &Path) -> String {
+    format!("/S /UPDATE /D={}", folder.display())
 }
 
 /// A version as a folder name: only letters, digits, dots and dashes.
@@ -274,8 +312,7 @@ mod tests {
     fn the_installer_lands_in_the_same_folder_with_d_last_and_unquoted() {
         let folder = install_folder(&OsString::from(r"/D=E:\Program Files\Faber")).unwrap();
         assert_eq!(folder, PathBuf::from(r"E:\Program Files\Faber"));
-        assert_eq!(installer_line(&folder, false), r"/S /UPDATE /D=E:\Program Files\Faber", "the tray: nothing shows");
-        assert_eq!(installer_line(&folder, true), r"/P /UPDATE /D=E:\Program Files\Faber", "the window: its progress shows");
+        assert_eq!(installer_line(&folder), r"/S /UPDATE /D=E:\Program Files\Faber", "nothing shows");
         assert_eq!(install_folder(&OsString::from("/D=")), None);
         assert_eq!(install_folder(&OsString::from(r"E:\Apps\Faber")), None, "only the installer argument is read");
     }
@@ -353,6 +390,21 @@ mod tests {
         assert!(!ran, "no installer runs without a way back");
         assert_eq!(std::fs::read(here.join(KEPT)).unwrap(), b"planted");
         assert!(log(&data).contains("could not be kept"));
+    }
+
+    #[test]
+    fn the_download_is_rechecked_and_cannot_be_changed_while_held() {
+        use sha2::{Digest, Sha256};
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("Faber-setup.exe");
+        let bytes = b"MZ signed download";
+        let expected = OsString::from(faber_engine::hex(&Sha256::digest(bytes)));
+        std::fs::write(&path, bytes).unwrap();
+        let held = super::checked_installer(&path, &expected).unwrap();
+        assert!(std::fs::write(&path, b"MZ replaced download").is_err());
+        drop(held);
+        std::fs::write(&path, b"MZ replaced download").unwrap();
+        assert!(super::checked_installer(&path, &expected).is_err());
     }
 
     #[test]

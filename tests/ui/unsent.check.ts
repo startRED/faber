@@ -3,50 +3,50 @@ import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import { Thread } from '../../ui/Thread.tsx';
 import type { Message } from '../../ui/api.ts';
-import { dirtyCount, flushDrafts, keep, keepAttachments, kept, keptAttachments, protectDraftClose, release } from '../../ui/unsent.ts';
+import { dirtyCount, forgetDraft, importLegacyDrafts, keep, kept, keptAttachments, release } from '../../ui/unsent.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-check('t520: close flush waits for attachment transactions and a failed save keeps exact bytes recoverable', async () => {
-  const key = 't520-close-attachments';
-  const open = IDBFactory.prototype.open;
-  let resume!: () => void;
-  const value = { images: [], files: [{ name: 'synthetic.pdf', base64: 'AAEC' }], inlined: [] };
+check('legacy drafts: interrupted imports recover exact attachments and completed drafts stay consumed', async () => {
+  const global = 'faber.legacy-drafts-imported';
+  const key = 'legacy-cutover-case';
+  const field = `faber.legacy-drafts-imported.${key}`;
+  const existing = 'legacy-cutover-newer';
+  const previous = localStorage.getItem(global);
   try {
-    IDBFactory.prototype.open = function (...args: Parameters<IDBFactory['open']>) {
-      const request = open.apply(this, args);
-      Object.defineProperty(request, 'onsuccess', { set: (listener: IDBRequest['onsuccess']) => {
-        request.addEventListener('success', (event) => { resume = () => listener?.call(request, event); }, { once: true });
-      } });
-      return request;
+    localStorage.removeItem(global);
+    localStorage.setItem(field, 'pending');
+    localStorage.setItem(`faber.unsent.${key}`, 'partially copied');
+    localStorage.setItem(`faber.unsent-attachments.${key}`, '1');
+    equal(kept(key), '', 'a partially published draft cannot hydrate');
+
+    ok(keep(existing, 'Newer text'));
+    let exports = 0;
+    const read = async () => {
+      exports++;
+      return { place: null, drafts: [
+        { key, text: 'Old draft 🧪', attachments: {
+          images: [], files: [{ name: 'fixture.txt', type: 'application/octet-stream', bytes: 'AAEH/w==' }], inlined: [],
+        } },
+        { key: existing, text: 'Obsolete text' },
+      ] };
     };
-    const saving = keepAttachments(key, value);
-    let flushed = false;
-    const flushing = flushDrafts().then((ok) => { flushed = true; return ok; });
-    for (const start = performance.now(); !resume && performance.now() - start < 2000;) await settle();
-    ok(resume, 'the write is paused before its transaction');
-    equal(flushed, false, 'close cannot finish before the bytes commit');
-    const closing = new Event('beforeunload', { cancelable: true });
-    protectDraftClose(closing as BeforeUnloadEvent);
-    equal(closing.defaultPrevented, true);
-    resume(); ok(await saving); ok(await flushing);
-    IDBFactory.prototype.open = () => { throw new Error('disk full'); };
-    equal(await keepAttachments(key, value), false);
-    equal(await flushDrafts(), false, 'a failed attachment save cannot authorize destruction');
-    deepEqual(await keptAttachments(key), value, 'the exact failed bytes stay in memory');
-    const failed = new Event('beforeunload', { cancelable: true });
-    protectDraftClose(failed as BeforeUnloadEvent);
-    equal(failed.defaultPrevented, true);
-    IDBFactory.prototype.open = open;
-    ok(await keepAttachments(key, value));
-    ok(await flushDrafts());
-    const saved = new Event('beforeunload', { cancelable: true });
-    protectDraftClose(saved as BeforeUnloadEvent);
-    equal(saved.defaultPrevented, false, 'a later close releases the saved renderer');
+    await importLegacyDrafts(read);
+    equal(kept(key), 'Old draft 🧪');
+    deepEqual((await keptAttachments(key))?.files, [{ name: 'fixture.txt', base64: 'AAEH/w==' }]);
+    equal(kept(existing), 'Newer text');
+    await forgetDraft(key);
+    await importLegacyDrafts(read);
+    equal(exports, 1, 'a completed import never reopens the old profile');
+    equal(kept(key), '', 'consumed drafts never come back');
   } finally {
-    IDBFactory.prototype.open = open; resume?.();
-    await keepAttachments(key, { images: [], files: [], inlined: [] });
+    await forgetDraft(key);
+    keep(existing, '');
+    localStorage.removeItem(field);
+    localStorage.removeItem(`faber.legacy-drafts-imported.${existing}`);
+    if (previous === null) localStorage.removeItem(global);
+    else localStorage.setItem(global, previous);
   }
 });
 

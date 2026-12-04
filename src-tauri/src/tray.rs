@@ -1,6 +1,6 @@
 //! The tray icon: a number on it while an agent needs the user, a tooltip with the words, and one notification per
-//! question. What to show and when to notify is decided by plain functions (tested without a tray) in `faber_host::tray`,
-//! which the sidecar of another shell uses too; the rest hands those answers to Tauri.
+//! question. What to show and when to notify is decided by plain functions (tested without a tray) in `faber_host::tray`;
+//! the rest hands those answers to Tauri.
 
 #[cfg(windows)]
 mod native;

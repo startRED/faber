@@ -1,13 +1,8 @@
 //! Keeps an installed Faber on the latest release without the owner doing anything.
 //!
-//! Faber opens, looks for a release before any work begins (a short timeout, so an offline start is not held up), and a
-//! release it finds is downloaded and installed at once, then Faber opens again the way it was opened: the window for a
-//! manual start, the tray for `--autostart`. Nothing is running yet, so nothing can be lost; a person who starts an answer
-//! before the download ends gets the idle install below instead, and a running turn is never ended.
-//!
-//! Later, every six hours, a newer release is downloaded and kept. It installs at the first idle moment: no answer
-//! running, no CLI install from the setup screen, and the window closed to the tray or minimized; or
-//! at once when the person presses "Update ready, restart" (`restart_now`). It never shows a window on its own.
+//! Faber checks on opening and every six hours, in the background (R551). A downloaded update waits until the window
+//! is closed to the tray or minimized and no work, setup install or unsent draft is active. The person can also choose
+//! "Update ready, restart" (`restart_now`).
 //!
 //! On Windows the install is handed to a copy of Faber (`handoff`), which waits until this process has ended, runs the NSIS
 //! installer with `/S /UPDATE /D=<folder>` and opens Faber again: with its window for a manual start or the person's
@@ -26,7 +21,7 @@
 #[cfg(windows)]
 pub(crate) mod handoff;
 
-use crate::autostart::{AUTOSTART_FLAG, is_autostart_arg};
+use crate::autostart::AUTOSTART_FLAG;
 use crate::{Faber, lock, main_window};
 use std::ffi::OsString;
 use std::path::Path;
@@ -44,10 +39,8 @@ const RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
 const LOOK_EVERY: Duration = Duration::from_secs(30);
 /// Held for the whole of a release look, the automatic one or the button's: only one runs at a time.
 static LOOK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-/// The look for a release when Faber opens; an offline start waits this long at most.
+/// The deadline for each release check.
 const START_CHECK: Duration = Duration::from_secs(8);
-/// The download at open: past this the line goes away and the update is tried again soon.
-const START_DOWNLOAD: Duration = Duration::from_secs(150);
 /// A download in the background has no one waiting, but a stalled one must not hold the six-hour loop forever.
 const LATER_DOWNLOAD: Duration = Duration::from_secs(600);
 /// A version whose install was tried is not installed unattended again for this long.
@@ -71,7 +64,7 @@ fn preview_feed(previews: bool) -> Option<tauri::Url> {
 /// proof of newer code. Only a strictly greater `X.Y.Z` is. A stable install is never held back by this.
 fn is_upgrade(current: &semver::Version, remote: &semver::Version, previews: bool) -> bool {
     let same_line = (remote.major, remote.minor, remote.patch) <= (current.major, current.minor, current.patch);
-    remote > current && (previews || current.pre.is_empty() || !same_line)
+    remote > current && (previews || (remote.pre.is_empty() && (current.pre.is_empty() || !same_line)))
 }
 
 /// How Faber comes back after an install: with its window, or in the tray.
@@ -79,13 +72,6 @@ fn is_upgrade(current: &semver::Version, remote: &semver::Version, previews: boo
 pub(crate) enum Reopen {
     Window,
     Tray,
-}
-
-impl Reopen {
-    /// How this process was opened.
-    pub(crate) fn of(args: impl IntoIterator<Item = String>) -> Self {
-        if is_autostart_arg(args) { Self::Tray } else { Self::Window }
-    }
 }
 
 /// A line of the log with nothing of the person's in it: a URL (its query can carry anything) or a path (it holds the user
@@ -235,8 +221,6 @@ impl Drop for SetupRunning {
 /// Who asks for the install.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Who {
-    /// Faber just opened and the update was downloaded.
-    Start,
     /// The idle install, once an update is kept.
     Later,
     /// "Update ready, restart": the person's own choice. Work that runs does not hold it back: it is cut and goes on after.
@@ -245,7 +229,7 @@ enum Who {
 
 /// The one admission of an install, all inside the gate's lock. `close` shuts the engine and the shell's work (None when
 /// something runs). Then, still under the lock and as late as possible, an unattended install reads whether the person has
-/// an unsent draft (`editing`, which the start also reads as any input since Faber opened) and whether its tried marker
+/// an unsent draft (`editing`) and whether its tried marker
 /// reached the disk (`mark`): in either case it gives way and the engine reopens. The draft is read once more after the
 /// marker is flushed, the last thing before the lock opens and the shutdown starts; a refusal there takes the marker back
 /// (`unmark`), so a draft does not cost the update a day. The person's own restart ignores all of it.
@@ -432,12 +416,26 @@ fn report(app: &AppHandle, status: Status) {
     announce(app);
 }
 
+fn allowed(app: &AppHandle, update: &Update, previews: bool) -> bool {
+    semver::Version::parse(&update.version).is_ok_and(|version| is_upgrade(&app.package_info().version, &version, previews))
+}
+
+pub(crate) fn discard_disallowed(app: &AppHandle, previews: bool) {
+    let Some(faber) = app.try_state::<Faber>() else { return };
+    let dropped = {
+        let mut kept = lock(&faber.update);
+        if kept.as_ref().is_some_and(|(update, _)| !allowed(app, update, previews)) { kept.take() } else { None }
+    };
+    if dropped.is_some() {
+        announce(app);
+    }
+}
+
 fn announce(app: &AppHandle) {
     let _ = app.emit_to(tauri::EventTarget::webview("main"), "faber:update", status(app));
 }
 
-/// Everything the start and the idle install need from the world, so the order of the steps is tested without a network, a
-/// window or an installer.
+/// The network side of the background check, also exercised by the fake release tests.
 trait Release {
     /// Looks for a newer release: its version when there is one.
     async fn check(&self) -> Result<Option<String>, String>;
@@ -445,71 +443,6 @@ trait Release {
     fn tried(&self, version: &str) -> bool;
     /// Downloads the release found and keeps it ready.
     async fn download(&self) -> Result<(), String>;
-    /// What the screen shows of the install at open (`Phase::None` when it ends).
-    fn stage(&self, phase: Phase);
-    /// Decides the install, all at once (`admit`): nothing is running (an answer, a CLI
-    /// install), no unsent draft is on the screen, the tried marker is on the disk, and from here on nothing new may start.
-    /// False when anything stops it.
-    fn reserve(&self, who: Who) -> bool;
-    fn shut_down(&self);
-    /// Starts the installer; only a failure comes back.
-    fn install(&self) -> Result<(), String>;
-    fn relaunch(&self);
-}
-
-#[derive(Debug, PartialEq, Clone, Copy)]
-enum Start {
-    NothingNew,
-    /// This version was tried less than a day ago: nothing is downloaded or installed unattended.
-    Skipped,
-    /// No answer from the server in time, or the download failed or took too long: tried again soon.
-    Unreachable,
-    Installed,
-    /// Work began, or the person started typing, during the download: the update waits for the idle install.
-    Waits,
-    /// The installer did not start; Faber was relaunched.
-    Failed,
-}
-
-impl Start {
-    fn succeeded(self) -> bool {
-        matches!(self, Self::NothingNew | Self::Skipped | Self::Installed | Self::Waits)
-    }
-}
-
-/// Faber just opened: look for a release, download it, and install it before any work begins. If work started meanwhile,
-/// or the person has typed anything (a draft lives only on the screen), nothing is ended: the update waits for an idle
-/// moment, or for the person's "Update ready, restart".
-async fn update_on_start(release: &impl Release, check_wait: Duration, download_wait: Duration) -> Start {
-    release.stage(Phase::Checking);
-    let start = start_steps(release, check_wait, download_wait).await;
-    // An install ends the process; anything else gives the screen back to the person.
-    if start != Start::Installed {
-        release.stage(Phase::None);
-    }
-    start
-}
-
-async fn start_steps(release: &impl Release, check_wait: Duration, download_wait: Duration) -> Start {
-    let version = match timeout(check_wait, release.check()).await {
-        Ok(Ok(Some(version))) => version,
-        Ok(Ok(None)) => return Start::NothingNew,
-        Ok(Err(_)) | Err(_) => return Start::Unreachable,
-    };
-    if release.tried(&version) {
-        return Start::Skipped;
-    }
-    release.stage(Phase::Downloading);
-    if !matches!(timeout(download_wait, release.download()).await, Ok(Ok(()))) {
-        return Start::Unreachable;
-    }
-    release.stage(Phase::Installing);
-    match idle_install(|| true, || release.reserve(Who::Start), || release.shut_down(), || release.install(), || release.relaunch()) {
-        Idle::Installed => Start::Installed,
-        // How Faber comes back is decided when it installs (`handoff`), so the kept update waits as it is.
-        Idle::Waited => Start::Waits,
-        Idle::Failed => Start::Failed,
-    }
 }
 
 /// The real world: the plugin, the data folder and the process.
@@ -556,6 +489,7 @@ impl Release for Live {
 
     async fn download(&self) -> Result<(), String> {
         let update = lock(&self.found).take().ok_or("no release was found")?;
+        set_stage(&self.app, Phase::Downloading);
         let (app, mut meter) = (self.app.clone(), Meter::default());
         let progress = move |chunk: usize, total: Option<u64>| {
             if let Some(status) = meter.advance(chunk as u64, total, std::time::Instant::now()) {
@@ -563,17 +497,26 @@ impl Release for Live {
             }
         };
         let bytes = update.download(progress, || {}).await.map_err(|e| e.to_string()).inspect_err(|e| self.note("download-failed", e))?;
-        *lock(&self.app.state::<Faber>().update) = Some((update, bytes));
+        let faber = self.app.state::<Faber>();
+        {
+            let mut kept = lock(&faber.update);
+            if !allowed(&self.app, &update, faber.engine.settings().previews == Some(true)) {
+                return Ok(());
+            }
+            *kept = Some((update, bytes));
+        }
         announce(&self.app);
         Ok(())
     }
+}
 
-    fn stage(&self, phase: Phase) {
-        set_stage(&self.app, phase);
-    }
-
+impl Live {
     fn reserve(&self, who: Who) -> bool {
         let faber = self.app.state::<Faber>();
+        discard_disallowed(&self.app, faber.engine.settings().previews == Some(true));
+        if lock(&faber.update).is_none() {
+            return false;
+        }
         let guard = admit(
             &mut gate(),
             who,
@@ -587,7 +530,7 @@ impl Release for Live {
                 let closed = faber.engine.install_admission().ok()?;
                 (!faber.engine.is_working()).then_some(closed)
             },
-            || faber.draft_dirty.load(Ordering::SeqCst) || (who == Who::Start && faber.touched.load(Ordering::SeqCst)),
+            || faber.draft_dirty.load(Ordering::SeqCst),
             || match lock(&faber.update).as_ref() {
                 Some((update, _)) => note_tried(&faber.data_dir, &update.version),
                 None => Err(std::io::Error::other("no update is ready")),
@@ -712,7 +655,7 @@ pub(crate) async fn restart_now(app: AppHandle) -> Result<(), String> {
     // The person pressed it in the window, so the window comes back, and the screen says so at once: nothing is looked up
     // first. A version tried a day ago does not stop it.
     let live = Live::new(&app, &dir, Reopen::Window);
-    live.stage(Phase::Installing);
+    set_stage(&app, Phase::Installing);
     let shut_down = || {
         app.state::<Faber>().engine.note_resume();
         live.shut_down();
@@ -720,11 +663,11 @@ pub(crate) async fn restart_now(app: AppHandle) -> Result<(), String> {
     match idle_install(|| true, || live.reserve(Who::Owner), shut_down, || live.install(), || live.relaunch()) {
         Idle::Installed => Ok(()),
         Idle::Waited => {
-            live.stage(Phase::None);
+            set_stage(&app, Phase::None);
             Err("error.update.busy".into())
         }
         Idle::Failed => {
-            live.stage(Phase::None);
+            set_stage(&app, Phase::None);
             Err("error.update.failed".into())
         }
     }
@@ -772,26 +715,23 @@ pub(crate) fn keep_updated(app: &AppHandle) {
     let app = app.clone();
     #[cfg(windows)]
     handoff::sweep();
-    // Set before the screen asks, so its first paint is already the opening screen (the start check begins right after).
-    if cfg!(windows) {
-        set_stage(&app, Phase::Checking);
-    }
     tauri::async_runtime::spawn(async move {
         let mut next_check = Instant::now();
-        // Elsewhere the installer does not restart the app, so an update waits for Quit and is only fetched below.
-        if cfg!(windows) {
-            let live = Live::new(&app, &install_dir, Reopen::of(std::env::args()));
-            let start = update_on_start(&live, START_CHECK, START_DOWNLOAD).await;
-            log(&app.state::<Faber>().data_dir, "start", &format!("{start:?}"));
-            next_check = Instant::now() + next_check_delay(start.succeeded());
-        }
+        let mut previews = app.state::<Faber>().engine.settings().previews == Some(true);
         loop {
+            let selected = app.state::<Faber>().engine.settings().previews == Some(true);
+            if selected != previews {
+                previews = selected;
+                discard_disallowed(&app, previews);
+                next_check = Instant::now();
+            }
             // A downloaded update is kept and installed first; the next one is looked for after it.
             if lock(&app.state::<Faber>().update).is_none() && Instant::now() >= next_check {
                 // A look the button started already runs: this round waits for the next tick.
                 if let Ok(_look) = LOOK.try_lock() {
-                    next_check = Instant::now()
-                        + next_check_delay(fetch(&Live::new(&app, &install_dir, Reopen::Tray), START_CHECK, LATER_DOWNLOAD).await);
+                    let ok = fetch(&Live::new(&app, &install_dir, Reopen::Tray), START_CHECK, LATER_DOWNLOAD).await;
+                    set_stage(&app, Phase::None);
+                    next_check = Instant::now() + next_check_delay(ok);
                 }
             }
             install_when_idle(&app, &install_dir);
@@ -802,8 +742,8 @@ pub(crate) fn keep_updated(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{CHECK_EVERY, RETRY_AFTER, TRIED_FOR, clean, next_check_delay, plain, tried_recently, update_on_start, with_line};
-    use super::{Gate, Idle, LOG_MAX, Release, Reopen, SetupRunning, Start, Who, admit, fetch, fetch_succeeded, idle_install, note_tried};
+    use super::{CHECK_EVERY, RETRY_AFTER, TRIED_FOR, clean, next_check_delay, plain, tried_recently, with_line};
+    use super::{Gate, Idle, LOG_MAX, Release, SetupRunning, Who, admit, fetch, fetch_succeeded, idle_install, note_tried};
     use super::{Meter, PROGRESS_EVERY, Phase, Status, counts_as_visible};
     use super::{PREVIEW_FEED, is_dos_path, is_upgrade, may_install, preview_feed, setups_running};
 
@@ -902,6 +842,7 @@ mod tests {
         assert!(!is_upgrade(&v("0.3.17-preview.1"), &v("0.3.16"), false));
         assert!(!is_upgrade(&v("0.3.16"), &v("0.3.16"), false));
         assert!(!is_upgrade(&v("0.3.16"), &v("0.3.16"), true));
+        assert!(!is_upgrade(&v("0.3.16"), &v("0.3.17-preview.1"), false), "a previously downloaded preview is no longer allowed");
         // Forward moves with previews on: the next preview, the stable of the preview that runs, the next stable.
         assert!(is_upgrade(&v("0.3.16-preview.1"), &v("0.3.16-preview.2"), true));
         assert!(is_upgrade(&v("0.3.16-preview.9"), &v("0.3.16"), true), "the preview feed holds the newest build");
@@ -1007,7 +948,8 @@ mod tests {
 
     #[test]
     fn an_unattended_install_gives_way_to_an_unsent_draft_and_the_owner_does_not() {
-        for who in [Who::Start, Who::Later] {
+        {
+            let who = Who::Later;
             let (mut gate, seen) = (Gate::default(), RefCell::new(vec![]));
             assert!(!admission(&mut gate, who, true, true, true, &seen), "{who:?}");
             assert!(!gate.installing, "a refused install decides nothing, so the window and the draft stay");
@@ -1033,7 +975,8 @@ mod tests {
 
     #[test]
     fn input_during_the_marker_sync_is_caught_by_the_second_read_and_takes_the_marker_back() {
-        for who in [Who::Start, Who::Later] {
+        {
+            let who = Who::Later;
             let (mut gate, seen) = (Gate::default(), RefCell::new(vec![]));
             assert!(!admission_late(&mut gate, who, (true, false, true), true, &seen), "{who:?}");
             assert!(!gate.installing, "nothing is decided, so nothing shuts down");
@@ -1045,7 +988,8 @@ mod tests {
 
     #[test]
     fn a_marker_that_cannot_be_written_stops_every_unattended_install_before_anything_closes() {
-        for who in [Who::Start, Who::Later] {
+        {
+            let who = Who::Later;
             let (mut gate, seen) = (Gate::default(), RefCell::new(vec![]));
             assert!(!admission(&mut gate, who, true, false, false, &seen), "{who:?}");
             assert!(!gate.installing, "nothing is decided, so nothing is shut down and no restart loop can begin");
@@ -1131,15 +1075,8 @@ mod tests {
         /// The download never ends.
         stalls: bool,
         download: Result<(), String>,
-        /// A turn begins while the download runs.
-        work_during_download: bool,
-        /// The person types while the download runs.
-        typing_during_download: bool,
         /// This version was tried less than a day ago.
         tried: bool,
-        install: Result<(), String>,
-        busy: Cell<bool>,
-        editing: Cell<bool>,
         seen: RefCell<Vec<&'static str>>,
     }
 
@@ -1150,12 +1087,7 @@ mod tests {
                 hangs: false,
                 stalls: false,
                 download: Ok(()),
-                work_during_download: false,
-                typing_during_download: false,
                 tried: false,
-                install: Ok(()),
-                busy: Cell::new(false),
-                editing: Cell::new(false),
                 seen: RefCell::new(vec![]),
             }
         }
@@ -1180,32 +1112,7 @@ mod tests {
             if self.stalls {
                 tokio::time::sleep(Duration::from_secs(3600)).await;
             }
-            self.busy.set(self.work_during_download);
-            self.editing.set(self.typing_during_download);
             self.download.clone()
-        }
-        fn stage(&self, phase: Phase) {
-            self.seen.borrow_mut().push(match phase {
-                Phase::None => "none",
-                Phase::Checking => "checking",
-                Phase::Downloading => "downloading",
-                Phase::Installing => "installing",
-                Phase::Ready => "ready",
-            });
-        }
-        fn reserve(&self, _: Who) -> bool {
-            self.seen.borrow_mut().push("reserve");
-            !self.busy.get() && !self.editing.get()
-        }
-        fn shut_down(&self) {
-            self.seen.borrow_mut().push("shut down");
-        }
-        fn install(&self) -> Result<(), String> {
-            self.seen.borrow_mut().push("install");
-            self.install.clone()
-        }
-        fn relaunch(&self) {
-            self.seen.borrow_mut().push("relaunch");
         }
     }
 
@@ -1235,98 +1142,26 @@ mod tests {
 
     const WAIT: Duration = Duration::from_millis(50);
 
-    async fn start(release: &Fake) -> Start {
-        update_on_start(release, WAIT, WAIT).await
-    }
-
     #[tokio::test]
-    async fn a_release_found_at_start_is_downloaded_and_installed_before_any_work() {
+    async fn a_background_check_downloads_a_new_release_without_installing_it() {
         let release = Fake::found();
-        assert_eq!(start(&release).await, Start::Installed);
-        assert_eq!(release.saw(), ["checking", "check", "downloading", "download", "installing", "reserve", "shut down", "install"]);
+        assert!(fetch(&release, WAIT, WAIT).await);
+        assert_eq!(release.saw(), ["check", "download"]);
     }
 
     #[tokio::test]
-    async fn nothing_new_at_start_touches_nothing() {
-        let release = Fake { found: Ok(None), ..Fake::found() };
-        assert_eq!(start(&release).await, Start::NothingNew);
-        assert_eq!(release.saw(), ["checking", "check", "none"]);
+    async fn a_failed_or_stalled_background_download_is_retried_later() {
+        for release in [Fake { download: Err("cut".into()), ..Fake::found() }, Fake { stalls: true, ..Fake::found() }] {
+            assert!(!fetch(&release, WAIT, WAIT).await);
+            assert_eq!(release.saw(), ["check", "download"]);
+        }
     }
 
     #[tokio::test]
-    async fn an_offline_start_gives_up_in_time_and_tries_again_soon() {
-        let refused = Fake { found: Err("offline".into()), ..Fake::found() };
-        assert_eq!(start(&refused).await, Start::Unreachable);
-        assert_eq!(refused.saw(), ["checking", "check", "none"]);
-        let silent = Fake { hangs: true, ..Fake::found() };
-        let began = std::time::Instant::now();
-        assert_eq!(start(&silent).await, Start::Unreachable);
-        assert!(began.elapsed() < Duration::from_secs(5), "the start does not wait for a dead network");
-        assert_eq!(silent.saw(), ["checking", "check", "none"], "the opening screen goes away with the check");
-        assert!(!Start::Unreachable.succeeded() && !Start::Failed.succeeded());
-        assert!(Start::NothingNew.succeeded() && Start::Installed.succeeded() && Start::Waits.succeeded() && Start::Skipped.succeeded());
-    }
-
-    #[tokio::test]
-    async fn a_turn_started_during_the_download_is_never_ended() {
-        let release = Fake { work_during_download: true, ..Fake::found() };
-        assert_eq!(start(&release).await, Start::Waits);
-        assert_eq!(
-            release.saw(),
-            ["checking", "check", "downloading", "download", "installing", "reserve", "none"],
-            "no cleanup, no installer, no relaunch; the kept update waits as it is"
-        );
-    }
-
-    #[tokio::test]
-    async fn typing_during_the_download_keeps_the_draft_and_defers_the_install() {
-        let release = Fake { typing_during_download: true, ..Fake::found() };
-        assert_eq!(start(&release).await, Start::Waits);
-        assert_eq!(
-            release.saw(),
-            ["checking", "check", "downloading", "download", "installing", "reserve", "none"],
-            "the decision reads the draft inside the lock and gives way"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_download_that_failed_installs_nothing() {
-        let release = Fake { download: Err("cut".into()), ..Fake::found() };
-        assert_eq!(start(&release).await, Start::Unreachable);
-        assert_eq!(release.saw(), ["checking", "check", "downloading", "download", "none"]);
-    }
-
-    #[tokio::test]
-    async fn a_download_that_never_ends_is_given_up_and_the_line_goes_away() {
-        let release = Fake { stalls: true, ..Fake::found() };
-        let began = std::time::Instant::now();
-        assert_eq!(start(&release).await, Start::Unreachable);
-        assert!(began.elapsed() < Duration::from_secs(5));
-        assert_eq!(release.saw(), ["checking", "check", "downloading", "download", "none"]);
-        // A download in the background is bounded too, so the six-hour loop is never held for good.
-        assert!(!fetch(&Fake { stalls: true, ..Fake::found() }, WAIT, WAIT).await);
-    }
-
-    #[tokio::test]
-    async fn an_installer_that_does_not_start_leaves_a_relaunched_faber() {
-        let release = Fake { install: Err("blocked".into()), ..Fake::found() };
-        assert_eq!(start(&release).await, Start::Failed);
-        // The real relaunch ends the process, so the screen is never told "none" after it.
-        assert!(release.saw().ends_with(&["install", "relaunch", "none"]));
-    }
-
-    #[tokio::test]
-    async fn a_version_tried_a_day_ago_is_not_downloaded_or_installed_again_at_start() {
+    async fn a_recently_tried_version_is_not_downloaded_again() {
         let release = Fake { tried: true, ..Fake::found() };
-        assert_eq!(start(&release).await, Start::Skipped);
-        assert_eq!(
-            release.saw(),
-            ["checking", "check", "none"],
-            "the relaunch after a failed install does not start the same install again"
-        );
-        let later = Fake { tried: true, ..Fake::found() };
-        assert!(fetch(&later, WAIT, WAIT).await);
-        assert_eq!(later.saw(), ["check"], "nor does the periodic check download it");
+        assert!(fetch(&release, WAIT, WAIT).await);
+        assert_eq!(release.saw(), ["check"]);
     }
 
     #[test]
@@ -1337,12 +1172,6 @@ mod tests {
         assert!(!tried_recently(&format!("0.3.15 {}", now - TRIED_FOR), "0.3.15", now), "a day later it is tried again");
         assert!(!tried_recently(&format!("0.3.14 {}", now - 60), "0.3.15", now), "a newer version is a new chance");
         assert!(!tried_recently("garbage", "0.3.15", now) && !tried_recently("", "0.3.15", now));
-    }
-
-    #[test]
-    fn faber_comes_back_the_way_it_was_opened() {
-        assert_eq!(Reopen::of(["faber.exe".to_string()]), Reopen::Window, "a manual start");
-        assert_eq!(Reopen::of(["faber.exe".to_string(), "--autostart".to_string()]), Reopen::Tray, "the Windows login start");
     }
 
     #[test]

@@ -1,24 +1,33 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { PLATFORMS, parse } from './channel.mjs';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parse } from './channel.mjs';
 
-// Refuse partial or duplicate entries so a release cannot publish an unusable manifest.
-export function merge(version, notes, pubDate, entries) {
-  if (!parse(`v${version}`) || !Number.isFinite(Date.parse(pubDate))) throw new Error('Invalid version or publication date');
+// Build a single manifest from the files on the draft release. Direct download URLs work for
+// installed updaters, including versions that only accept the public GitHub release host.
+export function manifest(repo, tag, notes, assets, signature, now = new Date()) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !parse(tag)) throw new Error('Invalid release');
+  const version = tag.slice(1);
   const platforms = {};
-  for (const { platform, signature, url } of entries) {
-    if (!PLATFORMS.includes(platform) || platforms[platform] || typeof signature !== 'string' || !signature.trim()) throw new Error(`Invalid entry: ${platform}`);
-    const asset = new URL(url);
-    if (asset.protocol !== 'https:') throw new Error(`Invalid URL: ${url}`);
-    platforms[platform] = { signature, url };
+  const names = {
+    'windows-x86_64': `Faber_${version}_x64-setup.exe`,
+    'darwin-aarch64': `Faber_${version}_aarch64.app.tar.gz`,
+    'darwin-x86_64': `Faber_${version}_x64.app.tar.gz`,
+    'linux-x86_64': `Faber_${version}_amd64.AppImage`,
+  };
+  for (const [platform, name] of Object.entries(names)) {
+    if (assets.filter((asset) => asset.name === name && asset.state === 'uploaded' && asset.size > 0).length !== 1) {
+      throw new Error(`Missing or ambiguous update bundle: ${name}`);
+    }
+    const signed = signature(`${name}.sig`).trim();
+    if (!signed) throw new Error(`Missing signature for ${name}`);
+    platforms[platform] = { signature: signed, url: `https://github.com/${repo}/releases/download/${tag}/${name}` };
   }
-  if (PLATFORMS.some((platform) => !platforms[platform])) throw new Error('Missing platform');
-  return { version, notes, pub_date: pubDate, platforms };
+  return { version, notes, pub_date: now.toISOString(), platforms };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [version, notesFile, directory] = process.argv.slice(2);
-  const entries = readdirSync(directory).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(path.join(directory, name), 'utf8')));
-  process.stdout.write(`${JSON.stringify(merge(version, readFileSync(notesFile, 'utf8'), new Date().toISOString(), entries), null, 2)}\n`);
+if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
+  const [repo, tag, directory] = process.argv.slice(2);
+  const read = (name) => readFileSync(join(directory, name), 'utf8');
+  const result = manifest(repo, tag, read('notes.md'), JSON.parse(read('assets.json')), (name) => read(join('signatures', name)));
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }

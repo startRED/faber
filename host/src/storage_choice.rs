@@ -163,21 +163,7 @@ fn low_space(free: Option<u64>) -> bool {
 
 fn new_profile(data: &Path) -> bool {
     match fs::read_dir(data) {
-        Ok(mut entries) => entries.all(|entry| {
-            entry.is_ok_and(|entry| {
-                let name = entry.file_name();
-                let name = name.to_string_lossy();
-                let Ok(kind) = entry.file_type() else { return false };
-                // Electron can prepare its browser and an empty migration backup before the host opens.
-                if kind.is_file() {
-                    return name == "backup-before-electron.done";
-                }
-                kind.is_dir()
-                    && (["webview", "pane-extension-profiles", "draft-profile-import"].contains(&name.as_ref())
-                        || (name.strip_prefix("backup-before-electron-").is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
-                            && fs::read_dir(entry.path()).is_ok_and(|mut entries| entries.next().is_none())))
-            })
-        }),
+        Ok(mut entries) => entries.next().is_none(),
         Err(error) => error.kind() == io::ErrorKind::NotFound,
     }
 }
@@ -298,10 +284,6 @@ impl Choice {
         self.status.clone()
     }
 
-    pub(crate) fn publish_roots(&self, shell: &dyn crate::Shell) {
-        shell.storage_roots(self.saved.roots.iter().cloned().collect());
-    }
-
     fn writable_choice(&self) -> Result<Saved, &'static str> {
         let file = self.file.as_ref().ok_or("error.storage.choice")?;
         match read(file) {
@@ -374,7 +356,6 @@ pub(crate) async fn change(h: &Host, reset: bool) -> Res<Option<Status>> {
     let mut choice = lock(&h.storage_choice);
     check_revoked(request_flag().as_deref())?;
     let root = choice.save_folder(&h.data_dir, folder).inspect_err(|error| choice.fall_back_on_read_error(h, error))?;
-    choice.publish_roots(h.shell.as_ref());
     h.engine.set_new_storage(root, choice.saved.roots.clone());
     // A move asked for the old choice is not one for the new.
     let _ = storage_move::cancel(&h.data_dir);
@@ -404,34 +385,6 @@ mod tests {
         assert_eq!(overridden.folder, data);
         assert!(overridden.locked);
         assert_eq!(overridden.notice, None);
-    }
-
-    #[test]
-    fn storage_choice_publishes_all_roots_at_start_and_after_a_change() {
-        #[derive(Default)]
-        struct Browser(std::sync::Mutex<Vec<Vec<PathBuf>>>);
-        impl crate::Shell for Browser {
-            fn storage_roots(&self, roots: Vec<PathBuf>) {
-                lock(&self.0).push(roots);
-            }
-        }
-
-        let tmp = if cfg!(unix) { tempfile::tempdir_in(dirs::home_dir().unwrap()) } else { tempfile::tempdir() }.unwrap();
-        let profile = PathBuf::from(git::native_path(&tmp.path().canonicalize().unwrap()));
-        let data = profile.join("Faber");
-        let file = data.with_file_name(CHOICE_FILE);
-        let earlier = profile.join("earlier/Faber-storage");
-        let later = profile.join("later");
-        fs::create_dir(&later).unwrap();
-        write(&file, &Saved { folder: None, roots: BTreeSet::from([earlier.clone()]) }).unwrap();
-
-        let browser = Browser::default();
-        let mut choice = Choice::resolve(&data, file.clone(), false);
-        choice.publish_roots(&browser);
-        let current = choice.save_folder(&data, Some(later)).unwrap().unwrap();
-        choice.publish_roots(&browser);
-        Choice::resolve(&data, file, true).publish_roots(&browser);
-        assert_eq!(*lock(&browser.0), [vec![earlier.clone()], vec![earlier, current], vec![]]);
     }
 
     #[test]
@@ -540,12 +493,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("Faber");
         assert!(new_profile(&data));
-        for name in ["webview", "pane-extension-profiles", "draft-profile-import"] {
-            fs::create_dir_all(data.join(name)).unwrap();
-        }
-        let backup = data.join("backup-before-electron-4a01b97c-8d7a-4a98-94d8-97eb19588604");
-        fs::create_dir(&backup).unwrap();
-        fs::write(data.join("backup-before-electron.done"), "").unwrap();
+        fs::create_dir_all(&data).unwrap();
         assert!(new_profile(&data));
         for name in ["settings.json", "projects.json", "sharing.json", "startup.log"] {
             fs::write(data.join(name), "").unwrap();
@@ -557,8 +505,6 @@ mod tests {
             assert!(!new_profile(&data), "{name}");
             fs::remove_dir(data.join(name)).unwrap();
         }
-        fs::write(backup.join("projects.json"), "").unwrap();
-        assert!(!new_profile(&data));
     }
 
     #[test]

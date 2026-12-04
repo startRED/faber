@@ -814,11 +814,11 @@ test('only proofs are kept in the results ledger, and a check is covered by Clip
 });
 
 test('a ledger key follows the files, command, toolchain and result variables, never the launcher\'s own', () => {
-  const base = { tree: 't1', toolchain: 'rustc 1', args: ['check'], env: { PATH: 'a', RUSTFLAGS: '-D warnings', FABER_TEST_SHELL: 'electron' } };
+  const base = { tree: 't1', toolchain: 'rustc 1', args: ['check'], env: { PATH: 'a', RUSTFLAGS: '-D warnings', FABER_CHECKS_OUT: 'a.json' } };
   const key = launcher.ledgerKey(base);
   assert.equal(launcher.ledgerKey({ ...base, env: { ...base.env, PATH: 'b', FABER_JOBSERVER: 'x:1', FABER_JOB_STATS: 'f', FABER_CARGO_AFFINITY: 'c', FABER_FRESH: '0', FABER_INCREMENTAL: '0', FABER_COPY_LINK: '0', CARGO_TARGET_DIR: 'd', CARGO_HOME: 'h', CARGO_TERM_COLOR: 'never', CARGO_MAKEFLAGS: '-j' } }), key);
   const changes = [{ tree: 't2' }, { toolchain: 'rustc 2' }, { args: ['clippy'] }, { dir: 'engine' }, { env: { ...base.env, RUSTFLAGS: '' } },
-    { env: { ...base.env, FABER_TEST_SHELL: 'tauri' } }, { env: { ...base.env, CI: 'true' } }, { env: { ...base.env, RUSTC: 'other' } },
+    { env: { ...base.env, FABER_CHECKS_OUT: 'b.json' } }, { env: { ...base.env, CI: 'true' } }, { env: { ...base.env, RUSTC: 'other' } },
     { env: { ...base.env, RUSTC_WORKSPACE_WRAPPER: 'w' } }, { env: { ...base.env, CARGO_BUILD_RUSTFLAGS: '-C x' } }, { env: { ...base.env, RUSTUP_TOOLCHAIN: 'nightly' } }];
   for (const change of changes) {
     assert.notEqual(launcher.ledgerKey({ ...base, ...change }), key, JSON.stringify(change));

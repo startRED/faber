@@ -1,27 +1,33 @@
-# Update proof: a real install that updates itself
+# Installed update verification
 
-`.github/workflows/install-update-self.yml` installs Faber for real on a throwaway GitHub Windows runner, on a private
-desktop nobody sees, with a fresh profile and install folder (`scripts/install-update-self.mjs`). The feed is served from
-the runner itself, under github.com's name with a certificate trusted only there, and hands out the original signed
-release, so the signature check stays on. The `tauri`, `clean` and `electron` jobs install published releases; they prove
-moving data and a running conversation across an update, but only with the hand-off code of the release they start from.
+Run packaging and update checks in a disposable Windows profile. Use the signed release installer and keep the
+production profile out of the test. Verify that a clean install opens and that both the application and the
+command line report the tagged version.
 
-The reopen jobs build Faber from the code under test, at a version just below the newest release (`builtVersion`), and
-let it update itself to that release. The helper that hands off the install and opens Faber again is then this code's
-`update/`. Each scenario passes only when Faber runs again, the way it was opened, and `update.log` says `installed`
-followed by `reopened` with no `reopen-failed` (`reopenEvidence`):
+For two signed Tauri builds, start from the older installation and exercise both the sidebar restart and an idle
+tray update. Confirm the new version reopens in the same mode, no old processes remain, and the existing
+conversation, settings and project paths load. Verify the same install and data folders are used. The unit tests
+in `src-tauri/src/update.rs` and `src-tauri/src/update/handoff.rs` cover the internal update flow.
 
-- `reopen-window`: the person presses "Update ready, restart"; the window comes back.
-- `reopen-tray`: a Faber started with `--autostart` installs once idle and comes back in the tray.
-- `first-start-exits`: while the install runs, the proof holds Chromium's single-instance window for the profile, so
-  the first start finds Faber "already running" and exits at once; the helper must start it again (`reopen-retry`).
+## Previous desktop installations
 
-An old Faber still running past the helper's wait has no scenario: it ends about 0.3 s into the hand-off, before a proof
-can freeze it (runs 46103155141 and 46104395985), so the wait-then-end path is unproven on a real install and covered only
-by `update/`'s fake-clock tests `an_old_faber_that_does_not_close_is_ended_before_the_installer_runs` and
-`relaunch_waits_then_ends_a_hung_shell_before_launching` (`update/src/handoff.rs`).
+Electron and Tauri use the same Faber data directory for stored conversations and settings. They keep window
+state, unsent text and pending attachments in separate browser profiles. The old WebView2 profile can also contain
+drafts from before the earlier shell migration. Starting from an Electron profile selects a fresh Windows WebView2
+profile. The app reads a bounded snapshot of the Electron draft stores into it and retains that destination on
+later starts. Older profiles remain on disk, including any fields the app cannot import. On an in-place
+Windows install, the installer replaces the older Apps entry and removes the previous packaged runtime files.
 
-The dispatch input `update_code` builds with the `update/` folder of another commit, so a scenario can be shown to fail
-without a fix: `first-start-exits` fails with the code before the reopen check (`ecd78493b^`), since that helper started
-Faber once and never looked again. The plain-script tests (`scripts/install-update-self.test.mjs`) cover the reading of
-`update.log` and never start a process.
+Before using an existing installation for the transition, finish any work and save unsent text and files outside
+the app. Keep a backup of its data directory. The packaged transition still needs a disposable Windows proof with
+an existing profile. Verify consumed and newly saved drafts, retained conversations and settings, one Apps entry,
+and relaunch from the same installation folder. Exercise a concurrent manual install before treating the
+handoff as qualified. Use Electron 1.0.2 for the real signed update path. Electron 1.0.3 lacks packaged version
+metadata its update guard requires, so separately exercise the manual installer over its existing profile.
+Both live feeds stay on the established build while this verification is open.
+
+The release workflow assembles signed bundles and a manifest on the draft. After the exact Windows installer
+passes the disposable-profile transition, copy its `sha256:…` asset digest into the repository Actions variable
+`FABER_TAURI_VERIFIED_WINDOWS_INSTALLER` and re-run only the failed jobs of that release. The gate compares the
+digest with the draft's Windows installer before publishing either channel. Keep the gate until the transition
+works for an Electron installation that skipped earlier releases.

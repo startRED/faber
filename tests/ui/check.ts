@@ -35,7 +35,6 @@ export async function runAll(
   onStart?: (index: number, total: number, name: string) => void,
   filter?: string,
   checks = registry,
-  /** Starts of names of checks to leave out: what the shell under test cannot do yet (`shell-gaps.ts`). */
   skip: readonly string[] = [],
 ): Promise<Result[]> {
   const results: Result[] = [];

@@ -71,7 +71,6 @@ pub const PERSON_SETTINGS: &[&str] = &[
     "blockedHosts",
     "previews",
     "autostart",
-    "extensionsDeveloperMode",
     "seeOtherWindows",
     "programsOutOfReach",
 ];
@@ -304,12 +303,9 @@ mod tests {
             assert_eq!(check(&caller, "screen_ready", Reach::Screen, &json!({}), families()), Err(SCREEN_ONLY));
             let raise = json!({"patch": {"language": "de", "permissions": "dontAsk"}});
             assert_eq!(check(&caller, "save_settings", Reach::Ask, &raise, families()), Err(PERSON_ONLY));
-            let extensions = json!({"patch": {"extensionsDeveloperMode": true}});
-            assert_eq!(check(&caller, "save_settings", Reach::Ask, &extensions, families()), Err(PERSON_ONLY));
             // Unblocking a site widens what the agent's own browser may open: its own permission (R585).
             let unblock = json!({"patch": {"blockedHosts": []}});
             assert_eq!(check(&caller, "save_settings", Reach::Ask, &unblock, families()), Err(PERSON_ONLY));
-            assert_eq!(check(&caller, "site_extensions_mode", Reach::Screen, &json!({"enabled": true}), families()), Err(SCREEN_ONLY));
         }
         assert_eq!(check(&Caller::Screen, "answer", Reach::Person, &json!({}), families()), Ok(()));
         assert_eq!(check(&Caller::Screen, "save_settings", Reach::Ask, &json!({"patch": {"permissions": "ask"}}), families()), Ok(()));

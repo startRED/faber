@@ -80,8 +80,7 @@ an alert. Existing text and attachments remain available; choosing a valid file 
 The existing image preview and individual removal controls are unchanged. `tests/ui/composer.check.ts` covers byte
 limits, concurrent drops, read failures and retry.
 Sending also checks older restored drafts, keeps oversized files visible for explicit removal and preserves the text.
-The cap leaves room below the Electron/host 16 MiB JSON boundary after base64 encoding, without widening transport
-limits. `scripts/attachment-limits.test.mjs` checks the shared UI/engine budget against both transport boundaries.
+The cap leaves headroom for the base64-encoded payload. `scripts/attachment-limits.test.mjs` checks the shared UI and engine budget.
 This is UI admission; the shared file writer is bounded, but the combined image/file guard at engine turn admission
 is a follow-up, so programmatic host/CLI requests do not yet have the combined UI guarantee.
 
@@ -94,16 +93,9 @@ as well as removing only the chosen file.
 
 ## Unsent attachments
 
-When moving from the Windows Tauri app to Electron, unsent text and attachment bytes are imported before the screen starts. Existing Electron drafts and confirmed deletions win. If import fails, later text or attachment use remains recorded after sending or clearing, including fields import never reached. Startup rolls back an interrupted pending publication before reading the legacy profile, so a read failure cannot expose text without its attachments. Pending text stays hidden and screen writes cannot finalize it. Opening an untouched empty composer does not consume an unimported legacy draft; a later restart retries it. This adds no control, layout or motion. The original browser profile is kept intact (`electron/migration.test.mjs`).
-
 The same draft key keeps text and attachments. Text retains its synchronous small browser-storage write; image and
 file bytes use IndexedDB Blobs, with names and inline-text removal metadata. Typing does not rewrite attachment bytes.
 Only a draft with a saved marker or a pending write opens that store. No resident service or polling is added.
-
-Electron requests a DOMStorage flush after each text write or deletion and each attachment-marker change, instead of
-waiting for Chromium's delayed commit. Attachment bytes keep their existing IndexedDB transaction. The hidden native
-restart check verifies the text, marker and exact PNG/PDF bytes after forced process closure, then removal and send-once.
-This requests an immediate write; it is not a synchronous disk acknowledgement or a power-loss guarantee.
 
 Restoring bytes can be slower than restoring text. The person may type while they load; sending waits until the saved
 attachments are known, and hydration preserves the newer words. A load failure leaves the record intact and offers
@@ -112,11 +104,6 @@ update-restart protection through navigation, and offers Try again beside the fi
 quiet hint line, are associated with the textarea and announced as status; no modal, setting or motion is added.
 When the person edited away an inline file's text, recovery deletes its obsolete removal metadata as well. That
 cleanup preserves unrelated file reads still in flight; an explicit send, discard or conversation deletion cancels them.
-
-Closing the Electron window with pending reads or saves, or failed draft writes, hides it to the tray and keeps the
-renderer alive while pending saves flush and text writes retry once. Reopening recovers the same draft; after saving
-succeeds, a later close can release the renderer. Healthy saved drafts keep the ordinary close path. This adds no
-polling, timer, dialog or motion; memory is retained only at this unsafe close boundary.
 
 A successful save means the storage transaction completed; writes request the browser's strict durability hint.
 This is not a power-loss guarantee. A pending or failed write is not promised to survive a crash, and this draft store
@@ -193,3 +180,11 @@ It removes only that empty blocker; copied attachments and GPU cache cleanup rem
 ## Temporary Chat
 
 A temporary Chat adds one quiet, wrapping hint above the field: “Temporary chat: deleted when you leave it.” It is a status line, with no new motion, timer or setting. With no AI connected, the same line stays in the work area. Composer attachments and text, prompt edits, quick questions and queued edits remain in memory only; ordinary chats keep their existing saved drafts. The mark follows the conversation through its first send. `tests/ui/sidebar-exit.check.ts` covers starting, sending, private drafts, failed close and leaving.
+
+## First start after the Windows desktop transition
+
+The main screen imports saved text and attachments from the old desktop profile before mounting the composer.
+The reader uses a temporary copy of the draft databases and the old app's exact origin. The new window uses a
+separate profile, so drafts from a previous WebView2 installation cannot come back after the person used the old
+desktop app. The original profile stays in place. The new profile keeps a completed marker and a receipt per
+field. A partial import is hidden and retried, and existing text or attachment edits take precedence.

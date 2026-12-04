@@ -1,6 +1,5 @@
 import { createEffect, createSignal, onCleanup } from 'solid-js';
 import { api } from './api.ts';
-import { flushStorage } from './shell.ts';
 
 /** The fields that hold something the person has typed or attached and not sent yet. */
 const dirty = new Set<object>();
@@ -28,13 +27,23 @@ export function useDraft(unsent: () => boolean): void {
 
 /** What was typed and not sent, kept per field in the webview's storage, so a restart for an update (or a crash) loses nothing. */
 const KEPT = 'faber.unsent.';
+const LEGACY = 'faber.legacy-drafts-imported';
+const importField = (key: string) => `${LEGACY}.${key}`;
+const pendingImport = (key: string) => localStorage.getItem(importField(key)) === 'pending';
 
-// A failed legacy import may retry after this field's new draft has already been sent or cleared.
-function resolveImport(key: string): void {
-  const imported = 'faber.tauri-drafts-imported';
-  const field = `${imported}.${key}`;
-  if (localStorage.getItem(field) === 'pending') throw new Error('Draft import pending');
-  if (localStorage.getItem(imported) !== '1' && localStorage.getItem(field) !== '1') localStorage.setItem(field, '1');
+function clearInterruptedImport(key: string): void {
+  if (!pendingImport(key)) return;
+  localStorage.removeItem(KEPT + key);
+  localStorage.removeItem(ATTACHED + key);
+  localStorage.removeItem(importField(key));
+}
+
+function unresolvedImport(key: string): boolean {
+  return localStorage.getItem(LEGACY) !== '1' && localStorage.getItem(importField(key)) !== '1';
+}
+
+function recordScreenWrite(key: string): void {
+  if (unresolvedImport(key)) localStorage.setItem(importField(key), '1');
 }
 
 // The text a failed write could not save, by the same keys: a box that is built again (scrolling that loads earlier messages)
@@ -47,8 +56,7 @@ export function kept(key: string): string {
   const newer = memory.get(key);
   if (newer !== undefined) return newer;
   try {
-    if (localStorage.getItem(`faber.tauri-drafts-imported.${key}`) === 'pending') return '';
-    return localStorage.getItem(KEPT + key) ?? '';
+    return pendingImport(key) ? '' : localStorage.getItem(KEPT + key) ?? '';
   } catch {
     return '';
   }
@@ -94,11 +102,13 @@ function written(key: string, ok: boolean): void {
 export function keep(key: string, text: string): boolean {
   if (forgotten.has(key) && text.trim()) return false;
   try {
-    // Empty hydration is not consumption; only new text or an existing/failed draft resolves the legacy field.
-    if (text !== '' || memory.has(key) || localStorage.getItem(KEPT + key) !== null) resolveImport(key);
+    const interrupted = pendingImport(key);
+    const changed = text.trim() || memory.has(key) || (!interrupted && localStorage.getItem(KEPT + key) !== null);
+    if (!changed && interrupted) return true;
+    if (interrupted) clearInterruptedImport(key);
     if (text.trim()) localStorage.setItem(KEPT + key, text);
     else localStorage.removeItem(KEPT + key);
-    flushStorage();
+    if (changed) recordScreenWrite(key);
     memory.delete(key);
     written(key, true);
     return true;
@@ -175,7 +185,7 @@ export function retainAttachments(key: string): () => void {
 export function hasKeptAttachments(key: string): boolean {
   const newer = attachmentMemory.get(key);
   if (newer) return nonempty(newer);
-  try { return localStorage.getItem(ATTACHED + key) === '1'; }
+  try { return !pendingImport(key) && localStorage.getItem(ATTACHED + key) === '1'; }
   catch { return true; } // Unknown storage must not be mistaken for an empty saved draft.
 }
 
@@ -214,6 +224,66 @@ function attachmentTransaction<T>(run: (store: IDBObjectStore) => IDBRequest<T>,
   });
 }
 
+type ExportedBlob = { name?: string; type: string; bytes: string };
+export interface LegacyDraftExport {
+  place: string | null;
+  incomplete?: boolean;
+  more?: boolean;
+  drafts: {
+    key: string;
+    text: string | null;
+    attachments?: {
+      images: (ExportedBlob & { mediaType: string })[];
+      files: (ExportedBlob & { name: string })[];
+      inlined: DraftAttachments['inlined'];
+    };
+  }[];
+}
+
+/** Runs before mounting the composer. The source profile stays intact, and pending fields cannot hydrate half a draft. */
+export async function importLegacyDrafts(read: (completed: string[]) => Promise<LegacyDraftExport | null>): Promise<void> {
+  if (localStorage.getItem(LEGACY) === '1') return;
+  const prefix = `${LEGACY}.`;
+  const completed = Object.keys(localStorage).flatMap((key) =>
+    key.startsWith(prefix) && localStorage.getItem(key) === '1' ? [key.slice(prefix.length)] : []);
+  let incomplete = false;
+  for (;;) {
+    const exported = await read(completed);
+    if (!exported) break;
+    incomplete ||= !!exported.incomplete;
+    const count = completed.length;
+    for (const { key, text, attachments } of exported.drafts) {
+      const field = importField(key);
+      if (localStorage.getItem(field) === '1') continue;
+      if (pendingImport(key)) {
+        clearInterruptedImport(key);
+      } else if (localStorage.getItem(KEPT + key) !== null || localStorage.getItem(ATTACHED + key) !== null) {
+        localStorage.setItem(field, '1');
+        completed.push(key);
+        continue;
+      }
+      localStorage.setItem(field, 'pending');
+      if (attachments) {
+        const record: StoredAttachments = {
+          images: attachments.images.map(({ name, mediaType, bytes, type }) => ({ name, mediaType, bytes: bytesOf(bytes, type) })),
+          files: attachments.files.map(({ name, bytes, type }) => ({ name, bytes: bytesOf(bytes, type) })),
+          inlined: attachments.inlined,
+        };
+        await attachmentTransaction((store) => store.put(record, key), 'readwrite');
+      }
+      if (text !== null) localStorage.setItem(KEPT + key, text);
+      if (attachments) localStorage.setItem(ATTACHED + key, '1');
+      localStorage.setItem(field, '1');
+      completed.push(key);
+    }
+    if (exported.place && localStorage.getItem('faber.place') === null) localStorage.setItem('faber.place', exported.place);
+    if (!exported.more) break;
+    if (completed.length === count) throw new Error('Legacy draft batches did not advance');
+  }
+  if (incomplete) throw new Error('Some legacy draft fields were left for a later attempt');
+  localStorage.setItem(LEGACY, '1');
+}
+
 function attachmentProtection(key: string, on: boolean): void {
   let owner = attachmentOwners.get(key);
   if (on && !owner) attachmentOwners.set(key, (owner = {}));
@@ -246,7 +316,10 @@ export function keepAttachments(key: string, value: DraftAttachments, change: At
   let markerError = false;
   if (needed) {
     attachmentProtection(key, true);
-    try { resolveImport(key); localStorage.setItem(ATTACHED + key, change.forget ? 'forget' : removing ? 'remove' : '1'); flushStorage(); }
+    try {
+      clearInterruptedImport(key);
+      localStorage.setItem(ATTACHED + key, change.forget ? 'forget' : removing ? 'remove' : '1');
+    }
     catch { markerError = true; }
   }
   const textRemoved = change.forget ? keep(key, '') : true;
@@ -254,7 +327,6 @@ export function keepAttachments(key: string, value: DraftAttachments, change: At
   if (!needed) { releaseAttachmentCache(key); return Promise.resolve(true); }
   const save = (attachmentWrites.get(key) ?? Promise.resolve(true)).then(async () => {
     try {
-      resolveImport(key);
       if (!removing) {
         if (markerError) throw new Error('draft marker could not be saved');
         const record: StoredAttachments = {
@@ -266,9 +338,10 @@ export function keepAttachments(key: string, value: DraftAttachments, change: At
       } else {
         if (hadAttachments) await attachmentTransaction((store) => store.delete(key), 'readwrite');
         if (!textRemoved) throw new Error('draft text could not be removed');
-        if (attachmentVersions.get(key) === version) { localStorage.removeItem(ATTACHED + key); flushStorage(); }
+        if (attachmentVersions.get(key) === version) { localStorage.removeItem(ATTACHED + key); }
       }
       if (attachmentVersions.get(key) === version) {
+        recordScreenWrite(key);
         attachmentProtection(key, false);
         attachmentForgets.delete(key);
         attachmentFailures.delete(key);
@@ -344,24 +417,4 @@ export async function retryDraftRemovals(): Promise<boolean> {
 export function forgetDraft(key: string): Promise<boolean> {
   forgotten.add(key);
   return keepAttachments(key, emptyAttachments(), { text: '', forget: true });
-}
-
-/** Pending reads/writes and failed saves have their only current copy in this renderer, even after navigation. */
-function draftsSaved(): boolean {
-  return !memory.size && !attachmentWrites.size && !attachmentAppends.size && !attachmentOwners.size && !attachmentReaders.size;
-}
-
-export async function flushDrafts(): Promise<boolean> {
-  for (const [key, text] of memory) keep(key, text);
-  await Promise.allSettled([...attachmentWrites.values(), ...attachmentAppends.values()]);
-  flushStorage();
-  return draftsSaved();
-}
-
-/** Electron honours this refusal by hiding to the tray; a later close can release the renderer after storage recovers. */
-export function protectDraftClose(event: BeforeUnloadEvent): void {
-  if (draftsSaved()) return;
-  event.preventDefault();
-  event.returnValue = true;
-  void flushDrafts();
 }

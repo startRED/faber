@@ -10,7 +10,7 @@ export function failureAction(jobs) {
   return required.some(confirmed) ? 'revert' : 'skip';
 }
 
-// `parentGate` is the parent's gate job, not its whole run: advisory jobs (Electron) may fail beside a green gate.
+// `parentGate` is the parent's gate job, not its whole run: advisory jobs may fail beside a green gate.
 // `fixedLater` means a commit landed after this one already has a green gate, so a revert would undo work it relies on.
 export function decide({ subject, parentGate, reverted, fixedLater, runnerUnavailable }) {
   if (/^revert/i.test(subject) || runnerUnavailable) return 'skip';

@@ -74,12 +74,6 @@ pub enum ViewEvent {
 pub trait Driver: Send + Sync + 'static {
     /// Opens `view`, blank and parked, on the private profile `profile`; the second view is given the first's profile.
     fn open(&self, view: View, profile: String) -> BoxFuture<'_, Res<()>>;
-    fn supports_extensions(&self) -> bool {
-        false
-    }
-    fn open_developer(&self, _view: View, _profile: String, _scope: String) -> BoxFuture<'_, Res<()>> {
-        Box::pin(async { Err("error.browser.extensionsUnavailable".into()) })
-    }
     /// Closes `view` and everything its page holds. Does nothing for a view that is not open.
     fn close(&self, view: View);
     /// Moves `view`. Cheap: it never waits for the page.

@@ -34,7 +34,6 @@ The daily preview (R591) takes the newest green base commit from `main` at 09:37
 `auto-release.yml` on `main`, leaving the SHA empty for the newest green commit or giving a full SHA on both shared
 branches whose gate passed. If a tag was pushed but its release did not start, dispatch `release.yml` on that tag.
 Test-app jobs and their warm caches build only `dist-test`; independent check jobs still build production assets.
-Electron jobs run its native installer after `npm ci`: its package has no install lifecycle script.
 
 Why (2026-11-05): through the queue a pull request took a median 6.7 h from opened to landed, p90 23.9 h, and 30% of
 queue runs were red; a direct landing waits only for its quick proofs while `main` keeps the same guarantee.

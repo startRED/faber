@@ -720,7 +720,6 @@ export type ReplyStyle = 'default' | 'short' | 'explained' | 'own';
 export interface Settings {
   defaultModel?: Choice;
   blockedHosts?: string[];
-  extensionsDeveloperMode?: boolean;
   appearance?: Appearance;
   userHooks?: boolean;
   permissions?: PermissionMode;
@@ -1474,9 +1473,6 @@ export const api = {
   siteSize: (pick: boolean, size?: string | null) =>
     invoke<{ now: string | null; sizes: { name: string; screen: 'pc' | 'mac' | 'tablet' | 'phone'; width: number; height: number }[] }>('site_size', { pick, size: size ?? null }),
   siteOpen: (id: string, url: string) => invoke<boolean>('site_open', { id, url }),
-  siteExtensionMode: (enabled: boolean) => invoke<boolean>('site_extensions_mode', { enabled }),
-  siteExtensions: (id: string, action: 'list' | 'pick' | 'reload' | 'remove', folder?: string) =>
-    invoke<{ name: string; version: string; folder: string; failed?: boolean }[]>('site_extensions', { id, action, folder }),
   /** Back, forward or reload in Faber's browser, on that conversation's page only. */
   siteStep: (id: string, step: 'back' | 'forward' | 'reload') => invoke<boolean>('site_step', { id, step }),
   /** A conversation's tabs in Faber's browser, kept in its file (`engine-core/src/browser/tabs.rs`); null when it never had a page. */
@@ -1542,7 +1538,6 @@ export const api = {
   onShowConversation: (listener: (id: string) => void) => listen<string>('faber:show-conversation', (e) => listener(e.payload)),
   updateCheck: () => invoke<UpdateStatus>('update_check'),
   updateRestart: () => invoke<void>('update_restart'),
-  inputSeen: () => invoke<void>('input_seen'),
   /** Whether any field holds something typed or attached and not sent: no unattended update closes the window then. */
   draftDirty: (dirty: boolean) => invoke<void>('draft_dirty', { dirty }),
   /** Whether a game or another full-screen app is in front of the window (always no on a test build and off Windows). */

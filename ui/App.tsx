@@ -1,5 +1,4 @@
 import { AgentAskCard } from './Ask.tsx';
-import { flushStorage } from './shell.ts';
 import { ChatGroup } from './ChatGroup.tsx';
 import { batch, createComputed, createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js';
 import { Ambient } from './Ambient.tsx';
@@ -31,7 +30,7 @@ import { inOrder, refreshed, saveAndApply, watchSystem, windowHidden } from './a
 import { useClock } from './clock.ts';
 import { tickWhile } from './foot.ts';
 import { Composer, type Draft } from './Composer.tsx';
-import { dirtyCount, forgetDraft, protectDraftClose, queuedDrafts, recoverQueuedDraft, retryDraftRemovals } from './unsent.ts';
+import { dirtyCount, forgetDraft, queuedDrafts, recoverQueuedDraft, retryDraftRemovals } from './unsent.ts';
 import { ContextMeter } from './Context.tsx';
 import { heardParts } from './context.ts';
 import { Empty } from './Empty.tsx';
@@ -82,7 +81,6 @@ import { Welcome } from './Welcome.tsx';
 import { CrashNote, MissingFolder } from './RecoveryNotes.tsx';
 import { ProjectGoals } from './ProjectGoals.tsx';
 import { ProjectMemory } from './ProjectMemory.tsx';
-import { UpdateStage } from './UpdateStage.tsx';
 import { WhatsNew } from './WhatsNew.tsx';
 import { mac, WindowControls } from './WindowControls.tsx';
 import { keepGoingWarning } from './keep-going.ts';
@@ -99,7 +97,6 @@ function recall<T>(key: string, fallback: T): T {
 function remember(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
-    if (key === 'faber.place') flushStorage();
   } catch {
     // per-viewer convenience only
   }
@@ -310,13 +307,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const [notes, setNotes] = createSignal<Note[]>([]);
   // The shell's view of the update: a download at open shows a calm line, a kept update a control that restarts at once.
   const [update, setUpdate] = createSignal<UpdateStatus>(props.update ?? { phase: 'none' });
-  // The opening screen: a window that opens while the install at open is looking, downloading or installing shows it until
-  // that ends. A window opened from the tray in the middle of a download shows the sidebar's line instead.
-  const [startScreen, setStartScreen] = createSignal(props.update?.phase === 'checking');
-  const heard = (status: UpdateStatus) => {
-    setUpdate(status);
-    if (!['checking', 'downloading', 'installing'].includes(status.phase)) setStartScreen(false);
-  };
   // The choices of step 2 while the person is back at step 1, so going back and forward loses nothing.
   const [kept, setKept] = createSignal<{ appearance: Appearance; experience?: Experience; name: string; otherWindows: boolean }>();
   const [from, setFrom] = createSignal(0);
@@ -418,10 +408,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     lastScrollTop = thread.scrollTop;
   };
   onMount(() => {
-    if ('faberShell' in window) {
-      window.addEventListener('beforeunload', protectDraftClose);
-      onCleanup(() => window.removeEventListener('beforeunload', protectDraftClose));
-    }
     const hidden = () => { if (document.hidden) saveReading(); };
     window.addEventListener('pagehide', saveReading);
     document.addEventListener('visibilitychange', hidden);
@@ -1153,18 +1139,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       },
       () => {},
     );
-    void api.updateStatus().then(heard, () => {});
-    const unlistenUpdate = api.onUpdate(heard).catch(() => () => {});
+    void api.updateStatus().then(setUpdate, () => {});
+    const unlistenUpdate = api.onUpdate(setUpdate).catch(() => () => {});
     onCleanup(() => void unlistenUpdate.then((stop) => stop()));
-    // The first typing, paste or drop of the session tells the shell a draft may exist only here, so an update at open waits.
-    const told = () => {
-      for (const type of ['input', 'paste', 'drop']) window.removeEventListener(type, told, true);
-      void api.inputSeen().catch(() => {});
-    };
-    for (const type of ['input', 'paste', 'drop']) window.addEventListener(type, told, true);
-    onCleanup(() => {
-      for (const type of ['input', 'paste', 'drop']) window.removeEventListener(type, told, true);
-    });
     if (saved?.id && props.initial.conversations.some((c) => c.id === saved.id)) void go({ ...saved, area: saved.area ?? 'chat' });
     // The Catalog is a place too: it was open when Faber closed, so it opens again over the conversation.
     if ((saved as { catalog?: boolean } | undefined)?.catalog) setCatalogOpen(true);
@@ -1744,7 +1721,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     back?.focus();
   };
   // The screen of what changed comes before anything else, once the first run and the tutorial are not in the way.
-  const notesOpen = () => notes().length > 0 && !step() && !tourOpen() && !startScreen();
+  const notesOpen = () => notes().length > 0 && !step() && !tourOpen();
   const closeNotes = () => {
     void api.saveNotesSeen(newestId(notes())).catch(() => {});
     setNotes([]);
@@ -1889,7 +1866,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const runningColumn = () => (
     <Running
       items={items()}
-      extensionsDeveloperMode={state().settings.extensionsDeveloperMode}
       agentAsks={agentAsks()}
       onOpenAsk={(id) => { const c = state().conversations.find((item) => item.id === id); if (c) { if (!docked()) closeColumn(); openSummary(c); } }}
       done={done()}
@@ -2110,7 +2086,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
             data-screen={catalogOpen() ? 'catalog' : `${area() === 'chat' ? 'chat' : 'project'}.${newChat() ? 'new' : 'thread'}`}
             classList={{ docked: colShown() && docked() && !wide(), focus: focus(), folded: folded(), glide: glide(), floated: peeking(), under: settingsOpen() }}
             style={{ '--side-w': `${sideWidth()}px`, '--run-w': `${runWidth()}px`, ...(folded() ? { '--side-track': '0px' } : {}) }}
-            inert={tourOpen() || notesOpen() || startScreen() || settingsOpen()}
+            inert={tourOpen() || notesOpen() || settingsOpen()}
             ref={animateList}
           >
             <aside
@@ -2502,9 +2478,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       <Show when={tourOpen()}>
         <Tutorial experience={state().settings.experience} onEnd={endTour} />
       </Show>
-      <Show when={startScreen()}>
-        <UpdateStage status={update()} />
-      </Show>
       <Show when={dropShown()}>
         {/* A file over the window: where it will go, said calmly. It never takes a click; the drop is heard by the window. */}
         <div class="dropveil" classList={{ leaving: !dropping() }} aria-hidden="true">
@@ -2518,7 +2491,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         <WhatsNew version={state().version} notes={notes()} onClose={closeNotes} />
       </Show>
       <Palette
-        enabled={!step() && !setupOpen() && !tourOpen() && !notesOpen() && !startScreen() && !shortcutsOpen()}
+        enabled={!step() && !setupOpen() && !tourOpen() && !notesOpen() && !shortcutsOpen()}
         conversations={state().conversations}
         projects={state().projects}
         onOpen={openSummary}
@@ -2530,7 +2503,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         onRunning={() => (closeSettings(), toggleColumn())}
         onAddProject={() => (closeSettings(), void addProject().catch(fail))}
       />
-      <Shortcuts enabled={!step() && !setupOpen() && !tourOpen() && !notesOpen() && !startScreen()} />
+      <Shortcuts enabled={!step() && !setupOpen() && !tourOpen() && !notesOpen()} />
     </div>
   );
 }

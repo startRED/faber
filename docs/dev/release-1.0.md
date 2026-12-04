@@ -8,7 +8,7 @@ page is the gate. Every line names how it is proven; a line is green only with t
 - [ ] Every task in `docs/tasks/` (the 1.0 queue, at most 15) is landed; `docs/tasks/` holds only `README.md` and
       `later/`.
 - [ ] The rework streams that 1.0 counts on have landed: thread (W1), voice and visible intermediaries (W2), honest
-      ending (W3), command layer and `faber` CLI (W4), visuals (W6), Electron shell (W7), results and stuck (W8).
+      ending (W3), command layer and `faber` CLI (W4), visuals (W6), desktop shell (W7), results and stuck (W8).
 - [ ] `docs/product-map.md` "Known incoherences" says "None open now".
       Evidence (2026-11-04): met on base bf6b8640 (product-map.md says "None open now."). Task files still open: 003 (#638 queued) and 390.
 
@@ -60,7 +60,7 @@ English and French. Green when no finding is blocker or high:
 - [ ] A clean Windows user installs from the release page, signs in through each CLI's own flow and sends a message.
       Evidence (2026-11-04): run 41800600209: the installed .90 reaches the first-run subscription connection screen (hidden, repeated passes). Real sign-in and a sent message are not covered.
       Evidence (2026-11-06): run 42194923871 clean install of .20 reached the first-run subscription screen. Real sign-in and a sent subscription message are still the owner's day of use.
-- [ ] The current Tauri install updates itself to the Electron build without losing a conversation or a setting.
+- [ ] The first public shell migration updates an installed build without losing a conversation or a setting.
       Evidence (2026-11-04): run 41800600209 (windows-latest, `install-update-self.yml`): the real preview.84 app downloaded, signature-checked and ran the preview.90 installer itself; the new app read the sample conversation and setting through its API and the backup holds both files. Not proved: the automatic relaunch of the new app from .84 (the harness starts it). Harness details: a local HTTPS fixture serves the original signed .90.
       Evidence (2026-11-06): run 42194923871 Tauri .84 to Electron .20 passed (conversation, language and appearance read back, backup holds both). Still not proved: the automatic relaunch of the new app from .84 (the harness starts it).
 - [x] 1.0 updates itself to a 1.0.1 built for the test, while a conversation is open, and the conversation goes on.
@@ -70,7 +70,7 @@ English and French. Green when no finding is blocker or high:
       Evidence (2026-11-04): release v0.3.18-preview.90 (Pre-release) ships mac dmg/zip, Linux .deb and AppImage, Windows setup; CI run 41760708119 passed `check (macos-latest, ...)`. Linux: the "Linux engine and runner compile guard" step of the docs job in the same run passed (a compile check, not a full app build); the packages come from the release build.
       Evidence (2026-11-06): v0.3.19-preview.20 (the release candidate's own build) ships Windows setup, macOS and Linux packages with checksums (release run 42193359478); CI 42190658930 green on mac lints and all builds.
 
-## Sign-off
+## Sign-off (historical)
 
 - [ ] Two reviews from fresh sessions of the other vendor on the release diff since the last stable (security included).
       Evidence (2026-11-06): three fresh read-only gpt-6.1-sol reviews, none written by this lane: security of v0.3.17..e4828567 (no blockers; scripts can still bypass credential-name matching, an accepted limit); correctness and data loss of the same range (2 high and 1 medium on failed-write paths, all fixed in #711 and re-reviewed twice, last NO BLOCKERS); and what changed from e4828567 to the candidate 0adba5bb (no blockers). Reviewers ran no code and tested no real Electron; the CI gate did. Claude is this lane's vendor; Codex is the other.

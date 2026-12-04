@@ -2,7 +2,6 @@ import { createComponent, createSignal, ErrorBoundary, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import { api, type AppState, type Conversation, type Message, type VisualAnswer } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
-import { invoke } from '../../ui/shell.ts';
 import { applyLook } from '../../ui/appearance.ts';
 import { Thread } from '../../ui/Thread.tsx';
 import { openedVisual, showVisual, VisualFiles, VisualPane, VisualReply, visualDocument, VISUAL_CSP, VISUAL_LIVE_CSP } from '../../ui/VisualAnswer.tsx';
@@ -1143,14 +1142,10 @@ check('visual answers: the real frame runs offline, blocks fetch and Faber acces
   ok(serialized.indexOf('Content-Security-Policy') < serialized.indexOf('<script'), 'CSP precedes authored scripts');
   delete (window as unknown as Record<string, unknown>).__visualParsingProbe;
   const probe = crypto.randomUUID();
-  const faberNavigation = new URL(`visual-navigation-${probe}`, location.href).href;
-  const electron = 'faberShell' in globalThis;
-  const navigation = electron ? `faber-visual://app/visual-navigation-${probe}` : faberNavigation;
+  const navigation = new URL(`visual-navigation-${probe}`, location.href).href;
   let navigationBlocked = false;
-  let faberBlocked = false;
   const violation = (e: SecurityPolicyViolationEvent) => {
-    if (e.effectiveDirective === 'frame-src' && e.blockedURI === 'faber') faberBlocked = true;
-    if (!('faberShell' in globalThis) && e.effectiveDirective === 'frame-src' && e.originalPolicy.includes("frame-src faber-visual:") && e.blockedURI.startsWith(new URL(navigation).origin)) navigationBlocked = true;
+    if (e.effectiveDirective === 'frame-src' && e.originalPolicy.includes("frame-src faber-visual:") && e.blockedURI.startsWith(new URL(navigation).origin)) navigationBlocked = true;
   };
   document.addEventListener('securitypolicyviolation', violation);
   let result: Record<string, boolean> | undefined;
@@ -1158,7 +1153,7 @@ check('visual answers: the real frame runs offline, blocks fetch and Faber acces
   const listen = (e: MessageEvent) => {
     if (e.source === host.querySelector('iframe')?.contentWindow && e.data?.probe === probe) {
       if (e.data.stage) stage = e.data.stage;
-      else if (e.data.navigationBlocked) { if (!('faberShell' in globalThis)) navigationBlocked = true; } else result = e.data;
+      else if (e.data.navigationBlocked) { navigationBlocked = true; } else result = e.data;
     }
   };
   window.addEventListener('message', listen);
@@ -1167,7 +1162,7 @@ check('visual answers: the real frame runs offline, blocks fetch and Faber acces
       const report = stage => parent.postMessage({probe:${JSON.stringify(probe)},stage},'*');
       report('started');
       const proceed = new Promise(resolve => addEventListener('message', e => { if (e.data === ${JSON.stringify(probe)}) resolve(); }, {once:true}));
-      let fetchBlocked=false, fetchPolicy=false, parentBlocked=false, nativeDenied=false, electronDenied=false, rtcBlocked=false, nestedBlocked=false;
+      let fetchBlocked=false, fetchPolicy=false, parentBlocked=false, nativeDenied=false, rtcBlocked=false, nestedBlocked=false;
       document.addEventListener('securitypolicyviolation', e => {
         if(e.effectiveDirective==='connect-src' && e.originalPolicy.includes("default-src 'none'") && e.originalPolicy.includes("script-src 'unsafe-inline'") && e.blockedURI.startsWith('https://example.com')) fetchPolicy=true;
       });
@@ -1175,7 +1170,6 @@ check('visual answers: the real frame runs offline, blocks fetch and Faber acces
       report('fetch finished');
       try { parent.document.body; } catch { parentBlocked=true; }
       try { nativeDenied=await Promise.race([window.__TAURI_INTERNALS__.invoke('state').then(()=>false,()=>true),new Promise(r=>setTimeout(()=>r(true),250))]); } catch { nativeDenied=true; }
-      try { electronDenied=await window.faberShell.invoke('state').then(()=>false,()=>true); } catch { electronDenied=true; }
       try { new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:9'}]}); } catch { rtcBlocked=true; }
       const child=document.createElement('iframe'); document.body.append(child);
       try { new child.contentWindow.RTCPeerConnection(); } catch { nestedBlocked=true; }
@@ -1184,7 +1178,7 @@ check('visual answers: the real frame runs offline, blocks fetch and Faber acces
       await new Promise(r=>setTimeout(r,40));
       document.querySelector('#counter').click();
       const interactive=document.querySelector('#counter').textContent==='1';
-      parent.postMessage({probe:${JSON.stringify(probe)},fetchBlocked,fetchPolicy,parentBlocked,nativeDenied,electronDenied,rtcBlocked,nestedBlocked,interactive},'*');
+      parent.postMessage({probe:${JSON.stringify(probe)},fetchBlocked,fetchPolicy,parentBlocked,nativeDenied,rtcBlocked,nestedBlocked,interactive},'*');
       report('result sent');
       await proceed;
       report('attempting navigation');
@@ -1203,27 +1197,8 @@ check('visual answers: the real frame runs offline, blocks fetch and Faber acces
     equal(frame.referrerPolicy, 'no-referrer');
     equal(prepared.get(frame.src)!.live, false);
     await until(() => result, () => `frame did not report its result; stage ${stage}, asked ${frame.dataset.asked ?? 'nothing'}, src ${frame.src}`);
-    for (const name of ['fetchBlocked', 'fetchPolicy', 'parentBlocked', 'nativeDenied', 'electronDenied', 'rtcBlocked', 'nestedBlocked', 'interactive']) equal(result![name], true, name);
-    if ('faberShell' in globalThis) {
-      navigationBlocked = false;
-      const start = await invoke<{ counter: number; processId: number; routingId: number }>('test_visual_navigation_start', { frameUrl: frame.src });
-      frame.contentWindow!.postMessage(probe, '*');
-      const end = performance.now() + 15000;
-      while (!navigationBlocked && performance.now() < end) {
-        navigationBlocked = await invoke<boolean>('test_visual_navigation_blocked', { url: navigation, ...start });
-        if (!navigationBlocked) await settle();
-      }
-      if (navigationBlocked) {
-        equal(await invoke<boolean>('test_visual_navigation_blocked', { url: navigation, ...start, counter: Number.MAX_SAFE_INTEGER }), false, 'old cancellations do not count');
-        equal(await invoke<boolean>('test_visual_navigation_blocked', { url: navigation, ...start, routingId: -1 }), false, 'another frame does not count');
-      }
-      const other = document.createElement('div'); document.body.append(other);
-      const blockedAnswer = answer();
-      blockedAnswer.versions = [{ ...blockedAnswer.versions[0]!, source: `<script>location.href=${JSON.stringify(faberNavigation)};</script>` }];
-      const disposeOther = render(() => createComponent(VisualPane, { answer: blockedAnswer, open: { conversationId: 'security-faber', answerId: blockedAnswer.id }, onBack: () => {}, onClose: () => {} }), other);
-      try { await until(() => faberBlocked, 'Faber navigation was not blocked by frame-src'); }
-      finally { disposeOther(); other.remove(); }
-    } else frame.contentWindow!.postMessage(probe, '*');
+    for (const name of ['fetchBlocked', 'fetchPolicy', 'parentBlocked', 'nativeDenied', 'rtcBlocked', 'nestedBlocked', 'interactive']) equal(result![name], true, name);
+    frame.contentWindow!.postMessage(probe, '*');
     await until(() => navigationBlocked, () => `frame navigation was not reported blocked; stage ${stage}, src ${frame.src}`);
   } finally { dispose(); host.remove(); window.removeEventListener('message', listen); document.removeEventListener('securitypolicyviolation', violation); }
 });

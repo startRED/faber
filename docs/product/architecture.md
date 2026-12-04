@@ -4,15 +4,14 @@ How Faber is built and updated, what makes it better over time, and the curated 
 
 ## Architecture
 
-The shipped app is still Tauri until the Electron release workflow lands. The switch targets the same signed update manifest, installation folder and data folder; an installed Tauri Faber should update in place. The release smoke is prepared to install an older Tauri version and check a data sentinel; it has not yet proved a real signed update or data preservation.
-
-Electron CI run 41354470235 measured 108 MB idle and 3.9% focused / 0.5% unfocused CPU on one core; it failed 38 UI checks. Run 41409242442 could not open the screen or measure memory. These are not comparable to the older Tauri measurements below.
+Faber's desktop app uses Tauri 2 and an in-process Rust host and engine. Windows is the primary platform.
+macOS and Linux are community-supported.
 
 ```text
 App (Tauri 2: window, tray, notifications, auto-update)
  └─ UI (SolidJS + TypeScript, in the system webview) ── fixed command list ──┐
 Host (Rust, `host/`): the command table every front end calls (window, command line, tests) ─┘
-Engine (Rust crate inside the app today; a separate process later, so work survives the app)
+Engine (Rust crates inside the app)
  ├─ Lead agent: live CLI session + Faber toolbox (MCP)
  ├─ Drivers: Claude Code (stream-json), Codex (app-server)
  ├─ Capability manifest per CLI and version
@@ -36,18 +35,8 @@ Engine (Rust crate inside the app today; a separate process later, so work survi
   packages a change touches and those built on them; test fixtures the upper crates' tests share sit behind the
   `test-support` feature, never in a shipped build.
 - **Rust, Tauri 2 and SolidJS.** Chosen on 2026-10-10, while the app was still small, for weight and memory: Tauri
-  uses the system webview (WebView2 on Windows) instead of shipping Chromium, and the engine is native code with no
-  Node runtime. SolidJS updates only what changed, which suits answers streaming in. C++ only where a library leaves
-  no choice. The cost: three webviews instead of one Chromium (WebView2, WebKit on macOS, WebKitGTK on Linux), so
-  anything heavy on screen (terminal, 3D viewer, video) is tested on all three. The first Electron version stays
-  tagged as `electron-f1`.
-- **Moving to Electron (R459, started 2026-10-29).** One Chromium on every system, with everything that is not
-  Chromium, V8 or the screen in Rust. Every command already lives in one table, `host/` (`Host::dispatch`), which the
-  Tauri shell relays to; the Electron one runs the same table as the `faber-sidecar` process (newline-delimited JSON on
-  stdin and stdout), and what needs a window is a method of the host's `Shell` trait. The tray, the notifications,
-  keeping the PC awake and starting with the system are decided in the host too: the sidecar sends them as `order`
-  lines and the shell only carries them out. The browser pane's rules are in the host too (`host/src/pane/`); the Electron shell only owns its views (`electron/pane.ts`), ordered over the same lines (`pane` orders, answered by `paneAnswer` and `paneEvent` notes), while the Tauri shell still answers the pane's commands itself; the plan and its phases are in
-  `docs/history/superpowers/specs/2026-10-27-electron-rust-shell-design.md`.
+  uses the system webview (WebView2 on Windows, WebKit on macOS and Linux), and the installed app has no Node runtime.
+  SolidJS updates the parts of the screen that changed, including during streamed answers.
 - **Tauri browser lifecycle.** Closing the last owned tab releases its native view and keeps its history for reopening.
 - **One command table for the screen, the command line and the AI's tools.** The table in `host/src/table.rs` serves the
   window (`Host::dispatch`), the `faber` command line (`cli/`) and the AI's tools (`Host::dispatch_as`). The command line
@@ -66,7 +55,7 @@ Engine (Rust crate inside the app today; a separate process later, so work survi
   (`host/src/feed.rs`): sent whole, a long agent reply (thousands of steps, 11 MB) was parsed by the webview at each
   update, and on 2026-10-22 the window grew to 8.3 GB after a few hours of such replies. The engine keeps in memory
   only the conversation on screen and the ones something is still working on (`engine/src/engine/evict.rs`, R461),
-  checked again every five minutes; the sidecar's mimalloc then gives the freed memory back. Every conversation used to
+  checked again every five minutes. Every conversation used to
   stay until Faber closed: 707 MB in the engine after three hours (2026-10-27). The sidebar's list reads only the files
   that changed since it last read them (`Store::list`), instead of decoding all of them (202 MB) twice a turn. The
   screen check `long session` opens twelve big conversations in turn and fails if the app keeps them.
@@ -117,10 +106,9 @@ Engine (Rust crate inside the app today; a separate process later, so work survi
 
 ## Updates
 
-- **Faber itself** updates itself. When it opens it looks for a release before any work begins, with a short timeout,
-  and installs one it finds at once when it can (R141). Otherwise it downloads a signed update in the background and
-  installs it on quit or, on Windows, at the first moment no conversation or CLI install runs and the window is hidden
-  (R118) (`src-tauri/src/update.rs`).
+- **Faber itself** checks for signed updates in the background (R551). The sidebar can restart after a download.
+  On Windows, idle installation waits until work has stopped and the window is hidden or minimized
+  (`src-tauri/src/update.rs`).
 - **The CLIs.** Faber installs the newest release of Claude Code and Codex. Holding one back to a version GitHub tested
   overnight comes with the live manifest, not built yet
   ([spec](../history/superpowers/specs/2026-10-24-cli-tools-live-manifest.md)).
@@ -128,9 +116,8 @@ Engine (Rust crate inside the app today; a separate process later, so work survi
   running or when the update fixes something the user is using, and never in the middle of work. If the user agrees,
   Faber runs the update and the check. Before updating, it shows what changed, checks safety and keeps the old version.
 
-## Going back to the Tauri build
-
-[Recovery across desktop shells](recovery.md) describes the migration backup, draft import, manual restore and engine restart limits.
+[Installed update verification](../dev/update-proof.md) tracks the transition from the previous shell
+and the packaged Windows update cases.
 
 ## What makes it better
 

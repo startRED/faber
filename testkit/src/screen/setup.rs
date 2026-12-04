@@ -93,7 +93,7 @@ fn antigravity_installs(ctx: &mut Ctx) -> Result {
     let fits = "(() => { const b = document.querySelector('.setup-card[data-vendor=\"gemini\"] .setup-card-actions button').getBoundingClientRect(), f = document.querySelector('.first-foot').getBoundingClientRect(), box = document.querySelector('.firstrun'); return b.bottom <= f.top && b.right <= innerWidth && box.scrollWidth <= box.clientWidth; })()";
     app.page.wait_for("Antigravity's Install visible above the footer, nothing wider than the window", fits)?;
     ctx.shot(&mut app, "setup-antigravity-install-fr-720")?;
-    // 720 px is the narrowest the window can be (electron/main.ts), so that and a wide window are the two to see.
+    // 720 px is the narrowest the window can be (`src-tauri/tauri.conf.json`), so that and a wide window are the two to see.
     app.page.cdp.call("Emulation.setDeviceMetricsOverride", size(1280, 800))?;
     ctx.shot(&mut app, "setup-antigravity-install-fr-1280")?;
     app.page.cdp.call("Emulation.setDeviceMetricsOverride", size(720, 480))?;

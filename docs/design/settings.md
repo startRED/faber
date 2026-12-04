@@ -56,12 +56,8 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   chosen drive are locked in Git, so making another copy while that drive is away never makes Git forget them.
   Accepted limits: a CLI in Full Access, or Antigravity (it runs without a sandbox), can change this record and the
   folder's owner mark like Faber's other records, and the chosen folder keeps the drive's own permissions.
-- With a chosen folder and installed catalog tools still in the main data folder, Storage says how many and how big, with
-  *Move here* (Electron shell only: the Tauri window opens after the host starts and could not show the move). A second
-  step says Faber closes and opens again; *Restart and move* saves `storage-move/request.json` (`storage_move_request`)
-  and restarts at once when no conversation works and no CLI or catalog install runs, else "Faber moves the tools the
-  next time it opens" stays with *Don't move*. The restart is the usual Quit: a draft that refuses the close cancels it,
-  and the new start opens once the host has stopped. Change or Reset cancels a waiting move.
+- Storage can show a previously requested tool move, its result and the originals it kept. Faber recovers an interrupted
+  move and lets the person cancel a pending one or remove originals. Starting a new move is unavailable in this shell.
 - The move runs in the host at the next start, before the engine exists; each host holds `storage-move/start.lock` for
   its life, so no session, kit, install, storage change or other Faber meets a moving tool; the first frame shows "Moving your tools",
   the item number and its bytes. It runs only for the folder still chosen, checked again as a new choice is, with none
@@ -144,4 +140,4 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
 
 ## Known incoherences
 
-- The Electron pane enforces Blocked sites for direct opens through the Rust host only. Page links, history and redirects need the Electron move’s per-hop navigation hook. Tauri applies the same check to every navigation callback the platform reports; unreported redirect hops cannot be checked.
+- Blocked sites are checked for each navigation callback the platform reports. The platform can omit redirect hops.

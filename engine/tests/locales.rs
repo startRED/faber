@@ -73,8 +73,6 @@ fn every_english_text_is_shown_somewhere() {
     code.extend(sources("host/src", &["rs"], ""));
     code.extend(sources("channel/src", &["rs"], ""));
     code.extend(sources("cli/src", &["rs"], ""));
-    // The Electron shell answers some calls itself (`error.host.*` when the host is gone or busy).
-    code.extend(sources("electron", &["ts"], ""));
     // The standalone demo stages its localized content outside the production application bundle.
     code.push(std::fs::read_to_string(repo("scripts/stageshow.mjs")).unwrap());
     let starts = built_starts(&code);

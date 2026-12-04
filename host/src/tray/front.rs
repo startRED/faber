@@ -5,7 +5,7 @@
 use super::decide::Attention;
 
 /// How a notification is delivered right now (R92): in full, as a chime only, or not at all. `own_process` is the process
-/// whose windows are Faber's: this one in Tauri, the Electron shell's main process for the sidecar.
+/// whose windows are Faber's: the Tauri app.
 pub fn attention(own_process: u32) -> Attention {
     #[cfg(windows)]
     return windows::attention(own_process);

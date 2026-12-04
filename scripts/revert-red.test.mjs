@@ -36,5 +36,4 @@ test('only confirmed required failures identify a culprit', () => {
   assert.equal(failureAction([job('check (lint)')]), 'revert');
   assert.equal(failureAction([job('check (lint)'), job('screen (1/8)', 'cancelled')]), 'revert');
   assert.equal(failureAction([job('screen (1/8)', 'cancelled'), job('docs', 'timed_out')]), 'skip');
-  assert.equal(failureAction([job('electron', 'failure')]), 'skip');
 });

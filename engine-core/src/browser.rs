@@ -217,23 +217,6 @@ pub trait Browser: Send + Sync {
     fn capture_local(&self, _url: String) -> Pin<Box<dyn Future<Output = Option<Vec<u8>>> + Send>> {
         Box::pin(async { None })
     }
-
-    fn supports_extensions(&self) -> bool {
-        false
-    }
-
-    fn forget_extensions(&self, _conversation: String) -> Pin<Box<dyn Future<Output = ()> + Send>> {
-        Box::pin(async {})
-    }
-
-    fn extensions(
-        &self,
-        _conversation: String,
-        _action: &'static str,
-        _folder: Option<String>,
-    ) -> Pin<Box<dyn Future<Output = Result<Value, String>> + Send>> {
-        Box::pin(async { Err("error.browser.extensionsUnavailable".into()) })
-    }
 }
 
 /// A known local app address. Also checked by the shell before loading or capturing a document.
@@ -306,10 +289,7 @@ fn description() -> String {
         let names: Vec<String> = screens::sizes_of(&[kind]).iter().map(Viewport::name).collect();
         format!("{} {}", kind.name(), names.join(", "))
     });
-    format!(
-        "{} In extension developer mode, use extensions_list, extensions_load with folder, extensions_reload with folder, or extensions_remove with folder. The first load of a project folder requires the person's approval. Reload an approved extension after edits, then reload the test page.",
-        DESCRIPTION.replace("SIZES", &format!("{}; or a kind for its first size", sizes.join("; ")))
-    )
+    DESCRIPTION.replace("SIZES", &format!("{}; or a kind for its first size", sizes.join("; ")))
 }
 
 fn schema() -> Value {
@@ -318,8 +298,7 @@ fn schema() -> Value {
         "properties": {
             "app": {"type":"string", "enum":["faber-live","faber-test"], "description":"Explicit app backend: live data or the isolated test instance. Session-owned hidden renderer, same backend, never the person's main screen; all commands remain agent-authorized. Actions: read, click, type, scroll, screenshot, close. Read first; refs are numbers preceding snapshot lines. Close when finished. Other developed web apps use url."},
             "url": { "type": "string", "description": "The full http or https address to open." },
-            "action": { "type": "string", "enum": ["read", "controls", "watch", "click", "type", "scroll", "back", "sizes", "steps", "shot", "click_at", "drag", "screenshot", "close", "extensions_list", "extensions_load", "extensions_reload", "extensions_remove"], "description": "What to do on the open page, or an extension action." },
-            "folder": { "type": "string", "description": "Unpacked extension directory for a load, reload or removal." },
+            "action": { "type": "string", "enum": ["read", "controls", "watch", "click", "type", "scroll", "back", "sizes", "steps", "shot", "click_at", "drag", "screenshot", "close"], "description": "What to do on the open page." },
             "ref": { "type": "integer", "description": "For click or type, the control's number from the last read, instead of target." },
             "target": { "type": "string", "description": "For click, the words of the link or button; for type, the field's label or placeholder." },
             "text": { "type": "string", "description": "For type, what to type." },

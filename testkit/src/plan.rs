@@ -324,12 +324,12 @@ mod tests {
             package("core", "engine-core", &[]),
             package("engine", "engine", &["core"]),
             package("host", "host", &["engine"]),
-            package("update", "update", &[]),
+            package("cli", "cli", &[]),
         ];
         let set = |names: &[&str]| Some(names.iter().map(|n| n.to_string()).collect::<BTreeSet<_>>());
         assert_eq!(affected_packages(&list, &paths(&["engine/src/engine/answer.rs"])), set(&["engine", "host"]));
         assert_eq!(affected_packages(&list, &paths(&["engine-core/src/model.rs"])), set(&["core", "engine", "host"]));
-        assert_eq!(affected_packages(&list, &paths(&["update/src/lib.rs", "host/src/a.rs"])), set(&["host", "update"]));
+        assert_eq!(affected_packages(&list, &paths(&["cli/src/lib.rs", "host/src/a.rs"])), set(&["host", "cli"]));
         for whole in [&[][..], &["engine/Cargo.toml"], &["engine/src/guide.md"], &["tests/fixtures/x.rs"], &["host/a.rs", "README.md"]] {
             assert_eq!(affected_packages(&list, &paths(whole)), None, "{whole:?}");
         }

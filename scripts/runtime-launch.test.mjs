@@ -146,3 +146,14 @@ test('uv launch explicitly clears inherited Python and uv overrides before allow
   assert.match(builder, /\.env_clear\(\)/);
   assert.ok(builder.indexOf('.env_clear()') < builder.indexOf('process.env('), 'clear before applying the host allow-list');
 });
+
+test('the screen says it painted before it waits for the host', () => {
+  const main = readFileSync(new URL('../ui/main.tsx', import.meta.url), 'utf8');
+  const told = main.indexOf('api.screenReady()');
+  assert.ok(told > 0, 'the screen tells the shell it painted');
+  for (const wait of ['await api.on(', 'await api.setClock(', 'await api.state()']) {
+    const at = main.indexOf(wait);
+    assert.ok(at > 0, `${wait} is still in ui/main.tsx`);
+    assert.ok(told < at, `the paint signal comes before ${wait}`);
+  }
+});

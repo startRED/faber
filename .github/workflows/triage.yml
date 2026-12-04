@@ -40,8 +40,8 @@ jobs:
           area='.[].filename
             | if startswith("ui/locales/") then "translation"
               elif startswith("ui/") or startswith("tests/") then "area: screen"
-              elif test("^(engine|engine-core|engine-drivers|engine-projects|engine-store|host|sidecar|channel|cli|winproc|update)/") then "area: engine"
-              elif test("^(electron|src-tauri|installer)/") then "area: shell"
+              elif test("^(engine|engine-core|engine-drivers|engine-projects|engine-store|host|channel|cli|winproc)/") then "area: engine"
+              elif startswith("src-tauri/") then "area: shell"
               elif startswith("docs/") or test("^[^/]+[.]md$") then "documentation"
               elif startswith(".github/") or startswith("scripts/") then "area: tooling"
               else empty end'

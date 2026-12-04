@@ -201,14 +201,6 @@ img, svg, a { -webkit-user-drag: none; }
 .upd.act::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .upd.act:hover:not(:disabled) { background: var(--s2); color: var(--ink); }
 .upd.act:disabled { opacity: 0.5; cursor: default; }
-/* The opening screen while an update is looked for, downloaded and installed (ui/UpdateStage.tsx): drawn at once, below the title
-   bar (60). The bar moves by transform only; reduced motion and none jump it (the rules at the end of this file). */
-.ustage { position: fixed; inset: 0; z-index: 55; display: grid; place-content: center; background: var(--bg); }
-.ustage-col { display: grid; justify-items: center; gap: 18px; width: min(240px, 70vw); }
-.ustage-col > svg { color: var(--ink); }
-.ustage-text { margin: 0; min-height: 1.4em; color: var(--ink-2); font-size: var(--fs-ui); text-align: center; }
-.ubar { width: 100%; height: 2px; border-radius: var(--r-pill); background: var(--line-2); overflow: hidden; }
-.ubar > span { display: block; width: 100%; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--dur-ui) var(--ease); }
 .scrim { display: none; }
 
 /* The stage: a top bar over the work area. The work area holds the thread, the composer and, when it overlays the
@@ -861,8 +853,6 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 .site-empty p { margin: 0; }
 /* Bringing sign-ins from Firefox: the rewind dialog's surface, a short list of sites with the sensitive ones marked. */
 .cookies { width: min(520px, calc(100vw - 32px)); }
-.site-extensions-list { display: grid; gap: 12px; list-style: none; margin: 0; padding: 0; }
-.site-extensions-list li { display: grid; gap: 6px; padding: 12px 0; border-block-start: 1px solid var(--line); }
 .cookies-from { display: grid; gap: 6px; }
 .cookies-points { display: grid; gap: 6px; margin: 0; padding-left: 18px; }
 .cookies-held { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1924,7 +1914,6 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .stepper svg { animation: fade-in var(--dur-ui) var(--ease) both; }
 :is(.setup-badge, .acct-pill) { transition: color var(--dur-ui) var(--ease), background-color var(--dur-ui) var(--ease), box-shadow var(--dur-ui) var(--ease); }
 /* The update screen's words are a block, so an arriving phase can rise; the ghost of the old phase fades under it. */
-.ustage-text > span { display: flex; align-items: center; justify-content: center; gap: 6px; }
 .tour-dim { transition: background-color var(--dur-ui) var(--ease); }
 .tour-ring { animation: fade-in var(--dur-ui) var(--ease) both; }
 .tour-ring.leaving { animation: fade-out var(--dur-exit) var(--ease-in) both; }
