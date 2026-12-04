@@ -3,10 +3,52 @@ import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import { Thread } from '../../ui/Thread.tsx';
 import type { Message } from '../../ui/api.ts';
-import { dirtyCount, keep, kept, release } from '../../ui/unsent.ts';
+import { dirtyCount, forgetDraft, importLegacyDrafts, keep, kept, keptAttachments, release } from '../../ui/unsent.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+check('legacy drafts: interrupted imports recover exact attachments and completed drafts stay consumed', async () => {
+  const global = 'faber.legacy-drafts-imported';
+  const key = 'legacy-cutover-case';
+  const field = `faber.legacy-drafts-imported.${key}`;
+  const existing = 'legacy-cutover-newer';
+  const previous = localStorage.getItem(global);
+  try {
+    localStorage.removeItem(global);
+    localStorage.setItem(field, 'pending');
+    localStorage.setItem(`faber.unsent.${key}`, 'partially copied');
+    localStorage.setItem(`faber.unsent-attachments.${key}`, '1');
+    equal(kept(key), '', 'a partially published draft cannot hydrate');
+
+    ok(keep(existing, 'Newer text'));
+    let exports = 0;
+    const read = async () => {
+      exports++;
+      return { place: null, drafts: [
+        { key, text: 'Old draft 🧪', attachments: {
+          images: [], files: [{ name: 'fixture.txt', type: 'application/octet-stream', bytes: 'AAEH/w==' }], inlined: [],
+        } },
+        { key: existing, text: 'Obsolete text' },
+      ] };
+    };
+    await importLegacyDrafts(read);
+    equal(kept(key), 'Old draft 🧪');
+    deepEqual((await keptAttachments(key))?.files, [{ name: 'fixture.txt', base64: 'AAEH/w==' }]);
+    equal(kept(existing), 'Newer text');
+    await forgetDraft(key);
+    await importLegacyDrafts(read);
+    equal(exports, 1, 'a completed import never reopens the old profile');
+    equal(kept(key), '', 'consumed drafts never come back');
+  } finally {
+    await forgetDraft(key);
+    keep(existing, '');
+    localStorage.removeItem(field);
+    localStorage.removeItem(`faber.legacy-drafts-imported.${existing}`);
+    if (previous === null) localStorage.removeItem(global);
+    else localStorage.setItem(global, previous);
+  }
+});
 
 check('unsent: a failed storage write keeps the box reported as dirty until a write succeeds or the box is emptied', () => {
   const before = dirtyCount();

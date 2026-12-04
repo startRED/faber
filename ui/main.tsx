@@ -12,6 +12,8 @@ import { createInbox } from './inbox.ts';
 import { MovingTools } from './MovingTools.tsx';
 import { createHold, onQuiet, watchGames } from './quiet.ts';
 import { store } from './running.ts';
+import { invoke } from './shell.ts';
+import { importLegacyDrafts, type LegacyDraftExport } from './unsent.ts';
 
 const checksOnBoot = import.meta.env.MODE === 'test' && new URLSearchParams(location.search).has('checks');
 
@@ -90,6 +92,12 @@ if (state) {
 
 // The shell is asked whether a game is in front only while the window is shown without the focus.
 watchGames(api.gameInFront);
+
+if (!checksOnBoot) {
+  await importLegacyDrafts((completed) => invoke<LegacyDraftExport | null>('legacy_draft_export', { completed })).catch((error) => {
+    console.warn('Legacy drafts could not all be imported. The original profile is untouched.', error);
+  });
+}
 
 // Right-click is Faber's own (ui/contextmenu.ts): the browser's menu and its reload and print shortcuts never reach the person.
 installContextMenu();

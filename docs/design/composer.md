@@ -180,3 +180,11 @@ It removes only that empty blocker; copied attachments and GPU cache cleanup rem
 ## Temporary Chat
 
 A temporary Chat adds one quiet, wrapping hint above the field: “Temporary chat: deleted when you leave it.” It is a status line, with no new motion, timer or setting. With no AI connected, the same line stays in the work area. Composer attachments and text, prompt edits, quick questions and queued edits remain in memory only; ordinary chats keep their existing saved drafts. The mark follows the conversation through its first send. `tests/ui/sidebar-exit.check.ts` covers starting, sending, private drafts, failed close and leaving.
+
+## First start after the Windows desktop transition
+
+The main screen imports saved text and attachments from the old desktop profile before mounting the composer.
+The reader uses a temporary copy of the draft databases and the old app's exact origin. The new window uses a
+separate profile, so drafts from a previous WebView2 installation cannot come back after the person used the old
+desktop app. The original profile stays in place. The new profile keeps a completed marker and a receipt per
+field. A partial import is hidden and retried, and existing text or attachment edits take precedence.

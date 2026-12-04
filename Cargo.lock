@@ -1085,6 +1085,7 @@ dependencies = [
  "faber-channel",
  "faber-engine",
  "faber-host",
+ "faber-winproc",
  "junction",
  "notify-rust",
  "objc2",

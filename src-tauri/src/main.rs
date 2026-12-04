@@ -7,6 +7,8 @@
 #[cfg(all(feature = "test-hooks", not(debug_assertions)))]
 compile_error!("the `test-hooks` feature is for debug test builds only; it must not be enabled in a release build");
 
+#[cfg(windows)]
+mod legacy_drafts;
 mod media;
 #[cfg(windows)]
 mod pane;
@@ -763,6 +765,21 @@ fn screen_ready(app: AppHandle) -> Option<String> {
     lock(&app.state::<Faber>().pending_conversation).take()
 }
 
+/// Reads the old Electron draft stores through an isolated WebView2 profile.
+#[tauri::command]
+async fn legacy_draft_export(app: AppHandle, completed: Vec<String>) -> Res<Option<Value>> {
+    #[cfg(windows)]
+    {
+        let data = app.state::<Faber>().data_dir.clone();
+        legacy_drafts::read(app, data, completed).await
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, completed);
+        Ok(None)
+    }
+}
+
 fn create_window(app: &AppHandle, hidden: bool, data_dir: &Path) -> tauri::Result<tauri::WebviewWindow> {
     app.state::<Faber>().revealed.store(hidden, std::sync::atomic::Ordering::SeqCst);
     // The first paint already has the theme's own colour.
@@ -826,6 +843,10 @@ fn create_window(app: &AppHandle, hidden: bool, data_dir: &Path) -> tauri::Resul
     }
     if hidden {
         builder = builder.data_directory(data_dir.join("webview"));
+    }
+    #[cfg(windows)]
+    if let Some(profile) = legacy_drafts::migration_profile(data_dir) {
+        builder = builder.data_directory(profile);
     }
     // An automated launch (hidden, or with a DevTools port) also asks the browser engine not to collect or upload crash
     // reports and not to ask SmartScreen about addresses. WebView2 has no documented switch for crash uploads and Tauri
@@ -985,6 +1006,7 @@ fn main() {
                 #[cfg(feature = "test-hooks")]
                 first_user_blocked_action,
                 screen_ready,
+                legacy_draft_export,
                 #[cfg(feature = "test-hooks")]
                 report_checks,
                 #[cfg(all(windows, feature = "test-hooks"))]

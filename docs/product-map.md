@@ -377,6 +377,7 @@ Message search keeps a word index in memory and finds matching conversations new
 | Browser storage `faber.project.goal.<projectId>` | An old start-card goal; nothing writes it now. | `ui/projects.ts` |
 | Browser storage `faber.project.mission.<projectId>` | An old board mission; nothing writes it now. | `ui/projects.ts` |
 | Browser storage `faber.unsent.<field>` | Unsent text and pending visual-piece choices survive navigation and restart; failed writes block unattended updates until saved, even after navigation. Refused sends return below newer words, including during history search. | `ui/unsent.ts`, `ui/piece-edits.ts`, `ui/Composer.tsx`; `tests/ui/save-error.check.ts` (`t520`), `tests/ui/composer.check.ts` (`t520b`), `draft attachments: committed bytes survive` |
+| Browser storage `faber.legacy-drafts-imported` and `faber.legacy-drafts-imported.<field>` | Windows imports old Electron drafts into a fresh WebView2 profile and leaves the old profiles on disk. A per-field marker hides interrupted writes and protects current edits and consumed drafts from a repeat import. | `src-tauri/src/legacy_drafts.rs`, `ui/unsent.ts`, `tests/ui/unsent.check.ts` |
 | Browser storage `faber.unsent-attachments.<field>` and IndexedDB `faber.unsent` / `attachments` | Unsent files and images are kept with composer drafts. | `ui/unsent.ts`, `ui/Composer.tsx`, `ui/App.tsx`; `tests/ui/unsent.check.ts` (`t520`), `testkit/src/screen/draft_attachments.rs` |
 | Outside Faber's folders | Windows autostart and CLIs installed in `~/.local/bin`. | `src-tauri/src/autostart.rs`, `engine-store/src/install.rs` |
 
@@ -462,6 +463,7 @@ The screen, the `faber` [command line](product/cli.md) and a conversation's `fab
 | Project map | `project_rooms` lists a project conversation's rooms (screens and major parts), each with recent files, its latest picture and the answer that last changed it. |
 | Project checks | `project_proof` lists declared and confirmed checks; `project_proof_confirm` confirms them. |
 | Updates | `update_status`, `screen_ready`, `update_check` (Settings > Updates "Check now": one look outside the six-hour clock, one look at a time; a busy, failed or timed-out check reports failure, and development and test runs do not download updates), `update_restart`, `draft_dirty`, `notes_seen` and `save_notes_seen` handle updates and screen readiness. |
+| Legacy drafts | `legacy_draft_export` reads a disposable copy of the old Windows draft stores before the composer mounts. It is available only to the main screen. |
 | Window | `game_in_front` reports whether a game or another full-screen app is in front. |
 | Accounts | `setup_check`, `setup_install` and `setup_sign_in` handle account setup. |
 | Catalog | `tools_in_use`, `tools_list` (with who installed each item), `tools_search` (the screen's public directory search), `tools_inventory`, `tools_install`, `tools_prepare_replacement`, `tools_replace`, `tools_remove`, `tools_restore`, `tools_clear_removed`, `tools_set_enabled`, `mcp_servers` and `set_mcp_server` manage tools and servers. |

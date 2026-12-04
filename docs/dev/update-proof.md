@@ -13,14 +13,17 @@ in `src-tauri/src/update.rs` and `src-tauri/src/update/handoff.rs` cover the int
 
 Electron and Tauri use the same Faber data directory for stored conversations and settings. They keep window
 state, unsent text and pending attachments in separate browser profiles. The old WebView2 profile can also contain
-drafts from before the earlier shell migration. Moving between profiles does not reconcile edits or deletions.
+drafts from before the earlier shell migration. Starting from an Electron profile selects a fresh Windows WebView2
+profile. The app reads a bounded snapshot of the Electron draft stores into it and retains that destination on
+later starts. Older profiles remain on disk, including any fields the app cannot import.
 
 Before using an existing installation for the transition, finish any work and save unsent text and files outside
 the app. Keep a backup of its data directory. The packaged transition still needs a disposable Windows proof with
-an existing profile, including consumed and newly saved drafts, retained data and installer/relaunch behavior.
-Also exercise a concurrent manual install before treating the handoff as qualified.
-Some older installed builds cannot resolve their update version and need a manual installer. Both live feeds
-stay on the established build while this verification is open.
+an existing profile. Verify consumed and newly saved drafts, retained conversations and settings, one Apps entry,
+and relaunch from the same installation folder. Exercise a concurrent manual install before treating the
+handoff as qualified. Use Electron 1.0.2 for the real signed update path. Electron 1.0.3 lacks packaged version
+metadata its update guard requires, so separately exercise the manual installer over its existing profile.
+Both live feeds stay on the established build while this verification is open.
 
 The release workflow assembles signed bundles and a manifest on the draft. After the exact Windows installer
 passes the disposable-profile transition, copy its `sha256:…` asset digest into the repository Actions variable
