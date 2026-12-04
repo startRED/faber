@@ -68,7 +68,7 @@ The first slice is [recipes.md](recipes.md): the person presses the button, so n
 
 ## What exists today
 
-Checked on `origin/phase-1-base` at `3226530e2` (2026-12-01).
+Checked on `origin/dev` at `3226530e2` (2026-12-01).
 
 - Project notes with a short index and one file per topic, 6 KiB and 12 KiB targets, a path line in the start card, and
   a stale mark on notes whose cited files disappeared: `engine-store/src/project_memory.rs`,

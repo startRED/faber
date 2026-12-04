@@ -77,12 +77,12 @@ export function temporaryWorktree(original, directory = resolve('.faber/verify')
 function redBase() {
   try {
     const fields = 'status,conclusion,headSha,databaseId,createdAt,displayTitle,url';
-    const query = (event) => JSON.parse(run('gh', ['run', 'list', '--workflow', 'ci.yml', '--branch', 'phase-1-base', '--event', event, '--limit', '20', '--json', fields]));
+    const query = (event) => JSON.parse(run('gh', ['run', 'list', '--workflow', 'ci.yml', '--branch', 'dev', '--event', event, '--limit', '20', '--json', fields]));
     const runs = [...query('push'), ...query('workflow_dispatch')].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const red = verdict(runs);
     if (!red) return '';
     try {
-      const tip = () => git('ls-remote', 'origin', 'refs/heads/phase-1-base').split(/\s+/)[0];
+      const tip = () => git('ls-remote', 'origin', 'refs/heads/dev').split(/\s+/)[0];
       const sha = tip();
       const candidates = JSON.parse(run('gh', ['run', 'list', '--workflow', 'ci.yml', '--commit', sha, '--status', 'completed', '--limit', '20', '--json', `${fields},event,headBranch`]));
       if (tipPassed(red, sha, candidates, (id) => JSON.parse(run('gh', ['run', 'view', String(id), '--json', 'jobs'])).jobs) && tip() === sha) return '';
@@ -139,11 +139,11 @@ export function main(args) {
     proofEnv.FABER_CARGO_AFFINITY ??= git('rev-parse', '--show-toplevel');
     if (existsSync('node_modules')) symlinkSync(resolve('node_modules'), join(dir, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
     for (let attempt = 1; attempt <= 3; attempt++) {
-      g('fetch', '--no-tags', '--no-write-fetch-head', remote, '+refs/heads/phase-1-base:refs/worktree/faber-ship-base');
+      g('fetch', '--no-tags', '--no-write-fetch-head', remote, '+refs/heads/dev:refs/worktree/faber-ship-base');
       const base = g('rev-parse', 'refs/worktree/faber-ship-base');
       const ancestor = g('merge-base', base, original);
       const changed = list(g('diff', '--name-only', '-z', ancestor, original));
-      if (!changed.length || g('rev-list', '--count', `${base}..${original}`) === '0') throw Error('Nothing is ahead of origin/phase-1-base.');
+      if (!changed.length || g('rev-list', '--count', `${base}..${original}`) === '0') throw Error('Nothing is ahead of origin/dev.');
       g('checkout', '--quiet', '--detach', base);
       g('merge', '--squash', original);
       run('git', [`--git-dir=${workspace.gitDir}`, `--work-tree=${dir}`, 'commit', '--quiet', '-F', '-'], { cwd: dir, env: workspace.env, input: withTrailer(msg, pr) });
@@ -159,7 +159,7 @@ export function main(args) {
       for (const args of proofs) if (!proof(args, dir, proofEnv)) return 1;
       const sha = g('rev-parse', 'HEAD');
       if (dry) { console.log(`Dry run: ${sha} ${g('log', '-1', '--format=%s')}`); return 0; }
-      try { g('push', remote, 'HEAD:refs/heads/phase-1-base'); }
+      try { g('push', remote, 'HEAD:refs/heads/dev'); }
       catch (e) {
         const error = String(e.stderr || e.message);
         if (!/non-fast-forward|fetch first/i.test(error)) { console.error(error); return 2; }
@@ -167,12 +167,12 @@ export function main(args) {
       }
       console.log(`Landed: ${sha} ${g('log', '-1', '--format=%s')}`);
       if (pr) {
-        run('gh', ['pr', 'comment', String(pr), '--body', `Landed directly on phase-1-base as ${sha} (fast lane).`]);
+        run('gh', ['pr', 'comment', String(pr), '--body', `Landed directly on dev as ${sha} (fast lane).`]);
         run('gh', ['pr', 'close', String(pr)]);
       }
       return 0;
     }
-    console.error('Push failed after 3 attempts because phase-1-base kept moving.');
+    console.error('Push failed after 3 attempts because dev kept moving.');
     return 2;
   } catch (e) { console.error(String(e.stderr || e.message)); return 1; }
   finally {

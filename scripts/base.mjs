@@ -1,8 +1,8 @@
-// Is phase-1-base red? A commit pushed onto a red base waits behind the failure, and main cannot follow (R127), so a
+// Is dev red? A commit pushed onto a red base waits behind the failure, and main cannot follow (R127), so a
 // session sees the red run and its failing checks before it pushes (docs/dev/workflow.md#red-base).
 //
 //   node scripts/base.mjs             prints the red base and what failed, or nothing when it is green or unknown
-//   node scripts/base.mjs pre-push    the git hook `cargo t` installs: refuses a push to phase-1-base while it is red,
+//   node scripts/base.mjs pre-push    the git hook `cargo t` installs: refuses a push to dev while it is red,
 //                                     or one that carries a number placeholder (scripts/numbers.mjs)
 //
 // It asks GitHub through `gh` and keeps the answer for three minutes in the shared git folder, one file per version of
@@ -18,7 +18,7 @@ import { join, resolve } from 'node:path';
 import { GREP, placeholdersIn, SKIP } from './numbers.mjs';
 import { check as owedHere, message as owedMessage, onlyOwed } from './owed.mjs';
 
-const BASE = 'phase-1-base';
+const BASE = 'dev';
 // The shared answer is kept per version of this file: on 2026-11-05 worktrees on older branches judged the base with
 // older rules and kept a red answer for three minutes at a time, so current checkouts warned of a green base for hours.
 export const CACHE = `faber-base-${createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 12)}.json`;

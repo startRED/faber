@@ -50,7 +50,7 @@ test('a merged, clean, old worktree would go; a dirty one stays; an unreadable o
     const unread = readWorktree(record, fakeGit({ fails: true }), Date.now() + 30 * DAY);
     assert.equal(worktreeVerdict(unread).verdict, 'unknown');
     const ahead = readWorktree(record, fakeGit({ merged: false }), Date.now() + 30 * DAY);
-    assert.deepEqual(worktreeVerdict(ahead), { verdict: 'keep', why: 'work not on origin/phase-1-base' });
+    assert.deepEqual(worktreeVerdict(ahead), { verdict: 'keep', why: 'work not on origin/dev' });
     const recent = readWorktree(record, fakeGit({}), Date.now() + 1000);
     assert.equal(worktreeVerdict(recent).verdict, 'keep', 'a worktree touched this week stays');
   } finally {

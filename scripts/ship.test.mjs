@@ -115,7 +115,7 @@ test('an invalid worktree marker is cleaned up without discovering the source re
 
 test('a ship candidate numbers the fetched snapshot and proves its final tree on every retry', () => {
   const source = readFileSync(new URL('./ship.mjs', import.meta.url), 'utf8');
-  assert.match(source, /'--no-write-fetch-head'.*\+refs\/heads\/phase-1-base:refs\/worktree\/faber-ship-base/);
+  assert.match(source, /'--no-write-fetch-head'.*\+refs\/heads\/dev:refs\/worktree\/faber-ship-base/);
   assert.match(source, /'scripts\/numbers\.mjs', 'assign', '--amend', '--base', base/);
   const loop = source.slice(source.indexOf('for (let attempt = 1; attempt <= 3; attempt++)'));
   assert.ok(loop.indexOf("g('merge', '--squash', original)") < loop.indexOf('proofsFor(finalFiles,'));

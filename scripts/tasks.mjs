@@ -1,6 +1,6 @@
 // The task queue (docs/dev/workflow.md#task-queue): what a session does next when it finishes a task, without asking.
 //
-//   node scripts/tasks.mjs next [--who <name>]   claims the first free task on origin/phase-1-base and prints its brief
+//   node scripts/tasks.mjs next [--who <name>]   claims the first free task on origin/dev and prints its brief
 //   node scripts/tasks.mjs list                  every task, in order, with who holds it
 //   node scripts/tasks.mjs release <task>        gives a claimed task back
 //   node scripts/tasks.mjs board [--push]        the board: doing, landing, next, waiting and landed, as Markdown;
@@ -19,7 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve, join } from 'node:path';
 import { check, message } from './owed.mjs';
 
-const BASE = 'origin/phase-1-base';
+const BASE = 'origin/dev';
 export const TASKS = 'docs/tasks';
 /** A claim nobody renewed for this long is stale (the same day as lane claims, docs/dev/workflow.md#lane-claims). */
 export const STALE_MS = 24 * 60 * 60 * 1000;
@@ -146,7 +146,7 @@ export function board({ tasks, landing, done, now, repo = '' }) {
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 
 function state() {
-  git('fetch', '--quiet', '--prune', 'origin', '+refs/heads/phase-1-base:refs/remotes/origin/phase-1-base', '+refs/heads/claim/*:refs/remotes/origin/claim/*');
+  git('fetch', '--quiet', '--prune', 'origin', '+refs/heads/dev:refs/remotes/origin/dev', '+refs/heads/claim/*:refs/remotes/origin/claim/*');
   // One base for the whole run: another worktree may fetch a newer one meanwhile.
   const base = git('rev-parse', BASE).trim();
   let files = [];

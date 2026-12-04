@@ -25,12 +25,12 @@ test('a conflict names each file once', () => {
   assert.deepEqual(conflicts('4b825dc\n'), []);
 });
 
-test('only an open pull request ready for review and aimed at phase-1-base lands', () => {
-  const ready = { state: 'OPEN', isDraft: false, baseRefName: 'phase-1-base', isCrossRepository: false };
+test('only an open pull request ready for review and aimed at dev lands', () => {
+  const ready = { state: 'OPEN', isDraft: false, baseRefName: 'dev', isCrossRepository: false };
   assert.equal(refusal(ready), '');
   assert.equal(refusal({ ...ready, isDraft: true }), 'it is a draft');
   assert.equal(refusal({ ...ready, state: 'MERGED' }), 'it is merged');
-  assert.equal(refusal({ ...ready, baseRefName: 'main' }), 'it targets main, not phase-1-base');
+  assert.equal(refusal({ ...ready, baseRefName: 'main' }), 'it targets main, not dev');
   assert.equal(refusal({ ...ready, isCrossRepository: true }), 'it comes from a fork');
 });
 
@@ -148,7 +148,7 @@ test('an already ineligible deeper batch is skipped while an active shallower ba
 
 test('a stacked batch is eligible only while every parent is open, unchanged, queued and green', () => {
   const batch = [{ commit: 'a', pr: '1', oid: 'head-a' }, { commit: 'b', pr: '2', oid: 'head-b' }];
-  const open = { state: 'OPEN', isDraft: false, baseRefName: 'phase-1-base', isCrossRepository: false };
+  const open = { state: 'OPEN', isDraft: false, baseRefName: 'dev', isCrossRepository: false };
   const views = { 1: { ...open, headRefOid: 'head-a' }, 2: { ...open, headRefOid: 'head-b' } };
   assert.equal(eligibleStack(batch, views, { 1: 'a', 2: 'b' }, new Set()), true);
   assert.equal(eligibleStack(batch, { ...views, 2: { ...views[2], state: 'CLOSED' } }, { 1: 'a', 2: 'b' }, new Set()), false);
@@ -184,7 +184,7 @@ test('the sweep picks green queue runs whose landing was dropped, oldest first, 
     r(4, 'queue/pr-4', 'd', '2026-10-30T10:04:00Z'), // landed: its branch is gone
     r(7, 'queue/pr-7', 'g', '2026-10-30T10:07:00Z'),
     r(8, 'queue/pr-7', 'g', '2026-10-30T10:08:00Z', null, 'in_progress'), // a newer run of the same branch is on it
-    r(9, 'phase-1-base', 'h', '2026-10-30T10:09:00Z'),
+    r(9, 'dev', 'h', '2026-10-30T10:09:00Z'),
   ];
   const heads = new Map([['queue/pr-1', 'a'], ['queue/pr-2', 'b'], ['queue/pr-3', 'new'], ['queue/pr-5', 'e'], ['queue/pr-7', 'g']]);
   assert.deepEqual(dropped(runs, heads).map((x) => x.databaseId), [1, 5]);
@@ -239,25 +239,25 @@ test('a green batch lands as checked when the base moved in independent files', 
   assert.equal(check([], [b], []), null);
 });
 
-test('main accepts a full phase-1-base dispatch after its gate passes', () => {
+test('main accepts a full dev dispatch after its gate passes', () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const main = ci.split('\n  main:\n')[1].split('\n  land:\n')[0];
   assert.match(main, /github\.event_name == 'workflow_dispatch' && !inputs\.warm/);
-  assert.match(main, /github\.ref == 'refs\/heads\/phase-1-base'/);
+  assert.match(main, /github\.ref == 'refs\/heads\/dev'/);
   assert.match(main, /needs\.gate\.result == 'success'/);
   assert.match(main, /git push origin "\$GITHUB_SHA:refs\/heads\/main"/);
   assert.doesNotMatch(ci, /gh workflow run auto-release\.yml/);
 });
 
 test('a pull request queued again keeps its place: the lowest number rides first, whenever it was queued', () => {
-  const view = (oid) => ({ state: 'OPEN', isDraft: false, baseRefName: 'phase-1-base', isCrossRepository: false, headRefOid: oid });
+  const view = (oid) => ({ state: 'OPEN', isDraft: false, baseRefName: 'dev', isCrossRepository: false, headRefOid: oid });
   const rider = (pr, time) => ({ pr, oid: `h${pr}`, files: ['ui/App.tsx'], time, red: false, view: view(`h${pr}`) });
   const entries = [rider('600', 10), rider('601', 11), rider('602', 12), rider('562', 40)];
   assert.deepEqual(riders(entries).map((e) => e.pr), ['562', '600', '601']);
 });
 
 test('a train takes the lowest-numbered queued riders that still stand, never a workflow change or one red alone (R-next)', () => {
-  const view = (oid) => ({ state: 'OPEN', isDraft: false, baseRefName: 'phase-1-base', isCrossRepository: false, headRefOid: oid });
+  const view = (oid) => ({ state: 'OPEN', isDraft: false, baseRefName: 'dev', isCrossRepository: false, headRefOid: oid });
   const rider = (pr, time, more = {}) => ({ pr, oid: `h${pr}`, files: ['ui/App.tsx'], time, red: false, view: view(`h${pr}`), ...more });
   const entries = [
     rider('9', 30),
@@ -277,7 +277,7 @@ test('a train takes the lowest-numbered queued riders that still stand, never a 
 });
 
 test('a train skips riders blamed on the base and takes the next waiting group', () => {
-  const view = (oid) => ({ state: 'OPEN', isDraft: false, baseRefName: 'phase-1-base', isCrossRepository: false, headRefOid: oid });
+  const view = (oid) => ({ state: 'OPEN', isDraft: false, baseRefName: 'dev', isCrossRepository: false, headRefOid: oid });
   const entries = ['1', '2', '3', '4', '5', '6', '7'].map((pr, time) => ({ pr, oid: 'h' + pr, files: [], time, red: false, view: view('h' + pr) }));
   const first = riders(entries, ['1', '2', '3', '4']);
   const left = remainingRiders(entries, first);
@@ -294,7 +294,7 @@ test('a red train rides again with its first half, down to one rider who answers
 });
 
 test('the second half of a red train rides right after its first, before newcomers and older halves', () => {
-  const view = (oid) => ({ state: 'OPEN', isDraft: false, baseRefName: 'phase-1-base', isCrossRepository: false, headRefOid: oid });
+  const view = (oid) => ({ state: 'OPEN', isDraft: false, baseRefName: 'dev', isCrossRepository: false, headRefOid: oid });
   const rider = (pr, time) => ({ pr, oid: `h${pr}`, files: ['ui/App.tsx'], time, red: false, view: view(`h${pr}`) });
   const entries = ['1', '2', '3', '4', '5', '6', '7'].map((pr, i) => rider(pr, i));
   // A red train of six: the first half rides, the second waits in front of what already waited.

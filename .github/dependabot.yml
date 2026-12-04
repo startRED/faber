@@ -3,7 +3,7 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
-    target-branch: phase-1-base
+    target-branch: dev
     schedule:
       interval: weekly
     commit-message:
@@ -14,7 +14,7 @@ updates:
 
   - package-ecosystem: cargo
     directory: /
-    target-branch: phase-1-base
+    target-branch: dev
     schedule:
       interval: weekly
     commit-message:
@@ -29,7 +29,7 @@ updates:
 
   - package-ecosystem: npm
     directory: /
-    target-branch: phase-1-base
+    target-branch: dev
     schedule:
       interval: weekly
     commit-message:

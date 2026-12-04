@@ -1,4 +1,4 @@
-// node --test scripts: a red phase-1-base is told with what failed, and only a push to it is refused.
+// node --test scripts: a red dev is told with what failed, and only a push to it is refused.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -29,7 +29,7 @@ test('a red base says since when, and which runs still going may be the fix', ()
   assert.equal(red.since.databaseId, 6);
   assert.deepEqual(red.newer.map((r) => r.databaseId), [9]);
   const text = message(red, ['check (macos-latest, lints rust ui): FAIL ui projects home: text sits on the veil']);
-  assert.match(text, /^phase-1-base is red since 16:14 UTC: commit 8 \(8888888\)/);
+  assert.match(text, /^dev is red since 16:14 UTC: commit 8 \(8888888\)/);
   assert.match(text, /projects home: text sits on the veil/);
   assert.match(text, /still running: commit 9/);
 });
@@ -77,12 +77,12 @@ test('the failing checks are read from the failed log, each once, with their job
   ]);
 });
 
-test('only a push that updates phase-1-base counts, never a deletion or another branch', () => {
+test('only a push that updates dev counts, never a deletion or another branch', () => {
   const a = 'a'.repeat(40);
   const zero = '0'.repeat(40);
-  assert.deepEqual(pushedToBase(`HEAD ${a} refs/heads/phase-1-base ${zero}\n`), [a]);
+  assert.deepEqual(pushedToBase(`HEAD ${a} refs/heads/dev ${zero}\n`), [a]);
   assert.deepEqual(pushedToBase(`refs/heads/x ${a} refs/heads/lane ${zero}\n`), []);
-  assert.deepEqual(pushedToBase(`(delete) ${zero} refs/heads/phase-1-base ${a}\n`), []);
+  assert.deepEqual(pushedToBase(`(delete) ${zero} refs/heads/dev ${a}\n`), []);
   assert.deepEqual(pushedToBase(''), []);
 });
 

@@ -32,9 +32,9 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
 - Review by risk: engine state, stored data, permissions, processes and security changes get a fresh session that did not
   write them, from the other vendor when available (else a new read-only session; two for security, R146); the rest ships on proofs.
 - Done means a check fails without the change, and the product map and the design page of what changed follow in the same commit.
-- One commit per coherent change, landed with `node scripts/ship.mjs` (R556): it squashes onto the newest `phase-1-base`,
+- One commit per coherent change, landed with `node scripts/ship.mjs` (R556): it squashes onto the newest `dev`,
   runs the quick proofs and pushes. CI checks after; `main` moves only to a green commit; a red one is reverted for its
-  author to ship again ([landing](docs/dev/landing.md#fast-lane)). Never push to `phase-1-base` by hand or force; a red
+  author to ship again ([landing](docs/dev/landing.md#fast-lane)). Never push to `dev` by hand or force; a red
   base comes first ([red base](docs/dev/workflow.md#red-base)). Green `feat`, `fix` and `perf` commits that touch what ships
   enter the daily preview and weekly stable (R591); `docs`, `test`, `ci`, `refactor` and `chore` do not trigger a release.
 

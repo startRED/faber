@@ -7,7 +7,7 @@ on:
   pull_request_target:
     # Only when opened: a reopened pull request already has its labels and its comment.
     types: [opened]
-    branches: [phase-1-base]
+    branches: [dev]
 
 # No token rights at the top level; the one job below asks for exactly what it writes.
 permissions: {}

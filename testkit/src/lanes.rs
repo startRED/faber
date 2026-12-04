@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn worktrees_know_which_one_is_on_a_branch() {
-        let porcelain = "worktree E:/p/faber\nHEAD 1\nbranch refs/heads/phase-1-base\n\nworktree E:/p/faber-wt-a\nHEAD 2\nbranch refs/heads/a\n\n\
+        let porcelain = "worktree E:/p/faber\nHEAD 1\nbranch refs/heads/dev\n\nworktree E:/p/faber-wt-a\nHEAD 2\nbranch refs/heads/a\n\n\
                          worktree E:/t/tree\nHEAD 3\ndetached\n";
         assert_eq!(
             worktrees(porcelain),

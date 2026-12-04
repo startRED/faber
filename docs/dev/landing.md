@@ -2,9 +2,9 @@
 
 ## Fast lane
 
-New work lands directly on `phase-1-base` and is checked after (R556). `node scripts/ship.mjs` (or `npm run ship`)
+New work lands directly on `dev` and is checked after (R556). `node scripts/ship.mjs` (or `npm run ship`)
 refuses a dirty tree or a red base (`FABER_PUSH_ON_RED=1` ships the fix), squashes every commit ahead of
-`origin/phase-1-base` into one on its newest tip without touching the branch, numbers it (`numbers.mjs assign --amend`),
+`origin/dev` into one on its newest tip without touching the branch, numbers it (`numbers.mjs assign --amend`),
 runs the quick proofs that tree needs (lint, typecheck, docs, build, formatting; the script tests when `scripts/` or `.github/`
 changed; the command line's list test when the command table changed, the list check CI failed on most; Clippy with warnings denied when Rust changed, which a lane's own Clippy on the same files serves from the
 [results ledger](build-folders.md#the-build-coordinator); the docs check alone for words) and pushes it. When
@@ -22,7 +22,7 @@ On the maintainer's PC (one run, 2026-11-07), preparing the same HEAD took 100.1
 2.10 s with the worktree (97.9% less); the clone copied 1.08 GB of Git objects while the worktree added 139 KB of its own
 Git metadata. This measures preparation only, not proofs, network pushes or performance on another machine.
 
-The push starts `ci.yml` on `phase-1-base`, with a separate concurrency group for every run: no newer pending push
+The push starts `ci.yml` on `dev`, with a separate concurrency group for every run: no newer pending push
 replaces an untested commit. Pull requests and queue branches still cancel superseded runs. `main`, which updates installed copies,
 moves only to a commit whose `gate` is green (R127), so a red commit never reaches anyone's Faber. When the gate is red, `scripts/revert-red.mjs` reverts a confirmed required failure immediately if the parent gate passed and no later commit passed. It reads each required job's conclusion, runner ID and step conclusions from GitHub's jobs API. A cancelled, timed-out, unstarted or unconfirmed job holds the base instead; a failed job with a runner and failed step identifies a failure, though the API cannot prove its underlying cause. A revert or unavailable runner is left alone. Main still moves only after a green gate.
 
@@ -45,7 +45,7 @@ The queue below stays only for pull requests queued before the fast lane; it goe
 
 `gate` (R173) is a job in `ci.yml` that is green only when `changes`, `check`, `app` and `screen` passed or were left
 out on purpose by the plan. `main` and the queue (R162) run after it, so the queue only pushes a commit whose gate
-passed. GitHub no longer requires it on `phase-1-base` (R186): a required check made GitHub refuse the land job's own
+passed. GitHub no longer requires it on `dev` (R186): a required check made GitHub refuse the land job's own
 push even with the gate green ("Required status check gate is expected", queue/pr-74 on 2026-10-17), and the queue
 already lets in only checked commits.
 
@@ -71,7 +71,7 @@ tests nothing (`changes` says `waits`); its `train` job sends a train when none 
 queued pull requests with the lowest numbers (one queued again keeps its place) still at the head that was squashed, at
 most three, squashes and numbers each on the one
 before it, moves each `queue/pr-<n>` there, points the branch `train` at the top one and starts one run on it. Green,
-the land job (`--land`) moves every rider's branch to its own commit and phase-1-base to the top, so all show merged,
+the land job (`--land`) moves every rider's branch to its own commit and dev to the top, so all show merged,
 and sends the next train. Pull requests queued meanwhile wait instead of cancelling anything: with one run each, every
 landing sent all the others back to the start (2026-11-01: of 38 queue runs, 1 green, 6 red, 31 cancelled). A red
 train blames nobody yet: `--split` sends its first half again and keeps its second half next on the branch

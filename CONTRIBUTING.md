@@ -57,7 +57,7 @@ The [README](README.md#for-developers-and-ai-agents) has, under Build from sourc
 
 ## Pull requests
 
-1. Fork the repository and branch from `phase-1-base`. Pull requests target `phase-1-base`; `main` follows it
+1. Fork the repository and branch from `dev`. Pull requests target `dev`; `main` follows it
    automatically once a commit there is green.
 2. Title the pull request `type(scope): summary`, where type is one of `feat`, `fix`, `perf`, `docs`, `test`, `ci`,
    `refactor`, `chore`, `style`, `build` or `revert`. The `pr-title` check enforces it. A `feat`, `fix` or `perf` change
@@ -70,7 +70,7 @@ The [README](README.md#for-developers-and-ai-agents) has, under Build from sourc
 
    `node scripts/cargo.mjs t` also runs the tests your changes affect. The heavy suites and Clippy run in CI.
 4. Fill in the pull request template. Your fork's pull request runs the checks independently. A maintainer reviews it,
-   and an approved one is squashed into a single commit on `phase-1-base`. You do not need `scripts/ship.mjs` or
+   and an approved one is squashed into a single commit on `dev`. You do not need `scripts/ship.mjs` or
    `scripts/land.mjs`; those are for the maintainer's own workflow.
    First-time contributors only need the "What changed and why" and "Checks run" parts of the template; write `Maintainer`
    under the others.

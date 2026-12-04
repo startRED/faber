@@ -26,7 +26,7 @@ a guide that no longer improves the result is removed, so sessions stay short an
 
 ## What exists today
 
-Checked on `origin/phase-1-base` at `3226530e2`.
+Checked on `origin/dev` at `3226530e2`.
 
 - An old-words against new-words evaluation of Faber's instructions on the real tools, with plain-function graders:
   `scripts/persona-eval.mjs`, described in `docs/dev/evals.md`.

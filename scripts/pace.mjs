@@ -1,8 +1,8 @@
-// How fast work lands: what entered phase-1-base, how long it took, how the queue ran and what is left to take.
+// How fast work lands: what entered dev, how long it took, how the queue ran and what is left to take.
 //
 //   node scripts/pace.mjs [--json]
 //
-// For the last 24 hours and the last 7 days: pull requests merged into phase-1-base (land.mjs lands them and CI's land job
+// For the last 24 hours and the last 7 days: pull requests merged into dev (land.mjs lands them and CI's land job
 // marks them merged), their changed lines (additions + deletions) and their time from opening to merged, both as median
 // and p90; the queue rounds (runs of ci.yml on queue/* branches) green, red and cancelled, with the three checks that
 // failed most often by chance; and the free tasks now (`tasks.mjs list`). The target is about 80 pull requests a day of
@@ -91,7 +91,7 @@ const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 
 function fetchAll(now) {
   const since = new Date(now - WINDOWS[1].ms).toISOString();
   const prs = JSON.parse(
-    gh('pr', 'list', '--state', 'merged', '--base', 'phase-1-base', '--limit', '3000', '--search', `merged:>=${since.slice(0, 10)}`, '--json', 'number,additions,deletions,createdAt,mergedAt,headRefOid'),
+    gh('pr', 'list', '--state', 'merged', '--base', 'dev', '--limit', '3000', '--search', `merged:>=${since.slice(0, 10)}`, '--json', 'number,additions,deletions,createdAt,mergedAt,headRefOid'),
   );
   // Pushes to queue/* are the rounds; --paginate walks every page of the week.
   const runs = gh('api', '--paginate', `repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=push&per_page=100&created=>=${since.slice(0, 10)}`, '--jq', '.workflow_runs[] | select(.head_branch | startswith("queue/")) | {id, attempt: .run_attempt, createdAt: .created_at, conclusion, heads: .head_commit.message, endedAt: .updated_at}')

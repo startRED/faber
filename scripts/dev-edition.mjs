@@ -2,12 +2,12 @@
 //
 //   node scripts/dev-edition.mjs install          first time: builds Faber Dev, the hub page and the desktop shortcuts
 //   node scripts/dev-edition.mjs start [--keep]   opens Faber Dev as a new person (--keep: reopens the last session)
-//   node scripts/dev-edition.mjs update [--force] builds the newest green `phase-1-base` and refreshes the hub page
+//   node scripts/dev-edition.mjs update [--force] builds the newest green `dev` and refreshes the hub page
 //   node scripts/dev-edition.mjs hub              refreshes and opens the hub page (changes by day and every screen)
 //
 // Everything lives in one folder (FABER_DEV_HOME, default E:\Apps\FaberDev): its own clone of the repository (never the
 // working checkout other sessions change), its own build folder, its own data and the hub page. It builds only commits
-// that landed on `phase-1-base`, which CI lets in only when every system is green, and a failed build keeps the last
+// that landed on `dev`, which CI lets in only when every system is green, and a failed build keeps the last
 // working program. Faber Dev runs with FABER_DATA_DIR, so the app keeps its own data and, as in tests, never updates
 // itself, never registers to start with Windows and never holds the single-instance lock. The AIs are the real CLIs with
 // their own sign-in; nothing here reads or copies it.
@@ -33,7 +33,7 @@ const LOCK = join(HOME, 'update.lock');
 const LOG = join(HOME, 'update.log');
 const SELF = join(HOME, 'dev-edition.mjs');
 const REPO = 'startRED/faber';
-const BRANCH = 'phase-1-base';
+const BRANCH = 'dev';
 const DAYS = 21;
 const HERE = dirname(fileURLToPath(import.meta.url));
 // The owner's PC keeps Rust outside the default folders (AGENTS.md); elsewhere the usual ones are found on PATH.
@@ -65,7 +65,7 @@ function buildEnv() {
   return env;
 }
 
-/** Brings the private clone to the newest `phase-1-base`; returns its commit. */
+/** Brings the private clone to the newest `dev`; returns its commit. */
 function syncSource() {
   mkdirSync(HOME, { recursive: true });
   if (!existsSync(join(SRC, '.git'))) {

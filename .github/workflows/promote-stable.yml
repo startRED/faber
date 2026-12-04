@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: phase-1-base
+          ref: dev
           fetch-depth: 0
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -72,8 +72,8 @@ jobs:
             fi
             [ "$status" = 0 ]
             read -r stable commit <<< "$pick"
-            # Only code that landed on phase-1-base (and so passed its CI) becomes stable.
-            git merge-base --is-ancestor "$commit" origin/phase-1-base
+            # Only code that landed on dev (and so passed its CI) becomes stable.
+            git merge-base --is-ancestor "$commit" origin/dev
             # The queue runs only the suites a change needs, so every suite runs once more on this very commit before it
             # becomes stable (R165); a failure stops the promotion.
             if [ "$commit" != "${checked:-}" ]; then full_check "$commit"; checked=$commit; fi

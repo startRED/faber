@@ -4,7 +4,7 @@ name: pr-title
 # a release happens (R130), so a title that is not a commit type fails here.
 on:
   pull_request:
-    branches: [phase-1-base]
+    branches: [dev]
     types: [opened, edited, synchronize, reopened]
 
 permissions: {}

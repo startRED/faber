@@ -5,7 +5,7 @@ The owner's own copy of Faber for trying what landed, next to the installed Fabe
 
 ## What it is
 
-- **A separate program.** It is built from the newest `phase-1-base` commit, which CI lets in only when every system is
+- **A separate program.** It is built from the newest `dev` commit, which CI lets in only when every system is
   green, in its own clone of the repository (never the working checkout). A build that fails keeps the last working
   program. It is a debug build, so the page's DevTools open with a right click.
 - **A new person at every start.** Each start gets a new, empty session folder for both Faber's data (`FABER_DATA_DIR`)

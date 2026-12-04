@@ -33,7 +33,7 @@ The tools do the matching: name and description are always loaded, the body only
 
 ## What exists today
 
-Checked on `origin/phase-1-base` at `3226530e2`.
+Checked on `origin/dev` at `3226530e2`.
 
 - Faber already hands skill folders to a session: `engine-projects/src/guide.rs`, `engine/src/engine/kits.rs`.
 - A saved, repeatable plan with steps is designed and its storage is built ([orchestration.md](../product/orchestration.md#save-a-repeatable-plan)).

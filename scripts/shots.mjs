@@ -88,7 +88,7 @@ function git(root, args) {
 }
 
 function changed(root) {
-  const base = git(root, ['merge-base', 'HEAD', 'origin/phase-1-base']).trim();
+  const base = git(root, ['merge-base', 'HEAD', 'origin/dev']).trim();
   const committed = base ? git(root, ['diff', '--name-only', base, 'HEAD']).split('\n').filter(Boolean) : [];
   return [...new Set([...committed, ...statusPaths(git(root, ['status', '--porcelain', '-uall']))])];
 }

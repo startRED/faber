@@ -11,7 +11,7 @@ check('file at a line: a code span or link that names a file becomes a link, a m
   for (const named of ['src/app.ts:42', 'src/app.ts', 'Thread.tsx', 'engine.rs:12', String.raw`E:\work\app\main.rs`, 'docs/my notes.md', 'a.ts#L4-L9']) {
     ok(namesFile(named), `${named} names a file`);
   }
-  for (const not of ['console.log', 'c.messages', 'v1.2', '0.5.0', 'origin/phase-1-base', 'src/*.ts', 'https://example.com/a.ts', 'npm run build', '.env']) {
+  for (const not of ['console.log', 'c.messages', 'v1.2', '0.5.0', 'origin/dev', 'src/*.ts', 'https://example.com/a.ts', 'npm run build', '.env']) {
     ok(!namesFile(not), `${not} does not name a file`);
   }
   ok(linksFile('src/app.ts:42') && linksFile('Bar.tsx:42') && linksFile('file:///E:/a.ts') && linksFile('E:/work/a.ts'), 'a link to a file');

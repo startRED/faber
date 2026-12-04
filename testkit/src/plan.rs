@@ -111,7 +111,7 @@ pub struct Options {
     /// `--costs <file>`: the seconds of each screen scenario to deal `--shard` by, instead of the table in the repository.
     /// CI hands every part the same file (R165).
     pub costs: Option<std::path::PathBuf>,
-    /// `--claims`: check the lane's claims and show a red `phase-1-base`, build and run nothing. It is the local proof
+    /// `--claims`: check the lane's claims and show a red `dev`, build and run nothing. It is the local proof
     /// that takes no build slot; the suites run in CI on the queued commit (R183).
     pub claims: bool,
     /// `--failed`: run only what failed in the last run (`target/faber-test/run.log`), see [`Failed`].

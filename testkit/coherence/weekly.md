@@ -1,6 +1,6 @@
 # Weekly coherence pass
 
-Instructions for the scheduled task `faber-coerencia` (R151). It reads them from `origin/phase-1-base` on every run, so
+Instructions for the scheduled task `faber-coerencia` (R151). It reads them from `origin/dev` on every run, so
 a change here reaches the next run without touching the task. The pass compares the code with
 [docs/product-map.md](../../docs/product-map.md) and [docs/design/](../../docs/design/README.md) and proposes lines for the
 map's "Known incoherences": new ones, and removals of the ones the code has fixed. It never edits code.
@@ -8,7 +8,7 @@ map's "Known incoherences": new ones, and removals of the ones the code has fixe
 ## Rules
 
 - Read only. Never edit, commit or push in the Faber repository, and never change the owner's checkout: missions may be
-  running in it. Read from a fresh export of `origin/phase-1-base` in the temp folder, and delete it at the end.
+  running in it. Read from a fresh export of `origin/dev` in the temp folder, and delete it at the end.
 - Never open a window or a console, never start Faber, never run a build, a test, `cargo t` or `npm run dev`: the owner
   plays full-screen games while this runs.
 - Keep it cheap: Haiku subagents collect facts, one Sonnet subagent at medium effort judges them. Never max effort.
@@ -22,10 +22,10 @@ map's "Known incoherences": new ones, and removals of the ones the code has fixe
    `vistos.md`: every finding already proposed, with its state (proposed, in the map, dismissed and why). The date of
    its last run line is the cut-off; with none, use the date of the map's "Last full audit".
 2. Export. `git -C E:/Documentos/ProjetosIA/faber fetch -q origin`, then
-   `git -C E:/Documentos/ProjetosIA/faber archive --format=tar -o <tmp>/head.tar origin/phase-1-base` into a new
+   `git -C E:/Documentos/ProjetosIA/faber archive --format=tar -o <tmp>/head.tar origin/dev` into a new
    folder under the system temp folder and `tar -xf head.tar` there (a relative name, so no tar reads `E:` as a host).
 3. What changed. `git -C E:/Documentos/ProjetosIA/faber log --since=<cut-off> --name-only --format="%h %s"
-   origin/phase-1-base -- ui src-tauri/src engine/src docs/product-map.md docs/design docs/product-rules.md`.
+   origin/dev -- ui src-tauri/src engine/src docs/product-map.md docs/design docs/product-rules.md`.
    No change since the cut-off: append the run line to `vistos.md` (step 7) and end with
    "Coerência: nada mudou desde <cut-off>."
 4. Collect, in parallel Haiku subagents, each with the export path and one job:
@@ -50,11 +50,11 @@ map's "Known incoherences": new ones, and removals of the ones the code has fixe
 6. Report. Write `<date>.md` in the notes folder: first a summary in plain Portuguese for the owner (at most five
    lines: how many lines to add, remove or correct, and the one that matters most), then the exact English lines to
    paste into `docs/product-map.md`, each with its evidence.
-7. Append one run line to `vistos.md` (`date | run | <commit of origin/phase-1-base> | added n, removed n, corrected n`)
+7. Append one run line to `vistos.md` (`date | run | <commit of origin/dev> | added n, removed n, corrected n`)
    and one line per finding (`date | finding | proposed | <first words>`). Delete the export.
 8. With at least one finding, propose one task with `mcp__ccd_session__start_session` (initiation "own_initiative"),
    titled "Atualizar incoerências conhecidas do mapa". Its brief: apply the lines of `<date>.md` to
-   `docs/product-map.md` in a worktree off `origin/phase-1-base`, following AGENTS.md, as one `docs` commit; drop a line
+   `docs/product-map.md` in a worktree off `origin/dev`, following AGENTS.md, as one `docs` commit; drop a line
    it can no longer confirm in the code; then mark each finding in `vistos.md` as "in the map" or "dismissed: <why>".
 9. End with at most three lines in Portuguese: what changed in the code this week, how many findings, where the report
    is. With none: "Coerência: nada a relatar esta semana."

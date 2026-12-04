@@ -46,12 +46,12 @@ jobs:
         run: |
           set -euo pipefail
           # Both direct and queued landings reach main only after the gate is green.
-          git fetch --quiet origin main phase-1-base
+          git fetch --quiet origin main dev
           tip=$(git rev-parse origin/main)
           sha=${REQUESTED_SHA:-$tip}
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$sha" origin/main
-          git merge-base --is-ancestor "$sha" origin/phase-1-base
+          git merge-base --is-ancestor "$sha" origin/dev
           # An older ancestor of a passed commit may itself have failed and been reverted.
           if [ "$sha" != "$tip" ]; then
             green=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=gate" \

@@ -46,7 +46,7 @@ A file goes stale when nobody is told it is wrong and nobody is made to fix it. 
 
 ## What exists today
 
-Checked on `origin/phase-1-base` at `3226530e2` (2026-12-01).
+Checked on `origin/dev` at `3226530e2` (2026-12-01).
 
 - **Faber's own documents already work this way.** `docs/README.md` lists every living page with "Read it when";
   `scripts/docs.mjs` fails when a page is missing from the list, passes 240 lines or 20,000 bytes, or links nowhere

@@ -39,7 +39,7 @@ curation he asked for.
 - **The phone as a remote.** A notice when Faber needs the person, and a way to answer.
 - **Compare two results.** Two AIs build the same thing; the person sees both side by side and votes blind.
 
-From a critical pass on usage limits (2026-12-03), checked on `origin/phase-1-base` at `84b8acac2`:
+From a critical pass on usage limits (2026-12-03), checked on `origin/dev` at `84b8acac2`:
 
 - **One read of the first request.** Router (`engine/src/engine/auto.rs`), ask judge (`clarify.rs`) and title
   (`title.rs`) are three small-model calls on the same first message; one call could return kind, level, open question

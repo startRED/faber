@@ -2,7 +2,7 @@
 //
 // Read-only. It lists the build folders (the main checkout's shared `target` and each worktree's own) with their size,
 // last use and the protection that keeps them, and every registered worktree with its branch, whether its work is on
-// origin/phase-1-base, whether it is clean, its age and a verdict. It never removes anything: removing comes later, after
+// origin/dev, whether it is clean, its age and a verdict. It never removes anything: removing comes later, after
 // the owner reads this list (his answer 11 of 2026-11-25). A read that fails gives "unknown", never "would go".
 
 import { execFileSync } from 'node:child_process';
@@ -19,7 +19,7 @@ export const OLD = 7 * DAY;
 /** The sweep's own times: a cache used within ACTIVE is a lane at work; one idle past IDLE loses its build output. */
 const ACTIVE = 30 * 60 * 1000;
 const IDLE = 2 * HOUR;
-const BASE = 'origin/phase-1-base';
+const BASE = 'origin/dev';
 
 /** `git worktree list --porcelain` as records; the first is the main checkout. */
 export function parseWorktrees(porcelain) {

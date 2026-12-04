@@ -4,7 +4,7 @@
 ## What changed and why
 
 <!-- One or two sentences. Title the pull request `type(scope): summary` (feat, fix, perf, docs, test, ci, refactor,
-     chore, style, build, revert), as `.github/workflows/pr-title.yml` checks, and target `phase-1-base`. -->
+     chore, style, build, revert), as `.github/workflows/pr-title.yml` checks, and target `dev`. -->
 
 ## Related issue
 

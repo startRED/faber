@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main, 'phase-*', 'queue/**']
+    branches: [main, dev, 'queue/**']
   pull_request:
   # The land job starts a queue branch again by hand after rebasing it: a push made with this run's token starts nothing.
   # The land job also starts a full base check; main starts a warm run, and promote-stable.yml a full preview check.
@@ -28,7 +28,7 @@ env:
   ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
 # A newer push to the same pull request or queue branch makes its older run pointless. Pushes to the shared branches keep
-# every run, so main can follow the newest green commit of phase-1-base (R127) even while pushes keep coming.
+# every run, so main can follow the newest green commit of dev (R127) even while pushes keep coming.
 concurrency:
   # GitHub replaces pending members even when cancellation is off; only superseded PR/queue runs share a group.
   group: ci-${{ github.ref }}-${{ (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/queue/')) && 'latest' || github.run_id }}
@@ -37,8 +37,8 @@ concurrency:
 jobs:
   # Which jobs this change needs, by testkit's own rules (testkit/suites.json, scripts/ci-scope.mjs, R163): the same
   # suites `cargo t` picks locally. Words only (docs/ or a .md file) need none. A push may skip a suite only when the
-  # commit before it is green, so main never reaches unproven code (R127); a queue commit is compared with phase-1-base,
-  # where it lands, and needs phase-1-base green the same way (R165). Anything this job cannot tell runs everything.
+  # commit before it is green, so main never reaches unproven code (R127); a queue commit is compared with dev,
+  # where it lands, and needs dev green the same way (R165). Anything this job cannot tell runs everything.
   changes:
     # Internal human PRs land only through the queue, which checks the exact squash; do not check their merge twice.
     # Forks and Dependabot keep their independent proofs.
@@ -101,8 +101,8 @@ jobs:
           decide() {
             local base compare found verify="" tree=""
             if [[ "$GITHUB_REF" == refs/heads/queue/* ]]; then
-              # Three dots: what the queue commit changes on top of phase-1-base, where the land job puts it (R162).
-              compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/phase-1-base...$HEAD") || { echo "Everything runs: the change set could not be read"; return; }
+              # Three dots: what the queue commit changes on top of dev, where the land job puts it (R162).
+              compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/dev...$HEAD") || { echo "Everything runs: the change set could not be read"; return; }
               base=$(jq -r .merge_base_commit.sha <<<"$compare")
               # The PC's full check of this very tree (R190 V2): a green `faber/verify` the owner's own sign-in posted on
               # the queued commit, before it was queued. It names the tree it checked; ci-scope.mjs takes it only for that
@@ -135,7 +135,7 @@ jobs:
           # sends a train if none runs, and the train's own run checks it with the riders before it. One that changes a
           # workflow lands only from a PC, so it is still checked alone; anything this cannot read is checked alone too.
           if [ "$EVENT" = push ] && [[ "$GITHUB_REF" == refs/heads/queue/pr-* ]]; then
-            flows=$(gh api "repos/$GITHUB_REPOSITORY/compare/phase-1-base...$HEAD" \
+            flows=$(gh api "repos/$GITHUB_REPOSITORY/compare/dev...$HEAD" \
               --jq '"\(.files | length) \([.files[] | select([.filename, .previous_filename // ""] | any(startswith(".github/workflows/")))] | length)"') || flows=""
             count=""; workflows=""
             read -r count workflows <<<"$flows" || true
@@ -148,7 +148,7 @@ jobs:
             warm=true
             echo "A warm run: it builds what the checks build and saves the Rust caches, and tests nothing"
             scope=$(printf 'lints=false\nrust=false\nui=false\nscreen=false')
-          elif [ "$EVENT" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/phase-1-base ]; then
+          elif [ "$EVENT" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/dev ]; then
             # The base can combine independently checked changes, so check the whole tree.
             echo "Everything runs: the base was checked by hand"
           else
@@ -536,7 +536,7 @@ jobs:
         if: needs.changes.outputs.lints == 'true' && github.event_name != 'pull_request'
         run: cargo check -p faber-engine-core -p faber-engine-store -p faber-engine-projects -p faber-engine-drivers -p faber-engine -p faber-testkit --all-targets
 
-  # One check that is green only when CI is (R174): phase-1-base requires it, so a pull request set to merge by itself
+  # One check that is green only when CI is (R174): dev requires it, so a pull request set to merge by itself
   # lands the moment every part passed, and never on a red, cancelled or wrongly skipped one. Green means what it means
   # for main below: every job passed, or the plan left it out on purpose.
   # A waiting queue run tested nothing, so it has no gate at all: a green one would let `land.mjs --finish` land it.
@@ -609,13 +609,13 @@ jobs:
           fi
           echo "Every required part the plan chose passed."
 
-  # main follows every green phase-1-base commit on its own (R127), so nobody has to remember to move it.
+  # main follows every green dev commit on its own (R127), so nobody has to remember to move it.
   # Fast-forward only: a commit that is already in main, or a main that moved on its own, stops here without failing.
   main:
     needs: gate
     if: >-
       always() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.warm)) &&
-      github.ref == 'refs/heads/phase-1-base' &&
+      github.ref == 'refs/heads/dev' &&
       needs.gate.result == 'success'
     runs-on: ubuntu-latest
     permissions:
@@ -642,7 +642,7 @@ jobs:
 
   revert:
     needs: gate
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/phase-1-base' && needs.gate.result == 'failure'
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.gate.result == 'failure'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -664,14 +664,14 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           node scripts/revert-red.mjs
 
-  # The queue (R162): a commit pushed to queue/<name> lands on phase-1-base only after every check passed on top of the
-  # newest phase-1-base, so a commit that is red on one system never reaches the shared branch and never stalls the
-  # releases behind it. One landing at a time. When phase-1-base moved while the checks ran, the commit is rebased onto it
+  # The queue (R162): a commit pushed to queue/<name> lands on dev only after every check passed on top of the
+  # newest dev, so a commit that is red on one system never reaches the shared branch and never stalls the
+  # releases behind it. One landing at a time. When dev moved while the checks ran, the commit is rebased onto it
   # and checked again; a conflict stops here and the queue branch waits for its author.
-  # Green is the gate's green. It runs after the gate, because phase-1-base takes only a commit whose gate passed.
+  # Green is the gate's green. It runs after the gate, because dev takes only a commit whose gate passed.
   # queue/pr-<n> is a pull request that scripts/land.mjs squashed and numbered (docs/dev/workflow.md#numbers): when it
   # lands, its branch moves to the landed commit so GitHub shows it merged, from the head that was squashed only (the commit's
-  # Pull-request-head line), so a later push stops the landing instead of being lost. When phase-1-base moved, it is
+  # Pull-request-head line), so a later push stops the landing instead of being lost. When dev moved, it is
   # squashed and numbered again on the new base rather than rebased, since its numbers would collide.
   land:
     needs: [changes, gate]
@@ -700,10 +700,10 @@ jobs:
           branch=${GITHUB_REF#refs/heads/}
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git fetch --quiet origin phase-1-base main
+          git fetch --quiet origin dev main
           # Landed already, by itself or under a batch on top of it (R190 V3), whose landing deleted this branch.
-          if git merge-base --is-ancestor "$GITHUB_SHA" origin/phase-1-base; then
-            git push --force-with-lease="refs/heads/$branch:$GITHUB_SHA" origin --delete "$branch" 2>/dev/null || true; echo "Already on phase-1-base."; exit 0
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/dev; then
+            git push --force-with-lease="refs/heads/$branch:$GITHUB_SHA" origin --delete "$branch" 2>/dev/null || true; echo "Already on dev."; exit 0
           fi
           # A newer push to the queue branch has its own run.
           if [ "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" != "$GITHUB_SHA" ]; then echo "A newer commit is queued, or none."; exit 0; fi
@@ -713,11 +713,11 @@ jobs:
           # GitHub refuses this run's token any push of a commit that changes a workflow file, so such a landing ends on
           # the PC that queued it: `land.mjs --finish` there, once this gate is green (docs/dev/workflow.md#numbers).
           # Three dots: only what this commit changes; a base that changed a workflow since is not this commit's change.
-          if git diff --name-only --no-renames origin/phase-1-base..."$GITHUB_SHA" -- .github/workflows | grep -q .; then
-            if [ -n "$pr" ] && git merge-base --is-ancestor origin/phase-1-base "$GITHUB_SHA"; then
+          if git diff --name-only --no-renames origin/dev..."$GITHUB_SHA" -- .github/workflows | grep -q .; then
+            if [ -n "$pr" ] && git merge-base --is-ancestor origin/dev "$GITHUB_SHA"; then
               echo "::error::#$pr changes a workflow, which this token may not push. Its gate is green: land it with node scripts/land.mjs $pr --finish"
             else
-              echo "::error::$branch changes a workflow, which this token may not push, and phase-1-base moved: queue it again from a PC (node scripts/land.mjs <number>), then --finish once green."
+              echo "::error::$branch changes a workflow, which this token may not push, and dev moved: queue it again from a PC (node scripts/land.mjs <number>), then --finish once green."
             fi
             exit 1
           fi
@@ -726,16 +726,16 @@ jobs:
             # merged; one under it that no longer stands, a close, a later push or a base that moved sends it back to be
             # squashed and numbered again alone (scripts/land.mjs --land). The base's land.mjs, not the queued one: a pull
             # request cut before a fix to the landing still gets it.
-            git show origin/phase-1-base:scripts/land.mjs > "$RUNNER_TEMP/land.mjs"
+            git show origin/dev:scripts/land.mjs > "$RUNNER_TEMP/land.mjs"
             # An older land.mjs would read --land as a plain queueing: it never lands then.
-            grep -q "'--land'" "$RUNNER_TEMP/land.mjs" || { echo "::error::phase-1-base's land.mjs cannot land a queued commit (--land)."; exit 1; }
+            grep -q "'--land'" "$RUNNER_TEMP/land.mjs" || { echo "::error::dev's land.mjs cannot land a queued commit (--land)."; exit 1; }
             node "$RUNNER_TEMP/land.mjs" "$pr" --land "$GITHUB_SHA" --self "$GITHUB_RUN_ID"
             exit
           fi
-          if git merge-base --is-ancestor origin/phase-1-base "$GITHUB_SHA"; then
-            before=$(git rev-parse origin/phase-1-base)
-            if git push origin "$GITHUB_SHA:refs/heads/phase-1-base"; then
-              # Green on top of the whole phase-1-base, so main follows at once (R127).
+          if git merge-base --is-ancestor origin/dev "$GITHUB_SHA"; then
+            before=$(git rev-parse origin/dev)
+            if git push origin "$GITHUB_SHA:refs/heads/dev"; then
+              # Green on top of the whole dev, so main follows at once (R127).
               if git merge-base --is-ancestor origin/main "$GITHUB_SHA"; then
                 git push origin "$GITHUB_SHA:refs/heads/main"
                 # Pushes made with this token start no workflow, so main's warm run is started by hand (R165).
@@ -745,17 +745,17 @@ jobs:
               echo "Landed $GITHUB_SHA."; exit 0
             fi
             # Only a base that moved is worth another landing; any other refusal would only repeat itself.
-            git fetch --quiet origin phase-1-base
-            if [ "$(git rev-parse origin/phase-1-base)" = "$before" ]; then
-              echo "::error::The push was refused although phase-1-base did not move; the push error is above."; exit 1
+            git fetch --quiet origin dev
+            if [ "$(git rev-parse origin/dev)" = "$before" ]; then
+              echo "::error::The push was refused although dev did not move; the push error is above."; exit 1
             fi
           fi
-          if ! git rebase --quiet origin/phase-1-base; then
-            echo "::error::$branch conflicts with phase-1-base. Rebase it by hand and push it again."; exit 1
+          if ! git rebase --quiet origin/dev; then
+            echo "::error::$branch conflicts with dev. Rebase it by hand and push it again."; exit 1
           fi
           git push --force origin "HEAD:refs/heads/$branch"
           gh workflow run ci.yml --ref "$branch"
-          echo "phase-1-base moved; $branch was rebased and is checked again."
+          echo "dev moved; $branch was rebased and is checked again."
 
   # A queued pull request (queue/pr-<n>) whose checks or landing failed says so on the pull request itself: a red `queue`
   # status on the head that was queued and a comment, which wake the session that opened it, so nobody watches the queue
@@ -807,7 +807,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GATE: ${{ needs.gate.result }}
-          FAILED: ${{ needs.gate.result == 'failure' && 'its checks failed' || 'it could not land on phase-1-base' }}
+          FAILED: ${{ needs.gate.result == 'failure' && 'its checks failed' || 'it could not land on dev' }}
         if: needs.gate.outputs.runner_unavailable != 'true'
         run: |
           set -euo pipefail
@@ -816,11 +816,11 @@ jobs:
           if [ -z "$oid" ]; then echo "No Pull-request-head line: nothing to report."; exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git show origin/phase-1-base:scripts/land.mjs > "$RUNNER_TEMP/land.mjs"
+          git show origin/dev:scripts/land.mjs > "$RUNNER_TEMP/land.mjs"
           manual=unknown
-          if [ "$GATE" = success ] && git fetch --quiet origin +refs/heads/phase-1-base:refs/remotes/origin/phase-1-base && git diff --name-only --no-renames origin/phase-1-base..."$GITHUB_SHA" -- .github/workflows | grep -q .; then
+          if [ "$GATE" = success ] && git fetch --quiet origin +refs/heads/dev:refs/remotes/origin/dev && git diff --name-only --no-renames origin/dev..."$GITHUB_SHA" -- .github/workflows | grep -q .; then
             if queued=$(git ls-remote --heads origin "refs/heads/queue/pr-$pr" | cut -f1); then
-              if [ "$queued" != "$GITHUB_SHA" ] || git merge-base --is-ancestor "$GITHUB_SHA" origin/phase-1-base; then
+              if [ "$queued" != "$GITHUB_SHA" ] || git merge-base --is-ancestor "$GITHUB_SHA" origin/dev; then
                 manual=stale
               else
                 code=$?
@@ -875,8 +875,8 @@ jobs:
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git fetch --quiet origin phase-1-base
-          git show origin/phase-1-base:scripts/land.mjs > "$RUNNER_TEMP/land.mjs"
+          git fetch --quiet origin dev
+          git show origin/dev:scripts/land.mjs > "$RUNNER_TEMP/land.mjs"
           # A base from before trains cannot send one: this commit is checked alone, as it was then.
           if ! grep -q "'--train'" "$RUNNER_TEMP/land.mjs"; then gh workflow run ci.yml --ref "${GITHUB_REF#refs/heads/}"; exit 0; fi
           node "$RUNNER_TEMP/land.mjs" --train --self "$GITHUB_RUN_ID"

@@ -54,7 +54,7 @@ Pages read: code.claude.com/docs/en/plugin-evals, /memory and /hooks; learn.chat
 
 ## What exists today
 
-Checked on `origin/phase-1-base` at `3226530e2`.
+Checked on `origin/dev` at `3226530e2`.
 
 - Faber already starts the tools through their official options: `--plugin-dir`, `--mcp-config`, `--settings`,
   `--append-system-prompt`, `--agents` and streamed JSON in `engine-drivers/src/claude.rs`; Codex's app-server in

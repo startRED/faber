@@ -71,7 +71,7 @@ test('preview dispatch is daily or manual and reads only the green base', () => 
   assert.match(workflow, /workflow_dispatch:/);
   assert.doesNotMatch(workflow, /workflow_run:/);
   assert.match(workflow, /git merge-base --is-ancestor "\$sha" origin\/main/);
-  assert.match(workflow, /git merge-base --is-ancestor "\$sha" origin\/phase-1-base/);
+  assert.match(workflow, /git merge-base --is-ancestor "\$sha" origin\/dev/);
   assert.match(workflow, /check-runs\?check_name=gate/);
   assert.doesNotMatch(readFileSync(new URL('./land.mjs', import.meta.url), 'utf8'), /'auto-release\.yml'/);
 });

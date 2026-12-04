@@ -1,4 +1,4 @@
-// node --test scripts: a branch's fragments and placeholders get the numbers after phase-1-base's, and phase-1-base itself
+// node --test scripts: a branch's fragments and placeholders get the numbers after dev's, and dev itself
 // carries none.
 
 import assert from 'node:assert/strict';
@@ -146,9 +146,9 @@ test('every fragment waiting in docs/next folds into the real locales and decisi
 
 // Branches carry placeholders until `node scripts/numbers.mjs assign`; the shared branches never do.
 const ref = process.env.GITHUB_REF ?? '';
-const onBase = ref === 'refs/heads/phase-1-base' || ref === 'refs/heads/main';
+const onBase = ref === 'refs/heads/dev' || ref === 'refs/heads/main';
 
-test('phase-1-base carries no placeholder', { skip: !onBase && 'only on phase-1-base and main' }, () => {
+test('dev carries no placeholder', { skip: !onBase && 'only on dev and main' }, () => {
   const root = join(import.meta.dirname, '..');
   const skip = new Set(['.git', 'node_modules', 'target', 'dist']);
   const found = [];

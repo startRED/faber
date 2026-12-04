@@ -69,7 +69,7 @@ stay independent; each run picks jobs by changed files (R163), with the same rul
 and the shell need only the `rust` suite, the queue's own scripts and the scripts' tests only the lints (rule `lints`), a
 manifest, the runner, CI or a file no rule knows needs every suite, and any
 file that is not words runs the lints. A push is compared with the commit before it, and a queue commit with
-`phase-1-base`, where it lands; either may skip a suite only when the commit it builds on is green, and anything the job
+`dev`, where it lands; either may skip a suite only when the commit it builds on is green, and anything the job
 cannot tell runs everything (R165). A queue commit whose very tree carries the PC's green `faber/verify` leaves out
 the suites it covers, which `land.mjs` ran on this PC before queueing ([workflow](workflow.md#merge-on-green), R190 V2).
 Every suite still runs once a day on `main`, and on a commit before it becomes

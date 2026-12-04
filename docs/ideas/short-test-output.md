@@ -22,7 +22,7 @@ of Faber's, so one implementation serves two makers; the third keeps today's beh
 
 ## What exists today
 
-Checked on `origin/phase-1-base` at `3226530e2`.
+Checked on `origin/dev` at `3226530e2`.
 
 - Faber runs a project's checks itself and returns the command, exit code and the tail of the output:
   `engine-projects/src/verify/run.rs`.

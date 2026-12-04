@@ -1,13 +1,13 @@
-// Lands a pull request through the queue (R162): squashed into one commit on top of the newest phase-1-base and numbered
+// Lands a pull request through the queue (R162): squashed into one commit on top of the newest dev and numbered
 // there, so its numbers are given only when it lands and two pull requests never wait on each other's
 // (docs/dev/workflow.md#numbers).
 //
 //   node scripts/land.mjs <pull request> [--dry-run] [--no-verify] [--alone] [--head <commit>]
 //
-// It squashes the pull request onto origin/phase-1-base without touching the working tree (`git merge-tree`), names the
+// It squashes the pull request onto origin/dev without touching the working tree (`git merge-tree`), names the
 // commit after the pull request's title and number, numbers it in a throwaway worktree (`node scripts/numbers.mjs assign
 // --amend`: docs/next/*.json fold into the locales and the decisions, and every placeholder takes the next free number),
-// and pushes it to queue/pr-<number>. CI checks that very commit; the land job of ci.yml puts it on phase-1-base, moves the
+// and pushes it to queue/pr-<number>. CI checks that very commit; the land job of ci.yml puts it on dev, moves the
 // pull request's branch to it so GitHub shows it merged, and lets main follow. When the base moves while the checks run,
 // the batch lands as checked if the base moved only by words or independent files; otherwise it is squashed and numbered
 // again on the new base. Independent files get a full base check before main follows. A conflict stops with its files.
@@ -35,7 +35,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const BASE = 'phase-1-base';
+const BASE = 'dev';
 
 /** Keep an empty-output proof failure diagnosable without copying its potentially large output. */
 export function localProofFailure(suite, error) {
@@ -642,7 +642,7 @@ export async function onMoved(base, sha, batch, rule = {}) {
 
 /**
  * The land job's landing of queue/pr-<number> at `sha`, whose gate passed (ci.yml). It carries every pull request
- * batched under it: each branch moves to its own commit, then phase-1-base to `sha` in one push, so GitHub shows each
+ * batched under it: each branch moves to its own commit, then dev to `sha` in one push, so GitHub shows each
  * merged. One under it that was queued again, closed, pushed again or whose own gate failed sends this one back alone;
  * so does a base that moved.
  */
@@ -699,7 +699,7 @@ async function landQueued(number, sha, self) {
     console.error(String(error.stderr || error.message).trim());
     git('fetch', '--quiet', 'origin', `+refs/heads/${BASE}:refs/remotes/origin/${BASE}`);
     if (git('rev-parse', `origin/${BASE}`).trim() === base) {
-      console.error('::error::The push was refused although phase-1-base did not move; the push error is above.');
+      console.error('::error::The push was refused although dev did not move; the push error is above.');
       return 1;
     }
     return resend(`${BASE} moved`);
@@ -710,7 +710,7 @@ async function landQueued(number, sha, self) {
   const checkBase = movedBase?.kind === 'disjoint' || !ancestor(base, 'origin/main');
   if (checkBase) {
     run('gh', ['workflow', 'run', 'ci.yml', '--ref', BASE]);
-    console.log('main follows once the phase-1-base check is green.');
+    console.log('main follows once the dev check is green.');
   } else {
     if (ancestor('origin/main', top)) {
       git('push', '--quiet', 'origin', `${top}:refs/heads/main`);
@@ -1090,7 +1090,7 @@ function sweep() {
  */
 async function finish(number) {
   // The pre-push hook's owed-work guard (scripts/owed.mjs) counts this very pull request once its branch moves to the
-  // landed commit, and refused the push onto phase-1-base (#559). Finishing a checked landing is what the guard waits for.
+  // landed commit, and refused the push onto dev (#559). Finishing a checked landing is what the guard waits for.
   process.env.FABER_IGNORE_OWED = '1';
   const queue = `queue/pr-${number}`;
   git('fetch', '--quiet', 'origin', `+refs/heads/${BASE}:refs/remotes/origin/${BASE}`, `+refs/heads/${queue}:refs/remotes/origin/${queue}`, '+refs/heads/main:refs/remotes/origin/main');
@@ -1133,9 +1133,9 @@ async function finish(number) {
     return 1;
   }
   if (checkBase || !ancestor(base, 'origin/main')) {
-    // Independent changes put together were never checked whole: main follows once phase-1-base's own check is green.
+    // Independent changes put together were never checked whole: main follows once dev's own check is green.
     run('gh', ['workflow', 'run', 'ci.yml', '--ref', BASE]);
-    console.log('main follows once the phase-1-base check is green.');
+    console.log('main follows once the dev check is green.');
   } else if (ancestor('origin/main', landing)) {
     git('push', '--quiet', 'origin', `${landing}:refs/heads/main`);
   }

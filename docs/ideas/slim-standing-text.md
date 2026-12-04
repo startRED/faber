@@ -31,7 +31,7 @@ A sentence that fits none of the three, and that the evaluation does not miss, i
 
 ## What exists today
 
-Checked on `origin/phase-1-base` at `3226530e2`.
+Checked on `origin/dev` at `3226530e2`.
 
 - The byte budget and its test: `engine/tests/claude_session.rs` (`LEAD_BUDGET` 11,800, `CHAT_BUDGET` 3,900).
 - The evaluation that compares old and new instructions on the real tools: `scripts/persona-eval.mjs`.

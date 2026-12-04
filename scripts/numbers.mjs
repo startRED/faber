@@ -3,7 +3,7 @@
 // each appended to the same lines conflicted at every merge (docs/dev/workflow.md#numbers).
 //
 //   node scripts/numbers.mjs assign [--amend] [--base <sha>] folds docs/next/*.json in, numbers every placeholder after a fresh
-//                                               origin/phase-1-base, and commits; --amend puts it in the last commit and
+//                                               origin/dev, and commits; --amend puts it in the last commit and
 //                                               numbers its message too (scripts/land.mjs runs this)
 //   node scripts/numbers.mjs check [--base]     fails on a decision number used twice or a fragment that cannot fold;
 //                                               with --base, on any placeholder or fragment left
@@ -22,7 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const BASE = 'origin/phase-1-base';
+const BASE = 'origin/dev';
 // Not after a backtick (quoted) or a word character; the suffix tells a branch's second decision or entry from its first.
 const DECISION = /(?<![`\w-])R-next(?:-(\d+))?(?![\w-])/g;
 const NOTE = /(?<![`\w.-])notes\.next(?:-(\d+))?(?=\.)/g;
@@ -233,7 +233,7 @@ function assign(amend, fixedBase) {
     console.error('Commit or set aside your changes first: the numbers go in a commit of their own.');
     return 1;
   }
-  if (!fixedBase) git('fetch', '--quiet', 'origin', 'phase-1-base');
+  if (!fixedBase) git('fetch', '--quiet', 'origin', 'dev');
   const base = fixedBase ?? BASE;
   try {
     git('merge-base', '--is-ancestor', base, 'HEAD');
@@ -281,7 +281,7 @@ function assign(amend, fixedBase) {
     execFileSync('git', ['commit', '--quiet', '--amend', '-F', '-'], { input: numbered(message, numbers), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     console.log(`${said.join(', ') || 'Folded'}. Amended into ${git('rev-parse', '--short', 'HEAD').trim()}.`);
   } else {
-    git('commit', '--quiet', '-m', `docs: number this branch's decisions and notes from phase-1-base\n\n${said.join('\n')}`);
+    git('commit', '--quiet', '-m', `docs: number this branch's decisions and notes from dev\n\n${said.join('\n')}`);
     console.log(`${said.join(', ')}. Committed; push, and merge once CI is green.`);
   }
   return 0;

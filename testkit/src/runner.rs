@@ -377,7 +377,7 @@ fn run_suites(args: &[String], log_out: &mut Option<Log>) -> i32 {
             }
         };
     }
-    // A red phase-1-base shows before anything runs: commits pushed onto it only wait behind the failure.
+    // A red dev shows before anything runs: commits pushed onto it only wait behind the failure.
     base::warn(&paths.root);
     let failed =
         if opts.failed { Some(parse_failed(&std::fs::read_to_string(paths.target.join("run.log")).unwrap_or_default())) } else { None };
