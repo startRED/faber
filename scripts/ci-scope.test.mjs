@@ -87,6 +87,13 @@ test('bad documents and Rust formatting stop expensive jobs before they start', 
   assert.match(gate, /\[ "\$PREFLIGHT" = success \].*exit 1/);
 });
 
+test('CI jobs inherit only repository content reads', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  assert.equal(ci.match(/^permissions:[^\n]*(?:\n  [^\n]+)*/m)?.[0], 'permissions:\n  contents: read');
+  const main = ci.split('\n  main:')[1].split('\n  revert:')[0];
+  assert.match(main, /    permissions:\n      contents: write\n      actions: write\n/);
+});
+
 test('shared-base proofs have their own groups while obsolete PR and queue runs still cancel', () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const concurrency = ci.split('\nconcurrency:\n')[1].split('\njobs:')[0];

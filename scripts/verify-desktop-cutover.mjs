@@ -24,7 +24,7 @@ const cli = join(install, 'bin', 'faber.exe');
 const legacy = join(install, 'resources', 'app.asar');
 const windowsAsset = `Faber_${version}_x64-setup.exe`;
 const installer = join(assets, windowsAsset);
-const settings = { language: 'en', setup: 'done', previews: true, tutorialDone: true };
+const settings = { language: 'pt-BR', setup: 'done', previews: true, tutorialDone: true };
 const id = '11111111-1111-4111-8111-111111111111';
 const message = 'Keep this conversation through the signed Windows update';
 const conversation = join(data, 'conversations', `${id}.json`);
@@ -58,9 +58,16 @@ function installPackage(file) {
 }
 
 async function installConcurrently() {
-  const attempt = () => new Promise((resolve) => {
+  const attempt = () => new Promise((resolve, reject) => {
     const child = launch(installer, ['/S', `/D=${install}`], { windowsVerbatimArguments: true });
-    child.once('close', resolve);
+    const timeout = setTimeout(() => {
+      child.kill();
+      reject(new Error('A concurrent manual installer did not exit'));
+    }, 120_000);
+    child.once('close', (code) => {
+      clearTimeout(timeout);
+      resolve(code);
+    });
   });
   const exitCodes = await Promise.all([attempt(), attempt()]);
   assert.ok(exitCodes.includes(0), 'One manual installer must finish');
@@ -119,6 +126,7 @@ async function selfUpdate(manifest, url) {
       Export-Certificate -Cert $cert -FilePath (Join-Path $folder 'local-feed.cer') | Out-Null
       Import-Certificate -FilePath (Join-Path $folder 'local-feed.cer') -CertStoreLocation 'Cert:\\LocalMachine\\Root' | Out-Null
       Add-Content -LiteralPath (Join-Path $env:SystemRoot 'System32\\drivers\\etc\\hosts') -Value ([Environment]::NewLine + '127.0.0.1 github.com') -Encoding ascii
+      Clear-DnsClientCache
     `);
     feed = serveHttps({ pfx: readFileSync(pfx), passphrase }, (req, res) => {
       const file = req.url ?? '';

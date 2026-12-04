@@ -28,7 +28,7 @@ Both live feeds stay on the established build while this verification is open.
 
 The release workflow assembles signed bundles and a manifest on the draft. Dispatch the CI workflow with
 `cutover_tag` to run these checks in hosted Windows accounts. Its two reports record the exact installer digest
-and test results. After the signed Windows installer passes both checks, copy its `sha256:…` asset digest into the repository Actions variable
+and test results. After the checks pass, copy that `sha256:…` into the repository Actions variable
 `FABER_TAURI_VERIFIED_WINDOWS_INSTALLER` and re-run only the failed jobs of that release. The gate compares the
 digest with the draft's Windows installer before publishing either channel. Keep the gate until the transition
 works for an Electron installation that skipped earlier releases.
