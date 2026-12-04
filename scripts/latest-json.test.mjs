@@ -36,3 +36,11 @@ test('both public channels stay behind the signed Windows installer proof', () =
   assert.match(publish, /VERIFIED_INSTALLER: \$\{\{ vars\.FABER_TAURI_VERIFIED_WINDOWS_INSTALLER \}\}/);
   assert.match(workflow.split('\n  manifest:\n')[1], /needs: \[create, publish\]/);
 });
+
+test('the signed release builds both Mac chips with one runner allocation', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replaceAll('\r', '');
+  const build = workflow.split('\n  build:\n')[1].split('\n  publish:\n')[0];
+  assert.equal([...build.matchAll(/- os: macos-latest/g)].length, 1);
+  assert.match(build, /args: --target aarch64-apple-darwin/);
+  assert.match(build, /if: runner\.os == 'macOS'[\s\S]+?args: --target x86_64-apple-darwin/);
+});
