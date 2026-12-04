@@ -2,7 +2,7 @@
 
 Run packaging and update checks in a disposable Windows profile. Use the signed release installer and keep the
 production profile out of the test. Verify that the app opens and reports the tagged version and that the
-installed command line can read the app's data.
+installed command line can read the app's data. Check it in a profile without the Visual C++ redistributable.
 
 For two signed Tauri builds, start from the older installation and exercise both the sidebar restart and an idle
 tray update. Confirm the new version reopens in the same mode, no old processes remain, and the existing
