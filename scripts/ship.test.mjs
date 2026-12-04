@@ -57,12 +57,16 @@ test('parallel deliveries share objects through separate locked, detached worktr
   const execute = (command, args, options) => {
     assert.equal(command, 'git');
     commands.push({ args, options });
+    if (args[0] === 'worktree') {
+      assert.deepEqual(args, ['worktree', 'list', '--porcelain', '-z']);
+      return `worktree ${directory}\0HEAD source\0\0`;
+    }
     if (args[0] === 'rev-parse') return `${source}\n`;
     if (args[1] === 'config') return args.at(-1) === 'user.name' ? 'Local identity' : 'local@example.test';
     if (args[1] === 'worktree') {
       assert.equal(args[0], `--git-dir=${source}`);
       if (args[2] === 'add') {
-        assert.deepEqual(args.slice(3, 7), ['--quiet', '--detach', '--no-checkout', '--lock']);
+        assert.deepEqual(args.slice(3, 9), ['--quiet', '--detach', '--no-checkout', '--lock', '--reason', `pid=${process.pid}`]);
         const dir = args.at(-2);
         assert.equal(dirname(dir), directory);
         writeFileSync(join(dir, '.git'), `gitdir: ${join(source, 'worktrees', basename(dir))}\n`);
@@ -90,6 +94,9 @@ test('parallel deliveries share objects through separate locked, detached worktr
   second.remove();
   assert.ok(commands.every(({ args }) => !args.some((arg) => ['clone', 'reset'].includes(arg))));
   assert.ok(commands.filter(({ args }) => args.includes('config')).every(({ args }) => args.includes('--get')));
+  const worktreeCommands = commands.map(({ args }) => args[0] === 'worktree' ? args[1] : args[2])
+    .filter((verb) => ['list', 'add', 'remove'].includes(verb));
+  assert.deepEqual(worktreeCommands, ['list', 'add', 'list', 'add', 'remove', 'remove']);
 });
 
 test('an invalid worktree marker is cleaned up without discovering the source repository', (t) => {
@@ -97,6 +104,7 @@ test('an invalid worktree marker is cleaned up without discovering the source re
   const source = join(directory, 'source.git');
   let removed = false;
   const execute = (_, args) => {
+    if (args[0] === 'worktree' && args[1] === 'list') return `worktree ${directory}\0HEAD source\0\0`;
     if (args[0] === 'rev-parse') return source;
     assert.equal(args[0], `--git-dir=${source}`);
     if (args[1] === 'config') throw Error('Identity is unset');

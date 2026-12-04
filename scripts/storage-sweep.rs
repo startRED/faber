@@ -43,6 +43,7 @@ fn run() -> Result<(), String> {
             continue;
         };
         let report = if target == shared {
+            println!("Faber worktree sweep due");
             sweep::sweep_worktrees(&target, &own, &worktrees, now, sweep::CAP)
         } else {
             sweep::sweep(&target, &own, now, sweep::CAP)

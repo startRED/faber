@@ -1,7 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { verdict, failures, message as baseMessage, tipPassed } from './base.mjs';
+import { sweepWorktrees } from './worktree-sweep.mjs';
 
 const words = (file) => file.startsWith('docs/') || file.endsWith('.md');
 export function localeNeeded(files, diff, english) {
@@ -42,6 +43,13 @@ const run = (cmd, args, options = {}) => execFileSync(cmd, args, {
 const git = (...args) => run('git', args).trim();
 const list = (text) => text.split('\0').filter(Boolean);
 export function temporaryWorktree(original, directory = resolve('.faber/verify'), execute = run) {
+  try {
+    const current = realpathSync.native(process.cwd());
+    const git = (args, cwd = current) => execute('git', args, { cwd });
+    for (const entry of sweepWorktrees({ git, current, onlyShip: true })) {
+      if (entry.action === 'error') console.error('Worktree recovery failed for ' + entry.path + ': ' + entry.why);
+    }
+  } catch (error) { console.error('Worktree recovery failed: ' + error.message); }
   const source = execute('git', ['rev-parse', '--absolute-git-dir']).trim();
   directory = resolve(directory);
   mkdirSync(directory, { recursive: true });
@@ -60,7 +68,7 @@ export function temporaryWorktree(original, directory = resolve('.faber/verify')
   };
   try {
     // Reuse objects, but give each attempt its own detached HEAD, index and worktree-only fetch ref.
-    sourceGit('worktree', 'add', '--quiet', '--detach', '--no-checkout', '--lock', dir, original);
+    sourceGit('worktree', 'add', '--quiet', '--detach', '--no-checkout', '--lock', '--reason', `pid=${process.pid}`, dir, original);
     const marker = readFileSync(join(dir, '.git'), 'utf8').match(/^gitdir: (.+)\r?\n?$/);
     if (!marker) throw Error('Temporary worktree has no valid Git directory.');
     const gitDir = resolve(dir, marker[1].trim());

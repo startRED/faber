@@ -21,6 +21,13 @@ test('worktree records come from git porcelain, the main checkout first', () => 
   ]);
 });
 
+test('NUL worktree records retain paths and lock reasons without Git quoting', () => {
+  const [record] = parseWorktrees('worktree /some path\nwith a newline\0HEAD xyz\0detached\0locked pid=123\0\0');
+  assert.equal(record.path, '/some path\nwith a newline');
+  assert.equal(record.lockReason, 'pid=123');
+  assert.equal(record.detached, true);
+});
+
 /** A fake git for one worktree: a merged branch, a clean or dirty status, a commit at `committed`. */
 function fakeGit({ merged = true, status = '', committed = NOW - 30 * DAY, fails = false }) {
   return (args) => {

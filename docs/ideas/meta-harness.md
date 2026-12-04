@@ -219,7 +219,7 @@ When the owner says go:
 
 1. Land `docs/ideas/` in a `docs` commit (teach `scripts/docs.mjs` the folder, one row in `docs/README.md`, one line in
    `AGENTS.md`) and write the decision rows above. The main checkout is behind the base: work from a worktree cut from
-   `origin/phase-1-base`.
+   `origin/dev`.
 2. Step 1 of [Order](#order): write the week test's twelve requests and the expert arm's script; validate and preview
    freely, and ask for the budget before any live run.
 3. Step 2 can run beside it in a lane of its own (at most three lanes): the one read, slim standing text (task 454),

@@ -24,8 +24,10 @@ const BASE = 'origin/dev';
 /** `git worktree list --porcelain` as records; the first is the main checkout. */
 export function parseWorktrees(porcelain) {
   const records = [];
-  for (const block of porcelain.replace(/\r/g, '').split('\n\n')) {
-    const lines = block.split('\n').filter(Boolean);
+  const nul = porcelain.includes('\0');
+  const blocks = nul ? porcelain.split('\0\0') : porcelain.replace(/\r/g, '').split('\n\n');
+  for (const block of blocks) {
+    const lines = block.split(nul ? '\0' : '\n').filter(Boolean);
     const field = (name) => lines.find((line) => line === name || line.startsWith(`${name} `));
     const value = (name) => field(name)?.slice(name.length + 1);
     if (!field('worktree')) continue;
@@ -36,6 +38,7 @@ export function parseWorktrees(porcelain) {
       detached: Boolean(field('detached')),
       prunable: Boolean(field('prunable')),
       locked: Boolean(field('locked')),
+      ...(value('locked') ? { lockReason: value('locked') } : {}),
     });
   }
   return records;
@@ -84,9 +87,9 @@ export function readWorktree(record, git, now) {
     else {
       // Squashed: every file the branch changed since it left the base is the same on the base now.
       const fork = at(['merge-base', record.head, BASE])?.trim();
-      const files = fork ? at(['diff', '--name-only', fork, record.head])?.split('\n').filter(Boolean) : null;
+      const files = fork ? at(['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', fork, record.head])?.split('\0').filter(Boolean) : null;
       if (files && files.length === 0) merged = true;
-      else if (files) merged = at(['diff', '--quiet', record.head, BASE, '--', ...files]) != null;
+      else if (files) merged = at(['--literal-pathspecs', 'diff', '--quiet', '--no-ext-diff', '--ignore-submodules=none', record.head, BASE, '--', ...files]) != null;
     }
   }
   const committed = Number(at(['log', '-1', '--format=%ct', 'HEAD'])?.trim()) * 1000;

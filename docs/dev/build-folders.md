@@ -52,7 +52,7 @@ if protected builds exceed it, maintenance reports that rather than interrupting
 
 The sweep and launcher acquire the same `.faber-lease` directory atomically. Cargo profile locks stay held during
 removal and their files remain in place, so another build cannot enter through a replaced lock. Running Windows
-programs, cache markers and maintenance records stay. Source worktrees are never removed.
+programs, cache markers and maintenance records stay. Cache cleanup and worktree cleanup have separate protections.
 
 Nothing stays resident or scans on a timer: maintenance runs at command boundaries and temporary cleanup runs when the
 command ends. One short-lived Node process supervises a command; the helper streams directory entries, without loading
@@ -66,8 +66,22 @@ use and the protection that keeps it (the main checkout's own, leased, used in t
 sentence on which protection holds the folders over the 24 GB budget, and every registered worktree with its branch,
 whether its work is on `origin/dev` (an ancestor, or every file it changed is the same there), whether it is
 clean, its age and a verdict. Only a clean worktree whose work is on the base and that nobody touched for a week would
-go; the main checkout and locked worktrees stay; a read that fails says "unknown", never "would go". A removal is a
-later step, after the owner reads the list (his answer 11 of 2026-11-25). Its checks are `scripts/space.test.mjs`.
+go; the main checkout and locked worktrees stay; a read that fails says "unknown", never "would go". Its checks are
+`scripts/space.test.mjs`.
+
+`npm run worktrees:clean -- --dry-run` previews worktree cleanup; omit `--dry-run` to apply it. Use `--stale-days <n>`
+to change the seven-day threshold or `--json` to read the result in another tool. The checkout the command runs in,
+the main checkout, live lane claims, locked copies, copies containing other worktrees, and copies used by a process
+stay. Expired copies must already be on `origin/dev` and may contain only generated lane markers or mock data in
+addition to tracked files. Other ignored or untracked files, local edits and unmerged work keep a copy in place.
+Missing folders can have their Git records removed separately.
+
+The local Cargo launcher starts the same cleanup in a hidden background process when the shared storage sweep is
+due, at most once an hour. A delivery also checks for abandoned verification worktrees before creating its own.
+It keeps a live lock PID, removes a missing or dead-owner delivery copy, and gives older locks without a PID two
+hours before recovery. The sweep rechecks Git and local files before removal. On Windows the process check uses accessible working
+folders and executable paths; Git still checks ordinary copies for local work. Checks are in
+`scripts/worktree-sweep.test.mjs` and `scripts/ship.test.mjs`.
 
 ## The build coordinator
 

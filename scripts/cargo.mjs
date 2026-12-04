@@ -732,10 +732,24 @@ async function compiledTool(root, name, source, extraSources = []) {
   return program;
 }
 
-export async function maintainStorage(root, ownTarget) {
+export function scheduleWorktreeSweep(output, copy, env = process.env, launch = spawn) {
+  const due = /^Faber worktree sweep due\r?\n/m;
+  if (!due.test(output)) return output;
+  if (env.CI !== 'true') {
+    const child = launch(process.execPath, [path.join(sourceRoot, 'scripts', 'worktree-sweep.mjs')], {
+      cwd: copy, env, detached: true, stdio: 'ignore', windowsHide: true,
+    });
+    child.on('error', (error) => console.error('Worktree maintenance could not start: ' + error.message));
+    child.unref();
+  }
+  return output.replace(due, '');
+}
+
+export async function maintainStorage(root, ownTarget, copy = sourceRoot) {
   const program = await compiledTool(root, 'storage-sweep', path.join(sourceRoot, 'scripts', 'storage-sweep.rs'), [path.join(sourceRoot, 'testkit', 'src', 'sweep.rs')]);
   const result = await execute(program, [root, ownTarget], { cwd: sourceRoot, windowsHide: true });
-  if (result.stdout) process.stdout.write(result.stdout);
+  const output = scheduleWorktreeSweep(result.stdout, copy);
+  if (output) process.stdout.write(output);
   if (result.stderr) process.stderr.write(result.stderr);
   return program;
 }
@@ -784,7 +798,7 @@ async function main() {
 }
 
 async function build(root, args, tauri, env, cwd, copy, prefer, key, tree) {
-  await maintainStorage(root, env.CARGO_TARGET_DIR ?? path.join(root, 'target'));
+  await maintainStorage(root, env.CARGO_TARGET_DIR ?? path.join(root, 'target'), copy);
   // Windows has no process groups, so the build runs inside a kill-on-close job: a dead launcher then proves no compiler survives.
   const jobRunner = process.platform === 'win32' ? await compiledTool(root, 'job-run', path.join(sourceRoot, 'scripts', 'job-run.rs')) : null;
   if (jobRunner) env = budgetEnv(env);
