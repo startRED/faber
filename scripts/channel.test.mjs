@@ -9,6 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   PLATFORMS,
+  SHIPS,
   compare,
   completeManifest,
   duePreview,
@@ -63,6 +64,10 @@ test('daily previews require fresh shipping changes and never repeat covered cod
   assert.equal(duePreview(tags, ['v0.3.16'], previous, () => assert.fail('a stable covers it')), null);
   assert.equal(duePreview(tags, ['v-tooling'], previous, (last) => last === previous), 'v0.3.16-preview.10');
   assert.equal(duePreview([], [], null, (last) => last === null), 'v0.0.1-preview.1');
+});
+
+test('a fix to the packaged Windows command line can trigger a preview', () => {
+  assert.ok(SHIPS.includes('scripts/cli-bin.mjs'));
 });
 
 test('preview dispatch is daily or manual and reads only the green base', () => {
