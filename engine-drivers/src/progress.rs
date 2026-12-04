@@ -1206,7 +1206,7 @@ mod tests {
         assert_eq!(claude_tool(CLAUDE_WRAP_UP), Some(WRAP_UP_TOOL));
         assert!(wrap_up(&json!({"outcome":"done","did":"Fixed it.","result":"Works."})).is_err());
         assert!(wrap_up(&json!({"outcome":"done","did":"Fixed it.","result":"Works.","verified":"Tests passed."})).unwrap().done);
-        for words in ["required for done", "same kind elsewhere", "never fixing them unasked", "one or two", "left_out"] {
+        for words in ["required for done", "one or two", "left_out"] {
             assert!(crate::persona::PROJECT_DETAILS.contains(words), "{words}");
         }
     }
@@ -1565,7 +1565,8 @@ mod tests {
         assert!(props["id"].is_object() && props["files"]["maxItems"] == MAX_FILES && props["waits"]["type"] == "array");
         assert!(props["evidence"]["type"] == "string" && schema["properties"]["evidence"]["type"] == "string");
         assert!(PLAN_DESCRIPTION.contains("evidence"));
-        assert!(crate::persona::LEADS.contains("(files)") && crate::persona::LEADS.contains("(waits)"));
+        let team = crate::guide::skill_body("team-work");
+        assert!(crate::persona::LEADS.contains("team-work guide") && team.contains("(files)") && team.contains("(waits)"));
     }
 
     #[test]

@@ -586,11 +586,8 @@ check('settings: full trust for Faber\u2019s own setup is one switch under How t
   try {
     const group = [...view.host.querySelectorAll<HTMLElement>('.st-group')].find((g) => g.querySelector('.st-title')?.textContent === en['set.group.ai']);
     ok(group, 'General has the How the AI works group');
-    equal(group!.querySelector('[data-opt="set-trust"]'), null, 'advanced switches start folded out of sight');
-    group!.querySelector<HTMLButtonElement>('#set-ai-advanced')!.click();
-    await tick();
     const row = group!.querySelector<HTMLElement>('[data-opt="set-trust"]');
-    ok(row, 'the switch lives in Settings, inside the Advanced fold of that group');
+    ok(row, 'the switch lives in Settings, in that group');
     equal(view.host.querySelectorAll('[data-opt="set-trust"]').length, 1, 'one switch, no second way');
     ok(row!.textContent!.includes(en['set.faberTrust']) && row!.textContent!.includes(en['set.faberTrustHint']), 'its label and its one line');
     const sw = view.host.querySelector<HTMLInputElement>('#set-trust-switch')!;
@@ -687,7 +684,7 @@ check('settings: only a CLI that says it is signed in is a connected account', (
   equal(accountLine(cli('unknown', false)), 'notConnected', 'nothing installed, nothing to check');
 });
 
-check('settings: unsupported system controls are absent outside Windows', async () => {
+check('settings: unsupported system controls are absent outside Windows', () => {
   const original = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
   Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Macintosh' });
   const view = mount(() => createComponent(Settings, {
@@ -695,10 +692,7 @@ check('settings: unsupported system controls are absent outside Windows', async 
     onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
   try {
-    // Notify, sound, resume and previews start visible; hooks, full trust and stronger AI live inside Advanced, and keep-awake and autostart are Windows-only.
-    equal(view.host.querySelectorAll('input[role="switch"]').length, 4);
-    view.host.querySelector<HTMLButtonElement>('#set-ai-advanced')!.click();
-    await tick();
+    // Hooks, full trust, stronger AI if stuck, notify, sound, resume and previews; keep-awake and autostart are Windows-only.
     equal(view.host.querySelectorAll('input[role="switch"]').length, 7);
   } finally {
     view.stop();
@@ -1324,8 +1318,6 @@ check('settings: in Full access the hooks switch shows that hooks always run and
     onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
   try {
-    view.host.querySelector<HTMLButtonElement>('#set-ai-advanced')!.click();
-    await tick();
     const sw = () => view.host.querySelector<HTMLInputElement>('#set-hooks-switch')!;
     const hint = () => view.host.querySelector('[data-opt="set-hooks"]')!.textContent!;
     ok(sw().disabled && sw().checked, 'locked and on');
@@ -1693,8 +1685,6 @@ check('settings: the hooks fold reads and shows previews only while open', async
   }));
   try {
     equal(reads, 0);
-    view.host.querySelector<HTMLButtonElement>('#set-ai-advanced')!.click();
-    await tick();
     view.host.querySelector<HTMLButtonElement>('#set-hooks-q')!.click();
     await tick();
     equal(reads, 1);

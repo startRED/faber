@@ -35,14 +35,13 @@ fn chat_persona_speaks_in_the_ais_own_voice_and_only_a_project_agent_owes_eviden
     assert!(text(ReplyStyle::Short).contains("Keep replies short and direct"), "brevity comes only from the setting");
     assert!(!text(ReplyStyle::Default).contains("short"), "no brevity without the setting");
     let project = faber_engine::persona::PROJECT_DETAILS;
-    for kept in [
-        "Never call work done without program evidence",
-        "receipts in tools",
-        "say unverified without evidence",
-        "The writer never approves their own work",
-    ] {
+    // Task 454: the code checks evidence only after source edits (R599's gate) and only that `verified` is not empty, so the
+    // evidence rule stays as text; the review rule lives in the team-work guide.
+    for kept in ["Never call work done without program evidence", "receipts in tools", "say unverified without evidence"] {
         assert!(project.contains(kept), "{kept}");
     }
+    assert!(project.contains("verified is what you ran or looked at, required for done"));
+    assert!(faber_engine::guide::skill_body("team-work").contains("The writer never approves their own work"));
 }
 
 /// Task 130: the person's own words set the language, technical words only when the person really used or asked for them,
@@ -164,9 +163,14 @@ fn a_project_prompt_teaches_the_decision_author_mark_and_the_common_persona_does
     let common = persona(&PersonaInput { name: None, tuning: &Default::default(), research: None });
     assert!(!common.contains(".faber/decisions.md"), "Chat has no decision list");
     let project = faber_engine::persona::PROJECT_DETAILS;
-    assert!(project.contains(".faber/decisions.md") && project.contains("[by AI]") && project.contains("[by person]"));
-    assert!(project.contains("write nothing there for ordinary tasks"), "the list is for real decisions only");
-    assert!(project.contains("Never write [by AI, reviewed]"), "only the person keeps a decision");
+    // Task 454: the how lives in the record-decision guide; the line that stays names it and keeps ordinary tasks out.
+    assert!(project.contains("record-decision guide") && project.contains("write nothing to .faber/decisions.md for ordinary tasks"));
+    let guide = faber_engine::guide::skill_body("record-decision");
+    assert!(guide.contains(".faber/decisions.md") && guide.contains("[by AI]") && guide.contains("[by person]"));
+    assert!(guide.contains("write nothing there for ordinary tasks"), "the list is for real decisions only");
+    assert!(guide.contains("never change the mark of an entry already there"));
+    // "[by AI, reviewed]" needs no sentence: the store reads it as a plain AI mark (`project_memory::mark`).
+    assert!(!project.contains("[by AI, reviewed]") && !guide.contains("[by AI, reviewed]"));
     // Task 130: a project agent never sleeps or polls; Chat has no pull requests to follow.
     assert!(project.contains("Never wait by sleeping or polling") && project.contains("you are woken when it ends"));
     assert!(!common.contains("Faber follows the pull requests"));
@@ -194,11 +198,14 @@ fn a_bug_reproduction_uses_the_observed_caller_contract() {
     use faber_engine::persona::project_details;
     for verify in [false, true] {
         let details = project_details(&Default::default(), verify, false);
-        assert!(details.contains("the caller's actual inputs and error behavior"));
-        assert!(details.contains("run the same test after the fix"));
+        assert!(details.contains("When fixing a bug or a mistake, read the fix-a-bug guide first."));
     }
+    // Task 454: the rule itself moved to the fix-a-bug guide, with the look for the same kind of mistake elsewhere.
+    let guide = faber_engine::guide::skill_body("fix-a-bug");
+    assert!(guide.contains("the caller's actual inputs and error behavior") && guide.contains("run the same test after the fix"));
+    assert!(guide.contains("look for the same kind elsewhere") && guide.contains("never fixing them unasked"));
     let common = persona(&PersonaInput { name: None, tuning: &Default::default(), research: None });
-    assert!(!common.contains("the caller's actual inputs and error behavior"));
+    assert!(!common.contains("the caller's actual inputs and error behavior") && !common.contains("fix-a-bug"));
 }
 
 #[test]
@@ -241,15 +248,26 @@ fn project_lead_controls_its_children_and_forms_a_team_for_big_requests() {
         "start, message, stop, resume and archive conversations you started, and wait for them",
         "A request is big when it cannot land as one reviewable change",
         "One change is small even when it touches a few places",
-        "For a big request, lead a small team",
+        "For a big request, lead a small team, and read the team-work guide before you plan it",
+        // The project rules forbid polling a log, a pull request or a CI run, not a child: this one stays.
+        "Wait for reports instead of polling, then end your turn",
+    ] {
+        assert!(text.contains(rule), "{rule}");
+    }
+    // Task 454: how to lead lives in the team-work guide.
+    let guide = faber_engine::guide::skill_body("team-work");
+    for rule in [
         "Start work in parallel only for independent pieces",
         "resume it rather than start again",
         "Read and verify each child's work before archiving it",
-        "Wait for reports instead of polling, then end your turn",
         "Pick each child's AI with ai set to auto",
         "never ask the person to choose a model or whether a team may start",
+        "(files)",
+        "(waits)",
+        "travel word for word",
+        "The writer never approves their own work",
     ] {
-        assert!(text.contains(rule), "{rule}");
+        assert!(guide.contains(rule), "{rule}");
     }
     assert!(!text.contains("You are Faber"));
     assert!(!text.contains("only when the person asked for one"));
@@ -282,4 +300,29 @@ fn project_tools_are_offered_without_requiring_their_use() {
     for text in &descriptions {
         assert!(text.contains("you can"), "missing offer language: {text}");
     }
+}
+
+/// Task 454: a rule about one kind of work moved to a guide of Faber's own, and the project's words keep one line naming it.
+/// Every guide named is delivered with the others (`guide::ORIGINAL_SKILLS`: the plugin, the index line, the text), and
+/// where no guide folder can be written its body goes with the session instead, so no rule is lost.
+#[test]
+fn every_guide_a_project_session_is_told_to_read_is_delivered_with_the_others() {
+    use faber_engine::guide::{Guide, Language, ORIGINAL_SKILLS, WORK_SKILLS, skill_body};
+    use faber_engine::persona::{HELPER_REPORT, LEADS, PROJECT_DETAILS};
+    let words = [PROJECT_DETAILS, LEADS, faber_engine::helper::HELPERS].concat();
+    let fallback = Guide::Text(Language::En).note().unwrap();
+    let index = Guide::Index { dir: "guides".into(), language: Language::En }.note().unwrap();
+    for name in WORK_SKILLS {
+        assert!(ORIGINAL_SKILLS.iter().any(|(n, _)| *n == name), "{name} ships with Faber's own skills");
+        assert!(words.contains(&format!("{name} guide")), "the project's words name {name}");
+        assert!(index.contains(&format!("{name}/SKILL.md")), "Codex and Antigravity are pointed to {name}'s file");
+        let body = skill_body(name);
+        assert!(!body.is_empty() && !body.starts_with("---"), "{name}: {body}");
+        assert!(fallback.contains(&body.replace('\n', " ")), "{name} goes as text where no folder can be written");
+    }
+    assert!(!HELPER_REPORT.contains("guide"));
+    // The piece format stays in every session's words: a line pointing to a guide for it made Claude Code write Markdown
+    // tables instead, 0 of 7 runs against 6 of 7 with the format inline (persona evaluation, 2026-12-04).
+    let words = persona(&PersonaInput { name: None, tuning: &Default::default(), research: None });
+    assert!(words.contains("```faber-piece") && !words.contains("faber-pieces"));
 }

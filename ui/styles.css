@@ -404,9 +404,6 @@ svg.i.sm { width: 14px; height: 14px; }
 .visual-expand:focus-visible { outline-offset: -3px; }
 .side-body { gap: 12px; font-size: var(--fs-sm); }
 .side-meta { margin: 0; color: var(--ink-3); }
-.review-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 0; color: var(--ink-3); font-size: var(--fs-sm); }
-.review-toggle { padding: 0; border: 0; background: none; color: inherit; font: inherit; }
-.review-toggle:hover { color: var(--ink-2); }
 .side-body[data-state='stuck'] .side-meta, .side-body .agent-why { color: var(--amber-ink); }
 .side-body .agent-why { margin: 0; }
 .side-brief .you { max-width: 100%; font-size: var(--fs-sm); }

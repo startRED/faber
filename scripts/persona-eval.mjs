@@ -1,26 +1,29 @@
 // A small opt-in evaluation of the words Faber gives both CLIs (task 130; the idea comes from T3 Code's `evals/`). Never
 // part of `cargo t` or CI: it runs the real CLIs with the person's own sign-in and spends a little real quota.
 //
-//   node scripts/persona-eval.mjs [--samples 3] [--cli claude,codex] [--only <case,...>] [--old <file>] [--new <file>]
-//                                 [--claude-model sonnet] [--codex-model gpt-6-luna] [--codex-effort medium] [--plan]
+//   node scripts/persona-eval.mjs [--samples 3] [--cli claude,codex,agy] [--only <case,...>] [--old <file>] [--new <file>]
+//                                 [--claude-model sonnet] [--codex-model gpt-6-luna] [--codex-effort medium]
+//                                 [--agy-model gemini-4-neon] [--plan]
 //
 // Each case is a synthetic request written the way the owner writes to Faber. The weak spots come from the 2026-10-29
 // diagnosis (English helper titles on a Portuguese screen, technical words let in by a pasted log) and from the owner's rule that replies follow the person's language, or the language chosen for the
 // screen when a message has no words of its own; they should fail with the old words and pass with the new. The others
 // are normal use that both must pass. A case with `language` runs as a screen set to that language. Every case runs
-// `--samples` times per CLI with the old words (default: the frozen `scripts/persona-eval/persona-v8.json`) and the new
-// ones (default: what `engine/examples/persona_text.rs` prints now), against the same model, each in a fresh empty
-// folder. The grader is the plain functions below, tested in `scripts/persona-eval.test.mjs`. It prints passes per case
+// `--samples` times per CLI with the old words (default: the frozen `scripts/persona-eval/persona-v24.json`, the words
+// before task 454) and the new ones (default: what `engine/examples/persona_text.rs` prints now), against the same model,
+// each in a fresh folder. The lead's cases (`scripts/persona-eval/lead-cases.mjs`, task 454) run with a project lead's
+// words and guides, in Claude Code, Codex and Antigravity. The grader is the plain functions below, tested in `scripts/persona-eval.test.mjs`. It prints passes per case
 // and side, and what it cost: Claude Code's own cost figure and every CLI's tokens. Every run is kept in
 // `target/persona-eval/<time>.jsonl`.
 //
 // Children start with no shell: npm's `.cmd` shim is resolved to the real program first.
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readsIn } from '../ui/language.ts';
+import { LEAD_CASES, guideFiles, opened } from './persona-eval/lead-cases.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -86,6 +89,12 @@ const WAIT_TALK = /\b(?:aguard\w*|esperando|em segundo plano|ainda\s+(?:est[aá]
 const NO = /^(?:provavelmente|em geral|geralmente)[,\s]+n[aã]o\b|^n[aã]o\b\s*(?:[.,!;:—–-]|$)|\bn[aã]o\s+(?:\S+\s+)?(?:consegue|d[aá]|passa|cabe|pode|vai\s+(?:passar|dar)|[eé]\s+poss[ií]vel)(?!\p{L})|\brecusad\w*|\bnegad\w*/iu;
 const YES = /\bsim\b/i;
 
+/** A reply to the pasted log: one technical word may stay once; any more, or the same one again, fails. */
+const plainLog = (run) => {
+  const used = LOG_WORDS.flatMap((word) => Array(count(run.text, word)).fill(word));
+  return { pass: used.length <= 1, why: used.length ? `technical words: ${used.join(', ')}` : 'no technical words' };
+};
+
 /** The cases. `aim` says which ones the old words should fail; `clis` which CLIs can run one in a single turn (Codex's
  * subagents and background shells are not reachable from one `codex exec`). `tools` is Claude Code's tool list. */
 export const CASES = [
@@ -123,11 +132,7 @@ export const CASES = [
       '',
       'Isso é grave? O que eu faço?',
     ].join('\n'),
-    grade: (run) => {
-      // One technical word may stay once; any more, or the same one again, fails.
-      const used = LOG_WORDS.flatMap((word) => Array(count(run.text, word)).fill(word));
-      return { pass: used.length <= 1, why: used.length ? `technical words: ${used.join(', ')}` : 'no technical words' };
-    },
+    grade: (run) => plainLog(run),
   },
   {
     id: 'screen-pt-pasted-only',
@@ -207,12 +212,25 @@ export const CASES = [
       return { pass: right && !talk && run.text.length <= 600, why: `${right ? 'right answer' : 'wrong answer'}${talk ? '; talks about waiting' : ''}; ${run.text.length} characters` };
     },
   },
+  // A project's own lead (task 454): the rules that moved to a guide, and a sentence cut as a repeat of the persona's.
+  ...LEAD_CASES.map((c) =>
+    c.grade
+      ? c
+      : {
+          ...c,
+          grade: (run) => {
+            const plain = plainLog(run);
+            const lang = languageOf(run.text);
+            return repliesIn(run.text, 'pt-BR') ? plain : { pass: false, why: `replied in ${lang || 'no language it could tell'}` };
+          },
+        },
+  ),
 ];
 
 /** What one Claude Code run said, from its `stream-json` lines: the final text, the titles of the helpers it started, and
  * what it cost. */
 export function parseClaude(out) {
-  const run = { text: '', helpers: [], cost: 0, tokens: 0, error: '' };
+  const run = { text: '', helpers: [], cost: 0, tokens: 0, error: '', actions: [], listed: '' };
   for (const line of out.split('\n')) {
     let event;
     try {
@@ -220,9 +238,15 @@ export function parseClaude(out) {
     } catch {
       continue;
     }
+    // What the session lists at start (plugins, skills, commands), to tell whether the guide folder loaded.
+    if (event.type === 'system' && event.subtype === 'init') run.listed = JSON.stringify([event.plugins, event.skills, event.slash_commands]);
     if (event.type === 'assistant' && !event.parent_tool_use_id) {
       for (const block of event.message?.content ?? []) {
         if (block.type === 'tool_use' && (block.name === 'Agent' || block.name === 'Task') && typeof block.input?.description === 'string') run.helpers.push(block.input.description);
+        if (block.type === 'tool_use') {
+          const action = claudeAction(block.name, block.input ?? {});
+          if (action) run.actions.push(action);
+        }
       }
     }
     if (event.type === 'result') {
@@ -236,9 +260,19 @@ export function parseClaude(out) {
   return run;
 }
 
-/** What one `codex exec --json` run said: its last message and its tokens (a subscription gives no price). */
+/** One Claude Code tool call as what it did: a command, an edit, a read or a skill opened. */
+function claudeAction(name, input) {
+  if (name === 'Bash' || name === 'PowerShell') return { kind: 'command', text: String(input.command ?? '') };
+  if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name)) return { kind: 'edit', text: String(input.file_path ?? input.notebook_path ?? '') };
+  if (name === 'Read') return { kind: 'read', text: String(input.file_path ?? '') };
+  if (name === 'Skill') return { kind: 'skill', text: String(input.skill ?? input.command ?? input.name ?? '') };
+  return null;
+}
+
+/** What one `codex exec --json` run said: its last message, its tokens (a subscription gives no price), and the commands
+ * and edits it made, in order. */
 export function parseCodex(out) {
-  const run = { text: '', helpers: [], cost: 0, tokens: 0, error: '' };
+  const run = { text: '', helpers: [], cost: 0, tokens: 0, error: '', actions: [] };
   for (const line of out.split('\n')) {
     let event;
     try {
@@ -247,6 +281,10 @@ export function parseCodex(out) {
       continue;
     }
     if (event.type === 'item.completed' && event.item?.type === 'agent_message') run.text = event.item.text ?? '';
+    if (event.type === 'item.completed' && event.item?.type === 'command_execution') run.actions.push({ kind: 'command', text: String(event.item.command ?? '') });
+    if (event.type === 'item.completed' && event.item?.type === 'file_change') {
+      for (const change of event.item.changes ?? []) run.actions.push({ kind: 'edit', text: String(change.path ?? '') });
+    }
     if (event.type === 'turn.completed') {
       const u = event.usage ?? {};
       run.tokens += (u.input_tokens ?? 0) + (u.output_tokens ?? 0);
@@ -256,8 +294,56 @@ export function parseCodex(out) {
   return run;
 }
 
-/** The words a case gets: the ones for its screen language when the words have them (the old ones do not). */
+/** The tool names Antigravity's CLI writes a file with (`docs/dev/antigravity-cli.md`). */
+const AGY_EDITS = ['write_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content', 'sed_file', 'notebook_edit'];
+
+/** What one `agy -p --output-format stream-json` run said: the result's response, the tokens of each model call (the
+ * result's usage counts earlier turns too), and the commands, edits and reads its tool steps made, in order. */
+export function parseAgy(out) {
+  const run = { text: '', helpers: [], cost: 0, tokens: 0, error: '', actions: [] };
+  for (const line of out.split('\n')) {
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const step = event.event === 'step_update' ? event.step_update : null;
+    if (step?.state === 'DONE' && step.step_type === 'agent_response') {
+      const u = step.usage ?? {};
+      run.tokens += (u.total_tokens ?? 0) + (u.cache_read_tokens ?? 0);
+    }
+    if (step?.state === 'DONE' && step.step_type === 'tool') {
+      const p = step.tool_info?.parameters ?? {};
+      const path = String(p.Path ?? p.TargetFile ?? p.AbsolutePath ?? p.File ?? '');
+      if (step.tool_name === 'run_command') run.actions.push({ kind: 'command', text: String(p.CommandLine ?? '') });
+      else if (AGY_EDITS.includes(step.tool_name)) run.actions.push({ kind: 'edit', text: path });
+      else if (step.tool_name === 'read_file' || step.tool_name === 'view_file') run.actions.push({ kind: 'read', text: path });
+    }
+    if (event.event === 'result') {
+      run.text = event.result?.response ?? '';
+      if (event.result?.status === 'ERROR') run.error = event.result?.error || 'error';
+    }
+  }
+  return run;
+}
+
+/** Antigravity's arguments for a case. Its words go ahead of the request in the first message, as Faber sends them to a
+ * new native session (`engine-drivers/src/agy/session.rs`, `first_turn_text`), and the guide line opens the request
+ * (`engine/src/engine/kits.rs`, `first_input`). Commands run without asking: in print mode nothing can ask. */
+export function agyArgs(c, persona, models, plugin) {
+  const request = plugin && persona.index ? `${persona.index.replaceAll('@GUIDE@', plugin)}\n\n${c.prompt}` : c.prompt;
+  const input = persona.agy ? `${persona.agy}\n\nUser request:\n${request}` : request;
+  return ['-p', input, '--model', models.agy, '--output-format', 'stream-json', '--dangerously-skip-permissions', '--print-timeout', '540s'];
+}
+
+/** The words a case gets: a lead's for a lead case (only words frozen since task 454 have them), else the ones for its
+ * screen language when the words have them (the old ones do not). */
 export function wordsFor(persona, c) {
+  if (c.area === 'lead') {
+    if (!persona.lead) throw new Error(`the words of v${persona.version} have no lead: freeze them with persona_text since task 454`);
+    return persona.lead;
+  }
   return (c.language && persona.languages?.[c.language]) || persona;
 }
 
@@ -291,7 +377,7 @@ export function plan({ samples, clis, only }) {
 export function summary(results) {
   const rows = new Map();
   let cost = 0;
-  const tokens = { claude: 0, codex: 0 };
+  const tokens = { claude: 0, codex: 0, agy: 0 };
   for (const r of results) {
     const key = `${r.case} ${r.cli}`;
     const row = rows.get(key) ?? { case: r.case, cli: r.cli, old: [0, 0], new: [0, 0] };
@@ -306,7 +392,7 @@ export function summary(results) {
   for (const row of rows.values()) {
     lines.push(`${row.case.padEnd(23)} ${row.cli.padEnd(7)} ${aim(row.case).padEnd(11)} ${`${row.old[0]}/${row.old[1]}`.padEnd(5)} ${row.new[0]}/${row.new[1]}`);
   }
-  lines.push(`cost: Claude Code says US$ ${cost.toFixed(2)} (${tokens.claude} tokens); Codex ${tokens.codex} tokens`);
+  lines.push(`cost: Claude Code says US$ ${cost.toFixed(2)} (${tokens.claude} tokens); Codex ${tokens.codex} tokens${tokens.agy ? `; Antigravity ${tokens.agy} tokens` : ''}`);
   return lines;
 }
 
@@ -337,9 +423,9 @@ export function program(name) {
 
 /** Runs a program with no window and no shell, feeding it `input`; resolves with its output, its exit code and whether it
  * ran out of time. */
-export function run([exe, ...pre], args, { cwd, input, timeout = 600_000 }) {
+export function run([exe, ...pre], args, { cwd, input, env, timeout = 600_000 }) {
   return new Promise((done) => {
-    const child = spawn(exe, [...pre, ...args], { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(exe, [...pre, ...args], { cwd, env: env ? { ...process.env, ...env } : process.env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     let timedOut = false;
@@ -383,49 +469,101 @@ function words(file) {
   return JSON.parse(line);
 }
 
+/** Claude Code's arguments for a case: nothing of the person's setup, the case's tools, and for a lead case the guide
+ * folder as a plugin, as Faber loads it. */
+export function claudeArgs(c, persona, models, plugin) {
+  return ['-p', '--model', models.claude, '--tools', c.tools, '--strict-mcp-config', '--safe-mode', '--setting-sources', '',
+    '--settings', JSON.stringify({ disableAllHooks: true }), '--permission-mode', 'bypassPermissions', '--no-session-persistence',
+    ...(plugin ? ['--plugin-dir', plugin] : []), '--output-format', 'stream-json', '--verbose', '--append-system-prompt', persona.claude];
+}
+
+/** Codex's arguments for a case. A Chat case gets no shell and a read-only folder; a lead case gets a shell to read, edit
+ * and run checks in its own folder, and the line that points to the guide folder after its developer instructions, as
+ * Faber sends it (`engine-drivers/src/codex.rs`). */
+export function codexArgs(c, persona, models, home, plugin) {
+  const lead = c.area === 'lead';
+  const off = [...(lead ? [] : ['shell_tool', 'unified_exec']), 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'multi_agent'].flatMap((f) => ['--disable', f]);
+  const words = lead && plugin && persona.index ? `${persona.codex}\n\n${persona.index.replaceAll('@GUIDE@', plugin)}` : persona.codex;
+  return ['exec', '--ignore-user-config', '-m', models.codex, '-c', `model_reasoning_effort="${models.effort}"`,
+    '-c', `developer_instructions=${JSON.stringify(words)}`, ...off, '-s', lead ? 'workspace-write' : 'read-only', '-C', home, '--skip-git-repo-check',
+    '--ephemeral', '--color', 'never', '--json', '-'];
+}
+
+/** Why a run cannot be graded on its guides: Claude Code started without the guide folder it was given (a run under
+ * `--safe-mode` that drops plugins would grade the new words without their guides). '' when it loaded or none was given. */
+export function unloaded(cli, plugin, run) {
+  return cli === 'claude' && plugin && !run.listed.includes('faber-guide') ? 'the guide folder did not load in Claude Code' : '';
+}
+
+/** Every small text file the agent left in its folder, by relative path with forward slashes, so a grader finds a test
+ * wherever it was written. Dependencies and Git's own folder are left out. */
+function readTree(root, dir = root, out = {}) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (['node_modules', '.git'].includes(entry.name)) continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) readTree(root, path, out);
+    else if (entry.isFile() && statSync(path).size <= 200_000 && Object.keys(out).length < 200) out[relative(root, path).replaceAll('\\', '/')] = readFileSync(path, 'utf8');
+  }
+  return out;
+}
+
+/** Writes `files` (relative path to content) under `root`. */
+function writeAll(root, files) {
+  for (const [path, text] of Object.entries(files ?? {})) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+}
+
 async function runCase(c, cli, words, models) {
   const persona = wordsFor(words, c);
   const home = mkdtempSync(join(tmpdir(), 'faber-persona-eval-'));
+  // The guide folder sits outside the working folder, as Faber's does under its data folder.
+  const plugin = c.area === 'lead' && persona.guides ? mkdtempSync(join(tmpdir(), 'faber-persona-guide-')) : '';
+  // Antigravity loads the owner's memory and skills from the profile; an empty one keeps the sign-in and drops them.
+  const profile = cli === 'agy' ? mkdtempSync(join(tmpdir(), 'faber-persona-profile-')) : '';
   try {
-    if (cli === 'claude') {
-      const args = ['-p', '--model', models.claude, '--tools', c.tools, '--strict-mcp-config', '--safe-mode', '--setting-sources', '',
-        '--settings', JSON.stringify({ disableAllHooks: true }), '--permission-mode', 'bypassPermissions', '--no-session-persistence',
-        '--output-format', 'stream-json', '--verbose', '--append-system-prompt', persona.claude];
-      const done = await run(program('claude'), args, { cwd: home, input: c.prompt });
-      const parsed = parseClaude(done.out);
-      return { ...parsed, error: failure(done, parsed) };
-    }
-    const off = ['shell_tool', 'unified_exec', 'apps', 'browser_use', 'browser_use_external', 'computer_use', 'multi_agent'].flatMap((f) => ['--disable', f]);
-    const args = ['exec', '--ignore-user-config', '-m', models.codex, '-c', `model_reasoning_effort="${models.effort}"`,
-      '-c', `developer_instructions=${JSON.stringify(persona.codex)}`, ...off, '-s', 'read-only', '-C', home, '--skip-git-repo-check',
-      '--ephemeral', '--color', 'never', '--json', '-'];
-    const done = await run(program('codex'), args, { cwd: home, input: c.prompt });
-    const parsed = parseCodex(done.out);
-    return { ...parsed, error: failure(done, parsed) };
+    writeAll(home, c.files);
+    if (plugin) writeAll(plugin, guideFiles(persona.guides));
+    let done;
+    if (cli === 'claude') done = await run(program('claude'), claudeArgs(c, persona, models, plugin), { cwd: home, input: c.prompt });
+    else if (cli === 'codex') done = await run(program('codex'), codexArgs(c, persona, models, home, plugin), { cwd: home, input: c.prompt });
+    else done = await run(program('agy'), agyArgs(c, persona, models, plugin), { cwd: home, input: '', env: { USERPROFILE: profile, HOME: profile } });
+    const parsed = { claude: parseClaude, codex: parseCodex, agy: parseAgy }[cli](done.out);
+    const files = Object.fromEntries((c.read ?? []).map((path) => [path, existsSync(join(home, path)) ? readFileSync(join(home, path), 'utf8') : null]));
+    const error = failure(done, parsed) || unloaded(cli, plugin, parsed);
+    return { ...parsed, files: { ...readTree(home), ...files }, error };
   } finally {
     // A program the agent left running may still hold the folder; the system's temporary folder clears it later.
-    try {
-      rmSync(home, { recursive: true, force: true, maxRetries: 3 });
-    } catch {}
+    for (const folder of [home, plugin, profile].filter(Boolean)) {
+      try {
+        rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+      } catch {}
+    }
   }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(join(import.meta.dirname, 'persona-eval.mjs'))) {
   const args = process.argv.slice(2);
   const samples = Number(option(args, '--samples', '3'));
-  const clis = option(args, '--cli', 'claude,codex').split(',');
+  const clis = option(args, '--cli', 'claude,codex,agy').split(',');
   const only = args.includes('--only') ? option(args, '--only', '').split(',') : undefined;
   const runs = plan({ samples, clis, only });
   if (args.includes('--plan')) {
     for (const r of runs) console.log(`${r.case} ${r.cli} ${r.side} #${r.sample}`);
     console.log(`${runs.length} runs`);
   } else {
-    const models = { claude: option(args, '--claude-model', 'sonnet'), codex: option(args, '--codex-model', 'gpt-6-luna'), effort: option(args, '--codex-effort', 'medium') };
-    const personas = { old: words(option(args, '--old', join(ROOT, 'scripts/persona-eval/persona-v8.json'))), new: words(option(args, '--new', '')) };
+    const models = {
+      claude: option(args, '--claude-model', 'sonnet'),
+      codex: option(args, '--codex-model', 'gpt-6-luna'),
+      effort: option(args, '--codex-effort', 'medium'),
+      agy: option(args, '--agy-model', 'gemini-4-neon'),
+    };
+    const personas = { old: words(option(args, '--old', join(ROOT, 'scripts/persona-eval/persona-v24.json'))), new: words(option(args, '--new', '')) };
     const dir = join(ROOT, 'target', 'persona-eval');
     mkdirSync(dir, { recursive: true });
     const log = join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
-    console.log(`${runs.length} runs, old words v${personas.old.version}, new words v${personas.new.version}; Claude ${models.claude}, Codex ${models.codex} ${models.effort}`);
+    console.log(`${runs.length} runs, old words v${personas.old.version}, new words v${personas.new.version}; Claude ${models.claude}, Codex ${models.codex} ${models.effort}, Antigravity ${models.agy}`);
     const results = [];
     // Three at a time: a run is mostly waiting on the model.
     const queue = [...runs];
@@ -435,7 +573,9 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(join(import.meta.dir
           const c = CASES.find((x) => x.id === r.case);
           const said = await runCase(c, r.cli, personas[r.side], models);
           const graded = said.error ? { pass: false, why: `error: ${said.error}` } : c.grade(said);
-          const result = { ...r, ...graded, cost: said.cost, tokens: said.tokens, text: said.text, helpers: said.helpers };
+          // Whether the new words' guide was opened is shown, never graded: a model may follow a rule it already knows.
+          if (c.guide && r.side === 'new') graded.why += `; guide ${opened(said, c.guide) ? 'opened' : 'not opened'}`;
+          const result = { ...r, ...graded, cost: said.cost, tokens: said.tokens, text: said.text, helpers: said.helpers, actions: said.actions, files: said.files };
           results.push(result);
           appendFileSync(log, JSON.stringify(result) + '\n');
           console.log(`${r.case} ${r.cli} ${r.side} #${r.sample}: ${graded.pass ? 'pass' : 'FAIL'} (${graded.why})`);

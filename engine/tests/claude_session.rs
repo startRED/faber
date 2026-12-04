@@ -1201,9 +1201,9 @@ fn only_a_project_agent_given_the_bigger_offer_tool_is_told_to_use_it() {
 fn the_largest_prompt_faber_appends_stays_within_its_byte_budget() {
     use faber_engine::helper::Helper;
     use faber_engine::model::{ReplyStyle, Tuning};
-    /// Measured 2026-11-13 at 11,000 with the assumptions list on; leaves about 400 bytes for one short sentence. Lower it
-    /// when the prompt shrinks.
-    const LEAD_BUDGET: usize = 11_800;
+    /// Measured 2026-11-13 at 11,000 with the assumptions list on, and 8,890 on 2026-12-04 once task 454 moved the rules
+    /// about one kind of work into guides; leaves about 400 bytes for one short sentence. Lower it when the prompt shrinks.
+    const LEAD_BUDGET: usize = 9_300;
     const CHAT_BUDGET: usize = 3_900;
     let prompt = |l: ClaudeLaunch| {
         let args = claude_args(&l);

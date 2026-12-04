@@ -1760,6 +1760,9 @@ pub(super) mod tests {
                                     "Skill(faber-guide:workflow-proof)",
                                     "Skill(faber-guide:roblox-game-dev)",
                                     "Skill(faber-guide:project-notes)",
+                                    "Skill(faber-guide:team-work)",
+                                    "Skill(faber-guide:record-decision)",
+                                    "Skill(faber-guide:fix-a-bug)",
                                 ],
                                 "{which}"
                             );
@@ -4278,7 +4281,11 @@ pub(super) mod tests {
         }
         let argv = args.lock().unwrap();
         let (_, claude) = argv.iter().find(|(bin, _)| bin == "claude").unwrap();
-        assert!(!claude.iter().any(|arg| arg.contains("faber-browser") || arg == "--plugin-dir"), "{claude:?}");
+        assert!(!claude.iter().any(|arg| arg.contains("faber-browser")), "{claude:?}");
+        // The only folder a helper is handed is Faber's own guide (task 454: its words name guides), never a catalog one.
+        let folders: Vec<_> =
+            claude.iter().zip(claude.iter().skip(1)).filter(|(flag, _)| *flag == "--plugin-dir").map(|(_, dir)| dir).collect();
+        assert!(folders.len() == 1 && folders[0].ends_with("guide-plugin"), "{claude:?}");
         drop(argv);
         engine.shutdown();
     }

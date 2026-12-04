@@ -342,8 +342,13 @@ impl Core {
             return Err("that AI cannot start here: the project's .agents/skills folder is too large or unreadable for Faber to check");
         }
         let flags = if vendor == Vendor::Claude { self.claude_flags_for(&cli) } else { Default::default() };
+        // Task 454: a helper's project words name Faber's guides (fix-a-bug, record-decision, team-work) instead of
+        // carrying them, so it gets the guide folder the way its lead does: a plugin for Claude Code, the line for Codex.
+        // A helper's first input carries no guide line, so a Claude Code too old for plugins gets none.
+        tools.guide = self.guide_for(vendor, Area::Project, permissions);
         if vendor == Vendor::Claude && !flags.plugin_dir {
             tools.plugin = None;
+            tools.guide = crate::guide::Guide::Off;
         }
         self.begin_unbounded(vendor).map_err(|_| "that AI cannot start right now")?;
         let user_hooks = self.store.settings().user_hooks == Some(true) && permissions.guarded();
