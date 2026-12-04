@@ -46,7 +46,8 @@ function launch(file, args = [], options = {}) {
 }
 
 function powershell(source) {
-  const encoded = Buffer.from(source, 'utf16le').toString('base64');
+  const prelude = "$ProgressPreference = 'SilentlyContinue'; Import-Module Microsoft.PowerShell.Security -ErrorAction Stop; ";
+  const encoded = Buffer.from(prelude + source, 'utf16le').toString('base64');
   const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded]);
   assert.equal(result.status, 0, result.error?.message ?? result.stderr);
   return result.stdout;
@@ -190,15 +191,26 @@ async function verifyDraft() {
   await new Promise((resolve) => reservation.listen(0, '127.0.0.1', resolve));
   const { port } = reservation.address();
   await new Promise((resolve) => reservation.close(resolve));
-  launch(program, [], { env: {
-    ...process.env,
-    FABER_HIDDEN: '1',
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-component-update`,
-  } });
-  const page = await eventually('The installed Faber renderer did not launch', async () => {
-    const pages = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => []);
-    return pages.find((entry) => entry.type === 'page' && new URL(entry.url).hostname === 'tauri.localhost');
+  const app = launch(program, [], {
+    stdio: ['ignore', 'ignore', 'pipe'],
+    env: {
+      ...process.env,
+      FABER_HIDDEN: '1',
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-component-update`,
+    },
   });
+  let stderr = '';
+  app.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-8000); });
+  let page;
+  try {
+    page = await eventually('The installed Faber renderer did not launch', async () => {
+      if (app.exitCode !== null) throw new Error(`The installed app exited with code ${app.exitCode}`);
+      const pages = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => []);
+      return pages.find((entry) => entry.type === 'page' && new URL(entry.url).hostname === 'tauri.localhost');
+    });
+  } finally {
+    report.appStderr = stderr;
+  }
   socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     socket.addEventListener('open', resolve, { once: true });
