@@ -16,6 +16,10 @@ on:
         description: One retry after GitHub did not provide a runner
         type: boolean
         default: false
+      cutover_tag:
+        description: Verify this signed desktop draft on a disposable Windows runner
+        type: string
+        required: false
   # Every suite once a day on main, whatever the queue skipped (R165).
   schedule:
     - cron: '17 6 * * *'
@@ -32,6 +36,62 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/queue/') }}
 
 jobs:
+  cutover:
+    if: github.event_name == 'workflow_dispatch' && inputs.cutover_tag != ''
+    name: Signed desktop cutover (${{ matrix.baseline }})
+    runs-on: windows-latest
+    timeout-minutes: 12
+    permissions:
+      # GitHub only lists drafts for callers with release write access. The test itself gets no token.
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: ['1.0.2', '1.0.3']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Download the original draft and baseline
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CUTOVER_TAG: ${{ inputs.cutover_tag }}
+          BASELINE: ${{ matrix.baseline }}
+        run: |
+          if ($env:CUTOVER_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$') {
+            throw 'Unsupported cutover tag'
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'faber-cutover'
+          New-Item -ItemType Directory $dir | Out-Null
+          $name = 'Faber_' + $env:CUTOVER_TAG.Substring(1) + '_x64-setup.exe'
+          $release = gh release view $env:CUTOVER_TAG --json isDraft,assets | ConvertFrom-Json
+          if (!$release.isDraft) { throw 'The transition proof takes an unpublished draft' }
+          $asset = @($release.assets | Where-Object name -eq $name)
+          if ($asset.Count -ne 1 -or $asset[0].digest -cnotmatch '^sha256:[a-f0-9]{64}$') {
+            throw 'The signed Windows asset has no unambiguous digest'
+          }
+          gh release download $env:CUTOVER_TAG --dir $dir --pattern $name --pattern latest.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh release download ('v' + $env:BASELINE) --dir $dir --pattern ('Faber_' + $env:BASELINE + '_x64-setup.exe')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "CUTOVER_DIGEST=$($asset[0].digest)" >> $env:GITHUB_ENV
+      - name: Exercise the signed Windows transition
+        env:
+          CUTOVER_TAG: ${{ inputs.cutover_tag }}
+          BASELINE: ${{ matrix.baseline }}
+        run: node scripts/verify-desktop-cutover.mjs
+      - name: Save the observed digest and transition results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: desktop-cutover-${{ matrix.baseline }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/faber-cutover/result.json
+          if-no-files-found: warn
+
   # Which jobs this change needs, by testkit's own rules (testkit/suites.json, scripts/ci-scope.mjs, R163): the same
   # suites `cargo t` picks locally. Words only (docs/ or a .md file) need none. A push may skip a suite only when the
   # commit before it is green, so main never reaches unproven code (R127); a queue commit is compared with dev,
@@ -40,9 +100,11 @@ jobs:
     # Internal human PRs land only through the queue, which checks the exact squash; do not check their merge twice.
     # Forks and Dependabot keep their independent proofs.
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      github.event.pull_request.user.login == 'dependabot[bot]'
+      !inputs.cutover_tag && (
+        github.event_name != 'pull_request' ||
+        github.event.pull_request.head.repo.full_name != github.repository ||
+        github.event.pull_request.user.login == 'dependabot[bot]'
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: read
