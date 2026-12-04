@@ -83,11 +83,4 @@ tagged `UsagePart::Watcher` on a quiet project with off-hours watching enabled. 
 script checks, fixes, and expiring-quota reviews in `Goals::Day` and surface a calm one-line morning summary (`away.summary.*`)
 in the project's Standing goals fold.
 
-## Screen simplification (Order #6)
 
-What became automatic leaves the everyday surface while staying reachable when needed (R125: zero hidden detail DOM mounted):
-
-- **Review summary (`ui/Thread.tsx`)**: finished replies show one quiet button (`review.calm`, "Reviewed by another AI") instead of the raw `19 of 25` score; clicking it reveals the score and stop reason one click away.
-- **Auto-discovered checks (`ui/ProjectSettings.tsx`)**: when `ProofView.autoFound` is true and checks have not changed, Settings > Projects shows `"Faber found how to check this project"` (`projects.proof.autoFound`) and folds raw shell commands behind `"View commands"`. When Faber cannot find checks or a project changes its checks, the full list and Confirm button remain shown.
-- **Settings simplification (`ui/Settings.tsx`)**: under *How the AI works*, the expert switches (`set-hooks`, `set-trust`, `set-stronger`) live inside a closed `<Fold id="set-ai-advanced">` ("Advanced"), mounting zero DOM while closed.
-- **Context meter and Keep going (`ui/App.tsx`)**: for everyday users (`experience !== 'experienced'`), the topbar hides `ContextMeter` (`Compact now`) until context is near full (`>= 85%`), and the composer hides the manual `Keep going` chip when off (carrying on to the end is automatic on project requests, R603; Stop always stays, and an active Keep going run still shows its chip). Experienced users continue to see both controls directly.

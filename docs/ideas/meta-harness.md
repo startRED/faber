@@ -1,7 +1,8 @@
 # Faber uses the AI the way an expert would, so the person does nothing
 
-Status: built across Orders #1–#6 (2026-12-03, R602–R605); live Week Test run awaits owner budget approval. See
-[design/meta-harness.md](../design/meta-harness.md) for the living implementation design.
+Status: building, the owner's (2026-12-03, R602): the aim and the thesis are his; the plan was written by an AI,
+approved by him as a whole, and started on 2026-12-03 ([The owner's choices](#the-owners-choices)). Nothing here is
+built unless "What exists today" says so.
 
 ## In the owner's words
 
@@ -169,14 +170,24 @@ is one conversation that does the right thing. "Venture capital with tokens" fit
 
 ## What exists today
 
-Built across Orders #1–#6 (2026-12-03, see [design/meta-harness.md](../design/meta-harness.md)):
+Checked on `origin/phase-1-base` at `772c13d7c` (2026-12-03).
 
-- **Order #1 (Measure):** Week Test 12-request benchmark harness (`bench/week-test/suite.mjs`, `scripts/bench/week-test.mjs`, `docs/dev/week-test.md`, `9bbad4708`) and per-part cost ledger (`UsagePart`, `VendorLedger::part_spend`, `usage_history::Report`, `516cf81ad`). Live `--run` awaits owner budget approval.
-- **Order #2 (Zero overhead on small requests):** Unified one-read (`ONE_READ_INSTRUCTIONS`, skipping standalone `ask_judge` and `title` calls when handled) and short answers by default (`ReplyStyle::Short`, R605, `516cf81ad`). Short test output landed (`cb10a90c1`, task 455).
-- **Order #3 (Plan of action):** Declarative `Situation` -> `ActionPlan` table (`engine-core/src/action_plan.rs`, `engine/src/engine/action_plan.rs`, `d27c05380`): auto-plan by size, cold-cache fresh-session rotation with non-code handoff, carry-on to the end by default (`AUTO_CARRY_ON_MAX = 20`), debugging with confidence % and cross-maker second opinion (`UsagePart::SecondOpinion`), stale-work check (>= 24h), risk-sized review (`ReviewDepth::{None, Single, CrossMaker}`, R604), and safe auto-discovered project checks (`ProofView.auto_found`, R603).
-- **Order #4 (Know the work):** Deterministic zero-LLM compact project map injected once at session start (`engine-projects/src/project_map.rs`) and global preferences memory (`engine-store/src/global_memory.rs`, `ui/GlobalMemory.tsx`, `02fd46f11`); project skills (`dbdc67616`, task 450) and automatic lessons (`070aaf7ef`, task 453).
-- **Order #5 (Off hours):** Expiring-quota candidate check (`engine-core/src/budget.rs::expiring_quota_candidate`, R605), quiet expiring-quota watcher on the existing 30s tick (`engine/src/engine/expiring_quota.rs`), and script-gated morning summary (`Goals::morning_summary`, `ui/ProjectGoals.tsx`, `f1a4722a7`); update sentinels (`0a705eacf`, task 452).
-- **Order #6 (Screen):** Calm "Reviewed by another AI" disclosure in `ui/Thread.tsx`, calm auto-discovered checks in `ui/ProjectSettings.tsx`, expert toggles folded under `Advanced` in `ui/Settings.tsx`, and everyday topbar/composer hiding of `ContextMeter` (unless near full or experienced) and off-state `Keep going` chip in `ui/App.tsx`.
+- The three reads of a first message: `engine/src/engine/auto.rs` (router), `engine/src/engine/clarify.rs` (ask judge),
+  `engine/src/engine/title.rs`.
+- Compaction: `engine/src/engine/compact.rs`; the goal pinned after it (`compact::Core::goal_pin` in
+  `engine/src/engine.rs`); by the agent (R221), by Faber under Keep going (R260), fresh context by the agent (R295).
+- Keep going: `engine/src/engine/keep_going.rs`, a chip in the composer (R199).
+- Plan: the `plan` value of the `permissions` setting; the agent's plan and estimate in `engine/src/engine/plan.rs`.
+- Reply style: `replyStyle`, default `default` (product map, "Every setting"); the persona in `engine-drivers/src/persona.rs`.
+- Project checks confirmed in Settings > Projects, not in the first run (product map, "First run").
+- Standing goals off until switched on; the loop notice; two reviewers scoring out of 25: `docs/product/why-faber.md`.
+- Catalog skills chosen by the AI from one index: `44f398895`. Short test output: `772c13d7c`.
+- Risk-sized review: `lane/adaptive-checks`, WIP `19654fc1c`, not shipped.
+- Project notes and memory search: `engine-store/src/project_memory.rs`, `engine-projects/src/memory_search.rs`; no
+  lesson loop and no global memory ([learn-by-itself.md](learn-by-itself.md#what-is-missing)).
+- Measurements: `docs/product/why-faber.md` ("The numbers"); `docs/dev/done-gate-eval.md` (18 against 17 of 20 at
+  `c41537465`); the contract suite's timing is the owner's receipt of 2026-12-03, outside the repository; the brevity
+  sentence is the "Answer concisely" line in [README.md](README.md).
 
 ## What could make it wrong
 
