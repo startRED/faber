@@ -15,7 +15,8 @@ Electron and Tauri use the same Faber data directory for stored conversations an
 state, unsent text and pending attachments in separate browser profiles. The old WebView2 profile can also contain
 drafts from before the earlier shell migration. Starting from an Electron profile selects a fresh Windows WebView2
 profile. The app reads a bounded snapshot of the Electron draft stores into it and retains that destination on
-later starts. Older profiles remain on disk, including any fields the app cannot import.
+later starts. Older profiles remain on disk, including any fields the app cannot import. On an in-place
+Windows install, the installer replaces the older Apps entry and removes the previous packaged runtime files.
 
 Before using an existing installation for the transition, finish any work and save unsent text and files outside
 the app. Keep a backup of its data directory. The packaged transition still needs a disposable Windows proof with
