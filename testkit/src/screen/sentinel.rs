@@ -210,13 +210,14 @@ fn watch(ctx: &mut Ctx, label: &str, page: &mut Page, names: &[&str], act: impl 
     let slug: String = label.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     std::fs::write(folder.join(format!("{slug}.json")), out.to_string()).map_err(|e| e.to_string())?;
-    if let Some(record) = record {
-        let path = record.finish(label, &out, problem.as_deref())?;
-        ctx.notes.push(format!("visual rehearsal {label}: {} (independent visual review required)", path.display()));
-    }
+    let rehearsal = record.map(|record| record.finish(label, &out, problem.as_deref()));
     action?;
     measured?;
     ensure(problem.is_none(), || format!("infrastructure: incomplete sampling for {label}: {}", problem.unwrap_or_default()))?;
+    if let Some(rehearsal) = rehearsal {
+        let path = rehearsal?;
+        ctx.notes.push(format!("visual rehearsal {label}: {} (independent visual review required)", path.display()));
+    }
     Ok(Watched {
         samples: names.iter().map(|n| sentinel::samples(&out["samples"][n])).collect(),
         anims: sentinel::anims(&out["animations"]),
