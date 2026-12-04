@@ -38,7 +38,7 @@ concurrency:
 jobs:
   cutover:
     if: github.event_name == 'workflow_dispatch' && inputs.cutover_tag != ''
-    name: Signed Windows payload, window and memory
+    name: Signed Windows payload memory
     runs-on: windows-latest
     timeout-minutes: 25
     permissions:
@@ -83,21 +83,6 @@ jobs:
           gh release download ('v' + $env:BASELINE) --dir $dir --pattern ('Faber_' + $env:BASELINE + '_x64-setup.exe')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "CUTOVER_DIGEST=$($asset[0].digest)" >> $env:GITHUB_ENV
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: app
-          save-if: false
-      - name: Build the screen driver
-        run: |
-          python .github/workflows/enable-signed-payload-probe.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --locked -p faber-testkit --bin faber-test --bin fake-cli
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --locked -p faber-engine --example cache_probe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test the exact signed Windows app
         shell: pwsh
         env:
@@ -113,17 +98,7 @@ jobs:
           $payload = Join-Path $dir 'payload'
           & "$env:ProgramFiles/7-Zip/7z.exe" x "-o$payload" -y $bundle
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory -Path target/faber-test/debug -Force | Out-Null
-          Copy-Item -LiteralPath (Join-Path $payload 'faber.exe') -Destination target/faber-test/debug/faber.exe
-          foreach ($case in @(@{ name='drafts'; filter='legacy desktop drafts' }, @{ name='memory'; filter='with no CLI running, Faber stays within its memory budget' })) {
-            $log = Join-Path $dir ($case.name + '.log')
-            rustup run stable ./target/debug/faber-test.exe --suite screen --prebuilt --filter $case.filter 2>&1 | Tee-Object -FilePath $log
-            if ($LASTEXITCODE -or !(Select-String -LiteralPath $log -Pattern '^1 passed, 0 failed, 0 not run, 0 skipped, quarantined failures: 0' -Quiet)) {
-              throw "The exact Windows payload did not pass the $($case.name) scenario"
-            }
-          }
-          [pscustomobject]@{ tag=$env:CUTOVER_TAG; digest=$digest; exactPayloadWindow=$true; exactPayloadMemory=$true } |
-            ConvertTo-Json | Set-Content (Join-Path $dir 'signed-payload.json')
+          & ./.github/workflows/measure-signed-payload.ps1 -Payload $payload -ProofFolder $dir -Digest $digest -Tag $env:CUTOVER_TAG
       - name: Save the window and memory evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -131,10 +106,8 @@ jobs:
           name: signed-windows-payload
           retention-days: 7
           path: |
-            ${{ runner.temp }}/faber-cutover/signed-payload.json
-            ${{ runner.temp }}/faber-cutover/drafts.log
-            ${{ runner.temp }}/faber-cutover/memory.log
-            target/faber-test/run.log
+            ${{ runner.temp }}/faber-cutover/signed-payload-memory.json
+            ${{ runner.temp }}/faber-cutover/startup.log
           if-no-files-found: warn
 
   # Which jobs this change needs, by testkit's own rules (testkit/suites.json, scripts/ci-scope.mjs, R163): the same
