@@ -90,7 +90,7 @@ jobs:
         run: node scripts/verify-desktop-cutover.mjs
       - name: Save the observed digest and transition results
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-cutover-${{ matrix.baseline }}-${{ github.run_id }}
           path: ${{ runner.temp }}/faber-cutover/result.json
@@ -514,7 +514,7 @@ jobs:
     outputs:
       runner_unavailable: ${{ steps.runner.outputs.unavailable }}
     steps:
-      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         id: runner
         with:
           script: |
@@ -735,7 +735,7 @@ jobs:
     steps:
       - name: Retry missing runner once, never blame riders
         if: needs.gate.outputs.runner_unavailable == 'true'
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           RUNNER_RETRY: ${{ inputs.runner_retry }}
         with:
