@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { get } from 'node:http';
 import { createServer as serveHttps } from 'node:https';
 import { createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
@@ -48,7 +49,10 @@ function launch(file, args = [], options = {}) {
 function powershell(source) {
   const prelude = "$ProgressPreference = 'SilentlyContinue'; Import-Module Microsoft.PowerShell.Security -ErrorAction Stop; ";
   const encoded = Buffer.from(prelude + source, 'utf16le').toString('base64');
-  const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded]);
+  const home = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0');
+  const result = run(join(home, 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+    env: { ...process.env, PSModulePath: join(home, 'Modules') },
+  });
   assert.equal(result.status, 0, result.error?.message ?? result.stderr);
   return result.stdout;
 }
@@ -186,6 +190,25 @@ async function selfUpdate(manifest, url) {
   }
 }
 
+function debuggerPages(port) {
+  return new Promise((resolve, reject) => {
+    const request = get({ host: '127.0.0.1', port, path: '/json/list', agent: false, timeout: 1_000 }, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { body += chunk; });
+      response.once('error', reject);
+      response.once('end', () => {
+        try {
+          assert.equal(response.statusCode, 200);
+          resolve(JSON.parse(body));
+        } catch (error) { reject(error); }
+      });
+    });
+    request.once('timeout', () => request.destroy(new Error('The native debugger did not answer')));
+    request.once('error', reject);
+  });
+}
+
 async function verifyDraft() {
   const reservation = createServer();
   await new Promise((resolve) => reservation.listen(0, '127.0.0.1', resolve));
@@ -194,9 +217,10 @@ async function verifyDraft() {
   const app = launch(program, [], {
     stdio: ['ignore', 'ignore', 'pipe'],
     env: {
-      ...process.env,
+      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^WEBVIEW2_/i.test(key))),
+      FABER_DATA_DIR: data,
       FABER_HIDDEN: '1',
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-component-update`,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--disable-component-update --remote-debugging-port=${port}`,
     },
   });
   let stderr = '';
@@ -205,8 +229,15 @@ async function verifyDraft() {
   try {
     page = await eventually('The installed Faber renderer did not launch', async () => {
       if (app.exitCode !== null) throw new Error(`The installed app exited with code ${app.exitCode}`);
-      const pages = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => []);
-      return pages.find((entry) => entry.type === 'page' && new URL(entry.url).hostname === 'tauri.localhost');
+      try {
+        const pages = await debuggerPages(port);
+        report.debugger = pages.map(({ type, url }) => ({ type, url }));
+        return pages.find((entry) => entry.type === 'page'
+          && ['http://tauri.localhost/', 'tauri://localhost/'].some((origin) => entry.url.startsWith(origin)));
+      } catch (error) {
+        report.debugger = error.message;
+        return undefined;
+      }
     });
   } finally {
     report.appStderr = stderr;
