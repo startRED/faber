@@ -246,14 +246,20 @@ async function verifyDraft() {
 
 try {
   assert.equal(`sha256:${createHash('sha256').update(readFileSync(installer)).digest('hex')}`, digest);
-  const manifest = readFileSync(join(assets, 'latest.json'));
+  const signature = readFileSync(installer + '.sig', 'utf8').trim();
+  assert.match(signature, /^[a-zA-Z0-9+/=]+$/);
+  const url = new URL(`https://github.com/startRED/faber/releases/download/${tag}/${windowsAsset}`);
+  assert.equal(basename(url.pathname), windowsAsset);
+  const windows = { signature, url: url.href };
+  report.windows = { url: windows.url, signatureSha256: createHash('sha256').update(signature).digest('hex') };
+  const manifestFile = join(assets, 'latest.json');
+  // Other platforms may still be building. The old updater receives the real Windows asset and detached signature.
+  const manifest = existsSync(manifestFile) ? readFileSync(manifestFile) : Buffer.from(JSON.stringify({
+    version, notes: '', pub_date: new Date().toISOString(), platforms: { 'windows-x86_64': windows },
+  }));
   const release = JSON.parse(manifest);
   assert.equal(release.version, version);
-  const target = release.platforms['windows-x86_64'];
-  assert.ok(target.signature.length > 20);
-  const url = new URL(target.url);
-  assert.equal(url.origin, 'https://github.com');
-  assert.equal(basename(url.pathname), windowsAsset);
+  assert.deepEqual(release.platforms['windows-x86_64'], windows);
   seed();
   if (baseline === '1.0.2') await selfUpdate(manifest, url);
   else await installConcurrently();

@@ -74,8 +74,12 @@ jobs:
           if ($asset.Count -ne 1 -or $asset[0].digest -cnotmatch '^sha256:[a-f0-9]{64}$') {
             throw 'The signed Windows asset has no unambiguous digest'
           }
-          gh release download $env:CUTOVER_TAG --dir $dir --pattern $name --pattern latest.json
+          gh release download $env:CUTOVER_TAG --dir $dir --pattern $name --pattern ($name + '.sig')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (@($release.assets | Where-Object name -eq latest.json).Count -eq 1) {
+            gh release download $env:CUTOVER_TAG --dir $dir --pattern latest.json
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           gh release download ('v' + $env:BASELINE) --dir $dir --pattern ('Faber_' + $env:BASELINE + '_x64-setup.exe')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "CUTOVER_DIGEST=$($asset[0].digest)" >> $env:GITHUB_ENV
