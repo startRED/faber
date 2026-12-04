@@ -29,6 +29,8 @@ moves only to a commit whose `gate` is green (R127), so a red commit never reach
 The ship proof also runs the isolated unused-English-text test when the English locale changes or a removed source line contains an English key, a dynamic key prefix, or a template literal containing `${` under `ui/` outside `ui/locales/`. Other changes do not run it; the checks can conservatively select extra changes. On the maintainer PC (2026-11-09), a first run took 96.2 s including compilation, of which the test itself took 19.44 s.
 
 Main advances only by fast-forward; a competing promotion that already includes the checked commit is success.
+The CI workflow defaults to GitHub repository content reads. Jobs that query Actions or checks, publish results,
+or move shared branches receive their additional permissions explicitly.
 The daily preview (R591) takes the newest green base commit from `main` at 09:37 UTC if a new
 `feat`, `fix` or `perf` changed the shipped app since the last build. For an urgent release, dispatch
 `auto-release.yml` on `main`, leaving the SHA empty for the newest green commit or giving a full SHA on both shared
