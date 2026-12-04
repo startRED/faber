@@ -94,7 +94,9 @@ jobs:
         run: |
           python .github/workflows/enable-signed-payload-probe.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --locked -p faber-testkit --bin faber-test --bin fake-cli --example cache_probe
+          cargo build --locked -p faber-testkit --bin faber-test --bin fake-cli
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked -p faber-engine --example cache_probe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Test the exact signed Windows app
         shell: pwsh
