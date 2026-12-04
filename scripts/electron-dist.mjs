@@ -12,9 +12,19 @@ const root = path.resolve(import.meta.dirname, '..');
 // the C runtime statically: a fresh Windows has no Visual C++ runtime, and without it the sidecar dies at load with
 // 0xC0000135 before Faber can draw anything. Only this release build gets the flag, so local build caches stay valid.
 const STATIC_CRT = '-C target-feature=+crt-static';
-export function plan(platform = process.platform, withCli = existsSync(path.join(root, 'cli/Cargo.toml')), base = process.env) {
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+/** Validates the packaged semver version read from package.json before baking it into the sidecar updater helper. */
+export function packageVersion(pkg) {
+  const version = typeof pkg?.version === 'string' ? pkg.version.trim() : '';
+  if (!SEMVER.test(version)) throw new Error(`Invalid packaged version in package.json: ${JSON.stringify(pkg?.version)}`);
+  return version;
+}
+
+export function plan(platform = process.platform, withCli = existsSync(path.join(root, 'cli/Cargo.toml')), base = process.env, version = undefined) {
   const exe = platform === 'win32' ? '.exe' : '';
   const packages = withCli ? ['faber-sidecar', 'faber-cli'] : ['faber-sidecar'];
+  const packaged = version === undefined ? {} : { FABER_PACKAGED_VERSION: packageVersion({ version }) };
   return {
     target: path.join(root, 'out', 'electron-target'),
     binaries: packages.map((name) => `${name}${exe}`),
@@ -22,13 +32,17 @@ export function plan(platform = process.platform, withCli = existsSync(path.join
     cargo: ['build', '--release', ...packages.flatMap((name) => ['-p', name]), '--locked'],
     triples: platform === 'darwin' ? ['aarch64-apple-darwin', 'x86_64-apple-darwin'] : [],
     // RUSTFLAGS, when set, wins over the per-target variables, so the flag joins it rather than vanish.
-    env: platform === 'win32'
-      ? {
-          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: STATIC_CRT,
-          CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: STATIC_CRT,
-          ...(base.RUSTFLAGS ? { RUSTFLAGS: `${base.RUSTFLAGS} ${STATIC_CRT}` } : {}),
-        }
-      : {},
+    // FABER_PACKAGED_VERSION is baked into `update/src/handoff.rs` so the Windows installer helper knows the installed build version.
+    env: {
+      ...(platform === 'win32'
+        ? {
+            CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: STATIC_CRT,
+            CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: STATIC_CRT,
+            ...(base.RUSTFLAGS ? { RUSTFLAGS: `${base.RUSTFLAGS} ${STATIC_CRT}` } : {}),
+          }
+        : {}),
+      ...packaged,
+    },
   };
 }
 
@@ -68,7 +82,10 @@ function run(args, env = process.env) {
 }
 
 function main() {
-  const build = plan();
+  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const version = packageVersion(pkg);
+  const { author, description } = pkg;
+  const build = plan(process.platform, undefined, process.env, version);
   const npm = process.env.npm_execpath || path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
   run([npm, 'run', 'build']);
   run([npm, 'run', 'electron:build']);
@@ -91,8 +108,6 @@ function main() {
   const app = path.join(root, 'out/app');
   rmSync(app, { recursive: true, force: true });
   mkdirSync(path.join(app, 'out'), { recursive: true });
-  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const { version, author, description } = pkg;
   writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'faber', productName: 'Faber', version, type: 'module', main: 'out/electron/main.js', author, description }, null, 2));
   cpSync(path.join(root, 'out/electron'), path.join(app, 'out/electron'), { recursive: true });
   cpSync(path.join(root, 'dist'), path.join(app, 'dist'), { recursive: true });
