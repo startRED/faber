@@ -50,6 +50,8 @@ pub struct Launch {
     pub args: Vec<String>,
     /// Exercises raster costs that a local GPU can hide; used only by the motion benchmark.
     pub software_rendering: bool,
+    /// Let the app select profiles under its sandboxed data folder for a migration test.
+    pub app_webview_profile: bool,
     /// For the newcomer review, refuse actions that leave the sandbox or change installed tools.
     pub first_user: bool,
     pub claude: CliSlot,
@@ -251,7 +253,9 @@ pub fn child_env(parent: &[(String, String)], sb: &Sandbox, launch: &Launch, fak
         set("XDG_RUNTIME_DIR", path(&sb.tmp.join("runtime")));
     }
     set("CODEX_HOME", path(&sb.profile.join("fake-home")));
-    set("WEBVIEW2_USER_DATA_FOLDER", path(&sb.webview));
+    if !launch.app_webview_profile {
+        set("WEBVIEW2_USER_DATA_FOLDER", path(&sb.webview));
+    }
     // Component downloads can outlive the browser job and hold the synthetic TEMP folder open.
     set("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-component-update".into());
     set("FABER_HIDDEN", "1".into());

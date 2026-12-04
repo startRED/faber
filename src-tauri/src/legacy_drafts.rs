@@ -11,14 +11,14 @@ use tauri::{AppHandle, Manager};
 use tokio::sync::oneshot;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Controller, ICoreWebView2Environment,
-    ICoreWebView2EnvironmentOptions,
+    ICoreWebView2Environment7, ICoreWebView2EnvironmentOptions,
 };
 use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, CoreWebView2CustomSchemeRegistration, CoreWebView2EnvironmentOptions,
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler, WebMessageReceivedEventHandler,
     WebResourceRequestedEventHandler, take_pwstr,
 };
-use windows_core::{HSTRING, PCWSTR, PWSTR};
+use windows_core::{HSTRING, Interface, PCWSTR, PWSTR};
 
 const PAGE: &str = "faber://app/index.html";
 const MAX_SNAPSHOT: u64 = 128 * 1024 * 1024;
@@ -208,12 +208,21 @@ pub(crate) async fn read(app: AppHandle, data: PathBuf, completed: Vec<String>) 
     let folder = temp.path().to_owned();
     app.run_on_main_thread(move || {
         let ready_slot = init_slot.clone();
+        let expected_folder = folder.clone();
         let ready = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |status, env| {
             if crate::lock(&ready_slot).as_ref().is_some_and(oneshot::Sender::is_closed) {
                 return Ok(());
             }
             let result = status.map_err(|error| error.to_string()).and_then(|()| {
                 let env = env.ok_or("missing draft reader environment")?;
+                let configured = env.cast::<ICoreWebView2Environment7>().map_err(|error| error.to_string())?;
+                let mut actual = PWSTR::null();
+                // SAFETY: the environment is live and its data folder is queried on the UI thread that owns it.
+                unsafe { configured.UserDataFolder(&mut actual) }.map_err(|error| error.to_string())?;
+                let actual = fs::canonicalize(take_pwstr(actual)).map_err(|error| error.to_string())?;
+                if actual != fs::canonicalize(&expected_folder).map_err(|error| error.to_string())? {
+                    return Err("WebView2 replaced the isolated draft reader profile".into());
+                }
                 let window = reader.get_window("main").ok_or("main window closed")?;
                 let hwnd = window.hwnd().map_err(|error| error.to_string())?;
                 let view_reply = ready_slot.clone();
