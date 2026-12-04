@@ -46,7 +46,8 @@ function launch(file, args = [], options = {}) {
 }
 
 function powershell(source) {
-  const encoded = Buffer.from(source, 'utf16le').toString('base64');
+  const prelude = "$ProgressPreference = 'SilentlyContinue'; Import-Module Microsoft.PowerShell.Security -ErrorAction Stop; ";
+  const encoded = Buffer.from(prelude + source, 'utf16le').toString('base64');
   const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded]);
   assert.equal(result.status, 0, result.error?.message ?? result.stderr);
   return result.stdout;
@@ -190,15 +191,26 @@ async function verifyDraft() {
   await new Promise((resolve) => reservation.listen(0, '127.0.0.1', resolve));
   const { port } = reservation.address();
   await new Promise((resolve) => reservation.close(resolve));
-  launch(program, [], { env: {
-    ...process.env,
-    FABER_HIDDEN: '1',
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-component-update`,
-  } });
-  const page = await eventually('The installed Faber renderer did not launch', async () => {
-    const pages = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => []);
-    return pages.find((entry) => entry.type === 'page' && new URL(entry.url).hostname === 'tauri.localhost');
+  const app = launch(program, [], {
+    stdio: ['ignore', 'ignore', 'pipe'],
+    env: {
+      ...process.env,
+      FABER_HIDDEN: '1',
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-component-update`,
+    },
   });
+  let stderr = '';
+  app.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-8000); });
+  let page;
+  try {
+    page = await eventually('The installed Faber renderer did not launch', async () => {
+      if (app.exitCode !== null) throw new Error(`The installed app exited with code ${app.exitCode}`);
+      const pages = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => []);
+      return pages.find((entry) => entry.type === 'page' && new URL(entry.url).hostname === 'tauri.localhost');
+    });
+  } finally {
+    report.appStderr = stderr;
+  }
   socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     socket.addEventListener('open', resolve, { once: true });
@@ -246,14 +258,20 @@ async function verifyDraft() {
 
 try {
   assert.equal(`sha256:${createHash('sha256').update(readFileSync(installer)).digest('hex')}`, digest);
-  const manifest = readFileSync(join(assets, 'latest.json'));
+  const signature = readFileSync(installer + '.sig', 'utf8').trim();
+  assert.match(signature, /^[a-zA-Z0-9+/=]+$/);
+  const url = new URL(`https://github.com/startRED/faber/releases/download/${tag}/${windowsAsset}`);
+  assert.equal(basename(url.pathname), windowsAsset);
+  const windows = { signature, url: url.href };
+  report.windows = { url: windows.url, signatureSha256: createHash('sha256').update(signature).digest('hex') };
+  const manifestFile = join(assets, 'latest.json');
+  // Other platforms may still be building. The old updater receives the real Windows asset and detached signature.
+  const manifest = existsSync(manifestFile) ? readFileSync(manifestFile) : Buffer.from(JSON.stringify({
+    version, notes: '', pub_date: new Date().toISOString(), platforms: { 'windows-x86_64': windows },
+  }));
   const release = JSON.parse(manifest);
   assert.equal(release.version, version);
-  const target = release.platforms['windows-x86_64'];
-  assert.ok(target.signature.length > 20);
-  const url = new URL(target.url);
-  assert.equal(url.origin, 'https://github.com');
-  assert.equal(basename(url.pathname), windowsAsset);
+  assert.deepEqual(release.platforms['windows-x86_64'], windows);
   seed();
   if (baseline === '1.0.2') await selfUpdate(manifest, url);
   else await installConcurrently();
