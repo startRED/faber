@@ -152,6 +152,7 @@ pub fn profile_for_item(item: &Item, description: &str) -> UsageProfile {
 }
 
 pub fn render_compact_index(
+    budget: usize,
     items: &[&Item],
     profiles: &BTreeMap<String, UsageProfile>,
     skills_root: &Path,
@@ -169,7 +170,7 @@ pub fn render_compact_index(
             serde_json::to_string(&crate::project::git::native_path(skills_root)).ok()?
         )
     };
-    let mut remaining = COMPACT_INDEX_BUDGET.checked_sub(text.len())?;
+    let mut remaining = budget.checked_sub(text.len())?;
     let mut priorities = BTreeMap::<_, BTreeMap<&str, VecDeque<_>>>::new();
     for item in items.iter().copied().filter(|item| item.server.is_none()) {
         let Some(profile) = profiles.get(&item.id) else { continue };
@@ -268,7 +269,9 @@ mod tests {
         let entries = items.iter().chain([stripe, flutter]).collect::<Vec<_>>();
         let always = BTreeSet::from([stripe.id.clone()]);
         let profiles = entries.iter().map(|item| (item.id.clone(), profile_for_item(item, &"x".repeat(120)))).collect();
-        let render = |native| render_compact_index(&entries, &profiles, Path::new("skills"), native, &BTreeSet::new(), &always).unwrap();
+        let render = |native| {
+            render_compact_index(COMPACT_INDEX_BUDGET, &entries, &profiles, Path::new("skills"), native, &BTreeSet::new(), &always).unwrap()
+        };
         for native in [false, true] {
             let index = render(native);
             assert!(index.len() <= COMPACT_INDEX_BUDGET);

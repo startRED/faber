@@ -1,6 +1,6 @@
 //! Offline checks of the catalog skill contract against the shipped catalog, without downloads or CLI processes: the model
-//! chooses skills from a frozen index; code loads only pins, skills the person names and installed runtimes, and gates stack
-//! skills on the project's manifests and marker files (R601).
+//! chooses skills and installed runtimes from a frozen index; code loads only pins and skills the person names, and gates stack
+//! skills on the project's manifests and marker files (R601, R610).
 use faber_engine::model::{Area, Permissions, Vendor};
 use faber_engine::tools::{Store, catalog, digest};
 use std::collections::BTreeMap;

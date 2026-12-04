@@ -30,6 +30,11 @@ const MAX_ALWAYS: usize = 3;
 const SERVER_COST: usize = 4096;
 const SNAPSHOT_LIMIT: u64 = 256 * 1024 * 1024;
 const RETRY_MAX: std::time::Duration = std::time::Duration::from_secs(60);
+/// The runtime lines share the 6,000 bytes of the Projects index and take at most this part of it.
+const RUNTIME_INDEX_BUDGET: usize = 2_000;
+const RUNTIME_INDEX_HEAD: &str = "
+Installed audio runtimes, not loaded for this session. Run one only when the current step needs audio of its kind; otherwise ignore them.
+";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PreparedText {
@@ -45,6 +50,8 @@ pub struct PreparedText {
     active_stacks: Vec<String>,
     always_ids: Vec<String>,
     profiles: Arc<BTreeMap<String, UsageProfile>>,
+    /// Installed runtimes the session may use but nobody loaded: listed with their command, chosen by the task (R602).
+    runtime_ids: Vec<String>,
 }
 
 impl PreparedText {
@@ -62,7 +69,30 @@ impl PreparedText {
             instructions.push_str(body);
             true
         });
+        // Chat has no catalog index, so the runtimes it may use are listed after the loaded instructions.
+        if self.chat
+            && let Some(index) = self.runtime_index(true, remaining)
+        {
+            instructions.push_str(&index);
+        }
         self.instructions = (!instructions.is_empty()).then_some(instructions);
+    }
+
+    /// One line per installed runtime, so the model runs one only when a step needs that kind of audio. Chat skips the
+    /// ones already loaded; the Projects index keeps them all, so naming one never changes its cached bytes.
+    fn runtime_index(&self, skip_loaded: bool, budget: usize) -> Option<String> {
+        let mut text = String::from(RUNTIME_INDEX_HEAD);
+        for line in self
+            .runtime_ids
+            .iter()
+            .filter(|id| !(skip_loaded && self.inline_ids.contains(id)))
+            .filter_map(|id| self.texts.get(id).map(|(line, _)| line.as_str()))
+        {
+            if text.len() + line.len() <= budget.min(RUNTIME_INDEX_BUDGET) {
+                text.push_str(line);
+            }
+        }
+        (text.len() > RUNTIME_INDEX_HEAD.len()).then_some(text)
     }
 }
 
@@ -289,6 +319,7 @@ impl Delivery {
             } else {
                 (vendor == Vendor::Claude && self.plugin.is_some())
                     || text.description_ids.contains(&item.id)
+                    || text.runtime_ids.contains(&item.id)
                     || self.skill_ids.as_ref().is_none_or(|ids| ids.contains(&item.id))
             };
             let plugin_invalid = invalid_plugins.iter().any(|parent| item.id.starts_with(&format!("{parent}--")));
@@ -350,6 +381,7 @@ impl Delivery {
             prepared.description_ids.retain(|id| !excluded.contains(id));
             prepared.plugin_ids.retain(|id| !invalid_plugins.contains(id));
             prepared.inline_ids.retain(|id| !excluded.contains(id));
+            prepared.runtime_ids.retain(|id| !excluded.contains(id));
             prepared.refresh_instructions(checked.servers.len());
             prepared.server_identity = Some(server_key(
                 &prepared
@@ -462,15 +494,23 @@ impl Delivery {
         if !prepared.project {
             return None;
         }
-        let items = prepared.items.iter().filter(|item| prepared.description_ids.contains(&item.id)).collect::<Vec<_>>();
-        render_compact_index(
+        // Runtimes are listed apart, with their command, whether or not one was named; their bytes come out of the index's.
+        let items =
+            prepared.items.iter().filter(|item| item.runtime.is_none() && prepared.description_ids.contains(&item.id)).collect::<Vec<_>>();
+        let runtimes = prepared.runtime_index(false, COMPACT_INDEX_BUDGET);
+        let index = render_compact_index(
+            COMPACT_INDEX_BUDGET - runtimes.as_ref().map_or(0, String::len),
             &items,
             &prepared.profiles,
             self.skills.as_deref()?,
             vendor == Vendor::Claude && self.plugin.is_some(),
             &prepared.active_stacks.iter().map(String::as_str).collect(),
             &prepared.always_ids.iter().cloned().collect(),
-        )
+        );
+        match (index, runtimes) {
+            (Some(index), Some(runtimes)) => Some(index + &runtimes),
+            (index, runtimes) => index.or(runtimes),
+        }
     }
 
     /// Codex's extraRoots is process-wide. Its per-thread instructions carry only this kit's checked text instead.
@@ -721,8 +761,8 @@ impl Store {
             disabled_servers: disabled.to_vec(),
             ..Default::default()
         };
-        // The model chooses catalog skills from the index (R601); code keeps only the pins, the names a person typed, the
-        // delegated set, installed runtimes and the stack, role, permission and on/off gates.
+        // The model chooses catalog skills and installed runtimes from the index (R601, R602); code keeps only the pins, the
+        // names a person typed, the delegated set and the stack, role, permission and on/off gates.
         let stacks = selection::project_stacks(cwd, facts);
         let mut report = Report { method: "code".into(), ..Default::default() };
         let Ok(data) = self.ready.data.try_lock() else { return (empty(), report) };
@@ -733,10 +773,7 @@ impl Store {
         let always = |item: &Item| data.selection.always.contains(&item.id);
         let score_item = |item: &Item| {
             let delegated = requested_skills.is_some_and(|ids| ids.contains(&item.id));
-            u32::from(always(item)) * 50
-                + u32::from(named(request, item)) * 100
-                + u32::from(delegated) * 200
-                + u32::from(item.runtime.is_some()) * 10
+            u32::from(always(item)) * 50 + u32::from(named(request, item)) * 100 + u32::from(delegated) * 200
         };
         // A pin or a name is the person's own word: it loads whatever the project's stack says. Chat has no stack at all.
         let on_stack =
@@ -797,6 +834,8 @@ impl Store {
         items.sort_by_key(|item| (!always(item), Reverse(scores[&item.id]), &item.id));
         let discovery_ids: Vec<_> =
             entry.items.iter().filter(current).filter(|item| item.server.is_none() && on_stack(item)).map(|item| item.id.clone()).collect();
+        let runtime_ids: Vec<_> =
+            entry.items.iter().filter(current).filter(|item| item.runtime.is_some()).map(|item| item.id.clone()).collect();
         let mut remaining = CONTEXT_BUDGET.saturating_sub(256);
         let mut count = 0;
         let should_inline = |item: &Item| area == Area::Chat || always(item) || item.runtime.is_some();
@@ -863,6 +902,7 @@ impl Store {
             inline_ids: items.iter().filter(|item| item.server.is_none() && should_inline(item)).map(|item| item.id.clone()).collect(),
             active_stacks: stacks.iter().map(|stack| (*stack).to_owned()).collect(),
             always_ids: data.selection.always.iter().cloned().collect(),
+            runtime_ids,
             plugin_ids: if area == Area::Project && !filtered {
                 delivery.lease.as_ref().map(|lease| lease.plugins.iter().map(|plugin| plugin.item.id.clone()).collect()).unwrap_or_default()
             } else {
@@ -1886,7 +1926,7 @@ mod tests {
     }
 
     #[test]
-    fn audio_kit_delivers_processor_runtimes_and_filters_gpu_memory() {
+    fn installed_runtimes_are_listed_for_the_task_and_loaded_only_when_named() {
         for vram in [None, Some(2048), Some(4096)] {
             let temp = tempfile::tempdir().unwrap();
             let source = temp.path().join("audio");
@@ -1899,21 +1939,27 @@ mod tests {
             }
             store.install_from(&processor, &source).unwrap();
             store.install_from(&gpu, &source).unwrap();
-            let (kit, report) =
-                store.kit("Create podcast narration", None, crate::model::Area::Project, crate::model::Permissions::Ask, &[]);
-            assert!(report.ids.contains(&processor.id));
-            assert_eq!(report.ids.contains(&gpu.id), vram == Some(4096));
+            let path = store.dir(&processor).display().to_string().replace('\\', "\\\\");
+            // Unrelated work: nothing is loaded or reported, and the index offers the runtimes for a step that needs them.
+            let (kit, report) = store.kit("Redesign the settings screen", None, Area::Project, Permissions::Ask, &[]);
+            assert!(report.ids.is_empty(), "a runtime is never loaded by default: {:?}", report.ids);
+            assert!(kit.skill_instructions().is_none_or(|text| !text.contains("Installed audio runtime")));
+            let index = kit.project_skill_descriptions(Vendor::Codex).unwrap();
+            assert!(index.contains(super::RUNTIME_INDEX_HEAD.trim()));
+            assert!(index.contains("Installed audio runtime processor-audio: qa;") && index.contains(&path));
+            assert_eq!(index.contains("Installed audio runtime gpu-audio"), vram == Some(4096));
+            // Chat has no catalog index: the same lines follow the loaded instructions.
+            let (chat, report) = store.kit("Redesign the settings screen", None, Area::Chat, Permissions::Ask, &[]);
+            assert!(report.ids.is_empty());
+            assert!(chat.skill_instructions().unwrap().contains("Installed audio runtime processor-audio: qa;"));
+            // A name loads it, reports it and keeps it out of the list of runtimes nobody loaded.
+            let (kit, report) = store.kit("Narrate with @processor-audio", None, Area::Project, Permissions::Ask, &[]);
+            assert_eq!(report.ids, vec![processor.id.clone()]);
             let text = kit.skill_instructions().unwrap();
-            assert!(text.contains("Installed audio runtime processor-audio: qa;") && text.contains("MIT"));
-            assert!(text.contains(&store.dir(&processor).display().to_string().replace('\\', "\\\\")));
-            assert!(
-                store
-                    .kit("A plain hello", None, crate::model::Area::Project, crate::model::Permissions::Ask, &[])
-                    .1
-                    .ids
-                    .contains(&processor.id),
-                "an installed runtime joins every kit, whatever the words"
-            );
+            assert!(text.contains("Installed audio runtime processor-audio: qa;") && text.contains("MIT") && text.contains(&path));
+            let named = kit.project_skill_descriptions(Vendor::Codex).unwrap();
+            assert_eq!(named, index, "naming a runtime never changes the cached index bytes");
+            assert!(index.len() <= COMPACT_INDEX_BUDGET);
         }
     }
 
@@ -1926,10 +1972,15 @@ mod tests {
         let store = super::Store::with_catalog(temp.path(), vec![item.clone()]);
         store.install_from(&item, &source).unwrap();
         let (kit, _) = store.kit("Create podcast narration", None, crate::model::Area::Project, crate::model::Permissions::Ask, &[]);
+        assert!(kit.project_skill_descriptions(crate::model::Vendor::Codex).unwrap().contains("Installed audio runtime local-audio"));
         std::fs::write(store.dir(&item).join("payload/audio.dat"), "different audio").unwrap();
         let (checked, damaged, _) = kit.verified_for_launch(crate::model::Vendor::Codex);
         assert_eq!(damaged, [item.id]);
         assert!(checked.skill_instructions().is_none());
+        assert!(
+            checked.project_skill_descriptions(crate::model::Vendor::Codex).is_none_or(|index| !index.contains("local-audio")),
+            "a changed runtime is never offered, even unloaded"
+        );
     }
 
     #[test]

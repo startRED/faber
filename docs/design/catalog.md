@@ -104,8 +104,11 @@ The model chooses catalog skills (R601). Projects receive a frozen, domain-group
 caches stay warm, and compaction re-arms it where it went in input. Its header tells the model to choose by each line's
 use and not parts and that a question about these tools is answered from the index without loading any. Codex and
 Antigravity read skill files on demand; Chat keeps bounded verified inline instructions without external file reads.
-Faber loads a skill itself only when pinned, named by the person or delegated, and an installed runtime joins every
-session; it adds no per-turn hint and offers to install only a named, uninstalled item. A name is `@name` or `faber:name`,
+Faber loads a skill or runtime itself only when pinned, named by the person or delegated (R610). Installed runtimes nobody
+are listed after the index as one line each with their command (at most 2,000 of its 6,000 bytes, always all of them so
+naming one never changes the cached bytes; in Chat after the loaded instructions), for the model to run only when a step
+needs that kind of audio; they are checked before launch like loaded items and never shown as tools
+Faber got ready. It adds no per-turn hint and offers to install only a named, uninstalled item. A name is `@name` or `faber:name`,
 with the item's id, the short name its skill is listed under, or its plugin; a skill's own id with a hyphen or a digit
 also counts bare (`systematic-debugging`). `/name` and backticks are not names (a slash is the CLI's own command or a
 route, backticks hold code), and a server always needs the mark, so no process starts from a word in pasted text. A pin
