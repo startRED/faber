@@ -418,7 +418,7 @@ check('blocked sites: Settings adds and removes saved hosts, retains failed edit
         equal(document.activeElement, input);
         ok(remove().getAttribute('aria-label')?.includes('bank.example'));
         const button = remove().getBoundingClientRect();
-        // The row ends at the card, or at the next setting when Electron adds developer mode below it.
+        // The row ends at the card.
         const next = remove().closest('.blocked-hosts')!.nextElementSibling;
         const end = next ? next.getBoundingClientRect().top : remove().closest('.st-card')!.getBoundingClientRect().bottom;
         const option = view.host.querySelector('[data-opt="set-blocked-hosts"]')!.getBoundingClientRect();

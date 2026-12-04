@@ -32,6 +32,11 @@ fn embed_commit() {
 
 fn main() {
     embed_commit();
+    // Use the same version as the bundle and updater, including tag versions set by the release job.
+    println!("cargo:rerun-if-changed=../package.json");
+    let package = std::fs::read_to_string("../package.json").expect("read Faber's package.json");
+    let package: serde_json::Value = serde_json::from_str(&package).expect("parse Faber's package.json");
+    println!("cargo:rustc-env=FABER_VERSION={}", package["version"].as_str().expect("Faber package version"));
     println!("cargo:rerun-if-changed=chime.rs");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     std::fs::write(out.join("attention.wav"), chime::wav()).expect("write Faber's chime");

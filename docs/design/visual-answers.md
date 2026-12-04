@@ -83,7 +83,7 @@ controls; these rules extend the large-page and drawing viewer, never add anothe
   links), reparse points, devices and traversal. Only a safe media replacement can be read again.
 - Players clear their source and call `media_release({ lease, url })` on unload. Every load gets a new URL,
   including after scrolling off screen. An old URL could still have bytes in Chromium's in-memory cache.
-- Only the screen's media subresources use this transport. Electron uses `faber-media://app`, Tauri uses
+- Only the screen's media subresources use this transport. Tauri uses
   `faber-media://localhost` or its Windows alias `http://faber-media.localhost`. Each screen CSP has only its own
   origin for images and audio/video. SVG uses an image content type and an offline sandbox response policy.
   Responses have a fixed media type, no sniffing, no CORS grant and no caching. The visual pane keeps its own CSP.

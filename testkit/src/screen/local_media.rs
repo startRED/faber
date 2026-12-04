@@ -1,4 +1,4 @@
-//! The same native video element and host commands run against either shell.
+//! The same native video element and host commands run against Tauri.
 use super::{Result, Scenario, ensure, no_cli, pause, same};
 use crate::app::Ctx;
 use crate::page::Page;
@@ -25,8 +25,7 @@ fn local_media(ctx: &mut Ctx) -> Result {
     std::fs::write(folder.join("local-media.json"), conversation.to_string()).map_err(|e| e.to_string())?;
     let mut app = ctx.launch(no_cli())?;
     let playback = r#"
-        window.mediaInvoke = (command, args) => window.faberShell
-            ? window.faberShell.invoke(command, args) : window.__TAURI_INTERNALS__.invoke(command, args);
+        window.mediaInvoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, args);
         window.mediaCheck = async () => {
             const invoke = window.mediaInvoke;
             const id = 'local-media';

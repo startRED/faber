@@ -145,7 +145,7 @@ another PC (R129, E3). Idle priority gives the processor away but not the memory
 while a full-screen app is in front and the keyboard or mouse was used in the last ten minutes (a game, a
 presentation; a borderless window is not seen; the lock screen of a PC left alone reads as full-screen, R464) or while less memory is free
 than one run takes (8 GB), at most ten minutes for memory, with one `Waiting:` line per reason (R440).
-CI never waits. `FABER_TEST_SHELL=electron` drives the Electron shell (R459).
+CI never waits. The UI and native screen suites use the Tauri test build.
 
 ### What a run prints
 

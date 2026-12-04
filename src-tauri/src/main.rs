@@ -46,17 +46,14 @@ pub(crate) struct Faber {
     pub(crate) engine: Engine,
     /// The commands any front end shares (R459); the ones that need the window are below.
     pub(crate) host: Arc<Host>,
-    /// A newer version, already downloaded; it installs at the first idle moment (`update.rs`) or when Faber quits.
+    /// A newer version, already downloaded. The Windows updater hands it to its verified installer.
     pub(crate) update: Mutex<Option<(Update, Vec<u8>)>>,
-    /// The install at open, as the screen shows it: looking, downloading (how far), installing (`update.rs`).
+    /// Update progress: looking, downloading (how far), installing (`update.rs`).
     pub(crate) stage: Mutex<update::Status>,
     /// The window was shown after its first paint (or by the failsafe); false from its creation until then. A window not
     /// shown yet counts as seen, so nothing closes it under the person (`update.rs`).
     pub(crate) revealed: std::sync::atomic::AtomicBool,
     pending_conversation: Mutex<Option<String>>,
-    /// The person has typed, pasted or dropped something since Faber opened: a draft may exist only on the screen, so the
-    /// install at open waits for an idle moment (`update.rs`).
-    pub(crate) touched: std::sync::atomic::AtomicBool,
     /// Some field on the screen holds something typed or attached and not sent: no unattended install closes the window then.
     pub(crate) draft_dirty: std::sync::atomic::AtomicBool,
     pub(crate) data_dir: PathBuf,
@@ -161,6 +158,7 @@ impl Shell for TauriShell {
 
     fn settings_saved(&self, settings: &Settings) {
         lock(&self.awake).set_enabled(settings.keep_awake());
+        update::discard_disallowed(&self.handle, settings.previews == Some(true));
     }
 
     fn pick_folder(&self) -> BoxFuture<'_, Picked> {
@@ -227,12 +225,6 @@ impl Shell for TauriShell {
 
     fn hold_install(&self) -> Result<Box<dyn Send>, String> {
         update::SetupRunning::begin().map(|running| Box::new(running) as Box<dyn Send>)
-    }
-
-    fn input_seen(&self) {
-        if let Some(faber) = self.handle.try_state::<Faber>() {
-            faber.touched.store(true, std::sync::atomic::Ordering::SeqCst);
-        }
     }
 
     fn draft_dirty(&self, dirty: bool) {
@@ -689,7 +681,7 @@ async fn report_checks(app: AppHandle, json: String) -> Res<()> {
     Ok(())
 }
 
-/// Same folder the Electron versions used, so conversations carry over.
+/// Faber's data folder under the user's configuration directory.
 fn data_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
     match std::env::var_os("FABER_DATA_DIR") {
         Some(dir) => Ok(PathBuf::from(dir)),
@@ -897,14 +889,11 @@ fn main() {
     // Asking the program what it is never starts the app: no window, no updater, no second Faber.
     if let Some(arg) = std::env::args_os().nth(1) {
         if arg == "--version" || arg == "-V" {
-            println!("Faber {}", env!("CARGO_PKG_VERSION"));
+            println!("Faber {}", env!("FABER_VERSION"));
             std::process::exit(0);
         }
         if arg == "--help" || arg == "-h" {
-            println!(
-                "Faber {}\nOpens the app. The command line is `faber` in the bin folder: run `faber help`.",
-                env!("CARGO_PKG_VERSION")
-            );
+            println!("Faber {}\nOpens the app. The command line is `faber` in the bin folder: run `faber help`.", env!("FABER_VERSION"));
             std::process::exit(0);
         }
     }
@@ -921,7 +910,7 @@ fn main() {
     let is_test = cfg!(feature = "test-hooks") || hidden || std::env::var_os("FABER_DATA_DIR").is_some();
     // A refused destination must not install a writer that a later startup panic could call.
     if let Some(dir) = crash_record_dir(is_test)
-        && let Err(error) = faber_engine::crash::install_hook(dir, env!("CARGO_PKG_VERSION"), env!("FABER_COMMIT"))
+        && let Err(error) = faber_engine::crash::install_hook(dir, env!("FABER_VERSION"), env!("FABER_COMMIT"))
     {
         eprintln!("Faber failed to start: {error}");
         std::process::exit(1);
@@ -1056,11 +1045,7 @@ fn main() {
                     invoke.resolver.reject("error.host.firstUserBlocked");
                     return true;
                 }
-                if matches!(invoke.message.command(), "media_chunk" | "media_clear") {
-                    invoke.resolver.reject("error.host.notScreen");
-                    return true;
-                }
-                // A command of the shared table runs there (R459); the rest need the window and are this shell's own, listed above.
+                // A command of the shared table runs there; the rest need the window and are this shell's own, listed above.
                 if Host::kind(invoke.message.command()).is_some_and(|kind| kind != Kind::Window) {
                     let host = invoke.message.webview().state::<Faber>().host.clone();
                     let command = invoke.message.command().to_string();
@@ -1090,7 +1075,7 @@ fn main() {
             app.manage(tray::Tray::default());
             // Only the first launch gets here (a second one ends in the single-instance plugin), so only it reads the marker.
             if crash_record_dir(is_test).is_some() {
-                faber_engine::crash::start_run(&data_dir, env!("CARGO_PKG_VERSION"), env!("FABER_COMMIT"));
+                faber_engine::crash::start_run(&data_dir, env!("FABER_VERSION"), env!("FABER_COMMIT"));
             }
             let power: Box<dyn PowerKeepAwake> = if is_test {
                 Box::new(NoopPower)
@@ -1162,7 +1147,6 @@ fn main() {
                 stage: Mutex::default(),
                 revealed: std::sync::atomic::AtomicBool::new(false),
                 pending_conversation: Mutex::new(None),
-                touched: std::sync::atomic::AtomicBool::new(false),
                 draft_dirty: std::sync::atomic::AtomicBool::new(false),
                 data_dir: data_dir.clone(),
                 hidden,
@@ -1206,10 +1190,14 @@ fn main() {
             }
             if let RunEvent::Exit = event {
                 shut_down(app);
-                let faber = app.state::<Faber>();
-                // On Windows this starts the installer, which replaces Faber and needs it closed.
-                if let Some((update, bytes)) = lock(&faber.update).take() {
-                    let _ = update.install(bytes);
+                // Windows installs through the handoff, which rechecks the downloaded installer.
+                #[cfg(not(windows))]
+                {
+                    let faber = app.state::<Faber>();
+                    update::discard_disallowed(app, faber.engine.settings().previews == Some(true));
+                    if let Some((update, bytes)) = lock(&faber.update).take() {
+                        let _ = update.install(bytes);
+                    }
                 }
             }
         });

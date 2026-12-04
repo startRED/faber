@@ -286,7 +286,7 @@ pub(crate) async fn request(h: &Host) -> Res<bool> {
 }
 
 /// The restart for a move happens only when it cuts nothing: no conversation working, no CLI or catalog install running.
-/// The shell's own close still keeps a draft (Electron's refused close cancels the restart).
+/// The shell's own close still keeps a draft.
 fn restart(working: bool, shell: &dyn Shell) -> bool {
     !working && !crate::installing() && shell.relaunch().is_ok()
 }

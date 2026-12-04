@@ -144,9 +144,7 @@ fn viewport(page: &mut Page, width: u32, height: u32) -> Result {
 /// the window is resized and the screen is loaded again.
 fn apply(page: &mut Page, c: &Config) -> Result {
     let patch = json!({ "language": c.language, "appearance": { "base": c.look, "textSize": c.size, "motion": c.motion } });
-    page.eval(&format!(
-        "(window.faberShell ?? window.__TAURI_INTERNALS__).invoke('save_settings', {{ patch: {patch} }}).then(() => true)"
-    ))?;
+    page.eval(&format!("window.__TAURI_INTERNALS__.invoke('save_settings', {{ patch: {patch} }}).then(() => true)"))?;
     viewport(page, c.width, c.height)?;
     page.reload()?;
     page.wait_for(

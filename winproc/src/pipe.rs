@@ -45,7 +45,6 @@ unsafe fn token_info(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> io::Resul
 pub(crate) struct User {
     /// A `TOKEN_USER`.
     user: Vec<usize>,
-    owner: Vec<usize>,
     /// The integrity level's relative id (Low 0x1000, Medium 0x2000, High 0x3000).
     integrity: u32,
     sandboxed: bool,
@@ -59,14 +58,13 @@ impl User {
             win(OpenProcessToken(process, TOKEN_QUERY, &mut token))?;
             let result = (|| {
                 let user = token_info(token, TokenUser)?;
-                let owner = token_info(token, windows_sys::Win32::Security::TokenOwner)?;
                 let label = token_info(token, TokenIntegrityLevel)?;
                 let sid = (*label.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid;
                 let count = *GetSidSubAuthorityCount(sid);
                 let integrity = if count == 0 { 0 } else { *GetSidSubAuthority(sid, u32::from(count) - 1) };
                 let container = token_info(token, TokenIsAppContainer)?;
                 let sandboxed = *container.as_ptr().cast::<u32>() != 0 || IsTokenRestricted(token) != 0;
-                Ok(User { user, owner, integrity, sandboxed })
+                Ok(User { user, integrity, sandboxed })
             })();
             CloseHandle(token);
             result
@@ -94,11 +92,6 @@ impl User {
     pub(crate) fn sid(&self) -> *mut core::ffi::c_void {
         // SAFETY: the buffer holds a TOKEN_USER written by GetTokenInformation, and lives as long as self.
         unsafe { (*self.user.as_ptr().cast::<TOKEN_USER>()).User.Sid }
-    }
-
-    pub(crate) fn owner_sid(&self) -> *mut core::ffi::c_void {
-        // SAFETY: this is the TOKEN_OWNER buffer returned by Windows and it lives as long as self.
-        unsafe { (*self.owner.as_ptr().cast::<windows_sys::Win32::Security::TOKEN_OWNER>()).Owner }
     }
 
     /// The same account, at this process's integrity or above, and in no sandbox.

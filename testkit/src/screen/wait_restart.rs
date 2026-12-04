@@ -240,9 +240,7 @@ fn restart(ctx: &mut Ctx) -> Result {
     conversation["choice"] = json!({"vendor":"claude", "model":"claude-haiku-5-5", "effort":"low"});
     std::fs::write(&file, conversation.to_string()).map_err(|e| e.to_string())?;
 
-    let wait_state = format!(
-        "(window.faberShell ?? window.__TAURI_INTERNALS__).invoke('state').then(s=>s.conversations.find(c=>c.id==='{ID}')?.waitingOn)"
-    );
+    let wait_state = format!("window.__TAURI_INTERNALS__.invoke('state').then(s=>s.conversations.find(c=>c.id==='{ID}')?.waitingOn)");
     let mut first = ctx.launch(Launch::default())?;
     same(first.page.eval(&wait_state)?, wait.clone(), "the original deadline loaded from disk")?;
     ctx.close(first.id)?;
@@ -280,7 +278,7 @@ fn restart(ctx: &mut Ctx) -> Result {
     ensure(webview && mb < 400.0, || format!("the native wait screen used {mb:.1} MB and renderer present was {webview}"))?;
 
     std::fs::write(ctx.sb.state.join("claude.signed-in"), "true").map_err(|e| e.to_string())?;
-    let check = "(window.faberShell ?? window.__TAURI_INTERNALS__).invoke('setup_check',{vendor:'claude'}).then(r=>r.account)";
+    let check = "window.__TAURI_INTERNALS__.invoke('setup_check',{vendor:'claude'}).then(r=>r.account)";
     same(second.page.eval(check)?, json!("signedIn"), "the fake CLI confirmed the separate test account")?;
     eventually("the fake model process to receive the resumed turn", Duration::from_secs(8), || turns(ctx) == Ok(1))?;
     let expected: Value = serde_json::from_str(include_str!("../../../tests/fixtures/claude/wait-restart.jsonl").lines().next().unwrap())
@@ -312,8 +310,7 @@ fn restart(ctx: &mut Ctx) -> Result {
     same(saved()?["messages"].clone(), complete["messages"].clone(), "reopening did not append a turn")?;
     same(turns(ctx)?, 1, "repeated confirmation did not dispatch a second model turn")?;
     ctx.notes.push(format!(
-        "{:?}: saved deadline expired between native processes, one synthetic turn across three launches, disconnected tree {mb:.1} MB",
-        crate::app::Shell::chosen()
+        "Tauri: saved deadline expired between native processes, one synthetic turn across three launches, disconnected tree {mb:.1} MB"
     ));
     Ok(())
 }

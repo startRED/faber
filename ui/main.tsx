@@ -1,8 +1,8 @@
-import { createEffect, createSignal, Show } from 'solid-js';
-import { Portal, render } from 'solid-js/web';
+import { createSignal, Show } from 'solid-js';
+import { render } from 'solid-js/web';
 import './fonts.css';
 import './styles.css';
-import { type AppEvent, api, failureOf, type StorageMoveProgress } from './api.ts';
+import { type AppEvent, api, type StorageMoveProgress } from './api.ts';
 import { App } from './App.tsx';
 import { ContextMenuHost } from './ContextMenu.tsx';
 import { installContextMenu } from './contextmenu.ts';
@@ -10,7 +10,6 @@ import { applyLook } from './appearance.ts';
 import { createFrameFeed } from './frame.ts';
 import { createInbox } from './inbox.ts';
 import { MovingTools } from './MovingTools.tsx';
-import { StartFailed } from './StartFailed.tsx';
 import { createHold, onQuiet, watchGames } from './quiet.ts';
 import { store } from './running.ts';
 
@@ -38,13 +37,8 @@ if (import.meta.env.MODE === 'test') {
 // a newer event. Every other event waits in the inbox until the app is drawn and takes them in order, so the end of a
 // turn that lands before then still reaches the conversation.
 const inbox = createInbox<AppEvent>();
-// Set once the shell stopped restarting a host that keeps failing: the start-failure screen covers everything. Only the
-// Electron shell sends `hostStopped` (`electron/main.ts`), with the code as `0xC0000135` or `1`; the app never sees it.
-const [stopped, setStopped] = createSignal<string>();
-type HostStopped = { type: 'hostStopped'; code: string };
-const isHostStopped = (e: unknown): e is HostStopped => (e as { type?: unknown } | null)?.type === 'hostStopped';
 // A tool move the person asked for runs while the host starts (host/src/storage_choice/storage_move.rs): its progress comes
-// before the snapshot can, and only the shells send it.
+// before the snapshot can.
 const [moving, setMoving] = createSignal<StorageMoveProgress>();
 type StorageMoveEvent = { type: 'storageMove'; progress: StorageMoveProgress };
 const isStorageMove = (e: unknown): e is StorageMoveEvent => (e as { type?: unknown } | null)?.type === 'storageMove';
@@ -52,8 +46,7 @@ const isStorageMove = (e: unknown): e is StorageMoveEvent => (e as { type?: unkn
 // into one and land together when the person comes back.
 const frame = createFrameFeed<AppEvent>((e) => {
   const raw: unknown = e;
-  if (isHostStopped(raw)) setStopped(raw.code);
-  else if (isStorageMove(raw)) setMoving(raw.progress.done ? undefined : raw.progress);
+  if (isStorageMove(raw)) setMoving(raw.progress.done ? undefined : raw.progress);
   else if (e.type === 'running') store.offer({ revision: e.revision, items: e.items });
   else inbox.push(e);
 });
@@ -65,13 +58,12 @@ const attention = (focused: boolean) => void api.quotaAttention(document.visibil
 window.addEventListener('focus', () => attention(true));
 window.addEventListener('blur', () => attention(false));
 document.addEventListener('visibilitychange', () => attention(document.visibilityState === 'visible'));
-// A host restarting while the screen starts fails these calls; they are asked again until they answer or the shell says
-// it stopped for good (`error.host.stopped`, R459), and only then does the start-failure screen replace the first frame. No
-// timer gives up: a first start can be slow (an antivirus reading the new sidecar), and only the shell knows it failed.
+// A host starting while the screen starts fails these calls; they are asked again until they answer. No timer gives up:
+// a first start can be slow while tools settle.
 async function boot() {
   await api.setClock(-new Date().getTimezoneOffset() * 60);
   const state = await api.state();
-  // Read before the first draw: a window that opens during the install at open paints its opening screen at once.
+  // Read the current progress for a window opening from the tray.
   const update = await api.updateStatus().catch(() => undefined);
   return { state, update };
 }
@@ -79,13 +71,11 @@ let booted: Awaited<ReturnType<typeof boot>> | undefined;
 // Over the first frame while a tool move holds the start; gone once the screen has its snapshot.
 const movingRoot = document.body.appendChild(document.createElement('div'));
 const stopMoving = render(() => <Show when={moving()}>{(progress) => <MovingTools progress={progress()} />}</Show>, movingRoot);
-for (let tries = 1; !booted && stopped() === undefined; tries++) {
+for (let tries = 1; !booted; tries++) {
   try {
     booted = await boot();
-  } catch (failure) {
-    const { key, detail } = failureOf(failure);
-    if (key === 'error.host.stopped') setStopped(String(detail ?? ''));
-    else await new Promise((done) => setTimeout(done, tries < 40 ? 250 : 1000));
+  } catch {
+    await new Promise((done) => setTimeout(done, tries < 40 ? 250 : 1000));
   }
 }
 stopMoving();
@@ -108,17 +98,11 @@ render(
   () => (
     <>
       <Show when={state}>{(initial) => !checksOnBoot && <App initial={initial()} update={update} inbox={inbox} />}</Show>
-      {/* Over the app when the host stops later, so its drafts stay where they are; the app beneath is inert meanwhile. */}
-      <Show when={stopped()}>{(code) => <Portal><StartFailed code={code()} /></Portal>}</Show>
       <ContextMenuHost />
     </>
   ),
   document.getElementById('root')!,
 );
-createEffect(() => {
-  const root = document.getElementById('root');
-  if (root) root.inert = stopped() !== undefined;
-});
 // The static first frame (ui/index.html) has done its job: the real screen is in the page now.
 document.getElementById('first')?.remove();
 

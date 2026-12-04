@@ -314,7 +314,7 @@ test('user-facing and notes-base read the real history', () => {
   }
 });
 
-test('Electron components count as shipped', async () => {
+test('desktop runtime directories count as shipped', async () => {
   const { SHIPS } = await import('./channel.mjs');
-  for (const dir of ['electron', 'installer', 'sidecar', 'update', 'src-tauri']) assert.ok(SHIPS.includes(dir), dir);
+  for (const dir of ['ui', 'engine', 'host', 'src-tauri']) assert.ok(SHIPS.includes(dir), dir);
 });

@@ -9,7 +9,7 @@
 //! `--first-user` enables the Tauri-only guard against external actions for the newcomer review.
 
 use faber_testkit::{
-    app::{Ctx, Paths, Shell},
+    app::{Ctx, Paths},
     page::css,
     screen::{projects_ui, start_settings, ux_audit},
     testbuild::build_for_run,
@@ -20,9 +20,6 @@ use std::io::{self, BufRead, Write};
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
-    if has("--first-user") && Shell::chosen() != Shell::Tauri {
-        return Err("the first-user guard requires the Tauri test build".into());
-    }
     if has("--codex") && has("--no-ai") {
         return Err("--codex cannot be combined with --no-ai".into());
     }

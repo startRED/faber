@@ -78,7 +78,7 @@ test('bad documents and Rust formatting stop expensive jobs before they start', 
   assert.match(preflight, /node scripts\/docs\.mjs/);
   assert.match(preflight, /cargo fmt --all --check/);
   assert.match(preflight, /needs\.changes\.outputs\.lints == 'true'/);
-  for (const name of ['check', 'app', 'electron-app', 'costs', 'docs']) {
+  for (const name of ['check', 'app', 'costs', 'docs']) {
     assert.match(job(name), /needs: \[changes, preflight\]/, `${name} waits for preflight`);
   }
   const gate = job('gate');
@@ -100,11 +100,6 @@ test('test-app jobs build only test assets and keep the production build in inde
   assert.match(job('app'), /cargo t --build-only/);
   assert.doesNotMatch(job('app'), /run: npm run build/);
   assert.match(job('check'), /run: npm run build/);
-  for (const name of ['electron-app', 'electron']) {
-    assert.match(job(name), /ELECTRON_SKIP_BINARY_DOWNLOAD: ''/);
-    assert.match(job(name), /run: npm ci/);
-    assert.match(job(name), /run: node node_modules\/electron\/install\.js/);
-  }
   const main = job('main');
   assert.match(main, /if ! git push origin "\$GITHUB_SHA:refs\/heads\/main"; then\n\s+#.*\n\s+git fetch --quiet origin main\n\s+if git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main; then exit 0; fi/);
   assert.doesNotMatch(main, /git push.*--force/);
@@ -169,12 +164,11 @@ test('main warms lint/app caches; Rust suites refresh their cache only when they
     ...[...ci.matchAll(/"os":"([a-z-]+)","part":"[^"]*","cache":"([a-z-]+)"/g)].map((m) => `${m[1]} ${m[2]}`),
     ...[...ci.matchAll(/\\"os\\":\\"([a-z-]+)\\",\\"part\\":\\"\$part\\",\\"cache\\":\\"([a-z-]+)\\"/g)].map((m) => `${m[1]} ${m[2]}`),
     ...(/\n {2}app:[\s\S]*?shared-key: app\n/.test(ci) ? ['windows-latest app'] : []),
-    ...(/\n {2}electron-app:[\s\S]*?shared-key: electron-app\n/.test(ci) ? ['windows-latest electron-app'] : []),
   ];
-  assert.equal(read.length, 5, read.join(', '));
+  assert.equal(read.length, 4, read.join(', '));
   assert.deepEqual([...new Set(warmed)].sort(), [...new Set(read.filter((key) => !key.endsWith(' rust')))].sort());
-  assert.equal(ci.match(/uses: Swatinem\/rust-cache@[0-9a-f]{40} # v2\b/g).length, 4, 'check, app, electron-app and warm');
-  assert.equal(ci.match(/save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/g).length, 3, 'check, app and electron-app save only on main');
+  assert.equal(ci.match(/uses: Swatinem\/rust-cache@[0-9a-f]{40} # v2\b/g).length, 3, 'check, app and warm');
+  assert.equal(ci.match(/save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/g).length, 2, 'check and app save only on main');
 });
 
 test('Windows COM updates stay on the minor line required by WebView2', () => {
@@ -220,12 +214,6 @@ test('a runner GitHub never provided retries once and never blames riders (41518
     await detect(github, context, core);
     assert.equal(unavailable, 'true', name);
   }
-  for (const name of ['electron-app', 'electron']) {
-    jobs[0].name = name;
-    await detect(github, context, core);
-    assert.equal(unavailable, 'false', 'advisory Electron jobs cannot fail the gate or blame riders');
-  }
-  assert.match(ci, /ELECTRON_BLOCKS_GATE: 'false'/);
   jobs[0].name = 'check (macos-latest, lints rust ui)';
   await retry(github, context, core, { env: { GITHUB_RUN_ATTEMPT: '1' } });
   assert.deepEqual(dispatched, { ...context.repo, workflow_id: 'ci.yml', ref: 'queue/pr-1', inputs: { runner_retry: 'true' } });

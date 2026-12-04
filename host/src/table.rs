@@ -779,9 +779,6 @@ table! {
     /// A theme file comes from other people, so an appearance is checked here before anything is saved.
     Write Ask fn save_settings(h, patch: Settings) -> SavedSettings [Failure] {
         let mut patch = patch;
-        if patch.extensions_developer_mode.is_some() {
-            return Err(Failure::key("error.host.badArgs"));
-        }
         if let Some(map) = &patch.appearance {
             patch.appearance = Some(look::validated(map)?.0.to_map());
         }
@@ -982,21 +979,6 @@ table! {
         h.engine.media_grant_web(&id, &url).await.map_err(|error| match error.retry_after {
             Some(seconds) => Failure::with(error.key, seconds.to_string()),
             None => Failure::key(error.key),
-        })
-    }
-    Read Screen fn media_clear(h) -> () {
-        h.engine.media_clear();
-        Ok(())
-    }
-    /// Bounded bytes for the Electron protocol, kept out of the screen's invoke surface.
-    Read Screen fn media_chunk(h, token: String, range: Option<String>) -> Value {
-        let engine = h.engine.clone();
-        Ok(match engine.media_read_route(&token, range.as_deref()).await {
-            Ok(chunk) => json!({
-                "type": chunk.kind, "body": base64::engine::general_purpose::STANDARD.encode(chunk.bytes),
-                "range": chunk.content_range,
-            }),
-            Err(error) => json!({"error": error.key, "length": error.length}),
         })
     }
     /// A conversation's tabs in Faber's browser, kept in its file, so the pane opens the front one again.
@@ -1205,12 +1187,6 @@ table! {
     Write Ask fn update_restart(h) -> () {
         h.shell.update_restart().await
     }
-    /// The screen saw the first input of the session (typing, a paste, a drop): from then on the install at open does not end
-    /// the window under it.
-    Read Screen fn input_seen(h) -> () {
-        h.shell.input_seen();
-        Ok(())
-    }
     /// The screen says whether any field holds an unsent draft (text or attachments); read when an install is decided.
     Read Screen fn draft_dirty(h, dirty: bool) -> () {
         h.shell.draft_dirty(dirty);
@@ -1285,9 +1261,8 @@ table! {
         tools::tools_in_use(h, id).await
     }
 
-    // What only a window answers: the front end that has one handles these itself, and any other answers `error.host.noWindow`.
-    // The browser pane's commands (`site_*`, `cookie_*`) are the exception: a shell whose pane lives behind the host (the sidecar
-    // of the Electron shell) gives the host its pane (`Host::set_pane`), and they reach it here.
+    // What only a window answers: the Tauri window handles these itself, and any other caller answers `error.host.noWindow`.
+    // The browser pane's commands (`site_*`, `cookie_*`) also sit here so every caller sees the whole list.
 
     /// Bring the window to a conversation.
     Window Ask fn show_conversation(h, id: String) -> () {
@@ -1313,39 +1288,6 @@ table! {
         h.pane()?.site_park(load, box_id).await
     }
     /// The person opens a page from a reply's card in the browser pane; it is that conversation's page from then on.
-    Window Screen fn site_extensions_mode(h, enabled: bool) -> bool {
-        let pane = h.pane().map_err(|_| "error.browser.extensionsUnavailable")?;
-        pane.extension_mode(enabled, || {
-            h.engine.save_settings(Settings { extensions_developer_mode: Some(enabled), ..Settings::default() }).map(drop)
-        }).await?;
-        Ok(enabled)
-    }
-    Window Screen fn site_extensions(h, id: String, action: String, folder: Option<String>) -> Value {
-        let pane = h.pane().map_err(|_| "error.browser.extensionsUnavailable")?;
-        pane.extensions_available().await?;
-        if h.engine.read_window(&id, 1).is_none() {
-            return Err("error.browser.extensionsFailed".into());
-        }
-        let (action, folder) = match (action.as_str(), folder) {
-            ("list", None) => ("list", None),
-            ("reload", Some(folder)) => ("reload", Some(folder)),
-            ("remove", Some(folder)) => ("remove", Some(folder)),
-            ("pick", None) => {
-                match picked(h.shell.pick_folder().await, "error.browser.extensionsFailed").map_err(|failure| failure.key)? {
-                    Some(path) => ("load", Some(path.into_os_string().into_string().map_err(|_| "error.browser.extensionsFailed")?)),
-                    None => ("list", None),
-                }
-            }
-            _ => return Err("error.host.badArgs".into()),
-        };
-        pane.extensions(&id, action, folder.as_deref()).await.map_err(|why| {
-            if matches!(why.as_str(), "error.browser.extensionsUnavailable" | "error.browser.extensionsDisabled") {
-                why
-            } else {
-                "error.browser.extensionsFailed".into()
-            }
-        })
-    }
     Window Screen fn site_open(h, id: String, url: String) -> bool {
         h.pane()?.site_open(id, url).await
     }
@@ -1398,19 +1340,15 @@ table! {
     Window Screen fn screen_ready(h) -> () {
         Err(NO_WINDOW.into())
     }
-    /// A page a reply drew gets its own address in the window's page server; the window answers all four.
+    /// A page a reply drew gets its own address in the window's page server; the Tauri window answers all three.
     Window Screen fn visual_open(h) -> String {
-        h.shell.visual_open()
+        Err(NO_WINDOW.into())
     }
-    Window Screen fn visual_page(h, id: String, revision: u64, document: String) -> visual::Prepared {
-        h.shell.visual_page(&id, revision, document, h.engine.visual_network())
+    Window Screen fn visual_page(h, id: String, revision: u64, document: String) -> Value {
+        Err(NO_WINDOW.into())
     }
     Window Screen fn visual_close(h, id: String) -> () {
-        h.shell.visual_close(&id)
-    }
-    /// The single-use bytes and CSP header of a prepared visual page, for the Electron shell's `faber-visual` scheme.
-    Window Screen fn visual_document(h, path: String) -> visual::Document {
-        h.shell.visual_document(&path)
+        Err(NO_WINDOW.into())
     }
 
     // Test builds only.
@@ -1418,7 +1356,7 @@ table! {
     /// No authored page can call this command; the screen snapshots the saved choice for each opened version.
     #[cfg(feature = "test-hooks")]
     Window Screen fn visual_policy(h) -> bool {
-        h.shell.visual_policy(h.engine.visual_network())
+        Err(NO_WINDOW.into())
     }
     /// The screen's checks send their result to `FABER_CHECKS_OUT`, written whole before the app ends.
     #[cfg(feature = "test-hooks")]

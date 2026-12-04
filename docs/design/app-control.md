@@ -90,7 +90,7 @@ The hidden renderer below stays for what the table does not cover and for checki
 
 ## The hidden renderer
 
-`browse` accepts `app: "faber-live"` or `app: "faber-test"` explicitly. This is a conversation-owned hidden renderer of the actual shipped UI, supported by Electron and Windows Tauri and connected to that instance's host, not a desktop controller or the person's main renderer. Test targets require a test instance with its own data directory; this tool does not create test data isolation or launch another installed app. Other developed web apps still use their local `url` in the browser pane. Unsupported native applications need a separate supported adapter and are not claimed here.
+`browse` accepts `app: "faber-live"` or `app: "faber-test"` explicitly. This is a conversation-owned hidden renderer of the actual shipped UI, supported on Windows and connected to that instance's host, not a desktop controller or the person's main renderer. Test targets require a test instance with its own data directory; this tool does not create test data isolation or launch another installed app. Other developed web apps still use their local `url` in the browser pane. Unsupported native applications need a separate supported adapter and are not claimed here.
 
 Actions: `read` (default), `click`, `type`, `scroll`, `screenshot`, `close`. Read returns visible text and numeric refs for visible interactive elements. Click/type require a ref from that session's last read; disconnected, relabelled, obscured or offscreen elements are refused. Type validates an enabled editable field before any click and inserts text through Chromium. Text is capped at 2,000 characters. `up` reverses scroll. Optional `size: "720x900"` resizes only this hidden screen (300..2560 pixels per side; Faber supports desktop layouts from 720 pixels). Screenshots are fresh JPEG attachments in the existing browser reply. App content is untrusted data.
 
@@ -98,7 +98,7 @@ Every IPC call from this renderer, even a delayed effect after input returns, is
 
 The hidden renderer uses the instance's backend: live operations may change real data when agent policy permits. It is not an isolated copy of live data. One conversation renderer at a time, closed when its owning reply ends or stops, after 60 seconds without a call, explicitly on `close`, and at shutdown. No renderer exists before first use. Measured with the real first-run UI and a temporary host: Chromium working set rose from 62,488 KiB to 340,916 KiB (278,428 KiB increase). This excludes the Rust sidecar and is a one-shot working-set sample, not an idle-memory or CPU qualification. Offscreen drawing is capped at 10 frames per second. Existing browse restrictions, turn protections and installed-app debugging refusal remain in place. The hidden renderer never calls show/focus and does not show an OS window.
 
-Bootstrap state filters background command output and running rows to the authenticated caller's family. Its `by` identity is injected by the host; sequence arguments cannot forge it. Live event forwarding denies unknown and unrelated conversation payloads. Electron admits another conversation's stream only after the host authorizes opening it, and discards those subscriptions with the renderer.
+Bootstrap state filters background command output and running rows to the authenticated caller's family. Its `by` identity is injected by the host; sequence arguments cannot forge it. Live event forwarding denies unknown and unrelated conversation payloads.
 
 
 ## Tauri on Windows
@@ -128,8 +128,6 @@ The native proof also exercises actual UI at 1280 and 720 pixels, Person-operati
 Terminal messages (done, stopped or error) for the owning conversation close its renderer immediately; observed
 children do not revoke their parent's renderer. Idle timeout remains a fallback. Sustained CPU, timed idle expiry and
 forced-abort runtime qualification are not claimed by these receipts.
-
-Electron uses one reusable memory-only control profile, cleared before each owner opens it. Its asset protocol and CSP match the main screen; permissions, devices and downloads are denied. Test identity additionally requires an explicit data path outside the default data tree, resolving existing junctions and Windows case aliases.
 
 Native test identity rejects canonical data paths that equal, contain, or sit below the default data tree, including Windows case aliases and existing junction ancestors. Screen-only conversation-navigation and update notices target the main webview explicitly. A test-only storage canary can retain an incognito sibling on the same environment and compare sequential owners; it is not an installed command or agent capability.
 

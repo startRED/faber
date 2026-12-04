@@ -103,10 +103,6 @@ export function driverFlags(tasks, lang, build) {
   return [...(project ? ['--project-demo'] : chat ? [] : ['--first-run', '--no-ai']), '--first-user', '--lang', lang, ...(build ? ['--build'] : [])];
 }
 
-export function checkReviewShell(shell) {
-  if ((shell || '').toLowerCase() === 'electron') throw new Error('the first-user guard requires the Tauri test build');
-}
-
 /** Runs in the page: controls a person can see and reach, numbered, with their centre; text comes from the screenshot. */
 export const OBSERVE = `(() => {
   const vw = innerWidth, vh = innerHeight;
@@ -493,7 +489,6 @@ async function act(app, action, seen, size) {
 }
 
 async function main(args) {
-  checkReviewShell(process.env.FABER_TEST_SHELL);
   const tasks = selectTasks(args);
   const agent = option(args, '--agent', 'claude');
   const [width, height] = option(args, '--size', '720x480').split('x').map(Number);

@@ -94,19 +94,9 @@ fn the_command_line_lists_every_command_anything_but_the_screen_may_send() {
         let app_command = Host::exported().find(|command| command.name == name).unwrap();
         assert_eq!(app_command.reach, "person", "{name} is reserved for the person");
     }
-    for screen_only in [
-        "state",
-        "open",
-        "screen_ready",
-        "site_open",
-        "media_enter",
-        "media_grant",
-        "media_grant_web",
-        "media_release",
-        "media_leave",
-        "media_clear",
-        "media_chunk",
-    ] {
+    for screen_only in
+        ["state", "open", "screen_ready", "site_open", "media_enter", "media_grant", "media_grant_web", "media_release", "media_leave"]
+    {
         assert!(Host::exported().all(|c| c.name != screen_only), "`{screen_only}` is the screen's own");
     }
 }
@@ -262,7 +252,6 @@ async fn what_needs_a_window_says_so_and_a_link_that_is_not_web_is_refused_first
     assert_eq!(key(host.dispatch("visual_open", Value::Null).await), NO_WINDOW);
     assert_eq!(key(host.dispatch("visual_page", json!({ "id": "x", "revision": 1, "document": "<p>x</p>" })).await), NO_WINDOW);
     assert_eq!(key(host.dispatch("visual_close", json!({ "id": "x" })).await), NO_WINDOW);
-    assert_eq!(key(host.dispatch("visual_document", json!({ "path": "faber-visual://app/0.html" })).await), NO_WINDOW);
     assert_eq!(key(host.dispatch("open_link", json!({ "url": "https://example.com" })).await), NO_WINDOW);
     assert_eq!(key(host.dispatch("open_link", json!({ "url": "file:///C:/Windows" })).await), "error.link.web");
     assert_eq!(key(host.dispatch("add_project", Value::Null).await), NO_WINDOW);
@@ -286,8 +275,29 @@ async fn the_panes_window_commands_reach_the_pane_a_front_end_gives_the_host_and
             "{name}: the Tauri shell and the command line have no pane here"
         );
     }
-    let views = pane::Relay::new(Arc::new(|_| {}));
-    host.set_pane(pane::Pane::new(views, pane::EngineHome::new(|_| {}), Handle::current()));
+    struct DummyDriver;
+    impl pane::Driver for DummyDriver {
+        fn open(&self, _: pane::View, _: String) -> BoxFuture<'_, Res<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn close(&self, _: pane::View) {}
+        fn place(&self, _: pane::View, _: pane::Place) -> Res<()> {
+            Ok(())
+        }
+        fn load(&self, _: pane::View, _: String) -> BoxFuture<'_, Res<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn load_capture(&self, _: String, _: Vec<String>) -> BoxFuture<'_, Res<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn call(&self, _: pane::View, _: &'static str, _: Value) -> BoxFuture<'_, Res<Value>> {
+            Box::pin(async { Ok(Value::Null) })
+        }
+        fn clear(&self, _: pane::View) -> BoxFuture<'_, Res<()>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+    host.set_pane(pane::Pane::new(Arc::new(DummyDriver), pane::EngineHome::new(|_| {}), Handle::current()));
     let answers = [json!([]), json!([false, false]), json!(false)];
     for ((name, args), answer) in asks.iter().zip(answers) {
         assert_eq!(host.dispatch(name, args.clone()).await.unwrap(), answer, "{name}: the pane answers, with no page open");

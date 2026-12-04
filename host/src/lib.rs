@@ -1,7 +1,7 @@
-//! The commands Faber answers, in one table (R459). The window calls them, and so do the command line and the tests; each
-//! front end only carries a name and its arguments here and the answer back, so a rule lives once, in Rust, whichever shell
-//! draws the screen. A command's arguments are a JSON object with camelCase keys, as the screen's `ui/api.ts` sends them,
-//! and a failure is an error key (`error.*`), never a sentence.
+//! The commands Faber answers, in one table. The Tauri window calls them, and so do the command line and the tests; each
+//! front end only carries a name and its arguments here and the answer back, so a rule lives once, in Rust. A command's
+//! arguments are a JSON object with camelCase keys, as the screen's `ui/api.ts` sends them, and a failure is an error key
+//! (`error.*`), never a sentence.
 //!
 //! What only a window can do (dialogs, revealing a file, the tray, updating) is a method of [`Shell`], which the front end
 //! implements and a front end without a window leaves at its default, `error.host.noWindow`. The few commands that are
@@ -24,14 +24,11 @@ mod queues;
 pub mod reach;
 mod report;
 pub mod setup;
-pub mod sidecar;
 mod table;
 pub mod terminal;
 mod tools;
 pub mod tray;
 pub mod views;
-pub mod visual;
-pub mod wire;
 
 pub use failure::Failure;
 pub use feed::Feed;
@@ -199,8 +196,6 @@ pub trait Shell: Send + Sync + 'static {
     }
     /// Sends one event, as the screen receives it, to the window if there is one.
     fn emit(&self, _event: &Value) {}
-    /// Replaces the shell's external storage roots before the browser pane can load extensions from them.
-    fn storage_roots(&self, _roots: Vec<PathBuf>) {}
     /// How a tool move at start goes, before the engine answers anything: the screen shows it over its first frame.
     fn storage_move(&self, progress: MoveProgress) {
         self.emit(&json!({ "type": "storageMove", "progress": progress }));
@@ -273,34 +268,11 @@ pub trait Shell: Send + Sync + 'static {
     fn hold_install(&self) -> Res<Box<dyn Send>> {
         Ok(Box::new(()))
     }
-    /// The screen saw the first input of the session.
-    fn input_seen(&self) {}
     /// Whether any field on the screen holds something typed or attached and not sent.
     fn draft_dirty(&self, _dirty: bool) {}
     /// Whether a game or another full-screen app is in front.
     fn game_in_front(&self) -> bool {
         false
-    }
-    /// Opens a lease in the window's page server for a visual answer.
-    fn visual_open(&self) -> Res<String> {
-        Err(NO_WINDOW.into())
-    }
-    /// Prepares one single-use visual page under lease `id`.
-    fn visual_page(&self, _id: &str, _revision: u64, _document: String, _live: bool) -> Res<visual::Prepared> {
-        Err(NO_WINDOW.into())
-    }
-    /// Closes lease `id` and drops any unconsumed visual page.
-    fn visual_close(&self, _id: &str) -> Res<()> {
-        Err(NO_WINDOW.into())
-    }
-    /// Consumes a prepared visual page by its URL.
-    fn visual_document(&self, _path: &str) -> Res<visual::Document> {
-        Err(NO_WINDOW.into())
-    }
-    /// Whether the shell's native network filter for live visual pages is active.
-    #[cfg(feature = "test-hooks")]
-    fn visual_policy(&self, _live: bool) -> Res<bool> {
-        Err(NO_WINDOW.into())
     }
     /// The program is closing: release what the shell holds, such as the request to keep the PC awake.
     fn shut_down(&self) {}
@@ -433,8 +405,7 @@ pub struct Host {
     /// enough.
     loading_models: Arc<AtomicBool>,
     voice: Voice,
-    /// Faber's own browser pane, when the front end has views for it and answers the window commands of the pane through
-    /// the host (the Electron shell); none in the Tauri shell, which answers them itself, and in the command line.
+    /// Faber's own browser pane, when a host test wires one directly; the Tauri shell answers the pane's commands itself.
     pane: OnceLock<Arc<pane::Pane>>,
     asks: Mutex<ask::Book>,
     /// The sessions a test pretends are running, by conversation, with their mode (`live_mode`).
@@ -784,7 +755,6 @@ pub fn start(options: StartOptions, shell: Arc<dyn Shell>) -> std::io::Result<Ar
         ask: None,
     };
     let engine = Engine::begin_with_storage(opts, wiring.emitter(), storage_choice.configuration(&data_dir))?;
-    storage_choice.publish_roots(wiring.shell.as_ref());
     faber_engine::startup::mark("engine");
     engine.measure_unix_worker_memory();
     // A project's first request gets one cheap read before its agent starts (R574).
@@ -831,7 +801,7 @@ pub fn start(options: StartOptions, shell: Arc<dyn Shell>) -> std::io::Result<Ar
     }
     host.engine.watch_archive();
     host.engine.detect_claude_flags();
-    let (settling, log_dir) = (host.engine.clone(), data_dir.clone());
+    let settling = host.engine.clone();
     host.runtime.spawn_blocking(move || {
         // Work that went on by itself when Faber last closed goes on again (Keep going), once the accounts have had a
         // moment to be read; the temporary conversations it left go and the reports owed to leaders are queued first.
@@ -843,11 +813,6 @@ pub fn start(options: StartOptions, shell: Arc<dyn Shell>) -> std::io::Result<Ar
         // And a team leader the close cut off with no member left to wake it.
         settling.resume_cut_leaders();
         faber_engine::startup::mark("settled");
-        // Only a start that measures itself (the sidecar's) has marks to write.
-        let marks = faber_engine::startup::line();
-        if !marks.is_empty() {
-            faber_update::log_to(&log_dir, faber_update::STARTUP_LOG, "settled", &marks);
-        }
     });
     if let Some(codex) = clis.get(&Vendor::Codex) {
         host.load_models(codex.clone(), data_dir);

@@ -45,10 +45,6 @@ pub trait Home: Send + Sync + 'static {
     fn keep_live_picture(&self, _conversation: String, _part: Option<String>, _picture: Vec<u8>) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
     }
-
-    fn extensions_enabled(&self) -> BoxFuture<'_, bool> {
-        Box::pin(async { false })
-    }
     /// Checks a destination against the latest browser settings before the pane changes tabs or loads it.
     fn check_navigation(&self, url: String) -> BoxFuture<'_, Result<(), String>>;
     /// The block list to enforce for the lifetime of an automatic capture.
@@ -112,10 +108,6 @@ impl Home for EngineHome {
 
     fn keep_live_picture(&self, conversation: String, part: Option<String>, picture: Vec<u8>) -> BoxFuture<'_, bool> {
         self.with(move |engine| engine.keep_live_picture(&conversation, part.as_deref(), picture))
-    }
-
-    fn extensions_enabled(&self) -> BoxFuture<'_, bool> {
-        self.with(|engine| engine.settings().extensions_developer_mode == Some(true))
     }
 
     fn check_navigation(&self, url: String) -> BoxFuture<'_, Result<(), String>> {

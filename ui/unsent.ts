@@ -1,6 +1,5 @@
 import { createEffect, createSignal, onCleanup } from 'solid-js';
 import { api } from './api.ts';
-import { flushStorage } from './shell.ts';
 
 /** The fields that hold something the person has typed or attached and not sent yet. */
 const dirty = new Set<object>();
@@ -29,14 +28,6 @@ export function useDraft(unsent: () => boolean): void {
 /** What was typed and not sent, kept per field in the webview's storage, so a restart for an update (or a crash) loses nothing. */
 const KEPT = 'faber.unsent.';
 
-// A failed legacy import may retry after this field's new draft has already been sent or cleared.
-function resolveImport(key: string): void {
-  const imported = 'faber.tauri-drafts-imported';
-  const field = `${imported}.${key}`;
-  if (localStorage.getItem(field) === 'pending') throw new Error('Draft import pending');
-  if (localStorage.getItem(imported) !== '1' && localStorage.getItem(field) !== '1') localStorage.setItem(field, '1');
-}
-
 // The text a failed write could not save, by the same keys: a box that is built again (scrolling that loads earlier messages)
 // reads this before the storage, so stale text never comes back over newer text. Gone on the next successful write.
 const memory = new Map<string, string>();
@@ -47,7 +38,6 @@ export function kept(key: string): string {
   const newer = memory.get(key);
   if (newer !== undefined) return newer;
   try {
-    if (localStorage.getItem(`faber.tauri-drafts-imported.${key}`) === 'pending') return '';
     return localStorage.getItem(KEPT + key) ?? '';
   } catch {
     return '';
@@ -94,11 +84,8 @@ function written(key: string, ok: boolean): void {
 export function keep(key: string, text: string): boolean {
   if (forgotten.has(key) && text.trim()) return false;
   try {
-    // Empty hydration is not consumption; only new text or an existing/failed draft resolves the legacy field.
-    if (text !== '' || memory.has(key) || localStorage.getItem(KEPT + key) !== null) resolveImport(key);
     if (text.trim()) localStorage.setItem(KEPT + key, text);
     else localStorage.removeItem(KEPT + key);
-    flushStorage();
     memory.delete(key);
     written(key, true);
     return true;
@@ -246,7 +233,7 @@ export function keepAttachments(key: string, value: DraftAttachments, change: At
   let markerError = false;
   if (needed) {
     attachmentProtection(key, true);
-    try { resolveImport(key); localStorage.setItem(ATTACHED + key, change.forget ? 'forget' : removing ? 'remove' : '1'); flushStorage(); }
+    try { localStorage.setItem(ATTACHED + key, change.forget ? 'forget' : removing ? 'remove' : '1'); }
     catch { markerError = true; }
   }
   const textRemoved = change.forget ? keep(key, '') : true;
@@ -254,7 +241,6 @@ export function keepAttachments(key: string, value: DraftAttachments, change: At
   if (!needed) { releaseAttachmentCache(key); return Promise.resolve(true); }
   const save = (attachmentWrites.get(key) ?? Promise.resolve(true)).then(async () => {
     try {
-      resolveImport(key);
       if (!removing) {
         if (markerError) throw new Error('draft marker could not be saved');
         const record: StoredAttachments = {
@@ -266,7 +252,7 @@ export function keepAttachments(key: string, value: DraftAttachments, change: At
       } else {
         if (hadAttachments) await attachmentTransaction((store) => store.delete(key), 'readwrite');
         if (!textRemoved) throw new Error('draft text could not be removed');
-        if (attachmentVersions.get(key) === version) { localStorage.removeItem(ATTACHED + key); flushStorage(); }
+        if (attachmentVersions.get(key) === version) { localStorage.removeItem(ATTACHED + key); }
       }
       if (attachmentVersions.get(key) === version) {
         attachmentProtection(key, false);
@@ -344,24 +330,4 @@ export async function retryDraftRemovals(): Promise<boolean> {
 export function forgetDraft(key: string): Promise<boolean> {
   forgotten.add(key);
   return keepAttachments(key, emptyAttachments(), { text: '', forget: true });
-}
-
-/** Pending reads/writes and failed saves have their only current copy in this renderer, even after navigation. */
-function draftsSaved(): boolean {
-  return !memory.size && !attachmentWrites.size && !attachmentAppends.size && !attachmentOwners.size && !attachmentReaders.size;
-}
-
-export async function flushDrafts(): Promise<boolean> {
-  for (const [key, text] of memory) keep(key, text);
-  await Promise.allSettled([...attachmentWrites.values(), ...attachmentAppends.values()]);
-  flushStorage();
-  return draftsSaved();
-}
-
-/** Electron honours this refusal by hiding to the tray; a later close can release the renderer after storage recovers. */
-export function protectDraftClose(event: BeforeUnloadEvent): void {
-  if (draftsSaved()) return;
-  event.preventDefault();
-  event.returnValue = true;
-  void flushDrafts();
 }

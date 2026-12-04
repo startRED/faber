@@ -12,21 +12,17 @@
 //! The agent acts by the words a person sees (`act.js`, run inside the page); on a page that asks for a login, a captcha or a
 //! payment it may read and scroll but never click or type.
 //!
-//! A shell in another process makes its [`Driver`] with [`relay::Relay`], which orders its views over the wire.
-//!
 //! A shell makes a [`Pane`] over its [`Driver`] and a [`Home`], hands [`PaneBrowser`] to the engine, feeds the views' events to
 //! [`Pane::event`], and answers the window commands (`site_*`, `cookie_*`) with the methods of the same names.
 
 mod agent;
 mod driver;
-mod extensions;
 pub mod firefox;
 mod home;
 mod lifecycle;
 mod live_reload;
 mod person;
 mod pick;
-pub mod relay;
 mod rules;
 #[cfg(test)]
 mod tests;
@@ -34,7 +30,6 @@ mod tests;
 pub use agent::PaneBrowser;
 pub use driver::{Driver, PARKED, PARKED_SIZE, Place, View, ViewEvent};
 pub use home::{EngineHome, Home, PaneEvent};
-pub use relay::Relay;
 pub use rules::{allowed, allowed_url};
 
 use faber_engine::screens::Viewport;
@@ -68,7 +63,6 @@ pub struct Pane {
     opening: tokio::sync::Mutex<()>,
     /// Only one short-lived capture view can be open in the shell.
     picture_gate: tokio::sync::Mutex<()>,
-    extension_gate: Arc<tokio::sync::Mutex<()>>,
     /// The person is looking at the pane: it is theirs until they go back.
     looking: tokio::sync::watch::Sender<bool>,
     /// Held while an action of the agent changes the page: the person takes the pane only when it is over.
@@ -215,9 +209,8 @@ impl Pane {
     /// The first pane, with the agent's pane behind it.
     pub fn new(driver: Arc<dyn Driver>, home: Arc<dyn Home>, runtime: Handle) -> Arc<Pane> {
         let memos = Memos::default();
-        let extension_gate = Arc::new(tokio::sync::Mutex::new(()));
-        let behind = Pane::made(&driver, &home, &runtime, View::Behind, rules::BEHIND_IDLE, None, (memos.clone(), extension_gate.clone()));
-        let main = Pane::made(&driver, &home, &runtime, View::Main, rules::IDLE, Some(behind.clone()), (memos, extension_gate));
+        let behind = Pane::made(&driver, &home, &runtime, View::Behind, rules::BEHIND_IDLE, None, memos.clone());
+        let main = Pane::made(&driver, &home, &runtime, View::Main, rules::IDLE, Some(behind.clone()), memos);
         let _ = behind.front_of.set(Arc::downgrade(&main));
         main
     }
@@ -229,7 +222,7 @@ impl Pane {
         view: View,
         idle: Duration,
         behind: Option<Arc<Pane>>,
-        (memos, extension_gate): (Memos, Arc<tokio::sync::Mutex<()>>),
+        memos: Memos,
     ) -> Arc<Pane> {
         Arc::new(Pane {
             driver: driver.clone(),
@@ -244,7 +237,6 @@ impl Pane {
             noted: tokio::sync::watch::channel(0).0,
             opening: tokio::sync::Mutex::new(()),
             picture_gate: tokio::sync::Mutex::new(()),
-            extension_gate,
             looking: tokio::sync::watch::channel(false).0,
             acting: tokio::sync::Mutex::new(()),
             rounding: tokio::sync::Mutex::new(()),

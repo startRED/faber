@@ -23,10 +23,6 @@ on:
 # The repository default, written down; jobs that publish or land ask for their writes themselves.
 permissions: read-all
 
-# Most jobs do not start Electron, so npm ci skips its 100 MB binary.
-env:
-  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-
 # A newer push to the same pull request or queue branch makes its older run pointless. Pushes to the shared branches keep
 # every run, so main can follow the newest green commit of dev (R127) even while pushes keep coming.
 concurrency:
@@ -306,103 +302,6 @@ jobs:
             target/faber-test/debug/faber.exe
           if-no-files-found: error
 
-  # Electron follows the app plan and keeps its own cache and artifact.
-  electron-app:
-    needs: [changes, preflight]
-    if: needs.changes.outputs.app == 'true'
-    runs-on: windows-latest
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: ''
-      FABER_TEST_SHELL: electron
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: electron-app
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: npm ci
-      # Electron's package has no install lifecycle script; prepare its binary explicitly.
-      - run: node node_modules/electron/install.js
-      - run: cargo t --build-only
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: electron-test-app
-          retention-days: 1
-          path: |
-            target/debug/faber-test.exe
-            target/debug/fake-cli.exe
-            target/debug/examples/cache_probe.exe
-            target/faber-test/debug/faber-sidecar.exe
-            out/electron/
-            dist-test/
-          if-no-files-found: error
-
-  electron:
-    needs: [changes, electron-app]
-    if: always() && needs.changes.outputs.app == 'true' && needs.electron-app.result == 'success'
-    runs-on: windows-latest
-    # Reports without blocking until the Electron checks are steady (R459); remove with ELECTRON_BLOCKS_GATE.
-    continue-on-error: true
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: ''
-      FABER_TEST_SHELL: electron
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: node node_modules/electron/install.js
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: electron-test-app
-          path: .
-      - run: npm run test:electron
-      - id: ui
-        continue-on-error: true
-        run: rustup run stable ./target/debug/faber-test.exe --suite ui --prebuilt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: log-electron-ui
-          path: |
-            target/faber-test/shots/
-            target/faber-test/run.log
-          if-no-files-found: ignore
-      - id: memory
-        if: always()
-        continue-on-error: true
-        run: rustup run stable ./target/debug/faber-test.exe --suite screen --filter 'with no CLI running, Faber stays within its memory budget' --prebuilt
-      - name: Electron memory summary
-        if: always()
-        shell: pwsh
-        run: |
-          '### Electron memory (R125)' >> $env:GITHUB_STEP_SUMMARY
-          if (Test-Path target/faber-test/run.log) {
-            $lines = Select-String -Path target/faber-test/run.log -Pattern 'idle on the new conversation|MB is over the'
-            if ($lines) { $lines.Line | ForEach-Object { "- $_" >> $env:GITHUB_STEP_SUMMARY } }
-            else { 'No memory measurement was recorded.' >> $env:GITHUB_STEP_SUMMARY }
-          } else { 'No memory log was recorded.' >> $env:GITHUB_STEP_SUMMARY }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: log-electron-memory
-          path: |
-            target/faber-test/shots/
-            target/faber-test/run.log
-          if-no-files-found: ignore
-      - if: always() && (steps.ui.outcome != 'success' || steps.memory.outcome != 'success')
-        shell: pwsh
-        run: exit 1
-
   # How long each screen scenario took in the newest green runs, so the parts are dealt by today's seconds and not by a
   # table that ages (scripts/screen-costs.mjs, R165). It never fails: without the runs it hands on the table in the repo.
   costs:
@@ -486,7 +385,6 @@ jobs:
           - { os: windows-latest, cache: lints }
           - { os: macos-latest, cache: lints-ui }
           - { os: windows-latest, cache: app }
-          - { os: windows-latest, cache: electron-app }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -513,7 +411,6 @@ jobs:
             lints) cargo clippy --workspace --all-targets -- -D warnings; cargo clippy -p faber --features test-hooks -- -D warnings ;;
             lints-ui) cargo clippy --workspace --all-targets -- -D warnings; cargo clippy -p faber --features test-hooks -- -D warnings; cargo t --build-only ;;
             app) cargo t --build-only ;;
-            electron-app) ELECTRON_SKIP_BINARY_DOWNLOAD= node node_modules/electron/install.js; FABER_TEST_SHELL=electron cargo t --build-only ;;
           esac
 
   # Reuse the existing Ubuntu job for the Linux compile guard; no desktop libraries or app build are needed.
@@ -541,7 +438,7 @@ jobs:
   # for main below: every job passed, or the plan left it out on purpose.
   # A waiting queue run tested nothing, so it has no gate at all: a green one would let `land.mjs --finish` land it.
   gate:
-    needs: [changes, preflight, docs, check, app, screen, electron-app, electron]
+    needs: [changes, preflight, docs, check, app, screen]
     if: always() && needs.changes.result != 'skipped' && needs.changes.outputs.waits != 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -562,7 +459,6 @@ jobs:
                 ...repo, run_id: context.runId, filter: 'latest', per_page: 100,
               });
               for (const job of jobs) {
-                // Electron jobs are advisory while ELECTRON_BLOCKS_GATE is false below.
                 if (job.runner_id || job.steps?.length || !job.check_run_url ||
                     !/^(check \(|changes$|preflight$|docs$|costs$|app$|ui$|screen \()/.test(job.name)) continue;
                 const annotations = await github.paginate(github.rest.checks.listAnnotations, {
@@ -586,10 +482,6 @@ jobs:
           CHECK: ${{ needs.check.result }}
           APP: ${{ needs.app.result }}
           SCREEN: ${{ needs.screen.result }}
-          ELECTRON_APP: ${{ needs.electron-app.result }}
-          ELECTRON: ${{ needs.electron.result }}
-          # Electron coverage is still being brought up; report failures until its gaps are fixed.
-          ELECTRON_BLOCKS_GATE: 'false'
           PLAN_CHECK: ${{ needs.changes.outputs.check }}
           PLAN_APP: ${{ needs.changes.outputs.app }}
           PLAN_TESTED: ${{ needs.changes.outputs.tested }}
@@ -603,10 +495,6 @@ jobs:
           ok "$CHECK" "$PLAN_CHECK" || { echo "::error::check: $CHECK"; exit 1; }
           ok "$APP" "$PLAN_APP" || { echo "::error::app: $APP"; exit 1; }
           ok "$SCREEN" "$PLAN_TESTED" || { echo "::error::screen: $SCREEN"; exit 1; }
-          if [ "$ELECTRON_BLOCKS_GATE" = true ]; then
-            ok "$ELECTRON_APP" "$PLAN_APP" || { echo "::error::electron-app: $ELECTRON_APP"; exit 1; }
-            ok "$ELECTRON" "$PLAN_APP" || { echo "::error::electron: $ELECTRON"; exit 1; }
-          fi
           echo "Every required part the plan chose passed."
 
   # main follows every green dev commit on its own (R127), so nobody has to remember to move it.

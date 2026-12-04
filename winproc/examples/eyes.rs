@@ -767,27 +767,9 @@ mod eyes {
         record(report, &[case.name, &window, &tree, &picture, &action])
     }
 
-    fn measure_suite(out: &Path, electron: PathBuf, desktop: &[u16], observe: &dyn Fn() -> Snapshot) -> Result<()> {
+    fn measure_suite(out: &Path, desktop: &[u16], observe: &dyn Fn() -> Snapshot) -> Result<()> {
         let _runtime = Runtime::start()?;
         let temp = tempfile::tempdir()?;
-        let app = temp.path().join("electron-app");
-        fs::create_dir_all(app.join("profile"))?;
-        fs::write(app.join("index.html"), HTML)?;
-        fs::write(app.join("package.json"), r#"{"name":"faber-eyes-fixture","version":"1.0.0","main":"main.js"}"#)?;
-        fs::write(
-            app.join("main.js"),
-            r#"
-const { app, BrowserWindow } = require('electron');
-const path = require('node:path');
-app.setPath('userData', path.join(__dirname, 'profile'));
-app.commandLine.appendSwitch('force-renderer-accessibility');
-app.whenReady().then(() => {
-    const window = new BrowserWindow({ width: 640, height: 420 });
-    window.loadFile(path.join(__dirname, 'index.html'));
-});
-app.on('window-all-closed', () => app.quit());
-"#,
-        )?;
         let mut profile = OsString::from("--user-data-dir=");
         profile.push(temp.path().join("edge-profile"));
         let classic = classic_exe();
@@ -815,14 +797,6 @@ app.on('window-all-closed', () => app.quit());
                 args: vec![],
                 title: "",
                 action: Action::Invoke("num1Button"),
-            },
-            Case {
-                name: "Electron",
-                file: "electron",
-                program: electron.canonicalize().map_err(Into::into),
-                args: vec![app.into_os_string()],
-                title: WEB_TITLE,
-                action: Action::Invoke("Eyes button"),
             },
             Case {
                 name: "Browser (Edge, or Chrome without it)",
@@ -859,7 +833,7 @@ app.on('window-all-closed', () => app.quit());
         Ok(())
     }
 
-    fn suite(out: PathBuf, electron: PathBuf) -> Result<()> {
+    fn suite(out: PathBuf) -> Result<()> {
         fs::create_dir_all(&out)?;
         let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let name = wide(format!("{DESKTOP_PREFIX}{}-{time}", std::process::id()));
@@ -874,7 +848,7 @@ app.on('window-all-closed', () => app.quit());
             let (reply, replies) = mpsc::sync_channel(0);
             let worker = scope.spawn(move || {
                 unsafe { SetThreadDesktop(HDESK(desktop_raw as *mut _))? };
-                measure_suite(&out, electron, &name, &|| {
+                measure_suite(&out, &name, &|| {
                     request.send(()).expect("desktop observer is running");
                     replies.recv().expect("desktop observer replied")
                 })
@@ -914,7 +888,7 @@ app.on('window-all-closed', () => app.quit());
         let args: Vec<_> = args.iter().map(OsString::as_os_str).collect();
         let (command, rest) = args.split_first().ok_or(USAGE)?;
         match (command.to_str(), rest) {
-            (Some("suite"), [out, flag, electron]) if *flag == "--electron" => return suite(out.into(), electron.into()),
+            (Some("suite"), [out]) => return suite(out.into()),
             (Some("__draw"), []) => return draw_fixture(),
             _ => {}
         }
@@ -936,5 +910,5 @@ app.on('window-all-closed', () => app.quit());
         Ok(())
     }
 
-    const USAGE: &str = "Usage: eyes list | tree <hwnd> [--depth N] | picture <hwnd> <out.png> | invoke <hwnd> <name-or-id> | set <hwnd> <name-or-id> <text> | suite <out-dir> --electron <exe>";
+    const USAGE: &str = "Usage: eyes list | tree <hwnd> [--depth N] | picture <hwnd> <out.png> | invoke <hwnd> <name-or-id> | set <hwnd> <name-or-id> <text> | suite <out-dir>";
 }

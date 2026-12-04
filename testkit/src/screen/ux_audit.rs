@@ -113,7 +113,7 @@ fn both_ais(ctx: &mut Ctx) -> Result {
         let page = &mut app.page;
         page.wait_for(
             "the fake AI subscription",
-            &format!("(window.faberShell ?? window.__TAURI_INTERNALS__).invoke('state').then(s=>s.usage?.some(u=>u.vendor==='{vendor}' && !u.billingUnknown && !u.billedPerUse))"),
+            &format!("window.__TAURI_INTERNALS__.invoke('state').then(s=>s.usage?.some(u=>u.vendor==='{vendor}' && !u.billingUnknown && !u.billedPerUse))"),
         )?;
         let new = page.named("button", "side.new")?;
         page.click(&new)?;

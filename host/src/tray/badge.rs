@@ -1,6 +1,6 @@
 //! The badge: an amber circle with the number of questions that wait for the user, drawn at run time on the tray
-//! picture that fits the display. Plain functions of pixels, tested without a tray. The shell that draws the tray gets
-//! either the pixels (Tauri decodes the shipped picture itself) or, from the sidecar, a finished PNG per size.
+//! picture that fits the display. Plain functions of pixels, tested without a tray. Tauri decodes the shipped picture and
+//! draws the badge onto it.
 
 /// The amber that means "needs you", and the dark ink printed on it [tokens].
 const AMBER: [u8; 3] = [0xf2, 0xb1, 0x3c];
@@ -54,6 +54,7 @@ pub fn tray_png(side: u32) -> &'static [u8] {
 
 /// The pixels (RGBA, 8 bits), width and height of a PNG; None for a picture that is not 8-bit colour with or without
 /// alpha, or that does not decode.
+#[cfg(test)]
 fn decode(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND);
@@ -73,6 +74,7 @@ fn decode(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
 }
 
 /// A square RGBA picture as PNG bytes.
+#[cfg(test)]
 fn encode(rgba: &[u8], side: u32) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, side, side);
@@ -84,6 +86,7 @@ fn encode(rgba: &[u8], side: u32) -> Option<Vec<u8>> {
 
 /// The tray picture of `side` px as PNG bytes, with the badge for `needs_you` waiting items on it. The plain picture
 /// as shipped when nothing waits, and also when the badge cannot be drawn (the caller still has a picture to show).
+#[cfg(test)]
 pub fn tray_png_with_badge(side: u32, needs_you: usize) -> Vec<u8> {
     let plain = tray_png(side);
     let Some(c) = glyph(needs_you) else { return plain.to_vec() };

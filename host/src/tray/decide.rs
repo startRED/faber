@@ -1,6 +1,6 @@
 //! What the tray says and when it notifies: plain functions of the running list, the window's focus and the words the
 //! screen sent. Nothing here touches a window system, so all of it is tested without a tray, and whichever shell draws
-//! the tray (Tauri, or Electron through the sidecar) gets the same answers.
+//! the tray gets the same answers.
 
 use faber_engine::model::{RunState, RunningItem, Settings, Vendor};
 use faber_winproc::front::Rect;

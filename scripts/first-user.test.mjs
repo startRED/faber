@@ -15,11 +15,6 @@ const controls = [
   { role: 'input', name: 'Escreva aqui', x: 20, y: 20, disabled: true },
 ];
 
-test('the review refuses an unguarded Electron shell before launching', () => {
-  for (const shell of ['electron', 'ELECTRON']) assert.throws(() => firstUser.checkReviewShell(shell), /requires the Tauri test build/);
-  assert.doesNotThrow(() => firstUser.checkReviewShell(undefined));
-});
-
 test('a blocked action is labeled as a test restriction, not a product failure', () => {
   const text = report({ date: '2026-11-04', agent: 'test', size: { width: 720, height: 480 }, lang: 'en', findings: [], shots: 'shots',
     results: [{ task: { id: 'projects', goal: 'Find projects' }, outcome: 'blocked', steps: [] }] });

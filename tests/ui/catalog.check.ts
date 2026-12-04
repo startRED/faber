@@ -85,7 +85,6 @@ async function panel(options: Options = {}) {
   api.openLink = async (url) => { calls.links.push(url); };
   api.mcpServers = async () => [];
   api.toolsSearch = async (query) => { calls.search.push(query); if (options.failSearch) throw options.failSearch; return structuredClone(options.hits ?? []); };
-  api.inputSeen = async () => {};
   const root = document.createElement('div');
   root.style.cssText = 'position:fixed;left:0;top:0;width:720px;height:600px;display:flex;flex-direction:column';
   root.dataset.motion = 'reduced';
@@ -1000,7 +999,7 @@ check('catalog: the sidebar opens a browse-only tab and Chat unmounts it without
       appearance: { base: 'sala', ground: 'sala', accent: '#ffffff', textFont: 'archivo', textSize: 14, density: 1, corners: 1, motion: 'none', effects: { ambient: false, texture: false, glow: false } } } };
   initial.settings.appearance = initial.look.appearance;
   api.state = async () => initial; api.setClock = async () => {}; api.recents = async () => ({ folders: [], environments: [] });
-  api.notesSeen = async () => Number.MAX_SAFE_INTEGER; api.saveNotesSeen = async () => {}; api.inputSeen = async () => {};
+  api.notesSeen = async () => Number.MAX_SAFE_INTEGER; api.saveNotesSeen = async () => {};
   api.updateStatus = async () => ({ phase: 'none' }); api.onUpdate = async () => () => {};
   let started = 0; api.warm = async () => { started++; }; api.send = async () => { started++; return 'unused'; };
   api.commands = async () => []; api.promptHistory = async () => [];

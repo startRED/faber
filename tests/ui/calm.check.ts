@@ -178,7 +178,6 @@ check('calm: the unsent text is written on every change, so a crash right after 
     Storage.prototype.setItem = original;
     release(key);
     localStorage.removeItem(`faber.unsent.${key}`);
-    localStorage.removeItem(`faber.tauri-drafts-imported.${key}`);
   }
 });
 

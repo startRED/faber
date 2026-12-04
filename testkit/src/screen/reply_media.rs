@@ -388,7 +388,7 @@ fn lease_probe(id: &str) -> String {
     format!(
         r#"(() => {{
         const args = {{id:{}, path:'../clip.mp4'}};
-        const shell = window.faberShell ?? window.__TAURI_INTERNALS__;
+        const shell = window.__TAURI_INTERNALS__;
         return shell.invoke('media_grant', args).then(() => 'allowed', err => err.key ?? err);
     }})()"#,
         json!(id)
