@@ -285,9 +285,12 @@ check('subagent step: a running helper is its own row in the reply, apart from t
     equal(row().querySelector('b')!.textContent, 'Find file defining load_config');
     equal(row().querySelector('.agent-meta')!.textContent, 'Explore · working · 1 step');
     ok(row().querySelector('.agent-now')?.textContent?.includes('load_config'), 'the main thread shows the helper current task');
+    // macOS measured 69.5 then 62.125 here while Windows holds: say what each part of the row measured.
+    const parts = () => [...row().children].map((el) => `${el.className}:${el.getBoundingClientRect().height.toFixed(2)}`).join(' ') + ` offset:${row().offsetHeight}`;
     const workingHeight = row().getBoundingClientRect().height;
+    const workingParts = parts();
     setMessage({ ...message(), tools: [OWN, AGENT, { ...GREP, ok: true }] });
-    equal(row().getBoundingClientRect().height, workingHeight, 'the row keeps its height between observed tool steps');
+    equal(row().getBoundingClientRect().height, workingHeight, `the row keeps its height between observed tool steps (working ${workingParts}; after ${parts()})`);
     ok(row().querySelector('.agent-now')?.textContent?.includes(t('agent.done')), 'the latest completed step is labelled honestly');
     root.style.width = '420px';
     setMessage({ ...message(), tools: [OWN, AGENT, { ...GREP, id: 'g2', input: { pattern: 'load_config ' + 'long-path/'.repeat(30) }, ok: true }] });

@@ -884,7 +884,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       closeSide(false);
       setByUser(true);
     }
-    queueMicrotask(() => column?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus());
+    // A view that already placed focus inside the column (Details on its current cause) keeps it: its own microtask can run
+    // before or after this one, and WebKit ran it first, so the tab took the focus back.
+    queueMicrotask(() => { if (!column?.contains(document.activeElement)) column?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus(); });
   }, { defer: true }));
   createEffect(on(() => current()?.id, (id) => {
     if (openedAgent() && openedAgent()!.conversationId !== id) showAgent(undefined);

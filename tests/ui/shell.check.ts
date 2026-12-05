@@ -414,8 +414,14 @@ check('shell: changing work area keeps narrow navigation open until a row, Escap
       const describe = (el: Element | null | undefined) => el ? `${el.tagName}.${el.className} "${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 55)}" visibility=${getComputedStyle(el).visibility} inert=${!!el.closest('[inert]')}` : 'none';
       stops.at(-1)!.focus();
       equal(document.activeElement, stops.at(-1), `the last stop accepts focus before Tab: actual ${describe(document.activeElement)}; last ${describe(stops.at(-1))}`);
+      // macOS once put focus on Close here while Windows passes: name every focus move and the stops by tabIndex too.
+      const moves: string[] = [];
+      const heard = (e: FocusEvent) => moves.push(describe(e.target as Element));
+      document.addEventListener('focusin', heard, true);
       key('Tab');
-      equal(document.activeElement, stops[0], `Tab wraps inside the overlay: actual ${describe(document.activeElement)}; first ${describe(stops[0])}; last ${describe(stops.at(-1))}`);
+      document.removeEventListener('focusin', heard, true);
+      const byIndex = stops.map((el) => `${el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 20)}:${el.tabIndex}`).join(', ');
+      equal(document.activeElement, stops[0], `Tab wraps inside the overlay: actual ${describe(document.activeElement)}; first ${describe(stops[0])}; last ${describe(stops.at(-1))}; moves ${moves.join(' > ') || 'none'}; stops ${byIndex}`);
       key('Tab', { shiftKey: true });
       equal(document.activeElement, stops.at(-1), 'Shift+Tab wraps back');
       key('Escape'); await settle(30);
