@@ -95,8 +95,9 @@ impl Engine {
 
 pub(super) fn session_lost(message: &str) -> bool {
     let m = message.to_ascii_lowercase();
-    // Codex: `thread/resume` of a thread with no rollout file. Claude Code: `--resume` of a session it never saved.
-    m.contains("no rollout found") || m.contains("no conversation found")
+    // Codex: `thread/resume` of a thread with no rollout file, or one another writer still holds after the retry (the lock of
+    // an earlier runtime whose own commands still run). Claude Code: `--resume` of a session it never saved.
+    m.contains("no rollout found") || m.contains("no conversation found") || m.contains("already has an active writer")
 }
 
 impl Core {
@@ -547,6 +548,7 @@ mod tests {
     fn a_lost_session_is_told_from_other_failures() {
         assert!(session_lost("Codex thread failed: no rollout found for thread id 01a1"));
         assert!(session_lost("Claude Code stopped (exit 1). No conversation found with session ID: abc"));
+        assert!(session_lost("Codex thread failed: thread 01a24353-345d-7630 already has an active writer"));
         assert!(!session_lost("Codex thread failed: unauthorized"));
     }
 

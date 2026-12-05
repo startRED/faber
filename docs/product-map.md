@@ -397,6 +397,7 @@ Shared service health checks count only protocol messages from the service, incl
 Closing the last conversation preserves openings already queued on that connection and stops the idle service once its queue drains.
 A conversation arriving after the idle shutdown decision opens once on a fresh service with the same settings.
 After a thread's confirmed unload, a protected resume can reopen its saved history while other processes still keep the old copy's writer lease active.
+A resume refused because another writer still holds the thread (a turn that ended while its own command ran on) is opened again once; if the writer still holds it, that reply ends with a lost-session notice and the next message continues on a fresh thread with the earlier messages, instead of failing every turn. A thread that never answered moves to a fresh one silently. Checks: `engine-drivers/src/codex.rs` (`a_saved_thread_another_writer_still_holds_is_opened_again_before_it_fails`), `engine/src/engine/recovery.rs` (`session_lost`).
 Cancelling the last pending conversation also closes its unused service once the queue drains.
 When a service is already closed, its opening error reaches the conversation without blocking the engine.
 

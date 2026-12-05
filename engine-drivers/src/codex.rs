@@ -2841,10 +2841,18 @@ async fn serve(
                                 continue;
                             }
                             let detail = error["message"].as_str().map(String::from).unwrap_or_else(|| error.to_string());
-                            if release_subscription && error["code"] == -32600
+                            // The saved thread is still held: by a runtime this server is closing, or (`active writer`) by a writer
+                            // whose lock outlives its unload notice. Both are retried once, which only helps a short-lived lock; a
+                            // writer still running (a command left going in another runtime) ends in a fresh thread from the engine.
+                            let closing = release_subscription
+                                .then(|| detail.strip_prefix("thread ").and_then(|text| text.split_once(" is closing; retry ")))
+                                .flatten()
+                                .filter(|(_, retry)| matches!(*retry, "thread/resume after the thread is closed" | "after the thread is closed"))
+                                .map(|(id, _)| id);
+                            let held = closing.or_else(|| detail.strip_prefix("thread ").and_then(|text| text.strip_suffix(" already has an active writer")));
+                            if error["code"] == -32600
                                 && let Waiting::Thread(key, _) = kind
-                                && let Some((id, retry)) = detail.strip_prefix("thread ").and_then(|text| text.split_once(" is closing; retry "))
-                                && matches!(retry, "thread/resume after the thread is closed" | "after the thread is closed")
+                                && let Some(id) = held
                             {
                                 let unloading = by_id.get(id).and_then(|old| threads.get(old))
                                     .is_some_and(|t| matches!(t.native_release, NativeRelease::Pending { .. }));
@@ -5584,6 +5592,96 @@ mod rewind_tests {
         helpers.child(&json!({"method":"turn/completed", "params":{"threadId":"child","turn":{"id":"work","status":"completed"}}}));
         assert_eq!(helpers.writers(1), (vec![], false));
         assert_eq!(helpers.at_work(2), [("peer".into(), "work".into())]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_saved_thread_another_writer_still_holds_is_opened_again_before_it_fails() {
+        use tokio::io::AsyncWriteExt;
+        let (driver, script) = tokio::io::duplex(65536);
+        let (stdout, stdin) = tokio::io::split(driver);
+        let (read_pipe, mut input) = tokio::io::split(script);
+        let mut output = BufReader::new(read_pipe).lines();
+        let (tx, rx) = unbounded_channel();
+        let (sent, mut events) = unbounded_channel();
+        let sink = Arc::new(move |event| {
+            let _ = sent.send(event);
+        }) as EventSink;
+        let spawn: Spawner = Arc::new(|_, _, _| panic!("scripted driver must not spawn a process"));
+        let opts = CodexServerOptions {
+            permissions: Permissions::FullAccess,
+            cli: crate::cli::Cli { command: "unused".into(), prefix: vec![] },
+            cwd: PathBuf::new(),
+            area: Area::Project,
+            user_hooks: true,
+            windows: false,
+            spawn,
+            tools: Default::default(),
+        };
+        let p = proc::Proc { stdin: Box::new(stdin), stdout: Box::new(stdout), stderr: None, child: None, contained: None };
+        let server = tokio::spawn(serve(Ok(p), opts, rx, Arc::new(AtomicBool::new(true)), Arc::new(Mutex::new(()))));
+        macro_rules! read {
+            () => {{
+                loop {
+                    let message: Value = serde_json::from_str(&output.next_line().await.unwrap().unwrap()).unwrap();
+                    if message["method"] != "skills/list" {
+                        break message;
+                    }
+                }
+            }};
+        }
+        macro_rules! write {
+            ($message:expr) => {
+                input
+                    .write_all(
+                        format!(
+                            "{}
+",
+                            $message
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap()
+            };
+        }
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let init = read!();
+            write!(json!({"id":init["id"],"result":{"userAgent":"faber/0.166.0"}}));
+            assert_eq!(read!()["method"], "initialized");
+            let mut saved = thread(sink.clone()).params;
+            saved.resume = Some("member".into());
+            let open = |key| ServerCommand::Open {
+                key,
+                thread: Box::new(saved.clone()),
+                sink: sink.clone(),
+                tools: None,
+                identity: None,
+                before_turn: None,
+                native_fork: None,
+            };
+            tx.send(open(1)).unwrap();
+            let resume = read!();
+            assert_eq!((resume["method"].as_str(), resume["params"]["threadId"].as_str()), (Some("thread/resume"), Some("member")));
+            // The lock of the member's earlier runtime outlives its unload notice: the open is tried once more.
+            write!(json!({"id":resume["id"],"error":{"code":-32600,"message":"thread member already has an active writer"}}));
+            let again = read!();
+            assert_eq!((again["method"].as_str(), again["params"]["threadId"].as_str()), (Some("thread/resume"), Some("member")));
+            while let Ok(event) = events.try_recv() {
+                assert!(!matches!(event, EngineEvent::Error { .. }), "a held thread is opened again before any error");
+            }
+            // Still held: the error reaches the engine, which opens a fresh thread (`recovery::session_lost`).
+            write!(json!({"id":again["id"],"error":{"code":-32600,"message":"thread member already has an active writer"}}));
+            loop {
+                if let EngineEvent::Error { message, fatal: true } = events.recv().await.unwrap() {
+                    assert!(message.contains("already has an active writer"), "{message}");
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the held thread was not retried and then reported");
+        drop(tx);
+        server.abort();
     }
 
     #[tokio::test(start_paused = true)]
