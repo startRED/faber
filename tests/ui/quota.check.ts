@@ -156,7 +156,9 @@ check('quota: a recent reading shows the share as read while still counting; onl
       const line = s.host.querySelector<HTMLElement>('.usage .vendor')!;
       equal(line.querySelector('.share')?.textContent, free, 'the sidebar line');
       ok(line.title.includes('ainda contando') && line.querySelector('.sr')?.textContent === 'ainda contando', `the marker stays beside the number: ${line.title}`);
-      equal(host.querySelector('.acct[data-vendor="codex"] .urow .share')?.textContent, `${used} ainda contando`, 'Settings still reports used quota');
+      host.querySelector<HTMLButtonElement>('.acct[data-vendor="codex"] .acct-head button[aria-expanded]')!.click();
+    await tick();
+    equal(host.querySelector('.acct[data-vendor="codex"] .urow .share')?.textContent, `${used} ainda contando`, 'Settings still reports used quota');
     } finally { s.dispose(); dispose(); host.remove(); }
   }
 });
@@ -180,6 +182,8 @@ check('quota: missing readings explain where to check the limit', () => signedIn
     await tick();
     ok(s.host.querySelector('.usage .vendor')!.textContent!.includes(t('side.usage')), s.text());
     ok(!s.host.querySelector('.usage .meter'), 'no empty bar for an unknown reading');
+    host.querySelector<HTMLButtonElement>('.acct[data-vendor="codex"] .acct-head button[aria-expanded]')!.click();
+    await tick();
     ok(host.textContent!.includes(t('quota.unavailable')), host.textContent!);
     ok(!host.querySelector('.acct[data-vendor="codex"] .meter'), 'no empty bar in Settings');
   } finally { s.dispose(); dispose(); host.remove(); }
@@ -194,6 +198,8 @@ check('quota: Settings spells out the estimate and the age, behind the Details o
   const dispose = render(() => createComponent(Settings, props), host);
   try {
     ok(!host.textContent!.includes('Atualizado há 4 min'), 'the notes are closed until Details opens');
+    host.querySelector<HTMLButtonElement>('.acct[data-vendor="codex"] .acct-head button[aria-expanded]')!.click();
+    await tick();
     host.querySelector<HTMLButtonElement>('#acct-codex-details')!.click();
     await tick();
     const text = host.textContent!;
@@ -213,6 +219,8 @@ check('quota: Settings gives each window its own age, never the newest one', asy
     quotas: { ...quotas, 'codex:five_hour': { vendor: 'codex' as const, window: 'five_hour', used: 0.1, resetsAt: NOW / 1000 + 3600 } }, now: NOW, usage: two, onClose: () => {}, onSave: async () => true, onOpenSetup: () => {} } as unknown as Parameters<typeof Settings>[0];
   const dispose = render(() => createComponent(Settings, props), host);
   try {
+    host.querySelector<HTMLButtonElement>('.acct[data-vendor="codex"] .acct-head button[aria-expanded]')!.click();
+    await tick();
     host.querySelector<HTMLButtonElement>('#acct-codex-details')!.click();
     await tick();
     const ages = [...host.querySelectorAll('.wnote .age')].map((e) => e.textContent);

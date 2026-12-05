@@ -73,6 +73,8 @@ fn helper_controls(ctx: &mut Ctx, width: u32) -> Result {
     let draft = "Keep this conversation's draft.";
     let composer = page.labelled("composer.message")?;
     page.fill(&composer, draft)?;
+    // The lead's row arrives after the helper's and pushes it down: a click aimed before that lands on the lead.
+    page.wait_visible(&css("article .team .team-lead"))?;
     page.click(&helper)?;
     let helper_box = css("#running .side-write textarea");
     page.wait_visible(&helper_box)?;

@@ -484,7 +484,7 @@ check('thread: with Auto the model name shows as soon as it is chosen, while the
     equal(live(), null, 'once chosen the live row is gone');
     ok(root.querySelector('.faber-act')!.textContent!.includes('Haiku 5.5'), 'and the pick takes its place');
     equal(header().querySelector('em'), null, 'after choosing the reason is the tooltip');
-    equal(header().textContent, `Haiku 5.5· ${t('answer.effort.medium')}`, 'the header is the mark, the model and its effort');
+    equal(header().textContent, `Haiku 5.5· ${t('effort.medium')}${t('answer.effort.medium')}`, 'the header is the mark, the model and its effort');
     ok(header().title.includes(t('reason.routing')), `the reason is in the tooltip: ${header().title}`);
     equal(header().getBoundingClientRect().height, choosing, 'and the header keeps its height');
     setMessage({ ...message(), text: 'Sunlight cont' });

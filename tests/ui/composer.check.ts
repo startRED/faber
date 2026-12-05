@@ -149,9 +149,10 @@ check('composer: access choices show what each allows, preserve the current mode
       document.body.append(root);
       const [mode, setMode] = createSignal<PermissionMode>('plan');
       let sends = 0;
+      let settings = 0;
       const dispose = render(() => createComponent(Composer, {
         vendors: ['codex'], options: [], choice: { vendor: 'auto' }, busy: false, placeholder: '',
-        get mode() { return mode(); }, onMode: setMode,
+        get mode() { return mode(); }, onMode: setMode, onSettings: () => { settings++; },
         onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => { sends++; },
       }), root);
       try {
@@ -163,7 +164,10 @@ check('composer: access choices show what each allows, preserve the current mode
         await frames(2);
         const modes = ['plan', 'ask', 'acceptEdits', 'auto', 'dontAsk'] as const;
         const options = [...root.querySelectorAll<HTMLElement>('.permission-chip [role="option"]')];
-        const menu = root.querySelector<HTMLElement>('.permission-chip [role="listbox"]')!;
+        const menu = root.querySelector<HTMLElement>('.permission-chip .st-menu')!;
+        equal(menu.querySelector('.st-menu-head')?.textContent, t('access.title'), `${language}: the menu has its title`);
+        equal(menu.querySelector('.st-menu-foot span')?.textContent, t('access.applies'));
+        ok(menu.getBoundingClientRect().left <= button.getBoundingClientRect().left + 1 || menu.getBoundingClientRect().right >= root.querySelector('.composer')!.getBoundingClientRect().right - 1, 'the menu starts at the chip, or ends at the composer when it would not fit');
         deepEqual(options.map((o) => o.querySelector('b')!.textContent), modes.map((m) => t(`set.permissions.${m}`)));
         deepEqual(options.map((o) => o.querySelector('small')!.textContent), modes.map((m) => t(`set.permissions.${m}.line`)));
         equal(options.find((o) => o.getAttribute('aria-selected') === 'true')!.querySelector('b')!.textContent, t('set.permissions.plan'));
@@ -192,6 +196,12 @@ check('composer: access choices show what each allows, preserve the current mode
         button.click();
         root.querySelectorAll<HTMLElement>('[role="option"]')[1]!.click();
         equal(mode(), 'ask', 'pointer selection uses the same mode values');
+        button.click();
+        await frames(2);
+        root.querySelector<HTMLButtonElement>('.st-menu-foot button')!.click();
+        equal(settings, 1, 'the footer opens the Settings page of the mode');
+        equal(button.getAttribute('aria-expanded'), 'false');
+        settings = 0;
       } finally { dispose(); root.remove(); }
     }
   } finally { useLanguage('en'); }
@@ -379,6 +389,11 @@ check('composer: the conversation model menu explains Auto and applies a searcha
     chip.click();
     await frames(2);
     ok(root.querySelector('.model-content .seg-ctl button[aria-pressed="true"]'));
+    equal(root.querySelector('.model-content > header b')?.textContent, t('model.conversation'));
+    ok(root.querySelector('.model-content > header .model-find > svg'), 'the search has its magnifier');
+    equal(root.querySelector('.model-content .model-sub')?.textContent, t('model.examples'));
+    equal(root.querySelector('.model-efforts b')?.textContent, t('effort.of', { model: 'Claude Opus' }), 'the effort title names the model');
+    equal(root.querySelector('.model-efforts .seg-ctl')?.getAttribute('aria-labelledby'), root.querySelector('.model-efforts b')?.id);
   } finally { dispose(); root.remove(); }
 });
 

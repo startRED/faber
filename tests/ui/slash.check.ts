@@ -91,6 +91,9 @@ check('slash: App uses each AI\'s own or last list, refreshes on announcements a
     await settle();
     deepEqual(cli(), ['/context'], 'Claude uses this conversation\'s own list before its last list');
     ok(shown().includes('/btw'), 'the quick question is offered in an open conversation, as its head button is');
+    equal(root.querySelector('.mentions .mention-head')?.textContent, t('composer.suggested'), 'the command list has its head');
+    equal(root.querySelector('.mentions [role="option"] > svg'), null, 'a command has no icon in front');
+    equal(root.querySelector('.mentions [role="option"].on kbd + .mention-insert')?.textContent, t('composer.insert'), 'the first row says what Enter does');
     await select('Test-model');
     await settle();
     deepEqual(asked.at(-1), [conversation.id, 'codex'], 'the latest Claude answer cannot override the current choice');

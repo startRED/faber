@@ -147,10 +147,10 @@ fn natural_motion(ctx: &mut Ctx) -> Result {
           const thread = document.querySelector('.thread');
           const main = document.querySelector('.main');
           const opening = document.querySelector('.run-btn').getAttribute('aria-expanded') !== 'true';
-          const token = getComputedStyle(main).getPropertyValue(opening ? '--dur-ui' : '--dur-exit').trim();
+          const token = getComputedStyle(main).getPropertyValue(opening ? '--dur-move' : '--dur-exit').trim();
           const configured = parseFloat(token) * (token.endsWith('ms') ? 1 : token.endsWith('s') ? 1000 : 1);
           if (!(configured > 0)) throw new Error('the column timing token must be positive');
-          const expected = Math.min(250, opening ? Math.max(150, configured) : configured);
+          const expected = opening ? Math.min(320, Math.max(150, configured)) : Math.min(250, configured);
           let duration;
           const samples = [];
           const sample = now => {
@@ -171,7 +171,7 @@ fn natural_motion(ctx: &mut Ctx) -> Result {
           };
           sample(performance.now()); document.querySelector('.run-btn').click();
           const started = performance.now();
-          const frame = now => { try { sample(now); if (now - started < 350) requestAnimationFrame(frame); else resolve({samples, expected, duration, opening}); } catch (error) { reject(error); } };
+          const frame = now => { try { sample(now); if (now - started < 400) requestAnimationFrame(frame); else resolve({samples, expected, duration, opening}); } catch (error) { reject(error); } };
           requestAnimationFrame(frame);
         })"#)?;
         let frames = samples["samples"].as_array().ok_or("missing frame samples")?;

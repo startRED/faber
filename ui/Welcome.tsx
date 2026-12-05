@@ -27,6 +27,17 @@ export function when(ms: number): string {
   return new Intl.DateTimeFormat(lang(), { day: 'numeric', month: 'short' }).format(ms);
 }
 
+/** How long ago, as the boards say it: "now", "12 min", "3 h", "yesterday", the weekday within a week, else the date. */
+export function since(ms: number, now = Date.now()): string {
+  const mins = Math.floor((now - ms) / 60_000);
+  if (mins < 1) return t('quota.age.now');
+  const days = Math.round((startOfDay(now) - startOfDay(ms)) / DAY);
+  if (days === 0) return mins < 60 ? t('home.age.min', { n: mins }) : t('home.age.hour', { n: Math.floor(mins / 60) });
+  if (days === 1) return new Intl.RelativeTimeFormat(lang(), { numeric: 'auto' }).format(-1, 'day');
+  if (days < 7) return new Intl.DateTimeFormat(lang(), { weekday: 'long' }).format(ms);
+  return new Intl.DateTimeFormat(lang(), { day: 'numeric', month: 'short' }).format(ms);
+}
+
 export function Welcome(props: {
   /** How the person asked to be called, if they did. */
   name?: string;
@@ -104,7 +115,12 @@ export function Welcome(props: {
           <section class="resume original-project" aria-labelledby="original-title">
             <h2 id="original-title">{t('projects.original')}</h2>
             <button type="button" class="btn ghost original-folder p-meta" title={project().path} onClick={props.onShowProject}>
-              <Icon name="folder" small /><span>{project().path}</span><span>{t('menu.openFolder')}</span><Icon name="right" small />
+              <Icon name="folder" small />
+              <span class="original-text">
+                <span class="original-path">{project().path}</span>
+                <span class="original-line">{t(project().separateCopies !== false && !props.gitReason ? 'projects.originalKept' : 'projects.originalDirect')}</span>
+              </span>
+              <span>{t('menu.openFolder')}</span><Icon name="right" small />
             </button>
           </section>
         )}</Show>
@@ -220,7 +236,7 @@ export function ResumeRow(props: { conversation: Summary; item?: RunningItem; wh
       </Show></span>
       <span class="t">{props.conversation.title}</span>
       <span class="s">
-        {props.where ? `${props.where} · ` : ''}{when(props.conversation.updatedAt)}
+        {props.where ? `${props.where} · ` : ''}{since(props.conversation.updatedAt)}
         <Show when={stateText()}>{(words) => <span class="resume-state">· {words()}</span>}</Show>
       </span>
     </button>

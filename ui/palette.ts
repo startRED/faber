@@ -9,6 +9,8 @@ export interface Entry<I = string> {
   label: string;
   hint?: string;
   keys?: string;
+  /** The hint is only searched, never drawn (a page of Settings: the heading already says where it lives). */
+  quiet?: boolean;
   /** The conversation waits for the person: its hint is amber. */
   need?: boolean;
   icon: I;

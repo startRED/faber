@@ -860,7 +860,7 @@ mod tests {
         assert_eq!(v["font-ui"], "\"IBM Plex Sans\",system-ui,sans-serif");
         assert_eq!((v["font-display"].as_str(), v["em-style"].as_str()), ("\"Newsreader\",Georgia,serif", "italic"));
         assert_eq!((v["fs-ui"].as_str(), v["fs-read"].as_str(), v["dens"].as_str()), ("15px", "16.5px", "0.8"));
-        assert_eq!((v["r-md"].as_str(), v["r-xs"].as_str()), ("19px", "10px"));
+        assert_eq!((v["r-md"].as_str(), v["r-xs"].as_str()), ("16px", "10px"));
         assert_eq!((v["grain"].as_str(), v["bench"].as_str()), ("0", "none"));
         assert_eq!(v["focus-light"], "0 0 0 0 transparent");
         assert_eq!((v["amb-beam"].as_str(), v["amb-loom"].as_str(), v["amb-flow"].as_str()), ("none", "none", "none"));

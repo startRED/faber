@@ -60,12 +60,14 @@ export function level(el: HTMLElement): string {
   return requested === 'full' && system.matches ? 'reduced' : requested;
 }
 
-const offsetOf = (el: HTMLElement) => el.matches('.side') ? 'translateX(calc(-1 * var(--motion-slide)))' : el.matches('.runcol') ? 'translateX(var(--motion-slide))' : el.matches('.shell, .settings, .scrim, .tour') ? 'none' : el.matches('.ask, .coach, .setup-card') ? 'translateY(var(--arrive-y)) scale(var(--motion-scale))' : 'translateY(var(--arrive-y))';
+const offsetOf = (el: HTMLElement) => el.matches('.side') ? 'translateX(calc(-1 * var(--motion-slide)))' : el.matches('.runcol') ? 'translateX(var(--motion-slide))' : el.matches('.shell, .settings, .scrim, .tour') ? 'none' : el.matches('.ask, .coach, .setup-card') ? 'translateY(var(--arrive-y)) scale(var(--motion-scale))' : el.matches('.mine') ? 'translateY(calc(2 * var(--arrive-y)))' : 'translateY(var(--arrive-y))';
 
 function play(el: HTMLElement, frames: Keyframe[], exit = false, delay = 0): Animation | undefined {
   const motion = level(el);
   if (motion !== 'full') return;
-  const duration = Math.min(250, exit ? millis(el, '--dur-exit', 180) : Math.max(150, millis(el, '--dur-ui', 220)));
+  // The side panel and the running column take the movement token (board: 320ms); everything else stays within 150 to 250ms.
+  const panel = !exit && el.matches('.side, .runcol');
+  const duration = panel ? Math.min(320, Math.max(150, millis(el, '--dur-move', 320))) : Math.min(250, exit ? millis(el, '--dur-exit', 180) : Math.max(150, millis(el, '--dur-ui', 220)));
   if (el.matches('.ask, .coach, .setup-card')) frames = frames.map((frame, i) => ({ ...frame, filter: (exit ? i === 0 : i !== 0) ? 'blur(0px)' : 'blur(var(--motion-blur))' }));
   // Large moving stages raster slowly with blurred shadows and rounded clipping; restore them at rest.
   if (el.matches('.runcol')) frames = frames.map((frame) => ({ ...frame, boxShadow: 'none', borderRadius: '0px' }));

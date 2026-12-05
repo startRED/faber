@@ -206,6 +206,7 @@ const ROWS: &str = r#"(() => {
   return { rows, meta: meta ? meta.textContent.trim() : '', title: meta?.title ?? '', scrolls: document.querySelector('.projects-stage')?.scrollHeight > document.querySelector('.projects-stage')?.clientHeight };
 })()"#;
 
+// The Original project row reads the path, one plain line on what it keeps, and Open folder.
 fn plain_rows_at_1280(ctx: &mut Ctx) -> Result {
     let mut app = start(ctx)?;
     app.page
@@ -232,7 +233,7 @@ fn plain_rows_at_1280(ctx: &mut Ctx) -> Result {
         ensure(row["lines"].as_u64().unwrap_or(9) <= 2, || format!("a row wraps awkwardly at 1280x800: {row}"))?;
     }
     let meta = state["meta"].as_str().unwrap_or_default();
-    ensure(!meta.contains("Fixture") && !meta.contains('<') && meta.split_whitespace().count() <= 6, || {
+    ensure(!meta.contains("Fixture") && !meta.contains('<') && meta.split_whitespace().count() <= 16, || {
         format!("the home shows raw repository facts: {meta}")
     })?;
     ensure(meta.contains(state["title"].as_str().unwrap_or_default()) && !state["title"].as_str().unwrap_or_default().is_empty(), || {

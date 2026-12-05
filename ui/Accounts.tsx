@@ -1,11 +1,11 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { api, type CheckResult, type ToolBreak, type Vendor, type VendorUsage } from './api.ts';
-import { Fold, Group, Opt } from './controls.tsx';
+import { Collapse, Fold, Group, Opt } from './controls.tsx';
 import { VendorMark } from './Glyphs.tsx';
 import { fromEngine, lang, money, percent, t } from './i18n.ts';
 import { vendorName } from './models.ts';
 import { animateList } from './motion.ts';
-import { accountLine, floorOnly, freshness, type Quotas, usageRows } from './sidebar.ts';
+import { accountLine, floorOnly, freshness, type Quotas, tightest, usageRows } from './sidebar.ts';
 import { ageWords, untilReset, windowName } from './Sidebar.tsx';
 
 // Settings, Accounts and limits: one card per AI with its state, its plan, one bar per quota window and Faber's own spend.
@@ -52,7 +52,7 @@ function PlanAsk(props: { vendor: Vendor }) {
 
 /** "What Auto learned": the one way back from what Auto took from the answers retried or kept on this PC. It sits with the
  * limits because Auto's picks follow them, and Auto has no section of its own. */
-function ForgetLearned() {
+export function ForgetLearned() {
   const [done, setDone] = createSignal(false);
   const [pending, setPending] = createSignal(false);
   const [error, setError] = createSignal<string>();
@@ -139,7 +139,9 @@ function notes(u: VendorUsage): string[] {
   return out;
 }
 
-function Card(props: { vendor: Vendor; check: CheckResult | 'failed' | undefined; shown: boolean; quotas: Quotas; usage?: VendorUsage[]; now: number }) {
+function Card(props: { vendor: Vendor; check: CheckResult | 'failed' | undefined; shown: boolean; quotas: Quotas; usage?: VendorUsage[]; now: number; onManage: () => void }) {
+  // A row of the page: name, state, quota and one action; the figures and notes open under it.
+  const [open, setOpen] = createSignal(false);
   const v = () => props.vendor;
   const line = () => accountLine(props.check);
   const u = () => props.usage?.find((x) => x.vendor === v());
@@ -155,30 +157,45 @@ function Card(props: { vendor: Vendor; check: CheckResult | 'failed' | undefined
   const warn = () => line() === 'connected' && !!u() && !billing() && WARN.has(u()!.state);
   return (
     <section class="st-card acct" data-vendor={v()} data-state={line()} aria-labelledby={`acct-${v()}-name`} ref={animateList}>
-      <header class="acct-head" ref={animateList}>
+      <header class="acct-head">
         <h3 class="vm" id={`acct-${v()}-name`}>
           <VendorMark vendor={v()} />
-          {shownName(v())}
+          <span class="acct-who">
+            <b>{shownName(v())}</b>
+            <span class="acct-pill" classList={{ on: line() === 'connected', warn: warn() }} title={u() && line() === 'connected' ? (billing() ? t(billing() === 'billed' ? 'usage.billedPerUse' : 'usage.authNeeded') : t(`usage.state.${u()!.state}`)) : undefined}>
+              {typeof props.check === 'object' && !props.check.installed ? t('set.notInstalled') : word()}
+            </span>
+            <Show when={props.shown && u()}>{(x) => <span class="acct-plan">{x().plan ? t('usage.plan', { plan: planName(x().plan!) }) : t('usage.planUnknown')}</span>}</Show>
+          </span>
         </h3>
-        <Show when={props.shown && u()}>{(x) => <span class="acct-plan">{x().plan ? t('usage.plan', { plan: planName(x().plan!) }) : t('usage.planUnknown')}</span>}</Show>
-        <span class="acct-pill" classList={{ on: line() === 'connected', warn: warn() }} title={u() && line() === 'connected' ? (billing() ? t(billing() === 'billed' ? 'usage.billedPerUse' : 'usage.authNeeded') : t(`usage.state.${u()!.state}`)) : undefined}>
-          {word()}
-        </span>
+        <Show when={line() === 'connected' && tightest(props.quotas, v(), props.now)}>
+          {(q) => <span class="acct-quota">{percent(Math.max(0, 1 - q().used))} {t('quota.free')}{q().resetsAt > 0 ? ` · ${t('usage.resets', { when: untilReset(q().resetsAt) })}` : ''}</span>}
+        </Show>
+        <Show
+          when={line() === 'connected' || !!u()}
+          fallback={<button type="button" class="btn" onClick={() => props.onManage()}>{typeof props.check === 'object' && !props.check.installed ? t('set.acct.install') : t('set.acct.setup')}</button>}
+        >
+          <button type="button" class="btn" aria-expanded={open()} aria-controls={`acct-${v()}-body`} onClick={() => setOpen(!open())}>{t('set.acct.view')}</button>
+        </Show>
       </header>
       <Show when={typeof props.check === 'object' && props.check.broken?.length ? props.check.broken : undefined}>
         {(broken) => <Broken vendor={v()} broken={broken()} />}
       </Show>
+      {/* The plan question needs an answer, so it stays out of the folded part. */}
+      <Show when={props.shown && u()?.askForPlan}>
+        <div class="acct-ask">
+          <PlanAsk vendor={v()} />
+        </div>
+      </Show>
+      {/* The plan Antigravity runs on is said where it is installed from, so it stays beside the row. */}
       <Show when={v() === 'gemini'}>
         <p class="acct-foot">{t('setup.antigravityPlan')}</p>
       </Show>
+      <Collapse open={open()}>
+      <div id={`acct-${v()}-body`}>
       <Show when={props.shown && u()}>
         {(x) => (
           <>
-            <Show when={x().askForPlan}>
-              <div class="acct-ask">
-                <PlanAsk vendor={v()} />
-              </div>
-            </Show>
             <div class="acct-rows" ref={animateList}>
               <For each={rows().filter((r) => r.window)}>
                 {(row) => {
@@ -250,6 +267,8 @@ function Card(props: { vendor: Vendor; check: CheckResult | 'failed' | undefined
           </>
         )}
       </Show>
+      </div>
+      </Collapse>
     </section>
   );
 }
@@ -268,7 +287,8 @@ export function AccountsSection(props: { vendors: Vendor[]; quotas: Quotas; usag
     }
   });
   return (
-    <>
+    <section class="st-group" aria-labelledby="set-acct-title">
+      <h3 class="st-title" id="set-acct-title">{t('set.group.yourAis')}</h3>
       <div class="acct-top">
         <p class="hint">{t('set.accountsHint')}</p>
         <button type="button" class="btn" data-restore="manage" onClick={() => props.onManage()}>
@@ -276,9 +296,8 @@ export function AccountsSection(props: { vendors: Vendor[]; quotas: Quotas; usag
         </button>
       </div>
       <For each={VENDORS}>
-        {(v) => <Card vendor={v} check={checks()[v]} shown={props.vendors.includes(v) || !!props.usage?.some((u) => u.vendor === v)} quotas={props.quotas} usage={props.usage} now={props.now} />}
+        {(v) => <Card vendor={v} check={checks()[v]} shown={props.vendors.includes(v) || !!props.usage?.some((u) => u.vendor === v)} quotas={props.quotas} usage={props.usage} now={props.now} onManage={props.onManage} />}
       </For>
-      <ForgetLearned />
-    </>
+    </section>
   );
 }

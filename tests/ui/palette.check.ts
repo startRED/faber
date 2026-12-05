@@ -13,6 +13,11 @@ const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 /** A key press on the window; false means the page stopped the browser's own action. */
 const press = (init: KeyboardEventInit, to: EventTarget = window) => to.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
 const ctrlK = () => press({ key: 'k', ctrlKey: true });
+/** "More" is a row like the others: it opens the rest of the empty box and keeps the box. */
+const more = async () => {
+  [...document.querySelectorAll<HTMLElement>('.pal-row')].find((r) => r.querySelector('.pal-t')!.textContent === t('palette.more'))!.click();
+  await settle();
+};
 
 const names = ['Plan the trip', 'Café menu', 'Fix the login', 'Tax papers', 'Garden notes', 'Old idea'];
 const conversations: Summary[] = names.map((title, i) => ({
@@ -99,18 +104,27 @@ check('palette: Ctrl+K opens one box (actions, recent conversations, Settings pa
     equal(document.querySelector('.pal')?.getAttribute('role'), 'dialog');
     const empty = options();
     equal(empty[0], t('side.new'), 'the actions come first, a new conversation at the top');
-    ok(empty.includes(t('run.toggle')) && empty.includes(t('palette.goArea', { area: t('area.catalog') })), 'with the rest of what the shell does');
+    equal(empty.indexOf(t('palette.more')), 6, 'six actions, then More');
+    equal(empty.includes(t('run.toggle')), false, 'the rest of what the shell does waits behind More');
     const first = empty.indexOf(names[0]!);
-    deepEqual(empty.slice(first, first + 5), names.slice(0, 5), 'then the latest five conversations, newest first');
-    equal(empty.includes(names[5]!), false, 'and no older one');
-    deepEqual(empty.slice(first + 5), [t('set.general'), t('set.appearance'), t('set.subscriptions'), t('set.nav.access'), t('set.nav.browser'), t('set.projects'), t('set.nav.notifications'), t('set.privacy')], 'then every page of Settings');
+    deepEqual(empty.slice(first, first + 3), names.slice(0, 3), 'then the latest three conversations, newest first');
+    equal(empty.includes(names[3]!), false, 'and no older one');
+    equal(empty.length - first - 3, 3, 'then three pages of Settings');
     deepEqual([...document.querySelectorAll('.pal-head')].map((h) => h.textContent), [t('palette.actions'), t('palette.conversations'), t('set.label')]);
+    // Nothing is lost: More shows the rest in the same box, and typing finds it without More.
+    await more();
+    const all = options();
+    ok(all.includes(t('run.toggle')) && all.includes(t('palette.goArea', { area: t('area.catalog') })), 'More shows the rest of what the shell does');
+    equal(all.includes(t('palette.more')), false, 'and goes away');
+    deepEqual(all.slice(all.indexOf(names[0]!), all.indexOf(names[0]!) + 5), names.slice(0, 5), 'the latest five conversations, newest first');
+    for (const page of [t('set.general'), t('set.appearance'), t('set.subscriptions'), t('set.nav.access'), t('set.nav.browser'), t('set.projects'), t('set.nav.notifications'), t('set.privacy')]) ok(all.includes(page), `${page} is a row`);
+    equal(document.querySelector('.pal-scrim') !== null, true, 'More keeps the box open');
     // Typing ranks over both areas, the projects and the actions.
     type('garden');
     deepEqual(options(), ['Garden app', 'Garden notes', 'Fix the login']);
     deepEqual([...document.querySelectorAll('.pal-head')].map((h) => h.textContent), [t('area.projects'), t('palette.conversations')], 'the kinds found keep their headings, the best match first');
     type('appear');
-    deepEqual(options(), [t('set.appearance')]);
+    deepEqual(options(), [t('set.appearance'), t('set.kindTheme')]);
     type('zzzz');
     equal(options().length, 0);
     ok(document.querySelector('.pal-none'), 'a search that finds nothing says so');
@@ -188,6 +202,7 @@ check('palette: a row shows its key or where it lives, a waiting conversation is
     equal(Math.round(row(t('side.new'))!.getBoundingClientRect().height), 36, 'a row is 36 px high');
     equal(hint(t('side.new'))?.textContent, keysOf('new'), 'an action shows the key that runs it without the box');
     equal(hint(t('side.hide'))?.textContent, keysOf('focus'));
+    await more();
     equal(hint(t('side.addProject')), null, 'an action without a key shows none');
     equal(hint('Café menu')?.textContent, `${t('area.chat')} · ${t('run.needsYou')}`);
     ok(hint('Café menu')!.classList.contains('need'), 'a conversation that waits for the person says so in amber');

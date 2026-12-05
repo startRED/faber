@@ -3,7 +3,7 @@ import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import { Empty } from '../../ui/Empty.tsx';
 import type { Summary } from '../../ui/api.ts';
-import { ResumeRow } from '../../ui/Welcome.tsx';
+import { ResumeRow, since } from '../../ui/Welcome.tsx';
 import { lang, t, useLanguage } from '../../ui/i18n.ts';
 import { de } from '../../ui/locales/de.ts';
 import { en } from '../../ui/locales/en.ts';
@@ -195,4 +195,32 @@ check('homes: the two helper entries of what is new each say only their own news
   // Only the second is about a project and the other AI; only the first is about a step in the answer.
   ok(!/project/i.test(en['notes.22.new']) && !/other AI/.test(en['notes.22.new']), 'the first is about helpers the AI starts');
   ok(/project/.test(en['notes.19.new']) && /other AI/.test(en['notes.19.new']) && !/step/.test(en['notes.19.new']), 'the second is about asking the other AI');
+});
+
+check('homes: a recent row reads project, how long ago and state in regular weight, and what waits for the person is said in amber', () => {
+  useLanguage('en');
+  const at = new Date(2026, 11, 4, 15, 0).getTime();
+  equal(since(at - 20_000, at), 'now');
+  equal(since(at - 12 * 60_000, at), '12 min');
+  equal(since(new Date(2026, 11, 4, 12, 0).getTime(), at), '3 h');
+  equal(since(new Date(2026, 11, 3, 12, 0).getTime(), at), 'yesterday');
+  equal(since(new Date(2026, 11, 1, 12, 0).getTime(), at), 'Tuesday', 'within a week the weekday');
+  const host = document.createElement('div');
+  host.dataset.motion = 'none';
+  for (const [name, value] of Object.entries(themes.css.base)) host.style.setProperty(`--${name}`, value);
+  document.body.append(host);
+  const summary = { id: 'r1', title: 'Login with Google', area: 'project', projectId: 'p1', updatedAt: Date.now() - 12 * 60_000 } as Summary;
+  const dispose = render(() => createComponent(ResumeRow, { conversation: summary, where: 'bakery', item: { conversationId: 'r1', state: 'needsYou', since: 0, permissions: [] } as never, onOpen: () => {} }), host);
+  try {
+    const meta = host.querySelector<HTMLElement>('.s')!;
+    ok(meta.textContent!.startsWith('bakery · 12 min'), `the row reads project and how long ago: ${meta.textContent}`);
+    ok(!/today|hoje/.test(meta.textContent!), 'no clock time');
+    equal(getComputedStyle(host.querySelector('.rrow .t')!).fontWeight, '400', 'the title is in regular weight');
+    equal(host.querySelector('.resume-state')!.textContent, `· ${t('run.needsYou')}`);
+    const state = getComputedStyle(host.querySelector('.resume-state')!).color;
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--amber-ink)';
+    host.append(probe);
+    equal(state, getComputedStyle(probe).color, 'a conversation that waits says so in amber');
+  } finally { dispose(); host.remove(); }
 });

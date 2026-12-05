@@ -15,10 +15,15 @@ See the [product map](../product-map.md) and [layout](layout.md) for data and wi
   A stop failure says so on its row and leaves retry available; an acknowledgement waits for the AI's end event.
   Finished rows leave when the conversation's turn ends, or immediately when they finish after it. The list updates
   by events, with no polling, new motion, console or terminal; closing the view releases its output elements.
-- The Changes tab and stage button appear when a project has changes. Each file shows known counts and opens
-  a line-numbered patch, one at a time. Loading, empty, binary and oversized files have distinct messages.
-  Failed reads offer retry. Incomplete results offer more files. Closing a file releases its patch and cancels
-  its entrance. Changes opened over the stage is modal and traps focus. Ending a turn refreshes the list.
+- The Changes tab and stage button appear when a project has changes. The pane is a split view: the changed files
+  on the left under a filter box (name, known counts, a "new" mark only when git says the file was added), the
+  selected file's line-numbered patch on the right. The first file is selected when the pane opens; a click or
+  Up, Down, Home and End select (the selected row is pressed at once), and only the selected file's patch is in the
+  DOM, so choosing another releases the last. A patch over 400 lines keeps only the lines in or near the view mounted between
+  two spacer paddings (fixed row height; the browser's find sees only mounted lines). When the pane is narrower than 560 px the list sits above the patch.
+  Loading, empty, binary and oversized files have distinct messages. Failed reads offer retry. Incomplete results
+  offer more files. Changes opened over the stage is modal and traps focus. Ending a turn refreshes the list.
+  Technical details keeps its own one-at-a-time accordion of the same files.
 - With changed files, the Changes head offers "Review" as its main action and a quieter "Review with security" beside it
   (R279). The actions wrap in a narrow column; they use the existing button states and reduced-motion rules. Each sends
   its localized request to the conversation's own agent through the message box's send path, so it queues while busy and
@@ -55,10 +60,10 @@ See the [product map](../product-map.md) and [layout](layout.md) for data and wi
   When the agent asks to install a tool from the catalog, the permission card is Faber’s own: a title ("Install <name> into Faber?"), the tool’s one-line purpose and one line with its kind, version, source repository and licence, always above the buttons (a tool server, or a plugin that brings one, adds a second calm line that it runs code on this PC), then "Allow once", "Always allow installs in this conversation" and Deny. Every word is the screen’s (the Catalog’s names and purposes); the agent writes none of them. It has the permission card’s look and motion, nothing new.
   Several questions are steps: a strip of their header words (a number, a tick once answered), one question open at a
   time in the same cell, so the card keeps one height; the others wait beside it and glide in from the side. Each answer
-  is a tile (radio or checkbox mark that fills with a tick, title, muted description of at most two lines, a small
+  is a tile (a number badge that fills amber when chosen, or a tick for several answers, title, muted description of at most two lines, a small
   "Recommended" badge), two columns when the card is 640 px wide or more and one below; the chosen tile gets the amber
   ring. A preview the agent drew sits beside the tiles (below in a narrow card) in a quiet monospace box that fades when
-  the tile in focus changes. Another answer is one quiet button that opens its field. The footer holds "n of m answered",
+  the tile in focus changes. A lone single-choice question with no drawing is answered by the click itself (a quiet hint says so and Send is left out until another answer is being written); the title is ink, amber stays on the card edge and icon. Another answer is one quiet button that opens its field. The footer holds "n of m answered",
   Skip and Send answers (amber, enabled once every question has an answer; the card of the offer of a bigger version opens with its first tile, the request as asked, already chosen, so it is enabled at once). Once answered the card, in the thread and in the column alike, folds away over the
   exit time while the thread closes up under it. Opacity reverses from its current value if answered during arrival; no entrance animation masks the exit, and the layout fold keeps the full exit time. Tiles and steps change colour over the fast time and the mark scales in
   from half size; under reduced motion everything is instant and the state is still carried by the filled mark, the ring

@@ -1791,7 +1791,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   const setupReceipt = () => (
     <Show when={area() === 'chat' && firstReceipt()}>
-      <FirstReceipt saved={firstReceipt()!} onSettings={() => openSettings('appearance')} />
+      <FirstReceipt saved={firstReceipt()!} vendors={state().vendors} onSettings={(section) => openSettings(section)} />
     </Show>
   );
   const restartForUpdate = () => void api.updateRestart().catch((err) => setSaveError(failureText(err)));
@@ -1814,6 +1814,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         onChoice={pickChoice}
         mode={state().settings.permissions ?? 'dontAsk'}
         onMode={(permissions) => saveSettings({ permissions })}
+        onSettings={() => openSettings('access')}
         busy={busy() && !loading()}
         helpers={helpersAtWork(current()?.messages)}
         locked={loading()}
@@ -2306,7 +2307,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
             </Show>
             <main class="main" classList={{ covered: catalogOpen() }} inert={sideOverlay()}>
               <div class="topbar" classList={{ bare: newChat() }} inert={trapped()}>
-                <Show when={workingContext()}>{(context) => <span class="working-context" title={context()}><Icon name="folder" small /><span>{context()}</span></span>}</Show>
+                <Show when={workingContext()}>{(context) => <span class="working-context" title={context()}><Icon name={current()?.copy?.branch ? 'branch' : 'folder'} small /><span>{context()}</span><Show when={current()?.copy}><span class="working-copy">{t('top.separateCopy')}</span></Show></span>}</Show>
                 <div class="right">
                   <Show when={current()?.id === place().id ? current() && contextOf(current()!) : undefined}>{(fill) => (
                       <ContextMeter

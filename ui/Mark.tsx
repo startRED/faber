@@ -17,13 +17,13 @@ export function Mark(props: { size: number; class?: string }) {
   );
 }
 
-/** Curioso and the word "Faber". The height is the one given; the width follows the drawing. */
+/** Curioso and the word "Faber", with the gap of the boards between them. The height is the one given; the width follows the drawing. */
 export function Lockup(props: { height: number; class?: string }) {
-  const width = () => (props.height * 226.93) / 64;
+  const width = () => (props.height * 256.93) / 64;
   return (
-    <svg class={props.class} width={width()} height={props.height} viewBox="0 0 226.93 64" role="img" aria-label={t('brand.name')}>
+    <svg class={props.class} width={width()} height={props.height} viewBox="0 0 256.93 64" role="img" aria-label={t('brand.name')}>
       <path fill="currentColor" fill-rule="evenodd" d={LOCKUP_MARK} />
-      <path fill="currentColor" d={LOCKUP_WORD} />
+      <path fill="currentColor" d={LOCKUP_WORD} transform="translate(30 0)" />
     </svg>
   );
 }

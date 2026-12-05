@@ -4,6 +4,7 @@ import { ContextMeter } from '../../ui/Context.tsx';
 import { api, type ContextFill } from '../../ui/api.ts';
 import { heardParts, NEAR, near, percentOf, share } from '../../ui/context.ts';
 import { catalogName, t, useLanguage } from '../../ui/i18n.ts';
+import themes from '../../src-tauri/src/themes.json';
 import { check, equal, ok } from './check.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -134,5 +135,20 @@ check('context: the panel names the catalog tools the conversation has now, why 
     api.toolsInUse = real;
     dispose();
     root.remove();
+  }
+});
+
+// The boards' system values (7-24): amber is only for what waits for the person, rows are 10px, a switch moves in 150ms.
+check('system values: a near-full meter is not amber, the row radius is 10px and a switch takes 150ms', () => {
+  const host = document.createElement('div');
+  host.style.cssText = '--danger: rgb(1, 2, 3); --amber-ink: rgb(4, 5, 6)';
+  host.innerHTML = '<span class="ctx near">1</span><input type="checkbox" class="sw2">';
+  document.body.append(host);
+  try {
+    equal(getComputedStyle(host.querySelector('.ctx')!).color, 'rgb(1, 2, 3)', 'near the end the meter is the danger colour, never the amber of "waits for you"');
+    equal(getComputedStyle(host.querySelector('.sw2')!, '::after').transitionDuration.split(',')[0], '0.15s', 'the mark of a switch moves in 150ms');
+    equal(themes.css.base['r-md'], '10px', 'a row is 10px');
+  } finally {
+    host.remove();
   }
 });

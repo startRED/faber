@@ -83,6 +83,8 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
   // one press of Send does exactly what was asked; every other question starts with nothing picked.
   const asAsked = (props.permission.input as { bigger?: unknown } | null)?.bigger === true ? questions()[0]?.options[0]?.label : undefined;
   const [picked, setPicked] = createSignal<string[][]>(asAsked ? [[asAsked]] : []);
+  // One single-choice question with no drawings and no pre-picked tile is answered by the click itself (the board's "click an option to answer").
+  const instant = () => { const [q] = questions(); return questions().length === 1 && !!q && !q.multiSelect && !asAsked && !q.options.some((o) => o.preview); };
   const [other, setOther] = createSignal<string[]>([]);
   const [writing, setWriting] = createSignal<boolean[]>([]);
   const [peek, setPeek] = createSignal<(number | undefined)[]>([]);
@@ -240,6 +242,9 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
                     <Show when={q.multiSelect}>
                       <span class="note">{t('ask.question.many')}</span>
                     </Show>
+                    <Show when={instant()}>
+                      <p class="q-hint">{t('ask.question.instant')}</p>
+                    </Show>
                     <div class="q-main" classList={{ 'with-preview': q.options.some((o) => o.preview) }}>
                       <div
                         class="q-options"
@@ -257,6 +262,11 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
                               aria-checked={chosen(i()).includes(o.label)}
                               tabindex={tabbable(q, i(), n())}
                               onClick={() => {
+                                if (instant()) {
+                                  choose(i(), o.label);
+                                  void submit();
+                                  return;
+                                }
                                 const had = chosen(i()).includes(o.label);
                                 toggle(q, i(), o.label);
                                 if (!q.multiSelect && !had) advance(i());
@@ -266,7 +276,9 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
                               onFocus={() => setPeek((now) => at(now, i(), n()))}
                             >
                               <span class="q-mark" aria-hidden="true">
-                                <Icon name="check" small />
+                                <Show when={q.multiSelect && chosen(i()).includes(o.label)} fallback={n() + 1}>
+                                  <Icon name="check" small />
+                                </Show>
                               </span>
                               <span class="q-txt">
                                 <span class="q-label">
@@ -346,9 +358,11 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
               <button class="btn" onClick={() => void skip()}>
                 {t('ask.question.skip')}
               </button>
-              <button class="btn primary" disabled={!ready()} onClick={() => void submit()}>
-                {t('ask.question.send')}
-              </button>
+              <Show when={!instant() || writing()[0] || written(0) !== ''}>
+                <button class="btn primary" disabled={!ready()} onClick={() => void submit()}>
+                  {t('ask.question.send')}
+                </button>
+              </Show>
             </div>
             <Show when={problem()}>
               <div class="note err" role="alert">
@@ -405,7 +419,7 @@ export function PlanCard(props: { conversationId: string; turnId: string; permis
               if (active instanceof HTMLElement && (active.matches('input, textarea') || active.isContentEditable)) return;
               if (el.isConnected) el.focus({ preventScroll: true });
             });
-          }} disabled={sending() || changed()} onClick={() => void answer(true)}>{t('ask.plan.approve')}</button>
+          }} disabled={sending() || changed()} onClick={() => void answer(true)}><Icon name="play" small />{t('ask.plan.approve')}</button>
           <button class="btn" disabled={sending()} onClick={() => void answer(false)}>{t('ask.plan.keep')}</button>
         </div>
         <Show when={problem()}><div class="note err" role="alert">{problem()}</div></Show>
@@ -499,7 +513,7 @@ export function Asks(props: { conversationId: string; turnId: string; permission
       setGone(false);
     } else if (untrack(shown)?.tool === 'AskUserQuestion' && motion() === 'full') {
       setGone(true);
-      timer = setTimeout(() => setShown(undefined), millis(document.documentElement, '--dur-exit', 180) + 40);
+      timer = setTimeout(() => setShown(undefined), millis(document.documentElement, '--dur-ui', 220) + 40);
     } else setShown(undefined);
   });
   onCleanup(() => clearTimeout(timer));

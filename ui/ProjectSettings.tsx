@@ -9,9 +9,6 @@ import { keep, kept, release, useDraft } from './unsent.ts';
 // Settings, Projects: whether each project's conversations work in separate copies, and the checks Faber runs on their
 // work. The project screen itself shows none of it.
 
-/** The last two parts of a folder path: enough to tell two projects apart without the whole drive. */
-export const tail = (path: string) => path.split(/[\\/]/).filter(Boolean).slice(-2).join(' / ');
-
 /** How many checks a project has and where they were read from, in one short line. */
 export const proofCount = (p: ProofView) =>
   p.source === 'none' || p.commands.length === 0 ? t('projects.status.none') : t(`projects.proof.count.${p.source}`, { n: p.commands.length });
@@ -51,35 +48,97 @@ export function ProofList(props: { proof: ProofView; setupOnly?: boolean }) {
 export function ProjectsSection(props: { projects: Project[] }) {
   return (
     <Show when={props.projects.length > 0} fallback={<p class="hint">{t('set.projects.none')}</p>}>
-      <div class="psets" ref={animateList}>
-        <For each={props.projects.map((p) => p.id)}>
-          {(id) => <Show when={props.projects.find((p) => p.id === id)}>{(project) => <Entry project={project()} />}</Show>}
-        </For>
-      </div>
+      <section class="st-group" aria-labelledby="set-copies-title">
+        <h3 class="st-title" id="set-copies-title">{t('set.group.copies')}</h3>
+        <div class="st-card psets-copies">
+          <For each={props.projects.map((p) => p.id)}>
+            {(id) => <Show when={props.projects.find((p) => p.id === id)}>{(project) => <CopyRow project={project()} />}</Show>}
+          </For>
+        </div>
+      </section>
+      <section class="st-group" aria-labelledby="set-checks-title">
+        <h3 class="st-title" id="set-checks-title">{t('set.group.projectChecks')}</h3>
+        <div class="psets" ref={animateList}>
+          <div class="pset-cols" aria-hidden="true">
+            <span>{t('set.projects.colFolder')}</span>
+            <span>{t('set.projects.colChecks')}</span>
+          </div>
+          <For each={props.projects.map((p) => p.id)}>
+            {(id) => <Show when={props.projects.find((p) => p.id === id)}>{(project) => <Entry project={project()} />}</Show>}
+          </For>
+        </div>
+      </section>
     </Show>
   );
 }
 
-/** One project, closed until it is opened; it reads its checks only then. It is a card of rows like the rest of
- * Settings. */
+/** Whether each new conversation of one project works in a separate copy; the conversations that already have one keep it. */
+function CopyRow(props: { project: Project }) {
+  const [separate, setSeparate] = createSignal(props.project.separateCopies !== false);
+  createEffect(() => setSeparate(props.project.separateCopies !== false));
+  const [error, setError] = createSignal<string>();
+  const copies = async (on: boolean) => {
+    setError(undefined);
+    try {
+      await api.projectCopies(props.project.id, on);
+      setSeparate(on);
+      return true;
+    } catch (err) {
+      setError(errorText(err));
+      return false;
+    }
+  };
+  return (
+    <>
+      <Toggle
+        id={`pset-${props.project.id}-copies`}
+        label={props.project.name}
+        hint={t('set.projects.copies')}
+        more={[t('set.projects.copiesDesc'), t('set.projects.copiesTech')]}
+        checked={separate()}
+        onChange={copies}
+      />
+      <Show when={error()}>
+        <p class="note err" role="alert">{fromEngine(error())}</p>
+      </Show>
+    </>
+  );
+}
+
+/** One project as a row of the table: its folder, the first of its checks and Edit, which opens the rest. It reads its checks
+ * when the page opens (one small file read per project). */
 function Entry(props: { project: Project }) {
   const [open, setOpen] = createSignal(false);
+  const [proof, setProof] = createSignal<ProofView>();
+  let gone = false;
+  onCleanup(() => (gone = true));
+  onMount(() => void api.projectProof(props.project.id).then((p) => !gone && setProof(p), () => undefined));
+  const first = () => proof()?.commands[0];
   return (
     <section class="pset st-card" data-project={props.project.id}>
       <button type="button" class="pset-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
-        <span class="t">{props.project.name}</span>
-        <span class="s" title={props.project.path}>{tail(props.project.path)}</span>
-        <Icon name={open() ? 'down' : 'right'} small />
+        <span class="pset-who">
+          <Icon name="folder" small />
+          <span class="t" title={props.project.path}>{props.project.name}</span>
+        </span>
+        <span class="s">
+          <Show when={first()} fallback={proof() ? t('set.projects.noneYet') : ''}>
+            <code>{first()}</code>
+            <Show when={(proof()?.commands.length ?? 0) > 1}> +{(proof()?.commands.length ?? 1) - 1}</Show>
+          </Show>
+        </span>
+        <span class="btn" aria-hidden="true">{t('projects.proof.edit')}</span>
       </button>
       <Collapse open={open()}>
-        <Body project={props.project} />
+        <Body project={props.project} onProof={setProof} />
       </Collapse>
     </section>
   );
 }
 
-function Body(props: { project: Project }) {
+function Body(props: { project: Project; onProof: (p: ProofView) => void }) {
   const [proof, setProof] = createSignal<ProofView>();
+  createEffect(() => { const read = proof(); if (read) props.onProof(read); });
   // Unsent text in the proof editor is kept per project and blocks an unattended install, like the goal on the start screen.
   const proofKey = () => `proof.${props.project.id}`;
   const unsent = kept(proofKey());
@@ -133,19 +192,6 @@ function Body(props: { project: Project }) {
       setEditing(false);
       keep(proofKey(), '');
     });
-  // Whether each new conversation works in a separate copy; the conversations that already have one keep it.
-  const [separate, setSeparate] = createSignal(props.project.separateCopies !== false);
-  createEffect(() => setSeparate(props.project.separateCopies !== false));
-  const copies = async (on: boolean) => {
-    let saved = false;
-    await run(async () => {
-      await api.projectCopies(id(), on);
-      if (!gone) setSeparate(on);
-      saved = true;
-    });
-    return saved;
-  };
-
   // Standing goals: the one switch that lets Faber start a fix by itself, with the day's limit always in view.
   const [goals, setGoals] = createSignal<GoalsView>();
   const [goalsError, setGoalsError] = createSignal<string>();
@@ -182,13 +228,6 @@ function Body(props: { project: Project }) {
       <Show when={error()}>
         <p class="note err" role="alert">{fromEngine(error())}</p>
       </Show>
-      <Toggle
-        id={row('copies')}
-        label={t('set.projects.copies')}
-        more={[t('set.projects.copiesDesc'), t('set.projects.copiesTech')]}
-        checked={separate()}
-        onChange={copies}
-      />
       <Toggle
         id={row('goals')}
         label={t('set.projects.goals')}

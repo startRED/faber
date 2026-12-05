@@ -7,10 +7,11 @@ How the first-run steps and the tutorial look and behave. The Settings screen is
   Change opens the system folder picker for new project copies and catalog installs. The choice also lives in
   Settings > General > Storage.
 
-- The first run has three steps in a window with no sidebar: connected accounts, appearance, first conversation. A stepper
-  at the top shows the place. Each step is a modal dialog: its heading takes focus when it opens, and Esc and the
+- The first run has three steps in a window with no sidebar: connected accounts, appearance, first conversation. A quiet stepper
+  above the column shows the place, there is no frame around the step, and the title bar says "First run". Each step is a modal dialog: its heading takes focus when it opens, and Esc and the
   shortcuts of the shell (Ctrl N, Ctrl comma, Ctrl period) do nothing until a button is used.
-- Step 1 shows the account choices as cards in a centered reading column. Choosing only checks the account.
+- Step 1 shows the account choices as 70 px cards in a centered reading column: a ring (a check when picked), the name and one
+  line about the plan it needs. The foot names Faber's default access. Choosing only checks the account.
   Installing or signing in still needs its own action. When the selected card has actions, the step scrolls them above
   the footer if necessary. With Continue and Skip, both go on to step 2 (or straight to the Chat home when a look is
   already saved). Opened later, from the no-AI state or from
@@ -35,8 +36,8 @@ How the first-run steps and the tutorial look and behave. The Settings screen is
   immediately. Back walks through the questions and keeps the draft when returning to accounts. Enter from a
   question heading or the name field advances. The last Continue saves the appearance, experience, name, any changed
   other-window access and tutorial state in one call. Returning from a refused save keeps the last question open.
-  The new conversation shows a receipt below the composer with the saved appearance, and text size, experience or
-  name when present in the saved settings. The receipt is in memory for this launch and clears on sending. Its button opens Appearance. An older install whose appearance lacks a base sees step 2 once.
+  The new conversation shows a receipt 18 px below the composer: the AIs found and what Faber decided (default model, default
+  access, a separate copy per task), each a button into its page of Settings, and a Settings button that opens Appearance. The receipt is in memory for this launch and clears on sending. An older install whose appearance lacks a base sees step 2 once.
 - The tutorial starts at the new conversation, with an AI connected, while `tutorialDone` is false. A beginner gets three
   cards (Chat, Projects, Follow along); someone who answered "A lot" gets two (Auto, the running list); no answer counts as
   a beginner. A card has Curioso, "n of total", a title, one or two sentences, Next (Got it on the last) and, except on

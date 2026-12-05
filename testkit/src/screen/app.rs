@@ -1259,16 +1259,17 @@ fn changes_memory(ctx: &mut Ctx) -> Result {
     app.page.click(&css(".prow .item").has_text("Demo"))?;
     app.page.click(&css(".proj-chats .item").has_text("Update the greeting"))?;
     app.page.click(&css(".topbar .pane-changes"))?;
-    app.page.wait_count(&css(".change-file"), 30)?;
+    app.page.wait_count(&css(".change-row"), 30)?;
     let (baseline, webview) = ctx.memory_mb(app.id)?;
     ensure(webview, || "the memory reading must include WebView2".into())?;
     let mut peak = baseline;
     let cpu_before = ctx.cpu_ms(app.id)?;
     let started = Instant::now();
     for i in 1..=30 {
-        let row = format!(".change-file:nth-child({i})");
-        app.page.click(&css(&format!("{row} > summary")))?;
-        app.page.wait_count(&css(&format!("{row}[open] .patch-line")), 3990)?;
+        let row = format!(".change-list li:nth-child({i}) .change-row");
+        app.page.click(&css(&row))?;
+        app.page.wait_count(&css(&format!("{row}[aria-current=\"true\"]")), 1)?;
+        app.page.wait_visible(&css(".change-view .patch-line"))?;
         same(app.page.count(&css(".change-patch"))?, 1, "only the current file's patch stays mounted")?;
         peak = peak.max(ctx.memory_mb(app.id)?.0);
     }

@@ -243,11 +243,42 @@ check('question card: the bigger ask starts on the request as asked and one pres
   deepEqual(calls, [['question', 'c1', 't1', 'r1', { 'Keep it free of crashes?': 'Fix this crash' }]]);
 }, { bigger: true, ...BIGGER }));
 
-check('question card: the same words without the mark of the engine start with nothing chosen', () => withCard(async (root, calls) => {
+check('question card: the same words without the mark of the engine start with nothing chosen, and a click answers', () => withCard(async (root, calls) => {
   equal(options(root, 0)[0].getAttribute('aria-checked'), 'false');
-  ok(button(root, 'Send answers').disabled, 'nothing chosen yet');
+  equal(root.querySelector('.q-foot .btn.primary'), null, 'a lone single choice has no Send');
+  equal(root.querySelector('.q-hint')?.textContent, 'Click an option to answer.');
   deepEqual(calls, []);
+  click(options(root, 0)[1]);
+  await settle();
+  deepEqual(calls, [['question', 'c1', 't1', 'r1', { 'Keep it free of crashes?': 'Keep the app free of crashes' }]]);
 }, BIGGER));
+
+check('question card: the tiles carry their number, and only a lone plain single choice answers by the click', () => withCard(async (root, calls) => {
+  equal(options(root, 0).map((o) => o.querySelector('.q-mark')?.textContent).join(), '1,2');
+  equal(root.querySelector('.q-hint'), null, 'no hint where a click does not answer');
+  click(options(root, 0)[0]);
+  await settle();
+  deepEqual(calls, [], 'two questions: the click only picks');
+  ok(button(root, 'Send answers'));
+}));
+
+check('question card: a drawing or a written answer keeps Send, and several answers show a check on the tile', () => withCard(async (root, calls) => {
+  ok(button(root, 'Send answers').disabled, 'a question with drawings is sent with Send');
+  click(options(root, 0)[0]);
+  await settle();
+  deepEqual(calls, []);
+  equal(options(root, 0)[0].querySelector('.q-mark svg'), null, 'a single choice keeps its number');
+}, { questions: [{ question: 'Which?', options: [{ label: 'A', preview: '[a]' }, { label: 'B' }] }] }));
+
+check('question card: writing another answer to a lone single choice brings Send back', () => withCard(async (root, calls) => {
+  equal(root.querySelector('.q-foot .btn.primary'), null);
+  click(panel(root, 0).querySelector('.q-more'));
+  write(panel(root, 0).querySelector<HTMLInputElement>('input')!, 'Elm');
+  await settle();
+  click(button(root, 'Send answers'));
+  await settle();
+  deepEqual(calls, [['question', 'c1', 't1', 'r1', { 'Which?': 'Elm' }]]);
+}, { questions: [{ question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }] }));
 
 check('question card: questions without a drawing have no preview panel', () => withCard(async (root) => {
   equal(root.querySelector('.q-preview'), null);
@@ -294,7 +325,7 @@ check('question card: a finished entrance leaves the answered card free to fade 
   const opacity = Number(getComputedStyle(card).opacity);
   ok(opacity > 0 && opacity < 1, `the connected exit passes through partial opacity, got ${opacity}`);
   exit!.finish();
-  await settle(180);
+  await settle(300);
   equal(root.querySelector('.ask.question'), null, 'the answered card is eventually removed');
 }));
 
@@ -439,10 +470,7 @@ check('question card: answering from Running during partial thread arrival start
     ok(before, 'PRECONDITION FAILED: no natural partial-opacity Thread entrance frame within 1200 ms');
 
     const option = runningCard.querySelector<HTMLElement>('.q-opt')!;
-    option.click();
-    const send = [...runningCard.querySelectorAll<HTMLButtonElement>('.q-foot .btn')]
-      .find((button) => button.textContent?.trim() === 'Send answers')!;
-    ok(send && !send.disabled, 'the actual Running copy has an enabled Send answers control');
+    equal(runningCard.querySelector('.q-foot .btn.primary'), null, 'a lone single choice has no Send: the click answers');
     deepEqual(permissions().map((p) => p.requestId), ['r1']);
     const preClickOpacity = Number(getComputedStyle(threadCard).opacity);
     const preClickTime = Number(arrival.currentTime);
@@ -459,7 +487,7 @@ check('question card: answering from Running during partial thread arrival start
     // The stub clears the shared signal synchronously during this real click. Inspect immediately so the
     // short transition cannot be hidden by a settle delay.
     const answeredAt = performance.now();
-    send.click();
+    option.click();
     deepEqual(calls, [['c1', 't1', 'r1', { 'Which stack?': 'Rust' }]]);
     ok(threadCard.isConnected && threadCard.classList.contains('gone'), 'the same Thread card enters its gone state');
     ok(threadCard.querySelector('.q-inner')?.hasAttribute('inert'), 'the retained Thread card is inert');
@@ -529,7 +557,7 @@ check('question card: answering from Running during partial thread arrival start
             opacity, currentTime: time, timing: arrival.effect?.getComputedTiming(),
             endpoints: (arrival.effect as KeyframeEffect).getKeyframes(),
             width: rect.width, height: rect.height, background: getComputedStyle(card).backgroundColor,
-            configuredExit: millis(document.documentElement, '--dur-exit', 180),
+            configuredExit: millis(document.documentElement, '--dur-ui', 220),
           };
           card.classList.add('gone');
           const reversed = card.getAnimations().find((a) => a instanceof CSSTransition && a.transitionProperty === 'opacity');
@@ -564,7 +592,7 @@ check('question card: answering from Running during partial thread arrival start
     equal(Number(endpoints.at(-1)!.opacity), 0, 'the real exit targets zero opacity');
     ok(!threadCard.getAnimations().some((a) => a instanceof CSSAnimation && a.animationName === 'arrive'),
       'no arrival keyframes compete with the exit');
-    const configuredExit = millis(document.documentElement, '--dur-exit', 180);
+    const configuredExit = millis(document.documentElement, '--dur-ui', 220);
     const fold = threadCard.getAnimations().find((a) => a instanceof CSSTransition && a.transitionProperty === 'grid-template-rows');
     ok(fold, 'the card has its real layout fold');
     equal(Number(fold!.effect?.getComputedTiming().duration), configuredExit, 'the layout fold retains the full exit time');

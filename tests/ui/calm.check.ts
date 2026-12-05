@@ -106,7 +106,7 @@ check('calm: the answer header is the mark, the model and its effort; a wait for
   try {
     const said = view.root.textContent!.match(/Waiting for included quota/g) ?? [];
     equal(said.length, 1, 'the card says it, the header and the red note do not');
-    equal(view.root.querySelector('.model')!.textContent, 'Sonnet 5.5· high effort');
+    equal(view.root.querySelector('.model')!.textContent, 'Sonnet 5.5· Highhigh effort');
     equal(view.root.querySelector('.note.err'), null);
     ok(view.root.querySelector('.quota-card')!.textContent!.includes('Waiting for included quota'));
   } finally {

@@ -136,11 +136,11 @@ export function Setup(props: SetupProps) {
 
   const first = () => props.mode === 'firstRun';
   // "None for now" only means something in the first run; opened later, Close already says it.
-  const all: [Subscription, string][] = [
-    ['claude', t('setup.claude')],
-    ['codex', t('setup.chatgpt')],
-    ['gemini', t('setup.antigravity')],
-    ...(first() ? [['none', t('setup.none')] as [Subscription, string]] : []),
+  const all: [Subscription, string, string][] = [
+    ['claude', t('setup.claude'), t('setup.line.claude')],
+    ['codex', t('setup.chatgpt'), t('setup.line.codex')],
+    ['gemini', t('setup.antigravity'), t('setup.antigravityPlan')],
+    ...(first() ? [['none', t('setup.none'), t('setup.line.none')] as [Subscription, string, string]] : []),
   ];
 
   return (
@@ -153,17 +153,22 @@ export function Setup(props: SetupProps) {
 
         <div class="picks" role="group" aria-label={t('setup.title')}>
           <For each={all}>
-            {([option, label]) => (
-              <button type="button" class="pick" aria-pressed={selected().includes(option)} onClick={() => onToggle(option)}>
-                <Show when={option !== 'none'}>
-                  <VendorMark vendor={option as Vendor} />
-                </Show>
-                {label}
-                <Show when={selected().includes(option)}>
+            {([option, label, line]) => (
+              <button type="button" class="pick" aria-label={label} aria-describedby={`pick-line-${option}`} aria-pressed={selected().includes(option)} onClick={() => onToggle(option)}>
+                <Show when={selected().includes(option)} fallback={<span class="radio" aria-hidden="true" />}>
                   <span class="tick" aria-hidden="true">
                     <Icon name="check" small />
                   </span>
                 </Show>
+                <span class="pick-txt">
+                  <span class="pick-name">
+                    <Show when={option !== 'none'}>
+                      <VendorMark vendor={option as Vendor} />
+                    </Show>
+                    {label}
+                  </span>
+                  <small id={`pick-line-${option}`}>{line}</small>
+                </span>
               </button>
             )}
           </For>
@@ -275,6 +280,8 @@ export function Setup(props: SetupProps) {
             </button>
           }
         >
+          {/* Faber's default access, as Settings reads it when none was saved. */}
+          <p>{t('first.access', { mode: t('set.permissions.dontAsk') })}</p>
           <button type="button" class="btn ghost" onClick={() => props.onFinish('skipped')}>
             {t('setup.skip')}
           </button>

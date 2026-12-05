@@ -430,6 +430,8 @@ check('helper names: a Portuguese screen names helpers in Portuguese, says pront
     await settle();
     const rows = [...root.querySelectorAll<HTMLButtonElement>('.agents .agent')];
     deepEqual(rows.map((row) => row.querySelector('b')!.textContent), ['Ajudante 1', 'Conferir a gravação', 'Ajudante 3']);
+    equal(root.querySelectorAll('.agents-head').length, 1, 'a run of helpers says its counts once, above the first row');
+    ok(/d/.test(root.querySelector('.agents-head')!.textContent!), 'and the counts are numbers');
     equal(rows[0]!.querySelector('.agent-meta')!.textContent, 'Explore · pronto e conferido · 0 etapas', 'its checks passed');
     ok(rows[1]!.querySelector('.agent-meta')!.textContent!.includes('terminou'), 'it only ended: no check proves it is ready');
     const talk = root.querySelector<HTMLButtonElement>('.agent-stuck button:last-child')!;

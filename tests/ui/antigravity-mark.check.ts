@@ -118,10 +118,10 @@ check('antigravity mark: a project reply, the running row and the usage bars dra
               await settle();
               const card = cards.querySelector<HTMLElement>('.acct[data-vendor="gemini"]');
               ok(card, `${where} · ${state}: the usage card`);
-              equal(card.querySelector('h3')!.textContent, 'Antigravity', `${where} · ${state}: the card's name`);
+              equal(card.querySelector('.acct-who b')!.textContent, 'Antigravity', `${where} · ${state}: the card's name`);
               equal(card.querySelector('.acct-pill')!.textContent!.trim(), t(pill), `${where} · ${state}: the same state words as the others`);
               judge(host, `${where} · usage ${state}`, card.querySelector('h3')!);
-              if (state === 'out') ok(card.querySelector('.urow'), `${where}: the bar of the out window`);
+              if (state === 'out') { card.querySelector<HTMLButtonElement>('.acct-head button[aria-expanded]')!.click(); await settle(); ok(card.querySelector('.urow'), `${where}: the bar of the out window`); }
             } finally { stop(); cards.remove(); }
           }
         } finally {

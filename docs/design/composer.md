@@ -72,7 +72,7 @@ Screen scenarios choose models through this same chip and its menu buttons, incl
 The access chip keeps its place in the composer and uses Settings' `PickMenu`: each existing mode shows its name and
 plain description while choosing. The bounded, scrollable list opens beside the box and wraps long translations. Icons and a checked row distinguish
 the five existing modes.
-The current mode is selected; arrows move, Enter or Space chooses, Escape dismisses without changing the mode and
+The menu has a title ("Access for all conversations", since the mode is one setting for Chat and Projects) over a divider, starts at the chip's left edge (kept inside the composer), and ends with one line saying where it applies and a "Settings" button that opens the Access page. The current mode is selected; arrows move, Enter or Space chooses, Escape dismisses without changing the mode and
 returns focus to the chip. A choice appears immediately and returns to the saved value on refusal. The existing save
 notice explains the failure. Captions, restricted mode lists and disabled controls remain supported. The list leaves the page after its existing exit; no background process or polling is added.
 `tests/ui/composer.check.ts` covers the descriptions in all five languages, wrapping, unchanged composer position,

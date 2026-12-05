@@ -52,7 +52,9 @@ fn picked_actions_visible(ctx: &mut Ctx) -> Result {
     )?;
     for (choice, action) in [("setup.claude", "setup.signIn"), ("setup.chatgpt", "setup.install")] {
         let label = serde_json::to_string(&app.page.text_of(choice)?).unwrap();
-        app.page.eval(&format!("[...document.querySelectorAll('.pick')].find(b => b.textContent.trim() === {label}).click()"))?;
+        app.page.eval(&format!(
+            "[...document.querySelectorAll('.pick')].find(b => b.querySelector('.pick-name').textContent.trim() === {label}).click()"
+        ))?;
         let button = guide(&mut app)?.role("button", &app.page.text_of(action)?).exact();
         app.page.wait_visible(&button)?;
         let text = serde_json::to_string(&app.page.text_of(action)?).unwrap();
@@ -60,7 +62,9 @@ fn picked_actions_visible(ctx: &mut Ctx) -> Result {
             "(() => {{ const b = [...document.querySelectorAll('.setup-card-actions button')].find(x => x.textContent.trim() === {text}); const r = b.getBoundingClientRect(), f = document.querySelector('.first-foot').getBoundingClientRect(); return r.top >= 0 && r.bottom <= f.top && r.right <= innerWidth; }})()"
         );
         app.page.wait_for(&format!("{action} visible above the footer"), &above)?;
-        app.page.eval(&format!("[...document.querySelectorAll('.pick')].find(b => b.textContent.trim() === {label}).click()"))?;
+        app.page.eval(&format!(
+            "[...document.querySelectorAll('.pick')].find(b => b.querySelector('.pick-name').textContent.trim() === {label}).click()"
+        ))?;
     }
     ctx.close(app.id)
 }

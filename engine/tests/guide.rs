@@ -146,7 +146,16 @@ fn every_settings_row_and_section_of_the_product_map_is_in_the_guide() {
         assert!(seen.contains(&key), "`{key}` is no longer a Settings row of the map: take it out of SETTINGS");
     }
     named("set.tourAgain");
-    for key in ["area.chat", "area.projects", "area.catalog", "set.label", "set.projects.checks", "set.projects.copies", "set.keys"] {
+    for key in [
+        "area.chat",
+        "area.projects",
+        "area.catalog",
+        "set.label",
+        "set.projects.checks",
+        "set.projects.copies",
+        "keys.title",
+        "set.nav.shortcuts",
+    ] {
         named(key);
     }
     // The sections are the map's own list, so a sixth stops here.

@@ -54,6 +54,7 @@ import { windowHidden } from './appearance.ts';
 import { elapsed, waitNeedsAttention, waitWords, warmLeft } from './running.ts';
 import { agePending, ageNow, footText, tickWhile } from './foot.ts';
 import { quotaPending } from './QuotaCard.tsx';
+import { teamCounts } from './team.ts';
 import { agentState, agentWord, agentSteps, changeOf, filesOf, isAgentCall, isProgressCall, middle, reviewStop, sameTools, sourcesOf, stepsSummary, thinkingParts, toolLine, toolRow, type AgentStep } from './worklog.ts';
 import { keepParts, timeline, type Item, type Part } from './timeline.ts';
 import { Team } from './Team.tsx';
@@ -103,7 +104,7 @@ function CopyButton(props: { text: () => string }) {
       () => {
         setCopied(true);
         clearTimeout(timer);
-        timer = setTimeout(() => setCopied(false), 1600);
+        timer = setTimeout(() => setCopied(false), 1200);
       },
       () => {},
     );
@@ -215,7 +216,7 @@ function AgentRow(props: { step: Accessor<AgentStep>; streaming: boolean; conver
           <StateGlyph state={state() === 'done' && !(step().call.facts?.checks && !step().call.facts?.failed) ? 'ended' : stateKind(state())} small />
         </span>
         <Show when={step().helper && props.vendor}><ActorMark actor={props.vendor === 'claude' ? 'codex' : 'claude'} /></Show>
-        <b>{step().title || t('agent.untitled')}</b>
+        <span class="agent-name"><b>{step().title || t('agent.untitled')}</b><Show when={step().model}>{(model) => <span class="agent-ai">{prettyModel(model())}</span>}</Show></span>
         <span class="agent-meta">{agentMeta(step(), props.streaming)}</span>
         <Show when={agentActivity(step(), props.streaming)}>{(current) => <span class="agent-now" title={current()}>{current()}</span>}</Show>
       </button>
@@ -783,7 +784,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
           <VendorMark vendor={m().vendor} />
           <b>{shown()}</b>
         </span>
-        <Show when={m().vendor && m().effort}><span class="effort">· {t(`answer.effort.${m().effort!}`)}</span></Show>
+        <Show when={m().vendor && m().effort}><span class="effort"><span aria-hidden="true">· {t(`effort.${m().effort!}`)}</span><span class="sr-only">{t(`answer.effort.${m().effort!}`)}</span></span></Show>
         <Show when={showsReason()}><em>· {reason()}</em></Show>
         <Show when={!showsReason() && autoChosen()}><em>· {t('answer.autoChosen')}</em></Show>
         <Show when={byFaber()}>
@@ -830,10 +831,11 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
       <Show when={choosing()}>
         <div class="faber-act choosing" role="status"><div class="faber-act-line"><ActorMark actor="faber" /><span>{t('act.faber')} · {t('act.choosing')}</span></div></div>
       </Show>
+      {/* The header already says what Auto chose (model, effort, "chosen by Auto"): the route line stays only for what it does not say. */}
       <FaberActs acts={m().acts?.filter((act) => act.kind !== 'route'
-        || (props.messageIndex ?? 0) < 2
-        || m().reason?.startsWith('reason.autoEffort')
-        || m().nudge?.reason === 'nudge.modelBar')} onChange={props.onActChange} />
+        || m().nudge?.reason === 'nudge.modelBar'
+        || act.why?.startsWith('act.why.')
+        || (!autoChosen() && (props.messageIndex ?? 0) < 2))} onChange={props.onActChange} />
       <Show when={props.replyWeb?.mode === 'off'}>
         <div class="reply-web-reason reply-web-off-summary">
           <Icon name="sliders" small />
@@ -848,6 +850,8 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
       </Show>
       <Index each={parts()}>
         {(part, i) => {
+          // The helpers in the parts that follow without anything between them.
+          const agentRun = (from: number) => { const run: AgentStep[] = []; for (let j = from; parts()[j]?.kind === 'agent'; j++) { const p = parts()[j]!; const s = p.kind === 'agent' ? agentOf(p.tool.id) : undefined; if (s) run.push(s); } return run; };
           const words = () => { const p = part(); return p.kind === 'text' ? p : undefined; };
           const block = () => { const p = part(); return p.kind === 'steps' ? p.items : []; };
           const team = () => {
@@ -884,6 +888,10 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
                 </Team>
               </Match>
               <Match when={step()}>
+                {/* A run of helpers says how many work and how many are done once, above its first row. */}
+                <Show when={agentRun(i).length > 1 && parts()[i - 1]?.kind !== 'agent'}>
+                  <p class="agents-head">{[teamCounts(agentRun(i), working()).working && t('team.working', { n: teamCounts(agentRun(i), working()).working }), teamCounts(agentRun(i), working()).done && t('team.done', { n: teamCounts(agentRun(i), working()).done })].filter(Boolean).join(' · ')}</p>
+                </Show>
                 <div class="agents" role="list" aria-label={t('agent.label')}>
                   <AgentRow step={shownStep} vendor={m().vendor === 'claude' || m().vendor === 'codex' ? m().vendor as 'claude' | 'codex' : undefined} streaming={working()} conversationId={props.conversationId} messageId={m().id} />
                 </div>

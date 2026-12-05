@@ -284,9 +284,9 @@ fn changes(ctx: &mut Ctx) -> Result {
     in_front(&mut app.page)?;
     open_ordering(&mut app.page)?;
     app.page.click(&css(".topbar .pane-changes"))?;
-    app.page.wait_count(&css(".change-file"), 5)?;
-    app.page.click(&css(".change-file").has_text("cart.ts").css("summary"))?;
-    app.page.wait_visible(&css(".change-file[open] .patch-line"))?;
+    app.page.wait_count(&css(".change-row"), 5)?;
+    app.page.click(&css(".change-row").has_text("cart.ts"))?;
+    app.page.wait_visible(&css(".change-view .patch-line"))?;
     scroll(&mut app.page, -100_000)?;
     photograph(ctx, &mut app, "changes")?;
     ctx.close(app.id)

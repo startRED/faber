@@ -1,10 +1,12 @@
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from 'solid-js';
 import themes from '../src-tauri/src/themes.json';
-import { api, type Settings, type Appearance, type Experience, type Look, type Motion } from './api.ts';
+import { api, type Settings, type Appearance, type Experience, type Look, type Motion, type Vendor } from './api.ts';
 import { appliedLook, applyLook, motion as motionNow, previewer, switchTheme } from './appearance.ts';
 import { Segmented } from './controls.tsx';
 import { Icon, VendorMark } from './Glyphs.tsx';
-import { failureText, t } from './i18n.ts';
+import { failureText, lang, t } from './i18n.ts';
+import { vendorName } from './models.ts';
+import type { Section } from './Settings.tsx';
 import type { Key } from './locales/en.ts';
 import { Mark } from './Mark.tsx';
 
@@ -65,15 +67,31 @@ export function Stepper(props: { at: 1 | 2 }) {
   );
 }
 
+/** The window's title bar names the screen, as on the boards. It is placed over the bar, so the bar's own layout is untouched. */
+function TitleLabel() {
+  const label = document.createElement('span');
+  label.className = 'top-label';
+  label.setAttribute('data-tauri-drag-region', '');
+  createEffect(() => { label.textContent = t('first.label'); });
+  onMount(() => {
+    document.querySelector('.top')?.append(label);
+    onCleanup(() => label.remove());
+  });
+  return null;
+}
+
 /** The window of the first run. `step` is the stepper's place; the cards that only reconnect an account have none. */
 export function Stage(props: { step?: 1 | 2; labelledby: string; children: JSX.Element }) {
   return (
     <div class="fr-stage" data-screen={props.step === 1 ? 'first.accounts' : props.step === 2 ? 'first.look' : 'setup'} classList={{ plain: !props.step }} role="dialog" aria-modal="true" aria-labelledby={props.labelledby}>
       <Show when={props.step}>
         {(at) => (
-          <div class="fr-top">
-            <Stepper at={at()} />
-          </div>
+          <>
+            <TitleLabel />
+            <div class="fr-top">
+              <Stepper at={at()} />
+            </div>
+          </>
         )}
       </Show>
       <div class="firstrun">{props.children}</div>
@@ -94,28 +112,38 @@ export function advanceOnEnter(event: KeyboardEvent, advance: () => void) {
   advance();
 }
 
-export function FirstReceipt(props: { saved: Settings; onSettings: () => void }) {
-  const appearance = () => props.saved.appearance;
+/** What Faber decided for the person, as the boards show it: the AIs it found and the three defaults it starts with, each a way
+ * into the page of Settings where it is changed. Nothing here is a choice made on the way: those were saved by the steps. */
+export function FirstReceipt(props: { saved: Settings; vendors?: Vendor[]; onSettings: (section: Section) => void }) {
+  const connected = () => new Intl.ListFormat(lang(), { type: 'conjunction' }).format((props.vendors ?? []).map((v) => (v === 'gemini' ? t('setup.antigravity') : vendorName(v))));
+  const model = () => {
+    const choice = props.saved.defaultModel;
+    return !choice || choice.vendor === 'auto' ? t('model.auto') : [vendorName(choice.vendor), choice.model].filter(Boolean).join(' ');
+  };
+  const rows = (): [string, string, Section][] => [
+    [t('composer.model'), model(), 'accounts'],
+    [t('first.receipt.access'), t(`set.permissions.${props.saved.permissions ?? 'dontAsk'}` as Key), 'access'],
+    [t('area.projects'), t('first.copies'), 'projects'],
+  ];
   return (
     <section class="first-receipt" aria-labelledby="first-receipt-title">
       <header>
         <Icon name="check" small />
         <h2 id="first-receipt-title">{t('first.ready')}</h2>
-        <button type="button" class="btn ghost" data-restore="first-receipt-settings" onClick={() => props.onSettings()}>{t('set.label')}</button>
+        <Show when={connected()}>
+          <span class="first-connected">{t('first.connected', { names: connected() })}</span>
+        </Show>
+        <button type="button" class="btn ghost" data-restore="first-receipt-settings" onClick={() => props.onSettings('appearance')}>{t('set.label')}</button>
       </header>
       <dl>
-        <Show when={appearance()?.base}>
-          {(base) => <div><dt>{t('set.appearance')}</dt><dd>{t(`look.${base()}.name` as Key)}</dd></div>}
-        </Show>
-        <Show when={appearance()?.textSize}>
-          {(size) => <div><dt>{t('set.textSize')}</dt><dd>{t('set.textSizeValue', { n: size() })}</dd></div>}
-        </Show>
-        <Show when={props.saved.experience}>
-          {(experience) => <div><dt>{t('first.xp.title')}</dt><dd>{t(`first.xp.${experience()}` as Key)}</dd></div>}
-        </Show>
-        <Show when={props.saved.userName}>
-          {(name) => <div><dt>{t('set.name')}</dt><dd>{name()}</dd></div>}
-        </Show>
+        <For each={rows()}>
+          {([label, value, section]) => (
+            <div>
+              <dt>{label}</dt>
+              <dd><button type="button" class="first-adjust" title={t('first.adjust')} onClick={() => props.onSettings(section)}>{value}</button></dd>
+            </div>
+          )}
+        </For>
       </dl>
     </section>
   );

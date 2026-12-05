@@ -22,7 +22,7 @@ check('move chat to project: App restores keyboard focus after its delayed refre
       const c: Conversation = { id: 'moving-open-chat', title: 'Trip notes', area: 'chat', createdAt: 1, updatedAt: 1, sessions: {}, messages: [] };
       const moved: Conversation = { ...c, area: 'project', projectId: 'garden' };
       const initial = { conversations: [{ id: c.id, title: c.title, area: c.area, updatedAt: 1 }], projects: [{ id: 'garden', name: 'Garden', path: 'X:/garden' }], vendors: ['claude'],
-        settings: { setup: 'done', tutorialDone: true, language: 'en', appearance: { base: 'sala' } }, running: { revision: 0, items: [] }, quotas: [], usage: [], models: [], version: 'test',
+    settings: { setup: 'done', tutorialDone: true, language: 'en', appearance: { base: 'sala' } }, running: { revision: 0, items: [] }, quotas: [], usage: [], models: [], version: 'test',
         look: { vars: {}, scheme: 'dark', motion: 'none', checks: [], notices: [], effects: { ambient: false, texture: false, glow: false },
           appearance: { base: 'sala', ground: 'sala', accent: '#ffffff', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects: { ambient: false, texture: false, glow: false } } }
       } as AppState;
@@ -117,6 +117,8 @@ check('pace: Settings separates own USD from shared quota and marks the daily li
     now: Date.now(), usage, onClose: () => {}, onSave: async () => true, onOpenSetup: () => {} } as unknown as Parameters<typeof Settings>[0];
   const dispose = render(() => createComponent(Settings, props), host);
   try {
+    host.querySelector<HTMLButtonElement>('.acct[data-vendor="claude"] .acct-head button[aria-expanded]')!.click();
+    await tick();
     ok(host.textContent!.includes('30%'));
     ok(host.textContent!.includes('5-hour'));
     equal((host.querySelector('.expected') as HTMLElement | null)?.style.left, '50%');

@@ -96,13 +96,13 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
   </button>;
   const effortControl = () => <Show when={showEffort()}>
     <div class="model-efforts">
-      <span>{t('effort.label')}</span>
-      <div class="seg-ctl" role="group" aria-label={t('effort.label')}>
+      <b id={`${id}-effort`}>{t('effort.of', { model: currentOption()?.label ?? label() })}</b>
+      <div class="seg-ctl" role="group" aria-labelledby={`${id}-effort`}>
         <For each={efforts()}>{(level) => <button type="button" aria-pressed={effort() === level} onClick={() => props.onChoice({ ...props.choice, effort: level })}>{t(`effort.${level}`)}</button>}</For>
       </div>
     </div>
   </Show>;
-  const search = () => <input class="model-search" type="search" aria-label={t('model.search')} placeholder={t('model.search')} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />;
+  const search = () => <span class="model-find"><Icon name="search" small /><input class="model-search" type="search" aria-label={t('model.search')} placeholder={t('model.search')} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} /></span>;
   const shownModels = createMemo(() => models().filter((option) => {
     const vendor = option.choice.vendor;
     return vendor !== 'auto' && !unavailable(vendor) && (query().trim() ? matches(option) : vendor === group());
@@ -181,14 +181,15 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
             </button>}</For>
           </div>
           <section class="model-content" aria-label={group() === 'auto' ? t('composer.model') : vendorName(group() as Vendor)}>
-            <header><b>{t('composer.model')}</b>{search()}</header>
+            <header><b>{t('model.conversation')}</b>{search()}</header>
             <Show when={group() === 'auto' && !query().trim()} fallback={<>
+              <Show when={!query().trim() && shownModels().some((option) => modelExample(option))}><p class="model-sub">{t('model.examples')}</p></Show>
               <For each={shownModels().filter((option) => query().trim() || option.current !== false)}>{row}</For>
               <Show when={shownModels().length === 0}><p class="model-empty" role="status">{t('model.noMatches')}</p></Show>
               <Show when={!query().trim() && group() === props.choice.vendor}>{effortControl()}</Show>
               <Show when={!query().trim() && shownModels().some((option) => option.current === false)}>
                 <details open={shownModels().some((option) => option.current === false && selected(option))} onToggle={() => position()}>
-                  <summary>{t('model.older')}</summary>
+                  <summary>{t('model.older')}<Icon name="right" small /></summary>
                   <For each={shownModels().filter((option) => option.current === false)}>{row}</For>
                 </details>
               </Show>

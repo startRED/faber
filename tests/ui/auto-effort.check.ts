@@ -24,7 +24,7 @@ check('auto effort: the existing answer reason says raised or lowered only on a 
           const line = root.querySelector('.model em');
           ok(line, `${language}: effort change is visible in the existing header`);
           ok(line.textContent?.includes(t(reason)), language);
-          ok(root.querySelector('.model .effort')?.textContent?.includes(t(`answer.effort.${effort}`)));
+          ok(root.querySelector('.model .effort')?.textContent?.includes(t(`effort.${effort}`)));
           equal(root.querySelectorAll('.model-efforts').length, 0, 'no extra picker');
         }
         setMessage({ ...message(), reason: 'reason.route.chat.easy', status });
@@ -55,7 +55,7 @@ check('auto effort: unchanged later answers keep route metadata without drawing 
       equal(later().acts?.[0]?.params?.wantedEffort, 'high', 'the act stays on the message');
       for (const reason of ['reason.autoEffortRaised', 'reason.autoEffortLowered']) {
         setLater({ ...later(), reason });
-        equal(root.querySelectorAll('.faber-act').length, 2, 'an effort change shows the route');
+        equal(root.querySelectorAll('.faber-act').length, 1, 'an effort change is said once, in the header');
       }
     }
     setLater({ ...later(), reason: 'reason.route.code.hard', nudge: { reason: 'nudge.modelBar', vendor: 'claude', model: 'claude-opus-4-8', effort: 'high' } });

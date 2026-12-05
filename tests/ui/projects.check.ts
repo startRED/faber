@@ -117,7 +117,9 @@ check('settings projects: entries and every Learn more start closed, and closed 
   return withProjectSettings(() => { api.projectProof = async () => { reads++; return proofView(false); }; }, async (root) => {
     equal(root.querySelectorAll('.pset').length, 2, 'one entry per project');
     equal(root.querySelector('.pset-body'), null, 'every entry starts closed');
-    equal(reads, 0, 'a closed entry reads nothing');
+    equal(reads, 2, 'each row reads its checks once, for its line in the table: one small file per project, nothing more while closed');
+    ok(root.querySelector('.pset-cols') && root.querySelectorAll('.pset-head .btn').length === 2, 'the checks are a table: a header, and per project a row with Edit');
+    equal(root.querySelectorAll('.psets-copies .st-opt').length, 2, 'the copy switch of each project sits in Working copies, not behind its row');
     await click(root.querySelector('.pset-head'));
     const body = root.querySelector('.pset-body')!;
     ok(body.querySelector('[data-testid="pset-checks"]')?.textContent?.includes('2 checks read from AGENTS.md · not confirmed yet'), 'the checks in one line');

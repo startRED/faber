@@ -50,6 +50,11 @@ fn composer_menus(ctx: &mut Ctx) -> Result {
     app.page.press("Escape")?;
     app.page.click(&css(".composer .permission-chip button"))?;
     wait_access(&mut app.page)?;
+    // The recent list under the field once drew its button over the open menu.
+    let on_top = app.page.eval(
+        "(() => { const m = document.querySelector('.composer .permission-chip .st-menu').getBoundingClientRect(); const b = document.querySelector('.home-resume > header .btn')?.getBoundingClientRect(); if (!b || b.top > m.bottom || b.bottom < m.top || b.left > m.right) return 'apart'; return !!document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2).closest('.st-menu'); })()",
+    )?;
+    same(on_top.as_bool(), Some(true), "the access menu covers the recent list's button")?;
     ctx.shot(&mut app, "composer-access-1440")?;
     app.page.press("Escape")?;
 

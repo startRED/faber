@@ -6,7 +6,7 @@ import { en } from '../../ui/locales/en.ts';
 import { es } from '../../ui/locales/es.ts';
 import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
-import { LookStep } from '../../ui/FirstRun.tsx';
+import { FirstReceipt, LookStep } from '../../ui/FirstRun.tsx';
 import { noteSetupProgress, Setup } from '../../ui/Setup.tsx';
 import { continuePatch, firstRunStep, lookDue, setupCard, setupPatch, shouldOpenSetup, toggleSubscription, type Subscription } from '../../ui/setup.ts';
 import { check, deepEqual, doesNotMatch, equal, notEqual, ok } from './check.ts';
@@ -182,7 +182,7 @@ check('setup: the AI that is picked is filled and ticked, and the other ones are
     ok(on[0]!.querySelector('.tick svg, .tick .i'), 'the picked AI shows a check, not only a colour');
     equal(now.filter((b) => b.querySelector('.tick')).length, 1);
     // The AI is Codex everywhere; only the line naming the plan it runs on says ChatGPT.
-    const names = [...host.querySelectorAll('.pick, .setup-card h2')].map((e) => e.textContent).join(' ');
+    const names = [...host.querySelectorAll('.pick-name, .setup-card h2')].map((e) => e.textContent).join(' ');
     ok(!/ChatGPT/.test(names), `no ChatGPT as a name on the cards: ${names}`);
   } finally { dispose(); host.remove(); }
 });
@@ -213,9 +213,11 @@ check('setup first run: "None for now" sits beside the three AIs, and the line s
     ok(host.querySelector('.picks') && host.querySelector('.first-foot kbd'), 'the account question provides choices and shows the Enter shortcut');
     const picks = [...host.querySelectorAll<HTMLButtonElement>('.pick')];
     equal(picks.length, 4);
-    equal(picks[3]!.textContent!.trim(), t('setup.none'));
-    const line = host.querySelector('.sub')?.textContent ?? '';
-    ok(line.includes('Pro') && line.includes('ChatGPT'), `the line names the plans: ${line}`);
+    equal(picks[3]!.querySelector('.pick-name')!.textContent!.trim(), t('setup.none'));
+    const lines = [...host.querySelectorAll('.pick small')].map((line) => line.textContent ?? '');
+    ok(lines.length === 4 && lines.every(Boolean), 'each choice says one true line about itself');
+    ok(lines[0]!.includes('Claude') && lines[0]!.includes('Pro') && lines[1]!.includes('ChatGPT'), `the lines name the plans: ${lines.join(' | ')}`);
+    equal(picks[0]!.getAttribute('aria-label'), t('setup.claude'), 'the name of a choice stays its name, the line is its description');
   } finally {
     dispose();
     host.remove();
@@ -294,7 +296,7 @@ check('setup: without agy, Antigravity is offered with Install, and a failed ins
   noteSetupProgress({ type: 'setup', vendor: 'gemini', step: 'done' });
   const dispose = render(() => createComponent(Setup, { mode: 'firstRun', onFinish: () => {} }), host);
   try {
-    const pick = [...host.querySelectorAll<HTMLButtonElement>('.pick')].find((b) => b.textContent!.trim() === t('setup.antigravity'));
+    const pick = [...host.querySelectorAll<HTMLButtonElement>('.pick')].find((b) => b.querySelector('.pick-name')?.textContent?.trim() === t('setup.antigravity'));
     ok(pick, 'the Antigravity choice is there although agy is not');
     pick.click();
     await Promise.resolve();
@@ -379,4 +381,45 @@ check('first run: the key to other windows is a switch that starts off, says wha
     host.remove();
     useLanguage('en');
   }
+});
+
+check('setup first run: no frame around the step, the title bar names the screen, and each choice is a card with a ring, its name and one line', () => {
+  useLanguage('en');
+  const top = document.createElement('header');
+  top.className = 'top';
+  document.body.append(top);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => createComponent(Setup, { mode: 'firstRun', onFinish: () => {} }), host);
+  try {
+    equal(top.querySelector('.top-label')?.textContent, t('first.label'), 'the title bar says First run');
+    const stage = getComputedStyle(host.querySelector('.fr-stage')!);
+    equal(stage.borderRadius, '0px', 'the stage has no rounded frame');
+    equal(stage.boxShadow, 'none', 'and no frame shadow');
+    const picks = [...host.querySelectorAll<HTMLElement>('.picks .pick')];
+    ok(picks.every((pick) => pick.querySelector('.radio, .tick') && pick.querySelector('.pick-name') && pick.querySelector('small')!.textContent), 'each choice has a ring, a name and a line');
+    ok(picks.every((pick) => pick.getBoundingClientRect().height >= 70), 'a card is at least 70 px tall');
+    ok(host.querySelector('.first-foot')!.textContent!.includes(t('first.access', { mode: t('set.permissions.dontAsk') })), 'the foot names the default access');
+  } finally {
+    dispose();
+    equal(top.querySelector('.top-label'), null, 'the label leaves with the step');
+    host.remove();
+    top.remove();
+  }
+});
+
+check('first run: the receipt says what Faber decided (the AIs, the model, the access, the copy per task) with a way into each page of Settings', () => {
+  useLanguage('en');
+  const opened: string[] = [];
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => createComponent(FirstReceipt, { saved: {}, vendors: ['claude', 'codex'], onSettings: (section: string) => opened.push(section) }), host);
+  try {
+    const rows = [...host.querySelectorAll('dl > div')].map((row) => [row.querySelector('dt')!.textContent, row.querySelector('dd')!.textContent]);
+    deepEqual(rows, [[t('composer.model'), t('model.auto')], [t('first.receipt.access'), t('set.permissions.dontAsk')], [t('area.projects'), t('first.copies')]]);
+    ok(host.querySelector('.first-connected')!.textContent!.includes('Claude') && host.querySelector('.first-connected')!.textContent!.includes('Codex'), 'the AIs it found');
+    for (const button of host.querySelectorAll<HTMLButtonElement>('.first-adjust')) button.click();
+    host.querySelector<HTMLButtonElement>('header .btn')!.click();
+    deepEqual(opened, ['accounts', 'access', 'projects', 'appearance'], 'each row opens its own page, the button keeps Appearance');
+  } finally { dispose(); host.remove(); }
 });

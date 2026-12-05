@@ -84,9 +84,10 @@ fn chat_without_cards(ctx: &mut Ctx) -> Result {
     let question = css("article [data-testid=question-card]");
     page.wait_visible(&question)?;
     ensure(page.count(&css("div.ask:not(.question)"))? == 0, || "full access must not leave a permission card".into())?;
-    page.click(&question.clone().css(".q-opt").has_text("SQLite"))?;
+    // A lone single choice has no Send: the click on its tile answers.
     let send = page.text_of("ask.question.send")?;
-    page.click(&question.clone().role("button", &send).exact())?;
+    same(page.count(&question.clone().role("button", &send).exact())?, 0, "a lone single choice has no Send button")?;
+    page.click(&question.clone().css(".q-opt").has_text("SQLite"))?;
     let actions = page.named("article", "answer.label")?.css(".actions");
     page.wait_visible(&actions)?;
     page.wait_for("the answered question to fold away and leave", "document.querySelectorAll('div.ask').length === 0")?;

@@ -186,7 +186,7 @@ export function Fold(props: { id: string; title: string; hint?: string; children
 
 /** A select whose open menu shows each choice with its own line. Focus stays on the button (a select-only combobox); the
  * arrows move, Enter or Space picks, and Esc closes the menu without leaving Settings. */
-export function PickMenu<T extends string>(props: { id: string; label: string; value: T; options: [T, string, string][]; onPick: (v: T) => unknown; disabled?: boolean; compact?: boolean }) {
+export function PickMenu<T extends string>(props: { id: string; label: string; value: T; options: [T, string, string][]; onPick: (v: T) => unknown; disabled?: boolean; compact?: boolean; header?: string; footer?: { text: string; action: string; onAction: () => void } }) {
   const [chosen, save] = leading(() => props.value, (v) => props.onPick(v));
   const [open, setOpen] = createSignal(false);
   const [active, setActive] = createSignal(0);
@@ -195,6 +195,7 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
   let root: HTMLDivElement | undefined;
   let button: HTMLButtonElement | undefined;
   let menu: HTMLDivElement | undefined;
+  let list: HTMLDivElement | undefined;
   const at = () => Math.max(0, props.options.findIndex(([v]) => v === chosen()));
   const name = () => props.options[at()]?.[1] ?? '';
   const show = () => {
@@ -218,9 +219,12 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
     const index = active();
     if (!open()) return;
     queueMicrotask(() => {
-      const option = menu?.children[index] as HTMLElement | undefined;
+      const option = list?.children[index] as HTMLElement | undefined;
       if (!open() || !menu?.isConnected || !option) return;
-      menu.scrollTop = Math.min(option.offsetTop, Math.max(menu.scrollTop, option.offsetTop + option.offsetHeight - menu.clientHeight));
+      // A menu's title and footer stay in place over the list: the chosen row must clear both.
+      const head = menu.querySelector<HTMLElement>('.st-menu-head')?.offsetHeight ?? 0;
+      const foot = menu.querySelector<HTMLElement>('.st-menu-foot')?.offsetHeight ?? 0;
+      menu.scrollTop = Math.min(option.offsetTop - head, Math.max(menu.scrollTop, option.offsetTop + option.offsetHeight + foot - menu.clientHeight));
     });
   });
   onMount(() => {
@@ -230,6 +234,14 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
     document.addEventListener('pointerdown', away);
     onCleanup(() => document.removeEventListener('pointerdown', away));
   });
+  // A menu with a title starts at its button's left edge, kept inside the composer it opens from.
+  const alignToButton = (el: HTMLElement) => {
+    const room = root?.closest('.composer')?.getBoundingClientRect();
+    const from = button?.getBoundingClientRect();
+    if (!room || !from) return;
+    el.style.left = `${Math.max(0, Math.min(from.left - room.left, room.width - el.offsetWidth))}px`;
+    el.style.right = 'auto';
+  };
   const onKey = (e: KeyboardEvent) => {
     if (props.disabled) return;
     const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ', 'Escape', 'Tab'];
@@ -270,7 +282,9 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
         <Icon name="down" small />
       </button>
       <Show when={shown()}>
-        <div class="st-menu" ref={(el) => (menu = el)} classList={{ leaving: !open() }} inert={!open()} id={`${props.id}-list`} role="listbox" aria-label={props.label}>
+        <div class="st-menu" ref={(el) => { menu = el; if (props.header) queueMicrotask(() => alignToButton(el)); }} classList={{ leaving: !open() }} inert={!open()}>
+          <Show when={props.header}><div class="st-menu-head">{props.header}</div></Show>
+          <div class="st-list" ref={(el) => (list = el)} id={`${props.id}-list`} role="listbox" aria-label={props.label}>
           <For each={props.options}>
             {([v, text, line], i) => (
               <div
@@ -290,6 +304,8 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
               </div>
             )}
           </For>
+          </div>
+          <Show when={props.footer}>{(foot) => <div class="st-menu-foot"><span>{foot().text}</span><button type="button" class="btn ghost" onClick={() => { hide(); foot().onAction(); }}>{foot().action}</button></div>}</Show>
         </div>
       </Show>
     </div>

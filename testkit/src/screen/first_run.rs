@@ -333,7 +333,11 @@ fn step_two(ctx: &mut Ctx) -> Result {
     skip_tour(&mut app.page)?;
     app.page.wait_visible(&css(".first-receipt"))?;
     let receipt = app.page.inner_text(&css(".first-receipt"))?;
-    ensure(receipt.contains("Workshop") && receipt.contains("16"), || format!("receipt omits the saved appearance: {receipt}"))?;
+    // The card says what Faber decided: the model, the access and the copy per task, each a way into its page of Settings.
+    ensure(["Model", "Auto", "Access", "Full access", "Separate copy per task"].iter().all(|word| receipt.contains(word)), || {
+        format!("receipt omits what Faber decided: {receipt}")
+    })?;
+    ensure(receipt.contains("Settings"), || format!("receipt has no way into Settings: {receipt}"))?;
     ctx.shot(&mut app, "first-run-receipt")?;
     ctx.close(app.id)
 }

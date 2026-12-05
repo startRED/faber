@@ -6,7 +6,6 @@ import { api, type AppEvent, type AppState, type Conversation, type FileChange }
 import { Changes } from '../../ui/Changes.tsx';
 import { store } from '../../ui/running.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
-import { animateDetails } from '../../ui/motion.ts';
 import recorded from '../fixtures/conversation-changes.json';
 import { check, deepEqual, equal, ok } from './check.ts';
 
@@ -175,46 +174,55 @@ check('review change: no changed files means no review buttons, including an inc
   } finally { dispose(); host.remove(); }
 });
 
-check('conversation changes: full motion cannot reopen A after opening B and closing B during A entrance', async () => {
-  const preference = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, 'matches')!;
-  Object.defineProperty(MediaQueryList.prototype, 'matches', { ...preference, get(this: MediaQueryList) {
-    return this.media === '(prefers-reduced-motion: reduce)' ? false : preference.get!.call(this);
-  } });
+check('conversation changes: the split view selects the first file, follows click and arrow keys, filters, and mounts one diff', async () => {
+  useLanguage('en');
   const host = document.createElement('div');
-  host.dataset.motion = 'full';
+  host.dataset.motion = 'none';
   document.body.append(host);
   const before = api.changePatch;
-  api.changePatch = async () => ({ text: '@@ -1 +1 @@\n-old\n+new\n', tooLarge: false, binary: false });
-  const files = ['a.txt', 'b.txt'].map((path): FileChange => ({ path, added: 1, removed: 1, binary: false, status: 'modified' }));
-  const dispose = render(() => {
-    animateDetails(host);
-    return createComponent(Changes, { id: 'motion-review', files, loading: false, onBack: () => {}, onClose: () => {} });
-  }, host);
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+  const reads: string[] = [];
+  api.changePatch = async (_id, path) => { reads.push(path); return { text: `@@ -1 +1 @@\n-old ${path}\n+new ${path}\n`, tooLarge: false, binary: false }; };
+  const files: FileChange[] = [
+    { path: 'src/a.ts', added: 1, removed: 1, binary: false, status: 'modified' },
+    { path: 'src/b.ts', added: 1, removed: 0, binary: false, status: 'added' },
+    { path: 'docs/c.md', added: 0, removed: 3, binary: false, status: 'modified' },
+  ];
+  const dispose = render(() => createComponent(Changes, { id: 'split', files, loading: false, onClose: () => {} }), host);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const rows = () => [...host.querySelectorAll<HTMLButtonElement>('.change-row')];
+  const pressed = () => rows().map((row) => row.getAttribute('aria-current') === 'true');
   try {
-    // An earlier window-size check can temporarily suspend all full-motion entrances.
-    await new Promise((resolve) => setTimeout(resolve, 260));
-    const [a, b] = [...host.querySelectorAll<HTMLDetailsElement>('.change-file')];
-    a!.querySelector('summary')!.click();
-    const entrance = a!.getAnimations()[0]!;
-    ok(entrance, 'the check must exercise full motion');
-    entrance.pause();
     await settle();
-    b!.querySelector('summary')!.click();
+    deepEqual(pressed(), [true, false, false], 'the first file is selected when the pane opens');
+    deepEqual(reads, ['src/a.ts'], 'only the first diff is read');
+    ok(host.querySelector('.patch-line.add')!.textContent!.includes('src/a.ts'));
+    equal(rows()[1]!.querySelector('.change-new')!.textContent, t('changes.new'), 'a file git reports as added is marked new');
+    equal(rows()[0]!.querySelector('.change-new'), null, 'a modified file is not');
+    rows()[1]!.click();
+    deepEqual(pressed(), [false, true, false], 'the pressed state follows the click in the same frame');
     await settle();
-    equal(a!.open, false, 'opening B closes A before its entrance finishes');
-    b!.querySelector('summary')!.click();
-    for (const animation of b!.getAnimations()) animation.finish();
+    equal(host.querySelectorAll('.change-patch').length, 1, 'only the selected file keeps a diff');
+    ok(host.querySelector('.patch-line.add')!.textContent!.includes('src/b.ts'));
+    rows()[1]!.focus();
+    rows()[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    deepEqual(pressed(), [false, false, true], 'ArrowDown selects the next file');
+    equal(document.activeElement, rows()[2], 'and moves focus with it');
+    rows()[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+    deepEqual(pressed(), [true, false, false], 'Home selects the first file');
     await settle();
-    // Simulate the late entrance completion that used to resurrect A.
-    if (entrance.playState !== 'idle') entrance.finish();
-    await settle();
-    equal(host.querySelectorAll('.change-file[open]').length, 0);
-    equal(host.querySelector('.change-patch'), null, 'no hidden or resurrected patch remains mounted');
-    equal(entrance.playState, 'idle', 'closing A cancels its entrance');
+    equal(host.querySelectorAll('.change-patch').length, 1);
+    const filter = host.querySelector<HTMLInputElement>('.change-filter')!;
+    equal(filter.getAttribute('aria-label'), t('changes.filter'));
+    filter.value = 'DOCS';
+    filter.dispatchEvent(new Event('input', { bubbles: true }));
+    deepEqual(rows().map((row) => row.title), ['docs/c.md'], 'the filter keeps the files whose path matches');
+    equal(rows()[0]!.tabIndex, 0, 'a filtered list stays reachable by Tab');
+    filter.value = 'nothing';
+    filter.dispatchEvent(new Event('input', { bubbles: true }));
+    ok(host.textContent!.includes(t('changes.noMatch')));
+    ok(host.querySelector('.change-patch'), 'the selected diff stays while nothing matches');
   } finally {
     dispose(); host.remove(); api.changePatch = before;
-    Object.defineProperty(MediaQueryList.prototype, 'matches', preference);
   }
 });
 
@@ -239,7 +247,6 @@ check('conversation changes: failed and timed-out patch reads show a retry inste
         id: 'failed-review', files: [{ path: 'report.txt', added: 1, removed: 1, binary: false, status: 'modified' }], loading: false, onClose: () => {},
       }), host);
       try {
-        host.querySelector('summary')!.click();
         await settle();
         ok(host.textContent!.includes(t('error.changes.read')));
         ok(!host.textContent!.includes(t('changes.empty')), 'an error must never claim there are no changes');
@@ -304,7 +311,7 @@ check('conversation changes: at 720 px, the auto-opened column becomes modal, pa
   let hear!: (event: AppEvent) => void;
   applyLook(initial.look, host);
   const dispose = render(() => createComponent(App, { initial, inbox: { take: (listener?: (event: AppEvent) => void) => { if (listener) hear = listener; } } }), host);
-  const disclosures = () => [...host.querySelectorAll<HTMLDetailsElement>('.change-file')];
+  const disclosures = () => [...host.querySelectorAll<HTMLElement>('.change-row')];
   try {
     await settle();
     const automatic = host.querySelector<HTMLElement>('#running');
@@ -381,28 +388,28 @@ check('conversation changes: at 720 px, the auto-opened column becomes modal, pa
     equal(disclosures().length, 2, 'continuation appends and deduplicates files already found');
     equal(host.querySelector('.changes-more'), null, 'a complete list needs no continuation');
     for (const f of files) {
-      const row = disclosures().find((d) => d.querySelector('summary')!.textContent!.includes(f.path));
+      const row = disclosures().find((d) => d.title === f.path);
       ok(row, `${f.path} is listed`);
       ok(row!.querySelector('.delta')!.textContent!.includes(`+${f.added}`), 'the added count is visible');
       if (f.removed) ok(row!.querySelector('.delta')!.textContent!.includes(`−${f.removed}`), 'the removed count is visible');
     }
-    deepEqual(patchReads, [], 'listing the files reads no patches');
-    const source = disclosures().find((d) => d.textContent!.includes('src/greeting.ts'))!;
-    source.querySelector('summary')!.click();
+    ok(patchReads.length > 0 && patchReads.every((path) => path === files[0]!.path), 'listing the files reads only the selected first one');
+    disclosures().find((d) => d.title === 'docs/greeting.md')!.click();
     await settle();
-    deepEqual(patchReads, ['src/greeting.ts'], 'only the opened file is read');
+    patchReads.length = 0;
+    const earlier = host.querySelector<HTMLElement>('.change-view')!;
+    disclosures().find((d) => d.title === 'src/greeting.ts')!.click();
+    await settle();
+    deepEqual(patchReads, ['src/greeting.ts'], 'only the picked file is read');
+    equal(host.querySelector('.change-view')!.getAttribute('aria-label'), 'src/greeting.ts', 'the diff pane belongs to the picked file');
+    ok(!earlier.isConnected, 'the first diff was released when another file was picked');
+    const source = host.querySelector<HTMLElement>('.change-view')!;
     ok(source.querySelector('.patch-line.del')!.textContent!.includes("-export const greeting = 'Hello';"));
     ok(source.querySelector('.patch-line.add')!.textContent!.includes("+export const greeting = 'Welcome';"));
     equal(source.querySelector('.patch-line.del')!.getAttribute('data-before'), '1');
     equal(source.querySelector('.patch-line.del')!.getAttribute('data-after'), null);
     equal(source.querySelector('.patch-line.add')!.getAttribute('data-after'), '1');
     equal(source.querySelector('script'), null, 'patches are text');
-    source.querySelector('summary')!.click();
-    await until(() => !source.querySelector('.change-patch'));
-    equal(source.querySelector('.change-patch'), null, 'closing releases the patch DOM');
-    source.querySelector('summary')!.click();
-    await settle();
-    deepEqual(patchReads, ['src/greeting.ts', 'src/greeting.ts'], 'a reopened file is read afresh');
     host.querySelector<HTMLButtonElement>('.dock-close')!.click();
     await settle();
     equal(host.querySelector('.changes-view'), null, 'closing the view takes the changes away');
@@ -445,24 +452,21 @@ check('conversation changes: opening thirty 3990-line files keeps only one patch
   let peakNodes = 0;
   const started = performance.now();
   try {
-    const rows = [...host.querySelectorAll<HTMLDetailsElement>('.change-file')];
+    const rows = [...host.querySelectorAll<HTMLButtonElement>('.change-row')];
     for (const row of rows) {
-      row.querySelector('summary')!.click();
+      row.click();
       await settle();
-      equal(host.querySelectorAll('.change-file[open]').length, 1, 'opening a new file closes the previous disclosure');
+      equal(host.querySelectorAll('.change-row[aria-current="true"]').length, 1, 'selecting a new file unselects the previous one');
       equal(host.querySelectorAll('.change-patch').length, 1);
-      equal(host.querySelectorAll('.patch-line').length, lineCount, 'line DOM does not accumulate across files');
+      const mounted = host.querySelectorAll('.patch-line').length;
+      ok(mounted > 0 && mounted < lineCount / 4, `a selected 3990-line file mounts only a window of lines: ${mounted}`);
       peakElements = Math.max(peakElements, host.querySelectorAll('*').length);
       peakNodes = Math.max(peakNodes, countNodes());
-      ok(peakElements <= baseline.elements + lineCount + 2, `only the current patch adds elements: ${peakElements}`);
-      ok(peakNodes <= baseline.nodes + 4 * lineCount + 50, `text and comment nodes stay bounded too: ${peakNodes}`);
+      ok(peakElements <= baseline.elements + lineCount / 4, `only a window of the current patch adds elements: ${peakElements}`);
+      ok(peakNodes <= baseline.nodes + lineCount + 50, `text and comment nodes stay bounded too: ${peakNodes}`);
     }
     equal(reads, 30, 'all thirty files were opened, not just the last one');
     console.info(`Conversation changes DOM: 30 x ${lineCount} lines; peak ${peakElements} elements, ${peakNodes} total nodes; ${Math.round(performance.now() - started)} ms including settling.`);
-    rows.at(-1)!.querySelector('summary')!.click();
-    await settle();
-    equal(host.querySelectorAll('.patch-line').length, 0, 'closing the final file releases every patch line');
-    equal(host.querySelectorAll('*').length, baseline.elements);
   } finally {
     dispose(); host.remove(); api.changePatch = before;
   }
@@ -500,23 +504,52 @@ check('conversation changes: loading, empty, binary and capped files have words 
       { path: 'large/patch.txt', added: 6000, removed: 0, binary: false, status: 'modified' },
       { path: 'small/after-budget.txt', added: 0, removed: 0, binary: false, countsKnown: false, tooLarge: false, status: 'added' },
     ]);
-    const rows = [...host.querySelectorAll<HTMLDetailsElement>('.change-file')];
+    const rows = [...host.querySelectorAll<HTMLButtonElement>('.change-row')];
+    const view = () => host.querySelector('.change-view')!;
+    await settle();
     ok(rows[0]!.textContent!.includes(t('changes.binary')));
     equal(rows[0]!.querySelector('.delta'), null, 'binary has no line numbers');
     ok(rows[1]!.textContent!.includes(t('changes.countsUnknown')));
     equal(rows[1]!.querySelector('.delta'), null, 'capped untracked files never claim zero lines');
-    rows[2]!.querySelector('summary')!.click();
+    rows[2]!.click();
     await settle();
-    ok(rows[2]!.textContent!.includes(t('changes.tooLarge')));
+    ok(view().textContent!.includes(t('changes.tooLarge')));
     ok(rows[2]!.textContent!.includes('+5000'), 'tracked counts remain when its patch is too large');
     equal(host.querySelector('.change-patch'), null, 'a capped patch keeps no line DOM');
-    rows[3]!.querySelector('summary')!.click();
+    rows[3]!.click();
     await settle();
-    ok(rows[3]!.textContent!.includes(t('changes.tooLarge')), 'the patch response can also report its cap');
-    rows[4]!.querySelector('summary')!.click();
+    ok(view().textContent!.includes(t('changes.tooLarge')), 'the patch response can also report its cap');
+    rows[4]!.click();
     await settle();
     equal(rows[4]!.querySelector('.delta'), null, 'unknown counts never invent zero lines');
-    ok(rows[4]!.querySelector('.patch-line.add')!.textContent!.includes('+small'), 'a small file beyond the counting budget still opens');
+    ok(view().querySelector('.patch-line.add')!.textContent!.includes('+small'), 'a small file beyond the counting budget still opens');
+  } finally {
+    dispose(); host.remove(); api.changePatch = before;
+  }
+});
+
+check('conversation changes: a long diff mounts only the lines near the view and mounts the last line when scrolled to the end', async () => {
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:600px;height:300px;overflow:auto';
+  document.body.append(host);
+  const before = api.changePatch;
+  const lineCount = 3990;
+  api.changePatch = async () => ({ text: `@@ -0,0 +1,3989 @@\n${Array.from({ length: lineCount - 1 }, (_, i) => `+line ${i}`).join('\n')}\n`, tooLarge: false, binary: false });
+  const dispose = render(() => createComponent(Changes, { id: 'window', files: [{ path: 'long.txt', added: 3989, removed: 0, binary: false, status: 'added' }], loading: false, onClose: () => {} }), host);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
+  const lines = () => [...host.querySelectorAll<HTMLElement>('.patch-line')];
+  try {
+    await settle();
+    ok(lines().length > 0 && lines().length < 300, `only a window is mounted: ${lines().length}`);
+    equal(lines()[0]!.textContent, '@@ -0,0 +1,3989 @@', 'the first line is mounted at the top');
+    host.scrollTop = host.scrollHeight;
+    await settle();
+    ok(lines().length < 300, `still a window at the end: ${lines().length}`);
+    equal(lines().at(-1)!.textContent, '+line 3988', 'scrolling to the end mounts the last line');
+    equal(lines().at(-1)!.dataset.after, '3989');
+    host.scrollTop = 0;
+    await settle();
+    equal(lines()[0]!.textContent, '@@ -0,0 +1,3989 @@', 'and back at the top the first line returns');
   } finally {
     dispose(); host.remove(); api.changePatch = before;
   }

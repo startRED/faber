@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import type { Area, Project, Summary } from './api.ts';
 import { keepFocusIn } from './focus.ts';
+import { appliedLook } from './appearance.ts';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import { cap, keysOf, pressed, pressedAny } from './keys.ts';
@@ -14,14 +15,14 @@ type Item = Entry<Parameters<typeof Icon>[0]['name']>;
 
 // The pages of Settings, in its own order (ui/Settings.tsx).
 const SECTIONS: ReadonlyArray<readonly [Section, Key, Item['icon']]> = [
-  ['general', 'set.general', 'user'],
+  ['general', 'set.general', 'gear'],
   ['appearance', 'set.appearance', 'palette'],
-  ['accounts', 'set.subscriptions', 'plug'],
+  ['accounts', 'set.subscriptions', 'sparkle'],
   ['access', 'set.nav.access', 'shield'],
   ['browser', 'set.nav.browser', 'globe'],
   ['projects', 'set.projects', 'folder'],
-  ['notifications', 'set.nav.notifications', 'ask'],
-  ['privacy', 'set.privacy', 'shield'],
+  ['notifications', 'set.nav.notifications', 'bell'],
+  ['privacy', 'set.privacy', 'lock'],
 ];
 
 /** The heading of each kind of row, and the order of the groups in an empty box. */
@@ -32,7 +33,10 @@ const GROUPS: ReadonlyArray<readonly [Item['kind'], Key]> = [
   ['project', 'area.projects'],
 ];
 
-/** How many conversations the empty box lists. */
+/** What the empty box lists first: the six most used actions, the newest conversations and a few pages of Settings; "More"
+ * shows the rest, and typing finds everything at once. */
+const FIRST = { actions: 6, conversations: 3, settings: 3 };
+/** How many conversations the empty box lists once "More" is open. */
 const RECENT = 5;
 
 interface Props {
@@ -66,6 +70,7 @@ export function Palette(props: Props) {
   const shown = keepForExit(open);
   const [query, setQuery] = createSignal('');
   const [active, setActive] = createSignal(0);
+  const [more, setMore] = createSignal(false);
   let opener: HTMLElement | undefined;
   let dialog: HTMLElement | undefined;
   let list: HTMLElement | undefined;
@@ -88,8 +93,15 @@ export function Palette(props: Props) {
       { id: 'keys', kind: 'action', label: t('keys.title'), icon: 'keyboard', keys: keysOf('sheet'), run: openShortcuts },
     ];
   };
-  // A page of Settings is found by its own name; the quiet word beside it says where it lives.
-  const settings = (): Item[] => SECTIONS.map(([id, key, icon]): Item => ({ id: `settings-${id}`, kind: 'setting', label: t(key), hint: t('set.label'), icon, run: () => props.onSettings(id) }));
+  // A page of Settings is found by its own name; the quiet word beside it (searched, not drawn) says where it lives. The look
+  // in use is the one setting read here: it is on the page already, so the box asks for nothing.
+  const settings = (): Item[] => {
+    const base = appliedLook()?.appearance.base;
+    return [
+      ...(base ? [{ id: 'settings-theme', kind: 'setting', label: t('set.kindTheme'), hint: `${t('set.appearance')} · ${t(`look.${base}.name` as Key)}`, icon: 'palette', run: () => props.onSettings('appearance') } satisfies Item] : []),
+      ...SECTIONS.map(([id, key, icon]): Item => ({ id: `settings-${id}`, kind: 'setting', label: t(key), hint: t('set.label'), quiet: true, icon, run: () => props.onSettings(id) })),
+    ];
+  };
   // The newest conversation first, whatever order the list came in.
   const conversations = (): Item[] => {
     const names = new Map(props.projects.map((p) => [p.id, p.name]));
@@ -116,7 +128,13 @@ export function Palette(props: Props) {
     if (!shown()) return [];
     const all = conversations();
     const projects = (): Item[] => props.projects.map((p): Item => ({ id: p.id, kind: 'project', label: p.name, icon: 'folder', run: () => props.onProject(p.id) }));
-    const found = query().trim() ? rank([...actions(), ...settings(), ...projects(), ...all], query()) : [...actions(), ...all.slice(0, RECENT), ...settings()];
+    const list = actions();
+    const first = more() || list.length <= FIRST.actions;
+    const found = query().trim()
+      ? rank([...list, ...settings(), ...projects(), ...all], query())
+      : first
+        ? [...list, ...all.slice(0, RECENT), ...settings()]
+        : [...list.slice(0, FIRST.actions), { id: 'more', kind: 'action', label: t('palette.more'), icon: 'more', run: () => setMore(true) } satisfies Item, ...all.slice(0, FIRST.conversations), ...settings().slice(0, FIRST.settings)];
     const kinds = [...new Set(found.map((entry) => entry.kind))];
     return kinds.flatMap((kind) =>
       found.filter((entry) => entry.kind === kind).map((entry, i) => ({ entry, heading: i === 0 ? GROUPS.find(([k]) => k === kind)![1] : undefined })),
@@ -128,6 +146,8 @@ export function Palette(props: Props) {
     if (back && opener?.isConnected) opener.focus({ preventScroll: true });
   };
   const pick = (entry: Item) => {
+    // "More" opens the rest of the list and keeps the box.
+    if (entry.id === 'more') return setMore(true);
     // Focus goes back first, so an action that moves it (a new conversation takes the composer) has the last word.
     hide(true);
     entry.run();
@@ -136,6 +156,7 @@ export function Palette(props: Props) {
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     setQuery('');
     setActive(0);
+    setMore(false);
     setOpen(true);
   };
   createEffect(() => {
@@ -226,7 +247,7 @@ export function Palette(props: Props) {
                     <span class="pal-t">{row.entry.label}</span>
                     {/* An action shows its key; a conversation its place, in amber when it waits for the person. Under the
                         "Settings" heading the page needs no second "Settings". */}
-                    <Show when={row.entry.keys ?? (row.entry.kind === 'setting' ? undefined : row.entry.hint)}>
+                    <Show when={row.entry.keys ?? (row.entry.quiet ? undefined : row.entry.hint)}>
                       {(hint) => <span class="pal-hint" classList={{ need: !!row.entry.need }}>{hint()}</span>}
                     </Show>
                   </div>

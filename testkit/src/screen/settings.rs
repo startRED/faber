@@ -120,8 +120,8 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
     })()"#,
     )?;
     // All native Tab stops are checked in DOM order; closed/disabled controls must never enter the walk.
-    // The nav's groups (Preferences, Tools, App) hold the sections; Catalog sits in Tools and leaves Settings, so it is not walked.
-    let sections = [(1, 1), (1, 2), (1, 3), (1, 4), (2, 1), (2, 2), (3, 1), (3, 2)];
+    // The nav's groups (Preferences, Tools, App) hold the sections; Catalog sits in Tools and leaves Settings, and Shortcuts opens a list over the page, so neither is walked.
+    let sections = [(1, 1), (1, 2), (1, 3), (1, 4), (2, 1), (2, 2), (3, 1), (3, 3)];
     for (group, item) in sections {
         let nav = css(&format!(".s-nav-group:nth-of-type({group}) button:nth-of-type({item})"));
         page.press_on(&nav, "Enter")?;
@@ -176,7 +176,9 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
                         _ => None,
                     };
                     let check = |expected| {
-                        let dom = format!("document.activeElement.checked === {expected}");
+                        // A switch refuses a press while its own save is still busy, which outlasts the engine's state.
+                        let dom =
+                            format!("document.activeElement.checked === {expected} && !document.activeElement.hasAttribute('aria-busy')");
                         key.map_or_else(
                             || dom.clone(),
                             |key| {
@@ -318,6 +320,9 @@ fn walks_the_sections(ctx: &mut Ctx) -> Result {
         Some("notConnected"),
         "Codex is not connected",
     )?;
+    // Usage and notes sit behind each card's View account.
+    page.eval("document.querySelectorAll('.acct-head button[aria-expanded=false]').forEach((b) => b.click())")?;
+    page.wait_for("the usage rows", "document.querySelectorAll('.acct[data-vendor=claude] .urow').length > 0")?;
     let shares =
         page.eval("[...document.querySelectorAll('.acct[data-vendor=claude] .urow .share')].map((e) => e.childNodes[0].textContent)")?;
     same(shares.to_string(), r#"["7%","47%"]"#.to_string(), "the shares of the two windows")?;
@@ -353,6 +358,8 @@ fn opens_at_usage(ctx: &mut Ctx) -> Result {
     page.wait_visible(&heading)?;
     let shares =
         "[...document.querySelectorAll('.acct[data-vendor=claude] .urow .share')].map((e) => e.childNodes[0].textContent).join(' ')";
+    page.eval("document.querySelectorAll('.acct-head button[aria-expanded=false]').forEach((b) => b.click())")?;
+    page.wait_for("the usage rows", "document.querySelectorAll('.acct[data-vendor=claude] .urow').length > 0")?;
     same(page.eval(shares)?.as_str(), Some("7% 47%"), "the figures at the usage limits")?;
     // A screen that loads again asks the engine and shows the same readings.
     page.reload()?;
@@ -363,6 +370,7 @@ fn opens_at_usage(ctx: &mut Ctx) -> Result {
     page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")?;
     open_settings(page)?;
     open_section(page, "set.subscriptions")?;
+    page.eval("document.querySelectorAll('.acct-head button[aria-expanded=false]').forEach((b) => b.click())")?;
     page.wait_for("the same figures", &format!("({shares}) === '7% 47%'"))
 }
 

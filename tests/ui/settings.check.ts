@@ -209,7 +209,6 @@ check('settings: the new sections are written in every language, and the file hi
   const keys = [
     'set.group.you',
     'set.group.ai',
-    'set.group.system',
     'set.group.type',
     'set.advanced',
     'set.contrast',
@@ -240,13 +239,18 @@ check('settings: the new sections are written in every language, and the file hi
     'set.playSound',
     'set.soundHint',
     'set.keepAwake',
-    'set.keepAwakeHint',
     'set.resumeInterrupted',
     'set.resumeInterruptedHint',
     'set.resumeInterruptedMore',
     'set.autostart',
-    'set.autostartHint',
-    'set.updates',
+    'set.group.upkeep',
+    'set.group.startup',
+    'set.nav.shortcuts',
+    'set.group.yourAis',
+    'set.group.newChats',
+    'set.group.copies',
+    'set.group.projectChecks',
+    'set.acct.view',
     'set.previews',
     'set.previewsHint',
     'set.privacy',
@@ -552,8 +556,8 @@ check('settings: receive previews defaults off, saves on its own and is restored
     },
   }));
   try {
-    const group = [...view.host.querySelectorAll<HTMLElement>('.st-group')].find((g) => g.querySelector('.st-title')?.textContent === en['set.updates']);
-    ok(group, 'General has an Updates group');
+    const group = [...view.host.querySelectorAll<HTMLElement>('.st-group')].find((g) => g.querySelector('.st-title')?.textContent === en['set.group.upkeep']);
+    ok(group, 'General has a Maintenance group');
     const previews = group!.querySelectorAll<HTMLInputElement>('input[role="switch"]');
     equal(previews.length, 1, 'one switch, no second way');
     equal(previews[0]!.checked, false, 'previews default off');
@@ -852,6 +856,8 @@ check('R140: every mode has a name, a line and, for the three new ones, details,
 // ---- the calm grammar (calm screens, delivery 2) ----
 
 const SECTION_IDS = ['set.general', 'set.appearance', 'set.subscriptions', 'set.nav.access', 'set.nav.browser', 'set.projects', 'set.nav.notifications', 'set.privacy'] as const;
+// The cards of the AIs are one compact row each; the usage and notes open from View account.
+const viewAccounts = (host: HTMLElement) => host.querySelectorAll<HTMLButtonElement>('.acct-head button[aria-expanded]').forEach((b) => b.click());
 const navButton = (host: HTMLElement, key: (typeof SECTION_IDS)[number]) => [...host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].find((b) => b.textContent!.includes(en[key]))!;
 
 check('settings: groups contain real pages and the Catalog opens from Tools', () => {
@@ -864,7 +870,13 @@ check('settings: groups contain real pages and the Catalog opens from Tools', ()
     const items = [...view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].slice(1).map((b) => b.textContent!.trim());
     const expected: string[] = SECTION_IDS.map((key) => en[key]);
     expected.splice(6, 0, en['area.catalog']);
+    expected.splice(8, 0, en['set.nav.shortcuts']);
     deepEqual(items, expected);
+    // The icons of the boards: gear, sparkle, shield, bell and lock; Shortcuts is the keyboard.
+    const drawn = (label: string) => [...view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].find((b) => b.textContent!.trim() === label)!.querySelector('path')!.getAttribute('d');
+    ok(drawn(en['set.general']) !== drawn(en['set.privacy']) && drawn(en['set.nav.access']) !== drawn(en['set.privacy']), 'the lock is not the shield');
+    ok(drawn(en['set.subscriptions']) !== drawn(en['area.catalog']), 'AI and models is not the plug of the Catalog');
+    equal(new Set(items.map((label) => drawn(label))).size, items.length, 'every entry has its own drawing');
     const tools = view.host.querySelector(`[aria-label="${en['set.nav.tools']}"]`)!;
     [...tools.querySelectorAll('button')].find((button) => button.textContent === en['area.catalog'])!.click();
     equal(visits, 1);
@@ -969,7 +981,7 @@ check('settings: Antigravity has a card with or without its CLI, like the other 
         await tick();
         const card = view.host.querySelector<HTMLElement>('.acct[data-vendor="gemini"]');
         ok(card, found ? 'a found agy has a card' : 'without agy the card is there too, as for the other two');
-        equal(card.querySelector('h3')!.textContent, en['setup.antigravity'], 'named Antigravity, not after one of its models');
+        equal(card.querySelector('.acct-who b')!.textContent, en['setup.antigravity'], 'named Antigravity, not after one of its models');
         ok(card.textContent!.includes(en['setup.antigravityPlan']), 'the card names the plan it runs on');
       } finally { view.stop(); }
     }
@@ -985,7 +997,7 @@ check('settings: the accounts card writes Faber\'s spend in the person\'s format
       look: look(), saved: {}, vendors: ['claude'], quotas: {}, now: 0, usage, start: 'accounts',
       onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
     }));
-    try { return view.host.querySelector('.acct-foot:not(.acct-unread)')!.textContent!; } finally { view.stop(); }
+    try { viewAccounts(view.host); return view.host.querySelector('.acct[data-vendor="claude"] .acct-foot:not(.acct-unread)')!.textContent!; } finally { view.stop(); }
   };
   try {
     ok(text('en').includes('$3.20'), text('en'));
@@ -1010,6 +1022,8 @@ check('settings: one card per AI with a capitalised plan, one status word, the r
     await tick();
     await tick();
     equal(view.host.querySelectorAll('.acct').length, 3, 'one card for each AI, Antigravity too');
+    viewAccounts(view.host);
+    await tick();
     ok(view.host.textContent!.includes(en['usage.apiValue']), 'the visible estimate explains that it is not a bill');
     const card = view.host.querySelector<HTMLElement>('.acct[data-vendor="claude"]')!;
     ok(card.textContent!.includes('Plan: Max'), 'the plan is capitalised');
@@ -1047,6 +1061,8 @@ check('settings: a window still counting, or with an uncounted share, reads at l
     }));
     try {
       await tick();
+      await tick();
+      viewAccounts(view.host);
       await tick();
       const cell = view.host.querySelector<HTMLElement>('.acct[data-vendor="claude"] .urow .share')!;
       ok(cell.scrollWidth <= cell.clientWidth + 1, `the share fits its cell (${cell.scrollWidth} > ${cell.clientWidth})`);
@@ -1451,13 +1467,17 @@ check('accounts spend days: details show the total, daily bars and excluded unkn
     settings.style.cssText = 'position:fixed;inset:0;width:720px;height:700px';
     await tick(); await tick();
     const card = view.host.querySelector<HTMLElement>('.acct[data-vendor="claude"]')!;
+    viewAccounts(view.host);
+    await tick();
     card.querySelector<HTMLButtonElement>('#acct-claude-details')!.click();
     await tick();
     const fold = card.querySelector<HTMLButtonElement>('#acct-claude-spend')!;
     ok(fold.textContent!.includes('2,50'), 'the total uses the chosen language');
     fold.click(); await tick();
     equal(card.querySelectorAll('#acct-claude-spend-body .urow').length, 30);
-    ok(card.scrollWidth <= card.clientWidth + 1, 'daily values fit within the card');
+    // The rows slide into place (FLIP); measure once they have settled.
+    await Promise.all(card.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined)));
+    ok(card.scrollWidth <= card.clientWidth + 1, `daily values fit within the card (${card.scrollWidth} > ${card.clientWidth})`);
     ok(card.textContent!.includes('Unbekannte Kosten'));
     ok(card.textContent!.includes('3 Anfragen'), 'unknown costs are counted across all 30 days');
   } finally { view.stop(); useLanguage('en'); }
@@ -1673,7 +1693,7 @@ check('storage: tools in the main folder move at the next start, a waiting move 
   api.storageMoveRequest = async () => { calls.push('request'); state = { ...idle, pending: true }; return false; };
   api.storageMoveCancel = async () => { calls.push('cancel'); state = idle; };
   api.storageMoveRemove = async () => { calls.push('remove'); state = { ...state, oldBytes: 0, last: null }; };
-  const view = storageView();
+  let view = storageView();
   try {
     view.host.querySelector<HTMLButtonElement>('#set-storage')!.click();
     await tick();
@@ -1711,9 +1731,9 @@ check('storage: tools in the main folder move at the next start, a waiting move 
       movable: 0, movableBytes: 0, pending: false, oldBytes: 2 * 1024 ** 3,
       last: { moved: ['notes', 'kokoro'], bytes: 2 * 1024 ** 3, left: [{ id: 'voice-clone', reason: 'reason.storage.moveInUse' }], stopped: 'error.storage.moveSpace' },
     };
-    view.host.querySelector<HTMLButtonElement>('#set-storage')!.click();
-    await leave();
-    view.host.querySelector<HTMLButtonElement>('#set-storage')!.click();
+    // The location sits outside the fold, so the page is built again to read the new state.
+    view.stop();
+    view = storageView();
     await tick(); await tick();
     const shown = view.host.querySelector<HTMLElement>('.storage-location')!;
     ok(shown.textContent!.includes('Moved 2 tools'), `the result says what moved: ${shown.textContent}`);
@@ -1809,4 +1829,58 @@ check('tool update: only the broken part\'s line shows on its own card, calm and
     else Reflect.deleteProperty(navigator, 'clipboard');
     useLanguage('en');
   }
+});
+
+check('settings: Your AIs are compact rows (name, state, quota, one action); the figures open behind View account, and Install is for the AI that is not there', () => signedIn(async () => {
+  useLanguage('en');
+  const until = Math.floor(Date.now() / 1000) + 3 * 86_400 + 3_600;
+  const usage = [{ vendor: 'claude', plan: 'max', state: 'ok', learning: false, relearning: false, foreignUse: false, overageOn: false, billedPerUse: false,
+    billingUnknown: false, askForPlan: false, paidPossible: false, ownSpendUsd: 0, unmetered: 0, counting: false,
+    windows: [{ name: 'seven_day', used: 0.38, elapsed: 0.5, expected: 0.5, resetsAt: until, readAt: Date.now(), uncounted: null }] }] as unknown as VendorUsage[];
+  let manage = 0;
+  const view = mount(() => createComponent(Settings, {
+    look: look(), saved: {}, vendors: ['claude'], start: 'accounts', now: Date.now(), usage,
+    quotas: { 'claude:seven_day': { vendor: 'claude', window: 'seven_day', used: 0.38, resetsAt: until } },
+    onClose: () => {}, onOpenSetup: () => { manage++; }, onSave: async () => true,
+  }));
+  try {
+    await tick();
+    await tick();
+    const titles = [...view.host.querySelectorAll('.st-title')].map((h) => h.textContent);
+    deepEqual(titles.slice(0, 2), [en['set.group.yourAis'], en['set.group.newChats']], 'Your AIs, then New conversations');
+    const claude = view.host.querySelector<HTMLElement>('.acct[data-vendor="claude"]')!;
+    ok(claude.querySelector('.acct-quota')!.textContent!.startsWith(`62% ${en['quota.free']}`), `the quota is said in one line: ${claude.querySelector('.acct-quota')!.textContent}`);
+    equal(claude.querySelectorAll('.urow').length, 0, 'the figures are not in the page until they are asked for');
+    const view1 = claude.querySelector<HTMLButtonElement>('.acct-head button')!;
+    equal(view1.textContent, en['set.acct.view']);
+    equal(view1.getAttribute('aria-expanded'), 'false');
+    view1.click();
+    await tick();
+    equal(view1.getAttribute('aria-expanded'), 'true');
+    ok(claude.querySelector('.urow'), 'View account opens the bars and the plan');
+    const antigravity = view.host.querySelector<HTMLElement>('.acct[data-vendor="gemini"]')!;
+    equal(antigravity.querySelector('.acct-pill')!.textContent, en['set.notInstalled']);
+    const install = antigravity.querySelector<HTMLButtonElement>('.acct-head button')!;
+    equal(install.textContent, en['set.acct.install'], 'an AI that is not there offers Install');
+    install.click();
+    equal(manage, 1, 'which opens the account cards');
+  } finally { view.stop(); }
+}));
+
+check('settings: General keeps its rows under You, Startup, Maintenance and Storage, the data folder is a row, and Shortcuts is in the navigation, not a row', async () => {
+  useLanguage('en');
+  const view = mount(() => createComponent(Settings, {
+    look: look(), saved: {}, vendors: [], quotas: {}, now: 0, start: 'general', projects: [], onTour: () => {},
+    onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
+  }));
+  try {
+    await tick();
+    const titles = [...view.host.querySelectorAll('.s-main .st-title')].map((h) => h.textContent);
+    ok(titles.includes(en['set.group.you']) && titles.includes(en['set.group.startup']) && titles.includes(en['set.group.upkeep']) && titles.includes(en['set.group.storage']), `the groups of the board: ${titles.join(' | ')}`);
+    ok(titles.indexOf(en['set.group.startup']) < titles.indexOf(en['set.group.upkeep']) && titles.indexOf(en['set.group.upkeep']) < titles.indexOf(en['set.group.storage']), 'in that order');
+    equal(view.host.querySelector('[data-opt="set-keys"]'), null, 'the keyboard list is no row: it is in the navigation');
+    ok(view.host.querySelector('[data-opt="set-storage-location"]'), 'the data folder is a row, not behind a fold');
+    equal(view.host.querySelector('#set-storage')!.getAttribute('aria-expanded'), 'false', 'only the measuring waits behind the fold');
+    equal(view.host.querySelector('[data-opt="set-awake"] .st-hint'), null, 'a row with nothing to add has no line');
+  } finally { view.stop(); }
 });

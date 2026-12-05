@@ -31,6 +31,8 @@ interface Props {
   /** The permission mode of Chat, and what picks another. Chat only: a project composer passes neither and shows no chip. */
   mode?: PermissionMode;
   onMode?: (mode: PermissionMode) => unknown;
+  /** Opens the Settings page of the permission mode, from the footer of the access menu. */
+  onSettings?: () => void;
   busy: boolean;
   /** Subagents and helpers at work in the reply under way: Stop asks first, since it ends them too. */
   helpers?: number;
@@ -169,14 +171,16 @@ export function StopAsk(props: { helpers: number; onStop: () => void; onKeep: ()
 }
 
 /** The conversation's mode picker: every surface uses the same choices and their one-line meanings. */
-export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: PermissionMode) => unknown; modes?: readonly PermissionMode[]; caption?: string; disabled?: boolean }) {
+export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: PermissionMode) => unknown; modes?: readonly PermissionMode[]; caption?: string; disabled?: boolean; onSettings?: () => void }) {
   const id = createUniqueId();
   return (
     <div class="permission-chip" data-mode={props.mode} title={t(`set.permissions.${props.mode}.line`)}>
       <Show when={props.caption}><span>{props.caption}</span></Show>
       <PickMenu id={id} label={props.caption ?? t('composer.mode')} value={props.mode}
         options={(props.modes ?? (props.caption ? PERMISSION_MODES : ACCESS_ORDER)).map((m): [PermissionMode, string, string] => [m, t(`set.permissions.${m}`), t(`set.permissions.${m}.line`)])}
-        onPick={props.onMode} disabled={props.disabled} compact />
+        onPick={props.onMode} disabled={props.disabled} compact
+        header={props.caption || !props.onSettings ? undefined : t('access.title')}
+        footer={props.caption || !props.onSettings ? undefined : { text: t('access.applies'), action: t('settings.open'), onAction: props.onSettings }} />
     </div>
   );
 }
@@ -931,13 +935,14 @@ export function Composer(props: Props) {
       </Show>
       <Show when={mentions().length}>
         <ul class="mentions" id="composer-mentions" role="listbox" aria-label={t(kind() === 'history' ? 'composer.history' : kind() === 'command' ? 'composer.commands' : 'composer.mentions')} aria-busy={pending()}>
+          <Show when={kind() === 'command'}><li class="mention-head" role="presentation">{t('composer.suggested')}</li></Show>
           <For each={mentions()}>
             {(m, i) => (
               <li
                 id={`mention-${i()}`}
                 role="option"
                 aria-selected={i() === active()}
-                classList={{ on: i() === active() }}
+                classList={{ on: i() === active(), cmd: !!(m.command || m.aside || m.research) }}
                 onMouseDown={(e) => {
                   // The box keeps focus, so the list is still there when the click lands; only the main button picks.
                   if (e.button !== 0) return;
@@ -946,13 +951,13 @@ export function Composer(props: Props) {
                 }}
                 onMouseMove={() => setActive(i())}
               >
-                <Icon name={m.command || m.aside || m.research ? 'terminal' : m.dir ? 'folder' : 'sheet'} small />
+                <Show when={!(m.command || m.aside || m.research)}><Icon name={m.dir ? 'folder' : 'sheet'} small /></Show>
                 <span>{m.path}</span>
                 <Show when={m.aside || m.research || m.command?.note}><span class="mention-note">{m.aside ? t(m.aside === 'recap' ? 'aside.recap' : 'aside.title') : m.research ? t('composer.research') : m.command!.note}</span></Show>
                 <Show when={m.command && mixedCommands()}>
                   <span class="mention-vendor">{t('composer.commandAgent', { name: vendorName(m.command!.vendor) })}</span>
                 </Show>
-                <Show when={i() === active() && kind() !== 'history'}><kbd aria-hidden="true">{t('key.enter')}</kbd></Show>
+                <Show when={i() === active() && kind() !== 'history'}><kbd aria-hidden="true">{t('key.enter')}</kbd><span class="mention-insert" aria-hidden="true">{t('composer.insert')}</span></Show>
               </li>
             )}
           </For>
@@ -974,7 +979,7 @@ export function Composer(props: Props) {
           warmed = false;
         }} />
         <Show when={props.mode && props.onMode}>
-          <PermissionChip mode={props.mode!} onMode={props.onMode!} />
+          <PermissionChip mode={props.mode!} onMode={props.onMode!} onSettings={props.onSettings} />
         </Show>
         <Show when={props.keepGoing !== undefined && props.onKeepGoing}>
           <button
