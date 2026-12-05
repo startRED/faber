@@ -1010,7 +1010,7 @@ check('catalog: the sidebar opens a browse-only tab and Chat unmounts it without
     await tick(); ok(host.querySelector('.composer textarea'), 'Chat starts with its composer');
     const tab = host.querySelector<HTMLButtonElement>('[data-catalog-tab]')!;
     const tabsTop = host.querySelector('.areas')!.getBoundingClientRect().top;
-    equal(tab.textContent?.trim(), t('area.catalog')); await tap(tab);
+    equal(tab.getAttribute('aria-label'), t('area.catalog')); await tap(tab);
     ok(host.querySelector('[data-screen=catalog]')); equal(tab.getAttribute('aria-pressed'), 'true');
     const stage = host.querySelector('.main')!.getBoundingClientRect(), catalog = host.querySelector('[data-catalog]')!.getBoundingClientRect();
     ok(catalog.height >= stage.height - 60, 'Catalog fills the main stage, including when the wide screen has no topbar');

@@ -20,6 +20,8 @@ const hit = (area: Area): MessageHit => ({
   snippet: 'Found <b>café</b> in an answer.', highlights: [{ start: 9, end: 13 }],
 });
 const type = (root: HTMLElement, text: string) => {
+  // With the palette trigger, the message search sits behind the filter button of the search row.
+  if (!root.querySelector('.search input')) root.querySelector<HTMLButtonElement>('.side-search > .iconbtn')?.click();
   const field = root.querySelector<HTMLInputElement>('.search input')!;
   field.value = text;
   field.dispatchEvent(new Event('input', { bubbles: true }));

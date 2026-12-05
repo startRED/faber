@@ -40,6 +40,8 @@ fn do_not_ask_text(ctx: &mut Ctx) -> Result {
     // The details are in Settings.
     let settings = page.named("button", "settings.open")?.exact();
     page.click(&settings)?;
+    let access = page.named("button", "set.nav.access")?;
+    page.click(&access)?;
     // Full access is a short list, one paragraph per line: its first line stands for it.
     let dont_ask_body = page.text_of("set.permissionsDontAskBody")?.lines().next().unwrap_or_default().to_string();
     // The long text sits behind the "?" of the row: it is not on the page until that is opened (R140).
@@ -109,6 +111,8 @@ fn answers_a_card(ctx: &mut Ctx) -> Result {
     let page = &mut app.page;
     let settings = page.named("button", "settings.open")?.exact();
     page.click(&settings)?;
+    let access = page.named("button", "set.nav.access")?;
+    page.click(&access)?;
     let pick = css("#set-permissions-pick");
     page.wait_visible(&pick)?;
     let (full_access, ask_mode) = (page.text_of("set.permissions.dontAsk")?, page.text_of("set.permissions.ask")?);
@@ -118,6 +122,8 @@ fn answers_a_card(ctx: &mut Ctx) -> Result {
     page.reload()?;
     page.wait_visible(&settings)?;
     page.click(&settings)?;
+    let access = page.named("button", "set.nav.access")?;
+    page.click(&access)?;
     page.wait_visible(&pick)?;
     same(page.eval(PICKED)?.as_str(), Some(ask_mode.as_str()), "the permissions choice survives reload")?;
     let back = page.named("button", "set.back")?;

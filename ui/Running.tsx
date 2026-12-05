@@ -32,6 +32,12 @@ import type { AgentStep } from './worklog.ts';
  * that waits is answered here, in place; a click on a row opens its conversation. */
 export function Running(props: {
   items: RunningItem[];
+  runningCount?: number;
+  needsAttention?: boolean;
+  changeCount?: number;
+  onRunningTab?: () => void;
+  onChangesTab?: () => void;
+  onBrowserTab?: () => void;
   agentAsks?: AgentAsk[];
   onOpenAsk?: (id: string) => void;
   /** Runs that ended while nobody looked (`doneCards`): a calm card each, until opened or dismissed. */
@@ -140,15 +146,63 @@ export function Running(props: {
     const e = elapsed(p.since, now());
     return `${turns} · ${t('run.kg.since', { time: t(e.key, { n: e.n }) })}`;
   };
+  const transient = () =>
+    props.map ? t('map.title') : props.details ? t('details.title') : props.agent ? props.agent.step.title || t('agent.untitled') :
+      props.visual ? t('pane.visual') : props.aside ? t('aside.title') : props.file ? t('pane.file') : props.commands ? t('commands.title') : undefined;
+  const activeTab = () => transient() ? 'current' : props.site ? 'browser' : props.changes ? 'changes' : 'running';
+  const tabs = ['browser', 'changes', 'running', 'current'] as const;
+  const label = (tab: typeof tabs[number]) =>
+    tab === 'browser' ? t('pane.browser') : tab === 'changes' ? t('changes.title') : tab === 'running' ? t('pane.running') : transient();
+  const available = (tab: typeof tabs[number]) =>
+    tab === 'browser' ? props.onBrowserTab || props.site : tab === 'changes' ? props.onChangesTab || props.changes : tab === 'running' || transient();
+  const selectTab = (tab: typeof tabs[number]) => {
+    if (tab === activeTab()) return;
+    if (tab === 'browser') props.onBrowserTab?.();
+    else if (tab === 'changes') props.onChangesTab?.();
+    else if (tab === 'running') props.onRunningTab?.();
+  };
+  const moveTab = (e: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const from = buttons.findIndex((button) => button === e.target);
+    if (from < 0) return;
+    e.preventDefault();
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 :
+      (from + (e.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  };
   return (
     <aside id="running" class="runcol" classList={{ wide: props.wide }} data-surface="running" aria-labelledby="running-title" role={props.modal ? 'dialog' : undefined} aria-modal={props.modal ? 'true' : undefined} ref={(el) => { props.ref(el); animateList(el); }}>
+      <div class="dock-head">
+        <div class="dock-tabs" role="tablist" aria-label={t('panes.label')} onKeyDown={moveTab}>
+          <For each={tabs}>{(tab) => <Show when={available(tab)}>
+            <button type="button" class="btn ghost dock-tab" role="tab" id={`dock-tab-${tab}`}
+              aria-selected={activeTab() === tab} aria-controls="dock-panel" tabindex={activeTab() === tab ? 0 : -1}
+              classList={{ need: tab === 'running' && props.needsAttention }}
+              title={label(tab)} onClick={(e) => { e.currentTarget.focus(); selectTab(tab); }}>
+              <Icon name={tab === 'browser' ? 'globe' : tab === 'changes' ? 'changes' : tab === 'running' ? 'list' : 'panel'} small />
+              <span class="dock-tab-label">{label(tab)}</span>
+              <Show when={tab === 'running' ? props.runningCount : tab === 'changes' ? props.changeCount : undefined}>{(count) => <span class="pane-count">{count()}</span>}</Show>
+            </button>
+          </Show>}</For>
+        </div>
+        <Show when={props.onWide && (props.agent || props.site)}>
+          <button class="iconbtn" classList={{ 'site-wide': !!props.site, 'agent-wide': !!props.agent }}
+            aria-label={t(props.wide ? 'agent.narrow' : props.site ? 'site.widen' : 'agent.widen')}
+            title={t(props.wide ? 'agent.narrow' : props.site ? 'site.widen' : 'agent.widen')} onClick={props.onWide}>
+            <Icon name={props.wide ? 'shrink' : 'expand'} small />
+          </button>
+        </Show>
+        <button type="button" class="iconbtn dock-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" small /></button>
+      </div>
+      <div class="dock-panel" id="dock-panel" role="tabpanel" aria-labelledby={`dock-tab-${activeTab()}`} ref={animateList}>
       <Show when={props.map} fallback={<Show when={props.details} fallback={<>
       <Show
         when={props.agent}
         fallback={
           <Show when={props.visual} fallback={<Show when={props.site} fallback={<Show when={props.aside} fallback={<Show when={props.file} fallback={<Show when={props.changes} fallback={<Show when={props.commands} fallback={<>
             <div class="rc-head">
-              <button class="iconbtn" aria-label={t('run.close')} title={t('run.close')} onClick={() => props.onClose()}>
+              <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={() => props.onClose()}>
                 <Icon name="close" />
               </button>
               <h2 id="running-title" class="display">
@@ -317,16 +371,19 @@ export function Running(props: {
           </Show>}>
             {(aside) => <QuickQuestion conversation={aside().conversation} options={aside().options} onClose={props.onClose} onTell={(text) => props.onTell?.(text)} />}
           </Show>}>
-            {(site) => <SitePane site={site()} onClose={props.onClose} wide={props.wide} onWide={props.onWide} runApp={props.runApp} />}
+            {(site) => <Show when={!site().restoring} fallback={
+              <div class="rc-body" aria-busy="true"><h2 id="running-title" class="sr-only">{t('site.browser')}</h2><StateGlyph state="working" /></div>
+            }><SitePane site={site()} onClose={props.onClose} wide={props.wide} runApp={props.runApp} /></Show>}
           </Show>
           }>{(visual) => <VisualPane answer={visual().answer} open={visual().open} onBack={() => props.onBack?.()} onClose={props.onClose} />}</Show>
         }
       >
-        {(agent) => <AgentChat step={agent().step} streaming={agent().streaming} helpable={agent().helpable} onBack={() => props.onBack?.()} onTell={(text) => props.onTell?.(text)} onClose={props.onClose} wide={props.wide} onWide={props.onWide} />}
+        {(agent) => <AgentChat step={agent().step} streaming={agent().streaming} helpable={agent().helpable} onBack={() => props.onBack?.()} onTell={(text) => props.onTell?.(text)} onClose={props.onClose} wide={props.wide} />}
       </Show>
       </>}>{(details) => <DetailsPane {...details()} onBack={() => props.onBack?.()} onClose={props.onClose} />}</Show>}>
         {(map) => <ProjectMapPane {...map()} onBack={() => props.onBack?.()} onClose={props.onClose} />}
       </Show>
+      </div>
       <Show when={props.resize}>{(r) => <Grip edge="run" label={t('run.resize')} value={r().value} limits={r().limits} fallback={r().fallback} onChange={r().onChange} />}</Show>
     </aside>
   );

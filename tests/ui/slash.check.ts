@@ -65,7 +65,10 @@ check('slash: App uses each AI\'s own or last list, refreshes on announcements a
   const select = async (model: string) => {
     root.querySelector<HTMLButtonElement>('.composer .model-chip')!.click();
     await settle();
-    [...root.querySelectorAll<HTMLButtonElement>('.model-option')].find((button) => button.textContent?.includes(model))!.click();
+    const search = root.querySelector<HTMLInputElement>('.model-search')!;
+    search.value = model;
+    search.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    [...root.querySelectorAll<HTMLButtonElement>('.model-content .model-option')].find((button) => button.textContent?.includes(model))!.click();
     ok(root.querySelector('.model-label')?.textContent?.includes(model), 'the model menu applies the requested model');
     field().focus();
     // Hidden WebKit updates activeElement without focusin; return to the field as a person does.

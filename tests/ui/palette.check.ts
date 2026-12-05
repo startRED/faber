@@ -5,6 +5,7 @@ import type { Project, Summary } from '../../ui/api.ts';
 import { Palette } from '../../ui/Palette.tsx';
 import { rank } from '../../ui/palette.ts';
 import { t } from '../../ui/i18n.ts';
+import { keysOf } from '../../ui/keys.ts';
 import { animateList, level } from '../../ui/motion.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
@@ -28,7 +29,7 @@ function stage(motion = 'none') {
   return root;
 }
 
-function mount(root: HTMLElement, calls: string[], enabled: () => boolean = () => true, appMotion = false) {
+function mount(root: HTMLElement, calls: string[], enabled: () => boolean = () => true, appMotion = false, open: () => boolean = () => false) {
   return render(
     () => {
       if (appMotion) animateList(root);
@@ -43,6 +44,13 @@ function mount(root: HTMLElement, calls: string[], enabled: () => boolean = () =
         onSettings: (section) => calls.push(`settings ${section ?? ''}`),
         onRunning: () => calls.push('running'),
         onAddProject: () => calls.push('add'),
+        needsYou: (c) => c.id === 'c1',
+        sidebarOpen: true,
+        onSidebar: () => calls.push('sidebar'),
+        // As the app passes them: only while a conversation is open with that control on screen.
+        get onBrowser() { return open() ? () => calls.push('browser') : undefined; },
+        get onChanges() { return open() ? () => calls.push('changes') : undefined; },
+        get onModel() { return open() ? () => calls.push('model') : undefined; },
       });
     },
     root,
@@ -74,7 +82,7 @@ check('palette: a few letters match loosely, ignoring case and accents, with eve
   equal(rank(list, 'e', 2).length, 2, 'the list is cut at the limit');
 });
 
-check('palette: Ctrl+K opens one box (recent conversations, then actions), typing finds across areas, Enter picks, Esc gives focus back', async () => {
+check('palette: Ctrl+K opens one box (actions, recent conversations, Settings pages), typing finds across areas, Enter picks, Esc gives focus back', async () => {
   const root = stage();
   const calls: string[] = [];
   const opener = document.createElement('button');
@@ -90,14 +98,19 @@ check('palette: Ctrl+K opens one box (recent conversations, then actions), typin
     equal(document.activeElement, box(), 'the box takes focus');
     equal(document.querySelector('.pal')?.getAttribute('role'), 'dialog');
     const empty = options();
-    deepEqual(empty.slice(0, 5), names.slice(0, 5), 'the latest five conversations come first, newest first');
-    ok(empty.includes(t('side.new')) && empty.includes(t('run.toggle')), 'then the actions');
-    deepEqual([...document.querySelectorAll('.pal-head')].map((h) => h.textContent), [t('palette.recent'), t('palette.actions')]);
+    equal(empty[0], t('side.new'), 'the actions come first, a new conversation at the top');
+    ok(empty.includes(t('run.toggle')) && empty.includes(t('palette.goArea', { area: t('area.catalog') })), 'with the rest of what the shell does');
+    const first = empty.indexOf(names[0]!);
+    deepEqual(empty.slice(first, first + 5), names.slice(0, 5), 'then the latest five conversations, newest first');
+    equal(empty.includes(names[5]!), false, 'and no older one');
+    deepEqual(empty.slice(first + 5), [t('set.general'), t('set.appearance'), t('set.subscriptions'), t('set.nav.access'), t('set.nav.browser'), t('set.projects'), t('set.nav.notifications'), t('set.privacy')], 'then every page of Settings');
+    deepEqual([...document.querySelectorAll('.pal-head')].map((h) => h.textContent), [t('palette.actions'), t('palette.conversations'), t('set.label')]);
     // Typing ranks over both areas, the projects and the actions.
     type('garden');
     deepEqual(options(), ['Garden app', 'Garden notes', 'Fix the login']);
+    deepEqual([...document.querySelectorAll('.pal-head')].map((h) => h.textContent), [t('area.projects'), t('palette.conversations')], 'the kinds found keep their headings, the best match first');
     type('appear');
-    deepEqual(options(), [t('palette.settings', { section: t('set.appearance') })]);
+    deepEqual(options(), [t('set.appearance')]);
     type('zzzz');
     equal(options().length, 0);
     ok(document.querySelector('.pal-none'), 'a search that finds nothing says so');
@@ -152,6 +165,55 @@ check('palette: Catalog uses the same browse action as the sidebar', async () =>
     deepEqual(calls, ['catalog']);
     await settle(300);
     equal(document.querySelector('.pal-scrim'), null);
+  } finally { dispose(); root.remove(); }
+});
+
+check('palette: a row shows its key or where it lives, a waiting conversation is amber, and the foot names what Enter does', async () => {
+  const root = stage();
+  const calls: string[] = [];
+  const [open, setOpen] = createSignal(false);
+  const dispose = mount(root, calls, () => true, false, open);
+  const row = (title: string) => [...document.querySelectorAll<HTMLElement>('.pal-row')].find((r) => r.querySelector('.pal-t')!.textContent === title);
+  const hint = (title: string) => row(title)?.querySelector('.pal-hint');
+  try {
+    ctrlK(); await settle();
+    const sheet = document.querySelector<HTMLElement>('.pal')!;
+    equal(Math.round(sheet.getBoundingClientRect().width), 640, 'the sheet is 640 px wide where the window allows');
+    const probe = document.createElement('i');
+    probe.style.background = 'var(--s1)';
+    root.append(probe);
+    equal(getComputedStyle(sheet).backgroundColor, getComputedStyle(probe).backgroundColor, 'it sits on the first surface');
+    probe.remove();
+    equal(box()!.placeholder, t('palette.placeholder'));
+    equal(Math.round(row(t('side.new'))!.getBoundingClientRect().height), 36, 'a row is 36 px high');
+    equal(hint(t('side.new'))?.textContent, keysOf('new'), 'an action shows the key that runs it without the box');
+    equal(hint(t('side.hide'))?.textContent, keysOf('focus'));
+    equal(hint(t('side.addProject')), null, 'an action without a key shows none');
+    equal(hint('Café menu')?.textContent, `${t('area.chat')} · ${t('run.needsYou')}`);
+    ok(hint('Café menu')!.classList.contains('need'), 'a conversation that waits for the person says so in amber');
+    equal(hint('Fix the login')?.textContent, 'Garden app', 'a project conversation names its project');
+    equal(hint('Fix the login')!.classList.contains('need'), false);
+    for (const gone of [t('site.browser'), t('changes.title'), t('palette.model')]) equal(row(gone), undefined, `${gone} is not offered without a conversation that has it`);
+    const foot = () => document.querySelector('.pal-foot')!.textContent!;
+    ok(foot().includes(t('palette.navigate')) && foot().endsWith(t('side.new')), 'the foot names the row Enter runs');
+    press({ key: 'ArrowDown' }, box()!);
+    ok(foot().endsWith(t('side.hide')), 'and follows the choice');
+    type('ctrl');
+    equal(options().length, 0, 'the keys are not searched');
+    equal(document.querySelector('.pal-foot'), null, 'with nothing found there is nothing for Enter to do');
+    type(t('side.hide'));
+    press({ key: 'Enter' }, box()!);
+    deepEqual(calls, ['sidebar']);
+    await settle(300);
+    // A conversation is open: its browser, its changes and the model menu are offered, with their keys.
+    setOpen(true);
+    ctrlK(); await settle();
+    equal(hint(t('site.browser'))?.textContent, keysOf('browser'));
+    equal(hint(t('changes.title'))?.textContent, keysOf('changes'));
+    equal(hint(t('palette.model'))?.textContent, keysOf('model'));
+    type(t('palette.model'));
+    press({ key: 'Enter' }, box()!);
+    deepEqual(calls, ['sidebar', 'model']);
   } finally { dispose(); root.remove(); }
 });
 
@@ -246,7 +308,7 @@ check('palette: closing after its own exit leaves no second copy in the app moti
   }
 });
 
-check('palette: it scales and fades in, leaves with a shorter exit, and does not move in reduced motion', async () => {
+check('palette: it fades in without changing size, leaves with a shorter exit, and is instant in reduced motion', async () => {
   const root = stage('full');
   const dispose = mount(root, []);
   try {
@@ -259,7 +321,7 @@ check('palette: it scales and fades in, leaves with a shorter exit, and does not
     entering!.pause();
     entering!.currentTime = 0;
     equal(getComputedStyle(dialog).opacity, '0', 'it starts invisible');
-    ok(new DOMMatrix(getComputedStyle(dialog).transform).a < 1, 'and a little smaller');
+    equal(getComputedStyle(dialog).transform, 'none', 'at its full size, in its place');
     entering!.finish();
     await settle(10);
     ctrlK();

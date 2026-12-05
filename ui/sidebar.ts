@@ -5,7 +5,7 @@ import { isWaiting } from './running.ts';
 // The data behind the sidebar: how the chats are grouped, which quota reading each vendor shows, and what the tail of a
 // project says. Pure functions, so the screen's checks run them with a fixed clock.
 
-export type ChatGroup = 'pinned' | 'today' | 'week' | 'earlier';
+export type ChatGroup = 'pinned' | 'today' | 'yesterday' | 'week' | 'earlier';
 
 /** Pinned conversations keep their own order, independent of new messages. */
 export const pinned = <T extends { pinnedAt?: number }>(rows: T[]): T[] =>
@@ -24,13 +24,14 @@ const startOfDay = (ms: number, back = 0) => {
 /** Pinned first, then chats as given in their local date groups. A search uses the date groups alone. */
 export function groupChats<T extends { updatedAt: number; pinnedAt?: number }>(chats: T[], now: number, groupPins = true): { group: ChatGroup; chats: T[] }[] {
   const today = startOfDay(now);
+  const yesterday = startOfDay(now, 1);
   const week = startOfDay(now, 6);
-  const groups: Record<ChatGroup, T[]> = { pinned: groupPins ? pinned(chats) : [], today: [], week: [], earlier: [] };
+  const groups: Record<ChatGroup, T[]> = { pinned: groupPins ? pinned(chats) : [], today: [], yesterday: [], week: [], earlier: [] };
   for (const chat of chats) {
     if (groupPins && chat.pinnedAt !== undefined) continue;
-    groups[chat.updatedAt >= today ? 'today' : chat.updatedAt >= week ? 'week' : 'earlier'].push(chat);
+    groups[chat.updatedAt >= today ? 'today' : chat.updatedAt >= yesterday ? 'yesterday' : chat.updatedAt >= week ? 'week' : 'earlier'].push(chat);
   }
-  return (['pinned', 'today', 'week', 'earlier'] as const).filter((g) => groups[g].length > 0).map((g) => ({ group: g, chats: groups[g] }));
+  return (['pinned', 'today', 'yesterday', 'week', 'earlier'] as const).filter((g) => groups[g].length > 0).map((g) => ({ group: g, chats: groups[g] }));
 }
 
 /** Conversations in the order given, except that each one an agent started follows the conversation that started it (in

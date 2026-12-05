@@ -13,7 +13,6 @@ import { es } from '../../ui/locales/es.ts';
 import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
 import { useLanguage } from '../../ui/i18n.ts';
-import { level } from '../../ui/motion.ts';
 import { accountLine, seedQuotas, usageRows } from '../../ui/sidebar.ts';
 import { forgetSection, Settings } from '../../ui/Settings.tsx';
 import { MovingTools } from '../../ui/MovingTools.tsx';
@@ -390,15 +389,14 @@ check('blocked sites: Settings adds and removes saved hosts, retains failed edit
       const [saved, setSaved] = createSignal<Saved>({});
       let accept = false;
       const view = mount(() => createComponent(Settings, {
-        look: look(), get saved() { return saved(); }, vendors: [], quotas: {}, now: 0, start: 'privacy',
-        onClose: () => {}, onOpenSetup: () => {},
+        look: look(), get saved() { return saved(); }, vendors: [], quotas: {}, now: 0, start: 'browser', onClose: () => {}, onOpenSetup: () => {},
         onSave: async (patch) => { if (accept) setSaved({ ...saved(), ...patch }); return accept; },
       }));
       try {
         view.host.querySelector<HTMLElement>('.settings')!.style.cssText = 'position:fixed;inset:0;width:720px;height:700px';
         await tick();
         const input = view.host.querySelector<HTMLInputElement>('#blocked-host')!;
-        ok(input, 'Privacy exposes the blocked-sites field');
+        ok(input, 'Browser exposes the blocked-sites field');
         const form = input.closest('form')!;
         const add = form.querySelector<HTMLButtonElement>('button')!;
         const remove = () => view.host.querySelector<HTMLButtonElement>('.blocked-hosts button')!;
@@ -460,7 +458,7 @@ check('settings: notification switches show what the engine sends, save separate
   let accept = false;
   const view = mount(() => createComponent(Settings, {
     look: look(), get saved() { return saved(); }, vendors: [], quotas: {}, now: 0,
-    onClose: () => {}, onOpenSetup: () => {},
+    start: 'notifications', onClose: () => {}, onOpenSetup: () => {},
     onSave: async (patch) => {
       patches.push(patch);
       if (accept) setSaved({ ...saved(), ...patch });
@@ -474,6 +472,9 @@ check('settings: notification switches show what the engine sends, save separate
     equal(notify.checked, true);
     equal(sound.checked, true);
     notify.click();
+    equal(notify.checked, false, 'the switch moves before saving finishes');
+    notify.click();
+    equal(notify.checked, false, 'another press cannot race the pending save');
     await tick();
     equal(notify.checked, true, 'a refused save restores the switch');
     deepEqual(saved(), SHOWN);
@@ -576,7 +577,7 @@ check('settings: full trust for Faber\u2019s own setup is one switch under How t
   let accept = false;
   const view = mount(() => createComponent(Settings, {
     look: look(), get saved() { return saved(); }, vendors: [], quotas: {}, now: 0,
-    onClose: () => {}, onOpenSetup: () => {},
+    start: 'access', onClose: () => {}, onOpenSetup: () => {},
     onSave: async (patch) => {
       patches.push(patch);
       if (accept) setSaved({ ...saved(), ...patch });
@@ -584,9 +585,8 @@ check('settings: full trust for Faber\u2019s own setup is one switch under How t
     },
   }));
   try {
-    const group = [...view.host.querySelectorAll<HTMLElement>('.st-group')].find((g) => g.querySelector('.st-title')?.textContent === en['set.group.ai']);
-    ok(group, 'General has the How the AI works group');
-    const row = group!.querySelector<HTMLElement>('[data-opt="set-trust"]');
+    equal(view.host.querySelector('h1')?.textContent, en['set.nav.access']);
+    const row = view.host.querySelector<HTMLElement>('[data-opt="set-trust"]');
     ok(row, 'the switch lives in Settings, in that group');
     equal(view.host.querySelectorAll('[data-opt="set-trust"]').length, 1, 'one switch, no second way');
     ok(row!.textContent!.includes(en['set.faberTrust']) && row!.textContent!.includes(en['set.faberTrustHint']), 'its label and its one line');
@@ -692,8 +692,10 @@ check('settings: unsupported system controls are absent outside Windows', () => 
     onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
   try {
-    // Hooks, full trust, stronger AI if stuck, notify, sound, resume and previews; keep-awake and autostart are Windows-only.
-    equal(view.host.querySelectorAll('input[role="switch"]').length, 7);
+    // The General page keeps resume and previews; keep-awake and autostart are Windows-only.
+    equal(view.host.querySelectorAll('input[role="switch"]').length, 2);
+    for (const id of ['set-resume-interrupted', 'set-previews']) ok(view.host.querySelector(`[data-opt=${id}]`), `${id} stays`);
+    for (const id of ['set-awake', 'set-autostart']) equal(view.host.querySelector(`[data-opt=${id}]`), null, `${id} is absent`);
   } finally {
     view.stop();
     if (original) Object.defineProperty(navigator, 'userAgent', original);
@@ -707,7 +709,7 @@ check('settings default model follows account availability and saves Auto explic
   const patches: Saved[] = [];
   const view = mount(() => createComponent(Settings, {
     look: look(), get saved() { return saved(); }, get vendors() { return vendors(); }, quotas: {}, now: 0,
-    onClose: () => {}, onOpenSetup: () => {},
+    start: 'accounts', onClose: () => {}, onOpenSetup: () => {},
     onSave: async (patch) => { patches.push(patch); setSaved({ ...saved(), ...patch }); return true; },
   }));
   try {
@@ -740,7 +742,7 @@ check('R140: the permission menu lists five modes with one plain line each, and 
   const patches: Saved[] = [];
   const view = mount(() => createComponent(Settings, {
     look: look(), get saved() { return saved(); }, get vendors() { return vendors(); }, quotas: {}, now: 0,
-    onClose: () => {}, onOpenSetup: () => {},
+    start: 'access', onClose: () => {}, onOpenSetup: () => {},
     onSave: async (patch) => { patches.push(patch); setSaved({ ...saved(), ...patch }); return true; },
   }));
   try {
@@ -807,7 +809,14 @@ check('R140: the permission menu lists five modes with one plain line each, and 
     setVendors(['claude', 'codex']);
     await tick();
     deepEqual(labels('set-web-pick'), [en['set.webSearch.off'], en['set.webSearch.cached'], en['set.webSearch.live']]);
-    // The Codex group starts closed and is not in the page until it is opened.
+    equal(view.host.textContent!.includes(en['set.webSearch.more']), false, 'the web details are closed too');
+    view.host.querySelector<HTMLButtonElement>('#set-web-q')!.click();
+    await tick();
+    equal(view.host.textContent!.includes(en['set.webSearch.more']), true);
+    view.host.querySelector<HTMLButtonElement>('#set-web-pick button')!.click();
+    // The Codex group lives on the Subscriptions page; it starts closed and is not in the page until it is opened.
+    navButton(view.host, 'set.subscriptions').click();
+    await tick();
     const fold = view.host.querySelector<HTMLButtonElement>('#set-codex')!;
     equal(fold.getAttribute('aria-expanded'), 'false', 'the Codex group is closed by default');
     equal(view.host.querySelector('[data-opt="set-summary"]'), null);
@@ -819,11 +828,6 @@ check('R140: the permission menu lists five modes with one plain line each, and 
     deepEqual(choices('set-summary'), [en['set.default'], en['set.summary.auto'], en['set.summary.concise'], en['set.summary.detailed'], en['set.summary.none']]);
     equal(view.host.querySelector('[data-opt="set-verbosity"]'), null, 'answer length is replaced by the shared reply style');
     equal(view.host.querySelector<HTMLSelectElement>('[data-opt="set-summary"] select')!.value, 'default');
-    equal(view.host.textContent!.includes(en['set.webSearch.more']), false, 'the web details are closed too');
-    view.host.querySelector<HTMLButtonElement>('#set-web-q')!.click();
-    await tick();
-    equal(view.host.textContent!.includes(en['set.webSearch.more']), true);
-    view.host.querySelector<HTMLButtonElement>('#set-web-pick button')!.click();
     const choose = (id: string, value: string) => {
       const list = view.host.querySelector<HTMLSelectElement>(`[data-opt="${id}"] select`)!;
       list.value = value;
@@ -847,18 +851,23 @@ check('R140: every mode has a name, a line and, for the three new ones, details,
 
 // ---- the calm grammar (calm screens, delivery 2) ----
 
-const SECTION_IDS = ['set.general', 'set.projects', 'set.appearance', 'set.subscriptions', 'set.privacy'] as const;
+const SECTION_IDS = ['set.general', 'set.appearance', 'set.subscriptions', 'set.nav.access', 'set.nav.browser', 'set.projects', 'set.nav.notifications', 'set.privacy'] as const;
 const navButton = (host: HTMLElement, key: (typeof SECTION_IDS)[number]) => [...host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].find((b) => b.textContent!.includes(en[key]))!;
 
-check('settings: five sections remain, accounts and their limits are one, and Faber\'s version closes the list once', () => {
+check('settings: groups contain real pages and the Catalog opens from Tools', () => {
+  let visits = 0;
   const view = mount(() => createComponent(Settings, {
-    look: look(), saved: {}, vendors: [], quotas: {}, now: 0, version: '9.9.9',
+    look: look(), saved: {}, vendors: [], quotas: {}, now: 0, version: '9.9.9', start: 'general', onCatalog: () => visits++,
     onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
   try {
     const items = [...view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].slice(1).map((b) => b.textContent!.trim());
-    deepEqual(items, [en['set.general'], en['set.projects'], en['set.appearance'], 'Accounts and limits', en['set.privacy']]);
-    equal(en['set.subscriptions'], 'Accounts and limits');
+    const expected: string[] = SECTION_IDS.map((key) => en[key]);
+    expected.splice(6, 0, en['area.catalog']);
+    deepEqual(items, expected);
+    const tools = view.host.querySelector(`[aria-label="${en['set.nav.tools']}"]`)!;
+    [...tools.querySelectorAll('button')].find((button) => button.textContent === en['area.catalog'])!.click();
+    equal(visits, 1);
     ok(!('set.usage' in en), 'the usage limits section is gone');
     equal(view.host.querySelectorAll('.s-version').length, 1);
     equal(view.host.querySelector('.s-nav')!.lastElementChild!.textContent, 'Faber 9.9.9', 'at the bottom of the list');
@@ -879,10 +888,10 @@ check('settings: no section has a "Learn more" link, and every long text sits be
       const links = [...view.host.querySelectorAll<HTMLElement>('button, a')].filter((e) => e.textContent!.trim() === en['set.learnMore']);
       equal(links.length, 0, `${key}: a "Learn more" link is still on the page`);
     }
-    navButton(view.host, 'set.general').click();
+    navButton(view.host, 'set.nav.access').click();
     await tick();
     const marks = [...view.host.querySelectorAll<HTMLButtonElement>('.st-q')];
-    ok(marks.length >= 5, `the long texts have their "?" (${marks.length})`);
+    ok(marks.length >= 4, `the long texts have their "?" (${marks.length})`);
     for (const mark of marks) {
       equal(mark.getAttribute('aria-label'), en['set.learnMore'], 'one accessible name, one key');
       equal(mark.getAttribute('aria-expanded'), 'false');
@@ -915,251 +924,27 @@ check('settings: the chat working folder is one row, and only where its control 
   } finally { withFolder.stop(); without.stop(); }
 });
 
-check('settings: an exit copy preserves the language selected on the live native select', async () => {
-  forgetSection();
-  const preference = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, 'matches')!;
-  Object.defineProperty(MediaQueryList.prototype, 'matches', { ...preference, get(this: MediaQueryList) {
-    return this.media === '(prefers-reduced-motion: reduce)' ? false : preference.get!.call(this);
-  } });
-  const was = document.documentElement.dataset.motion;
-  document.documentElement.dataset.motion = 'full';
-  useLanguage('pt-BR');
-  let saves = 0;
+check('settings: section switches immediately, resets scroll and keeps keyboard focus', async () => {
   const view = mount(() => createComponent(Settings, {
-    look: look(), saved: { language: 'pt-BR' }, vendors: [], quotas: {}, now: 0,
-    onClose: () => {}, onOpenSetup: () => {}, onSave: async () => { saves++; return true; },
+    look: look(), saved: {}, vendors: [], quotas: {}, now: 0, start: 'general',
+    onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
-  const selected = (list: HTMLSelectElement) => ({
-    value: list.value, index: list.selectedIndex, label: list.selectedOptions[0]?.label,
-    options: [...list.options].map((option) => ({ value: option.value, selected: option.selected, defaultSelected: option.defaultSelected })),
-  });
   try {
-    view.host.querySelector<HTMLElement>('.settings')!.style.cssText = 'position:fixed;left:0;top:0;width:720px;height:444px';
-    const live = view.host.querySelector<HTMLSelectElement>('select[aria-label="Idioma"]')!;
-    ok(live, 'the reproduction uses Settings\' real native language select');
-    await leave();
-    const before = selected(live);
-    equal(before.value, 'pt-BR');
-    ok(before.index > 0, 'a nondefault native option is selected before the section leaves');
-    equal(before.label, 'Português (Brasil)');
-    // Keep native cloning separate in failure evidence: the regression is the real animateList exit copy below.
-    const nativeClone = selected(live.cloneNode(true) as HTMLSelectElement);
-    const privacy = [...view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item')]
-      .find((button) => button.querySelector('span')?.textContent === ptBR['set.privacy'])!;
-    privacy.click();
-    await tick();
-    equal(view.host.querySelectorAll('.facts').length, 1, 'Privacy is the new live section');
-    equal(view.host.querySelectorAll('select[aria-label="Idioma"]').length, 0, 'General is only an exit copy');
-    equal(saves, 0, 'switching sections saved no setting');
-    const copy = [...document.querySelectorAll<HTMLElement>('.motion-exit')]
-      .flatMap((host) => [...(host.shadowRoot?.querySelectorAll<HTMLSelectElement>('select[aria-label="Idioma"]') ?? [])])[0];
-    ok(copy, 'the departing General section has a real native select in its shadow exit copy');
-    const observed = selected(copy);
-    const evidence = JSON.stringify({ before, nativeClone, detachedLive: selected(live), exitCopy: observed });
-    equal(observed.value, before.value, 'the exit copy must keep the live language: ' + evidence);
-    equal(observed.index, before.index, 'the exit copy keeps the actual selected index');
-    equal(observed.label, before.label, 'the visible departing label matches the live control');
-  } finally {
-    view.stop();
-    await leave();
-    Object.defineProperty(MediaQueryList.prototype, 'matches', preference);
-    if (was === undefined) delete document.documentElement.dataset.motion;
-    else document.documentElement.dataset.motion = was;
-    useLanguage('en');
-  }
-});
-check('settings: switching sections is a short cross-fade (the old one leaves as a copy, the new one arrives), instant when reduced, and the new section opens at its top', async () => {
-  const preference = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, 'matches')!;
-  Object.defineProperty(MediaQueryList.prototype, 'matches', { ...preference, get(this: MediaQueryList) {
-    return this.media === '(prefers-reduced-motion: reduce)' ? false : preference.get!.call(this);
-  } });
-  const rectDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect')!;
-  const geometry: unknown[] = [];
-  let phase = 'mount';
-  // Retain only rectangles the real animation already requested; never add a layout read.
-  Object.defineProperty(Element.prototype, 'getBoundingClientRect', { ...rectDescriptor, value(this: Element) {
-    const rect = rectDescriptor.value.call(this) as DOMRect;
-    if (geometry.length < 24 && this.matches('.s-main > .st-group, .s-main > .st-card')) {
-      geometry.push({ at: performance.now(), phase, class: this.className, connected: this.isConnected,
-        x: rect.x, y: rect.y, width: rect.width, height: rect.height,
-        top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left });
-    }
-    return rect;
-  } });
-  let view: ReturnType<typeof mount>;
-  try {
-    view = mount(() => createComponent(Settings, {
-      look: look(), saved: {}, vendors: ['claude', 'codex'], quotas: {}, now: 0,
-      onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
-    }));
-  } catch (error) {
-    Object.defineProperty(Element.prototype, 'getBoundingClientRect', rectDescriptor);
-    Object.defineProperty(MediaQueryList.prototype, 'matches', preference);
-    throw error;
-  }
-  const was = document.documentElement.dataset.motion;
-  document.documentElement.dataset.motion = 'full';
-  try {
-    const settings = view.host.querySelector<HTMLElement>('.settings')!;
-    settings.style.cssText = 'position:fixed;left:0;top:0;width:1100px;height:240px';
+    view.host.querySelector<HTMLElement>('.settings')!.style.cssText = 'position:fixed;left:0;top:0;width:1100px;height:240px';
     const main = view.host.querySelector<HTMLElement>('.s-main')!;
-    ok(main.hasAttribute('data-motion-list'), '.s-main is an animated list: the old section keeps an inert copy while it fades');
-    ok(main.scrollHeight > main.clientHeight, 'General is taller than the window here');
-    phase = 'scrolled';
-    main.scrollTop = 200;
-    ok(main.scrollTop > 0, 'the section is scrolled down');
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    phase = 'switching';
-    navButton(view.host, 'set.privacy').click();
+    main.scrollTop = 130;
+    ok(main.scrollTop > 0, 'General overflows the short fixture');
+    const browser = navButton(view.host, 'set.nav.browser');
+    browser.focus();
+    browser.click();
+    equal(main.querySelector('h1')?.textContent, en['set.nav.browser']);
+    ok(main.querySelector('#blocked-host'));
+    equal(main.querySelector('#set-language'), null);
+    equal(document.querySelector('.motion-exit'), null);
+    equal(document.activeElement, browser);
     await tick();
-    phase = 'after tick';
-    equal(main.scrollTop, 0, 'a section opens at its top');
-    equal(view.host.querySelectorAll('.facts').length, 1, 'only the new section is in the page');
-    equal(view.host.querySelectorAll('.st-group').length, 2, 'and none of General: only the Blocked sites and Other windows groups of Privacy are live');
-    const departing = document.querySelector('.motion-exit')?.shadowRoot?.querySelector('.st-group');
-    ok(departing, `the old section leaves as an inert copy${departing ? '' : `; diagnostic ${JSON.stringify({
-      motion: document.documentElement.dataset.motion, effectiveLevel: level(main),
-      localMotion: main.closest<HTMLElement>('[data-motion]')?.dataset.motion,
-      root: { class: document.documentElement.className, data: { ...document.documentElement.dataset } },
-      viewport: { width: innerWidth, height: innerHeight, visibility: document.visibilityState },
-      fonts: [...document.fonts].map(({ family, status }) => ({ family, status })),
-      style: { font: getComputedStyle(main).font, exitDuration: getComputedStyle(main).getPropertyValue('--dur-exit') },
-      geometry,
-      layers: [...document.querySelectorAll('.motion-exit')].map((layer) => ({
-        class: layer.className, inert: (layer as HTMLElement).inert,
-        copies: [...(layer.shadowRoot?.querySelectorAll('.motion-exit') ?? [])].map((copy) => ({
-          class: copy.className, style: copy.getAttribute('style'),
-          animations: copy.getAnimations().map((animation) => ({
-            state: animation.playState, time: animation.currentTime, timing: animation.effect?.getComputedTiming(),
-          })),
-        })),
-      })),
-    })}`}`);
-    ok(view.host.querySelector('.s-main > .st-card')!.getAnimations().length > 0, 'the new section arrives instead of appearing');
-    // Waits for the fade to end rather than a fixed time: a slow runner (macOS CI) ends it later.
-    for (const start = Date.now(); (document.querySelector('.motion-exit') || main.getAnimations({ subtree: true }).length > 0) && Date.now() - start < 3000; ) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    equal(document.querySelector('.motion-exit'), null, 'the copy is removed once it has faded');
-    equal(main.getAnimations({ subtree: true }).length, 0, 'and the stage rests');
-    // Reduced motion: the same switch is instant.
-    document.documentElement.dataset.motion = 'reduced';
-    navButton(view.host, 'set.general').click();
-    await tick();
-    equal(document.querySelector('.motion-exit'), null, 'no copy of the old section');
-    for (const frame of [0, 1, 2]) {
-      await frames(1);
-      equal(main.getAnimations({ subtree: true }).length, 0, `nothing on the stage animates (frame ${frame})`);
-    }
-  } finally {
-    Object.defineProperty(Element.prototype, 'getBoundingClientRect', rectDescriptor);
-    Object.defineProperty(MediaQueryList.prototype, 'matches', preference);
-    if (was === undefined) delete document.documentElement.dataset.motion;
-    else document.documentElement.dataset.motion = was;
-    view.stop();
-  }
-});
-
-check('settings: reversing a section switch before its exit ends keeps the latest section and releases its copies', async () => {
-  const preference = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, 'matches')!;
-  const was = document.documentElement.dataset.motion;
-  const rectDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect')!;
-  const geometry: unknown[] = [];
-  let phase = 'mount';
-  Object.defineProperty(MediaQueryList.prototype, 'matches', { ...preference, get(this: MediaQueryList) {
-    return this.media === '(prefers-reduced-motion: reduce)' ? false : preference.get!.call(this);
-  } });
-  useLanguage('en');
-  // Observe the rectangles already requested by the real list, without another layout read.
-  Object.defineProperty(Element.prototype, 'getBoundingClientRect', { ...rectDescriptor, value(this: Element) {
-    const rect = rectDescriptor.value.call(this) as DOMRect;
-    if (this.matches('.s-main > .st-group, .s-main > .st-card')) {
-      if (geometry.length === 24) geometry.shift();
-      geometry.push({ at: performance.now(), phase, class: this.className, connected: this.isConnected,
-        x: rect.x, y: rect.y, width: rect.width, height: rect.height,
-        top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left });
-    }
-    return rect;
-  } });
-  try {
-    for (const mode of ['full', 'reduced', 'none']) {
-      phase = `${mode}:mount`;
-      document.documentElement.dataset.motion = mode;
-      const view = mount(() => createComponent(Settings, {
-        look: look(), saved: {}, vendors: ['claude', 'codex'], quotas: {}, now: 0, start: 'general',
-        onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
-      }));
-      let paused: Animation[] = [];
-      try {
-        const settings = view.host.querySelector<HTMLElement>('.settings')!;
-        settings.style.cssText = 'position:fixed;left:0;top:0;width:1100px;height:240px';
-        await leave();
-        const main = view.host.querySelector<HTMLElement>('.s-main')!;
-        const rect = main.querySelector('.st-group')!.getBoundingClientRect();
-        ok(rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth,
-          `${mode}: General intersects the viewport before switching (${rect.x},${rect.y},${rect.width},${rect.height}; viewport ${innerWidth}x${innerHeight})`);
-        phase = `${mode}:switch`;
-        navButton(view.host, 'set.privacy').click();
-        await tick();
-        equal(main.querySelectorAll('.facts').length, 1, `${mode}: Privacy really opened`);
-        if (mode === 'full') {
-          const departing = document.querySelector('.motion-exit')?.shadowRoot?.querySelector<HTMLElement>('.st-group');
-          ok(departing, `General has an actual departing copy before reversing${departing ? '' : `; diagnostic ${JSON.stringify({
-            at: performance.now(), phase, effectiveLevel: level(main),
-            root: { class: document.documentElement.className, data: { ...document.documentElement.dataset } },
-            viewport: { width: innerWidth, height: innerHeight, visibility: document.visibilityState },
-            exitDuration: getComputedStyle(main).getPropertyValue('--dur-exit'), geometry,
-            layers: [...document.querySelectorAll('.motion-exit')].map((layer) => ({
-              copies: [...(layer.shadowRoot?.querySelectorAll('.motion-exit') ?? [])].map((copy) => ({
-                class: copy.className, animations: copy.getAnimations().map((animation) => ({
-                  state: animation.playState, time: animation.currentTime, timing: animation.effect?.getComputedTiming(),
-                })),
-              })),
-            })),
-          })}`}`);
-          paused = departing.getAnimations().filter((animation) => animation.playState === 'running');
-          ok(paused.length > 0, 'reverse while the first exit is still running');
-          // Keep the exit alive through the assertions even when the test runner is delayed.
-          paused.forEach((animation) => animation.pause());
-        }
-        const general = navButton(view.host, 'set.general');
-        general.focus();
-        general.click();
-        // Outlast the 250 ms exit cap to reproduce a runner delayed after the switch.
-        if (mode === 'full') await new Promise((resolve) => setTimeout(resolve, 350));
-        else await tick();
-        ok(main.querySelector('.st-group'), `${mode}: the latest General section is live`);
-        equal(main.querySelectorAll('.facts').length, 0, `${mode}: Privacy is no longer live`);
-        equal(document.activeElement, general, `${mode}: exit copies do not take focus`);
-        const layer = document.querySelector<HTMLElement>('.motion-exit');
-        if (mode === 'full') {
-          ok(layer?.inert && layer.getAttribute('aria-hidden') === 'true', 'departing copies stay outside input and accessibility');
-          for (const copy of layer.shadowRoot!.querySelectorAll<HTMLElement>('.motion-exit')) {
-            ok(copy.inert && copy.getAttribute('aria-hidden') === 'true', 'each departing section is inert');
-          }
-        } else {
-          equal(layer, null, `${mode}: neither switch makes an exit copy`);
-          equal(main.getAnimations({ subtree: true }).length, 0, `${mode}: the returned section is immediate`);
-        }
-        paused.forEach((animation) => animation.play());
-        for (const start = Date.now(); (document.querySelector('.motion-exit') || main.getAnimations({ subtree: true }).length > 0) && Date.now() - start < 3000; ) await frames(1);
-        equal(document.querySelector('.motion-exit'), null, `${mode}: interrupted exits release every copy`);
-        equal(main.getAnimations({ subtree: true }).length, 0, `${mode}: the returned section rests`);
-        ok(main.querySelector('.st-group'), `${mode}: General remains live after the exits finish`);
-        equal(main.querySelectorAll('.facts').length, 0, `${mode}: no late exit restores Privacy`);
-        equal(document.activeElement, general, `${mode}: finishing exits does not move focus`);
-      } finally {
-        paused.forEach((animation) => animation.cancel());
-        view.stop();
-      }
-    }
-  } finally {
-    Object.defineProperty(Element.prototype, 'getBoundingClientRect', rectDescriptor);
-    Object.defineProperty(MediaQueryList.prototype, 'matches', preference);
-    if (was === undefined) delete document.documentElement.dataset.motion;
-    else document.documentElement.dataset.motion = was;
-    forgetSection();
-  }
+    equal(main.scrollTop, 0);
+  } finally { view.stop(); }
 });
 
 /** Runs a check with both CLIs saying someone is signed in, as the accounts section asks them when it opens. */
@@ -1315,7 +1100,7 @@ check('settings: in Full access the hooks switch shows that hooks always run and
   const [saved, setSaved] = createSignal<Saved>({ permissions: 'dontAsk' });
   const view = mount(() => createComponent(Settings, {
     look: look(), get saved() { return saved(); }, vendors: [], quotas: {}, now: 0,
-    onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
+    start: 'access', onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
   try {
     const sw = () => view.host.querySelector<HTMLInputElement>('#set-hooks-switch')!;
@@ -1363,7 +1148,7 @@ check('reply_style: one shared Settings row saves each choice and restores the p
   let refuse = false;
   const view = mount(() => createComponent(Settings, {
     look: look(), get saved() { return saved(); }, get vendors() { return vendors(); }, quotas: {}, now: 0,
-    onClose: () => {}, onOpenSetup: () => {},
+    start: 'accounts', onClose: () => {}, onOpenSetup: () => {},
     onSave: async (patch) => {
       if (refuse) return false;
       setSaved({ ...saved(), ...patch });
@@ -1435,6 +1220,7 @@ check('reply_style: Escape saves the focused words before Settings closes and re
   try {
     await tick();
     await open();
+    navButton(view.host, 'set.subscriptions').click();
     const select = view.host.querySelector<HTMLSelectElement>('[data-opt="set-reply-style"] select')!;
     select.value = 'own';
     select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1483,7 +1269,9 @@ check('settings keyboard traversal: App restores the recreated opener after keyb
           ok(opener, `${area}: ${source} exists`);
           if (source === 'composer' || source === 'model') { opener.focus(); key(',', true); }
           else {
-            view.host.querySelector<HTMLButtonElement>('.topbar .menu')?.click();
+            // The title bar's toggle only opens a sidebar that is closed (narrow window); a docked one is already reachable.
+            const toggle = view.host.querySelector<HTMLButtonElement>('.top .side-toggle');
+            if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click();
             await tick();
             opener.click(); // Clicks need not focus their button on every platform.
           }
@@ -1512,7 +1300,7 @@ check('settings keyboard traversal: saved snapshots retain focused web choices a
   const [snapshot, setSnapshot] = createSignal({ settings: SHOWN, vendors: ['claude'] as Vendor[] });
   const view = mount(() => createComponent(Settings, {
     look: look(), get saved() { return snapshot().settings; }, get vendors() { return snapshot().vendors; },
-    quotas: {}, now: 0, start: 'general', onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
+    quotas: {}, now: 0, start: 'access', onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
   try {
     const choices = () => [...view.host.querySelectorAll<HTMLButtonElement>('#set-web-pick button')];
@@ -1574,7 +1362,7 @@ check('settings keyboard traversal: entry, reading order, hidden controls and vi
           const controls = () => [...settings.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.matches(':disabled') && !el.closest('[inert]') && el.getClientRects().length > 0);
           const inspect = () => {
             const all = controls();
-            deepEqual(all.slice(0, 6), nav, 'navigation precedes the section controls in reading order');
+            deepEqual(all.slice(0, nav.length), nav, 'navigation precedes the section controls in reading order');
             for (const el of all) {
               equal(el.tabIndex, 0, `native Tab order: ${el.outerHTML}`);
               el.focus();
@@ -1585,7 +1373,7 @@ check('settings keyboard traversal: entry, reading order, hidden controls and vi
                 const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
                 const rule = rules.find((rule) => rule.selectorText.includes('.dot.custom:has(input:focus-visible)') && rule.selectorText.includes('.dot.custom input:focus-visible'));
                 ok(rule, 'the custom color wheel and its input have an explicit keyboard focus rule');
-                equal(rule.style.getPropertyValue('outline'), '2px solid var(--accent-text)', 'the color wheel uses the shared focus ring');
+                equal(rule.style.getPropertyValue('outline'), '2px solid var(--ink-2)', 'the color wheel uses the shared focus ring');
                 equal(rule.style.getPropertyValue('outline-offset'), '2px', 'the color wheel ring stays outside the control');
               } else {
                 const ring = getComputedStyle(color ? el.parentElement! : el);
@@ -1681,7 +1469,7 @@ check('settings: the hooks fold reads and shows previews only while open', async
   api.hookList = async () => { reads++; return [{ file: 'project/.claude/settings.json', event: 'PreToolUse', command: 'check', length: 17, unreadable: false }, { file: 'broken.json', event: '', command: '', length: 0, unreadable: true }]; };
   const view = mount(() => createComponent(Settings, {
     look: look(), saved: SHOWN, vendors: [], quotas: {}, now: 0,
-    onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
+    start: 'access', onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
   try {
     equal(reads, 0);

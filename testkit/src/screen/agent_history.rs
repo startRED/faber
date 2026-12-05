@@ -61,7 +61,7 @@ fn helper_controls(ctx: &mut Ctx, width: u32) -> Result {
         ..Launch::default()
     })?;
     let page = &mut app.page;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     page.click(&css(".prow .item").has_text("Helper control proof"))?;
     page.wait_for("the synthetic helper subscription and models", "window.__TAURI_INTERNALS__.invoke('state').then(s=>s.models.some(m=>m.id==='gpt-6.1-sol') && s.usage?.some(u=>u.vendor==='codex' && !u.billingUnknown && !u.billedPerUse))")?;
@@ -223,7 +223,7 @@ fn project_history(ctx: &mut Ctx) -> Result {
     conversation["projectId"] = json!("demo");
     std::fs::write(path, conversation.to_string()).map_err(|e| e.to_string())?;
     let mut app = ctx.launch(no_cli())?;
-    let projects = app.page.named("button", "area.projects")?;
+    let projects = app.page.named("button", "area.projects")?.exact();
     app.page.click(&projects)?;
     app.page.click(&css(".prow .item").has_text("History project"))?;
     app.page.click(&css(".proj-chats .item").has_text("Synthetic nested history"))?;

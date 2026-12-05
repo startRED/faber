@@ -48,7 +48,7 @@ fn running(ctx: &mut Ctx) -> Result {
     launch.recording = Some(recording);
     let mut app = ctx.launch(launch)?;
     let page = &mut app.page;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     page.click(&css(".prow .item").has_text("Control proof"))?;
     page.click(&css(".proj-chats .item").has_text("Active control proof"))?;

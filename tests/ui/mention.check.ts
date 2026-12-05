@@ -57,13 +57,14 @@ check('mention: @ lists the folder, filters as you type, inserts the path and cl
     f.dispatchEvent(new InputEvent('input', { bubbles: true }));
   };
   const press = (key: string) => field().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-  const shown = () => [...root.querySelectorAll('.mentions [role="option"]')].map((li) => li.textContent);
+  const shown = () => [...root.querySelectorAll('.mentions [role="option"] span:first-of-type')].map((label) => label.textContent);
   try {
     await settle();
     type('fix @');
     await settle();
     deepEqual(shown(), ['src/', 'README.md', 'src/parser.rs', 'src/lexer.rs'], 'an @ lists the folder');
     equal(field().getAttribute('aria-activedescendant'), 'mention-0');
+    ok(root.querySelector('#mention-0 kbd[aria-hidden="true"]'), 'the active row shows its Enter shortcut');
 
     type('fix @pars');
     await settle();

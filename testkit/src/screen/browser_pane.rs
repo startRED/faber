@@ -176,7 +176,7 @@ fn interrupt_width(ctx: &mut Ctx) -> Result {
               const native=await window.__TAURI_INTERNALS__.invoke('test_site_probe',{capture:false,quick:true});
               window.__interruptPreparation.native={shown:native.shown,x:native.x,t:performance.now()};
               const column=document.querySelector('.runcol');
-              const button=column?.querySelector('.site-head button[aria-label="Close the running list"]');
+              const button=column?.querySelector('.dock-close');
               // The layered shell settles the column's width in one step: close once it has stopped moving sideways, while its entrance still runs.
               const x=column?.getBoundingClientRect().x,steady=window.__interruptX!==undefined&&Math.abs(x-window.__interruptX)<0.5;
               window.__interruptX=x;
@@ -365,6 +365,7 @@ fn tabs(ctx: &mut Ctx) -> Result {
     page.click(&all_tabs)?;
     page.click(&css("[role=menuitem]").has_text("Native fixture two"))?;
     wait_page(page, &fixture, "two")?;
+    app.page.wait_visible(&css("#dock-tab-browser[aria-selected=true]"))?;
     ctx.shot(&mut app, "control-browser-tabs-overflow")?;
     app.page.right_click(&css(".site-tab.front .site-tab-go"))?;
     app.page.click(&close_others)?;
@@ -491,7 +492,7 @@ fn open_browser_in(ctx: &mut Ctx, language: &str) -> Result<(crate::app::Opened,
     super::shell::seed(ctx, OTHER_CONVERSATION, "Other fixture", Some("demo"), 1_790_000_000_100)?;
     let fixture = Fixture::start()?;
     let mut app = ctx.launch(no_cli())?;
-    let projects = app.page.named("button", "area.projects")?;
+    let projects = app.page.named("button", "area.projects")?.exact();
     app.page.click(&projects)?;
     app.page.click(&css(".prow .item").has_text("Browser proof"))?;
     app.page.click(&css(".proj-chats .item").has_text("Browser proof"))?;
@@ -595,7 +596,7 @@ fn browser_pane(ctx: &mut Ctx) -> Result {
     page.click(&css(".site-forward"))?;
     wait_page(page, &fixture, "two")?;
     // At 1280 px the browser folds the sidebar away; close it before choosing another conversation.
-    page.click(&css(".site-head button[aria-label='Close the running list']"))?;
+    page.click(&css(".dock-close"))?;
     page.wait_gone(&css(".site-address"))?;
     page.wait_visible(&css(".proj-chats .item").has_text("Other fixture"))?;
     page.click(&css(".proj-chats .item").has_text("Other fixture"))?;
@@ -669,14 +670,14 @@ fn browser_pane(ctx: &mut Ctx) -> Result {
         page.eval(
             r#"(() => {
           window.__browserCloseTrace=null;
-          document.querySelector(".site-head button[aria-label='Close the running list']")
+          document.querySelector(".dock-close")
             .addEventListener('click',()=>{
           window.__browserCloseTrace=window.__sampleBrowserClose(800);
             },{once:true,capture:true});
           return true;
         })()"#,
         )?;
-        page.click(&css(".site-head button[aria-label='Close the running list']"))?;
+        page.click(&css(".dock-close"))?;
         page.wait_gone(&css(".site-address"))?;
         let trace = page.eval("window.__browserCloseTrace")?;
         let samples = trace.as_array().ok_or("native browser close trace was not an array")?;

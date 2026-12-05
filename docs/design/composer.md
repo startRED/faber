@@ -3,10 +3,12 @@
 The same message box serves Chat and Projects, at home and below a conversation. Its controls and model picker are
 listed in the Composer row of [product-map.md](../product-map.md); placement follows [layout.md](layout.md).
 
-Below an open conversation, the box shares the reading column and its gutters. The conversation surface uses an 8 px
-inset, a one-line draft at least 32 px high, and a wrapping row with Attach, the model and access choices where offered,
-and Send or Stop at the right. While a reply streams, a new draft can still be queued or sent alongside Stop.
-The empty field has its usual placeholder. Attachments above the draft use 56 × 40 px previews and 28 px removal targets.
+The box uses the 16 px message radius and one action row when space allows. A plus opens the file picker, the model and
+access chips sit beside it, and a round arrow sends. Send and Stop keep their accessible names; while a reply streams,
+a draft can still be queued beside Stop. An open conversation aligns the composer with the reading column and uses a
+reply placeholder. In a new Chat, the prompt is both the placeholder and the first idle hint. Quick suggestions sit
+immediately below the box.
+File attachments use pills; images retain their preview and removal controls.
 
 From 660 px wide through heights of 540 px, the conversation box uses a 26 px minimum field and replaces the attachment
 strip with a localized count beside Send or Stop. Opening the count reserves a row for the attachment panel above the
@@ -25,11 +27,17 @@ gate. Completed titles with reported usage add known spend to the subscription l
 30-second timeout keeps the fallback, without retries or an extra control. Checks: `engine/tests/title.rs` and
 `tests/ui/composer.check.ts` (`composer: a localized first-exchange title updates the existing sidebar row without changing the draft`).
 
-The model and manual effort share one chip. Its native top-layer popover uses the context menu's surface, stays within
-window edges and opens down when the full menu fits, otherwise toward the side with more room. Auto is first, followed
-by connected AI groups with their existing square/diamond marks. Current models (the Auto profile ids and the account
-default) precede older models in a disclosure; the selected older model is revealed on reopening. Search appears only
-above eight manual models, matches partial names without case sensitivity and searches folded entries too.
+The conversation model and effort share one pill. Auto shows its own name before a turn and, once the latest reply
+records an Auto decision, adds the provider mark, model and effort from Faber's routing action when available. A quota
+handoff names the destination. The model reported by the CLI stays on the answer itself. Draft warming does not expose
+a model decision to the screen. There is no Auto priority setting or quota forecast.
+
+The native top-layer menu matches the composer width. It opens below when there is room and above near the bottom.
+Providers sit at the left, including accounts that need installation or sign-in, which open the existing account cards.
+The right side shows Auto's explanation or the chosen provider's models. Search spans available providers and folded
+models. Older models stay behind a disclosure outside search. Examples describe the fixed aliases where the task guide
+supports them. The current manual model's supported efforts use the shared segmented control, with Ctrl+M and
+arrow, Enter and Escape navigation. Settings keeps its model-only picker.
 
 Picking another model resets effort to Medium when available; picking the same model preserves a supported effort.
 Auto removes manual effort. Chat, Projects and the default model setting show the connected Antigravity account's
@@ -62,10 +70,11 @@ Checks: `tests/ui/models.check.ts` (groups, folds, search, placement, keyboard, 
 Screen scenarios choose models through this same chip and its menu buttons, including while account models load.
 
 The access chip keeps its place in the composer and uses Settings' `PickMenu`: each existing mode shows its name and
-plain description while choosing. The bounded, scrollable list opens above the chip and wraps long translations.
+plain description while choosing. The bounded, scrollable list opens beside the box and wraps long translations. Icons and a checked row distinguish
+the five existing modes.
 The current mode is selected; arrows move, Enter or Space chooses, Escape dismisses without changing the mode and
-returns focus to the chip. A choice does not send a message. Captions, restricted mode lists and disabled controls
-remain supported. The list leaves the page after its existing exit; no background process or polling is added.
+returns focus to the chip. A choice appears immediately and returns to the saved value on refusal. The existing save
+notice explains the failure. Captions, restricted mode lists and disabled controls remain supported. The list leaves the page after its existing exit; no background process or polling is added.
 `tests/ui/composer.check.ts` covers the descriptions in all five languages, wrapping, unchanged composer position,
 selection and Escape focus; the full Settings keyboard walk belongs to task 350's second slice.
 
@@ -135,8 +144,8 @@ It removes only that empty blocker; copied attachments and GPU cache cleanup rem
 ## Completion list and earlier messages
 
 - `@` in a conversation with a working folder lists matching files and folders over the box, on the context menu's
-  surface, left-aligned with the text, with no motion; the entry the arrows reach is highlighted and kept in view, and a
-  long path ends in an ellipsis. `/` at the start opens the same list for the agent's commands and skills (`/btw` and
+  surface at composer width, with no motion. The arrows highlight a row and keep it in view with an Enter key hint.
+  A long path ends in an ellipsis. `/` at the start opens the same list for the agent's commands and skills (`/btw` and
   `/recap` first in an open conversation); a pick inserts the CLI's spelling without sending. Faber's `/recap` is
   labelled "Recap" and instead opens the quick question and asks at once, inserting nothing (R266).
   Both lists follow the caret and ignore

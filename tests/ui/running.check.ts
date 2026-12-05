@@ -147,7 +147,7 @@ check('sidebar: chats are grouped by the user\'s own days', () => {
     ],
     now,
   );
-  deepEqual(groups.map((g) => [g.group, g.chats.map((c) => c.id)]), [['today', ['a']], ['week', ['b', 'c']], ['earlier', ['d']]]);
+  deepEqual(groups.map((g) => [g.group, g.chats.map((c) => c.id)]), [['today', ['a']], ['yesterday', ['b']], ['week', ['c']], ['earlier', ['d']]]);
   deepEqual(groupChats([], now), []);
 });
 

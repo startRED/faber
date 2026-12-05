@@ -86,7 +86,7 @@ check('quota: the sidebar shows the age, the marker and the not-yet-counted esti
   const s = sidebar(usage({ counting: true, uncounted: 0.02 }));
   try {
     const text = s.text();
-    ok(text.includes('44%'), text);
+    ok(text.includes('56%'), text);
     ok(text.includes('cerca de 2% a mais ainda sem contar'), `the estimate is in the tooltip of the line: ${text}`);
     ok(text.includes('há 4 min'), text);
     ok(text.includes('ainda contando'), text);
@@ -113,7 +113,7 @@ check('quota: without recent work the number is final, and without a conversion 
 });
 
 // The 2026-10-29 live look: the bars said "≥ 24 %" and "16 %" with what they measure only on hover.
-check('quota: each sidebar line says whose quota and how much is used in words, on one line at the sidebar width in every language', () => {
+check('quota: each sidebar line says whose quota and how much is free in words, on one line at the sidebar width in every language', () => {
   for (const lang of ['en', 'pt-BR', 'es', 'fr', 'de'] as Lang[]) {
     useLanguage(lang);
     const s = sidebar(usage({ counting: true }));
@@ -122,7 +122,7 @@ check('quota: each sidebar line says whose quota and how much is used in words, 
     try {
       const line = s.host.querySelector<HTMLElement>('.usage .vendor')!;
       equal(line.querySelector('.name')?.textContent, 'Codex', `${lang}: the AI is named on the line`);
-      equal(`${line.querySelector('.share')?.textContent} ${line.querySelector('.used')?.textContent}`, `${percent(0.44)} ${t('quota.used')}`, `${lang}: the share says it is used`);
+      equal(`${line.querySelector('.share')?.textContent} ${line.querySelector('.used')?.textContent}`, `${percent(0.56)} ${t('quota.free')}`, `${lang}: the share says it is free`);
       ok(line.title.startsWith('Codex · '), `${lang}: the tooltip is as before: ${line.title}`);
       const name = line.querySelector<HTMLElement>('.name')!.getBoundingClientRect();
       const share = line.querySelector<HTMLElement>('.used')!.getBoundingClientRect();
@@ -135,7 +135,7 @@ check('quota: each sidebar line says whose quota and how much is used in words, 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // The owner's 2026-11-22 report: with work always running, every line said "at least" and never the share as read.
-check('quota: a recent reading shows the share as read while still counting; only an old one says "at least"', async () => {
+check('quota: a recent reading shows the share as read while still counting; only an old one says "up to"', async () => {
   useLanguage('pt-BR');
   ok(!floorOnly(freshness(usage({ counting: true, readAt: at(540) }), 'codex'), NOW), 'nine minutes on a clock that may be a minute behind');
   ok(floorOnly(freshness(usage({ counting: true, readAt: at(541) }), 'codex'), NOW));
@@ -143,7 +143,7 @@ check('quota: a recent reading shows the share as read while still counting; onl
   ok(floorOnly({ counting: true }, NOW), 'no read time: a floor');
   ok(!floorOnly(freshness(usage({ counting: true, readAt: at(-60) }), 'codex'), NOW), 'read since the clock last moved');
   ok(floorOnly(freshness(usage({ counting: true, readAt: at(-61) }), 'codex'), NOW), 'the system clock went back: age unknown');
-  for (const [readAt, share] of [[at(240), '44%'], [at(660), 'pelo menos 44%']] as const) {
+  for (const [readAt, free, used] of [[at(240), '56%', '44%'], [at(660), 'até 56%', 'pelo menos 44%']] as const) {
     const u = usage({ counting: true, readAt });
     const s = sidebar(u);
     const host = document.createElement('div');
@@ -154,9 +154,9 @@ check('quota: a recent reading shows the share as read while still counting; onl
     try {
       await tick();
       const line = s.host.querySelector<HTMLElement>('.usage .vendor')!;
-      equal(line.querySelector('.share')?.textContent, share, 'the sidebar line');
+      equal(line.querySelector('.share')?.textContent, free, 'the sidebar line');
       ok(line.title.includes('ainda contando') && line.querySelector('.sr')?.textContent === 'ainda contando', `the marker stays beside the number: ${line.title}`);
-      equal(host.querySelector('.acct[data-vendor="codex"] .urow .share')?.textContent, `${share} ainda contando`, 'Settings says the same');
+      equal(host.querySelector('.acct[data-vendor="codex"] .urow .share')?.textContent, `${used} ainda contando`, 'Settings still reports used quota');
     } finally { s.dispose(); dispose(); host.remove(); }
   }
 });

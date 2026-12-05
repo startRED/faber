@@ -181,6 +181,7 @@ check('thread: 300 messages open at the newest 40, prepend without a jump and lo
     finally { document.elementsFromPoint = hitTest; }
     equal(lookups, 0, 'the scroll from a restored viewport never rereads the known anchor');
     selection.removeAllRanges();
+    root.querySelector<HTMLButtonElement>('.side-search > .iconbtn')!.click();
     const search = root.querySelector<HTMLInputElement>('.search input')!;
     search.value = 'needle'; search.dispatchEvent(new InputEvent('input', { bubbles: true }));
     await waitFor(() => !!root.querySelector('.message-hits button'), 'search provides a link to an unloaded message');

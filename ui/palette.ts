@@ -1,12 +1,16 @@
 // The data behind the Ctrl+K palette: how loosely a few typed letters match a name, and in which order the matches come.
 // Pure functions, so the screen's checks run them without a window.
 
-/** One thing the palette can open or do. `hint` is the quiet word beside the name (the project a conversation belongs to). */
+/** One thing the palette can open or do. `hint` is the quiet word beside the name (the project a conversation belongs to),
+ * which the search also reads; `keys` is the shortcut printed in its place, which the search does not read. */
 export interface Entry<I = string> {
   id: string;
-  kind: 'conversation' | 'project' | 'action';
+  kind: 'conversation' | 'project' | 'action' | 'setting';
   label: string;
   hint?: string;
+  keys?: string;
+  /** The conversation waits for the person: its hint is amber. */
+  need?: boolean;
   icon: I;
   run: () => void;
 }

@@ -74,7 +74,7 @@ fn killed(ctx: &mut Ctx) -> Result {
     recording(ctx, ASK, SAVED, false)?;
     let launch = Launch { claude: CliSlot::Fake, recording: Some(setup), ..Launch::default() };
     let mut app = ctx.launch(launch.clone())?;
-    let projects = app.page.named("button", "area.projects")?;
+    let projects = app.page.named("button", "area.projects")?.exact();
     app.page.click(&projects)?;
     app.page.click(&css(".prow .item").has_text("Recovery project"))?;
     app.page.click(&css(".proj-chats .item").has_text("Recovery report"))?;

@@ -95,10 +95,10 @@ fn big(app: &mut Opened) -> Result {
 }
 
 fn open_project(app: &mut Opened) -> Result {
-    let projects = app.page.named("button", "area.projects")?;
+    let projects = app.page.named("button", "area.projects")?.exact();
     app.page.click(&projects)?;
     app.page.click(&css(".prow .item").has_text("Demo"))?;
-    app.page.wait_visible(&css(".welcome-grid .p-header h2").has_text("Demo"))
+    app.page.wait_visible(&css(".welcome-grid .hello").has_text("Demo"))
 }
 
 fn moves(state: &Value) -> bool {
@@ -203,7 +203,7 @@ const ROWS: &str = r#"(() => {
   const lines = (el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight || '20'));
   const rows = [...document.querySelectorAll('.p-status, .p-resume .rrow .t, .p-sheet p')].map((el) => ({ text: el.textContent.trim().slice(0, 40), lines: lines(el) }));
   const meta = document.querySelector('.p-meta');
-  return { rows, meta: meta ? meta.textContent.trim() : '', title: meta?.querySelector('span')?.title ?? '', scrolls: document.querySelector('.projects-stage')?.scrollHeight > document.querySelector('.projects-stage')?.clientHeight };
+  return { rows, meta: meta ? meta.textContent.trim() : '', title: meta?.title ?? '', scrolls: document.querySelector('.projects-stage')?.scrollHeight > document.querySelector('.projects-stage')?.clientHeight };
 })()"#;
 
 fn plain_rows_at_1280(ctx: &mut Ctx) -> Result {
@@ -214,7 +214,17 @@ fn plain_rows_at_1280(ctx: &mut Ctx) -> Result {
     system_motion(&mut app.page, false)?;
     app.page.wait_visible(&css(".hello"))?;
     pause(1.0);
+    app.page.wait_visible(&css(".top .crumb").has_text("Chat"))?;
+    app.page.wait_visible(&css(".home-resume").has_text("Recentes dos projetos"))?;
     ctx.shot(&mut app, "homes-chat-1280")?;
+    let project_row = css(".home-resume-row").has_text("Olá");
+    app.page.click(&project_row)?;
+    app.page.wait_visible(&css(".top .crumb").has_text("Demo"))?;
+    ctx.shot(&mut app, "homes-conversation-1280")?;
+    app.page.press("Control+b")?;
+    app.page.wait_for("the sidebar is folded", "document.querySelector('.side-toggle')?.getAttribute('aria-expanded') === 'false'")?;
+    app.page.press("Control+b")?;
+    app.page.wait_for("the sidebar is restored", "document.querySelector('.side-toggle')?.getAttribute('aria-expanded') === 'true'")?;
     open_project(&mut app)?;
     pause(1.0);
     let state = app.page.eval(ROWS)?;
@@ -225,11 +235,22 @@ fn plain_rows_at_1280(ctx: &mut Ctx) -> Result {
     ensure(!meta.contains("Fixture") && !meta.contains('<') && meta.split_whitespace().count() <= 6, || {
         format!("the home shows raw repository facts: {meta}")
     })?;
-    ensure(state["title"].as_str().unwrap_or_default().len() > meta.len(), || format!("the full path is on hover: {state}"))?;
+    ensure(meta.contains(state["title"].as_str().unwrap_or_default()) && !state["title"].as_str().unwrap_or_default().is_empty(), || {
+        format!("the full path is on hover: {state}")
+    })?;
     // Nothing of the project's settings is on its screen: no switches, no choices, no list of commands.
     let crowd = "document.querySelectorAll('.welcome-grid :is(input[role=switch], .seg-ctl, .proof-list, details)').length";
     ensure(app.page.eval(crowd)?.as_u64() == Some(0), || "the project home shows settings".into())?;
+    app.page.wait_visible(&css(".home-section").has_text("Nova tarefa"))?;
+    app.page.wait_visible(&css(".original-project").has_text("Projeto original"))?;
     ctx.shot(&mut app, "homes-project-1280")?;
+    super::shell::set_size(&mut app.page, 720, 480)?;
+    app.page.click(&css(".top .side-toggle"))?;
+    app.page.wait_visible(&css(".side.shown"))?;
+    ctx.shot(&mut app, "homes-narrow-sidebar-720")?;
+    app.page.press("Escape")?;
+    ctx.shot(&mut app, "homes-narrow-project-720")?;
+    super::shell::set_size(&mut app.page, 1280, 800)?;
     // Its settings are one closed entry in Settings, Projects.
     let settings = app.page.named("button", "settings.open")?.exact();
     app.page.click(&settings)?;
@@ -238,5 +259,13 @@ fn plain_rows_at_1280(ctx: &mut Ctx) -> Result {
     app.page.click(&css(".pset-head").has_text("Demo"))?;
     app.page.wait_visible(&css("[data-testid=pset-checks]"))?;
     pause(0.6);
-    ctx.shot(&mut app, "settings-projects")
+    ctx.shot(&mut app, "settings-projects")?;
+    app.page.press("Escape")?;
+    app.page.eval("window.__TAURI_INTERNALS__.invoke('save_settings', { patch: { appearance: { base: 'manha' } } }).then(() => true)")?;
+    app.page.reload()?;
+    open_project(&mut app)?;
+    app.page.wait_for("the light look", "getComputedStyle(document.documentElement).colorScheme === 'light'")?;
+    ctx.shot(&mut app, "homes-light-project-1280")?;
+    super::shell::set_size(&mut app.page, 720, 480)?;
+    ctx.shot(&mut app, "homes-light-project-720")
 }

@@ -10,7 +10,6 @@ import { LANGUAGES, t } from './i18n.ts';
 import { openShortcuts } from './Shortcuts.tsx';
 import { ModelMenu } from './ModelMenu.tsx';
 import { availableChoice, modelOptions, vendorName } from './models.ts';
-import { animateList } from './motion.ts';
 import { ProjectsSection } from './ProjectSettings.tsx';
 import { showPictureChanges, setShowPictureChanges } from './picture-diff.ts';
 import { Recents } from './Recents.tsx';
@@ -19,19 +18,26 @@ import { StorageLocation, StorageUse } from './StorageUse.tsx';
 import type { Quotas } from './sidebar.ts';
 import './settings.css';
 
-// Settings: five sections, one grammar. A group is a card, an option is one row (its name and one line at the left, its
-// control at the right) and the long text of an option unfolds from the "?" next to its name (ui/controls.tsx).
-
 // The line under "Check for updates" for each answer of the one look.
 const LOOKUP = { busy: 'update.checking', none: 'set.updateNone', ready: 'set.updateReady', failed: 'error.update.checkFailed' } as const;
 
-const SECTIONS = [
-  ['general', 'set.general', 'user'],
-  ['projects', 'set.projects', 'folder'],
-  ['appearance', 'set.appearance', 'palette'],
-  ['accounts', 'set.subscriptions', 'plug'],
-  ['privacy', 'set.privacy', 'shield'],
+const GROUPS = [
+  ['set.nav.preferences', [
+    ['general', 'set.general', 'user'],
+    ['appearance', 'set.appearance', 'palette'],
+    ['accounts', 'set.subscriptions', 'plug'],
+    ['access', 'set.nav.access', 'shield'],
+  ]],
+  ['set.nav.tools', [
+    ['browser', 'set.nav.browser', 'globe'],
+    ['projects', 'set.projects', 'folder'],
+  ]],
+  ['set.nav.app', [
+    ['notifications', 'set.nav.notifications', 'ask'],
+    ['privacy', 'set.privacy', 'shield'],
+  ]],
 ] as const;
+const SECTIONS = [...GROUPS[0][1], ...GROUPS[1][1], ...GROUPS[2][1]];
 
 export type Section = (typeof SECTIONS)[number][0];
 /** Every section, as `show_panel` names them. */
@@ -82,6 +88,7 @@ interface Props {
   /** Shows an error the section could not handle itself, such as a recents list that could not be saved. */
   onError?: (error: unknown) => void;
   onClose: () => void;
+  onCatalog?: () => void;
   /** Opens the account cards; Settings comes back as it was, from `keep`. */
   onOpenSetup: (keep: Keep) => void;
   /** Closes Settings and plays the tutorial again on a new conversation. */
@@ -113,7 +120,7 @@ export const forgetSection = (): void => { lastSection = 'general'; };
 export function Settings(props: Props) {
   const defaultOptions = createMemo(() => modelOptions(props.vendors, props.models, props.antigravityModels));
   const [section, setSectionNow] = createSignal<Section>(props.start ?? lastSection);
-  const setSection = (id: Section) => { hookRequest++; setHookLines([]); lastSection = id; setSectionNow(id); };
+  const setSection = (id: Section) => { if (id === section()) return; hookRequest++; setHookLines([]); lastSection = id; setSectionNow(id); };
   if (props.start) lastSection = props.start;
   // The look being worked on in Appearance. It is not on the page until "Use this look" has saved it.
   const [draft, setDraft] = createSignal<Appearance>(props.kept ?? props.saved.appearance ?? factory());
@@ -153,12 +160,32 @@ export function Settings(props: Props) {
     });
   });
   let main: HTMLDivElement | undefined;
+  const [canScrollDown, setCanScrollDown] = createSignal(false);
+  const updateFade = () => {
+    if (main) setCanScrollDown(main.scrollHeight - main.clientHeight - main.scrollTop > 1);
+  };
+  onMount(() => {
+    const body = main!;
+    const observer = new ResizeObserver(updateFade);
+    observer.observe(body);
+    const observeChildren = () => {
+      observer.disconnect();
+      observer.observe(body);
+      for (const row of body.children) observer.observe(row);
+      updateFade();
+    };
+    const changes = new MutationObserver(observeChildren);
+    changes.observe(body, { childList: true });
+    observeChildren();
+    onCleanup(() => { changes.disconnect(); observer.disconnect(); });
+  });
   // A section opens at its top, whatever the one before was scrolled to.
   createEffect(
     on(
       section,
       () => {
         if (main) main.scrollTop = 0;
+        updateFade();
       },
       { defer: true },
     ),
@@ -174,29 +201,38 @@ export function Settings(props: Props) {
   return (
     <div class="settings" data-screen="settings" data-surface="settings" onClick={hooksClick}>
       <nav class="s-nav nav" aria-label={t('set.label')}>
-        <button class="item" ref={(el) => { back = el; }} onClick={() => props.onClose()}>
+        <button class="item s-back" ref={(el) => { back = el; }} onClick={() => props.onClose()}>
+          <Icon name="left" small />
           <span>{t('set.back')}</span>
-          <kbd>{t('key.esc')}</kbd>
+          <kbd aria-hidden="true">{t('key.esc')}</kbd>
         </button>
-        <For each={SECTIONS}>
-          {([id, key, icon]) => (
-            <button class="item" aria-current={id === section()} onClick={() => setSection(id)}>
-              <Icon name={icon} />
-              <span>{t(key)}</span>
-            </button>
+        <For each={GROUPS}>
+          {([heading, items]) => (
+            <div class="s-nav-group" role="group" aria-label={t(heading)}>
+              <p>{t(heading)}</p>
+              <For each={items as readonly (typeof SECTIONS)[number][]}>
+                {([id, key, icon]) => (
+                  <button class="item" aria-current={id === section()} onClick={() => setSection(id)}>
+                    <Icon name={icon} small />
+                    <span>{t(key)}</span>
+                  </button>
+                )}
+              </For>
+              <Show when={heading === 'set.nav.tools' && props.onCatalog}>
+                <button class="item" onClick={() => props.onCatalog?.()}>
+                  <Icon name="plug" small />
+                  <span>{t('area.catalog')}</span>
+                </button>
+              </Show>
+            </div>
           )}
         </For>
         <Show when={props.version}>
           <p class="s-version">{t('notes.version', { version: props.version! })}</p>
         </Show>
       </nav>
-      {/* Switching sections is a short cross-fade (the owner, 2026-10-17): the old section leaves as an inert copy while
-          the new one arrives; nothing runs under reduced or no motion. */}
-      <div class="s-main" classList={{ wide: section() === 'appearance' }} ref={(el) => { main = el; animateList(el); }}>
-        <Show when={section()} keyed>
-          {/* The sidebar's active item already names the section, so its title is only for screen readers. */}
-          <h2 class="sr-only">{title()}</h2>
-        </Show>
+      <div class="s-main" classList={{ wide: section() === 'appearance', 'can-scroll-down': canScrollDown() }} onScroll={updateFade} ref={(el) => { main = el; }}>
+        <h1 class="display s-title">{title()}</h1>
         <Switch>
           <Match when={section() === 'general'}>
             <Group title={t('set.group.you')}>
@@ -236,7 +272,7 @@ export function Settings(props: Props) {
                     ['beginner', t('first.xp.beginner')],
                     ['experienced', t('first.xp.experienced')],
                   ]}
-                  onPick={(experience) => void save({ experience })}
+                  onPick={(experience) => save({ experience })}
                 />
               </Opt>
               <Show when={props.onTour}>
@@ -253,22 +289,47 @@ export function Settings(props: Props) {
               </Opt>
               <GlobalMemoryFold />
             </Group>
-            <Group title={t('set.group.ai')}>
-              <Opt id="set-default-model" label={t('set.defaultModel')} hint={t('set.defaultModelHint')}>
-                <ModelMenu
-                  options={defaultOptions()}
-                  choice={availableChoice(defaultOptions(), props.saved.defaultModel)}
-                  modelOnlyLabel={t('set.defaultModel')}
-                  onChoice={(defaultModel) => void save({ defaultModel })}
-                />
+            <Show when={props.onChatFolder}>
+              <Group title={t('set.group.ai')}><ChatFolder {...props} /></Group>
+            </Show>
+            <Group title={t('set.group.system')}>
+              <Toggle id="set-resume-interrupted" label={t('set.resumeInterrupted')} hint={t('set.resumeInterruptedHint')} more={t('set.resumeInterruptedMore')} checked={props.saved.resumeInterrupted === true} onChange={(on) => save({ resumeInterrupted: on })} />
+              <Show when={isWindows()}>
+                <Toggle id="set-awake" label={t('set.keepAwake')} hint={t('set.keepAwakeHint')} checked={props.saved.keepAwake === true} onChange={(on) => save({ keepAwake: on })} />
+                <Toggle id="set-autostart" label={t('set.autostart')} hint={t('set.autostartHint')} checked={props.saved.autostart === true} onChange={(on) => save({ autostart: on })} />
+              </Show>
+            </Group>
+            <Group>
+              <Opt id="set-report" label={t('report.action')} hint={t('report.hint')}><ReportProblem /></Opt>
+            </Group>
+            <Group title={t('set.updates')}>
+              <Opt id="set-update-check" label={t('set.updateCheck')} hint={t(lookup() ? LOOKUP[lookup()!] : 'set.updateCheckHint')}>
+                <button type="button" class="btn" disabled={lookup() === 'busy'} onClick={lookForUpdate}>
+                  {t('set.updateCheckNow')}
+                </button>
               </Opt>
+              <Toggle id="set-previews" label={t('set.previews')} hint={t('set.previewsHint')} more={t('set.previewsMore')} checked={props.saved.previews === true} onChange={(on) => save({ previews: on })} />
+            </Group>
+            {/* The data folder holds both areas (Chat conversations too), so its size sits in General; closed, it measures nothing. */}
+            <Group title={t('set.group.storage')}>
+              <Fold id="set-storage" title={t('set.storage')} hint={t('set.storage.line')}>
+                <StorageLocation />
+                <StorageUse projects={props.projects ?? []} />
+              </Fold>
+            </Group>
+          </Match>
+          <Match when={section() === 'appearance'}>
+            <AppearanceSection look={props.look} saved={props.saved.appearance} draft={draft} setDraft={setDraft} onUse={(appearance) => save({ appearance })} />
+          </Match>
+          <Match when={section() === 'access'}>
+            <Group>
               <Opt id="set-permissions" label={t('set.permissions')} hint={t(`set.permissions.${mode()}.line`)} more={[...t(MORE[mode()]).split('\n'), t('set.enforcement.note'), ...(mode() === 'dontAsk' ? [t('set.enforcement.full')] : [t('set.enforcement.claude'), t('set.enforcement.codex')]), ...(mode() === 'auto' ? [t('set.enforcement.fallback')] : [])]}>
                 <PickMenu
                   id="set-permissions-pick"
                   label={t('set.permissions')}
                   value={mode()}
                   options={PERMISSION_MODES.map((m): [PermissionMode, string, string] => [m, t(`set.permissions.${m}`), t(`set.permissions.${m}.line`)])}
-                  onPick={(permissions) => void save({ permissions })}
+                  onPick={(permissions) => save({ permissions })}
                 />
               </Opt>
               <Opt id="set-web" label={t('set.webSearch')} hint={t('set.webSearch.line')} more={t('set.webSearch.more')}>
@@ -278,17 +339,38 @@ export function Settings(props: Props) {
                   label={t('set.webSearch')}
                   value={props.saved.webSearch ?? 'live'}
                   options={WEB.filter(([v]) => v !== 'cached' || props.vendors.includes('codex')).map(([v, key]): [WebSearch, string] => [v, t(key)])}
-                  onPick={(webSearch) => void save({ webSearch })}
+                  onPick={(webSearch) => save({ webSearch })}
                 />
               </Opt>
               {/* In Full access the person's hooks always run (the CLI's own way), so the switch shows that and cannot change it. */}
               <Toggle id="set-hooks" label={t('set.hooksBody')} hint={t(mode() === 'dontAsk' ? 'set.hooksLocked' : 'set.hooksHint')} more={[t('set.hooksMore'), t('set.hooksScope'), ...hookLines()]} checked={mode() === 'dontAsk' || props.saved.userHooks === true} disabled={mode() === 'dontAsk'} onChange={(on) => save({ userHooks: on })} />
               {/* Guardrail 3: when the agent changes Faber itself it asks; this skips that card and nothing else (never sending, publishing, paying or deleting). */}
               <Toggle id="set-trust" label={t('set.faberTrust')} hint={t('set.faberTrustHint')} more={t('set.faberTrustMore')} checked={props.saved.faberTrust === true} onChange={(on) => save({ faberTrust: on })} />
+            </Group>
+          </Match>
+          <Match when={section() === 'notifications'}>
+            <Group>
+              <Toggle id="set-notify" label={t('set.notifyMe')} hint={t('set.notifyHint')} checked={props.saved.notifications === true} onChange={(on) => save({ notifications: on })} />
+              <Toggle id="set-sound" label={t('set.playSound')} hint={t('set.soundLine')} more={t('set.soundHint')} checked={props.saved.notificationSound === true} onChange={(on) => save({ notificationSound: on })} />
+            </Group>
+          </Match>
+          <Match when={section() === 'browser'}>
+            <Group>
+              <BlockedSites saved={props.saved} onSave={save} onError={props.onError} />
+            </Group>
+          </Match>
+          <Match when={section() === 'accounts'}>
+            <AccountsSection vendors={props.vendors} quotas={props.quotas} usage={props.usage} now={props.now} onManage={() => props.onOpenSetup({ section: section(), draft: draft() })} />
+            <Group title={t('set.group.ai')}>
+              <Opt id="set-default-model" label={t('set.defaultModel')} hint={t('set.defaultModelHint')}>
+                <ModelMenu
+                  options={defaultOptions()}
+                  choice={availableChoice(defaultOptions(), props.saved.defaultModel)}
+                  modelOnlyLabel={t('set.defaultModel')}
+                  onChoice={(defaultModel) => void save({ defaultModel })}
+                />
+              </Opt>
               <Toggle id="set-stronger" label={t('set.strongerWhenStuck')} hint={t('set.strongerWhenStuckHint')} more={t('set.strongerWhenStuckMore')} checked={props.saved.strongerWhenStuck === true} onChange={(on) => save({ strongerWhenStuck: on })} />
-              <Show when={props.onChatFolder}>
-                <ChatFolder {...props} />
-              </Show>
               <Opt id="set-reply-style" label={t('set.replyStyle')} hint={t('set.replyStyle.line')} more={t('set.replyStyle.more')}>
                 <Select
                   label={t('set.replyStyle')}
@@ -330,39 +412,6 @@ export function Settings(props: Props) {
                 </Fold>
               </Show>
             </Group>
-            <Group title={t('set.group.system')}>
-              <Toggle id="set-notify" label={t('set.notifyMe')} hint={t('set.notifyHint')} checked={props.saved.notifications === true} onChange={(on) => save({ notifications: on })} />
-              <Toggle id="set-sound" label={t('set.playSound')} hint={t('set.soundLine')} more={t('set.soundHint')} checked={props.saved.notificationSound === true} onChange={(on) => save({ notificationSound: on })} />
-              <Toggle id="set-resume-interrupted" label={t('set.resumeInterrupted')} hint={t('set.resumeInterruptedHint')} more={t('set.resumeInterruptedMore')} checked={props.saved.resumeInterrupted === true} onChange={(on) => save({ resumeInterrupted: on })} />
-              <Show when={isWindows()}>
-                <Toggle id="set-awake" label={t('set.keepAwake')} hint={t('set.keepAwakeHint')} checked={props.saved.keepAwake === true} onChange={(on) => save({ keepAwake: on })} />
-                <Toggle id="set-autostart" label={t('set.autostart')} hint={t('set.autostartHint')} checked={props.saved.autostart === true} onChange={(on) => save({ autostart: on })} />
-              </Show>
-            </Group>
-            <Group>
-              <Opt id="set-report" label={t('report.action')} hint={t('report.hint')}><ReportProblem /></Opt>
-            </Group>
-            <Group title={t('set.updates')}>
-              <Opt id="set-update-check" label={t('set.updateCheck')} hint={t(lookup() ? LOOKUP[lookup()!] : 'set.updateCheckHint')}>
-                <button type="button" class="btn" disabled={lookup() === 'busy'} onClick={lookForUpdate}>
-                  {t('set.updateCheckNow')}
-                </button>
-              </Opt>
-              <Toggle id="set-previews" label={t('set.previews')} hint={t('set.previewsHint')} more={t('set.previewsMore')} checked={props.saved.previews === true} onChange={(on) => save({ previews: on })} />
-            </Group>
-            {/* The data folder holds both areas (Chat conversations too), so its size sits in General; closed, it measures nothing. */}
-            <Group title={t('set.group.storage')}>
-              <Fold id="set-storage" title={t('set.storage')} hint={t('set.storage.line')}>
-                <StorageLocation />
-                <StorageUse projects={props.projects ?? []} />
-              </Fold>
-            </Group>
-          </Match>
-          <Match when={section() === 'appearance'}>
-            <AppearanceSection look={props.look} saved={props.saved.appearance} draft={draft} setDraft={setDraft} onUse={(appearance) => save({ appearance })} />
-          </Match>
-          <Match when={section() === 'accounts'}>
-            <AccountsSection vendors={props.vendors} quotas={props.quotas} usage={props.usage} now={props.now} onManage={() => props.onOpenSetup({ section: section(), draft: draft() })} />
           </Match>
           <Match when={section() === 'projects'}>
             <div class="psets">
@@ -371,9 +420,6 @@ export function Settings(props: Props) {
             </div>
           </Match>
           <Match when={section() === 'privacy'}>
-            <Group>
-              <BlockedSites saved={props.saved} onSave={save} onError={props.onError} />
-            </Group>
             {/* The key (task 303): off by default and only the person's (PERSON_SETTINGS). Once on, the permission mode still decides. */}
             <Group title={t('set.group.otherWindows')}>
               <Toggle id="set-other-windows" label={t('set.otherWindows')} hint={t('set.otherWindowsHint')} more={t('set.otherWindowsMore')} checked={props.saved.seeOtherWindows === true} onChange={(on) => save({ seeOtherWindows: on })} />
@@ -427,7 +473,7 @@ function BlockedSites(props: Pick<Props, 'saved' | 'onSave' | 'onError'>) {
       <ul class="st-extra blocked-hosts" aria-labelledby="set-blocked-hosts-name">
         <For each={hosts()}>{(entry) => <li>
           <span>{entry}</span>
-          <button class="btn" disabled={saving()} aria-label={t('set.blockedHostsRemove', { host: entry })} onClick={() => void save(hosts().filter((host) => host !== entry))}>{t('set.blockedHostsRemoveButton')}</button>
+          <button class="btn danger" disabled={saving()} aria-label={t('set.blockedHostsRemove', { host: entry })} onClick={() => void save(hosts().filter((host) => host !== entry))}>{t('set.blockedHostsRemoveButton')}</button>
         </li>}</For>
       </ul>
     </Show>
@@ -465,7 +511,7 @@ function OutOfReach(props: Pick<Props, 'saved' | 'onSave' | 'onError'>) {
       <ul class="st-extra blocked-hosts out-of-reach" aria-labelledby="set-out-of-reach-name">
         <For each={programs()}>{(entry) => <li>
           <span>{entry}</span>
-          <button class="btn" disabled={saving()} aria-label={t('set.outOfReachRemove', { name: entry })} onClick={() => void save(programs().filter((program) => program !== entry))}>{t('set.outOfReachRemoveButton')}</button>
+          <button class="btn danger" disabled={saving()} aria-label={t('set.outOfReachRemove', { name: entry })} onClick={() => void save(programs().filter((program) => program !== entry))}>{t('set.outOfReachRemoveButton')}</button>
         </li>}</For>
       </ul>
     </Show>

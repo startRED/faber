@@ -513,3 +513,25 @@ check('motion: closing a column freezes its visible box through interrupted widt
     exit?.cancel(); root.remove();
   }
 });
+
+check('motion: a press shows whole in its first frame, rows dim instead of giving way, and reduced motion keeps a pressed look', () => {
+  const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
+  const pressed = (test: (rule: CSSStyleRule) => unknown) => rules.find((rule) => rule.selectorText.includes(':active') && test(rule));
+  const instant = pressed((rule) => rule.style.transitionDuration === '0s' && /\bbutton\b/.test(rule.selectorText));
+  ok(instant, 'the way into a press has no transition');
+  equal(instant!.style.getPropertyPriority('transition-duration'), 'important', 'whatever transition the control declares');
+  equal(instant!.style.transitionDelay, '0s');
+  for (const kind of ['select', 'summary', 'option', 'tab', 'menuitem']) ok(instant!.selectorText.includes(kind), `${kind} is covered`);
+  ok(pressed((rule) => rule.style.opacity && /\.item\b/.test(rule.selectorText) && /\.rrow\b/.test(rule.selectorText) && !rule.style.transform), 'a row dims and does not move');
+  ok(pressed((rule) => rule.style.opacity && /data-motion.*reduced.*none.*button:active/.test(rule.selectorText)), 'reduced and no motion dim a pressed button, since the nudge is off there');
+  // Drawn: a pressed row in no motion is not at full opacity. (:active cannot be forced from a script, so the rule is read above.)
+  const root = document.createElement('div');
+  root.dataset.motion = 'none';
+  root.innerHTML = '<button class="btn">Go</button>';
+  document.body.append(root);
+  try {
+    equal(getComputedStyle(root.firstElementChild!).transitionDuration.split(',').every((d) => d.trim() === '0s'), true, 'and nothing eases there');
+  } finally {
+    root.remove();
+  }
+});

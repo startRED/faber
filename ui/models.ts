@@ -1,5 +1,5 @@
-import { DEFAULT_EFFORT, type Choice, type Effort, type ModelInfo, type Vendor } from './api.ts';
-import { t } from './i18n.ts';
+import { DEFAULT_EFFORT, type Choice, type Effort, type Message, type ModelInfo, type Vendor } from './api.ts';
+import { fromEngine, t } from './i18n.ts';
 
 export interface Option {
   label: string;
@@ -50,6 +50,43 @@ export function modelOptions(vendors: Vendor[], codexModels: ModelInfo[] = [], a
 }
 
 export const vendorName = (vendor: Vendor) => vendor === 'gemini' ? t('setup.antigravity') : VENDOR_NAME[vendor];
+
+export function autoDecision(reply: Message | undefined) {
+  if (!reply?.vendor || !reply.reason) return undefined;
+  const moved = reply.reason === 'reason.moved.full' || reply.reason === 'reason.moved.summary';
+  if (!moved && !/^reason\.(?:auto[A-Z]|route\.)/.test(reply.reason)) return undefined;
+  const route = moved ? undefined : reply.acts?.findLast((act) => act.kind === 'route');
+  const params = route?.params;
+  const vendor = params?.vendor;
+  return {
+    vendor: vendor === 'claude' || vendor === 'codex' || vendor === 'gemini' ? vendor : reply.vendor,
+    model: params?.model ?? reply.model,
+    effort: params ? EFFORTS.find((level) => level === params.effort) : reply.effort,
+    explanation: autoExplanation(reply, route?.why),
+  };
+}
+
+function autoExplanation(reply: Message, reason?: string) {
+  const vendor = reply.vendor;
+  if (vendor && reply.reason?.startsWith('reason.moved.')) {
+    const from = reply.movedFrom;
+    const key = from && from !== vendor ? reply.reason : reply.reason.replace('reason.moved.', 'reason.moved.same.');
+    return fromEngine(key, { from: from ? vendorName(from) : '', to: vendorName(vendor) });
+  }
+  if (reply.pace?.kind === 'limit') return t('reason.pace.limit', { vendor: vendorName(reply.pace.vendor) });
+  return fromEngine(reason ?? reply.reason);
+}
+
+/** Illustrative tasks for the fixed aliases described in the Auto task guide. Account-specific models keep their names. */
+export function modelExample(option: Option): string | undefined {
+  if (option.choice.vendor !== 'claude') return;
+  switch (option.choice.model) {
+    case 'fable': return t('model.example.fable');
+    case 'opus': return t('model.example.opus');
+    case 'sonnet': return t('model.example.sonnet');
+    case 'haiku': return t('model.example.haiku');
+  }
+}
 
 export function availableChoice(options: Option[], choice?: Choice): Choice {
   const option = choice && options.find((o) => o.choice.vendor === choice.vendor && o.choice.model === choice.model);

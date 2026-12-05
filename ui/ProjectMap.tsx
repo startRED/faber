@@ -70,7 +70,7 @@ export function ProjectMapPane(props: {
     <div class="rc-head side-head">
       <button class="iconbtn back" aria-label={t('agent.back')} title={t('agent.back')} onClick={props.onBack}><Icon name="left" /></button>
       <h2 id="running-title" class="display">{t('map.title')}</h2>
-      <button class="iconbtn" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
+      <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
     </div>
     <div class="rc-body side-body project-map">
       <p class="side-meta">{t('map.intro')}</p>

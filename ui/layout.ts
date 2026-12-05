@@ -44,7 +44,7 @@ export interface Limits {
   min: number;
   max: number;
 }
-export const SIDE: Limits & { fallback: number } = { min: 200, max: 420, fallback: 288 };
+export const SIDE: Limits & { fallback: number } = { min: 200, max: 420, fallback: 264 };
 // The column may be dragged as wide as the window lets it (a page in Faber's browser reads best wide): only the stage's
 // minimum beside a docked column, and the work area under one over the stage, hold it back.
 export const RUN: Limits = { min: 300, max: 4000 };

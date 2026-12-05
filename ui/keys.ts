@@ -57,6 +57,7 @@ export const SHORTCUTS = {
   earlier: { group: 'message', label: 'keys.earlier', caps: ['up'], also: ['down'] },
   pick: { group: 'message', label: 'keys.pick', caps: ['tab'], also: ['enter'] },
   search: { group: 'message', label: 'keys.search', caps: ['ctrl', 'R'], ctrl: 'r' },
+  model: { group: 'message', label: 'composer.model', caps: ['ctrl', 'M'], ctrl: 'm' },
   // Faber's browser answers these itself while it has the focus (`siteKeyOf` on the screen, the shell's `site_key` on the
   // page, which is a native view the screen never hears keys from), so they carry no `ctrl`. Alt is printed Alt everywhere.
   siteNew: { group: 'browser', label: 'keys.siteNew', caps: ['ctrl', 'T'] },

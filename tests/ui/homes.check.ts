@@ -7,6 +7,7 @@ import { ResumeRow } from '../../ui/Welcome.tsx';
 import { lang, t, useLanguage } from '../../ui/i18n.ts';
 import { de } from '../../ui/locales/de.ts';
 import { en } from '../../ui/locales/en.ts';
+import { groupChats } from '../../ui/sidebar.ts';
 import { es } from '../../ui/locales/es.ts';
 import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
@@ -22,6 +23,17 @@ const words = (text: unknown) =>
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
+
+check('Chat history groups yesterday separately without moving a pinned conversation', () => {
+  const now = new Date(2026, 11, 4, 12).getTime();
+  const yesterday = new Date(2026, 11, 3, 12).getTime();
+  const rows = groupChats([
+    { id: 'today', updatedAt: now },
+    { id: 'yesterday', updatedAt: yesterday },
+    { id: 'pinned', updatedAt: yesterday, pinnedAt: now },
+  ], now);
+  equal(rows.map(({ group, chats }) => `${group}:${chats.map((c) => c.id).join(',')}`).join(' '), 'pinned:pinned today:today yesterday:yesterday');
+});
 
 check('recovery rows: finished, waiting and interrupted conversations are named and open', () => {
   const before = lang();

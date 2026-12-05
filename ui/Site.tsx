@@ -14,6 +14,7 @@ export interface OpenSite {
   conversationId: string;
   url: string;
   title: string;
+  restoring?: boolean;
   /** What the agent did in the browser during the reply, oldest first, kept up to date while it works (step 8, "recorded"). */
   steps?: Accessor<SiteStep[]>;
 }
@@ -1012,7 +1013,7 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
               <Icon name={props.wide ? 'shrink' : 'expand'} />
             </button>
           </Show>
-          <button class="iconbtn" aria-label={t('run.close')} title={t('run.close')} onClick={close}>
+          <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={close}>
             <Icon name="close" />
           </button>
         </div>

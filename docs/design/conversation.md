@@ -1,5 +1,7 @@
 # Conversation
 
+Project replies show their recorded working branch or folder in the stage bar. The context bar uses the reported fill, and the side-panel buttons reflect the active view. The person’s attachments and text share one rounded message bubble. Waiting cards use an amber outline and one cream primary action.
+
 Answers with their bar, the person's messages and the viewer. The steps and thinking inside an answer are in [work-log.md](work-log.md). Window widths, the sidebar
 and the running column are in [layout.md](layout.md); helper rows, memory waits and creative comparisons are in
 [subagents.md](subagents.md).

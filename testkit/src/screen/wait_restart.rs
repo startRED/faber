@@ -208,7 +208,7 @@ fn recover_visible_wait(ctx: &mut Ctx) -> Result {
 
 fn open_wait_project(page: &mut crate::page::Page, name: &str) -> Result {
     super::shell::set_size(page, 1280, 800)?;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     let project = css(".prow .item").has_text(name);
     page.wait_visible(&project)?;

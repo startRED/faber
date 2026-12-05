@@ -129,9 +129,10 @@ fn antigravity_installs(ctx: &mut Ctx) -> Result {
     super::skip_tour(&mut app.page)?;
     ready_to_chat(&mut app)?;
     let model_group = css(".model-menu .model-group.gemini").has_text("Antigravity");
-    let account_model = css(".model-menu section[aria-label='Antigravity']").role("button", "Gemini 4 Neon").exact();
+    let account_model = css(".model-content .model-option").has_text("Gemini 4 Neon");
     app.page.click(&css(".composer .model-chip"))?;
     app.page.wait_visible(&model_group)?;
+    app.page.click(&model_group)?;
     app.page.wait_visible(&account_model)?;
     app.page.wait_for(
         "the Antigravity mark in the model menu",
@@ -142,12 +143,14 @@ fn antigravity_installs(ctx: &mut Ctx) -> Result {
     app.page.cdp.call("Emulation.setDeviceMetricsOverride", size(390, 844))?;
     app.page.click(&css(".composer .model-chip"))?;
     app.page.wait_visible(&model_group)?;
+    app.page.click(&model_group)?;
     ctx.shot(&mut app, "composer-antigravity-fr-phone")?;
     ctx.close(app.id)?;
     let mut app = ctx.launch(claude_installed(ctx))?;
     ready_to_chat(&mut app)?;
     app.page.click(&css(".composer .model-chip"))?;
     app.page.wait_visible(&model_group)?;
+    app.page.click(&model_group)?;
     app.page.wait_visible(&account_model)?;
     ctx.close(app.id)
 }

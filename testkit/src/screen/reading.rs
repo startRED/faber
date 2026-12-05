@@ -58,7 +58,7 @@ fn restart_area(ctx: &mut Ctx, project: bool) -> Result {
     let mut peak = 0.0;
     memory(ctx, app.id, &mut peak)?;
     if project {
-        let projects = app.page.named("button", "area.projects")?;
+        let projects = app.page.named("button", "area.projects")?.exact();
         app.page.click(&projects)?;
         app.page.click(&css(".prow .item").has_text("Reading project"))?;
         app.page.click(&css(".proj-chats .item").has_text("Synthetic reading fixture"))?;
@@ -66,6 +66,7 @@ fn restart_area(ctx: &mut Ctx, project: bool) -> Result {
         app.page.click(&css(".crow .item").has_text("Synthetic reading fixture"))?;
     }
     app.page.wait_visible(&css("[data-message-index=\"159\"]"))?;
+    app.page.click(&css(".side-search > .iconbtn"))?;
     app.page.fill(&css(".search input"), "Albatrossanchor")?;
     app.page.wait_visible(&css(".message-hit"))?;
     app.page.click(&css(".message-hit"))?;

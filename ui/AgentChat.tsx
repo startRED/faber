@@ -472,7 +472,7 @@ export function AgentChat(props: {
             <Icon name={props.wide ? 'shrink' : 'expand'} />
           </button>
         </Show>
-        <button class="iconbtn" aria-label={t('run.close')} title={t('run.close')} onClick={() => props.onClose()}>
+        <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={() => props.onClose()}>
           <Icon name="close" />
         </button>
       </div>

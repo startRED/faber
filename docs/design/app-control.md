@@ -57,7 +57,7 @@ ends after the tool stopped waiting for it (120 seconds), and a process of the s
 inherited (it is that conversation).
 
 `show_panel` lets the AI show the person something: it opens a Settings section (`general`, `projects`, `appearance`,
-`accounts`, `privacy`) or the Catalog on the main screen through a `showPanel` event (the hidden renderer drops it). Opening
+`accounts`, `access`, `browser`, `notifications`, `privacy`) or the Catalog on the main screen through a `showPanel` event (the hidden renderer drops it). Opening
 one Catalog item is left out: it needs screen plumbing the Catalog does not have yet. The check costs a few engine reads
 under its lock per ask refusal, no process and nothing kept.
 

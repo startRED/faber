@@ -27,11 +27,13 @@
     return TAG_ROLES[tag] ?? '';
   };
   const textOfIds = (ids) => ids.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+  // A name leaves out what a screen reader skips (an aria-hidden key chip beside the label).
+  const visibleText = (el) => [...el.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.nodeType === 1 && n.getAttribute('aria-hidden') !== 'true' ? visibleText(n) : '')).join('');
   const nameOf = (el) => {
     if (el.getAttribute('aria-label')) return norm(el.getAttribute('aria-label'));
     if (el.getAttribute('aria-labelledby')) return norm(textOfIds(el.getAttribute('aria-labelledby')));
     if (el.labels?.length) return norm([...el.labels].map((l) => l.textContent).join(' '));
-    return norm(el.textContent) || norm(el.getAttribute('title')) || norm(el.getAttribute('alt'));
+    return norm(visibleText(el)) || norm(el.getAttribute('title')) || norm(el.getAttribute('alt'));
   };
   const labelsOf = (el) => [
     el.getAttribute('aria-label'),

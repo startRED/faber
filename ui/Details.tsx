@@ -214,7 +214,7 @@ export function DetailsPane(props: {
     <div class="rc-head side-head">
       <button class="iconbtn back" aria-label={t('agent.back')} title={t('agent.back')} onClick={props.onBack}><Icon name="left" /></button>
       <h2 id="running-title" class="display">{t('details.title')}</h2>
-      <button class="iconbtn" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
+      <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
     </div>
     <div class="rc-body side-body details-view">
       <Show when={attention()}>{(m) => <section class="det-g" data-testid="current-detail" ref={(el) => { currentDetail = el; }} tabindex="-1" aria-labelledby="current-detail-title">

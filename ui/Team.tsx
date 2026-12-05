@@ -6,7 +6,7 @@ import { Collapse } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { ActorMark, StateGlyph, stateKind, ToolGlyph } from './icons/kinds.tsx';
 import { t } from './i18n.ts';
-import { prettyModel } from './models.ts';
+import { prettyModel, vendorName } from './models.ts';
 import { elapsed } from './running.ts';
 import { teamCounts, teamOutcome, teamTime, teamWire, type WireLine } from './team.ts';
 import { agentState, agentWord, type AgentStep } from './worklog.ts';
@@ -33,6 +33,7 @@ function Member(props: { step: AgentStep; streaming: boolean; delivery: boolean;
   const state = () => agentState(step(), props.streaming);
   const title = () => pieceTitle(step());
   const actor = () => step().vendor ?? (!step().helper ? props.lead : undefined);
+  const model = () => modelLine(step()) || (actor() ? vendorName(actor()!) : '');
   const current = () => openedAgent();
   const activity = () => ['running', 'background'].includes(state()) ? agentActivity(step(), props.streaming) : '';
   const outcome = createMemo(() => ['done', 'failed', 'stopped', 'declined'].includes(state()) ? teamOutcome(step().report) : '');
@@ -43,15 +44,15 @@ function Member(props: { step: AgentStep; streaming: boolean; delivery: boolean;
   const checkOnly = () => props.delivery && state() === 'done';
   return <button type="button" class="team-member" data-state={state()} data-call={step().call.id}
     aria-controls="running" aria-current={current()?.conversationId === props.conversationId && current()?.callId === step().call.id ? 'true' : undefined}
-    aria-label={[title(), modelLine(step()), jobWord(step()), agentMeta({ ...step(), kind: '' }, props.streaming), detail()].filter(Boolean).join('. ')}
+    aria-label={[title(), model(), jobWord(step()), agentMeta({ ...step(), kind: '' }, props.streaming), detail()].filter(Boolean).join('. ')}
     onClick={() => showAgent({ conversationId: props.conversationId, messageId: props.messageId, callId: step().call.id })}>
     <Show when={!props.delivery}><span class="team-drop" aria-hidden="true" /><SenderRing message={props.pulse} /></Show>
     <span class="team-piece">
       <Show when={actor()} fallback={<ToolGlyph kind="helper" small />}>{(vendor) => <ActorMark actor={vendor()} />}</Show>
       <b class="team-title">{title()}</b>
     </span>
-    <Show when={modelLine(step()) || !props.delivery && jobWord(step())}><span class="team-meta">
-      <span class="team-model" title={modelLine(step())}>{modelLine(step())}</span>
+    <Show when={model() || !props.delivery && jobWord(step())}><span class="team-meta">
+      <span class="team-model" title={model()}>{model()}</span>
       <Show when={!props.delivery && jobWord(step())}><span class="team-job">{jobWord(step())}</span></Show>
     </span></Show>
     <span class="team-state" classList={{ 'team-complete': checkOnly() }}>

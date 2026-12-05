@@ -66,7 +66,7 @@ fn round(ctx: &mut Ctx, leader: &str) -> Result {
         ..Launch::default()
     })?;
     let page = &mut app.page;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     page.click(&css(".prow .item").has_text("Helper round"))?;
     page.wait_for("both synthetic subscriptions and models", "window.__TAURI_INTERNALS__.invoke('state').then(s=>s.models.some(m=>m.id==='gpt-6.1-sol') && ['claude','codex'].every(v=>s.usage?.some(u=>u.vendor===v && !u.billingUnknown && !u.billedPerUse)))")?;

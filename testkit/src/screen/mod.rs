@@ -398,13 +398,17 @@ pub fn start_settings(ctx: &Ctx, language: &str) -> Result {
     }))
 }
 
-/// Step 2 of the first run, passed with its defaults: the screen shows its heading, and Continue leaves it.
+/// Pass the first-run questions with their defaults.
 pub fn pass_look(page: &mut Page) -> Result {
     let heading = page.named("heading", "first.look.title")?;
     page.wait_visible(&heading)?;
     let go = page.named("button", "first.continue")?;
+    for next in 1..=6 {
+        page.click(&go)?;
+        page.wait_visible(&css(&format!(".fr-question[data-question='{next}']")))?;
+    }
     page.click(&go)?;
-    page.wait_gone(&heading)
+    page.wait_gone(&css("[data-screen='first.look']"))
 }
 
 /// Ends the tutorial the way a person in a hurry does, with Esc, and waits for the screen to be usable again.
@@ -435,7 +439,8 @@ pub fn has_version_after(text: &str, prefix: &str) -> bool {
 
 pub fn select_model(page: &mut Page, model: &str) -> Result {
     page.click(&css(".composer .model-chip"))?;
-    page.click(&css(".model-menu .model-option").has_text(model))
+    page.fill(&css(".model-menu .model-search"), model)?;
+    page.click(&css(".model-content .model-option").has_text(model))
 }
 
 pub fn ask(page: &mut Page, question: &str) -> Result {

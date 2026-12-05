@@ -1,6 +1,6 @@
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from 'solid-js';
 import themes from '../src-tauri/src/themes.json';
-import { api, type Appearance, type Experience, type Look, type Motion } from './api.ts';
+import { api, type Settings, type Appearance, type Experience, type Look, type Motion } from './api.ts';
 import { appliedLook, applyLook, motion as motionNow, previewer, switchTheme } from './appearance.ts';
 import { Segmented } from './controls.tsx';
 import { Icon, VendorMark } from './Glyphs.tsx';
@@ -81,18 +81,43 @@ export function Stage(props: { step?: 1 | 2; labelledby: string; children: JSX.E
   );
 }
 
-/** A heading whose last word is set apart, so a look with an italic or dimmed emphasis (Workshop, Dark Room) can draw it. */
+/** The heading takes focus so keyboard and screen-reader users start at the new question. */
 export function Title(props: { id: string; text: string }) {
-  const at = () => props.text.lastIndexOf(' ');
-  // The heading takes focus when the step opens, so a keyboard or screen reader user starts at the top of it.
+  return <h1 id={props.id} class="display fr-title" tabindex="-1" ref={(el) => queueMicrotask(() => el.focus())}>{props.text}</h1>;
+}
+
+/** Enter advances from a heading or a text field; native buttons and controls keep their own keys. */
+export function advanceOnEnter(event: KeyboardEvent, advance: () => void) {
+  if (event.key !== 'Enter' || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (!(event.target instanceof HTMLElement) || !event.target.matches('.fr-title, #fr-name')) return;
+  event.preventDefault();
+  advance();
+}
+
+export function FirstReceipt(props: { saved: Settings; onSettings: () => void }) {
+  const appearance = () => props.saved.appearance;
   return (
-    <h1 id={props.id} class="display fr-title" tabindex="-1" ref={(el) => queueMicrotask(() => el.focus())}>
-      {at() < 0 ? props.text : props.text.slice(0, at())}
-      <Show when={at() >= 0}>
-        {' '}
-        <em>{props.text.slice(at() + 1)}</em>
-      </Show>
-    </h1>
+    <section class="first-receipt" aria-labelledby="first-receipt-title">
+      <header>
+        <Icon name="check" small />
+        <h2 id="first-receipt-title">{t('first.ready')}</h2>
+        <button type="button" class="btn ghost" data-restore="first-receipt-settings" onClick={() => props.onSettings()}>{t('set.label')}</button>
+      </header>
+      <dl>
+        <Show when={appearance()?.base}>
+          {(base) => <div><dt>{t('set.appearance')}</dt><dd>{t(`look.${base()}.name` as Key)}</dd></div>}
+        </Show>
+        <Show when={appearance()?.textSize}>
+          {(size) => <div><dt>{t('set.textSize')}</dt><dd>{t('set.textSizeValue', { n: size() })}</dd></div>}
+        </Show>
+        <Show when={props.saved.experience}>
+          {(experience) => <div><dt>{t('first.xp.title')}</dt><dd>{t(`first.xp.${experience()}` as Key)}</dd></div>}
+        </Show>
+        <Show when={props.saved.userName}>
+          {(name) => <div><dt>{t('set.name')}</dt><dd>{name()}</dd></div>}
+        </Show>
+      </dl>
+    </section>
   );
 }
 
@@ -248,7 +273,14 @@ export function LookStep(props: {
   const textSize = () => draft().textSize ?? appliedLook()?.appearance.textSize ?? 15;
   // Nothing chosen yet means the look's own level, held down by a system that asks for less motion.
   const shownMotion = () => draft().motion ?? motionNow();
+  const questions = ['first.look.title', 'set.textSize', 'set.density', 'set.motion', 'first.xp.title', 'set.name', 'set.otherWindows'] as const;
+  const [question, setQuestion] = createSignal(0);
   const go = async () => {
+    if (busy()) return;
+    if (question() < questions.length - 1) {
+      setQuestion(question() + 1);
+      return;
+    }
     setBusy(true);
     // The saved look is applied when the save answers, so no preview may land after it.
     preview.cancel();
@@ -261,119 +293,137 @@ export function LookStep(props: {
 
   return (
     <Stage step={2} labelledby="fr-title">
-      <Title id="fr-title" text={t('first.look.title')} />
-      <p class="sub">{t('first.look.sub')}</p>
-      <div class="themes" role="group" aria-labelledby="fr-title" inert={busy()}>
-        <For each={THEMES}>
-          {(id) => (
-            <LookCard id={id} prefix="fr" size="lg" selected={draft().base === id} onPick={() => change(switchTheme(draft(), id))} />
-          )}
-        </For>
-      </div>
-      <div class="first-ctl" inert={busy()}>
-        {/* The same control as Settings > Appearance, so the first choice and a later one are one thing. */}
-        <div class="ctl">
-          <label class="lbl" for="fr-size">
-            {t('set.textSize')}
-          </label>
-          <input
-            id="fr-size"
-            class="range"
-            type="range"
-            min={themes['user-controls']['text-size'].min}
-            max={themes['user-controls']['text-size'].max}
-            step={themes['user-controls']['text-size'].step}
-            value={textSize()}
-            aria-describedby="fr-size-value"
-            onInput={(e) => change({ ...draft(), textSize: e.currentTarget.valueAsNumber })}
-          />
-          <p class="hint" id="fr-size-value">
-            {t('set.textSizeValue', { n: textSize() })}
-          </p>
-        </div>
-        <Segmented
-          id="fr-density"
-          label={t('set.density')}
-          value={density()}
-          onPick={(d) => change({ ...draft(), density: d })}
-          options={[
-            [1, t('set.densityComfortable')],
-            [0.8, t('set.densityCompact')],
-          ]}
-        />
-        <div class="ctl">
-          <Segmented
-            id="fr-motion"
-            label={t('set.motion')}
-            value={shownMotion()}
-            onPick={(m) => change({ ...draft(), motion: m })}
-            options={(['full', 'reduced', 'none'] as Motion[]).map((m): [Motion, string] => [m, t(`look.motion.${m}` as Key)])}
-          />
-          <p class="hint">{t('first.motionHint')}</p>
-        </div>
-        <div class="ctl">
-          <span class="lbl" id="fr-xp">
-            {t('first.xp.title')}
-          </span>
-          <div class="choice2" role="group" aria-labelledby="fr-xp">
-            <For each={['beginner', 'experienced'] as const}>
-              {(level) => (
-                <button type="button" aria-pressed={experience() === level} onClick={() => setExperience(level)}>
-                  {t(`first.xp.${level}` as Key)}
-                  <small>{t(`first.xp.${level}Hint` as Key)}</small>
-                </button>
+      <div class="fr-question" data-question={question()} onKeyDown={(event) => advanceOnEnter(event, () => void go())}>
+        <Show when={questions[question()]} keyed>
+          {(key) => <Title id="fr-title" text={t(key)} />}
+        </Show>
+        <Show when={question() === 0}>
+          <p class="sub">{t('first.look.sub')}</p>
+          <div class="themes" role="group" aria-labelledby="fr-title" inert={busy()}>
+            <For each={THEMES}>
+              {(id) => (
+                <LookCard id={id} prefix="fr" size="lg" selected={draft().base === id} onPick={() => change(switchTheme(draft(), id))} />
               )}
             </For>
           </div>
-        </div>
-        <div class="ctl">
-          <label class="lbl" for="fr-name">
-            {t('set.name')}
-          </label>
-          <input
-            id="fr-name"
-            class="field"
-            type="text"
-            maxLength={40}
-            autocomplete="off"
-            aria-describedby="fr-name-hint"
-            value={name()}
-            onInput={(e) => setName(e.currentTarget.value)}
-          />
-          <p class="hint" id="fr-name-hint">
-            {t('first.name.hint')}
-          </p>
-        </div>
-        {/* The key is the one first-run choice a default covers (R585): it is here, off, so the risk is read before it is used. */}
-        <div class="ctl first-key">
-          <div class="first-key-row">
-            <input
-              id="fr-other-windows"
-              class="sw2"
-              type="checkbox"
-              role="switch"
-              aria-describedby="fr-other-windows-hint"
-              checked={otherWindows()}
-              onChange={(e) => setOtherWindows(e.currentTarget.checked)}
+        </Show>
+        <div class="first-ctl" inert={busy()}>
+          <Show when={question() === 1}>
+            <div class="ctl">
+              <label class="sr-only" for="fr-size">
+                {t('set.textSize')}
+              </label>
+              <input
+                id="fr-size"
+                class="range"
+                type="range"
+                min={themes['user-controls']['text-size'].min}
+                max={themes['user-controls']['text-size'].max}
+                step={themes['user-controls']['text-size'].step}
+                value={textSize()}
+                aria-describedby="fr-size-value"
+                onInput={(e) => change({ ...draft(), textSize: e.currentTarget.valueAsNumber })}
+              />
+              <p class="hint" id="fr-size-value">
+                {t('set.textSizeValue', { n: textSize() })}
+              </p>
+            </div>
+          </Show>
+          <Show when={question() === 2}>
+            <Segmented
+              id="fr-density"
+              bare
+              label={t('set.density')}
+              value={density()}
+              onPick={(d) => change({ ...draft(), density: d })}
+              options={[
+                [1, t('set.densityComfortable')],
+                [0.8, t('set.densityCompact')],
+              ]}
             />
-            <label class="lbl" for="fr-other-windows">
-              {t('set.otherWindows')}
-            </label>
-          </div>
-          <p class="hint" id="fr-other-windows-hint">
-            {t('first.otherWindowsHint')}
-          </p>
+          </Show>
+          <Show when={question() === 3}>
+            <div class="ctl">
+              <Segmented
+                id="fr-motion"
+                bare
+                label={t('set.motion')}
+                value={shownMotion()}
+                onPick={(m) => change({ ...draft(), motion: m })}
+                options={(['full', 'reduced', 'none'] as Motion[]).map((m): [Motion, string] => [m, t(`look.motion.${m}` as Key)])}
+              />
+              <p class="hint">{t('first.motionHint')}</p>
+            </div>
+          </Show>
+          <Show when={question() === 4}>
+            <div class="ctl">
+              <span class="sr-only" id="fr-xp">
+                {t('first.xp.title')}
+              </span>
+              <div class="choice2" role="group" aria-labelledby="fr-xp">
+                <For each={['beginner', 'experienced'] as const}>
+                  {(level) => (
+                    <button type="button" aria-pressed={experience() === level} onClick={() => setExperience(level)}>
+                      {t(`first.xp.${level}` as Key)}
+                      <small>{t(`first.xp.${level}Hint` as Key)}</small>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+          </Show>
+          <Show when={question() === 5}>
+            <div class="ctl">
+              <label class="sr-only" for="fr-name">
+                {t('set.name')}
+              </label>
+              <input
+                id="fr-name"
+                class="field"
+                type="text"
+                maxLength={40}
+                autocomplete="off"
+                aria-describedby="fr-name-hint"
+                value={name()}
+                onInput={(e) => setName(e.currentTarget.value)}
+              />
+              <p class="hint" id="fr-name-hint">
+                {t('first.name.hint')}
+              </p>
+            </div>
+          </Show>
+          <Show when={question() === 6}>
+            <div class="ctl first-key">
+              <div class="first-key-row">
+                <input
+                  id="fr-other-windows"
+                  class="sw2"
+                  type="checkbox"
+                  role="switch"
+                  aria-describedby="fr-other-windows-hint"
+                  checked={otherWindows()}
+                  onChange={(e) => setOtherWindows(e.currentTarget.checked)}
+                />
+                <label class="lbl" for="fr-other-windows">
+                  {t('set.otherWindows')}
+                </label>
+              </div>
+              <p class="hint" id="fr-other-windows-hint">
+                {t('first.otherWindowsHint')}
+              </p>
+            </div>
+          </Show>
         </div>
       </div>
       <div class="first-foot">
         <p>{t('first.foot')}</p>
-        <button type="button" class="btn ghost" disabled={busy()} onClick={() => props.onBack(draft(), experience(), name(), otherWindows())}>
+        <button type="button" class="btn ghost" disabled={busy()} onClick={() => question() > 0 ? setQuestion(question() - 1) : props.onBack(draft(), experience(), name(), otherWindows())}>
           <Icon name="left" small />
           {t('first.back')}
         </button>
         <button type="button" class="btn primary big" disabled={busy()} onClick={() => void go()}>
           {t('first.continue')}
-          <Icon name="right" small />
+          <kbd class="key-chip" aria-hidden="true">{t('key.enter')}</kbd>
         </button>
       </div>
     </Stage>

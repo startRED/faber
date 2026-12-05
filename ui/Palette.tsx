@@ -3,7 +3,7 @@ import type { Area, Project, Summary } from './api.ts';
 import { keepFocusIn } from './focus.ts';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
-import { pressed, pressedAny } from './keys.ts';
+import { cap, keysOf, pressed, pressedAny } from './keys.ts';
 import { openShortcuts } from './Shortcuts.tsx';
 import type { Key } from './locales/en.ts';
 import { keepForExit } from './motion.ts';
@@ -12,16 +12,27 @@ import type { Section } from './Settings.tsx';
 
 type Item = Entry<Parameters<typeof Icon>[0]['name']>;
 
-// The sections of Settings, in its own order (ui/Settings.tsx).
+// The pages of Settings, in its own order (ui/Settings.tsx).
 const SECTIONS: ReadonlyArray<readonly [Section, Key, Item['icon']]> = [
   ['general', 'set.general', 'user'],
-  ['projects', 'set.projects', 'folder'],
   ['appearance', 'set.appearance', 'palette'],
   ['accounts', 'set.subscriptions', 'plug'],
+  ['access', 'set.nav.access', 'shield'],
+  ['browser', 'set.nav.browser', 'globe'],
+  ['projects', 'set.projects', 'folder'],
+  ['notifications', 'set.nav.notifications', 'ask'],
   ['privacy', 'set.privacy', 'shield'],
 ];
 
-/** How many conversations the empty box lists under "Recent". */
+/** The heading of each kind of row, and the order of the groups in an empty box. */
+const GROUPS: ReadonlyArray<readonly [Item['kind'], Key]> = [
+  ['action', 'palette.actions'],
+  ['conversation', 'palette.conversations'],
+  ['setting', 'set.label'],
+  ['project', 'area.projects'],
+];
+
+/** How many conversations the empty box lists. */
 const RECENT = 5;
 
 interface Props {
@@ -37,6 +48,15 @@ interface Props {
   onSettings: (section?: Section) => void;
   onRunning: () => void;
   onAddProject: () => void;
+  /** Whether a conversation waits for the person: its row says so in amber. */
+  needsYou?: (conversation: Summary) => boolean;
+  /** Whether the sidebar is on screen, which words its row. */
+  sidebarOpen?: boolean;
+  onSidebar?: () => void;
+  /** Present only while the open conversation has that control on screen: Faber's browser, its changes, the model menu. */
+  onBrowser?: () => void;
+  onChanges?: () => void;
+  onModel?: () => void;
 }
 
 /** Ctrl+K: one box that opens a conversation or a project and runs the actions the sidebar and the topbar already have. It is
@@ -50,45 +70,57 @@ export function Palette(props: Props) {
   let dialog: HTMLElement | undefined;
   let list: HTMLElement | undefined;
 
-  const actions = (): Item[] => [
-    { id: 'new', kind: 'action', label: t('side.new'), icon: 'plus', run: props.onNew },
-    { id: 'chat', kind: 'action', label: t('palette.goArea', { area: t('area.chat') }), icon: 'chat', run: () => props.onArea('chat') },
-    { id: 'projects', kind: 'action', label: t('palette.goArea', { area: t('area.projects') }), icon: 'folder', run: () => props.onArea('project') },
-    { id: 'catalog', kind: 'action', label: t('palette.goArea', { area: t('area.catalog') }), icon: 'plug', run: props.onCatalog },
-    { id: 'settings', kind: 'action', label: t('settings.open'), icon: 'sliders', run: () => props.onSettings() },
-    ...SECTIONS.map(([id, key, icon]): Item => ({ id: `settings-${id}`, kind: 'action', label: t('palette.settings', { section: t(key) }), icon, run: () => props.onSettings(id) })),
-    { id: 'running', kind: 'action', label: t('run.toggle'), icon: 'panel', run: props.onRunning },
-    { id: 'add', kind: 'action', label: t('side.addProject'), icon: 'plus', run: props.onAddProject },
-    { id: 'keys', kind: 'action', label: t('keys.title'), icon: 'keyboard', run: openShortcuts },
-  ];
+  // Each action is one the shell already has, with the key that runs it without the box.
+  const actions = (): Item[] => {
+    const optional = (run: (() => void) | undefined, item: Omit<Item, 'kind' | 'run'>): Item[] => (run ? [{ ...item, kind: 'action', run }] : []);
+    return [
+      { id: 'new', kind: 'action', label: t('side.new'), icon: 'edit', keys: keysOf('new'), run: props.onNew },
+      ...optional(props.onBrowser, { id: 'browser', label: t('site.browser'), icon: 'globe', keys: keysOf('browser') }),
+      ...optional(props.onChanges, { id: 'changes', label: t('changes.title'), icon: 'changes', keys: keysOf('changes') }),
+      ...optional(props.onModel, { id: 'model', label: t('palette.model'), icon: 'auto', keys: keysOf('model') }),
+      ...optional(props.onSidebar, { id: 'sidebar', label: t(props.sidebarOpen === false ? 'side.show' : 'side.hide'), icon: 'panel', keys: keysOf('focus') }),
+      { id: 'chat', kind: 'action', label: t('palette.goArea', { area: t('area.chat') }), icon: 'chat', keys: keysOf('chat'), run: () => props.onArea('chat') },
+      { id: 'projects', kind: 'action', label: t('palette.goArea', { area: t('area.projects') }), icon: 'folder', keys: keysOf('projects'), run: () => props.onArea('project') },
+      { id: 'catalog', kind: 'action', label: t('palette.goArea', { area: t('area.catalog') }), icon: 'plug', keys: keysOf('catalog'), run: props.onCatalog },
+      { id: 'settings', kind: 'action', label: t('settings.open'), icon: 'sliders', keys: keysOf('settings'), run: () => props.onSettings() },
+      { id: 'running', kind: 'action', label: t('run.toggle'), icon: 'list', keys: keysOf('running'), run: props.onRunning },
+      { id: 'add', kind: 'action', label: t('side.addProject'), icon: 'plus', run: props.onAddProject },
+      { id: 'keys', kind: 'action', label: t('keys.title'), icon: 'keyboard', keys: keysOf('sheet'), run: openShortcuts },
+    ];
+  };
+  // A page of Settings is found by its own name; the quiet word beside it says where it lives.
+  const settings = (): Item[] => SECTIONS.map(([id, key, icon]): Item => ({ id: `settings-${id}`, kind: 'setting', label: t(key), hint: t('set.label'), icon, run: () => props.onSettings(id) }));
   // The newest conversation first, whatever order the list came in.
   const conversations = (): Item[] => {
     const names = new Map(props.projects.map((p) => [p.id, p.name]));
     return [...props.conversations]
       .filter((c) => !c.reason)
       .sort((a, b) => b.updatedAt - a.updatedAt)
-      .map((c): Item => ({
-        id: c.id,
-        kind: 'conversation',
-        label: c.title,
-        hint: [c.area === 'chat' ? t('area.chat') : (names.get(c.projectId ?? '') ?? t('area.projects')), c.archived ? t('archive.tag') : ''].filter(Boolean).join(' · '),
-        icon: 'chat',
-        run: () => props.onOpen(c),
-      }));
+      .map((c): Item => {
+        const need = !!props.needsYou?.(c);
+        return {
+          id: c.id,
+          kind: 'conversation',
+          label: c.title,
+          hint: [c.area === 'chat' ? t('area.chat') : (names.get(c.projectId ?? '') ?? t('area.projects')), c.archived ? t('archive.tag') : '', need ? t('run.needsYou') : ''].filter(Boolean).join(' · '),
+          need,
+          icon: need ? 'ask' : 'chat',
+          run: () => props.onOpen(c),
+        };
+      });
   };
-  // Built only while the box is on screen. An empty box lists the latest conversations, then the actions; typing ranks
-  // the actions, the projects and every conversation together.
+  // Built only while the box is on screen. An empty box lists the actions, the latest conversations and the pages of
+  // Settings; typing ranks those, the projects and every conversation together. Rows of one kind sit under one heading,
+  // and while typing the kind of the best match comes first.
   const rows = createMemo<Array<{ entry: Item; heading?: Key }>>(() => {
     if (!shown()) return [];
     const all = conversations();
-    if (!query().trim()) {
-      return [
-        ...all.slice(0, RECENT).map((entry, i) => ({ entry, heading: i === 0 ? ('palette.recent' as Key) : undefined })),
-        ...actions().map((entry, i) => ({ entry, heading: i === 0 ? ('palette.actions' as Key) : undefined })),
-      ];
-    }
-    const projects = props.projects.map((p): Item => ({ id: p.id, kind: 'project', label: p.name, hint: t('area.projects'), icon: 'folder', run: () => props.onProject(p.id) }));
-    return rank([...actions(), ...projects, ...all], query()).map((entry) => ({ entry }));
+    const projects = (): Item[] => props.projects.map((p): Item => ({ id: p.id, kind: 'project', label: p.name, icon: 'folder', run: () => props.onProject(p.id) }));
+    const found = query().trim() ? rank([...actions(), ...settings(), ...projects(), ...all], query()) : [...actions(), ...all.slice(0, RECENT), ...settings()];
+    const kinds = [...new Set(found.map((entry) => entry.kind))];
+    return kinds.flatMap((kind) =>
+      found.filter((entry) => entry.kind === kind).map((entry, i) => ({ entry, heading: i === 0 ? GROUPS.find(([k]) => k === kind)![1] : undefined })),
+    );
   });
 
   const hide = (back: boolean) => {
@@ -168,6 +200,7 @@ export function Palette(props: Props) {
               autocomplete="off"
               spellcheck={false}
               aria-label={t('palette.label')}
+              placeholder={t('palette.placeholder')}
               value={query()}
               ref={(el) => queueMicrotask(() => el.focus())}
               onInput={(e) => {
@@ -191,12 +224,24 @@ export function Palette(props: Props) {
                   >
                     <Icon name={row.entry.icon} small />
                     <span class="pal-t">{row.entry.label}</span>
-                    <Show when={row.entry.hint}>{(hint) => <span class="pal-hint">{hint()}</span>}</Show>
+                    {/* An action shows its key; a conversation its place, in amber when it waits for the person. Under the
+                        "Settings" heading the page needs no second "Settings". */}
+                    <Show when={row.entry.keys ?? (row.entry.kind === 'setting' ? undefined : row.entry.hint)}>
+                      {(hint) => <span class="pal-hint" classList={{ need: !!row.entry.need }}>{hint()}</span>}
+                    </Show>
                   </div>
                 </>
               )}
             </For>
           </div>
+          <Show when={rows()[active()]}>
+            {(row) => (
+              <div class="pal-foot" aria-hidden="true">
+                <kbd>{cap('up')}{cap('down')}</kbd><span>{t('palette.navigate')}</span>
+                <kbd>{cap('enter')}</kbd><span class="pal-t">{row().entry.label}</span>
+              </div>
+            )}
+          </Show>
           <div class="sr" role="status">{query().trim() ? t('palette.count', { n: rows().length }) : ''}</div>
         </div>
       </div>

@@ -28,7 +28,9 @@ check('auto effort: the existing answer reason says raised or lowered only on a 
           equal(root.querySelectorAll('.model-efforts').length, 0, 'no extra picker');
         }
         setMessage({ ...message(), reason: 'reason.route.chat.easy', status });
-        equal(root.querySelector('.model em'), null, 'unchanged effort has no change sentence');
+        equal(root.querySelector('.model em')?.textContent, `· ${t('answer.autoChosen')}`, 'unchanged Auto effort says who chose, without an effort change sentence');
+        setMessage({ ...message(), reason: 'reason.chosen', status });
+        equal(root.querySelector('.model em'), null, 'a manual pick has no Auto label');
       }
     }
   } finally {

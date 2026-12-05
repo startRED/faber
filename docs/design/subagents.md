@@ -5,12 +5,9 @@ Silence checks use workers and admission. Stops retain cause and partial words. 
 
 ## Current activity
 
-Waiting buttons fit title, status, reason and return time.
-
-A running helper row shows its latest unfinished tool under its task name, using the translated tool label and bounded detail. Between tools, the last observed step stays with its explicit result, so the row
-does not collapse and grow again. This is observed activity. Waiting and stuck helpers retain
-the observed action so the person can see what needs attention; a known result precedes a clipped detail. Stopped,
-declined and completed helpers do not keep an activity line. `tests/ui/agents.check.ts` covers arrival and removal of this line.
+The team shows each helper’s title and model, observed activity, and state. Opening a row shows its transcript.
+Between tools the previous result stays visible. Waiting and stuck rows keep the observed action. Completed,
+declined and stopped rows show their outcome. See `tests/ui/agents.check.ts`.
 
 Nested tasks have independent rows and the same reader route (R450), with a small inset and a parent-name tooltip.
 Each task owns its tools; its parent keeps the delegation as a button that opens the child. The child's reader names

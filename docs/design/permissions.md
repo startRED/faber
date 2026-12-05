@@ -2,6 +2,11 @@
 
 How the Settings and composer permission choices behave.
 
+The composer lists Plan, Ask, Accept edits, Auto and Full access with icons, their existing descriptions and a check
+on the current choice. This is the same shared setting as before. The composer shows the pending choice while settings
+save and restores the saved choice if the engine refuses it. The default, provider-specific limits and approval rules
+still come from the engine; the plan approval card still offers only the modes allowed there.
+
 Readable cards keep the original request in a disclosure. Commands preserve argument boundaries and network requests show their destination; edits show proposed changed lines from the shared change reader, including all lines for assistive technology. Connected tools show the server, tool and the first 1,000 characters of arguments, with a marker and full details when longer. Direction and control characters are shown as code points throughout the request. Codex reason and working folder are retained. Native controls keep keyboard order and readable content stays still.
 
 Mode details distinguish requested CLI policy from machine isolation, which remains unverified. No new process or idle timer is kept. Full access retains its existing stored value and default; remembered-rule withdrawal and denial feedback need the separate host-command change.

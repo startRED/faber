@@ -44,7 +44,7 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
       <div class="rc-head side-head">
         <button class="iconbtn back" aria-label={t('agent.back')} title={t('agent.back')} onClick={props.onBack}><Icon name="left" /></button>
         <h2 id="running-title" class="display" title={view()?.path || props.at}>{name()}</h2>
-        <button class="iconbtn" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
+        <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
       </div>
       {/* The path and its action stay above the lines, which scroll to the marked one. */}
       <Show when={view() && !view.loading && !view()!.error}>

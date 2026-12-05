@@ -5,7 +5,7 @@ import { amount, catalogName, t } from './i18n.ts';
 import { en, type Key } from './locales/en.ts';
 import { keepForExit } from './motion.ts';
 
-/** A thin ring and a percent: how full the open conversation's own agent's context is (the caller shows it once the CLI has
+/** A thin bar and a percent: how full the open conversation's own agent's context is (the caller shows it once the CLI has
  * said both numbers). A click opens what fills it, as far as the CLI counts it, and "Compact now", which hands the
  * conversation to the CLI's own compaction (task 190). Under them, the catalog tools the agent has now, each opening its Catalog
  * detail. The panel is in the page only while open, and reads the tools once each time it opens: no timer, no new process. */
@@ -73,10 +73,7 @@ export function ContextMeter(props: { id: string; fill: ContextFill; busy: boole
         ref={(el) => (button = el)}
         onClick={toggle}
       >
-        <svg class="ctx-ring" viewBox="0 0 16 16" aria-hidden="true">
-          <circle class="trk" cx="8" cy="8" r="6" />
-          <circle class="arc" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray={`${pct()} 100`} transform="rotate(-90 8 8)" />
-        </svg>
+        <span class="ctx-track" aria-hidden="true"><span style={{ width: `${pct()}%` }} /></span>
         <span class="ctx-pct">{t('ctx.share', { pct: pct() })}</span>
       </button>
       <Show when={shown()}>

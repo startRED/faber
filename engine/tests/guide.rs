@@ -149,15 +149,24 @@ fn every_settings_row_and_section_of_the_product_map_is_in_the_guide() {
     for key in ["area.chat", "area.projects", "area.catalog", "set.label", "set.projects.checks", "set.projects.copies", "set.keys"] {
         named(key);
     }
-    // The five sections are the map's own list, so a sixth stops here.
+    // The sections are the map's own list, so a sixth stops here.
     let sections = map.split("\n## Settings screen\n").nth(1).and_then(|s| s.split("\n## ").next()).unwrap();
     let found: Vec<_> = sections.lines().filter_map(|l| l.strip_prefix("- **")?.split("**").next()).collect();
     assert_eq!(
         found,
-        ["General", "Projects", "Appearance", "Accounts and limits", "Privacy"],
+        ["General", "Access and security", "Notifications", "Projects", "Appearance", "AI and models", "Browser"],
         "Settings has new sections: update the guide"
     );
-    for key in ["set.general", "set.projects", "set.appearance", "set.subscriptions", "set.privacy"] {
+    for key in [
+        "set.general",
+        "set.nav.access",
+        "set.nav.notifications",
+        "set.projects",
+        "set.appearance",
+        "set.subscriptions",
+        "set.nav.browser",
+        "set.privacy",
+    ] {
         named(key);
     }
 }

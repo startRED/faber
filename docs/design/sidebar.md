@@ -1,6 +1,8 @@
 # Sidebar
 
-The area's conversation lists, pinning, export, archive and footer. Window widths and the sidebar overlay stay in
+New conversation sits above the Chat and Projects switch. Search or command opens the existing Ctrl+K palette, and its adjacent control reveals the existing message search. Chat history starts with the group controls and the Pinned, Today, Yesterday, This week and Earlier sections as data allows. Projects show folder names and conversation counts. The current conversation uses the second surface. Running rows have a dot, and rows needing attention have a speech icon and amber text.
+
+The area’s conversation lists keep pinning, export and archive. Window widths and the sidebar overlay stay in
 [layout.md](layout.md). Search details are in [search.md](search.md).
 
 While a conversation, project or Chat group row has focus, Up and Down move to the previous or next visible row;
@@ -38,7 +40,7 @@ remain usable from the keyboard in both areas.
   duplicate folder-purpose sentence and illustration are hidden from layout and accessibility; Projects home owns
   that explanation (`tests/ui/shell.check.ts`, `shell: empty Projects keeps one explanation`).
 - In Chat with no groups, the Groups label is visually hidden but still names the section for assistive technology; the existing New group button stays visible and keyboard reachable (`shell: empty Chat hides its Groups label`).
-- Chat groups extend the same project row, expand/collapse and menu parts: a folder name opens its [short page](chat-groups.md), and its + starts a chat there. New group is the quiet + beside Groups; naming happens in the same inline rename box as chats. Groups precede the existing outside-chat lists. A group keeps its own Pinned and date sections; search lists matching chats once in the usual flat list, with matching group names above. The chat menu adds Move to group after Export, and Remove from group when assigned; moving uses an inline labelled group picker, with Escape to cancel. The group menu offers Rename and Delete; Delete asks once and keeps its chats outside the group.
+- Chat groups extend the same project row, expand/collapse and menu parts: a folder name opens its [short page](chat-groups.md), and its + starts a chat there. New group is the quiet + beside Chat history; naming happens in the same inline rename box as chats. Groups precede the existing outside-chat lists. A group keeps its own Pinned and date sections; search lists matching chats once in the usual flat list, with matching group names above. The chat menu adds Move to group after Export, and Remove from group when assigned; moving uses an inline labelled group picker, with Escape to cancel. The group menu offers Rename and Delete; Delete asks once and keeps its chats outside the group.
 - Each project expands to show its conversations, and has a "+". When items in a project need the user, its tail shows
   the amber speech bubble and "{m} needs you". Amber always comes with these words, never with a number alone. When
   something only runs, the tail shows a pulsing dot. A project whose folder is missing, moved or on a disconnected drive (checked with one metadata read per project and refreshed on window focus) dims its row and shows a quiet note under it and on its home with "Find the folder" (repoints the project without losing its id or conversations) and "Remove from Faber" (asks for confirmation before forgetting the project without deleting files; both actions also replace "Open folder" in the right-click menu), and sending to it is refused before any CLI starts. When the last run did not finish closing (`running.marker` left behind), the Chat or Projects home shows one calm dismissible note once with "Report a problem", "Open the log folder" and "Dismiss", without panic text and never after a clean close or update restart. A recorded panic leaves the same note once at the next start even when the run closed cleanly (`panic.notice`), in one line with no time.
@@ -64,7 +66,7 @@ remain usable from the keyboard in both areas.
   sent by the person, Keep going or another conversation. Warm-up waits for the sent message's file baseline. Archived
   rows and project conversations have no move action. No new screen or animation.
 - Pin and Unpin extend the conversation row's right-click menu in both areas. A short Pinned group uses the existing
-  group heading and rows: above Today, This week and Earlier in Chat, and first inside each project's expanded list.
+  group heading and rows: above Today, Yesterday, This week and Earlier in Chat, and first inside each project's expanded list.
   Pinned rows are flat, newest pin first, and appear only once. Unpin returns the row to its normal order and nesting;
   the empty heading disappears. Search uses the usual list, without pin grouping or a new filter. Deleting still asks
   for confirmation. The existing list motion handles regrouping, instant under reduced or no motion; no timer is added.
@@ -74,14 +76,8 @@ remain usable from the keyboard in both areas.
   An archived conversation leaves the list. A search still shows it, its title followed by a quiet "archived" in the
   smallest size and the third ink. Opened, once its reply ends, the composer's place holds one card of the composer's
   width: the line "This conversation is archived…" in the second ink and a small Unarchive button at its right.
-- The footer is one row, the person's name when they gave one and Settings, then one thin line per connected vendor: its
-  shape and name, a 3 px bar and the used share of its weekly quota window in words, "24% used" (R177; a vendor that never reported one shows its tightest), in the
-  small size. Nothing on the line wraps: the bar gives way. The window, the reset, the other windows with their shares (the five-hour one), how old the reading is and the not-yet-counted estimate are its tooltip. The share is
-  shown as read ("44% used") while its reading is recent (9 minutes on the screen’s clock, which moves once a minute, so never past 10 minutes old); while use is still being counted the tooltip says so,
-  and only a reading still counting that is older than that (or has no time, or is more than a minute ahead of the screen’s clock) reads "at least 44% used" (the real share can only be higher; C010, R580). The bar is amber only when the engine says the quota is nearly used. The line opens Settings > Accounts and limits.
-  A weekly reading with a known reset also says how much is available today in the tooltip and for assistive technology. Each day started adds one seventh of the quota, and unused days carry over until reset (R592).
-  A vendor with no current reading shows no bar: under its name, on a second line (the one place the line wraps), "Usage shows once the subscription reports it", and its tooltip says to check the limits with the provider. The version is not on the sidebar: it is the
-  tooltip of the Settings button.
+- The footer opens the running list from either activity count; Needs you takes focus to the first pending request when present. Catalog and Settings sit beside the account lines while every line is a reading (mark, name, thin meter, "62% free"); a line that is a sentence (no usage reported yet, no AI, connect another) takes the full width and the two buttons move to a right-aligned row of their own. The person's name is editable in Settings > General.
+- Each connected account line shows its mark, a thin meter and the share free. A reading with stale uncounted use says “up to” because the free share may be lower (C010, R580). Quota age, reset, other windows, uncounted use and the accrued weekly allowance are still in the tooltip. An unread account keeps its existing explanation instead of a meter. The lines open Accounts and limits.
 - Search filters titles and project names, then message text, and opens the message ([search.md](search.md#sidebar-search)). The percentage and "stopped" tails
   come with the progress view in Phase 3.
 

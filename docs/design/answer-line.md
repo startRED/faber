@@ -1,10 +1,12 @@
 # The line under an answer
 
+The answer header keeps the mark beside the model name and shows Auto selection when the routing record supports it. Copy and the existing reply menu sit at the end of the header. A completed answer’s saved file card previews up to five paths and expands to the existing paged review.
+
 The buttons under each message, its hover bar, the reply's state and why a reply stopped. The answer itself, its
 header and its plan are in [conversation.md](conversation.md); the work log above it is in [work-log.md](work-log.md).
 
-- Under the answer, one line that never wraps, at a 760 px column or a 720 px window: four icon buttons from
-  `ui/Glyphs.tsx` (copy, read aloud, retry, open in terminal, each with a tooltip and an accessible name), a short
+- Under the answer, one line that never wraps, at a 760 px column or a 720 px window: three icon buttons from
+  `ui/Glyphs.tsx` (read aloud, retry, open in terminal, each with a tooltip and an accessible name), a short
   "Retry stronger" when a step up is offered (or, on the newest answer, "Check the work" when its code changed with
   nothing checking it, or "Look around" after a fix, in the same style; never two of them; both only start the box
   with a request the person reads and sends, R565), then the time sent, how long it took and the cost in the faint data

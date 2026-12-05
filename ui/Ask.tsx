@@ -231,7 +231,7 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
                     data-pos={i() === active() ? 'now' : i() < active() ? 'before' : 'after'}
                     inert={i() !== active()}
                   >
-                    <p class="q-text" id={`${uid}-t${i()}`}>
+                    <p class="q-text" id={`${uid}-t${i()}`}><Icon name="ask" small />
                       <Show when={q.header && total() < 2}>
                         <span class="q-head">{q.header}</span>
                       </Show>
@@ -391,13 +391,13 @@ export function PlanCard(props: { conversationId: string; turnId: string; permis
   return (
     <Show when={!dropped()}>
       <div class="ask plan-approval" data-surface={props.surface} data-testid="plan-approval" role="group" aria-label={t('ask.plan.title')} aria-busy={sending()}>
-        <b role={props.surface === 'ask' ? 'status' : undefined} aria-live={props.surface === 'ask' ? 'polite' : undefined}>{t('ask.plan.title')}</b>
+        <b role={props.surface === 'ask' ? 'status' : undefined} aria-live={props.surface === 'ask' ? 'polite' : undefined}><Icon name="list" small />{t('ask.plan.title')}</b>
         <Show when={plan()}>{(text) => <div class="md" onClick={openLinks}><Markdown text={text()} /></div>}</Show>
-        <div>
+        <div class="plan-mode">
           <PermissionChip mode={mode()} onMode={setMode} modes={modes} caption={t('ask.plan.mode')} disabled={sending() || changed()} />
           <p class="note">{t('ask.plan.shared')}</p>
         </div>
-        <div>
+        <div class="plan-actions">
           <button class="btn primary" ref={(el) => {
             // The running column can show the same card; only its thread copy receives focus.
             if (props.surface === 'ask') queueMicrotask(() => {
@@ -439,14 +439,14 @@ function Card(props: { conversationId: string; turnId: string; permission: Permi
   };
   return (
     <Show when={!dropped()}>
-      <div class="ask" data-surface={props.surface} role="alertdialog" aria-label={t('ask.label')} aria-busy={sending()}>
+      <div class="ask permission-card" data-surface={props.surface} role="alertdialog" aria-label={t('ask.label')} aria-busy={sending()}>
         <Show
           when={own()}
-          fallback={<PermissionDetails permission={props.permission} />}
+          fallback={<><Icon name="ask" small /><PermissionDetails permission={props.permission} /></>}
         >
           {(self) => (
             <>
-              <b>{self().title}</b>
+              <b><Icon name="ask" small />{self().title}</b>
               <Show when={self().what}>
                 <span class="note">{self().what}</span>
               </Show>
@@ -460,7 +460,7 @@ function Card(props: { conversationId: string; turnId: string; permission: Permi
             </>
           )}
         </Show>
-        <div>
+        <div class="permission-actions">
           <button class="btn primary" disabled={sending()} onClick={() => void answer(true)}>
             {own() ? t('ask.self.once') : t('ask.allow')}
           </button>

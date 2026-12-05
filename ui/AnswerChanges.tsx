@@ -94,7 +94,7 @@ function Files(props: { id: string; message: string; total: number }) {
 /** One bounded metadata read discovers the card. File rows and saved patch pages live only while opened. */
 export function AnswerChanges(props: { conversationId: string; messageId: string; point: RewindPoint }) {
   const [open, setOpen] = createSignal(false);
-  const [metadata, setMetadata] = createSignal<Omit<Review, 'files'>>();
+  const [metadata, setMetadata] = createSignal<Review>();
   const [error, setError] = createSignal<{ text: string; unavailable: boolean }>();
   const [loading, setLoading] = createSignal(false);
   const [attempt, retry] = createSignal(0);
@@ -107,15 +107,30 @@ export function AnswerChanges(props: { conversationId: string; messageId: string
     let current = true;
     setLoading(true);
     void api.answerChanges(props.conversationId, props.messageId, 0).then(
-      ({ files: _files, ...summary }) => { if (current) { finishRetry(retryButton); setMetadata(summary); setError(undefined); setLoading(false); } },
+      (summary) => { if (current) { finishRetry(retryButton); setMetadata(summary); setError(undefined); setLoading(false); } },
       (reason: unknown) => { if (current) { setError({ text: failureText(reason), unavailable: reason === 'error.rewind.unavailable' }); setLoading(false); } },
     );
     onCleanup(() => { current = false; });
   });
+  const totals = () => {
+    const data = metadata();
+    if (!data?.total || data.coverage.incomplete || data.total !== data.files.length || data.files.some((file) => file.countsKnown === false || file.binary)) return;
+    return data.files.reduce((total, file) => ({ added: total.added + file.added, removed: total.removed + file.removed }), { added: 0, removed: 0 });
+  };
   const visible = () => metadata() && (metadata()!.sealed && (metadata()!.total > 0 || metadata()!.coverage.incomplete) || metadata()!.coverage.unavailable) || error();
   return <Show when={visible()}>
     <details class="answer-changes disclosure" open={open()} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{metadata()?.total ? t('answerChanges.files', { n: metadata()!.total }) : t('answerChanges.title')}</summary>
+      <summary>
+        <span class="answer-change-title">{metadata()?.total ? t('answerChanges.files', { n: metadata()!.total }) : t('answerChanges.title')}<Show when={totals()}>{(delta) => <Delta change={delta()} />}</Show></span>
+        <Show when={!open() && metadata()?.files.length}>
+          <span class="answer-change-preview">
+            <For each={metadata()!.files.slice(0, 5)}>{(file) => <span class="answer-change-row"><span>{file.path}</span>
+              <Show when={file.countsKnown !== false && !file.binary}><Delta change={file} /></Show>
+            </span>}</For>
+            <span class="answer-change-link">{t('answerChanges.review')}</span>
+          </span>
+        </Show>
+      </summary>
       <Show when={open()}>
         <div class="answer-change-body">
           <Show when={metadata()?.shared}><p class="side-meta">{t('answerChanges.shared')}</p></Show>

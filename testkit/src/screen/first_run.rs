@@ -3,7 +3,7 @@
 //!
 //! Screenshots of the checkpoints go to `target/faber-test/shots/` (`b7-*.png`).
 
-use super::{Result, Scenario, claude_chat, ensure, eventually, no_cli, pass_look, pause, same, skip_tour, system_motion};
+use super::{Result, Scenario, claude_chat, ensure, eventually, no_cli, pause, same, skip_tour, system_motion};
 use crate::app::{Ctx, Opened};
 use crate::page::{Page, css};
 use crate::sandbox::{CliSlot, Launch};
@@ -12,6 +12,7 @@ use std::time::Duration;
 
 pub fn scenarios() -> Vec<Scenario> {
     vec![
+        Scenario { name: "settings redesign: the grouped pages, desktop and narrow appearance", run: settings_redesign },
         Scenario { name: "first run, step 1: a stepper, a focused heading, and no way out but its buttons", run: step_one },
         Scenario {
             name: "first run, step 2: three looks side by side preview at once, Back keeps the choices and Continue saves them",
@@ -144,7 +145,26 @@ fn focus_in_card(page: &mut Page) -> Result<bool> {
     Ok(page.eval("!!document.activeElement && !!document.activeElement.closest('.coach')")? == json!(true))
 }
 
+fn advance_to(page: &mut Page, target: u8) -> Result {
+    let go = page.named("button", "first.continue")?;
+    let current =
+        page.eval("Number(document.querySelector('.fr-question').dataset.question)")?.as_u64().ok_or("missing first-run question")?;
+    for next in current + 1..=u64::from(target) {
+        page.click(&go)?;
+        page.wait_visible(&css(&format!(".fr-question[data-question='{next}']")))?;
+    }
+    Ok(())
+}
+
+fn pass_look(page: &mut Page) -> Result {
+    advance_to(page, 6)?;
+    let go = page.named("button", "first.continue")?;
+    page.click(&go)?;
+    page.wait_gone(&css("[data-screen='first.look']"))
+}
+
 fn choose_experience(app: &mut Opened, key: &str) -> Result {
+    advance_to(&mut app.page, 4)?;
     let text = app.page.text_of(key)?;
     let pick = css(".choice2 button").has_text(&text);
     app.page.click(&pick)?;
@@ -153,9 +173,47 @@ fn choose_experience(app: &mut Opened, key: &str) -> Result {
 
 /// Continue on step 2, with the tutorial's first card on screen at the end.
 fn continue_to_tutorial(app: &mut Opened) -> Result {
-    let go = app.page.named("button", "first.continue")?;
-    app.page.click(&go)?;
+    pass_look(&mut app.page)?;
     app.page.wait_visible(&css(".coach"))
+}
+
+fn settings_redesign(ctx: &mut Ctx) -> Result {
+    super::start_settings(ctx, "pt-BR")?;
+    super::shell::seed_project(ctx, "Demo")?;
+    let mut app = ctx.launch(claude_chat(ctx))?;
+    size(&mut app.page, 1440, 900)?;
+    let opener = app.page.named("button", "settings.open")?.exact();
+    app.page.click(&opener)?;
+    for (key, control, name) in [
+        ("set.general", "[data-opt=set-language]", "settings-redesign-general"),
+        ("set.nav.browser", "#blocked-host", "settings-redesign-browser"),
+        ("set.subscriptions", ".acct", "settings-redesign-models"),
+        ("set.projects", ".pset-head", "settings-redesign-projects"),
+        ("set.appearance", ".s-prev", "settings-redesign-appearance"),
+    ] {
+        let button = app.page.named("button", key)?.exact();
+        app.page.click(&button)?;
+        let heading = app.page.named("heading", key)?.exact();
+        app.page.wait_visible(&heading)?;
+        app.page.wait_visible(&css(control))?;
+        same(app.page.count(&css(".s-main[data-motion-list]"))?, 0, "the settings page is not animated")?;
+        shot(ctx, &mut app, name)?;
+    }
+    size(&mut app.page, 720, 700)?;
+    let light = app.page.named("button", "look.manha.name")?.exact();
+    app.page.click(&light)?;
+    let use_look = app.page.named("button", "set.use")?.exact();
+    app.page.click(&use_look)?;
+    app.page.wait_for("the light look", "document.documentElement.dataset.base === 'manha'")?;
+    same(
+        app.page.eval("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.s-main').scrollWidth <= document.querySelector('.s-main').clientWidth")?,
+        json!(true),
+        "720 px appearance has no horizontal overflow",
+    )?;
+    shot(ctx, &mut app, "settings-redesign-appearance-light-720")?;
+    app.page.press("Escape")?;
+    app.page.wait_gone(&css(".settings"))?;
+    ctx.close(app.id)
 }
 
 fn step_one(ctx: &mut Ctx) -> Result {
@@ -220,9 +278,13 @@ fn step_two(ctx: &mut Ctx) -> Result {
     page.press("Escape")?;
     page.wait_visible(&heading)?;
     // A choice shows on the whole screen at once, before anything is saved, and the text size outlives a change of theme.
+    advance_to(page, 1)?;
     // The same slider as Settings > Appearance: moved to 16 px, as a person drags it.
     page.eval("(() => { const r = document.getElementById('fr-size'); r.value = '16'; r.dispatchEvent(new Event('input', { bubbles: true })); })()")?;
     page.wait_for("the large text", "parseFloat(getComputedStyle(document.body).fontSize) === 16")?;
+    let back = page.named("button", "first.back")?;
+    page.click(&back)?;
+    page.wait_visible(&heading)?;
     let ground = root_var(page, "--bg")?;
     page.click(&tcards[1])?;
     page.wait_for("the Workshop look on the page", "document.documentElement.dataset.base === 'oficina'")?;
@@ -253,6 +315,7 @@ fn step_two(ctx: &mut Ctx) -> Result {
     page.click(&tcards[1])?;
     page.wait_for("the Workshop preview", "document.documentElement.dataset.base === 'oficina'")?;
     page.wait_for("the large text to stay", "parseFloat(getComputedStyle(document.body).fontSize) === 16")?;
+    advance_to(page, 2)?;
     let compact = page.named("button", "set.densityCompact")?;
     page.click(&compact)?;
     page.wait_for("compact density", "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dens')) === 0.8")?;
@@ -267,6 +330,11 @@ fn step_two(ctx: &mut Ctx) -> Result {
             && s["tutorialDone"] == false
             && s["setup"] == "done"
     })?;
+    skip_tour(&mut app.page)?;
+    app.page.wait_visible(&css(".first-receipt"))?;
+    let receipt = app.page.inner_text(&css(".first-receipt"))?;
+    ensure(receipt.contains("Workshop") && receipt.contains("16"), || format!("receipt omits the saved appearance: {receipt}"))?;
+    ctx.shot(&mut app, "first-run-receipt")?;
     ctx.close(app.id)
 }
 
@@ -489,6 +557,8 @@ fn refused_save_keeps_step_two(ctx: &mut Ctx) -> Result {
     page.wait_visible(&heading)?;
     choose_experience(&mut app, "first.xp.experienced")?;
     let page = &mut app.page;
+    advance_to(page, 6)?;
+    let heading = page.named("heading", "set.otherWindows")?;
     // A folder where the temporary file goes makes every write of settings.json fail while the old file stays valid.
     let blocker = ctx.sb.data.join("settings.json.tmp");
     std::fs::create_dir(&blocker).map_err(|e| e.to_string())?;
@@ -555,10 +625,19 @@ fn keyboard_only(ctx: &mut Ctx) -> Result {
     tab_to(page, "the Workshop card", &format!("a.classList.contains('tcard') && a.textContent.includes({workshop})"))?;
     page.press("Space")?;
     page.wait_for("the Workshop look", "document.documentElement.dataset.base === 'oficina'")?;
+    for next in 1..=4 {
+        tab_to(page, "Continue", "a.classList.contains('big')")?;
+        page.press("Enter")?;
+        page.wait_visible(&css(&format!(".fr-question[data-question='{next}']")))?;
+    }
     let never = json!(page.text_of("first.xp.beginner")?);
     tab_to(page, "the answer Never", &format!("!!a.closest('.choice2') && a.textContent.includes({never})"))?;
     page.press("Enter")?;
-    tab_to(page, "Continue", "a.classList.contains('big')")?;
+    for next in 5..=6 {
+        tab_to(page, "Continue", "a.classList.contains('big')")?;
+        page.press("Enter")?;
+        page.wait_visible(&css(&format!(".fr-question[data-question='{next}']")))?;
+    }
     page.press("Enter")?;
     page.wait_visible(&css(".coach"))?;
     // The tutorial: Space presses Next, Tab stays on the card, the shortcuts of the shell do nothing, Esc skips.
@@ -587,13 +666,15 @@ fn save_in_flight_shuts_the_step(ctx: &mut Ctx) -> Result {
     let page = &mut app.page;
     let heading = page.named("heading", "first.look.title")?;
     page.wait_visible(&heading)?;
+    advance_to(page, 6)?;
+    let heading = page.named("heading", "set.otherWindows")?;
     hold(page, "save_settings", 2500, 1)?;
     let go = page.named("button", "first.continue")?;
     page.click(&go)?;
     // The save is on its way: Back would open step 1 under it, and a choice made now would be lost to it.
     let back = page.named("button", "first.back")?;
     same(page.is_disabled(&back)?, true, "Back while the save is on its way")?;
-    same(page.eval("document.querySelector('.themes').inert && document.querySelector('.first-ctl').inert")?, json!(true), "the choices")?;
+    same(page.eval("document.querySelector('.first-ctl').inert")?, json!(true), "the choices")?;
     page.wait_gone(&heading)?;
     page.wait_visible(&css(".coach"))?;
     ctx.close(app.id)

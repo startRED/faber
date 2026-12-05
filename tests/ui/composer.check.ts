@@ -1,12 +1,12 @@
 import { createComponent, createSignal } from 'solid-js';
 import { delegateEvents, render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
-import { PERMISSION_MODES, type Choice, type Summary, type PermissionMode, type Vendor } from '../../ui/api.ts';
+import { type Choice, type Message, type Summary, type PermissionMode, type Vendor } from '../../ui/api.ts';
 import { Composer, type Draft, PermissionChip, StopAsk } from '../../ui/Composer.tsx';
 import { readAs } from '../../ui/attachments.ts';
 import { Sidebar } from '../../ui/Sidebar.tsx';
 import titleWords from '../../ui/locales/conversation-titles.json';
-import { modelOptions } from '../../ui/models.ts';
+import { autoDecision, modelOptions } from '../../ui/models.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
 
@@ -161,10 +161,11 @@ check('composer: access choices show what each allows, preserve the current mode
         button.focus();
         button.click();
         await frames(2);
+        const modes = ['plan', 'ask', 'acceptEdits', 'auto', 'dontAsk'] as const;
         const options = [...root.querySelectorAll<HTMLElement>('.permission-chip [role="option"]')];
         const menu = root.querySelector<HTMLElement>('.permission-chip [role="listbox"]')!;
-        deepEqual(options.map((o) => o.querySelector('b')!.textContent), PERMISSION_MODES.map((m) => t(`set.permissions.${m}`)));
-        deepEqual(options.map((o) => o.querySelector('small')!.textContent), PERMISSION_MODES.map((m) => t(`set.permissions.${m}.line`)));
+        deepEqual(options.map((o) => o.querySelector('b')!.textContent), modes.map((m) => t(`set.permissions.${m}`)));
+        deepEqual(options.map((o) => o.querySelector('small')!.textContent), modes.map((m) => t(`set.permissions.${m}.line`)));
         equal(options.find((o) => o.getAttribute('aria-selected') === 'true')!.querySelector('b')!.textContent, t('set.permissions.plan'));
         for (const option of options) {
           const line = option.querySelector('small')!;
@@ -189,7 +190,7 @@ check('composer: access choices show what each allows, preserve the current mode
         equal(document.activeElement, button);
         equal(sends, 0, 'choosing access never sends a message');
         button.click();
-        root.querySelector<HTMLElement>('[role="option"]')!.click();
+        root.querySelectorAll<HTMLElement>('[role="option"]')[1]!.click();
         equal(mode(), 'ask', 'pointer selection uses the same mode values');
       } finally { dispose(); root.remove(); }
     }
@@ -322,6 +323,65 @@ check('composer: Antigravity models appear only for a connected account', async 
   } finally { dispose(); root.remove(); }
 });
 
+check('composer: the conversation model menu explains Auto and applies a searchable manual choice', async () => {
+  const root = document.createElement('div');
+  root.style.cssText = 'position:fixed;left:24px;top:100px;width:500px';
+  document.body.append(root);
+  const [choice, setChoice] = createSignal<Choice>({ vendor: 'auto' });
+  let accountOpens = 0;
+  const [reply, setReply] = createSignal<Message>({
+    id: 'a', role: 'assistant', at: 0, text: '', vendor: 'claude', model: 'claude-haiku-5-5', effort: 'low', reason: 'reason.autoDefault',
+    acts: [{
+      kind: 'route', actor: { who: 'faber' }, what: 'act.route.chose', why: 'reason.autoDefault',
+      params: { vendor: 'claude', model: 'claude-sonnet-5-5', effort: 'medium' },
+    }],
+  });
+  const dispose = render(() => createComponent(Composer, {
+    vendors: ['claude'],
+    options: modelOptions(['claude']),
+    get choice() { return choice(); },
+    modelContext: {
+      vendors: ['claude'],
+      get autoReply() { return autoDecision(reply()); },
+      openAccounts: () => { accountOpens++; },
+    },
+    busy: false, placeholder: '', onChoice: setChoice, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => {},
+  }), root);
+  const chip = root.querySelector<HTMLButtonElement>('.model-chip')!;
+  const click = (selector: string) => {
+    const button = root.querySelector<HTMLButtonElement>(selector);
+    ok(button, `${selector} is available`);
+    button.click();
+  };
+  try {
+    ok(chip.getAttribute('aria-label')?.includes(`Auto · Sonnet 5.5 · ${t('effort.medium')}`));
+    equal(root.querySelector('button[type="submit"]')?.getAttribute('aria-label'), t('composer.send'));
+    equal(root.querySelector('button[type="submit"]')?.textContent.trim(), '');
+    chip.click();
+    await frames(2);
+    ok(root.querySelector('.model-auto-note')?.textContent.includes(t('reason.autoDefault')));
+    setReply({ ...reply(), vendor: 'codex', model: 'gpt-6.1-sol', reason: 'reason.moved.full', movedFrom: 'claude' });
+    ok(root.querySelector('.model-auto-note')?.textContent.includes(t('reason.moved.full', { from: 'Claude', to: 'Codex' })));
+    ok(chip.getAttribute('aria-label')?.includes('GPT-6.1 Sol'));
+    click('.model-group.gemini');
+    equal(accountOpens, 1, 'missing AI goes to the existing accounts screen');
+    chip.click();
+    await frames(2);
+    click('.model-group.claude');
+    const search = root.querySelector<HTMLInputElement>('.model-search')!;
+    search.value = 'opus';
+    search.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    equal(root.querySelectorAll('.model-content .model-option').length, 1);
+    click('.model-content .model-option');
+    deepEqual(choice(), { vendor: 'claude', model: 'opus', effort: 'medium' });
+    ok(!chip.getAttribute('aria-label')?.includes('Sonnet'), 'the pill immediately shows the manual choice');
+    equal(document.activeElement, chip);
+    chip.click();
+    await frames(2);
+    ok(root.querySelector('.model-content .seg-ctl button[aria-pressed="true"]'));
+  } finally { dispose(); root.remove(); }
+});
+
 check('composer: wrapped text grows to 40vh, scrolls inside and shrinks after sending', async () => {
   const root = document.createElement('div');
   root.style.cssText = 'position:fixed;left:0;top:0;width:500px';
@@ -340,7 +400,7 @@ check('composer: wrapped text grows to 40vh, scrolls inside and shrinks after se
     await settle();
     const field = root.querySelector('textarea')!;
     const initial = field.clientHeight;
-    equal(initial, 60, 'a wrapped placeholder must not grow an empty field');
+    equal(initial, 40, 'a wrapped placeholder must not grow an empty field');
     // No newlines: wrapping must grow the field too.
     fill('A long prompt with several words. '.repeat(12));
     await settle();

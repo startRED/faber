@@ -5,6 +5,8 @@ How the sidebar search, command box (Ctrl+K), find in a conversation (Ctrl+F) an
 
 ## Sidebar search
 
+The sidebar’s search button opens the command palette. Its adjacent disclosure opens the title and message filter below it, with focus in the filter. Escape clears and closes the filter and returns focus to the disclosure.
+
 The existing search field filters titles and project names immediately, including archived conversations. After a
 180 ms pause it also searches the messages of the open area only, up to 30 hits below the title matches. Each row
 shows the conversation title and about 80 characters around the first match; matching words are bold and underlined,
@@ -41,14 +43,24 @@ query replaces the waiter and cancels the running scan between files. No index f
 ## Search and commands, and find
 
 - **Ctrl+K** opens one box over everything, centred sideways and set in the upper third so it does not jump as the results
-  change. It scales from 0.97 and fades in with `--dur-ui` and leaves faster with `--dur-exit`; behind it the screen dims
-  with a veil of its own colour, never a blur (only the sidebar scrim blurs). It is a modal dialog: focus goes to its box,
-  Tab stays inside (`ui/focus.ts`), Esc or a click outside closes it and gives focus back, and the shortcuts of the screen
-  underneath wait. The box is the shared search field (`.field.search`), taller (`--h-lg`), with no ring of its own; rows use
-  `--h-md`, the chosen one on `--s3`, and the project or area of a conversation sits quiet at the right. Empty, it lists
-  "Recent" (five conversations) then "Actions"; typing gives one list ranked across everything, eight rows at most.
-  Moving the choice by arrow changes its colour only (`--dur-fast`), no travel. It stays for its own exit, then leaves
-  the page without a second list-exit copy over the conversation.
+  change. It is a 640 px sheet on `--s1` with the lift shadow and 8 px of padding. It fades in with `--dur-ui` without
+  changing size and leaves faster with `--dur-exit`; behind it the screen dims with a veil of its own colour, never a
+  blur (only the sidebar scrim blurs). It is a modal dialog: focus goes to its box, Tab stays inside (`ui/focus.ts`), Esc
+  or a click outside closes it and gives focus back, and the shortcuts of the screen underneath wait. The box is the
+  shared search field (`.field.search`), taller (`--h-lg` in a 48 px row), with no ring or fill of its own and the words
+  "Search everything"; a hairline separates it from the list.
+- Rows are 36 px with a 16 px icon and the name in the first ink; the chosen one sits on `--s2` with a 10 px radius and
+  changes at once, no travel. At the right an action prints its key from `ui/keys.ts` (the search does not read keys); a
+  conversation names its project or area, and one that waits for the person adds "Needs you", in amber with the speech
+  bubble; a row without a key or a place shows nothing. Rows of one kind sit under one quiet heading: "Actions",
+  "Conversations", "Settings", "Projects". Empty, it lists the actions, the five latest conversations and every page of
+  Settings; typing ranks all of them and the projects together, eight rows at most, the kind of the best match first.
+- The actions are the ones the shell already has: new conversation, Faber's browser, the changes and the model menu of
+  the open conversation (each only while its own key would act), hide or show the sidebar, go to Chat, Projects or
+  Catalog, Settings, the running column, add a project and the list of shortcuts. The box has no prefix modes: the
+  board's "> commands" and "@ files" hints are left out because nothing answers them.
+- A foot row repeats the keys: the arrows navigate, Enter runs the chosen row, whose name follows. With nothing found the
+  foot leaves. It stays for its own exit, then leaves the page without a second list-exit copy over the conversation.
 - **Ctrl+F** in an open conversation slides a bar down from the top right of the thread (12 px and a fade, `--dur-ui`; it
   leaves with `--dur-exit`) with the shared search field, "3 of 12", previous, next and close. Matches are painted with the
   CSS Custom Highlight API: all in the accent at 42 %, the current one in the full accent, so no message is rewritten and

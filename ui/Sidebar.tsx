@@ -15,7 +15,7 @@ import { Peek } from './Mark.tsx';
 import { animateList, keepForExit } from './motion.ts';
 import { vendorName } from './models.ts';
 import { forgetProject } from './projects.ts';
-import { type Place, stateWords, waitNeedsAttention, waitWords } from './running.ts';
+import { type Place, isWaiting, stateWords, waitNeedsAttention, waitWords } from './running.ts';
 import { planWords } from './Plan.tsx';
 import { ageOf, floorOnly, freshness, groupChats, lineReading, matches, nest, otherReadings, pinned, type Quotas, showsChats, tailOf, weeklyAvailable } from './sidebar.ts';
 
@@ -69,11 +69,11 @@ function RenameBox(props: { id?: string; title: string; onDone: (title?: string)
   );
 }
 
-function ConversationGroup(props: { label: string; children: JSX.Element }) {
+function ConversationGroup(props: { label: string; pinned?: boolean; children: JSX.Element }) {
   const heading = createUniqueId();
   return (
     <section aria-labelledby={heading} ref={animateList}>
-      <h2 class="group-h" id={heading}>{props.label}</h2>
+      <h2 class="group-h" id={heading}>{props.pinned && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 3h6l-1 6 4 5H6l4-5-1-6ZM12 14v7" /></svg>}{props.label}</h2>
       {props.children}
     </section>
   );
@@ -111,8 +111,10 @@ interface Props {
   /** The shell's view of the update (`update.rs`): a download or an install, or one kept for a restart. */
   update?: UpdateStatus;
   onRestart?: () => void;
-  /** The name the person gave, shown above the connected accounts. */
-  userName?: string;
+  runningCount?: number;
+  attentionCount?: number;
+  onRunning?: (attention: boolean) => void;
+  onPalette?: () => void;
   place: Place;
   catalogOpen?: boolean;
   onCatalog?: () => void;
@@ -235,6 +237,27 @@ export function Sidebar(props: Props) {
   const changeGroup = (job: Promise<unknown>) => void job.then(changed, (err) => props.onError?.(err));
   // Titles filter immediately; message text is searched after a short pause.
   const [query, setQuery] = createSignal('');
+  const [filterOpen, setFilterOpen] = createSignal(false);
+  let filterButton: HTMLButtonElement | undefined;
+  let filterInput: HTMLInputElement | undefined;
+  const toggleFilter = () => {
+    if (filterOpen()) {
+      setFilterOpen(false);
+      setQuery('');
+      filterButton?.focus();
+    } else {
+      setFilterOpen(true);
+      filterInput?.focus();
+    }
+  };
+  const runs = createMemo(() => new Map(props.running.map((item) => [item.conversationId, item])));
+  const rowState = (c: Summary): 'waiting' | 'working' | undefined => {
+    if (c.archived) return undefined;
+    const item = runs().get(c.id);
+    if (item?.state === 'needsYou' || (!item && c.state === 'waiting')) return 'waiting';
+    if (item ? !isWaiting(item) : c.state === 'working') return 'working';
+    return undefined;
+  };
   const searching = () => query().trim() !== '';
   const [hits, setHits] = createStore<(MessageHit & { key: string })[]>([]);
   const [waiting, setWaiting] = createSignal(false);
@@ -424,16 +447,24 @@ export function Sidebar(props: Props) {
           />
         }
       >
-        <button class="item" aria-current={row.c.id === props.place.id} title={row.c.plan ? `${row.c.title} · ${planWords(row.c.plan)}` : undefined} onClick={() => props.onOpen(row.c)}>
-          <span title={waitWords(row.c.waitingOn)}>{row.c.title}<Show when={waitWords(row.c.waitingOn)}>{(words) => <small class="conversation-wait" classList={{ 'wait-attention': !row.c.archived && waitNeedsAttention(row.c.waitingOn) }}>{words()}</small>}</Show></span>
+        <button class="item" classList={{ 'needs-you': rowState(row.c) === 'waiting' }} aria-current={row.c.id === props.place.id} title={row.c.plan ? `${row.c.title} · ${planWords(row.c.plan)}` : undefined} onClick={() => props.onOpen(row.c)}>
+          <span class="conversation-title" title={waitWords(row.c.waitingOn)}>{row.c.title}<Show when={waitWords(row.c.waitingOn)}>{(words) => <small class="conversation-wait" classList={{ 'wait-attention': !row.c.archived && waitNeedsAttention(row.c.waitingOn) }}>{words()}</small>}</Show></span>
+          <span class="row-status">
+            <Show when={rowState(row.c)}>{(state) => <span class="state-mark" data-state={state()}>
+              <Show when={state() === 'waiting'} fallback={<i class="activity-dot" aria-hidden="true" />}><Icon name="ask" small /></Show>
+              <span class="sr">{t(state() === 'waiting' ? 'run.needsYou' : 'side.running')}</span>
+            </span>}</Show>
+          </span>
+          <Show when={!row.c.archived && !rowState(row.c) && stateWords(row.c.state)}>
+            {(words) => <span class="state-mark" data-state={row.c.state} title={words()}><StateGlyph state={stateKind(row.c.state!)} small /><span class="sr">{words()}</span></span>}
+          </Show>
           <Show when={row.c.archived}>
             <span class="tag-quiet">{t('archive.tag')}</span>
           </Show>
           <Show when={row.c.ended && row.c.id !== props.place.id}>
             <span class="unseen" role="img" aria-label={t(row.c.ended?.kind === 'unconcluded' ? 'run.unconcluded' : 'side.unseen')} title={t(row.c.ended?.kind === 'unconcluded' ? 'run.unconcluded' : 'side.unseen')} />
           </Show>
-          <Show when={!row.c.archived && stateWords(row.c.state)}>{(words) => <span class="state-mark" data-state={row.c.state} title={words()}><StateGlyph state={stateKind(row.c.state!)} small />{words()}</span>}</Show>
-          <Show when={props.running.find((r) => r.conversationId === row.c.id)?.waitUntil}>{(at) => <span class="waiting-label" title={t('run.waiting', { when: untilReset(at()) })}>{t('run.waiting', { when: untilReset(at()) })}</span>}</Show>
+          <Show when={runs().get(row.c.id)?.waitUntil}>{(at) => <span class="waiting-label" title={t('run.waiting', { when: untilReset(at()) })}>{t('run.waiting', { when: untilReset(at()) })}</span>}</Show>
         </button>
       </Show>
       <button
@@ -454,7 +485,7 @@ export function Sidebar(props: Props) {
     <>
       <div class="side-start">
         <button class="newchat" onClick={() => props.onNew()}>
-          <Icon name="plus" />
+          <Icon name="edit" small />
           <span>{t('side.new')}</span>
           <kbd>{keysOf('new')}</kbd>
         </button>
@@ -470,7 +501,7 @@ export function Sidebar(props: Props) {
           </button>
         </Show>
       </div>
-      <div class="areas" role="group" aria-label={t('area.label')}>
+      <div class="areas seg-ctl" role="group" aria-label={t('area.label')}>
         <button class="area" title={keysOf('chat')} aria-pressed={!props.catalogOpen && props.place.area === 'chat'} onClick={() => props.onArea('chat')}>
           <Icon name="chat" />
           <span>{t('area.chat')}</span>
@@ -478,15 +509,25 @@ export function Sidebar(props: Props) {
         <button class="area" data-tour="projects" title={keysOf('projects')} aria-pressed={!props.catalogOpen && props.place.area === 'project'} onClick={() => props.onArea('project')}>
           <Icon name="folder" />
           <span>{t('area.projects')}</span>
-          <span class="count num">{props.projects.length}</span>
         </button>
-        <button class="area" data-catalog-tab title={keysOf('catalog')} aria-pressed={!!props.catalogOpen} onClick={() => props.onCatalog?.()}><Icon name="plug" /><span>{t('area.catalog')}</span></button>
       </div>
       <Show when={!props.catalogOpen}>
-      <label class="field search">
-        <Icon name="search" small />
-        <input type="search" placeholder={t('side.search')} aria-label={t('side.search')} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
-      </label>
+      <Show when={props.onPalette}>
+        <div class="side-search">
+          <button type="button" class="field palette-trigger" aria-haspopup="dialog" onClick={props.onPalette}>
+            <Icon name="search" small /><span>{t('side.commandSearch')}</span><kbd>{keysOf('palette')}</kbd>
+          </button>
+          <button type="button" class="iconbtn" ref={(el) => (filterButton = el)} aria-label={t('side.messageSearch')} title={t('side.messageSearch')} aria-expanded={filterOpen()} onClick={toggleFilter}><Icon name="down" small /></button>
+        </div>
+      </Show>
+      <Show when={!props.onPalette || filterOpen()}>
+        <label class="field search">
+          <Icon name="search" small />
+          <input ref={(el) => (filterInput = el)} type="search" placeholder={t('side.search')} aria-label={t('side.search')} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={(e) => {
+            if (e.key === 'Escape' && filterOpen()) { e.stopPropagation(); toggleFilter(); }
+          }} />
+        </label>
+      </Show>
       {/* Each keystroke of a search filters the list: rows change at once instead of sliding on every letter. */}
       <div class="side-scroll" data-motion={query() ? 'none' : undefined} onKeyDown={(e) => {
         if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -537,6 +578,7 @@ export function Sidebar(props: Props) {
             <For each={projects()}>
               {(p) => {
                 const tail = () => tailOf(props.running, p.id);
+                const count = createMemo(() => inProject(p).length);
                 const here = () => props.place.area === 'project' && props.place.projectId === p.id;
                 const shown = keepForExit(() => expanded(p));
                 const gone = () => p.state === 'missing' || p.state === 'disconnected';
@@ -574,7 +616,8 @@ export function Sidebar(props: Props) {
                           props.onProject(p.id);
                         }}
                       >
-                        <span class="t">{p.name}</span>
+                        <Icon name="folder" small /><span class="t">{p.name}</span>
+                        <span class="project-count num" aria-label={t('side.conversationCount', { n: count() })}>{count()}</span>
                         <Show when={tail().running && tail().needs === 0}>
                           <StateGlyph state="working" small label={t('side.running')} />
                         </Show>
@@ -629,7 +672,7 @@ export function Sidebar(props: Props) {
         </Show>
         <Show when={inChat()}>
           <section class="chat-groups" classList={{ "no-groups": groups().length === 0 }} aria-labelledby="side-chat-groups">
-            <div class="group-h"><span id="side-chat-groups" classList={{ sr: groups().length === 0 }}>{t('group.groups')}</span><button class="plus" data-action="new-group" aria-label={t('group.create')} title={t('group.create')} onClick={() => setNewGroup(true)}><Icon name="plus" small /></button></div>
+            <div class="group-h"><span id="side-chat-groups">{t('side.chatHistory')}</span><button class="plus" data-action="new-group" aria-label={t('group.create')} title={t('group.create')} onClick={() => setNewGroup(true)}><Icon name="plus" small /></button></div>
             <Show when={newGroup()}><RenameBox title="" onDone={(name) => {
               setNewGroup(false);
               if (name?.trim()) void mutate(opt.withGroup({ id: `pending-${Date.now()}`, name: name.trim(), instructions: '', files: [], conversationIds: [] }), () => api.createChatGroup(name), 'answer').then((g) => { changed(); props.onGroup?.(g.id); toggle(g.id, true); }, (err) => props.onError?.(err));
@@ -651,7 +694,7 @@ export function Sidebar(props: Props) {
                   <button class="plus" aria-label={t('group.newIn', { name: g.name })} title={t('group.newIn', { name: g.name })} onClick={() => { toggle(g.id, true); props.onNewGroupChat?.(g.id); }}><Icon name="plus" small /></button>
                 </div>
                 <div class="fold" classList={{ open: expanded() }} inert={!expanded()}><div class="fold-inner"><Show when={shown()}><div class="proj-chats" ref={animateList}>
-                  <For each={sections().map((section) => section.group)}>{(group) => <ConversationGroup label={t(`side.${group}` as Key)}><For each={sections().find((section) => section.group === group)?.chats ?? []}>{(c) => <Row c={c} />}</For></ConversationGroup>}</For>
+                  <For each={sections().map((section) => section.group)}>{(group) => <ConversationGroup label={t(`side.${group}` as Key)} pinned={group === 'pinned'}><For each={sections().find((section) => section.group === group)?.chats ?? []}>{(c) => <Row c={c} />}</For></ConversationGroup>}</For>
                 </div></Show></div></div>
               </div>;
             }}</For>
@@ -660,7 +703,7 @@ export function Sidebar(props: Props) {
             {/* The groups are keyed by their name and the rows by their conversation, so a refresh builds again only what changed. */}
             <For each={chats().map((g) => g.group)}>
               {(group) => (
-                <ConversationGroup label={t(`side.${group}` as Key)}>
+                <ConversationGroup label={t(`side.${group}` as Key)} pinned={group === 'pinned'}>
                   <For each={chats().find((g) => g.group === group)?.chats ?? []}>{(c) => <Row c={c} />}</For>
                 </ConversationGroup>
               )}
@@ -695,26 +738,23 @@ export function Sidebar(props: Props) {
       </div>
       </Show>
       <div class="side-foot">
-        {/* One row: the name, when the person gave one, and Settings. The version waits in Settings' tooltip until Settings shows it. */}
-        <div class="foot-row">
-          <Show when={props.userName}>
-            <div class="who">{props.userName}</div>
-          </Show>
-          <button class="area" data-restore="settings" onClick={(e) => props.onSettings(undefined, e.currentTarget)} title={`${t('settings.open')} (${keysOf('settings')}) · ${t('side.version', { version: props.version })}`}>
-            <Icon name="sliders" />
-            <span>{t('settings.open')}</span>
+        <Show when={props.onRunning}>
+          <button type="button" class="foot-status" aria-controls="running" onClick={() => props.onRunning?.(false)}>
+            <span class="live" aria-hidden="true" /><span>{t('side.running')}</span><span class="num">{props.runningCount ?? 0}</span><Icon name="right" small />
           </button>
-        </div>
-        {/* One thin line per connected AI: its mark and name, how much of its weekly window is used (R177), the share in words
-            ("24% used"). The window, the reset, the other windows (the five-hour one), how old the reading is and "still
-            counting" (C010) are in the tooltip, so the line never wraps. */}
+          <button type="button" class="foot-status" classList={{ 'needs-you': !!props.attentionCount }} aria-controls="running" onClick={() => props.onRunning?.(true)}>
+            <Icon name="ask" small /><span>{t('run.needsYou')}</span><span class="num">{props.attentionCount ?? 0}</span><Icon name="right" small />
+          </button>
+        </Show>
+        <div class="foot-row">
         <div class="usage" role="group" aria-label={t('quota.label')}>
           <For each={props.vendors}>
             {(v) => {
               const q = () => lineReading(props.quotas, v, props.now);
               const fresh = () => freshness(props.usage, v, q()?.window);
-              // The share as read; "at least 44%" only when use is still being counted on a reading that is no longer recent (C010).
-              const share = () => (!q() ? '' : floorOnly(fresh(), props.now) ? t('quota.atLeast', { share: percent(q()!.used) }) : percent(q()!.used));
+              const free = () => Math.max(0, Math.min(1, 1 - (q()?.used ?? 1)));
+              // Old readings can overstate how much is left while new use is still being counted (C010).
+              const share = () => floorOnly(fresh(), props.now) ? t('quota.atMost', { share: percent(free()) }) : percent(free());
               const low = () => props.usage?.find((u) => u.vendor === v)?.state === 'low';
               const today = () => {
                 const reading = q();
@@ -738,12 +778,12 @@ export function Sidebar(props: Props) {
                   <span class="name">{vendorName(v)}</span>
                   <Show when={q()}>
                     <span class="meter" aria-hidden="true">
-                      <i style={{ 'clip-path': `inset(0 ${100 - Math.round(Math.min(1, Math.max(0, q()!.used)) * 100)}% 0 0)` }} />
+                      <i style={{ 'clip-path': `inset(0 ${Math.round((1 - free()) * 100)}% 0 0)` }} />
                     </span>
                   </Show>
                   <Show when={q()}>
                     <span class="share num">{share()}</span>
-                    <span class="used">{t('quota.used')}</span>
+                    <span class="used">{t('quota.free')}</span>
                   </Show>
                   <Show when={q() && fresh().counting}>
                     <span class="sr">{t('quota.counting')}</span>
@@ -763,6 +803,17 @@ export function Sidebar(props: Props) {
               <span>{t('side.connectMore')}</span>
             </button>
           </Show>
+        </div>
+          <div class="foot-actions">
+            <Show when={props.onCatalog}>
+              <button type="button" class="iconbtn" data-catalog-tab aria-pressed={!!props.catalogOpen} aria-label={t('area.catalog')} title={t('area.catalog')} onClick={props.onCatalog}><Icon name="plug" small /></button>
+            </Show>
+            <button type="button" class="iconbtn" data-restore="settings" aria-label={t('settings.open')} title={`${t('settings.open')} (${keysOf('settings')}) · ${t('side.version', { version: props.version })}`} onClick={(e) => props.onSettings(undefined, e.currentTarget)}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                <path d="m10 3 4 0 1 3 2 1 3 0 2 4-2 2v2l1 2-3 3-3-1-2 1-1 2-4-1-1-3-2-1-3-1v-4l3-1 1-2 0-3 3-2Z" /><circle cx="12" cy="12" r="3" />
+              </svg>
+            </button>
+          </div>
         </div>
         {/* The update: a calm line while one downloads at open, a quiet control once one waits for a restart. */}
         <UpdateLine status={props.update ?? { phase: 'none' }} />

@@ -253,7 +253,9 @@ check('team block: CLI-only nested rows stay rows and known CLI members join the
     ok(root.querySelector('[data-parent=cli]'));
     setTools([cli, teamFixture().tools![0]!]);
     equal(root.querySelectorAll('.team-member').length, 2);
-    equal(root.querySelector('[data-call=cli] .team-model'), null, 'a CLI kind is not a known model');
+    // The table column may name the vendor, but a CLI kind is never shown as a model, and no model line (with its effort) is invented.
+    const named = root.querySelector('[data-call=cli] .team-model')?.textContent ?? '';
+    ok(!named.includes('Explore') && !named.includes('·'), `a CLI kind is not a known model (${named})`);
     equal(root.querySelectorAll('.agents .agent').length, 0);
   } finally { dispose(); root.remove(); }
 });

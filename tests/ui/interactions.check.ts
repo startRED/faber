@@ -73,7 +73,7 @@ check('interaction: the running column uses entrance and exit timing while the t
     root.remove();
   }
 });
-check('interaction: both project and conversation breadcrumbs render the single character ›', async () => {
+check('interaction: both project and conversation breadcrumbs render the single character /', async () => {
   const stored = localStorage.getItem('faber.place');
   const language = lang();
   const originalOpen = api.open;
@@ -107,8 +107,8 @@ check('interaction: both project and conversation breadcrumbs render the single 
       try {
         await settle(30);
         const crumb = root.querySelector('.crumb')!;
-        equal(crumb.querySelector('.sep')?.textContent?.trim(), '›');
-        ok(crumb.textContent?.includes('›'));
+        equal(crumb.querySelector('.sep')?.textContent?.trim(), '/');
+        ok(crumb.textContent?.includes('/'));
         ok(!crumb.textContent?.includes('â€º'));
       } finally {
         dispose();

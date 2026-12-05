@@ -1146,6 +1146,16 @@ mod faber_tool {
         assert_eq!(shown["panel"], "privacy");
         assert_eq!(host.dispatch_as(&agent, "show_panel", json!({"panel": "x"})).await.unwrap_err().key, "error.host.badArgs");
         assert_eq!(lines(&host, "c1"), ["act.reach.panel", "act.reach.failed.panel"], "the panel that opened, and the try that failed");
+        for panel in ["access", "browser", "notifications"] {
+            host.dispatch_as(&agent, "show_panel", json!({"panel": panel})).await.unwrap();
+            let shown = loop {
+                let event = events.recv().await.unwrap();
+                if event["type"] == "showPanel" {
+                    break event;
+                }
+            };
+            assert_eq!(shown["panel"], panel);
+        }
         set_mode(&host, Permissions::Ask);
         assert_eq!(host.dispatch_as(&agent, "show_panel", json!({"panel": "catalog"})).await.unwrap_err().key, "error.reach.ask");
         host.engine.shutdown();

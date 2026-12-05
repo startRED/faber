@@ -1,10 +1,8 @@
 # The running column
 
-Details opens on the latest attention reason, with failed evidence expanded and older checks folded.
-
-What runs now, on the right: rows, questions, done cards, Technical details' chips and when it opens by itself (the
-engine's side is the Running column row of [product-map.md](../product-map.md)). The window widths it shares with the
-rest of the shell are in [layout.md](layout.md).
+Available views share a tab row. Arrow keys move focus and Enter or Space opens a view.
+A file or other view opened from a reply has a tab while active. Only one view is mounted.
+See the [product map](../product-map.md) and [layout](layout.md) for data and widths.
 
 - With nothing running it says "Nothing running" once and has no footer sentence.
 - Visual answers use this same resizable pane, version arrows and one isolated frame. Reply pages, saved file pages
@@ -17,18 +15,10 @@ rest of the shell are in [layout.md](layout.md).
   A stop failure says so on its row and leaves retry available; an acknowledgement waits for the AI's end event.
   Finished rows leave when the conversation's turn ends, or immediately when they finish after it. The list updates
   by events, with no polling, new motion, console or terminal; closing the view releases its output elements.
-- A project conversation with changed files has one "Changes" button among the topbar's pane buttons. It replaces the
-  list, like a page or the quick question, with its title and close. Each file is a disclosure with the work log's `+N −N` counts;
-  opening it closes the previous file and reads only its patch, so at most one patch stays mounted in total. Added and
-  removed lines carry their signs and a quiet background, code and paths wrap, and nothing in the patch moves.
-  Closing a file cancels its entrance, so switching quickly cannot reopen it. Loading, empty, binary and too-large
-  files have plain words; a failed or timed-out patch says it could not load and offers "Try again" within that open
-  file, never the empty state; a new file past
-  the counting limit says its count is unavailable. A partial list keeps the files found, says files are still missing
-  in one quiet line and offers "Show more files"; it never claims nothing changed. Closing a file releases its patch;
-  ending a turn refreshes the list. Agent, browser page, visual answer, Commands, quick-question, Changes and file views
-  exclude one another. Opening Changes in a column that opened by itself uses the other side views' transition: over the
-  stage it becomes modal and traps focus.
+- The Changes tab and stage button appear when a project has changes. Each file shows known counts and opens
+  a line-numbered patch, one at a time. Loading, empty, binary and oversized files have distinct messages.
+  Failed reads offer retry. Incomplete results offer more files. Closing a file releases its patch and cancels
+  its entrance. Changes opened over the stage is modal and traps focus. Ending a turn refreshes the list.
 - With changed files, the Changes head offers "Review" as its main action and a quieter "Review with security" beside it
   (R279). The actions wrap in a narrow column; they use the existing button states and reduced-motion rules. Each sends
   its localized request to the conversation's own agent through the message box's send path, so it queues while busy and

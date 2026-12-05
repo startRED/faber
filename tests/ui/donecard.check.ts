@@ -122,7 +122,7 @@ check('sidebar: a conversation the AI never concluded, cut by a close, stuck or 
     const mark = (id: string) => [...root.querySelectorAll('.crow')].find((r) => r.textContent!.includes(`Task ${id}`))?.querySelector('.state-mark')?.textContent ?? null;
     equal(mark('concluded'), null, 'concluded: nothing to add');
     equal(mark('stopped'), null, 'the person knows they stopped it');
-    equal(mark('waiting'), null, 'waiting has its place in the running list');
+    equal(mark('waiting'), t('run.needsYou'), 'waiting has the same name in the sidebar');
     equal(mark('unconcluded'), t('run.unconcluded'));
     equal(mark('interrupted'), t('run.interrupted'));
     equal(mark('stuck'), t('run.stuckNoResult'));

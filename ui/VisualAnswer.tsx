@@ -368,7 +368,7 @@ export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual; prev
     <Show when={!props.preview}><div class="rc-head side-head">
       <button class="iconbtn back" aria-label={t('agent.back')} title={t('agent.back')} onClick={props.onBack}><Icon name="left" /></button>
       <h2 id="running-title" class="display" title={visualName(props.answer)}>{visualName(props.answer)}</h2>
-      <button class="iconbtn" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
+      <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
     </div></Show>
     <div class="visual-toolbar" role={props.preview ? undefined : 'group'} aria-label={props.preview ? undefined : t('visual.versions')} onKeyDown={(e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;

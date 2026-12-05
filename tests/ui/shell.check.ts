@@ -26,8 +26,8 @@ check('layout: a dragged width keeps the stage 440 px wide, and what storage hol
   equal(fit(5000, SIDE), 420);
   equal(fit(10, SIDE), 200);
   equal(fit(250.6, SIDE), 251);
-  deepEqual(savedWidths(null), { side: 288, panes: {} });
-  deepEqual(savedWidths({ side: 'wide', panes: { list: NaN, browser: 'x' } }), { side: 288, panes: {} });
+  deepEqual(savedWidths(null), { side: 264, panes: {} });
+  deepEqual(savedWidths({ side: 'wide', panes: { list: NaN, browser: 'x' } }), { side: 264, panes: {} });
   deepEqual(savedWidths({ side: 9999, panes: { list: 1, browser: 5000, nonsense: 400 } }), { side: 420, panes: { list: 300, browser: 4000 } });
   deepEqual(savedWidths({ side: 300, panes: { aside: 400 } }), { side: 300, panes: { aside: 400 } });
   // The one width of earlier versions becomes the width of every kind, once; a stored object of kinds wins over it.
@@ -45,7 +45,7 @@ check('layout: every kind of view has its own usual width, and the column docks 
   equal(paneUsual('list', 1920, 288), autoRun(1920, 288));
   ok(paneUsual('browser', 1920, 288) > paneUsual('list', 1920, 288) + 300, 'the browser and the running list no longer share a width');
   ok(!dockable(1000, 288) && dockable(1100, 288), 'the column docks whenever the stage keeps 440 px beside it');
-  ok(dockable(1040, 288) && !dockable(1020, 288), 'not at the old fixed 1,100 px');
+  ok(dockable(1004, 288) && !dockable(1003, 288), 'the dock uses the new default as the sidebar cap');
   ok(!dockable(899, 200), 'under 900 px the sidebar is an overlay and the column covers the stage');
   ok(dockable(1050, 420), 'a wide stored sidebar gives way instead of keeping the column from docking');
 });
@@ -130,15 +130,15 @@ check('shell: the sidebar edge is a separator that a drag, the arrow keys and a 
     equal(grip.getAttribute('aria-orientation'), 'vertical');
     equal(grip.getAttribute('aria-label'), t('side.resize'));
     equal(grip.tabIndex, 0, 'the keyboard reaches it');
-    equal(grip.getAttribute('aria-valuenow'), '288', 'the usual width');
+    equal(grip.getAttribute('aria-valuenow'), '264', 'the usual width');
     equal(grip.getAttribute('aria-valuemin'), String(SIDE.min));
     equal(grip.getAttribute('aria-valuemax'), String(SIDE.max));
-    equal(firstTrack(frame), 288);
+    equal(firstTrack(frame), 264);
 
     grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
-    equal(firstTrack(frame), 304, 'an arrow key moves it by 16 px');
+    equal(firstTrack(frame), 280, 'an arrow key moves it by 16 px');
     grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true, bubbles: true, cancelable: true }));
-    equal(firstTrack(frame), 256, 'with Shift, by 48 px');
+    equal(firstTrack(frame), 232, 'with Shift, by 48 px');
     grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
     equal(firstTrack(frame), SIDE.max);
     equal(grip.getAttribute('aria-valuenow'), String(SIDE.max));
@@ -324,7 +324,7 @@ check('shell: empty Projects keeps one explanation on its home and exposes Add a
       await atWidth(720, () => shell(['claude'], 'none', async (root) => {
         root.style.width = '720px';
         root.style.height = '480px';
-        root.querySelector<HTMLButtonElement>('.topbar .menu')!.click(); await settle();
+        root.querySelector<HTMLButtonElement>('.top .side-toggle')!.click(); await settle();
         const side = root.querySelector<HTMLElement>('.side')!;
         side.querySelectorAll<HTMLButtonElement>('.areas .area')[1].click(); await settle();
         const purpose = side.querySelector<HTMLElement>('.projects .side-empty p');
@@ -352,13 +352,13 @@ check('shell: empty Projects keeps one explanation on its home and exposes Add a
   }
 });
 
-check('shell: empty Chat hides its Groups label and keeps its creation button visible', async () => {
+check('shell: empty Chat names its list Chat history and keeps its creation button visible', async () => {
   await shell(['claude'], 'none', async (root) => {
     const section = root.querySelector<HTMLElement>('.chat-groups')!;
     const label = section.querySelector<HTMLElement>('#side-chat-groups')!;
     const add = section.querySelector<HTMLButtonElement>('[data-action=new-group]')!;
     ok(!section.classList.contains('empty'), 'the sidebar is not an empty-state container');
-    ok(label.classList.contains('sr'));
+    ok(!label.classList.contains('sr') && label.textContent === t('side.chatHistory'), 'the list heading stays visible');
     equal(getComputedStyle(add).opacity, '1');
     ok(section.getBoundingClientRect().height >= add.getBoundingClientRect().height);
   });
@@ -367,7 +367,7 @@ check('shell: empty Chat hides its Groups label and keeps its creation button vi
 check('shell: narrow navigation has a visible close button that returns focus to its menu', async () => {
   for (const { code } of LANGUAGES) {
     await atWidth(720, () => shell(['claude'], 'none', async (root) => {
-      const menu = root.querySelector<HTMLButtonElement>('.topbar .menu')!;
+      const menu = root.querySelector<HTMLButtonElement>('.top .side-toggle')!;
       menu.click(); await settle();
       const side = root.querySelector<HTMLElement>('.side')!;
       side.querySelectorAll<HTMLButtonElement>('.areas .area')[1].click(); await settle();
@@ -395,7 +395,7 @@ check('shell: changing work area keeps narrow navigation open until a row, Escap
   for (const { code } of LANGUAGES) {
     await atWidth(720, () => shell(['claude'], 'none', async (root) => {
       const side = root.querySelector<HTMLElement>('.side')!;
-      const menu = () => root.querySelector<HTMLButtonElement>('.topbar .menu')!;
+      const menu = () => root.querySelector<HTMLButtonElement>('.top .side-toggle')!;
       const areas = () => side.querySelectorAll<HTMLButtonElement>('.areas .area');
       const open = async () => { menu().click(); await settle(30); };
       await open();
@@ -448,6 +448,31 @@ check('shell: changing work area keeps narrow navigation open until a row, Escap
   }));
 });
 
+check('shell: the titlebar holds the breadcrumb and the sidebar opens search and running work', async () => {
+  useLanguage('en');
+  await atWidth(1440, () => shell(['claude'], 'none', async (root) => {
+    const crumb = root.querySelector('.top .crumb');
+    ok(crumb?.hasAttribute('data-tauri-drag-region'), 'the breadcrumb is inside the draggable titlebar');
+    equal(crumb?.querySelector('b')?.textContent, talk.title);
+    equal(root.querySelector('.topbar .crumb'), null);
+    equal(root.querySelectorAll('.areas .area').length, 2, 'only Chat and Projects are segments');
+
+    const search = root.querySelector<HTMLButtonElement>('.palette-trigger')!;
+    search.focus();
+    search.click();
+    await settle();
+    ok(root.querySelector('.pal-scrim'), 'the search button opens the command palette');
+    key('Escape');
+    await settle();
+    equal(document.activeElement, search, 'the palette returns focus to the search button');
+
+    const run = root.querySelector<HTMLButtonElement>('.foot-status')!;
+    run.click();
+    await settle();
+    ok(root.querySelector('.runcol'), 'the footer opens the existing running column');
+  }));
+});
+
 check('shell: Ctrl+B steps the sidebar and the column aside and brings them back, and a button says how', async () => {
   useLanguage('en');
   await shell(['claude'], 'none', async (root) => {
@@ -456,8 +481,8 @@ check('shell: Ctrl+B steps the sidebar and the column aside and brings them back
     root.querySelector<HTMLButtonElement>('.run-btn')!.click();
     await settle(60);
     ok(root.querySelector('.runcol'), 'the column is open');
-    const exit = root.querySelector<HTMLButtonElement>('.focus-exit')!;
-    ok(exit.inert, 'the way out of focus mode is shut while the sidebar is there');
+    const exit = root.querySelector<HTMLButtonElement>('.side-toggle')!;
+    equal(exit.getAttribute('aria-expanded'), 'true');
 
     key('b', { ctrlKey: true });
     await settle(60);
@@ -467,16 +492,16 @@ check('shell: Ctrl+B steps the sidebar and the column aside and brings them back
     ok(side.inert && side.getAttribute('aria-hidden') === 'true', 'and cannot be reached');
     equal(getComputedStyle(side).opacity, '0');
     ok(!exit.inert, 'the button that brings it back is on');
-    equal(exit.getAttribute('aria-label'), t('focus.exit'));
+    equal(exit.getAttribute('aria-label'), t('side.show'));
     ok(frame.querySelector<HTMLElement>('.main')!.getBoundingClientRect().width >= innerWidth - 40, 'the stage takes the window');
 
     key('b', { ctrlKey: true });
     await settle(60);
     ok(!frame.classList.contains('focus'), 'focus mode is off');
     ok(root.querySelector('.runcol'), 'the column that was open is open again');
-    equal(firstTrack(frame), 288);
+    equal(firstTrack(frame), 264);
     // Beside the stage the column leaves the sidebar alone; over it (a window under 1,100 px) the column is modal and keeps it shut.
-    equal(side.inert, !dockable(innerWidth, 288), 'the sidebar can be reached again unless the column is a dialog over the stage');
+    equal(side.inert, !dockable(innerWidth, 264), 'the sidebar can be reached again unless the column is a dialog over the stage');
 
     // The button and the run button leave focus mode too.
     key('b', { ctrlKey: true });
@@ -628,8 +653,8 @@ check('shell: the browser opens at 60% of the work area and the running list at 
         const grip = () => root.querySelector<HTMLElement>('.runcol .grip.run')!;
         openBrowser();
         await settle(80);
-        equal(grip().getAttribute('aria-valuenow'), String(Math.round(0.6 * (1920 - 288))), 'the browser opens at about 60%');
-        equal(frame.style.getPropertyValue('--run-w'), '979px');
+        equal(grip().getAttribute('aria-valuenow'), String(Math.round(0.6 * (1920 - 264))), 'the browser opens at about 60%');
+        equal(frame.style.getPropertyValue('--run-w'), '994px');
         ok(!frame.classList.contains('folded'), 'a 1,920 px window keeps the sidebar beside it');
         showSite(undefined);
         await settle(80);
@@ -643,11 +668,11 @@ check('shell: the browser opens at 60% of the work area and the running list at 
         equal(stored.panes.browser, undefined);
         openBrowser();
         await settle(80);
-        equal(grip().getAttribute('aria-valuenow'), '979', 'the browser is untouched');
+        equal(grip().getAttribute('aria-valuenow'), '994', 'the browser is untouched');
         // ... and a drag on the browser is the browser's only.
         grip().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
         stored = JSON.parse(localStorage.getItem('faber.layout')!);
-        equal(stored.panes.browser, 963);
+        equal(stored.panes.browser, 978);
         equal(stored.panes.list, 544);
         showSite(undefined);
         await settle(80);
@@ -657,7 +682,7 @@ check('shell: the browser opens at 60% of the work area and the running list at 
         await settle(80);
         grip().dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
         await settle(450);
-        equal(grip().getAttribute('aria-valuenow'), '979');
+        equal(grip().getAttribute('aria-valuenow'), '994');
         stored = JSON.parse(localStorage.getItem('faber.layout')!);
         equal(stored.panes.browser, undefined);
         equal(stored.panes.list, 544);
@@ -697,7 +722,7 @@ check('shell: a wide view that would squeeze the stage folds the sidebar away un
       shell(['claude'], 'none', async (root) => {
         const frame = root.querySelector<HTMLElement>('.shell')!;
         const side = root.querySelector<HTMLElement>('.side')!;
-        equal(firstTrack(frame), 288);
+        equal(firstTrack(frame), 264);
         openBrowser();
         await settle(100);
         ok(frame.classList.contains('folded'), 'the sidebar folds away');
@@ -709,8 +734,8 @@ check('shell: a wide view that would squeeze the stage folds the sidebar away un
         await settle(100);
         ok(!frame.classList.contains('folded'), 'the sidebar comes back with the list');
         ok(!side.inert);
-        equal(firstTrack(frame), 288);
-        equal(root.querySelector<HTMLElement>('.runcol .grip.run')!.getAttribute('aria-valuenow'), '360', 'the list at its own width');
+        equal(firstTrack(frame), 264);
+        equal(root.querySelector<HTMLElement>('.runcol .grip.run')!.getAttribute('aria-valuenow'), String(autoRun(1440, 264)), 'the list at its own width');
       }),
     ),
   );
@@ -734,7 +759,7 @@ check('shell: while the sidebar edge is dragged the stage follows the pointer, b
   await shell(['claude'], 'none', async (root) => {
     const frame = root.querySelector<HTMLElement>('.shell')!;
     const grip = root.querySelector<HTMLElement>('.grip.side')!;
-    grip.dispatchEvent(pointer('pointerdown', 288));
+    grip.dispatchEvent(pointer('pointerdown', SIDE.fallback));
     window.dispatchEvent(pointer('pointermove', 340));
     await settle(60);
     equal(firstTrack(frame), 340, 'the grid track moves with the drag, not after it');
@@ -858,7 +883,7 @@ check('shell: the views of the running column cross-fade instead of swapping', a
     if (reduced()) return;
     root.querySelector<HTMLButtonElement>('.run-btn')!.click();
     await settle(400);
-    const column = root.querySelector<HTMLElement>('.runcol')!;
+    const column = root.querySelector<HTMLElement>('.runcol .dock-panel')!;
     ok(column.hasAttribute('data-motion-list'), 'the column watches its own views');
     const before = [...column.children];
     root.querySelector<HTMLButtonElement>('.pane-aside')!.click();

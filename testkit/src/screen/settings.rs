@@ -120,15 +120,18 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
     })()"#,
     )?;
     // All native Tab stops are checked in DOM order; closed/disabled controls must never enter the walk.
-    for section in 2..=6 {
-        page.press_on(&css(&format!(".s-nav button:nth-child({section})")), "Enter")?;
+    // The nav's groups (Preferences, Tools, App) hold the sections; Catalog sits in Tools and leaves Settings, so it is not walked.
+    let sections = [(1, 1), (1, 2), (1, 3), (1, 4), (2, 1), (2, 2), (3, 1), (3, 2)];
+    for (group, item) in sections {
+        let nav = css(&format!(".s-nav-group:nth-of-type({group}) button:nth-of-type({item})"));
+        page.press_on(&nav, "Enter")?;
         for expanded in [false, true] {
             if expanded {
                 let folds = page.eval("[...document.querySelectorAll('.st-fold-head, .pset-head, .st-q, .more')].filter(el => !el.closest('[inert]')).map((el, i) => { el.dataset.keyboardFold = String(i); return i; }).length")?.as_u64().ok_or("missing fold count")?;
                 for index in 0..folds {
                     page.press_on(&css(&format!("[data-keyboard-fold='{index}']")), "Space")?;
                 }
-                if section == 3 {
+                if (group, item) == (2, 2) {
                     page.wait_visible(&css("[data-testid=proof-edit]"))?;
                     page.wait_visible(&css("#pset-demo-goals-switch:not(:disabled)"))?;
                     page.press_on(&css("[data-testid=proof-edit]"), "Enter")?;
@@ -141,7 +144,7 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
                 controls.forEach((el, i) => el.dataset.keyboardStep = String(i));
                 return controls.length;
             })()"#)?.as_u64().ok_or("missing control count")?;
-            page.press_on(&css(".s-nav button:nth-child(2)"), "Shift+Tab")?;
+            page.press_on(&css(".s-nav-group:nth-of-type(1) button:nth-of-type(1)"), "Shift+Tab")?;
             for index in 0..count {
                 let result = page.eval(&format!(r#"(() => {{
                     const el = document.activeElement;
@@ -153,10 +156,10 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
                 same(
                     result.as_bool(),
                     Some(true),
-                    &format!("section {section}, expanded {expanded}, Tab stop {index}: order and visible ring"),
+                    &format!("section {group}.{item}, expanded {expanded}, Tab stop {index}: order and visible ring"),
                 )?;
                 let switch = page.eval("document.activeElement.matches('input[role=switch]')")?.as_bool() == Some(true);
-                if switch && section != 3 {
+                if switch && (group, item) != (2, 2) {
                     let checked = page.eval("document.activeElement.checked")?.as_bool().ok_or("switch has no checked state")?;
                     let id = page.eval("document.activeElement.id")?;
                     // These switches move before saving. Wait for the saved setting before pressing Space again.
@@ -169,6 +172,7 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
                         Some("set-previews-switch") => Some("previews"),
                         Some("set-trust-switch") => Some("faberTrust"),
                         Some("set-stronger-switch") => Some("strongerWhenStuck"),
+                        Some("set-other-windows-switch") => Some("seeOtherWindows"),
                         _ => None,
                     };
                     let check = |expected| {
@@ -257,23 +261,28 @@ fn walks_the_sections(ctx: &mut Ctx) -> Result {
     ask(page, QUESTION)?;
     let actions = page.named("article", "answer.label")?.css(".actions");
     page.wait_visible(&actions)?;
-    page.wait_for("the quota to show", "/^(at least )?47%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")?;
+    page.wait_for("the quota to show", "/^(up to )?53%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")?;
     open_settings(page)?;
 
-    // General: the language, hooks, both notification switches, keep-awake, resume-interrupted, autostart, full trust for Faber's own setup
-    // and the stronger AI if stuck.
+    // General: language and system defaults.
     let language = page.labelled("set.language")?;
     page.wait_visible(&language)?;
-    same(page.count(&role_any("switch"))?, 9, "switches on General")?;
-    for key in ["set.notifyMe", "set.playSound", "set.keepAwake"] {
-        let toggle = page.named("switch", key)?;
-        same(page.is_checked(&toggle)?, true, "defaults on")?;
-    }
+    same(page.count(&role_any("switch"))?, 4, "switches on General")?;
+    let awake = page.named("switch", "set.keepAwake")?;
+    same(page.is_checked(&awake)?, true, "keep awake defaults on")?;
     let autostart = page.named("switch", "set.autostart")?;
     same(page.is_checked(&autostart)?, false, "autostart defaults off")?;
     let previews = page.named("switch", "set.previews")?;
     same(page.is_checked(&previews)?, false, "previews default off")?;
     ctx.shot(&mut app, "settings-general")?;
+
+    // Notifications keep their defaults on their own page.
+    let page = &mut app.page;
+    open_section(page, "set.nav.notifications")?;
+    for key in ["set.notifyMe", "set.playSound"] {
+        let toggle = page.named("switch", key)?;
+        same(page.is_checked(&toggle)?, true, "notification defaults on")?;
+    }
 
     // Appearance: the six looks are drawn before the picture is taken.
     let page = &mut app.page;
@@ -337,7 +346,7 @@ fn opens_at_usage(ctx: &mut Ctx) -> Result {
     ask(page, QUESTION)?;
     let actions = page.named("article", "answer.label")?.css(".actions");
     page.wait_visible(&actions)?;
-    page.wait_for("the quota to show", "/^(at least )?47%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")?;
+    page.wait_for("the quota to show", "/^(up to )?53%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")?;
     let vendor = css(".usage .vendor").has_text("Claude");
     page.click(&vendor)?;
     let heading = page.named("heading", "set.subscriptions")?;
@@ -347,7 +356,7 @@ fn opens_at_usage(ctx: &mut Ctx) -> Result {
     same(page.eval(shares)?.as_str(), Some("7% 47%"), "the figures at the usage limits")?;
     // A screen that loads again asks the engine and shows the same readings.
     page.reload()?;
-    page.wait_for("the quota after a reload", "/^(at least )?47%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")?;
+    page.wait_for("the quota after a reload", "/^(up to )?53%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")?;
     // Quota is seeded before the remembered conversation's asynchronous snapshot has rendered.
     page.wait_visible(&actions)?;
     // DOM readiness can precede the new document's native pointer hit-test frame.
@@ -522,7 +531,7 @@ fn closed_settings_is_freed(ctx: &mut Ctx) -> Result {
     let launch = claude_chat(ctx);
     let mut app = ctx.launch(launch)?;
     let page = &mut app.page;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     let open = page.named("heading", "empty.openProjectTitle")?;
     page.wait_visible(&open)?;
@@ -589,6 +598,8 @@ fn default_model_persists(ctx: &mut Ctx) -> Result {
     let mut app = ctx.launch(claude_chat(ctx))?;
     let page = &mut app.page;
     open_settings(page)?;
+    // The default model sits with the accounts, in "AIs and models".
+    open_section(page, "set.subscriptions")?;
     let model = css("[data-opt=set-default-model] .model-chip");
     page.click(&model)?;
     page.wait_visible(&css(".model-menu"))?;
@@ -605,6 +616,7 @@ fn default_model_persists(ctx: &mut Ctx) -> Result {
     page.reload()?;
     page.wait_for("the default model in a fresh draft", "!!document.querySelector('.composer .model-chip .mk.claude')")?;
     open_settings(page)?;
+    open_section(page, "set.subscriptions")?;
     page.wait_for(
         "the default model in Settings after reload",
         "!!document.querySelector('[data-opt=set-default-model] .model-chip .mk.claude')",

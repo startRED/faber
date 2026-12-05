@@ -19,6 +19,7 @@ import './thread-stall.check.ts';
 import './check.check.ts';
 import './composer.check.ts';
 import './sidebar-navigation.check.ts';
+import './sidebar-results.check.ts';
 import './details.check.ts';
 import './background.check.ts';
 import './prompt-history.check.ts';

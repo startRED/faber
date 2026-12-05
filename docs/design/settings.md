@@ -6,26 +6,25 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
 
 - General offers Report a problem. Its dialog shows the exact version and environment fields before Open launches the bug form in the external browser; Cancel opens nothing. A recovery notice also offers it with only the newest crash kind, source file and line. No message or path is included and Faber sends nothing.
 
-- General offers the shared marked model menu for the default in new Chat and Projects conversations. The Antigravity
+- AI and models offers the shared marked model menu for the default in new Chat and Projects conversations. The Antigravity
   group requires a connected account. If a saved model is unavailable, the draft uses Auto until the model comes back.
   At phone widths the Settings navigation wraps above the screen so controls retain the full width.
 
 - Keyboard: Back takes focus; closing restores the opener (composer, Settings or quota). Tab and rings cover enabled controls; the custom color input explicitly carries the shared focus-visible ring to its wheel on macOS too. Choices keep focus through saves and translations. Checked at 720 px.
-- Settings replaces the shell, as before, with a list of five sections on the left: General, Projects, Appearance,
-  Accounts and limits and Privacy, and "Faber <version>" once at the bottom of the list. Ctrl comma opens it on General,
-  the quota of a vendor in the sidebar opens it on Accounts and limits, and Esc or Back closes it. With a native options
-  list open, the first Esc dismisses only that list and keeps Settings and its focused select in place. Switching sections is
-  a short cross-fade (the owner, 2026-10-17, reversing R169): the old section leaves as an inert copy while the new one
-  arrives. The departing copy preserves each native select's current choice, including the language label;
-  copying that state does not save or change the live preference. The new section opens scrolled to its top, and with reduced or no motion it is instant. All sections share one content width (`--st-w`: 720 px, growing with the window to 820 px, centred right of the list; the Appearance section keeps its own two columns), and the section title is not drawn again above the cards (the list names it; screen readers still get the heading).
-- One grammar for every section (`ui/controls.tsx`). A group is a card (`--s1` with an inset `--line`, `--r-md`) under a
-  small title; inside it every option is one row: the name and one short line (one line, 70 characters at most) at the left
+- Settings replaces the shell. Preferences groups General, Appearance, AI and models, and Access and security. Tools
+  groups Browser, Projects and Git, and the shortcut to the existing Catalog. App groups Notifications and Privacy.
+  The version appears once at the bottom. Ctrl comma opens Settings, a vendor quota opens AI and models, and Esc or
+  Back to Faber returns to the opener. With native select options open, the first Esc dismisses only those options.
+  Sections switch immediately and open at the top, with no animated copies. Each page has a 34 px heading, an 800 px
+  reading column (Appearance keeps its preview), 32 px between groups and 48 px of bottom space. A fade marks more
+  content below. At phone widths navigation wraps above the page.
+- One grammar for every section (`ui/controls.tsx`). A group lays out rows under a
+  16 px title; each option is a row at least 48 px high, or 60 px with a description: the name and one short line (one line, 70 characters at most) at the left
   and the control at the right, rows divided by hairlines. The longer text of an option unfolds under its row from a small
   round "?" next to the name (`aria-expanded`, `aria-controls`, one accessible name, `set.learnMore`); there is no
   "Learn more" link. A fold (`Fold`) is a row whose title is a button; what is inside it is not in the page while it is
   closed. Switches are native checkboxes with `role="switch"`; segmented controls and selects sit in the control slot; the
-  help button and checkbox hit areas use the small-control height token (28 px at standard density); the switch track
-  remains 18 px high. The same checkbox in Catalog keeps its centre aligned with the quick action button using
+  help button and checkbox hit areas use the small-control height token (28 px at standard density); the 20 px switch track uses ink when on. A pending save preserves focus and a refusal restores the saved state. The same checkbox in Catalog keeps its centre aligned with the quick action button using
   the two control-height tokens, without native margins. Forced colours uses the native checkbox so its checked state remains visible. The
   mode menu is a select-only combobox whose open list shows each choice with its own line. Text fields share one class,
   `.field`. Under 960 px the control slot moves under the name.
@@ -35,10 +34,8 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   Both access menus show every choice's description, with Ask's existing approvals and Full access's file, command and
   internet access stated in plain words. Long security warnings and all five existing modes, including Plan, remain. The Full access explanation also says in every language that the AI can bypass approval of project preferences and lessons.
   The permission row's closed details explain the requested CLI policies and their limits; they do not claim machine isolation has been verified.
-- General has, in groups: *You* (language, name); *How the AI works* (Permissions as a menu of the five modes, Web search,
-  automatic actions (hooks), "Full trust for Faber’s own setup" (one switch with one short line and a "?": off by default; it only skips the cards for the agent’s catalog installs, installed-tool switches, reversible removals and bounded web-search preference changes, and never covers sending, publishing, paying or deleting; it is written only here, and it is not a wall against an agent in Full access, which can edit the settings file as it can edit any file), Chat working folder with the recent folders where its control exists, Reply style for both AIs, and a closed "Codex" fold with
-  reasoning summary only); *Notifications and system* (Notify me, Play a sound, and on Windows keep the
-  computer awake while Faber works and start Faber at sign-in); *Updates* (one switch, "Receive previews", off by default,
+- Settings has these groups. General starts with *You* (language, name). *Access and security* (Permissions as a menu of the five modes, Web search,
+  automatic actions (hooks), "Full trust for Faber’s own setup" (one switch with one short line and a "?": off by default; it only skips the cards for the agent’s catalog installs, installed-tool switches, reversible removals and bounded web-search preference changes, and never covers sending, publishing, paying or deleting; it is written only here, and it is not a wall against an agent in Full access, which can edit the settings file as it can edit any file)). General keeps the Chat working folder and its recents where their control exists. AI and models has Reply style and a closed Codex fold with the reasoning summary. Notifications has Notify me and Play a sound. General has startup options and *Updates* (one switch, "Receive previews", off by default,
   for daily and urgent previews, R591). Changing it checks the selected channel and discards any queued update the new choice forbids.
   Windows rechecks before installing and keeps the download if preparation fails. "Check now" retries immediately. "Full access" is the default for new and
   existing settings; "Ask" preserves the previous behavior. Choices save at once and stay at the saved
@@ -78,7 +75,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   Unreadable sizes say "Unknown". A partial scan says sizes may be larger. Loading keeps old figures and announces
   "Measuring…"; failure offers "Try again". Copy cleanup runs automatically and has no button here. Below 600 px the
   bars go under their rows.
-- Reply style is one select row for both AIs in General, before the Codex fold: AI's own way, Short (default, R605), Explained,
+- Reply style is one select row for both AIs in AI and models, before the Codex fold: AI's own way, Short (default, R605), Explained,
   My own words. My own words opens a three-line text field below the row, named by the row's label, limited to 400
   characters. Leaving the field or closing Settings (including Escape while typing) saves trimmed plain text;
   switching away keeps it for next time. Failed saves restore
@@ -133,8 +130,8 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   with Faber's own spend today in API value, written the language's way with two decimals. Every note about how the
   figures are read (counting delay, shared account, incomplete meters, learning, foreign use, extra usage, each window's
   projection and age) is behind one "Details" fold per card. Inside it, a second fold shows the last 30 days of Faber’s API value as daily bars and explains that replies of unknown cost are excluded. "Manage accounts" appears once in the section. After the cards comes one more card titled "Auto", with one row, "What Auto learned": a Forget button (it reads "Forgotten" for 2.5 s and cannot be pressed twice in that time; an error shows under the row in the existing `.note.err` line). It sits here because Auto's picks follow these limits and Auto has no section of its own.
-- Privacy has one Blocked sites row: one short line, details behind its ?, a field limited to 253 characters and Add, then the saved hosts with a named Remove button each (at most 50). It uses the existing field, button and option grammar, wraps long hosts, and stacks at the shared narrow breakpoint. Add and Remove wait for saving; a failed save retains the draft/list. Successful removal returns focus to the add field. The list blocks host names and their subdomains only in Faber’s browser.
-- Privacy then has an "Other windows" group, the key (R586). "Let the AI see other windows" is a switch, off by default; its line says what is on screen goes to the AI, and its ? says it is the AI of the person's own subscription and that text on screen written to trick an AI can try to steer it. "Kept out of reach" has the Blocked sites grammar: an add field of 128 characters and Add, then one row per program with a named Remove (at most 100), or one line when the list is empty. It starts with password managers, authenticators, disk encryption and key tools, a finance app and the system's sign-in and elevation prompts; the engine keeps each entry's file name in lower case. A failed save keeps the typed name. Both are Person reach: only the screen changes them, never an AI or the command line (`PERSON_SETTINGS`).
+- Browser has one Blocked sites row: one short line, details behind its ?, a field limited to 253 characters and Add, then the saved hosts with a named Remove button each (at most 50). It uses the existing field, button and option grammar, wraps long hosts, and stacks at the shared narrow breakpoint. Add and Remove wait for saving; a failed save retains the draft/list. Successful removal returns focus to the add field. The list blocks host names and their subdomains only in Faber’s browser.
+- Privacy has an "Other windows" group, the key (R586). "Let the AI see other windows" is a switch, off by default; its line says what is on screen goes to the AI, and its ? says it is the AI of the person's own subscription and that text on screen written to trick an AI can try to steer it. "Kept out of reach" has the Blocked sites grammar: an add field of 128 characters and Add, then one row per program with a named Remove (at most 100), or one line when the list is empty. It starts with password managers, authenticators, disk encryption and key tools, a finance app and the system's sign-in and elevation prompts; the engine keeps each entry's file name in lower case. A failed save keeps the typed name. Both are Person reach: only the screen changes them, never an AI or the command line (`PERSON_SETTINGS`).
 - No second permission system: with the key on, the conversation's own permission mode decides, as for any other action. In a mode that asks, the AI asks before each new window it would see; in Full access it does not ask. The programs on the list are never shown in any mode. Nothing reads the key yet: the eyes are the next task. Accepted limit, as for Full trust: in Full access an AI can edit `settings.json` like any file the person can.
 - Privacy then has three statements: no telemetry, history stays on this PC, and Faber never reads the CLI logins.
 

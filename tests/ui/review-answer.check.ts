@@ -68,7 +68,7 @@ check('review 7: Copy writes every generated block, including code and words bef
     textBreaks: [text.indexOf('All done.')], tools: [{ id: 'tool', name: 'Bash', input: 'check', ok: true }] }], from: 0,
     conversationId: 'review', options: [], onBranch: () => {} }), root);
   try {
-    root.querySelector<HTMLButtonElement>('.actions button')!.click();
+    root.querySelector<HTMLButtonElement>('.answer-header-actions button')!.click();
     await Promise.resolve();
     equal(copied, text);
   } finally { navigator.clipboard.writeText = original; dispose(); root.remove(); }

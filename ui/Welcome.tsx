@@ -1,18 +1,17 @@
 import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from 'solid-js';
 import { api, type AppState, type CliSession, type Project, type RunningItem, type Summary } from './api.ts';
-import { Icon, VendorMark } from './Glyphs.tsx';
+import { Icon } from './Glyphs.tsx';
 
 import { CrashNote, MissingFolder } from './RecoveryNotes.tsx';
 import { greetingParts } from './greeting.ts';
 import { lang, t } from './i18n.ts';
 import { vendorName } from './models.ts';
 import { animateList } from './motion.ts';
-import { Peek } from './Mark.tsx';
-import { tail } from './ProjectSettings.tsx';
+import { Mark, Peek } from './Mark.tsx';
 import { ProjectGoals } from './ProjectGoals.tsx';
 import { ProjectResults } from './Results.tsx';
 import { ProjectMemory } from './ProjectMemory.tsx';
-import { pickUp } from './running.ts';
+import { isWaiting, pickUp, stateWords } from './running.ts';
 import { StateGlyph, stateKind } from './icons/kinds.tsx';
 
 const SUGGESTIONS = ['suggest.1', 'suggest.2', 'suggest.3'] as const;
@@ -28,22 +27,18 @@ export function when(ms: number): string {
   return new Intl.DateTimeFormat(lang(), { day: 'numeric', month: 'short' }).format(ms);
 }
 
-/** The new conversation (s1), one column in both areas (docs/design/layout.md): the greeting, the composer it was
- * given, and the three conversations to pick up, those that wait for the user first. In Chat three short suggestions sit
- * under the composer and fill it without sending anything; the effects of the look sit behind (ui/Ambient.tsx). In a
- * project Curioso and a quiet line with the project and its folder come first, one line says where the agent works, and
- * the pick-up list holds only this project's conversations: the composer's hints already show what to ask. A quiet button
- * under it lists the sessions started in a terminal in the project's folder (parity F5). */
 export function Welcome(props: {
   /** How the person asked to be called, if they did. */
   name?: string;
   recent: Summary[];
   running: RunningItem[];
   projects: Project[];
-  /** The project this new conversation works in, if it is one: named above the greeting, with its folder on hover. */
+  /** The project this new task works in, if one is open. */
   project?: Project;
   gitReason?: AppState['gitReason'];
   onSuggest: (text: string) => void;
+  onProjects?: () => void;
+  onShowProject?: () => void;
   onOpen: (conversation: Summary) => void;
   /** In a project with an AI connected: its terminal sessions, asked for only when the person opens the list. */
   terminal?: { list: (projectId: string) => Promise<CliSession[]>; onPick: (projectId: string, session: CliSession) => void };
@@ -55,48 +50,43 @@ export function Welcome(props: {
   children: JSX.Element;
 }) {
   const title = () => {
-    if (props.project) return greetingParts(t('projects.home.title'));
-    return props.name ? greetingParts(t('empty.chatTitleNamed', { name: props.name }), props.name) : greetingParts(t('empty.chatTitle'));
+    if (props.project) return [props.project.name];
+    return props.name ? greetingParts(t('empty.chatTitleNamed', { name: props.name }), props.name) : [t('empty.chatTitle')];
   };
   const heading = createMemo(() => title().join('\n'));
-  const rows = () => pickUp(props.project ? props.recent.filter((c) => c.projectId === props.project!.id) : props.recent, props.running, 3);
-  const live = (id: string) => props.running.find((i) => i.conversationId === id);
-  // In a project every row is the project's own, so its row says only when.
-  const where = (c: Summary) => (c.area === 'chat' ? t('area.chat') : (props.projects.find((p) => p.id === c.projectId)?.name ?? t('area.projects')));
+  const candidates = createMemo(() => props.recent.filter((c) => c.area === 'project' && (!props.project || c.projectId === props.project.id)));
+  const rows = createMemo(() => pickUp(candidates(), props.running, props.project ? 3 : 5));
+  const live = (id: string) => props.running.find((item) => item.conversationId === id);
+  const attention = createMemo(() => props.project && (
+    rows().find((c) => live(c.id)?.state === 'needsYou') ||
+    candidates().find((c) => !c.archived && !live(c.id) && c.state === 'waiting')
+  ));
+  const where = (c: Summary) => props.projects.find((p) => p.id === c.projectId)?.name ?? t('area.projects');
   const presentProject = () => (props.project && props.project.state !== 'missing' && props.project.state !== 'disconnected' ? props.project : undefined);
   return (
     <div class="welcome-grid" classList={{ project: !!props.project }} ref={animateList}>
-      {/* Going between the project home and the chat home swaps the header, the lead and the suggestions: each one fades out where it was and the rest slide into place. */}
       <div class="w-main" ref={animateList}>
         <CrashNote exit={props.uncleanExit} onDismiss={props.onDismissUncleanExit} onOpenLogs={props.onOpenLogFolder} />
-        <Show when={props.project}>
-          {(p) => (
-            <>
-              <Peek />
-              <header class="p-header">
-                {/* The sidebar and the crumb already show the name, so only screen readers get it here. */}
-                <h2 class="sr-only">{p().name}</h2>
-                <div class="p-meta">
-                  <span title={p().path}>{tail(p().path)}</span>
-                </div>
-              </header>
-            </>
-          )}
-        </Show>
-        {/* Keyed by its words, so a new greeting (the other area, a new name or language) replaces the heading and cross-fades. */}
         <Show when={heading()} keyed>
           {(_heading) => (
-            <h1 class="display hello">
-              {title()[0]}
-              <Show when={title()[1]}>
-                {' '}
-                <em>{title()[1]}</em>
-              </Show>
-            </h1>
+            <div class="home-heading">
+              <Show when={props.project} fallback={<Mark size={30} />}><Peek /></Show>
+              <h1 class="display hello">{title()[0]}<Show when={title()[1]}>{' '}<em>{title()[1]}</em></Show></h1>
+            </div>
           )}
         </Show>
+        <Show when={attention()}>{(c) => (
+          <section class="home-attention" aria-label={t('run.needsYou')}>
+            <Icon name="ask" small />
+            <div><strong>{c().title}</strong><p>{t('run.needsYou')}</p></div>
+            <button type="button" class="btn primary" onClick={() => props.onOpen(c())}>{t('side.openConversation')}</button>
+          </section>
+        )}</Show>
         <Show when={props.project}>
-          <p class="lead">{t('projects.chat.lead')}</p>
+          <h2 class="home-section">{t('projects.newTask')}</h2>
+          <Show when={presentProject()}>{(p) =>
+            <p class="lead">{t(p().separateCopies !== false && !props.gitReason ? 'projects.newTaskCopy' : 'projects.chat.lead')}</p>
+          }</Show>
         </Show>
         <MissingFolder project={props.project} onFind={props.onFindProjectFolder} onRemove={props.onRemoveProject} />
         <Show when={presentProject() && props.gitReason}>
@@ -110,16 +100,29 @@ export function Welcome(props: {
           )}
         </Show>
         {props.children}
-        <Show when={!props.project}>
-          <Suggestions onSuggest={props.onSuggest} />
-        </Show>
-        <Show when={rows().length > 0}>
-          <section class="resume" aria-labelledby="resume-title" ref={animateList}>
-            <h2 id="resume-title">{t('s1.pickUp')}</h2>
-            <For each={rows()}>
+        <Show when={presentProject()}>{(project) => (
+          <section class="resume original-project" aria-labelledby="original-title">
+            <h2 id="original-title">{t('projects.original')}</h2>
+            <button type="button" class="btn ghost original-folder p-meta" title={project().path} onClick={props.onShowProject}>
+              <Icon name="folder" small /><span>{project().path}</span><span>{t('menu.openFolder')}</span><Icon name="right" small />
+            </button>
+          </section>
+        )}</Show>
+        <Show when={rows().some((c) => c.id !== attention()?.id) || !props.project}>
+          <section class="resume home-resume" aria-labelledby="resume-title" ref={animateList}>
+            <header>
+              <h2 id="resume-title">{t(props.project ? 's1.pickUp' : 's1.recentProjects')}</h2>
+              <Show when={!props.project && props.onProjects}>
+                <button type="button" class="btn" onClick={props.onProjects}><Icon name="folder" small />{t('s1.openProjects')}</button>
+              </Show>
+            </header>
+            <For each={rows().filter((c) => c.id !== attention()?.id)}>
               {(c) => <ResumeRow conversation={c} item={live(c.id)} where={props.project ? undefined : where(c)} onOpen={props.onOpen} />}
             </For>
           </section>
+        </Show>
+        <Show when={!props.project}>
+          <Suggestions onSuggest={props.onSuggest} />
         </Show>
         <Show when={presentProject()}>{(project) => <><ProjectResults projectId={project().id} summaries={props.recent} /><ProjectGoals projectId={project().id} /><ProjectMemory projectId={project().id} /></>}</Show>
         {/* Keyed by the project, so another project's home never shows this one's sessions. */}
@@ -201,40 +204,24 @@ function Suggestions(props: { onSuggest: (text: string) => void }) {
 /** One conversation to pick up: its title, and under it where it is (unless the screen already says) and when, or what it
  * is doing now. Shared by the homes. */
 export function ResumeRow(props: { conversation: Summary; item?: RunningItem; where?: string; onOpen: (conversation: Summary) => void }) {
-  const state = () => props.conversation.state;
-  const stateText = () => state() === 'concluded' ? t('run.done') : state() === 'waiting' ? t('run.needsYou') : state() === 'interrupted' ? t('run.interrupted') : undefined;
+  const state = () => props.item?.state === 'needsYou' ? 'waiting' : props.item ? 'working' : props.conversation.state;
+  const stateText = () => {
+    switch (state()) {
+      case 'working': return props.item && isWaiting(props.item) ? t('run.waitingCount', { n: 1 }) : t('side.running');
+      case 'concluded': return t('run.done');
+      case 'waiting': return t('run.needsYou');
+      default: return stateWords(state());
+    }
+  };
   return (
-    <button type="button" class="rrow" classList={{ ask: props.item?.state === 'needsYou' }} onClick={() => props.onOpen(props.conversation)}>
+    <button type="button" class="rrow home-resume-row" classList={{ ask: state() === 'waiting' }} onClick={() => props.onOpen(props.conversation)}>
+      <span class="resume-mark"><Show when={stateText()}>
+        <Show when={state() !== 'working'} fallback={<i class="activity-dot" aria-hidden="true" />}><StateGlyph state={stateKind(state()!)} small /></Show>
+      </Show></span>
       <span class="t">{props.conversation.title}</span>
       <span class="s">
-        <Show
-          when={props.item}
-          fallback={
-            <>
-              {props.where ? `${props.where} · ` : ''}
-              {when(props.conversation.updatedAt)}
-              <Show when={stateText()}>{(words) => <><StateGlyph state={stateKind(state()!)} small /><span>{words()}</span></>}</Show>
-            </>
-          }
-        >
-          {(i) => (
-            <Show
-              when={i().state === 'needsYou'}
-              fallback={
-                <span class="vm" classList={{ claude: i().vendor === 'claude', codex: i().vendor === 'codex' }}>
-                  <VendorMark vendor={i().vendor} />
-                  <Show when={i().vendor}>{(v) => <b>{vendorName(v())}</b>}</Show>
-                  <span class="verb">{i().vendor ? t('run.working') : t('run.routing')}</span>
-                </span>
-              }
-            >
-              <span class="amber-tag">
-                <Icon name="ask" small />
-                {t('run.needsYou')}
-              </span>
-            </Show>
-          )}
-        </Show>
+        {props.where ? `${props.where} · ` : ''}{when(props.conversation.updatedAt)}
+        <Show when={stateText()}>{(words) => <span class="resume-state">· {words()}</span>}</Show>
       </span>
     </button>
   );

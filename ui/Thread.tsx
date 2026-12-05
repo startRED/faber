@@ -49,6 +49,7 @@ import { canSpeak, speaking, stopSpeech, toggleSpeech } from './speech.ts';
 import { catalogName, bytes, compact, duration, failureText, fromEngine, lang, money, t } from './i18n.ts';
 import { prettyModel, vendorName, type Option } from './models.ts';
 import { animateList, keepForExit } from './motion.ts';
+import { rowKey } from './optimistic.ts';
 import { windowHidden } from './appearance.ts';
 import { elapsed, waitNeedsAttention, waitWords, warmLeft } from './running.ts';
 import { agePending, ageNow, footText, tickWhile } from './foot.ts';
@@ -453,11 +454,12 @@ function Steps(props: { conversationId: string; conversations?: Summary[]; runni
       <div class="steps" data-state={running() || thinkingNow() ? 'running' : 'done'}>
         <button type="button" class="steps-head" aria-expanded={open()} onClick={() => setOpen((on) => !on)}>
           <span class="step-icon" aria-hidden="true">
-            <Show when={running() || thinkingNow()} fallback={<Icon name="right" small />}><StateGlyph state="working" small /></Show>
+            <Show when={running() || thinkingNow()} fallback={<Icon name="list" small />}><StateGlyph state="working" small /></Show>
           </span>
           <b>{[summary(), now()].filter(Boolean).join(' · ')}</b>
           <Show when={failed()}><span class="sr-only">, </span><em class="step-failed">{t('agent.facts.failed', { n: failed() })}</em></Show>
           <Show when={running() && props.long}><span class="long" aria-hidden="true">· {props.long}</span></Show>
+          <span class="steps-disclosure">{t('answer.steps')}<Icon name={open() ? 'up' : 'down'} small /></span>
         </button>
         <Show when={!open() && previewed()}>{(tool) => <Show when={changeOf(tool())}>{(c) => <ChangedLines change={c()} />}</Show>}</Show>
         <Show when={open()}>
@@ -733,6 +735,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   };
   // While Auto chooses, the live row under the header says so (Erick, 2026-11-12); the header names only Auto.
   const choosing = () => working() && !m().vendor && m().reason === 'reason.routing';
+  const autoChosen = () => !!m().vendor && /^reason\.(?:auto|route\.)/.test(m().reason ?? '');
   const showsReason = () => !!m().reason && m().reason !== 'reason.waiting' && !choosing() && (!m().vendor || m().reason!.startsWith('reason.moved') || m().reason!.startsWith('reason.autoEffort'));
   const wokeWhy = () => {
     const wake = woke();
@@ -751,28 +754,29 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
     return props.options.find((o) => o.choice.vendor === c.vendor && o.choice.model === c.model)?.label ?? prettyModel(c.model);
   };
   const retry = () => t('answer.retry', { model: chosen() });
+  const replyMenu = (e: MouseEvent, focus?: HTMLElement) => {
+    const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('.md a[href]:not([data-file])') : null;
+    const url = link && replyAddress(link.getAttribute('href') ?? '');
+    const web = props.replyWeb;
+    openMenu(e, [
+      ...(web?.canOpen && url && link ? [openBesideItem(() => {
+        if (!link.isConnected) return;
+        if (replyHostBlocked(url.hostname.replace(/\.$/, ''), web.blocked)) return web.onError?.('error.browser.blockedHost');
+        void web.open(url.href, link.textContent?.trim() || url.href).then((opened) => { if (opened === false) web.onError?.('media.webPaneUnavailable'); }, (err: unknown) => web.onError?.(err));
+      })] : []),
+      copyItem(m().text),
+      ...(!working() && props.prompt ? [{ id: 'redo', label: retry(), run: () => props.onBranch(props.prompt!.id, props.prompt!.text) }] : []),
+      ...(!working() && props.onBranchHere ? [{ id: 'branch', label: t('answer.branchHere'), run: () => props.onBranchHere!(m().id) }] : []),
+      ...(canLearn() && !learn.busy() ? [{ id: 'learn', label: t('answer.learn'), run: () => void learn.learn() }] : []),
+    ], focus ?? link ?? undefined);
+  };
   return (
     <article
       class="ai"
       data-message-index={props.messageIndex}
       tabindex="-1"
       aria-label={t('answer.label')}
-      onContextMenu={(e) => {
-        const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('.md a[href]:not([data-file])') : null;
-        const url = link && replyAddress(link.getAttribute('href') ?? '');
-        const web = props.replyWeb;
-        openMenu(e, [
-          ...(web?.canOpen && url && link ? [openBesideItem(() => {
-            if (!link.isConnected) return;
-            if (replyHostBlocked(url.hostname.replace(/\.$/, ''), web.blocked)) return web.onError?.('error.browser.blockedHost');
-            void web.open(url.href, link.textContent?.trim() || url.href).then((opened) => { if (opened === false) web.onError?.('media.webPaneUnavailable'); }, (err: unknown) => web.onError?.(err));
-          })] : []),
-          copyItem(m().text),
-          ...(!working() && props.prompt ? [{ id: 'redo', label: retry(), run: () => props.onBranch(props.prompt!.id, props.prompt!.text) }] : []),
-          ...(!working() && props.onBranchHere ? [{ id: 'branch', label: t('answer.branchHere'), run: () => props.onBranchHere!(m().id) }] : []),
-          ...(canLearn() && !learn.busy() ? [{ id: 'learn', label: t('answer.learn'), run: () => void learn.learn() }] : []),
-        ], link ?? undefined);
-      }}
+      onContextMenu={(e) => replyMenu(e)}
     >
       <div class="model" title={headerTitle() || undefined}>
         <span class="vm" classList={{ claude: m().vendor === 'claude', codex: m().vendor === 'codex' }}>
@@ -781,9 +785,17 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
         </span>
         <Show when={m().vendor && m().effort}><span class="effort">· {t(`answer.effort.${m().effort!}`)}</span></Show>
         <Show when={showsReason()}><em>· {reason()}</em></Show>
+        <Show when={!showsReason() && autoChosen()}><em>· {t('answer.autoChosen')}</em></Show>
         <Show when={byFaber()}>
           <span class="by-faber" role="img" aria-label={byFaber()}>
             <Icon name="loop" small />
+          </span>
+        </Show>
+        <Show when={!working()}>
+          <span class="answer-header-actions">
+            <CopyButton text={() => m().text} />
+            <button type="button" class="iconbtn answer-more" aria-haspopup="menu" aria-label={t('answer.more')} title={t('answer.more')}
+              onClick={(e) => replyMenu(e, e.currentTarget)}><Icon name="more" small /></button>
           </span>
         </Show>
       </div>
@@ -827,7 +839,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
           <Icon name="sliders" small />
           <span>{t('error.media.webOff')} {t('media.webOffHint', {
             mode: t('set.webSearch.live'),
-            path: [t('settings.open'), t('set.general'), t('set.webSearch')].join(' › '),
+            path: [t('settings.open'), t('set.nav.access'), t('set.webSearch')].join(' › '),
           })}</span>
           <Show when={props.replyWeb?.onSettings}>
             <button type="button" onClick={() => props.replyWeb?.onSettings?.()}>{t('settings.open')}</button>
@@ -940,11 +952,14 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
           media.length > 1 ? <ReplyGallery media={media} /> : <ReplyMedia media={media[0]!} />
         }</For></div>
       </Show>
-      <Show when={sites().length}>
-        <div class="files" aria-label={t('site.label')} ref={animateList}>
-          <For each={sites()}>{(s) => <SiteCard conversationId={props.conversationId} tool={s.tool} site={s.site} steps={pageSteps} />}</For>
-        </div>
-      </Show>
+      <div class="answer-artifacts">
+        <Show when={sites().length}>
+          <div class="files" aria-label={t('site.label')} ref={animateList}>
+            <For each={sites()}>{(s) => <SiteCard conversationId={props.conversationId} tool={s.tool} site={s.site} steps={pageSteps} />}</For>
+          </div>
+        </Show>
+        <Show when={!streaming() && props.reviewable !== false && props.prompt?.rewind}>{(point) => <AnswerChanges conversationId={props.conversationId} messageId={props.prompt!.id} point={point()} />}</Show>
+      </div>
       {/* The app's pages before and after a finished project answer, when Faber pictured them. */}
       <Show when={props.area === 'project' && !streaming()}>
         <BeforeAfter conversationId={props.conversationId} messageId={m().id} />
@@ -983,14 +998,12 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
       {/* What Faber learned from this answer (R607): one quiet line with Undo, or a card that asks first. */}
       <Show when={props.area === 'project' && !streaming() && m().lesson}>{(note) => <LessonUnder conversationId={props.conversationId} note={note()} />}</Show>
       <Show when={learn.said()}>{(text) => <p class="pace lesson" role="status">{text()}</p>}</Show>
-      <Show when={!streaming() && props.reviewable !== false && props.prompt?.rewind}>{(point) => <AnswerChanges conversationId={props.conversationId} messageId={props.prompt!.id} point={point()} />}</Show>
       <Show when={!working() || foot()}>
         {/* While the agent works the row holds only the foot line; `.actions` is the finished reply's row, which screen tests wait for.
             Its buttons, time and cost show on hover or focus (the hover bar); the foot line, which says the reply is done, stays. */}
         <div class={working() ? 'live-foot' : 'actions'}>
           <Show when={foot()}>{(line) => <span class="foot" title={line()}>{line()}</span>}</Show>
           <Show when={!working()}>
-          <CopyButton text={() => m().text} />
           <Show when={canSpeak() && text().trim()}>
             <button
               type="button"
@@ -1399,7 +1412,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
         </p>
       </Show>
       {/* Keep rows by message id so paging preserves their text, selection and local state. */}
-      <For each={props.messages.slice(props.from, props.until).map((m) => m.id)}>
+      <For each={props.messages.slice(props.from, props.until).map((m) => rowKey(m.id))}>
         {(_id, i) => {
           const at = createMemo(() => props.from + i());
           const m = createMemo(() => props.messages[at()]!);

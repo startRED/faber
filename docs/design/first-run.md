@@ -10,7 +10,9 @@ How the first-run steps and the tutorial look and behave. The Settings screen is
 - The first run has three steps in a window with no sidebar: connected accounts, appearance, first conversation. A stepper
   at the top shows the place. Each step is a modal dialog: its heading takes focus when it opens, and Esc and the
   shortcuts of the shell (Ctrl N, Ctrl comma, Ctrl period) do nothing until a button is used.
-- Step 1 is the account cards. A static accounts drawing appears above the heading at 900 px wide and 800 px high or more; otherwise Curioso stays there. The compact introduction names the plans and says choosing only checks installation/account; installing or signing in needs its own action. At heights up to 600 px, the introduction drops its extra top margin so the AI choices stay above the sticky footer. When a picked AI's card shows its buttons (Install, Sign in), the step scrolls just enough to keep them above that footer. With Continue and Skip, both go on to step 2 (or straight to the Chat home when a look is
+- Step 1 shows the account choices as cards in a centered reading column. Choosing only checks the account.
+  Installing or signing in still needs its own action. When the selected card has actions, the step scrolls them above
+  the footer if necessary. With Continue and Skip, both go on to step 2 (or straight to the Chat home when a look is
   already saved). Opened later, from the no-AI state or from
   Settings, the same cards have no stepper and only a Close button. They save `setup` and nothing else, so reconnecting an
   account never restarts the first run or the tutorial.
@@ -28,14 +30,13 @@ How the first-run steps and the tutorial look and behave. The Settings screen is
   under that folder; Faber keeps only the verdict. Connected Antigravity cannot answer yet: it is not one of the AIs Faber
   lists or starts (R531).
 - A failed install explains the problem and next step in the card, with Try again and the official page together. The same card appears in Settings. A rejected install request also leaves the card ready to retry when no progress event arrived.
-- Step 2 shows the three themes side by side, each a small live render drawn with its own tokens. A choice changes the whole
-  screen at once and saves nothing. Under the cards: text size (the same 13 to 18 px slider as Appearance), density, motion, "Do you already use
-  AI?" (Never, A lot) and "Your name" (optional), in the words Settings uses. Under them, across the whole width, the key: a
-  switch "Let the AI see other windows", off, with one line saying that with it on what is on screen goes to the AI of the
-  person's subscription and that text on screen written to trick it can try to steer it (R586, the one first-run choice a
-  default covers, by the owner's answer 4 of 2026-11-25). Continue saves the appearance, the answer, the name, the key when
-  it was switched on (or off, when it was saved on), and, unless the tutorial was already done, `tutorialDone: false`, in one call. Back keeps the
-  choices. An install saved by an older version, whose appearance has no `base`, sees step 2 once.
+- Step 2 presents one choice at a time in this order: look, text size, spacing, motion, AI experience, optional name
+  and access to other windows. The three look cards show small previews and the look controls apply their draft
+  immediately. Back walks through the questions and keeps the draft when returning to accounts. Enter from a
+  question heading or the name field advances. The last Continue saves the appearance, experience, name, any changed
+  other-window access and tutorial state in one call. Returning from a refused save keeps the last question open.
+  The new conversation shows a receipt below the composer with the saved appearance, and text size, experience or
+  name when present in the saved settings. The receipt is in memory for this launch and clears on sending. Its button opens Appearance. An older install whose appearance lacks a base sees step 2 once.
 - The tutorial starts at the new conversation, with an AI connected, while `tutorialDone` is false. A beginner gets three
   cards (Chat, Projects, Follow along); someone who answered "A lot" gets two (Auto, the running list); no answer counts as
   a beginner. A card has Curioso, "n of total", a title, one or two sentences, Next (Got it on the last) and, except on

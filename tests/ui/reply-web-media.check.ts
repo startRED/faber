@@ -406,6 +406,7 @@ check('reply web media: notices preserve links and opening the reply assigns no 
         const hints = [...host.querySelectorAll('.reply-web-off-summary')].filter(hint => getComputedStyle(hint).display !== 'none');
         equal(hints.length, 1);
         ok(hints[0]?.textContent?.includes(words));
+        ok(hints[0]?.textContent?.includes('Access and security'), 'the notice names the section containing web search');
         ok(hints[0]?.textContent?.includes('Live') && hints[0].textContent.includes('Web search'));
         const links = [...host.querySelectorAll<HTMLAnchorElement>('a[data-reply-web-off]')];
         deepEqual(links.map(link => link.getAttribute('href')), addresses);

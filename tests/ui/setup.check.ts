@@ -210,7 +210,7 @@ check('setup first run: "None for now" sits beside the three AIs, and the line s
   document.body.append(host);
   const dispose = render(() => createComponent(Setup, { mode: 'firstRun', onFinish: () => {} }), host);
   try {
-    ok(host.querySelector('.fr-col > .accounts-scene[data-scene="accounts"]'), 'first run shows the accounts drawing');
+    ok(host.querySelector('.picks') && host.querySelector('.first-foot kbd'), 'the account question provides choices and shows the Enter shortcut');
     const picks = [...host.querySelectorAll<HTMLButtonElement>('.pick')];
     equal(picks.length, 4);
     equal(picks[3]!.textContent!.trim(), t('setup.none'));
@@ -344,13 +344,18 @@ check('first run: the key to other windows is a switch that starts off, says wha
         onError: () => {},
       }), host);
       try {
+        const go = host.querySelector<HTMLButtonElement>('.first-foot .btn.primary')!;
+        for (const n of [1, 2, 3, 4, 5, 6]) {
+          go.click();
+          equal(host.querySelector<HTMLElement>('.fr-question')?.dataset.question, String(n));
+        }
+        deepEqual(sent, [], 'answers stay in the draft while advancing');
         const box = host.querySelector<HTMLInputElement>('#fr-other-windows')!;
         ok(box, `${language}: the look step has the key`);
         equal(box.getAttribute('role'), 'switch');
         equal(box.checked, false, `${language}: the key starts off`);
         equal(host.querySelector('label[for="fr-other-windows"]')?.textContent?.trim(), text(words, 'set.otherWindows'), `${language}: the same words as Settings`);
         equal(document.getElementById(box.getAttribute('aria-describedby')!)?.textContent?.trim(), text(words, 'first.otherWindowsHint'));
-        const go = host.querySelector<HTMLButtonElement>('.first-foot .btn.primary')!;
         go.click();
         await new Promise((resolve) => setTimeout(resolve, 0));
         box.click();
@@ -358,10 +363,14 @@ check('first run: the key to other windows is a switch that starts off, says wha
         go.click();
         await new Promise((resolve) => setTimeout(resolve, 0));
         deepEqual(sent, [false, true], `${language}: Continue carries the switch`);
-        host.querySelector<HTMLButtonElement>('.first-foot .btn.ghost')!.click();
-        deepEqual(back, [true], `${language}: Back keeps the choice`);
         const row = host.querySelector('.first-key')!.getBoundingClientRect();
         ok(row.width > 0 && row.right <= window.innerWidth + 1, `${language}: the key fits the step`);
+        const backButton = host.querySelector<HTMLButtonElement>('.first-foot .btn.ghost')!;
+        backButton.click();
+        go.click();
+        ok(host.querySelector<HTMLInputElement>('#fr-other-windows')?.checked, 'Back and forward keep the choice');
+        for (const _step of [6, 5, 4, 3, 2, 1, 0]) backButton.click();
+        deepEqual(back, [true], `${language}: going back to accounts keeps the choice`);
       } finally {
         stop();
       }

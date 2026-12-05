@@ -25,8 +25,9 @@ fn claude_stop(ctx: &mut Ctx) -> Result {
 }
 
 fn run(ctx: &mut Ctx, codex: bool, stop: bool) -> Result {
+    let look = if codex { "manha" } else { "sala" };
     ctx.write_settings(&json!({ "language": "en", "setup": "done", "tutorialDone": true,
-        "permissions": "plan", "appearance": { "base": "sala", "motion": "none" } }))?;
+        "permissions": "plan", "appearance": { "base": look, "motion": "none" } }))?;
     let vendor = if codex { "codex" } else { "claude" };
     let recorded = ctx.sb.sandbox.join("approve-plan.jsonl");
     let mut plan = std::fs::read_to_string(ctx.paths.fixtures.join(vendor).join("approve-plan.jsonl")).map_err(|e| e.to_string())?;
@@ -57,6 +58,11 @@ fn run(ctx: &mut Ctx, codex: bool, stop: bool) -> Result {
         ..Launch::default()
     })?;
     let page = &mut app.page;
+    if codex {
+        page.cdp
+            .call("Emulation.setDeviceMetricsOverride", json!({ "width": 720, "height": 800, "deviceScaleFactor": 1, "mobile": false }))?;
+        page.wait_for("a narrow conversation", "innerWidth === 720 && innerHeight === 800")?;
+    }
     super::select_model(page, if codex { "GPT-6.1 Sol" } else { "Claude Haiku" })?;
     ask(page, "Plan this change.")?;
     let card = css("article [data-testid=plan-approval]");
@@ -87,6 +93,11 @@ fn run(ctx: &mut Ctx, codex: bool, stop: bool) -> Result {
         Some("Ask"),
         "a conversation with unknown prior mode defaults to Ask",
     )?;
+    if !stop {
+        let photo = if codex { "conversation-needs-you-light-720x800" } else { "critique-conversation-needs-you" };
+        ctx.shot(&mut app, photo)?;
+    }
+    let page = &mut app.page;
     // The replacement process reads this recording; the Plan process has already loaded its own turn.
     std::fs::copy(ctx.paths.fixtures.join(vendor).join("approve-plan-run.jsonl"), &recorded).map_err(|e| e.to_string())?;
     let approve = page.text_of("ask.plan.approve")?;

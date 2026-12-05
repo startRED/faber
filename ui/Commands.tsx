@@ -57,7 +57,7 @@ export function Commands(props: { items: BackgroundCommand[]; conversations: Sum
       <div class="rc-head side-head">
         <button class="iconbtn back" aria-label={t('agent.back')} title={t('agent.back')} onClick={props.onBack}><Icon name="left" /></button>
         <h2 id="running-title" class="display">{t('commands.title')}</h2>
-        <button class="iconbtn" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
+        <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
       </div>
       <div class="rc-body side-body commands-view">
         <Show when={props.items.length} fallback={<div class="rc-empty"><Peek /><p>{t('commands.none')}</p></div>}>

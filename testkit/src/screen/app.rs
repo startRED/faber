@@ -162,9 +162,14 @@ fn shows_the_name(ctx: &mut Ctx) -> Result {
     let launch = claude_chat(ctx);
     let mut app = ctx.launch(launch)?;
     let page = &mut app.page;
-    page.wait_visible(&css(".side-foot .who"))?;
-    same(page.inner_text(&css(".side-foot .who"))?, "Erick".to_string(), "the name in the footer")?;
-    ctx.shot(&mut app, "sidebar-name")
+    // The name left the sidebar footer: the home greets the person by it, and Settings, General, keeps it.
+    page.wait_visible(&css("h1.hello").has_text("Erick"))?;
+    same(page.count(&css(".side-foot .who"))?, 0, "the sidebar footer names the person")?;
+    ctx.shot(&mut app, "sidebar-name")?;
+    let page = &mut app.page;
+    let gear = page.text_of("settings.open")?;
+    page.click(&css(".side-foot").role("button", &gear).exact())?;
+    page.wait_for("the name in Settings", "[...document.querySelectorAll('input.field')].some((i) => i.value === 'Erick' && i.getAttribute('aria-labelledby') === 'set-name-name')")
 }
 
 fn opens_empty(ctx: &mut Ctx) -> Result {
@@ -176,7 +181,7 @@ fn opens_empty(ctx: &mut Ctx) -> Result {
     page.wait_visible(&heading)?;
     // The version left the sidebar: it is the tooltip of the Settings button.
     same(page.count(&css(".version"))?, 0, "the sidebar names no version")?;
-    let hint = page.attr(&css(".side-foot .foot-row button"), "title")?.unwrap_or_default();
+    let hint = page.attr(&css(".side-foot [data-restore=settings]"), "title")?.unwrap_or_default();
     ensure(super::has_version_after(&hint, "v"), || format!("the Settings button should carry the version, it says {hint:?}"))?;
     let scrolls = page.eval("document.documentElement.scrollHeight > innerHeight")?;
     same(scrolls.as_bool(), Some(false), "the window should not scroll as a whole")?;
@@ -195,7 +200,7 @@ const COLOUR_OF: &str = "(name) => { const p = document.createElement('i'); p.st
 /// The drawings of Curioso on the stage: how many there are, how big each is, and the colour it is drawn in.
 fn peeks() -> String {
     format!(
-        "(() => {{ const colour = {COLOUR_OF}; return {{ ink3: colour('--ink-3'), found: [...document.querySelectorAll('.empty .peek > svg:not(.scene), .welcome-grid .peek > svg:not(.scene)')].map((s) => {{ const r = s.getBoundingClientRect(); return {{ w: r.width, h: r.height, fill: getComputedStyle(s.querySelector('path')).fill }}; }}) }}; }})()"
+        "(() => {{ const colour = {COLOUR_OF}; return {{ ink: colour('--ink'), ink3: colour('--ink-3'), found: [...document.querySelectorAll('.empty .peek > svg:not(.scene), .welcome-grid .peek > svg:not(.scene)')].map((s) => {{ const r = s.getBoundingClientRect(); return {{ w: r.width, h: r.height, fill: getComputedStyle(s.querySelector('path')).fill }}; }}) }}; }})()"
     )
 }
 
@@ -211,37 +216,38 @@ fn shows_the_brand(ctx: &mut Ctx) -> Result {
     let page = &mut app.page;
     let title = page.named("heading", "empty.chatTitle")?;
     page.wait_visible(&title)?;
-    // The title bar: the drawing of the lockup, named Faber, 20 px tall, in the ink colour of the look.
+    // The title bar: the drawing of the lockup, named Faber, 18 px tall, in the ink colour of the look.
     let lockup = format!(
         "(() => {{ const colour = {COLOUR_OF}; const s = document.querySelector('header.top .brand svg'); return {{ name: s.getAttribute('aria-label'), h: s.getBoundingClientRect().height, fill: getComputedStyle(s.querySelector('path')).fill, ink: colour('--ink') }}; }})()"
     );
     let found = page.eval(&lockup)?;
     same(found["name"].as_str(), Some("Faber"), "the lockup is named")?;
-    same(found["h"].as_f64(), Some(20.0), "the lockup's height")?;
+    same(found["h"].as_f64(), Some(18.0), "the lockup's height")?;
     same(found["fill"].as_str(), found["ink"].as_str(), "the lockup is drawn in ink")?;
     // The new conversation has no Curioso.
     same(page.eval(&peeks())?["found"].as_array().map(Vec::len), Some(0), "drawings of Curioso on the new conversation")?;
     // The two empty states of the Projects area each have one, 64 px, in the third ink.
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     let open = page.named("heading", "empty.openProjectTitle")?;
     page.wait_visible(&open)?;
-    let looks = |page: &mut Page, what: &str| -> Result {
+    let looks = |page: &mut Page, what: &str, ink: &str| -> Result {
         let found = page.eval(&peeks())?;
         let list = found["found"].as_array().cloned().unwrap_or_default();
         same(list.len(), 1, &format!("drawings of Curioso on {what}"))?;
         ensure((list[0]["w"].as_f64().unwrap_or(0.0) - 64.0).abs() < 0.01, || format!("his width: {}", list[0]["w"]))?;
         ensure((list[0]["h"].as_f64().unwrap_or(0.0) - 64.0).abs() < 0.01, || format!("his height: {}", list[0]["h"]))?;
-        same(list[0]["fill"].as_str(), found["ink3"].as_str(), "his colour")
+        same(list[0]["fill"].as_str(), found[ink].as_str(), "his colour")
     };
-    looks(page, "no project open")?;
+    looks(page, "no project open", "ink3")?;
     ctx.shot(&mut app, "peek-no-project")?;
     let page = &mut app.page;
     let demo = css(".prow .item").has_text("Demo");
     page.click(&demo)?;
     let name = role("heading", "Demo");
     page.wait_visible(&name)?;
-    looks(page, "a project with no conversations")?;
+    // The project home draws him beside the name in the ink colour (the redesign); the empty states keep the third ink.
+    looks(page, "a project with no conversations", "ink")?;
     ctx.shot(&mut app, "peek-project")
 }
 
@@ -263,7 +269,7 @@ fn recent_folders(ctx: &mut Ctx) -> Result {
     let launch = claude_chat(ctx);
     let mut app = ctx.launch(launch)?;
     let page = &mut app.page;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     let open = page.named("heading", "empty.openProjectTitle")?;
     page.wait_visible(&open)?;
@@ -307,7 +313,7 @@ fn creative_worklog(ctx: &mut Ctx, language: &str) -> Result {
     let mut app = ctx.launch(no_cli())?;
     let before = ctx.memory_mb(app.id)?.0;
     let cpu = ctx.cpu_ms(app.id)?;
-    let projects = app.page.named("button", "area.projects")?;
+    let projects = app.page.named("button", "area.projects")?.exact();
     app.page.click(&projects)?;
     app.page.click(&css(".prow .item").has_text("Demo"))?;
     app.page.click(&css(".proj-chats .item").has_text(TITLE))?;
@@ -347,7 +353,8 @@ fn streams_an_answer(ctx: &mut Ctx) -> Result {
     )?;
     page.click(&css(".composer .model-chip"))?;
     page.wait_visible(&css(".model-menu"))?;
-    same(page.count(&css(".model-menu .model-group.gemini"))?, 0, "a disconnected Antigravity account has no model group")?;
+    let missing = page.text_of("setup.notInstalled")?;
+    page.wait_visible(&css(".model-menu .model-group.gemini").has_text(&missing))?;
     page.press("Escape")?;
     ask(page, QUESTION)?;
     let answer = page.named("article", "answer.label")?;
@@ -380,7 +387,7 @@ fn streams_an_answer(ctx: &mut Ctx) -> Result {
 }
 
 /// The answer header's name slot and its height: what the person reads and where the line below sits.
-const HEADER: &str = "(() => { const h = document.querySelector('article.ai .model'); return h && { name: h.querySelector('b').innerText, height: h.getBoundingClientRect().height }; })()";
+const HEADER: &str = "(() => { const h = document.querySelector('article.ai .model'); return h && { name: h.querySelector('b').innerText, height: Math.round(h.getBoundingClientRect().height * 10) / 10 }; })()";
 
 fn names_the_model_while_streaming(ctx: &mut Ctx) -> Result {
     names_while_streaming(ctx, "claude", "Sunlight", "Haiku 5.5")
@@ -495,7 +502,7 @@ fn says_what_to_do(ctx: &mut Ctx) -> Result {
     // There is nothing to type into: no composer, so no permission line or model choice either.
     same(page.count(&css(".composer"))?, 0, "no composer with no AI")?;
     // Projects says the same, not "Add project folder" for a folder no AI could work in.
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     page.wait_visible(&title)?;
     same(page.count(&css(".projects-root"))?, 0, "no project picker with no AI")?;
@@ -522,7 +529,9 @@ fn switches_language(ctx: &mut Ctx) -> Result {
 }
 
 fn open_appearance(page: &mut Page) -> Result {
-    let settings = page.named("button", "settings.open")?.exact();
+    // The sidebar footer's gear: the first-run receipt on the home has a Settings button too.
+    let name = page.text_of("settings.open")?;
+    let settings = css(".side-foot").role("button", &name).exact();
     page.click(&settings)?;
     let appearance = page.named("button", "set.appearance")?;
     page.click(&appearance)?;
@@ -578,8 +587,8 @@ fn keeps_appearance(ctx: &mut Ctx) -> Result {
     pause(0.5);
     ctx.shot(&mut app, "settings-workbench")?;
     let page = &mut app.page;
-    let general = page.named("button", "set.general")?;
-    page.click(&general)?;
+    let access = page.named("button", "set.nav.access")?;
+    page.click(&access)?;
     // In Full access, the default, the person's hooks always run and the switch is locked; it is a choice in the modes that ask.
     super::permissions::pick_mode(page, 1)?;
     let hooks = page.named("switch", "set.hooksBody")?;
@@ -607,6 +616,8 @@ fn keeps_appearance(ctx: &mut Ctx) -> Result {
     page.press("Control+,")?;
     let general = page.named("heading", "set.general")?;
     page.wait_visible(&general)?;
+    let access = page.named("button", "set.nav.access")?;
+    page.click(&access)?;
     same(page.is_checked(&hooks)?, true, "the saved choice")
 }
 
@@ -859,8 +870,8 @@ fn refused_save(ctx: &mut Ctx) -> Result {
     ctx.shot(&mut app, "settings-save-failed")?;
     let page = &mut app.page;
     // A switch moves before its save is answered; a refused save puts it back.
-    let general = page.named("button", "set.general")?;
-    page.click(&general)?;
+    let notifications = page.named("button", "set.nav.notifications")?;
+    page.click(&notifications)?;
     let notify = page.named("switch", "set.notifyMe")?;
     let before = page.is_checked(&notify)?;
     page.click(&notify)?;
@@ -1041,12 +1052,12 @@ fn black_hole_in_a_project(ctx: &mut Ctx) -> Result {
     };
     hide(&mut app.page, false)?;
     focus(&mut app.page, true)?;
-    let projects = app.page.named("button", "area.projects")?;
+    let projects = app.page.named("button", "area.projects")?.exact();
     app.page.click(&projects)?;
     let demo = css(".prow .item").has_text("Demo");
     app.page.wait_visible(&demo)?;
     app.page.click(&demo)?;
-    app.page.wait_visible(&css(".welcome-grid .p-header h2").has_text("Demo"))?;
+    app.page.wait_visible(&css(".welcome-grid.project h1.hello").has_text("Demo"))?;
     app.page.wait_for("the black hole to run in a shown, focused window", &format!("{live} === 'on'"))?;
     // The entrance plays once: Curioso wakes, the spark flies, the scene lights up from the hole, and then it ends.
     let intro = "document.querySelector('canvas.amb-hole')?.dataset.intro";
@@ -1078,11 +1089,11 @@ fn black_hole_in_a_project(ctx: &mut Ctx) -> Result {
     focus(&mut app.page, true)?;
     // The same window with the hole switched off, so the readings below are the hole's own.
     // A pixel less of width makes the hole lay itself out again and read the token, as a change of look does.
-    app.page.eval("document.documentElement.style.setProperty('--amb-hole', 'none'); document.querySelector('.ambient:has(.amb-hole)').style.right = '1px'")?;
+    app.page.eval("window.__hole = document.documentElement.style.getPropertyValue('--amb-hole'); document.documentElement.style.setProperty('--amb-hole', 'none'); document.querySelector('.ambient:has(.amb-hole)').style.right = '1px'")?;
     app.page.wait_for("the black hole to rest when the look turns it off", &format!("{live} === 'off'"))?;
     let (base, _) = window(ctx, &mut app)?;
     app.page.eval(
-        "document.documentElement.style.removeProperty('--amb-hole'); document.querySelector('.ambient:has(.amb-hole)').style.right = ''",
+        "document.documentElement.style.setProperty('--amb-hole', window.__hole || 'block'); document.querySelector('.ambient:has(.amb-hole)').style.right = ''",
     )?;
     app.page.wait_for("the black hole to run again", &format!("{live} === 'on'"))?;
     let (running, running_mb) = window(ctx, &mut app)?;
@@ -1136,15 +1147,15 @@ fn copy_per_conversation(ctx: &mut Ctx) -> Result {
     launch.git_bin = fixture.git_bin;
     let mut app = ctx.launch(launch)?;
     let page = &mut app.page;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     page.click(&css(".prow .item").has_text("Demo"))?;
-    page.wait_visible(&css(".welcome-grid .p-header h2").has_text("Demo"))?;
+    page.wait_visible(&css(".welcome-grid .home-heading h1").has_text("Demo"))?;
     let mut copies = vec![];
     for question in ["Fix the first thing", "Fix the second thing"] {
         if !copies.is_empty() {
             page.click(&css("button.newchat"))?;
-            page.wait_visible(&css(".welcome-grid .p-header h2").has_text("Demo"))?;
+            page.wait_visible(&css(".welcome-grid .home-heading h1").has_text("Demo"))?;
         }
         // A chosen model starts at once; Auto would wait for its routing question, which this recording does not hold.
         super::select_model(page, "Claude Haiku")?;
@@ -1243,7 +1254,7 @@ fn changes_memory(ctx: &mut Ctx) -> Result {
     let mut launch = claude_chat(ctx);
     launch.git_bin = fixture.git_bin;
     let mut app = ctx.launch(launch)?;
-    let projects = app.page.named("button", "area.projects")?;
+    let projects = app.page.named("button", "area.projects")?.exact();
     app.page.click(&projects)?;
     app.page.click(&css(".prow .item").has_text("Demo"))?;
     app.page.click(&css(".proj-chats .item").has_text("Update the greeting"))?;
@@ -1928,7 +1939,7 @@ fn reviews_change(ctx: &mut Ctx) -> Result {
     launch.recording = Some(ctx.paths.fixtures.join("claude/review-change.jsonl"));
     let mut app = ctx.launch(launch)?;
     let page = &mut app.page;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     page.click(&css(".prow .item").has_text("Demo"))?;
     page.click(&css(".proj-chats .item").has_text("Update the greeting"))?;
@@ -1992,16 +2003,16 @@ fn recap_on_demand(ctx: &mut Ctx) -> Result {
             "button" => page.click(&css(".aside-recap"))?,
             "menu" => {
                 // In a narrow window the open column holds the focus: close it, as a person would, before typing.
-                let close = page.text_of("run.close")?;
-                page.click(&css(".side-head").role("button", &close).exact())?;
+                let close = page.named("button", "run.close")?.exact();
+                page.click(&close)?;
                 page.fill(&css(".composer textarea"), "/recap")?;
                 // The list opens after its own short delay, longer on a slow machine.
                 page.wait_visible(&css(".mentions [role=option]").has_text("/recap"))?;
                 page.click(&css(".mentions [role=option]").has_text("/recap"))?;
             }
             _ => {
-                let close = page.text_of("run.close")?;
-                page.click(&css(".side-head").role("button", &close).exact())?;
+                let close = page.named("button", "run.close")?.exact();
+                page.click(&close)?;
                 page.fill(&css(".composer textarea"), "/recap")?;
                 // Answers on the side carry their own "Send to the agent" buttons: only the composer's own.
                 let send = page.text_of("composer.send")?;
@@ -2032,8 +2043,8 @@ fn recap_on_demand(ctx: &mut Ctx) -> Result {
         "document.getAnimations().every((a) => a.effect.getTiming().iterations === Infinity || a.playState !== 'running')";
     // The side chat is kept with the conversation: closed and opened again, the answer is still there.
     let page = &mut app.page;
-    let close = page.text_of("run.close")?;
-    page.click(&css(".side-head").role("button", &close).exact())?;
+    let close = page.named("button", "run.close")?.exact();
+    page.click(&close)?;
     page.click(&css(".topbar .pane-aside"))?;
     page.wait_count(&css(".aside[data-state=done]"), 1)?;
     // The column slides in; each picture is taken once it has settled.

@@ -1,11 +1,9 @@
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { api, errorText, type Vendor } from './api.ts';
-import { Stage, Title } from './FirstRun.tsx';
+import { advanceOnEnter, Stage, Title } from './FirstRun.tsx';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
 import { fromEngine, t } from './i18n.ts';
-import { Scene } from './illustrations/index.tsx';
-import { Peek } from './Mark.tsx';
 import { animateList } from './motion.ts';
 import {
   OFFICIAL_PAGES,
@@ -147,19 +145,16 @@ export function Setup(props: SetupProps) {
 
   return (
     <Stage step={first() ? 1 : undefined} labelledby="setup-heading">
-      <div class="fr-col">
-        <Show when={first()}>
-          <Peek />
-          <Scene name="accounts" class="accounts-scene" />
-        </Show>
+      <div class="fr-col" onKeyDown={(event) => {
+        if (first()) advanceOnEnter(event, () => props.onFinish('done'));
+      }}>
         <Title id="setup-heading" text={t('setup.title')} />
         <p class="sub">{t('setup.body')}</p>
 
         <div class="picks" role="group" aria-label={t('setup.title')}>
           <For each={all}>
             {([option, label]) => (
-              // Four choices share one row down to the narrowest window (720 px): a quarter of the row when that is under 156 px.
-              <button type="button" class="pick" style={{ 'min-width': 'min(156px, calc((100% - 31px) / 4))' }} aria-pressed={selected().includes(option)} onClick={() => onToggle(option)}>
+              <button type="button" class="pick" aria-pressed={selected().includes(option)} onClick={() => onToggle(option)}>
                 <Show when={option !== 'none'}>
                   <VendorMark vendor={option as Vendor} />
                 </Show>
@@ -285,7 +280,7 @@ export function Setup(props: SetupProps) {
           </button>
           <button type="button" class="btn primary big" onClick={() => props.onFinish('done')}>
             {t('first.continue')}
-            <Icon name="right" small />
+            <kbd class="key-chip" aria-hidden="true">{t('key.enter')}</kbd>
           </button>
         </Show>
       </div>

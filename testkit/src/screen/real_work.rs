@@ -157,7 +157,7 @@ fn limits(ctx: &mut Ctx) -> Result {
     let sent = Instant::now();
     ask(page, QUESTION)?;
     // The CLI reports its limits with the turn: the tightest window of the recording is 47 % of the 7-day one.
-    page.wait_for("the limit to show", "/^(at least )?47%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")?;
+    page.wait_for("the limit to show", "/^(up to )?53%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")?;
     ctx.notes.push(format!("turn and limit shown {}", seconds(sent)));
     memory(ctx, app.id)
 }
@@ -175,10 +175,10 @@ fn proof(ctx: &mut Ctx) -> Result {
     let recording = Some(ctx.paths.fixtures.join("claude/real-work-proof.jsonl"));
     let mut app = ctx.launch(Launch { claude: CliSlot::Fake, codex: CliSlot::Off, recording, ..fixture })?;
     let page = &mut app.page;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     page.click(&css(".prow .item").has_text("Demo"))?;
-    page.wait_visible(&css(".welcome-grid .p-header h2").has_text("Demo"))?;
+    page.wait_visible(&css(".welcome-grid .hello").has_text("Demo"))?;
     // A chosen model starts at once; Auto would wait for its routing question, which this recording does not hold.
     super::select_model(page, "Claude Haiku")?;
     let sent = Instant::now();

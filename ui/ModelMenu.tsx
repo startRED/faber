@@ -1,26 +1,52 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
-import { DEFAULT_EFFORT, type Choice, type Vendor } from './api.ts';
-import { Icon } from './Glyphs.tsx';
+import { DEFAULT_EFFORT, type AccountStatus, type Choice, type Vendor } from './api.ts';
+import { Icon, VendorMark } from './Glyphs.tsx';
 import { t } from './i18n.ts';
-import { type Option, prettyModel, vendorName } from './models.ts';
+import { type autoDecision, type Option, modelExample, prettyModel, vendorName } from './models.ts';
 
-export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?: boolean; modelOnlyLabel?: string; onChoice: (choice: Choice) => void }) {
+interface ConversationModels {
+  vendors: Vendor[];
+  accounts?: Partial<Record<Vendor, AccountStatus>>;
+  autoReply?: ReturnType<typeof autoDecision>;
+  openAccounts: () => void;
+  checkAccounts?: () => void;
+}
+
+const VENDORS: Vendor[] = ['claude', 'codex', 'gemini'];
+
+export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?: boolean; modelOnlyLabel?: string; conversation?: ConversationModels; onChoice: (choice: Choice) => void }) {
   const id = createUniqueId();
   const [open, setOpen] = createSignal(false);
   const [query, setQuery] = createSignal('');
+  const [group, setGroup] = createSignal<Choice['vendor']>('auto');
   let trigger!: HTMLButtonElement;
   let panel: HTMLDivElement | undefined;
   let position = () => {};
   const selected = (option: Option) => option.choice.vendor === props.choice.vendor && option.choice.model === props.choice.model;
   const currentOption = () => props.options.find(selected);
   const models = createMemo(() => props.options.filter((option) => option.choice.vendor !== 'auto'));
-  const groups = createMemo(() => (['claude', 'codex', 'gemini'] as Vendor[]).filter((vendor) => models().some((option) => option.choice.vendor === vendor)));
+  const groups = createMemo(() => VENDORS.filter((vendor) => models().some((option) => option.choice.vendor === vendor)));
   const matches = (option: Option) => option.label.toLocaleLowerCase().includes(query().trim().toLocaleLowerCase());
-  const label = () => props.choice.vendor === 'auto' ? t('model.autoChoose') : currentOption()?.label ?? prettyModel(props.choice.model);
+  const label = () => props.choice.vendor === 'auto' ? t(props.conversation ? 'model.autoShort' : 'model.autoChoose') : currentOption()?.label ?? prettyModel(props.choice.model);
+  const autoMark = () => props.conversation ? <span class="model-auto-mark" aria-hidden="true" /> : <Icon name="auto" small />;
   const menuLabel = () => props.modelOnlyLabel ?? t('composer.model');
   const efforts = () => currentOption()?.efforts ?? (['low', 'medium', 'high'] as const);
   const effort = () => props.choice.effort ?? currentOption()?.choice.effort ?? DEFAULT_EFFORT;
   const showEffort = () => !props.modelOnlyLabel && props.choice.vendor !== 'auto' && !!props.choice.model && efforts().length > 1;
+  const pillEffort = () => showEffort() || (!!props.conversation && props.choice.vendor !== 'auto' && !!currentOption()?.efforts?.length);
+  const autoReply = () => props.choice.vendor === 'auto' ? props.conversation?.autoReply : undefined;
+  const autoModel = () => {
+    const reply = autoReply();
+    return reply ? [prettyModel(reply.model), reply.effort && t(`effort.${reply.effort}`)].filter(Boolean).join(' · ') : '';
+  };
+  const unavailable = (vendor: Vendor): 'setup.notInstalled' | 'setup.signedOut' | undefined => !props.conversation?.vendors.includes(vendor) ? 'setup.notInstalled'
+    : props.conversation.accounts?.[vendor] === 'signedOut' ? 'setup.signedOut' : undefined;
+  const show = () => {
+    if (props.disabled) return;
+    setGroup(props.choice.vendor);
+    setOpen(true);
+    props.conversation?.checkAccounts?.();
+  };
   const close = () => { if (panel?.matches(':popover-open')) panel.hidePopover(); setOpen(false); };
   const pick = (option: Option) => {
     const choice = option.choice;
@@ -38,11 +64,14 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
     setQuery('');
     position = () => {
       if (!panel) return;
-      const box = trigger.getBoundingClientRect();
+      const anchor = props.conversation && trigger.closest('.composer');
+      const box = (anchor || trigger).getBoundingClientRect();
+      const limit = props.conversation ? 402 : 360;
+      if (anchor) panel.style.width = `${box.width}px`;
       const below = innerHeight - box.bottom - 14;
       const above = box.top - 14;
-      const down = below >= Math.min(panel.scrollHeight, 360) || below >= above;
-      panel.style.maxHeight = `${Math.max(0, Math.min(360, down ? below : above))}px`;
+      const down = below >= Math.min(panel.scrollHeight, limit) || below >= above;
+      panel.style.maxHeight = `${Math.max(0, Math.min(limit, down ? below : above))}px`;
       panel.style.left = `${Math.max(8, Math.min(box.left, innerWidth - panel.offsetWidth - 8))}px`;
       panel.style.top = `${down ? box.bottom + 6 : box.top - panel.offsetHeight - 6}px`;
       panel.dataset.direction = down ? 'down' : 'up';
@@ -51,7 +80,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
       if (!open() || !panel?.isConnected) return;
       panel.showPopover();
       position();
-      (panel.querySelector<HTMLElement>('.model-option[aria-pressed="true"]') ?? panel.querySelector<HTMLElement>('button'))?.focus();
+      (panel.querySelector<HTMLElement>('.model-option[aria-pressed="true"], .model-group[aria-pressed="true"]') ?? panel.querySelector<HTMLElement>('button'))?.focus();
     });
     window.addEventListener('resize', position);
     document.addEventListener('scroll', position, true);
@@ -60,58 +89,121 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
       document.removeEventListener('scroll', position, true);
     });
   });
-  createEffect(() => { query(); queueMicrotask(position); });
+  createEffect(() => { query(); group(); queueMicrotask(() => position()); });
   const row = (option: Option) => <button type="button" class="model-option" aria-pressed={selected(option)} onClick={() => pick(option)}>
-    <span>{option.label}</span><Show when={selected(option)}><Icon name="check" small /></Show>
+    <span>{option.label}<Show when={props.conversation && modelExample(option)}>{(example) => <small>{example()}</small>}</Show></span>
+    <Show when={selected(option)}><Icon name="check" small /></Show>
   </button>;
+  const effortControl = () => <Show when={showEffort()}>
+    <div class="model-efforts">
+      <span>{t('effort.label')}</span>
+      <div class="seg-ctl" role="group" aria-label={t('effort.label')}>
+        <For each={efforts()}>{(level) => <button type="button" aria-pressed={effort() === level} onClick={() => props.onChoice({ ...props.choice, effort: level })}>{t(`effort.${level}`)}</button>}</For>
+      </div>
+    </div>
+  </Show>;
+  const search = () => <input class="model-search" type="search" aria-label={t('model.search')} placeholder={t('model.search')} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />;
+  const shownModels = createMemo(() => models().filter((option) => {
+    const vendor = option.choice.vendor;
+    return vendor !== 'auto' && !unavailable(vendor) && (query().trim() ? matches(option) : vendor === group());
+  }));
   return <>
     <button ref={(el) => (trigger = el)} type="button" class="chip choose model-chip" data-tour="auto" disabled={props.disabled}
-      aria-label={`${menuLabel()}: ${label()}${showEffort() ? ` · ${t('effort.label')}: ${t(`effort.${effort()}`)}` : ''}`}
+      aria-label={`${menuLabel()}: ${label()}${autoModel() ? ` · ${autoModel()}` : ''}${pillEffort() ? ` · ${t('effort.label')}: ${t(`effort.${effort()}`)}` : ''}`}
+      data-restore={props.conversation ? 'composer-model' : undefined}
+      aria-keyshortcuts={props.conversation ? 'Control+M Meta+M' : undefined}
       aria-haspopup="dialog" aria-expanded={open()} aria-controls={open() ? id : undefined}
-      onClick={() => open() ? close() : setOpen(true)}
-      onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); } }}>
-      <Show when={props.choice.vendor !== 'auto'} fallback={<Icon name="auto" small />}><span class={`mk ${props.choice.vendor}`} aria-hidden="true" /></Show>
+      onClick={() => open() ? close() : show()}
+      onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); show(); } }}>
+      <Show when={props.choice.vendor !== 'auto'} fallback={autoMark()}><span class={`mk ${props.choice.vendor}`} aria-hidden="true" /></Show>
       <span class="model-label">{label()}</span>
-      <Show when={showEffort()}><span class="model-effort">· {t(`effort.${effort()}`)}</span></Show>
+      <Show when={autoReply()}>{(reply) => <><span aria-hidden="true">·</span><VendorMark vendor={reply().vendor} /><span class="model-label model-effort">{autoModel()}</span></>}</Show>
+      <Show when={pillEffort()}><span class="model-effort">· {t(`effort.${effort()}`)}</span></Show>
       <Icon name="down" small />
     </button>
     <Show when={open()}>
-      <div ref={(el) => (panel = el)} id={id} popover="auto" class="model-menu" role="dialog" aria-label={menuLabel()}
-        onToggle={(e) => { if (e.target === e.currentTarget && (e as ToggleEvent).newState === 'closed') setOpen(false); }}
+      <div ref={(el) => (panel = el)} id={id} popover="auto" class="model-menu" classList={{ 'conversation-model-menu': !!props.conversation }} role="dialog" aria-label={menuLabel()}
+        onToggle={(e) => {
+          if (e.target === panel && !panel.matches(':popover-open') && (e as ToggleEvent).newState === 'closed') setOpen(false);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); trigger.focus(); return; }
+          if (props.conversation && !(e.target instanceof HTMLInputElement) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+            const [preferred, fallback] = e.key === 'ArrowLeft'
+              ? ['.model-group[aria-pressed="true"]', '.model-group']
+              : ['.model-content .model-option', '.model-search'];
+            e.preventDefault();
+            (e.currentTarget.querySelector<HTMLElement>(preferred) ?? e.currentTarget.querySelector<HTMLElement>(fallback))?.focus();
+            return;
+          }
           if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || (e.target instanceof HTMLInputElement && !e.key.startsWith('Arrow'))) return;
           const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button, summary, input')].filter((item) => item.checkVisibility());
           const at = items.indexOf(document.activeElement as HTMLElement);
           const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
           e.preventDefault(); items[next]?.focus();
         }}>
-        <For each={props.options.filter((option) => option.choice.vendor === 'auto')}>{row}</For>
-        <Show when={models().length > 8}>
-          <input class="model-search" type="search" aria-label={t('model.search')} placeholder={t('model.search')} value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />
-        </Show>
-        <For each={groups()}>{(vendor) => {
-          const options = () => models().filter((option) => option.choice.vendor === vendor && matches(option));
-          const current = () => options().filter((option) => option.current !== false);
-          const older = () => options().filter((option) => option.current === false);
-          return <Show when={options().length}>
-            <section role="group" aria-label={vendorName(vendor)}>
-              <div class={`model-group vm ${vendor}`}><span class={`mk ${vendor}`} aria-hidden="true" />{vendorName(vendor)}</div>
-              <For each={current()}>{row}</For>
-              <Show when={older().length}>
-                <Show when={query().trim()} fallback={<details open={older().some(selected)} onToggle={() => position()}><summary>{t('model.older')}</summary><For each={older()}>{row}</For></details>}>
-                  <For each={older()}>{row}</For>
+        <Show when={props.conversation} fallback={<>
+          <For each={props.options.filter((option) => option.choice.vendor === 'auto')}>{row}</For>
+          <Show when={models().length > 8}>{search()}</Show>
+          <For each={groups()}>{(vendor) => {
+            const options = () => models().filter((option) => option.choice.vendor === vendor && matches(option));
+            const current = () => options().filter((option) => option.current !== false);
+            const older = () => options().filter((option) => option.current === false);
+            return <Show when={options().length}>
+              <section role="group" aria-label={vendorName(vendor)}>
+                <div class={`model-group vm ${vendor}`}><span class={`mk ${vendor}`} aria-hidden="true" />{vendorName(vendor)}</div>
+                <For each={current()}>{row}</For>
+                <Show when={older().length}>
+                  <Show when={query().trim()} fallback={<details open={older().some(selected)} onToggle={() => position()}><summary>{t('model.older')}</summary><For each={older()}>{row}</For></details>}>
+                    <For each={older()}>{row}</For>
+                  </Show>
                 </Show>
-              </Show>
-            </section>
-          </Show>;
-        }}</For>
-        <Show when={query().trim() && !models().some(matches)}><p class="model-empty" role="status">{t('model.noMatches')}</p></Show>
-        <Show when={showEffort()}>
-          <div class="model-efforts" role="group" aria-label={t('effort.label')}>
-            <span>{t('effort.label')}</span>
-            <For each={efforts()}>{(level) => <button type="button" aria-pressed={effort() === level} onClick={() => props.onChoice({ ...props.choice, effort: level })}>{t(`effort.${level}`)}</button>}</For>
+              </section>
+            </Show>;
+          }}</For>
+          <Show when={query().trim() && !models().some(matches)}><p class="model-empty" role="status">{t('model.noMatches')}</p></Show>
+          {effortControl()}
+        </>}>
+          <div class="model-vendors">
+            <button type="button" class="model-group model-option" aria-pressed={group() === 'auto' && !query().trim()}
+              onClick={() => { setQuery(''); setGroup('auto'); }}>
+              {autoMark()}<span>{t('model.autoShort')}<small>{t('model.faberChooses')}</small></span>
+            </button>
+            <For each={VENDORS}>{(vendor) => <button type="button" class={`model-group model-option ${vendor}`} aria-pressed={group() === vendor && !query().trim()}
+              onClick={() => {
+                if (unavailable(vendor)) {
+                  trigger.focus();
+                  props.conversation?.openAccounts();
+                  close();
+                } else { setQuery(''); setGroup(vendor); }
+              }}>
+              <VendorMark vendor={vendor} /><span>{vendorName(vendor)}<Show when={unavailable(vendor)}>{(status) => <small>{t(status())}</small>}</Show></span>
+            </button>}</For>
           </div>
+          <section class="model-content" aria-label={group() === 'auto' ? t('composer.model') : vendorName(group() as Vendor)}>
+            <header><b>{t('composer.model')}</b>{search()}</header>
+            <Show when={group() === 'auto' && !query().trim()} fallback={<>
+              <For each={shownModels().filter((option) => query().trim() || option.current !== false)}>{row}</For>
+              <Show when={shownModels().length === 0}><p class="model-empty" role="status">{t('model.noMatches')}</p></Show>
+              <Show when={!query().trim() && group() === props.choice.vendor}>{effortControl()}</Show>
+              <Show when={!query().trim() && shownModels().some((option) => option.current === false)}>
+                <details open={shownModels().some((option) => option.current === false && selected(option))} onToggle={() => position()}>
+                  <summary>{t('model.older')}</summary>
+                  <For each={shownModels().filter((option) => option.current === false)}>{row}</For>
+                </details>
+              </Show>
+            </>}>
+              <Show when={autoReply()} fallback={<p class="model-auto-note">{t('model.autoBefore')}</p>}>
+                {(reply) => <div class="model-auto-note">
+                  <b><VendorMark vendor={reply().vendor} /> {autoModel()}</b>
+                  <p>{reply().explanation}</p>
+                </div>}
+              </Show>
+              <Show when={props.choice.vendor !== 'auto'}>
+                <button type="button" class="model-option" onClick={() => pick({ label: t('model.autoShort'), choice: { vendor: 'auto' } })}>{t('model.useAuto')}</button>
+              </Show>
+            </Show>
+          </section>
         </Show>
       </div>
     </Show>

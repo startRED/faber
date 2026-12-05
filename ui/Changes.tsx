@@ -10,7 +10,19 @@ function Patch(props: { id: string; file: FileChange }) {
   const lines = createMemo(() => {
     const text = patch()?.text ?? '';
     const start = /^@@ /m.exec(text)?.index ?? -1;
-    return start < 0 ? [] : text.slice(start).replace(/\n$/, '').split('\n');
+    if (start < 0) return [];
+    let before = 0;
+    let after = 0;
+    return text.slice(start).replace(/\n$/, '').split('\n').map((text) => {
+      const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
+      if (hunk) {
+        before = Number(hunk[1]);
+        after = Number(hunk[2]);
+      }
+      const kind = hunk ? 'hunk' : text.startsWith('+') ? 'add' : text.startsWith('-') ? 'del' : '';
+      const numbered = !hunk && !text.startsWith('\\');
+      return { text, kind, before: numbered && kind !== 'add' ? before++ : undefined, after: numbered && kind !== 'del' ? after++ : undefined };
+    });
   });
   return (
     <Show when={!patch.loading} fallback={<p class="side-meta" role="status">{t('changes.loading')}</p>}>
@@ -18,7 +30,9 @@ function Patch(props: { id: string; file: FileChange }) {
         <Show when={!patch()?.tooLarge} fallback={<p class="side-meta">{t('changes.tooLarge')}</p>}>
           <Show when={!props.file.binary && !patch()?.binary} fallback={<p class="side-meta">{t('changes.binary')}</p>}>
             <Show when={lines().length} fallback={<p class="side-meta">{t('changes.empty')}</p>}>
-              <pre class="change-patch"><For each={lines()}>{(line) => <span class="patch-line" classList={{ add: line.startsWith('+'), del: line.startsWith('-'), hunk: line.startsWith('@@') }}>{line || ' '}</span>}</For></pre>
+              <pre class="change-patch numbered-patch" tabindex="0"><For each={lines()}>{(line) =>
+                <span class="patch-line" classList={{ add: line.kind === 'add', del: line.kind === 'del', hunk: line.kind === 'hunk' }}
+                  data-before={line.before} data-after={line.after}>{line.text || ' '}</span>}</For></pre>
             </Show>
           </Show>
         </Show>
@@ -46,7 +60,7 @@ export function Changes(props: { id: string; files: FileChange[]; loading: boole
     <>
       <div class="rc-head side-head changes-head">
         <h2 id="running-title" class="display">{t('changes.title')}</h2>
-        <button class="iconbtn" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
+        <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
         <Show when={props.files.length && props.onReview}>
           <div class="changes-review">
             <button class="btn primary" onClick={() => props.onReview?.(false)}>{t('changes.review')}</button>

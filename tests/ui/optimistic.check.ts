@@ -1,6 +1,7 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import { api, type AppEvent, type AppState } from '../../ui/api.ts';
+import { api, type AppEvent, type AppState, type Conversation, type Message } from '../../ui/api.ts';
+import { echoed, isEcho, overEcho, rowKey, settled, withoutEcho } from '../../ui/optimistic.ts';
 import { App } from '../../ui/App.tsx';
 import { Segmented } from '../../ui/controls.tsx';
 import { check, equal, ok } from './check.ts';
@@ -85,3 +86,30 @@ check('optimistic: a segmented choice shows the pick at once and goes back when 
 });
 
 function deepEqualCalls(a: string[], b: string[]) { equal(a.join(), b.join()); }
+
+check('optimistic: a sent message stands in the thread with a reply at work, and the engine\'s own messages take those rows', () => {
+  const said = (id: string, role: 'user' | 'assistant', text: string, status: Message['status'] = 'done'): Message => ({ id, role, text, at: 1, status });
+  const before: Conversation = { id: 'c', title: 'Chat', area: 'chat', messages: [said('m1', 'user', 'hi'), said('m2', 'assistant', 'hello')] } as Conversation;
+  const shown = echoed(before, 'and now?', undefined, 5);
+  equal(shown.messages.length, 4, 'the words and a reply at work are added');
+  const [mine, reply] = shown.messages.slice(2) as [Message, Message];
+  ok(isEcho(mine) && mine.role === 'user' && mine.text === 'and now?', 'the person\'s own words, at once');
+  ok(isEcho(reply) && reply.role === 'assistant' && reply.status === 'streaming', 'a reply at work: the composer offers Stop and the thread its working line');
+  equal(before.messages.length, 2, 'the conversation the engine gave is not touched');
+  // The engine's messages arrive: each takes the echo of its role, in its place, and keeps that row's key.
+  const real = overEcho(shown, said('m3', 'user', 'and now?'));
+  equal(real.messages.map((m) => m.id).join(), `m1,m2,m3,${reply.id}`);
+  equal(rowKey('m3'), mine.id, 'the row is updated, not drawn again');
+  equal(rowKey('m1'), 'm1');
+  const both = overEcho(real, said('m4', 'assistant', '', 'streaming'));
+  equal(both.messages.map((m) => m.id).join(), 'm1,m2,m3,m4');
+  equal(overEcho(both, said('m4', 'assistant', 'more', 'streaming')), both, 'a message already held, or with no echo left, changes nothing here');
+  // The send is answered before any event came: the snapshot's new messages take the echoes' places, older ones are not added again.
+  const snapshot = { ...before, messages: [said('m0', 'user', 'older page'), ...before.messages, said('m3', 'user', 'and now?'), said('m4', 'assistant', '', 'streaming')] } as Conversation;
+  equal(settled(echoed(before, 'and now?', undefined), snapshot).messages.map((m) => m.id).join(), 'm1,m2,m3,m4');
+  // The engine queued or refused it: nothing answered the echo, so it leaves.
+  equal(settled(echoed(before, 'and now?', undefined), before).messages.length, 2);
+  equal(settled(echoed(before, 'and now?', undefined), before, before), before, 'and the conversation is the object it was');
+  equal(withoutEcho(echoed(before, 'x', undefined)).messages.length, 2);
+  equal(withoutEcho(before), before, 'a conversation without an echo stays the same object');
+});

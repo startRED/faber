@@ -205,7 +205,7 @@ fn in_front(page: &mut Page) -> Result {
 }
 
 fn open_ordering(page: &mut Page) -> Result {
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     page.click(&css(".prow .item").has_text(PROJECT))?;
     page.click(&css(".proj-chats .item").has_text(ORDERING))?;

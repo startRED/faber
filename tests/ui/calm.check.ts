@@ -37,7 +37,7 @@ function thread(messages: Message[], extra: Partial<Parameters<typeof Thread>[0]
   return { root, close: () => { dispose(); root.remove(); } };
 }
 
-check('calm: under an answer, four icon buttons with names, a step up when offered, the time and the cost, all on one line', () => {
+check('calm: the answer header has Copy and More, and its footer has three icon buttons, a step up when offered, the time and the cost, all on one line', () => {
   useLanguage('en');
   const nudge = { reason: 'nudge.failedCheck', vendor: 'claude', model: 'claude-opus-5-5', effort: 'medium' } as const;
   const reply = answer({ costUsd: 0.0042, inputTokens: 22_000, outputTokens: 310, cacheWarmUntil: Date.now() + 3_600_000, nudge, took: 94_000 });
@@ -47,12 +47,21 @@ check('calm: under an answer, four icon buttons with names, a step up when offer
       const actions = view.root.querySelector<HTMLElement>('.actions')!;
       equal(view.root.querySelectorAll('select').length, 0, 'no model picker under an answer: the model is chosen in the composer only');
       const icons = [...actions.querySelectorAll<HTMLButtonElement>('button.iconbtn')];
-      equal(icons.length, 4, 'copy, read aloud, retry, open in terminal');
+      equal(icons.length, 3, 'read aloud, retry, open in terminal');
+      const header = view.root.querySelector('.answer-header-actions')!;
+      deepEqual([...header.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')), [t('answer.copy'), t('answer.more')]);
+      header.querySelector<HTMLButtonElement>('.answer-more')!.click();
+      const fromButton = menu()?.items.map((item) => item.id);
+      closeMenu();
+      view.root.querySelector('.ai')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+      deepEqual(menu()?.items.map((item) => item.id), fromButton, 'the header opens the same menu as right-click');
+      ok(fromButton?.includes('copy'));
+      closeMenu();
       for (const button of icons) {
         ok(button.title && button.getAttribute('aria-label'), 'each icon button has a tooltip and an accessible name');
         ok(button.querySelector('svg') && button.textContent === '', 'and shows an icon, no words');
       }
-      deepEqual(icons.map((b) => b.getAttribute('aria-label')), [t('answer.copy'), t('answer.listen'), t('answer.retry', { model: t('model.auto') }), t('answer.terminal')]);
+      deepEqual(icons.map((b) => b.getAttribute('aria-label')), [t('answer.listen'), t('answer.retry', { model: t('model.auto') }), t('answer.terminal')]);
       ok(actions.querySelector('.when time') && actions.querySelector('.when .took'), 'the time it was sent and how long it took');
       const cost = actions.querySelector<HTMLElement>('.cost')!;
       equal(cost.textContent, money(0.0042, 4), 'the visible cost is the number alone');
@@ -248,27 +257,42 @@ check('calm: the sidebar lists only the open area: chats in Chat, projects with 
   }
 });
 
-check('calm: the sidebar footer is one row with the name and Settings, then one thin line per AI; the version waits in a tooltip', () => {
+check('calm: the footer puts Catalog and Settings beside one thin line per AI; the version waits in a tooltip', () => {
   useLanguage('en');
-  const view = sidebar('chat', { userName: 'Erick' });
+  const view = sidebar('chat', { onCatalog: () => {} });
   try {
     equal(view.root.querySelector('.version'), null, 'no version line');
     const row = view.root.querySelector<HTMLElement>('.side-foot .foot-row')!;
-    equal(row.querySelector('.who')!.textContent, 'Erick');
-    const settings = row.querySelector<HTMLButtonElement>('button')!;
-    ok(settings.textContent!.includes(t('settings.open')) && settings.title.includes('v9.8.7'), `Settings carries the version: ${settings.title}`);
+    equal(row.querySelector('.who'), null);
+    equal(row.querySelector('[data-catalog-tab]')?.getAttribute('aria-label'), t('area.catalog'));
+    const settings = row.querySelector<HTMLButtonElement>('[data-restore=settings]')!;
+    ok(settings.getAttribute('aria-label') === t('settings.open') && settings.title.includes('v9.8.7'), `Settings carries the version: ${settings.title}`);
     const middles = [...row.children].map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2));
     ok(Math.max(...middles) - Math.min(...middles) <= 3, `the row is one line: ${middles}`);
     const line = view.root.querySelector<HTMLElement>('.usage .vendor')!;
     ok(line.querySelector('.mk') && line.querySelector('.meter') && line.querySelector('.share'), 'its mark, a thin bar and the share');
-    equal(line.querySelector('.share')!.textContent, percent(0.44));
-    equal(line.querySelector('.used')!.textContent, t('quota.used'), 'and says it is used');
+    equal(line.querySelector('.share')!.textContent, percent(0.56));
+    equal(line.querySelector('.used')!.textContent, t('quota.free'), 'and says it is free');
     equal(line.querySelector('.age, .extra'), null, 'no age or estimate on the line');
     ok(line.title.includes(t('quota.read', { when: '' }).split('{')[0]!.trim() || 'Updated'), `the age is in the tooltip: ${line.title}`);
     ok(!line.classList.contains('low'), 'amber only near the limit');
     equal(line.querySelector<HTMLElement>('.meter')!.getBoundingClientRect().height <= 4, true, 'thin');
   } finally {
     view.close();
+  }
+  // No usage reported yet: the sentence has the whole width, and the two buttons a right-aligned row of their own.
+  useLanguage('pt-BR');
+  const unread = sidebar('chat', { onCatalog: () => {}, quotas: {}, usage: [] }, 264);
+  try {
+    const row = unread.root.querySelector<HTMLElement>('.side-foot .foot-row')!.getBoundingClientRect();
+    const words = unread.root.querySelector<HTMLElement>('.vendor .unavailable')!.getBoundingClientRect();
+    const actions = unread.root.querySelector<HTMLElement>('.foot-actions')!.getBoundingClientRect();
+    ok(words.right > actions.left && actions.top >= words.bottom, `the sentence runs under nothing and the buttons sit below it: ${words.right} ${actions.left} ${actions.top} ${words.bottom}`);
+    ok(Math.abs(actions.right - row.right) <= 1, 'the buttons end at the right edge');
+    ok(words.width >= row.width * 0.8, `the sentence has the footer's width, not a squeezed column: ${words.width} of ${row.width}`);
+  } finally {
+    unread.close();
+    useLanguage('en');
   }
   const nameless = sidebar('chat');
   try {
@@ -278,13 +302,13 @@ check('calm: the sidebar footer is one row with the name and Settings, then one 
   }
 });
 
-check('calm: the usage line never wraps, "still counting" reads "at least share" with the words in the tooltip, and amber appears only near the limit', () => {
+check('calm: the usage line never wraps, "still counting" reads "up to share" with the words in the tooltip, and amber appears only near the limit', () => {
   useLanguage('pt-BR');
   const view = sidebar('chat', { usage: usageOf('low', true) });
   try {
     const line = view.root.querySelector<HTMLElement>('.usage .vendor')!;
     ok(line.classList.contains('low'), 'the engine says it is nearly used');
-    ok(line.querySelector('.share')!.textContent!.startsWith('pelo menos ') && line.title.includes(t('quota.counting')), `"at least" and the words: ${line.title}`);
+    ok(line.querySelector('.share')!.textContent!.startsWith('até ') && line.title.includes(t('quota.counting')), `"at least" and the words: ${line.title}`);
     ok(!line.textContent!.includes('…'), 'nothing that reads as cut text');
     ok(line.getBoundingClientRect().height <= 32, `one line even in Portuguese: ${line.getBoundingClientRect().height}`);
     ok(line.querySelector('.name')!.textContent === 'Codex', 'the vendor name shows on the line');
@@ -485,7 +509,7 @@ check('calm: the usage bar changes by a clip that eases, never by its width or a
     view.root.dataset.motion = 'full';
     const bar = view.root.querySelector<HTMLElement>('.usage .vendor .meter i')!;
     equal(bar.style.width, '', 'the share is not written as a width');
-    equal(bar.style.clipPath.replace(/0px/g, '0'), 'inset(0 56% 0 0)', 'it is the same 44 % as the number beside it, cut from the right');
+    equal(bar.style.clipPath.replace(/0px/g, '0'), 'inset(0 44% 0 0)', 'it is the same 56 % free as the number beside it, cut from the right');
     equal(getComputedStyle(bar).transform, 'none', 'never a scale, which would squeeze a striped fill');
     equal(bar.getBoundingClientRect().width, bar.parentElement!.getBoundingClientRect().width, 'the bar keeps its real width');
     equal(getComputedStyle(bar).transitionProperty, 'clip-path', 'only the cut eases');

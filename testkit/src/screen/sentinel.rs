@@ -487,8 +487,8 @@ fn short_menus(ctx: &mut Ctx, page: &mut Page, mode: &str, found: &mut Vec<Findi
     for (selector, surface) in [(".cmenu", "context-menu"), (".st-menu", "permission-menu")] {
         if selector == ".st-menu" {
             page.press("Control+,")?;
-            let general = page.named("button", "set.general")?;
-            page.click(&general)?;
+            let access = page.named("button", "set.nav.access")?;
+            page.click(&access)?;
             page.wait_visible(&css("#set-permissions-pick"))?;
             page.wait_for(
                 "Settings to finish arriving",
@@ -597,10 +597,21 @@ fn motion(ctx: &mut Ctx) -> Result {
     let heading = page.named("heading", "first.look.title")?;
     page.wait_visible(&heading)?;
     let beginner = page.text_of("first.xp.beginner")?;
+    let go = page.named("button", "first.continue")?;
+    // The look step asks one question at a time: the answer about AI is the fifth, and the last question's Continue ends it.
+    let question = |page: &mut Page, next: u8| -> Result {
+        page.click(&go)?;
+        page.wait_visible(&css(&format!(".fr-question[data-question='{next}']")))
+    };
+    for next in 1..=4 {
+        question(page, next)?;
+    }
     let pick = css(".choice2 button").has_text(&beginner);
     page.click(&pick)?;
+    for next in 5..=6 {
+        question(page, next)?;
+    }
     let config = Config { width: 1440, height: 900, look: "sala", language: "en", size: 15, motion: "full" }.label();
-    let go = page.named("button", "first.continue")?;
     let screen = screen_of(page)?;
     let w = watch(ctx, "tutorial appears", page, &["tutorial.card"], |p| {
         p.eval_on(&go, "el.click(); return {};")?;
@@ -632,7 +643,7 @@ fn motion(ctx: &mut Ctx) -> Result {
         if look == "narrow" {
             for step in ["opens", "closes"] {
                 let w = watch(ctx, &format!("sidebar {step}"), page, &["sidebar"], |p| {
-                    click(p, if step == "opens" { ".topbar .menu" } else { ".scrim" })
+                    click(p, if step == "opens" { ".top .side-toggle" } else { ".scrim" })
                 })?;
                 judge_motion(ctx, &mut found, &screen, "sidebar", &format!("{step}, over the stage"), &config, &w.samples[0])?;
             }
@@ -1270,6 +1281,8 @@ fn compose(page: &mut Page, config: &str, found: &mut Vec<Finding>) -> Result {
         .into_iter()
         .flatten()
         .filter_map(|r| Some((r[0].as_str()?.to_string(), r[1].as_str()?.to_string())))
+        // The project title intentionally appears in the breadcrumb, the sidebar and the heading.
+        .filter(|(element, _)| element != "b.crumb-project")
         .collect();
     let mut labels = owned_names();
     labels.extend(page.eval("window.__sx.headings()")?.as_array().into_iter().flatten().filter_map(|h| h.as_str().map(String::from)));
@@ -1362,7 +1375,7 @@ fn composition(ctx: &mut Ctx) -> Result {
         ctx.shot(&mut app, &format!("critique-chat-home-{size}"))?;
 
         let page = &mut app.page;
-        let projects = page.named("button", "area.projects")?;
+        let projects = page.named("button", "area.projects")?.exact();
         page.click(&projects)?;
         page.click(&css(".prow .item").has_text("Demo"))?;
         page.wait_visible(&css(".welcome-grid .hello"))?;
@@ -1387,6 +1400,19 @@ fn composition(ctx: &mut Ctx) -> Result {
         compose(page, &format!("{config}, project conversation"), &mut found)?;
         ctx.shot(&mut app, &format!("critique-project-conversation-{size}"))?;
 
+        // The command box over an open project conversation, where it lists the most actions.
+        if width == 1280 {
+            let page = &mut app.page;
+            page.press("Control+k")?;
+            // The footer of key hints is decorative (aria-hidden), so it is counted, not asked to be visible.
+            page.wait_visible(&css(".pal .pal-row"))?;
+            page.wait_count(&css(".pal .pal-foot"), 1)?;
+            settle(page)?;
+            ctx.shot(&mut app, "palette-open")?;
+            app.page.press("Escape")?;
+            app.page.wait_gone(&css(".pal-scrim"))?;
+        }
+
         let page = &mut app.page;
         page.press("Control+,")?;
         let general = page.named("heading", "set.general")?;
@@ -1398,7 +1424,7 @@ fn composition(ctx: &mut Ctx) -> Result {
     }
     let page = &mut app.page;
     viewport(page, 1920, 1080)?;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     page.click(&css(".prow .item").has_text("Demo"))?;
     page.wait_visible(&css(".welcome-grid .hello"))?;

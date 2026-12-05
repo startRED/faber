@@ -182,7 +182,6 @@ check('feel: hover and colour feedback answers within 80ms, exits take 80ms and 
   equal(millis(document.documentElement, '--dur-exit', 999), 80, 'exits take 80ms');
   const heavy: string[] = [];
   const semibold = new Set([
-    '.col .ai .model b',
     '.col .ai .step:not(.thought) .step-line b',
     '.col .ai .md:not(.md ~ .md) > div:first-child > :is(h1, h2, h3):first-child',
     '.reply-gallery-more',
@@ -191,6 +190,9 @@ check('feel: hover and colour feedback answers within 80ms, exits take 80ms and 
   for (const sheet of document.styleSheets) for (const rule of sheet.cssRules) {
     if (rule instanceof CSSStyleRule && rule.style.fontWeight === '600' && !semibold.delete(rule.selectorText)) heavy.push(rule.selectorText);
   }
-  equal(heavy.join(', '), '', 'only the reply identity, step verbs, first heading and media actions use 600');
+  equal(heavy.join(', '), '', 'only step verbs, first heading and media actions use 600');
+  // The redesign sets the answer header's name at 580 (one rule for every area), so the identity never reaches 600.
+  const identity = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).find((rule) => rule instanceof CSSStyleRule && rule.selectorText === '.model b') as CSSStyleRule | undefined;
+  equal(identity?.style.fontWeight, '580', 'the reply identity keeps its own weight');
   equal(semibold.size, 0, 'all entries in the reply hierarchy use semibold');
 });

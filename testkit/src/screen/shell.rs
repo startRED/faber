@@ -84,7 +84,10 @@ pub(super) fn set_size(page: &mut Page, width: u32, height: u32) -> Result {
     page.cdp.call("Emulation.setDeviceMetricsOverride", size)?;
     // The screen follows `resize`, which comes a moment after the override.
     let narrow = width < 900;
-    page.wait_for("the screen to follow the new width", &format!("(!!document.querySelector('.topbar .menu')) === {narrow}"))
+    page.wait_for(
+        "the screen to follow the new width",
+        &format!("(document.querySelector('.side-toggle')?.getAttribute('aria-haspopup') === 'dialog') === {narrow}"),
+    )
 }
 
 /// Where the parts of the shell are: each one's box and whether it is drawn, and what sticks out past the right edge.
@@ -132,7 +135,7 @@ const SHELL: &str = r#"(() => {
     reach: {
       composer: reach(document.querySelector('.dock .composer') ? '.dock .composer' : '.composer', true),
       run: reach('.run-btn'),
-      close: reach('.runcol .rc-head button'),
+      close: reach('.runcol .dock-close'),
     },
     modal: (document.querySelector('.runcol') || {}).getAttribute ? document.querySelector('.runcol').getAttribute('aria-modal') : null,
     focusIn: !!document.activeElement && !!document.activeElement.closest('.runcol'),
@@ -147,9 +150,9 @@ fn shown(v: &Value, part: &str) -> bool {
     v[part]["shown"].as_bool().unwrap_or(false)
 }
 
-/// The window width from which the column sits beside the stage: the usual 288 px sidebar, the column's 300 px minimum and the
+/// The window width from which the column sits beside the stage: the usual 264 px sidebar, the column's 300 px minimum and the
 /// stage's 440 px (`dockable` in ui/layout.ts).
-const DOCKS_FROM: u32 = 1028;
+const DOCKS_FROM: u32 = 1004;
 
 /// Closes the column the way the width allows: the button while the column sits beside the stage, its own close button
 /// while it is a modal dialog over the stage (the top bar is out of reach then).
@@ -175,7 +178,7 @@ fn run_button(page: &mut Page) -> Result {
 fn check_shell(at: &str, seen: &Value, width: u32, modal: bool) -> Result {
     ensure(seen["page"] == true, || format!("{at}: the page scrolls sideways"))?;
     ensure(seen["past"].as_array().is_some_and(Vec::is_empty), || format!("{at}: these stick out past the right edge: {} ", seen["past"]))?;
-    same(num(seen, &["title", "h"]), 36.0, &format!("{at}: the title bar"))?;
+    same(num(seen, &["title", "h"]), 44.0, &format!("{at}: the title bar"))?;
     let topbar_height = if seen["col"].is_null() {
         52.0
     } else if num(seen, &["view", "h"]) <= 540.0 {
@@ -185,7 +188,7 @@ fn check_shell(at: &str, seen: &Value, width: u32, modal: bool) -> Result {
     };
     same(num(seen, &["topbar", "h"]), topbar_height, &format!("{at}: the top bar"))?;
     if width >= 900 {
-        same(num(seen, &["side", "w"]), 288.0, &format!("{at}: the sidebar"))?;
+        same(num(seen, &["side", "w"]), 264.0, &format!("{at}: the sidebar"))?;
     } else {
         ensure(!shown(seen, "side"), || format!("{at}: the sidebar should be behind its button"))?;
     }
@@ -244,7 +247,7 @@ fn follows_the_width(ctx: &mut Ctx) -> Result {
             // frame on each side of the column, its own card beside the stage.
             same(
                 num(&open, &["docked", "w"]) + 16.0,
-                (f64::from(width) - 288.0 - 800.0).clamp(360.0, 560.0).min(f64::from(width) - 288.0 - 440.0),
+                (f64::from(width) - 264.0 - 800.0).clamp(360.0, 560.0).min(f64::from(width) - 264.0 - 440.0),
                 &format!("{at}: the docked column"),
             )?;
             ensure(num(&open, &["main", "w"]) >= 439.5, || format!("{at}: the stage is {} px", open["main"]["w"]))?;
@@ -270,7 +273,7 @@ fn follows_the_width(ctx: &mut Ctx) -> Result {
             page.press("Escape")?;
             page.wait_gone(&css(".side.shown"))?;
             same(
-                page.eval("document.activeElement === document.querySelector('.topbar .menu')")?.as_bool(),
+                page.eval("document.activeElement === document.querySelector('.top .side-toggle')")?.as_bool(),
                 Some(true),
                 "focus goes back to the menu button",
             )?;
@@ -503,10 +506,10 @@ fn opens_a_project_conversation(ctx: &mut Ctx) -> Result {
     std::fs::write(conversations.join("legacy.json"), saved.to_string()).map_err(|e| e.to_string())?;
     let mut app = ctx.launch(claude_chat(ctx))?;
     let page = &mut app.page;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     page.click(&css(".prow .item").has_text("Demo"))?;
-    page.wait_visible(&css(".welcome-grid .p-header h2").has_text("Demo"))?;
+    page.wait_visible(&css(".welcome-grid .hello").has_text("Demo"))?;
     page.click(&css(".proj-chats .item").has_text("Legacy history"))?;
     page.wait_visible(&css("article").has_text("An old project answer"))?;
     page.wait_visible(&css(".work .composer"))?;
@@ -546,7 +549,7 @@ fn greets_and_suggests(ctx: &mut Ctx) -> Result {
     page.hover(&first)?;
     pause(0.4);
     same(page.eval(size)?, before, "the chip's box on hover")?;
-    ensure(page.count(&css(".resume"))? == 0, || "there is nothing to pick up yet".to_string())?;
+    ensure(page.count(&css(".resume .rrow"))? == 0, || "there is nothing to pick up yet".to_string())?;
     let wanted = page.text_of("suggest.2")?;
     page.click(&css(".try button").has_text(&wanted))?;
     let composer = page.labelled("composer.message")?;
@@ -557,7 +560,7 @@ fn greets_and_suggests(ctx: &mut Ctx) -> Result {
     let articles = page.named("article", "answer.label")?;
     same(page.count(&articles)?, 0, "the suggestion was sent")?;
     ctx.shot(&mut app, "greeting")?;
-    // After a conversation exists, "pick up" lists it.
+    // Recent project work has its own entry, and a Chat conversation remains in Chat history.
     let page = &mut app.page;
     ask(page, QUESTION)?;
     let actions = page.named("article", "answer.label")?.css(".actions");
@@ -566,12 +569,12 @@ fn greets_and_suggests(ctx: &mut Ctx) -> Result {
     page.click(&new)?;
     let title = page.named("heading", "empty.chatTitle")?;
     page.wait_visible(&title)?;
-    let row = css(".resume .rrow").has_text(QUESTION);
+    let row = css(".side .crow .item").has_text(QUESTION);
     page.wait_visible(&row)?;
     let placed = page.eval(
-        "(() => { const r = document.querySelector('.welcome-grid .w-main .resume'); const t = document.querySelector('.try'); return !!r && r.getBoundingClientRect().top >= t.getBoundingClientRect().bottom; })()",
+        "(() => { const r = document.querySelector('.welcome-grid .w-main .resume'); const t = document.querySelector('.try'); return !!r && r.getBoundingClientRect().bottom <= t.getBoundingClientRect().top; })()",
     )?;
-    same(placed.as_bool(), Some(true), "what to pick up sits in the one column, under the suggestions")?;
+    same(placed.as_bool(), Some(true), "project recents come before the suggestions")?;
     ctx.shot(&mut app, "greeting-pick-up")?;
     let page = &mut app.page;
     page.click(&row)?;
@@ -626,12 +629,12 @@ fn shows_the_quota(ctx: &mut Ctx) -> Result {
     let actions = page.named("article", "answer.label")?.css(".actions");
     page.wait_visible(&actions)?;
     // The tightest window of the vendor: 47 % of the 7-day one, not 7 % of the 5-hour one.
-    page.wait_for("the quota to show", "/^(at least )?47%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")?;
+    page.wait_for("the quota to show", "/^(up to )?53%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")?;
     ctx.shot(&mut app, "quota")?;
     let page = &mut app.page;
     // A screen that loads again asks the engine and shows the same reading.
     page.reload()?;
-    page.wait_for("the quota after a reload", "/^(at least )?47%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")
+    page.wait_for("the quota after a reload", "/^(up to )?53%$/.test(document.querySelector('.usage .share')?.textContent ?? '')")
 }
 
 // ---- Seeded conversations and the checks of the second pass of the review.
@@ -986,7 +989,7 @@ fn keeps_long_titles_inside(ctx: &mut Ctx) -> Result {
     // Each area lists only its own: the chat in Chat, then the project with its conversation in Projects.
     let in_chat = page.eval(measure)?;
     ensure(num(&in_chat, &["rows"]) >= 1.0 && page.count(&css(".side .prow"))? == 0, || format!("Chat lists only chats: {in_chat}"))?;
-    let projects = page.named("button", "area.projects")?;
+    let projects = page.named("button", "area.projects")?.exact();
     page.click(&projects)?;
     page.click(&css(".prow .item"))?;
     page.wait_visible(&css(".proj-chats .item"))?;

@@ -147,7 +147,7 @@ export function QuickQuestion(props: {
             {t('aside.clear')}
           </button>
         </Show>
-        <button class="iconbtn" aria-label={t('run.close')} title={t('run.close')} onClick={() => props.onClose()}>
+        <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={() => props.onClose()}>
           <Icon name="close" />
         </button>
       </div>

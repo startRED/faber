@@ -24,7 +24,96 @@ const EMPTY_SPOT: &str = "(() => {
 })()";
 
 pub fn scenarios() -> Vec<Scenario> {
-    vec![Scenario { name: "right-click opens Faber's short menus on a chat and a text field, and nothing anywhere else", run: right_click }]
+    vec![
+        Scenario { name: "right-click opens Faber's short menus on a chat and a text field, and nothing anywhere else", run: right_click },
+        Scenario { name: "composer redesign: model, access and completion menus", run: composer_menus },
+    ]
+}
+
+fn composer_menus(ctx: &mut Ctx) -> Result {
+    start_settings(ctx, "pt-BR")?;
+    let mut app = ctx.launch(claude_chat(ctx))?;
+    composer_size(&mut app.page, 1440, 900)?;
+    let chip = css(".composer .model-chip");
+    let field = css(".composer textarea");
+    app.page.wait_enabled(&chip)?;
+    ctx.shot(&mut app, "composer-home-1440")?;
+
+    app.page.press_on(&field, "Control+m")?;
+    app.page.wait_visible(&css(".model-auto-note"))?;
+    ctx.shot(&mut app, "composer-auto-1440")?;
+    app.page.click(&css(".model-group.claude"))?;
+    app.page.click(&css(".model-content .model-option").has_text("Claude Haiku"))?;
+    app.page.click(&chip)?;
+    app.page.wait_visible(&css(".model-content .seg-ctl"))?;
+    ctx.shot(&mut app, "composer-model-1440")?;
+    app.page.press("Escape")?;
+    app.page.click(&css(".composer .permission-chip button"))?;
+    wait_access(&mut app.page)?;
+    ctx.shot(&mut app, "composer-access-1440")?;
+    app.page.press("Escape")?;
+
+    app.page.click(&chip)?;
+    app.page.click(&css(".model-vendors .model-group:first-child"))?;
+    let use_auto = app.page.text_of("model.useAuto")?;
+    app.page.click(&css(".model-content .model-option").has_text(&use_auto))?;
+    ask(&mut app.page, QUESTION)?;
+    app.page.wait_visible(&css(".dock .composer"))?;
+    app.page.wait_visible(&css("article.ai .md"))?;
+    app.page.click(&chip)?;
+    app.page.wait_visible(&css(".model-auto-note b"))?;
+    ctx.shot(&mut app, "composer-auto-picked-1440")?;
+    app.page.press("Escape")?;
+    super::select_model(&mut app.page, "Claude Haiku")?;
+    ctx.shot(&mut app, "composer-reply-1440")?;
+    let id = app.page.eval("window.__TAURI_INTERNALS__.invoke('state').then(s => s.conversations[0].id)")?;
+    let id = id.as_str().ok_or("the chat has no saved id")?;
+    let folder = ctx.sb.data.with_file_name("data-chat-work").join(id);
+    std::fs::write(folder.join("recipe.md"), "Recipe").map_err(|err| err.to_string())?;
+    app.page.fill(&field, "@rec")?;
+    app.page.wait_visible(&css(".mentions [role=option]").has_text("recipe.md"))?;
+    ctx.shot(&mut app, "composer-files-1440")?;
+    app.page.fill(&field, "/rec")?;
+    app.page.wait_visible(&css(".mentions [role=option]").has_text("/recap"))?;
+    ctx.shot(&mut app, "composer-slash-1440")?;
+    app.page.press("Escape")?;
+    composer_size(&mut app.page, 720, 480)?;
+    app.page.click(&chip)?;
+    app.page.wait_visible(&css(".model-menu"))?;
+    ctx.shot(&mut app, "composer-model-720")?;
+    ctx.close(app.id)?;
+
+    let light_settings =
+        serde_json::json!({ "language": "pt-BR", "setup": "done", "appearance": { "base": "manha" }, "tutorialDone": true });
+    std::fs::write(ctx.sb.data.join("settings.json"), light_settings.to_string()).map_err(|err| err.to_string())?;
+    let mut light = ctx.launch(claude_chat(ctx))?;
+    composer_size(&mut light.page, 720, 480)?;
+    light.page.wait_enabled(&chip)?;
+    light.page.wait_for("the Morning theme to apply", "document.documentElement.style.colorScheme === 'light'")?;
+    light.page.click(&css(".composer .permission-chip button"))?;
+    wait_access(&mut light.page)?;
+    light.page.wait_for(
+        "the access menu to fit at 720 px",
+        "(() => { const r = document.querySelector('.composer .permission-chip .st-menu').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; })()",
+    )?;
+    ctx.shot(&mut light, "composer-access-light-720")?;
+    ctx.close(light.id)
+}
+
+fn wait_access(page: &mut Page) -> Result {
+    page.wait_visible(&css(".composer .permission-chip [aria-selected=true]"))?;
+    page.wait_for(
+        "the access menu to settle",
+        "document.querySelector('.composer .permission-chip .st-menu').getAnimations().every(a => a.playState !== 'running')",
+    )
+}
+
+fn composer_size(page: &mut Page, width: u32, height: u32) -> Result {
+    page.cdp.call(
+        "Emulation.setDeviceMetricsOverride",
+        serde_json::json!({ "width": width, "height": height, "deviceScaleFactor": 1, "mobile": false }),
+    )?;
+    page.wait_for("the viewport to resize", &format!("innerWidth === {width}"))
 }
 
 /// The words of the open menu, in order.

@@ -30,7 +30,7 @@ check('context: the meter says the percent, keeps the tokens in its tooltip and 
     equal(meter().title, t('ctx.tip', { used: '150,000', window: '300,000' }), 'the tokens held and the window');
     equal(meter().getAttribute('aria-label'), meter().title, 'read out the same way');
     ok(!meter().classList.contains('near'), 'half full is quiet (C002)');
-    equal(meter().querySelector('.arc')?.getAttribute('stroke-dasharray'), '50 100', 'the ring is the same share');
+    equal(meter().querySelector<HTMLElement>('.ctx-track > span')?.style.width, '50%', 'the bar is the same share');
     setFill({ used: 270_000, window: 300_000 });
     await settle();
     ok(meter().classList.contains('near'), 'near the point where it compacts itself, it turns amber');

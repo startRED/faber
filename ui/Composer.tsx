@@ -26,10 +26,11 @@ interface Props {
   vendors: Vendor[];
   options: Option[];
   choice: Choice;
+  modelContext?: Parameters<typeof ModelMenu>[0]['conversation'];
   onChoice: (choice: Choice) => void;
   /** The permission mode of Chat, and what picks another. Chat only: a project composer passes neither and shows no chip. */
   mode?: PermissionMode;
-  onMode?: (mode: PermissionMode) => void;
+  onMode?: (mode: PermissionMode) => unknown;
   busy: boolean;
   /** Subagents and helpers at work in the reply under way: Stop asks first, since it ends them too. */
   helpers?: number;
@@ -168,17 +169,19 @@ export function StopAsk(props: { helpers: number; onStop: () => void; onKeep: ()
 }
 
 /** The conversation's mode picker: every surface uses the same choices and their one-line meanings. */
-export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: PermissionMode) => void; modes?: readonly PermissionMode[]; caption?: string; disabled?: boolean }) {
+export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: PermissionMode) => unknown; modes?: readonly PermissionMode[]; caption?: string; disabled?: boolean }) {
   const id = createUniqueId();
   return (
-    <div class="permission-chip" title={t(`set.permissions.${props.mode}.line`)}>
+    <div class="permission-chip" data-mode={props.mode} title={t(`set.permissions.${props.mode}.line`)}>
       <Show when={props.caption}><span>{props.caption}</span></Show>
       <PickMenu id={id} label={props.caption ?? t('composer.mode')} value={props.mode}
-        options={(props.modes ?? PERMISSION_MODES).map((m): [PermissionMode, string, string] => [m, t(`set.permissions.${m}`), t(`set.permissions.${m}.line`)])}
+        options={(props.modes ?? (props.caption ? PERMISSION_MODES : ACCESS_ORDER)).map((m): [PermissionMode, string, string] => [m, t(`set.permissions.${m}`), t(`set.permissions.${m}.line`)])}
         onPick={props.onMode} disabled={props.disabled} compact />
     </div>
   );
 }
+
+const ACCESS_ORDER: PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'dontAsk'];
 
 export function Composer(props: Props) {
   const [draft, setDraft] = createSignal<Draft>({ ...EMPTY, text: props.draftKey ? kept(props.draftKey) : '' });
@@ -949,6 +952,7 @@ export function Composer(props: Props) {
                 <Show when={m.command && mixedCommands()}>
                   <span class="mention-vendor">{t('composer.commandAgent', { name: vendorName(m.command!.vendor) })}</span>
                 </Show>
+                <Show when={i() === active() && kind() !== 'history'}><kbd aria-hidden="true">{t('key.enter')}</kbd></Show>
               </li>
             )}
           </For>
@@ -959,13 +963,13 @@ export function Composer(props: Props) {
       </Show>
       <div class="cbar">
         <button type="button" class="iconbtn" onMouseDown={keepEditingFocus} aria-label={t('composer.attach')} title={t('composer.attach')} onClick={() => fileInput?.click()}>
-          <Icon name="clip" />
+          <Icon name="plus" small />
         </button>
         <input ref={(el) => (fileInput = el)} type="file" multiple hidden onChange={(e) => {
           if (e.currentTarget.files) void add(e.currentTarget.files);
           e.currentTarget.value = '';
         }} />
-        <ModelMenu options={props.options} choice={props.choice} disabled={props.locked} onChoice={(choice) => {
+        <ModelMenu options={props.options} choice={props.choice} conversation={props.modelContext} disabled={props.locked} onChoice={(choice) => {
           props.onChoice(choice);
           warmed = false;
         }} />
@@ -1001,13 +1005,11 @@ export function Composer(props: Props) {
             <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true" style={{ fill: 'currentColor', stroke: 'none' }}>
               <rect width="12" height="12" x="6" y="6" rx="2" />
             </svg>
-            <span aria-hidden="true">{t(props.stopping ? 'commands.stopping' : 'composer.stop')}</span>
           </button>
         </Show>
         <Show when={!props.busy || hasContent()}>
           <button type="submit" class="send" disabled={!canSend()} aria-label={t('composer.send')}
             onMouseDown={(e) => { if (e.button === 0 && historyMode() === 'browse') e.preventDefault(); }}>
-            <span aria-hidden="true">{t('composer.send')}</span>
             <Icon name="up" small />
           </button>
         </Show>
