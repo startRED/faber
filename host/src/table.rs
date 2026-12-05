@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::queues::{PromptReads, SearchQueue};
-use crate::{folder, look, project_commands, setup, terminal, tools, views};
+use crate::{dictation, folder, look, project_commands, setup, terminal, tools, views};
 use base64::Engine as _;
 use faber_engine::model::{Area, Conversation, Project, Role};
 use faber_engine::project::checks;
@@ -16,7 +16,7 @@ use views::ListState;
 
 /// The panels `show_panel` opens: the Settings sections and the Catalog.
 const SHOWN_PANELS: &[&str] =
-    &["general", "projects", "appearance", "accounts", "access", "browser", "notifications", "privacy", "catalog"];
+    &["general", "projects", "appearance", "accounts", "access", "browser", "voice", "notifications", "privacy", "catalog"];
 
 /// What `state` answers: the engine's state, with the look of the saved appearance (the screen applies it before it renders),
 /// the models this account can use, and the version running.
@@ -1234,6 +1234,30 @@ table! {
     }
     Write Person fn set_mcp_server(h, project_id: String, name: String, enabled: bool) -> () {
         tools::set_mcp_server(h, project_id, name, enabled).await
+    }
+    /// Voice input: whether the speech kit and each model are here, which one Faber would load on this computer, and what is loaded now.
+    Read Person fn dictation_status(h, app_language: String) -> dictation::Status {
+        dictation::status(h, app_language).await
+    }
+    /// Starts a dictation: loads the speech model if none is loaded and opens a session. `hints` are names the recogniser should expect.
+    Write Person fn dictation_start(h, app_language: String, hints: Vec<String>) -> dictation::Started {
+        dictation::start(h, app_language, hints).await
+    }
+    /// One closed piece of speech (16 kHz mono 16-bit samples as base64): its text, or nothing heard.
+    Write Person fn dictation_piece(h, session: String, seq: u64, pcm: String) -> dictation::Piece {
+        dictation::piece(h, session, seq, pcm).await
+    }
+    /// A dictation ended or was cancelled. The model stays loaded for a few minutes unless `release`.
+    Write Person fn dictation_end(h, session: String, release: bool) -> () {
+        dictation::end(h, session, release).await
+    }
+    /// Downloads a speech model from its own repository after the person agreed; it must match its pinned digests.
+    Write Person fn dictation_model_install(h, id: String) -> () {
+        dictation::model_install(h, id).await
+    }
+    /// Removes a downloaded speech model.
+    Write Person fn dictation_model_remove(h, id: String) -> () {
+        dictation::model_remove(h, id).await
     }
     Write Ask fn tools_install(h, id: String) -> () {
         tools::tools_install(h, id).await

@@ -174,3 +174,4 @@ export async function runChecksOnBoot(): Promise<void> {
 import './agent-ask.check.ts';
 import './lesson.check.ts';
 import './team.check.ts';
+import './voice.check.ts';

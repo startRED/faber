@@ -5,7 +5,7 @@ Faber runs the person's own Claude Code, Codex and Antigravity accounts. The sid
 
 ## Conversations
 - Right-click a conversation row: "Rename", "Pin" or "Unpin", "Export" (Markdown), "Move to group" (Chat), "Move to project" (an unarchived chat, when projects exist), "Archive" or "Unarchive", "Delete".
-- An archived conversation leaves the sidebar lists. Find it with the "Search or command…" field (Ctrl+K), marked "archived", or with "Search" (the arrow beside the field); "Unarchive" in its row menu brings it back.
+- An archived conversation leaves the sidebar lists; find it with Ctrl+K (marked "archived") or "Search", and "Unarchive" it from its row menu.
 - "New group" (the plus beside the Chat history list) holds instructions and files for every chat in it.
 - Right-click an answer to copy it, retry with another model or "New conversation from here" (a copy up to that answer). Right-click your own message for "Go back before this message": it restores files, conversation or both. A stronger retry is offered under an answer whose last check failed or whose code changed unchecked; a button there continues in the AI's own terminal.
 - "Quick question" (Ctrl+;, or /btw in the box) asks about it without interrupting the agent.
@@ -31,6 +31,7 @@ Open with Ctrl+, or the sidebar's "Settings" gear; Esc goes back. Groups: Prefer
 - "Browser": "Blocked sites" (sites it never opens).
 - "Projects and Git": each project's "Checks" and "A separate copy for each conversation".
 - "Notifications": "Notify me" and "Play a sound".
+- "Voice": language, microphone, speech models, your words. Local.
 - "Privacy": "Let the AI see other windows" (off; only the person turns it on) and "Kept out of reach"; AI tool logins are never read.
 
 Permission modes: "Ask" (every change waits for OK), "Accept edits" (edits run, commands may ask), "Plan" (plans, changes wait), "Auto" (the AI's own reviewer approves safe actions), "Full access" (the default: no cards, the whole computer). A change applies from the next message. "Reply style": "AI's own way", "Short", "Explained" or "My own words". "Web search" is "Off" or "Live" (Codex also has a cached copy).
@@ -39,10 +40,10 @@ Permission modes: "Ask" (every change waits for OK), "Accept edits" (edits run, 
 Filters: "All", "Skills", "Tool servers", "Installed". Open a card and use "Install", "Remove" (with "Undo") and the "Available to agents" switch. The agent picks an installed skill when the task fits; nothing updates by itself. Tool servers need Node.js and run only in "Full access".
 
 ## Models, quota, updates
-Auto chooses among the three accounts by quota left. The conversation keeps them; Auto may move up once when an easy first message (a greeting) is followed by a harder one. A stronger retry after a failed check runs as a new branch. Out of included quota, a card offers the other subscription, waiting, or paid credits only if the person agrees. Faber updates itself, then shows what's new.
+Auto chooses among the three accounts by quota left. Auto may move up once when an easy first message (a greeting) is followed by a harder one. Out of included quota, a card offers the other subscription, waiting, or paid credits only if the person agrees. Faber updates itself, then shows what's new.
 
 ## Keys
-Ctrl+N new conversation; Ctrl+K search and commands; Ctrl+F find; Ctrl+, Settings; Ctrl+. running list; Ctrl+; quick question; Ctrl+Shift+D changes; Ctrl+Shift+B Faber's browser; Ctrl+1, Ctrl+2, Ctrl+3 Chat, Projects, Catalog; Ctrl+M model menu; Alt+Up, Alt+Down other conversation; Ctrl+B focus mode (hides the side columns); Shift+F10 menu of what has focus; ? lists them outside a text box. Browser tabs: Ctrl+T new, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1–9 switch, Ctrl+L address. Ctrl is Strg in German and Command on a Mac.
+Ctrl+N new conversation; Ctrl+K search and commands; Ctrl+F find; Ctrl+, Settings; Ctrl+. running list; Ctrl+; quick question; Ctrl+Shift+D changes; Ctrl+Shift+B Faber's browser; Ctrl+Shift+Space dictate (hold, or tap); Ctrl+1, Ctrl+2, Ctrl+3 Chat, Projects, Catalog; Ctrl+M model menu; Alt+Up, Alt+Down other conversation; Ctrl+B focus mode (hides the side columns); Shift+F10 menu of what has focus; ? lists them outside a text box. Browser tabs: Ctrl+T new, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1–9 switch, Ctrl+L address. Ctrl is Strg in German and Command on a Mac.
 
 ## What Faber does not do
 Connect your Claude Code, Codex or Antigravity account. Antigravity answers in Ask and Full access. Auto uses it with a confirmed subscription and quota available. There is no Faber account, cloud sync, or admin feature. There is no help page: questions go to a conversation like this one. There is no phone app. History stays on this PC and telemetry is off.
@@ -57,6 +58,7 @@ Pinned | Fixadas | Fijadas | Épinglées | Angeheftet
 Today | Hoje | Hoy | Aujourd'hui | Heute
 This week | Esta semana | Esta semana | Cette semaine | Diese Woche
 Earlier | Antes | Antes | Plus tôt | Früher
+Voice | Voz | Voz | Voix | Sprache
 Settings | Configurações | Ajustes | Réglages | Einstellungen
 Rename | Mudar o nome | Cambiar el nombre | Renommer | Umbenennen
 Pin | Fixar | Fijar | Épingler | Anheften

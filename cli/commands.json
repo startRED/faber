@@ -4342,6 +4342,179 @@
     "reach": "person"
   },
   {
+    "name": "dictation_status",
+    "args": [
+      [
+        "appLanguage",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "appLanguage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "appLanguage"
+      ],
+      "type": "object"
+    },
+    "kind": "read",
+    "reach": "person",
+    "about": "Voice input: whether the speech kit and each model are here, which one Faber would load on this computer, and what is loaded now."
+  },
+  {
+    "name": "dictation_start",
+    "args": [
+      [
+        "appLanguage",
+        "String"
+      ],
+      [
+        "hints",
+        "Vec<String>"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "appLanguage": {
+          "type": "string"
+        },
+        "hints": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "appLanguage",
+        "hints"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Starts a dictation: loads the speech model if none is loaded and opens a session. `hints` are names the recogniser should expect."
+  },
+  {
+    "name": "dictation_piece",
+    "args": [
+      [
+        "session",
+        "String"
+      ],
+      [
+        "seq",
+        "u64"
+      ],
+      [
+        "pcm",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "pcm": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "seq",
+        "pcm"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "One closed piece of speech (16 kHz mono 16-bit samples as base64): its text, or nothing heard."
+  },
+  {
+    "name": "dictation_end",
+    "args": [
+      [
+        "session",
+        "String"
+      ],
+      [
+        "release",
+        "bool"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "release": {
+          "type": "boolean"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "release"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "A dictation ended or was cancelled. The model stays loaded for a few minutes unless `release`."
+  },
+  {
+    "name": "dictation_model_install",
+    "args": [
+      [
+        "id",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Downloads a speech model from its own repository after the person agreed; it must match its pinned digests."
+  },
+  {
+    "name": "dictation_model_remove",
+    "args": [
+      [
+        "id",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Removes a downloaded speech model."
+  },
+  {
     "name": "tools_install",
     "args": [
       [
