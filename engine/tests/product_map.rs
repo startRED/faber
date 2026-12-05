@@ -46,7 +46,6 @@ fn settings_keys() -> Vec<String> {
         see_other_windows: Some(true),
         programs_out_of_reach: Some(Vec::new()),
         show_assumptions: Some(true),
-        dictation: Some(Default::default()),
     };
     serde_json::to_value(every).unwrap().as_object().unwrap().keys().cloned().collect()
 }

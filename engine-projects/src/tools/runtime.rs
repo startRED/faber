@@ -192,13 +192,6 @@ fn command(root: &Path, runtime: &Runtime) -> PathBuf {
     root.join(path)
 }
 
-/// The interpreter of an installed Python runtime, after the check that guards the runtime's first use: Faber's own use of the
-/// speech kit (dictation) runs only what the catalog pinned.
-pub fn interpreter(dir: &Path, item: &Item) -> Option<PathBuf> {
-    let runtime = item.runtime.as_ref()?;
-    (runtime.kind == Kind::Python && verify_cached(dir, item)).then(|| command(dir, runtime))
-}
-
 fn checked(path: &Path, sha256: &str, size: u64) -> bool {
     check_file(path, sha256, size).unwrap_or(false)
 }

@@ -11,7 +11,6 @@ import { openShortcuts } from './Shortcuts.tsx';
 import { ModelMenu } from './ModelMenu.tsx';
 import { availableChoice, modelOptions, vendorName } from './models.ts';
 import { ProjectsSection } from './ProjectSettings.tsx';
-import { VoiceSettings } from './VoiceSettings.tsx';
 import { showPictureChanges, setShowPictureChanges } from './picture-diff.ts';
 import { Recents } from './Recents.tsx';
 import { ReportProblem } from './ReportProblem.tsx';
@@ -32,7 +31,6 @@ const GROUPS = [
   ['set.nav.tools', [
     ['browser', 'set.nav.browser', 'globe'],
     ['projects', 'set.projects', 'folder'],
-    ['voice', 'set.voice', 'mic'],
   ]],
   ['set.nav.app', [
     ['notifications', 'set.nav.notifications', 'bell'],
@@ -423,9 +421,6 @@ export function Settings(props: Props) {
               <Group><Toggle id="set-picture-changes" label={t('beforeAfter.showChanges')} checked={showPictureChanges()} onChange={setShowPictureChanges} /></Group>
               <ProjectsSection projects={props.projects ?? []} />
             </div>
-          </Match>
-          <Match when={section() === 'voice'}>
-            <VoiceSettings saved={props.saved} onSave={save} onError={props.onError} />
           </Match>
           <Match when={section() === 'privacy'}>
             {/* The key (task 303): off by default and only the person's (PERSON_SETTINGS). Once on, the permission mode still decides. */}

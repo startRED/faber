@@ -37,6 +37,5 @@ export default defineConfig({
   css: { postcss: { plugins: [woff2OnlyPlugin()] } },
   clearScreen: false,
   server: { port: 5173, strictPort: true },
-  // The capture worklet (ui/capture-worklet.js) is loaded by address, and the page's CSP has no data: scripts: never inline it.
-  build: { outDir: '../dist', emptyOutDir: true, target: 'es2023', assetsInlineLimit: (file) => (file.endsWith('capture-worklet.js') ? false : undefined) },
+  build: { outDir: '../dist', emptyOutDir: true, target: 'es2023' },
 });
