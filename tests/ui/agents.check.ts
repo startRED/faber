@@ -9,7 +9,7 @@ import { Running } from '../../ui/Running.tsx';
 import { Thread } from '../../ui/Thread.tsx';
 import { workStatus } from '../../ui/background.ts';
 import { agentReport, agentState, agentSteps, helperNumbers, helpersAtWork, sameTools } from '../../ui/worklog.ts';
-import { check, deepEqual, equal, ok } from './check.ts';
+import { check, deepEqual, equal, frames, ok } from './check.ts';
 import { stateKind } from '../../ui/icons/kinds.tsx';
 
 // The subagents the agent starts show as steps in its reply (R161; docs/product-map.md, "Subagent step").
@@ -271,6 +271,9 @@ check('subagent in the column: a nested handoff opens its own session and return
 check('subagent step: a running helper is its own row in the reply, apart from the agent’s own steps, and opens in the running column', async () => {
   useLanguage('en');
   const root = document.createElement('div');
+  // On screen, measured after a frame: until then WebKit skips the reply (`.ai` has content-visibility: auto), lays it out
+  // at its 240 px placeholder and stretches the row to fill it (69.9 px in WebKit, 40.8 px drawn; macOS saw 69.5, 62.125).
+  root.style.cssText = 'position:fixed;left:0;right:0;top:0';
   document.body.append(root);
   const [message, setMessage] = createSignal<Message>({ id: 'sub', role: 'assistant', at: 0, status: 'streaming', text: '', tools: [OWN, AGENT, GREP] });
   const dispose = render(
@@ -285,12 +288,10 @@ check('subagent step: a running helper is its own row in the reply, apart from t
     equal(row().querySelector('b')!.textContent, 'Find file defining load_config');
     equal(row().querySelector('.agent-meta')!.textContent, 'Explore · working · 1 step');
     ok(row().querySelector('.agent-now')?.textContent?.includes('load_config'), 'the main thread shows the helper current task');
-    // macOS measured 69.5 then 62.125 here while Windows holds: say what each part of the row measured.
-    const parts = () => [...row().children].map((el) => `${el.className}:${el.getBoundingClientRect().height.toFixed(2)}`).join(' ') + ` offset:${row().offsetHeight}`;
+    await frames();
     const workingHeight = row().getBoundingClientRect().height;
-    const workingParts = parts();
     setMessage({ ...message(), tools: [OWN, AGENT, { ...GREP, ok: true }] });
-    equal(row().getBoundingClientRect().height, workingHeight, `the row keeps its height between observed tool steps (working ${workingParts}; after ${parts()})`);
+    equal(row().getBoundingClientRect().height, workingHeight, 'the row keeps its height between observed tool steps');
     ok(row().querySelector('.agent-now')?.textContent?.includes(t('agent.done')), 'the latest completed step is labelled honestly');
     root.style.width = '420px';
     setMessage({ ...message(), tools: [OWN, AGENT, { ...GREP, id: 'g2', input: { pattern: 'load_config ' + 'long-path/'.repeat(30) }, ok: true }] });
