@@ -16,6 +16,8 @@ export const openShortcuts = () => {
 };
 /** Whether the list is open, so the Ctrl+K box waits until it closes. */
 export const shortcutsOpen = open;
+/** Closes the list without moving focus: for a check that opened it with no list mounted to answer Esc. */
+export const closeShortcuts = () => setOpen(false);
 
 const TYPING = 'textarea, input, select, [contenteditable]';
 const GROUPS = [

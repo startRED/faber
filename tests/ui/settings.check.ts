@@ -15,6 +15,7 @@ import { ptBR } from '../../ui/locales/pt-BR.ts';
 import { useLanguage } from '../../ui/i18n.ts';
 import { accountLine, seedQuotas, usageRows } from '../../ui/sidebar.ts';
 import { forgetSection, Settings } from '../../ui/Settings.tsx';
+import { closeShortcuts } from '../../ui/Shortcuts.tsx';
 import { MovingTools } from '../../ui/MovingTools.tsx';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
 
@@ -1422,6 +1423,9 @@ check('settings keyboard traversal: entry, reading order, hidden controls and vi
     opener.remove();
     useLanguage('en');
     forgetSection();
+    // The walk clicks every navigation entry, Shortcuts too, and no list is mounted here to close it: left open, the next
+    // App drew it and its Tab trap took focus from the sidebar's (macOS, shell: changing work area).
+    closeShortcuts();
     if (motion === undefined) delete document.documentElement.dataset.motion;
     else document.documentElement.dataset.motion = motion;
   }
