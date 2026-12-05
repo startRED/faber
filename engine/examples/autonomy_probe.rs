@@ -166,7 +166,7 @@ async fn observe(
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // This example never sends a turn through a pay-per-use environment.
-    if claude_env_billed(std::env::vars_os().map(|(name, _)| name)) {
+    if claude_env_billed(std::env::vars_os()) {
         return Err("a usage-billed environment is not supported by the live probe".into());
     }
     tokio::time::timeout(Duration::from_secs(240), run()).await.map_err(|_| "probe exceeded 240 seconds")?

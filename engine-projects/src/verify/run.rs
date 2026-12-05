@@ -82,6 +82,10 @@ impl Runner for Real {
             .current_dir(&spec.cwd)
             .envs(crate::proc::build_budget())
             .envs(spec.env.iter().map(|(k, v)| (k, v)));
+        // A check runs as in the person's own terminal, never as a tool of the Claude Code session Faber came from.
+        for name in crate::signals::CLAUDE_SESSION_VARS {
+            cmd.env_remove(name);
+        }
         let p = crate::proc::spawn_check(cmd, spec.memory)?;
         // Nothing is ever typed into a check.
         drop(p.stdin);

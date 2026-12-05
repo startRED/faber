@@ -299,7 +299,7 @@ async fn run() {
             let cli = find_cli("claude").expect("claude is not installed");
             let status = faber_engine::account::claude_account(&cli, &spawner(&cli), &probe.dir, Duration::from_secs(20)).await;
             assert!(status.is_some_and(|s| s.billing == Some(Billing::Subscription)), "subscription billing must be confirmed");
-            assert!(!faber_engine::signals::claude_env_billed(std::env::vars_os().map(|(name, _)| name)), "a billing override is present");
+            assert!(!faber_engine::signals::claude_env_billed(std::env::vars_os()), "a billing override is present");
             let mut snap = Snap { billing: Billing::Subscription, paid_fallback: true, ..Snap::default() };
             let (mut first, mut last): (Windows, Windows) = (vec![], vec![]);
             let (mut own, mut baseline_cost) = (0.0, 0.0);

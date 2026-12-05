@@ -110,10 +110,20 @@ fn claude_provider_and_environment_overrides_are_billed_per_use() {
         status.as_object_mut().unwrap().extend(field.as_object().unwrap().clone());
         assert_eq!(claude_plan(&status.to_string()).billing, Some(Billing::UsageBilled));
     }
+    let var = |name: &str, value: &str| (name.into(), value.into());
     for name in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"] {
-        assert!(claude_env_billed([name.into()]));
+        assert!(claude_env_billed([var(name, "x")]));
     }
-    assert!(!claude_env_billed(["PATH".into(), "FABER_DATA_DIR".into()]));
+    assert!(!claude_env_billed([var("PATH", "x"), var("FABER_DATA_DIR", "x")]));
+    // Faber opened from a Claude Code session inherits its default address and session marks: still the subscription.
+    let session = [var("CLAUDECODE", "1"), var("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")];
+    for url in ["https://api.anthropic.com", "https://api.anthropic.com/", " HTTPS://API.ANTHROPIC.COM "] {
+        assert!(!claude_env_billed(session.iter().cloned().chain([var("ANTHROPIC_BASE_URL", url)])), "{url}");
+    }
+    // Any other address is a gateway or proxy the person set, billed as it bills.
+    for url in ["http://127.0.0.1:8080", "https://gateway.example.com", "https://api.anthropic.com.example.com"] {
+        assert!(claude_env_billed([var("ANTHROPIC_BASE_URL", url)]), "{url}");
+    }
 }
 
 #[test]

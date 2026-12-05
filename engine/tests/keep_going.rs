@@ -704,7 +704,38 @@ async fn with_the_picked_ai_out_the_next_turn_goes_to_another_ai_that_has_room()
     support::until("Codex was never started", || bins.lock().unwrap().iter().any(|b| b == "codex")).await;
     assert!(bins.lock().unwrap().iter().any(|b| b == "codex"), "Codex was started: {:?}", bins.lock().unwrap());
     assert!(c.keep_going.as_ref().is_some_and(|k| k.waiting.is_none()));
+    let reason = c.messages.last().and_then(|m| m.reason.clone()).unwrap_or_default();
+    assert!(matches!(reason.as_str(), "reason.moved.full" | "reason.moved.summary"), "{reason}");
     assert!(halts(&mut rx).is_empty());
+    engine.shutdown();
+}
+
+#[tokio::test]
+async fn an_ai_it_may_not_spend_on_moves_the_work_saying_so_and_never_that_its_quota_ran_out() {
+    for (billing, said) in [
+        (faber_engine::budget::Billing::UsageBilled, ["reason.moved.billed.full", "reason.moved.billed.summary"]),
+        // Billing not confirmed yet is not "billed per use".
+        (faber_engine::budget::Billing::Unknown, ["reason.moved.full", "reason.moved.summary"]),
+    ] {
+        moved_for_billing(billing, said).await;
+    }
+}
+
+async fn moved_for_billing(billing: faber_engine::budget::Billing, said: [&str; 2]) {
+    let (dir, project) = (support::DataFolder::new(), support::work_folder());
+    let (engine, _rx, mut pipe, id, bins) = started_on(&dir, project.path(), &[Vendor::Claude, Vendor::Codex]).await;
+    answers(&mut pipe, "One done.", true).await;
+    until(&engine, &id, idle).await;
+    // Claude has room, but its login now reads as billed per use: unattended work goes to Codex for that reason alone.
+    let billed = faber_engine::signals::Signals { billing: Some(billing), ..Default::default() };
+    engine.note_account_events(Vendor::Claude, vec![faber_engine::events::EngineEvent::Signals(billed)]);
+    engine.keep_going(&id, true).unwrap();
+    let c = until(&engine, &id, |c| c.messages.last().is_some_and(|m| m.vendor == Some(Vendor::Codex))).await;
+    support::until("Codex was never started", || bins.lock().unwrap().iter().any(|b| b == "codex")).await;
+    let last = c.messages.last().unwrap();
+    assert_eq!(last.moved_from, Some(Vendor::Claude));
+    let reason = last.reason.clone().unwrap_or_default();
+    assert!(said.contains(&reason.as_str()), "{billing:?}: {reason}");
     engine.shutdown();
 }
 

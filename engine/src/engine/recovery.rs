@@ -385,10 +385,23 @@ impl Core {
     }
 
     fn resume_move(&mut self, id: &str, reply: &str, pick: Pick, text: String, summary: bool) {
+        // An AI billed per use still has its quota: the move says why it really happened. Billing not confirmed yet is not
+        // "billed", and keeps the quota wording.
+        let from = self.convs.get(id).and_then(|c| c.messages.last()).and_then(|m| m.vendor);
+        let billed =
+            from.is_some_and(|v| self.ledger.of(v).billing == Billing::UsageBilled || (v == Vendor::Claude && self.opts.claude_env_billed));
         if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.last_mut()) {
             m.moved_from = m.vendor;
             m.moved_from_model = m.model.clone();
-            m.reason = Some(if summary { "reason.moved.summary" } else { "reason.moved.full" }.into());
+            m.reason = Some(
+                match (billed, summary) {
+                    (true, true) => "reason.moved.billed.summary",
+                    (true, false) => "reason.moved.billed.full",
+                    (false, true) => "reason.moved.summary",
+                    (false, false) => "reason.moved.full",
+                }
+                .into(),
+            );
             m.acts.push(crate::act::FaberAct::recovery("act.recovery.moved", Some(pick.vendor)));
         }
         if self.start(id, reply, &pick, text, vec![], false).is_err() {

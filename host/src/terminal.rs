@@ -34,7 +34,7 @@ pub fn open(cmd: &TerminalCommand) -> io::Result<()> {
     let hidden = std::env::var("FABER_HIDDEN").is_ok_and(|v| v == "1");
     if hidden {
         let mut command = Command::new(&cmd.command);
-        command.args(&cmd.args).current_dir(&cmd.cwd);
+        own_session(&mut command).args(&cmd.args).current_dir(&cmd.cwd);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -53,7 +53,7 @@ pub fn open(cmd: &TerminalCommand) -> io::Result<()> {
         use std::os::windows::process::CommandExt;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         // `start` gives the CLI a console of its own; raw_arg keeps cmd's quoting exactly as written.
-        Command::new("cmd.exe")
+        own_session(&mut Command::new("cmd.exe"))
             .raw_arg(format!("/c start \"Faber\" {quoted}"))
             .current_dir(&cmd.cwd)
             .creation_flags(DETACHED_PROCESS)
@@ -65,14 +65,23 @@ pub fn open(cmd: &TerminalCommand) -> io::Result<()> {
         std::fs::write(&script, format!("#!/bin/sh\ncd {} && exec {quoted}\n", sh_quote(&cmd.cwd.to_string_lossy())))?;
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))?;
-        Command::new("open").args(["-a", "Terminal"]).arg(&script).spawn()?;
+        own_session(&mut Command::new("open")).args(["-a", "Terminal"]).arg(&script).spawn()?;
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         let _ = quoted;
-        Command::new("x-terminal-emulator").arg("-e").arg(&cmd.command).args(&cmd.args).current_dir(&cmd.cwd).spawn()?;
+        own_session(&mut Command::new("x-terminal-emulator")).arg("-e").arg(&cmd.command).args(&cmd.args).current_dir(&cmd.cwd).spawn()?;
     }
     Ok(())
+}
+
+/// A CLI opened in a terminal (a sign-in, a conversation continued there) is its own session, never part of the Claude Code
+/// session Faber may have been opened from.
+fn own_session(command: &mut Command) -> &mut Command {
+    for name in faber_engine::signals::CLAUDE_SESSION_VARS {
+        command.env_remove(name);
+    }
+    command
 }
 
 /// One POSIX shell word for any text: inside single quotes nothing is special, and a quote itself is closed, escaped and
@@ -86,6 +95,15 @@ fn sh_quote(text: &str) -> String {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_terminal_never_gets_the_marks_of_a_claude_code_session() {
+        let mut command = Command::new("claude");
+        own_session(&mut command);
+        for name in faber_engine::signals::CLAUDE_SESSION_VARS {
+            assert_eq!(command.get_envs().find(|(key, _)| *key == name).map(|(_, v)| v), Some(None), "{name}");
+        }
+    }
 
     fn cmd(args: &[&str]) -> TerminalCommand {
         TerminalCommand {

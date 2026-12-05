@@ -130,18 +130,37 @@ pub fn claude_plan(output: &str) -> Signals {
     Signals { plan, billing: Some(billing), ..Signals::default() }
 }
 
-/// Presence alone is enough; credential values are never inspected or kept.
-pub fn claude_env_billed(names: impl IntoIterator<Item = std::ffi::OsString>) -> bool {
-    const OVERRIDES: [&str; 6] = [
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "CLAUDE_CODE_USE_BEDROCK",
-        "CLAUDE_CODE_USE_VERTEX",
-        "CLAUDE_CODE_USE_FOUNDRY",
-        "ANTHROPIC_BASE_URL",
-    ];
-    names.into_iter().any(|name| OVERRIDES.iter().any(|expected| name.to_string_lossy().eq_ignore_ascii_case(expected)))
+/// Whether the environment sends Claude Code's requests somewhere billed per use. Presence alone is enough for a key, a token
+/// or a provider switch, and their values are never inspected or kept. The address is read, because a Claude Code session
+/// passes its own `ANTHROPIC_BASE_URL` (the default endpoint) to every program started from it: that address bills nothing.
+pub fn claude_env_billed(vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>) -> bool {
+    const OVERRIDES: [&str; 5] =
+        ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"];
+    vars.into_iter().any(|(name, value)| {
+        let name = name.to_string_lossy();
+        OVERRIDES.iter().any(|expected| name.eq_ignore_ascii_case(expected))
+            || (name.eq_ignore_ascii_case("ANTHROPIC_BASE_URL") && !default_endpoint(&value.to_string_lossy()))
+    })
 }
+
+/// `https://api.anthropic.com`, with or without a trailing slash: the address Claude Code uses when none is set.
+fn default_endpoint(url: &str) -> bool {
+    url.trim().trim_end_matches('/').eq_ignore_ascii_case("https://api.anthropic.com")
+}
+
+/// What a Claude Code session sets for the programs it starts, naming that session. A CLI Faber starts is its own session,
+/// so it never gets these: with them it would report to, or refuse to run inside, a session that is not Faber's.
+pub const CLAUDE_SESSION_VARS: [&str; 9] = [
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_HOST_SESSION_ID",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_EXECPATH",
+];
 
 /// What `claude -p /usage` printed: a local command that asks no model anything. Its text has one line per window ("Current
 /// session: 10% used · resets Oct 14, 11:29pm (America/Fortaleza)"); only the two vendor-wide windows are read, as

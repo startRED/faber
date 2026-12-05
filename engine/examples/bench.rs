@@ -1000,7 +1000,7 @@ async fn main() -> Result<(), Failure> {
     if (options.plain == Vendor::Claude
         || options.vendors.contains(&Vendor::Claude)
         || (judges.contains_key(&Vendor::Claude) && pinned != Some("codex")))
-        && faber_engine::signals::claude_env_billed(std::env::vars_os().map(|(name, _)| name))
+        && faber_engine::signals::claude_env_billed(std::env::vars_os())
     {
         return Err("an environment variable would bill Claude Code per use; the benchmark runs on the subscription only".into());
     }

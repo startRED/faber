@@ -44,7 +44,7 @@ pub(super) async fn run(mut options: Options) -> Result<(), Failure> {
     if options.dry_run {
         return Ok(());
     }
-    if faber_engine::signals::claude_env_billed(std::env::vars_os().map(|(name, _)| name)) {
+    if faber_engine::signals::claude_env_billed(std::env::vars_os()) {
         return Err("an environment variable would bill Claude Code per use; the benchmark runs on subscriptions only".into());
     }
     let node = find_cli("node").ok_or("node is not on PATH")?;

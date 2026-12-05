@@ -390,6 +390,10 @@ pub fn marked(bin: &str, args: &[String], cwd: &Path) -> Command {
         .env_remove("FABER_CONVERSATION")
         // A build an agent runs shares the PC's processor budget with every other build.
         .envs(build_budget());
+    // Faber opened from a Claude Code session must not hand that session's marks to the CLIs it starts.
+    for name in crate::signals::CLAUDE_SESSION_VARS {
+        cmd.env_remove(name);
+    }
     IDENTITY.with(|current| {
         if let Some(identity) = current.borrow().as_ref()
             && let Some(token) = &identity.token
@@ -1298,6 +1302,14 @@ mod tests {
         assert_eq!(env.get(std::ffi::OsStr::new("FABER_AGENT_TOKEN")).copied(), Some(std::ffi::OsStr::new("test-key")));
         assert_eq!(env.get(std::ffi::OsStr::new("FABER_AGENT_AUTH")).copied(), Some(std::ffi::OsStr::new("test-key")));
         assert_eq!(env.get(std::ffi::OsStr::new("FABER_CONVERSATION")).copied(), Some(std::ffi::OsStr::new("one")));
+    }
+
+    #[test]
+    fn a_child_never_gets_the_marks_of_a_claude_code_session() {
+        let cmd = marked("claude", &[], Path::new("."));
+        for name in crate::signals::CLAUDE_SESSION_VARS {
+            assert_eq!(cmd.as_std().get_envs().find(|(key, _)| *key == name).map(|(_, v)| v), Some(None), "{name}");
+        }
     }
 
     #[test]

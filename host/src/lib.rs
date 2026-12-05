@@ -748,7 +748,7 @@ pub fn start(options: StartOptions, shell: Arc<dyn Shell>) -> std::io::Result<Ar
         clis: clis.clone(),
         spawn: real_spawner(),
         windows: cfg!(windows),
-        claude_env_billed: faber_engine::signals::claude_env_billed(std::env::vars_os().map(|(name, _)| name)),
+        claude_env_billed: faber_engine::signals::claude_env_billed(std::env::vars_os()),
         max_warm: 3,
         idle: Duration::from_secs(120),
         runtime: runtime.clone(),

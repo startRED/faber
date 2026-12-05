@@ -24,7 +24,11 @@ price and time. Sources read 2026-11-11: [Anthropic task guide](https://claude.d
 [OpenAI models](https://developers.openai.com/codex/models) and [reasoning](https://developers.openai.com/api/docs/guides/reasoning).
 
 Auto requires billing confirmed as a subscription before any user, router or summary request. The same quota gate
-checks every dispatch and rechecks waiting requests; plan checks spend no quota. Unknown billing is denied. The shell
+checks every dispatch and rechecks waiting requests; plan checks spend no quota. Unknown billing is denied. An API key,
+auth token, Bedrock, Vertex or Foundry switch, or an `ANTHROPIC_BASE_URL` other than the default endpoint in Faber's own
+environment makes Claude billed per use; the default endpoint a Claude Code session passes to Faber opened from it does
+not, and the CLIs Faber starts never inherit that session's marks (`CLAUDECODE`, its session ids). A turn moved because
+its AI may be billed per use says so, never that its quota ran out. The shell
 starts account watching before Auto, and the screen supplies the local UTC offset on start and each minute. Vendor-wide
 windows pace the whole shared account; family windows restrict only that family. Each 24-hour day started in a weekly
 window adds exactly one seventh of its quota to the cumulative allowance, measured from that window's reset. Unused quota
