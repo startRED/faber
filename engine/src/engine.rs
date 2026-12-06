@@ -4129,18 +4129,18 @@ impl Core {
                     // Full access is full (R564): what bypass mode still holds back (protected paths, a delete it finds risky,
                     // the person's own ask rules) is answered yes at once, on every CLI. Refusing it left the work undone behind
                     // a note with nothing to allow (five times in the owner's projects up to 2026-11-04).
-                    return self.auto_answer(conv, vec![Permission { request_id, tool, input, epoch: None }]);
+                    return self.auto_answer(conv, vec![Permission { request_id, tool, input, asked_at: None, epoch: None }]);
                 }
                 // Plan never takes a remembered grant: nothing may change under it without a card.
                 let plan = self.live.get(conv).is_some_and(|l| l.permissions == Permissions::Plan);
                 let allowed = !question && !plan && self.grant_stands(conv, &tool);
                 if allowed {
-                    return self.auto_answer(conv, vec![Permission { request_id, tool, input, epoch: None }]);
+                    return self.auto_answer(conv, vec![Permission { request_id, tool, input, asked_at: None, epoch: None }]);
                 }
                 let epoch = self.store.settings().grants_epoch;
                 let asked = question.then(|| request_id.clone());
                 if let Some(m) = self.turn(conv) {
-                    m.permissions.get_or_insert_default().push(Permission { request_id, tool, input, epoch });
+                    m.permissions.get_or_insert_default().push(Permission { request_id, tool, input, asked_at: Some(now()), epoch });
                 }
                 let _ = self.flush_transcript(conv);
                 self.weigh(conv);

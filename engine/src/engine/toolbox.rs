@@ -232,7 +232,8 @@ impl Core {
         if let Some(c) = self.convs.get_mut(conv) {
             c.bigger_offered = true;
             if let Some(m) = c.messages.iter_mut().find(|m| m.id == turn) {
-                let ask = Permission { request_id: call.clone(), tool: "AskUserQuestion".into(), input: card, epoch };
+                let ask =
+                    Permission { request_id: call.clone(), tool: "AskUserQuestion".into(), input: card, asked_at: Some(now()), epoch };
                 m.permissions.get_or_insert_default().push(ask);
             }
         }
@@ -350,7 +351,7 @@ impl Core {
         if remove {
             input["remove"] = true.into();
         }
-        let card = Permission { request_id: call.clone(), tool: change_tool(enabled, remove).into(), input, epoch };
+        let card = Permission { request_id: call.clone(), tool: change_tool(enabled, remove).into(), input, asked_at: Some(now()), epoch };
         if let Some(m) = self.turn(conv) {
             m.permissions.get_or_insert_default().push(card);
         }

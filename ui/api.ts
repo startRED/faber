@@ -173,6 +173,7 @@ export interface SameTool {
  * (thinking) is only what was added after that many UTF-16 units. `upsert` (`ui/opening.ts`) makes it whole again. */
 export type HeardMessage = Omit<Message, 'tools'> & { tools?: (ToolUse | SameTool)[]; toolsFrom?: number; textFrom?: number; thinkingFrom?: number };
 export interface Permission {
+  askedAt?: number;
   requestId: string;
   tool: string;
   input: unknown;
@@ -231,6 +232,7 @@ export interface Message {
   /** The engine's latest-reply needs-you state, shared with the running row and done card. */
   needsYou?: boolean;
   permissions?: Permission[];
+  replyChecks?: [string, boolean][];
   files?: { path: string; size: number }[];
   status?: Status;
   error?: string;
@@ -299,6 +301,7 @@ export interface Message {
 export interface PlanStep {
   text: string;
   state: 'pending' | 'active' | 'done';
+  files?: string[];
   evidence?: string;
   check?: string;
   conversation?: string;

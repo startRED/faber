@@ -109,6 +109,7 @@ impl Core {
                 request_id: asked.call.clone(),
                 tool: asked.tool().into(),
                 input: asked.input.clone(),
+                asked_at: Some(now()),
                 epoch: core.store.settings().grants_epoch,
             };
             if let Some(message) = core.turn(&conv) {

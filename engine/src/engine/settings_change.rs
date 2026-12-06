@@ -100,6 +100,7 @@ impl Core {
             request_id: asked.call.clone(),
             tool: api::SELF_WEB_SEARCH.into(),
             input: serde_json::json!({ "from": asked.from, "to": asked.to }),
+            asked_at: Some(now()),
             epoch: asked.epoch.clone(),
         };
         if let Some(message) = self.turn(conv) {
