@@ -32,7 +32,7 @@ check('keep going: the project composer offers it as a chip that says whether it
     await settle();
     deepEqual(asked, [true], 'a click turns it on');
     equal(chip()!.getAttribute('aria-pressed'), 'true', 'on, it says so');
-    equal(chip()!.title, t('composer.keepGoing.on'), 'and how it ends');
+    equal(chip()!.title, t('composer.keepGoing.onLater'), 'and, while a reply runs, when it starts');
     ok(root.querySelector('button.stop'), 'the same Stop ends a turn that runs on its own');
     setOn(undefined);
     await settle();

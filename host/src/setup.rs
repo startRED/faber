@@ -156,8 +156,9 @@ pub(crate) async fn check(h: &Host, vendor: String) -> Res<CheckResult> {
             // Short on purpose: the screen waits on this answer to show Connected, and a plan missed here is read again later.
             h.engine.check_plans(Duration::from_secs(5)).await;
         }
-        // The guide and the tutorial check again on every focus and step; the models are asked for only while Faber has none.
-        if let Some(codex) = updated.get(&Vendor::Codex).filter(|_| lock(&h.models).is_empty()) {
+        // The guide and the tutorial check again on every focus and step; the models are asked for only while Faber has none or
+        // has not read them for ten minutes (a reply on a model the list lacks makes the screen check).
+        if let Some(codex) = updated.get(&Vendor::Codex).filter(|_| h.models_stale()) {
             h.load_models(codex.clone(), h.data_dir.clone());
         }
         h.announce(&AppEvent::List);

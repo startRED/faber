@@ -275,6 +275,23 @@ check('details: project checks announce each result politely in plain words', as
   } finally { view.close(); }
 });
 
+check('details: the checks count is distinct commands by their latest result, not every run', async () => {
+  const run = (id: string, command: string, ok: boolean) => ({ id, name: 'Bash', input: { command }, check: true, ok });
+  const [list, setList] = createSignal<Message[]>([{ ...messages[0]!, status: 'streaming', text: 'Checking it.', tools: [
+    run('a', 'cargo test', false), run('b', 'cargo test', true), run('c', 'cargo test', true), run('d', 'npm run lint', false),
+  ] }]);
+  const view = mountThread(list, () => true);
+  try {
+    const region = view.host.querySelector('.tally-live')!;
+    ok(region.textContent!.includes(t('details.checked', { n: 2 })), 'three runs of one command and one other are two checks');
+    ok(region.textContent!.includes(t('details.checksFailed', { n: 1 })), 'only the latest result of each counts');
+    setList([{ ...list()[0]!, tools: [...list()[0]!.tools!, run('e', 'npm run lint', true)] }]);
+    await settle();
+    ok(!region.textContent!.includes(t('details.checksFailed', { n: 1 })), 'a pass after a failure clears it');
+    ok(region.textContent!.includes(t('details.checked', { n: 2 })));
+  } finally { view.close(); }
+});
+
 check('details: the project thread opens the real column, sharing changes, checks and follow controls', async () => {
   const before = { open: api.open, state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts, changes: api.changes, changePatch: api.changePatch };
   const storage = localStorage.getItem('faber.place');

@@ -1505,6 +1505,9 @@ pub struct Conversation {
     pub commands: BTreeMap<Vendor, Vec<Command>>,
     pub id: String,
     pub title: String,
+    /// The title is one Faber wrote, not the person's: only such a title follows the conversation when its subject moves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub titled_by_faber: bool,
     /// Marks a conversation as temporary; old records are ordinary conversations.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub temporary: bool,

@@ -941,7 +941,7 @@ export const en = {
   "terminal.ended": "The shell ended (code {code}).",
   "terminal.tabOpen": "a terminal is open",
   "terminal.set.shell": "Shell",
-  "terminal.set.shellHint": "The shell the Terminal tab opens. It starts in the conversation's folder.",
+  "terminal.set.shellHint": "The shell the Terminal tab opens. It starts in the conversation's folder. A terminal already open keeps its shell.",
   "terminal.set.fontSize": "Text size",
   "terminal.set.scrollback": "Scrollback",
   "terminal.set.scrollbackHint": "Lines kept to scroll back. Each one uses a little memory while a terminal is open.",
@@ -3201,6 +3201,7 @@ export const en = {
   'notes.475.better': "Auto now picks each reply's model by what you're doing: the strongest for planning, a lighter one for carrying on.",
   'notes.476.better': 'During long work you see on the map what is happening now and when it was last updated; earlier phases fold into one line.',
   'notes.477.new': 'The map, before and after, and the team are now kept current by the AI under the newest reply, and what Faber itself saw is marked apart from what the AI says.',
+  'notes.478.better': "What Faber shows now matches what is true: a stricter access choice asks before it stops a running reply, settings that apply later say so, the checks count counts each check once, and a chat's title follows it when the subject changes.",
   'update.checking': 'Looking for an update…',
   'set.updateCheck': "Check for updates",
   'set.updateCheckNow': "Check now",
@@ -3437,6 +3438,14 @@ export const en = {
   "set.voice.wordsAdd": "Add",
   "set.voice.wordsRemove": "Remove {word}",
   "set.voice.wordsEmpty": "No words yet.",
+  "access.stopAsk": { one: "This stops the reply working now, so the stricter choice applies at once.", other: "This stops the {n} replies working now, so the stricter choice applies at once." },
+  "access.stopKeep": "Keep it as it was",
+  "access.stopApply": "Stop and apply",
+  "access.laterWhenRunning": "A looser choice reaches a reply under way only from its next reply. A stricter one stops the replies under way, after asking.",
+  "set.startsFresh": "Conversations open now start fresh on their next reply, which can be a little slower.",
+  "set.languageHint": "The screen's words. Replies follow the language each message is written in.",
+  "composer.keepGoing.onLater": "Starts when this reply ends. Stop ends it.",
+  "model.gone": "{model} is no longer offered. Auto picks for now.",
 } as const;
 
 export type Key = keyof typeof en;

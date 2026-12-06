@@ -567,6 +567,7 @@ fn seed(dir: &Path, long: bool) -> Conversation {
     answer.model = Some("claude-opus-5-5".into());
     answer.reason = Some("reason.route.chat.hard".into());
     let c = Conversation {
+        titled_by_faber: false,
         temporary: false,
         temporary_attachments: vec![],
         follow_ups: vec![],

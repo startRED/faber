@@ -10,6 +10,8 @@ interface ConversationModels {
   autoReply?: ReturnType<typeof autoDecision>;
   /** The reply under way, if any: a choice it does not match applies from the next reply. */
   running?: { vendor?: Vendor; model?: string; effort?: string; reason?: string };
+  /** The model the conversation had that this account no longer offers: Auto stands in for it. */
+  gone?: string;
   openAccounts: () => void;
   checkAccounts?: () => void;
 }
@@ -136,6 +138,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
       <Icon name="down" small />
     </button>
     <Show when={later()}><span class="model-next" role="status">{t('model.nextReply')}</span></Show>
+    <Show when={props.conversation?.gone}>{(model) => <span class="model-next" role="status">{t('model.gone', { model: prettyModel(model()) })}</span>}</Show>
     <Show when={open()}>
       <div ref={(el) => (panel = el)} id={id} popover="auto" class="model-menu" classList={{ 'conversation-model-menu': !!props.conversation }} role="dialog" aria-label={menuLabel()}
         onToggle={(e) => {

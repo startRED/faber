@@ -6402,6 +6402,7 @@ impl Core {
             commands: BTreeMap::new(),
             id,
             title: String::new(),
+            titled_by_faber: false,
             temporary: false,
             temporary_attachments: vec![],
             choice: None,
@@ -6556,6 +6557,7 @@ impl Core {
         };
         if c.title.is_empty() {
             c.title = title::fallback(&req.text, self.store.settings().language.as_deref().unwrap_or("en"));
+            c.titled_by_faber = true;
         }
         let data_dir = self.opts.data_dir.clone();
         let joining_late = !c.temporary
@@ -6720,6 +6722,9 @@ impl Core {
                         if let Some((read, _)) = &verdict {
                             if let Some(title) = &read.title {
                                 core.apply_one_read_title(&conv, title);
+                                if read.new_subject {
+                                    core.retitle_on_new_subject(&conv, title);
+                                }
                             }
                             core.last_reads.insert(conv.clone(), read.clone());
                         }
@@ -7039,6 +7044,7 @@ impl Core {
         let title: String = title.chars().filter(|ch| !unseen(*ch)).collect::<String>().trim().chars().take(120).collect();
         if !title.is_empty() {
             c.title = title;
+            c.titled_by_faber = false;
         }
         self.save(id);
         self.list_changed();
