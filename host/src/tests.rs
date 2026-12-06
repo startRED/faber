@@ -1104,33 +1104,10 @@ mod faber_tool {
             ("save_settings", json!({"patch": {"permissions": "ask"}})),
             ("save_settings", json!({"patch": {"faberTrust": true}})),
             ("save_settings", json!({"patch": {"userHooks": true, "language": "de"}})),
-            ("save_settings", json!({"patch": {"dictation": {"words": ["steer"], "model": "medium"}}})),
-            ("dictation_status", json!({"appLanguage": "en"})),
-            ("dictation_start", json!({"appLanguage": "en", "hints": []})),
-            ("dictation_piece", json!({"session": "s", "seq": 0, "pcm": ""})),
-            ("dictation_end", json!({"session": "s", "release": false})),
-            ("dictation_model_install", json!({"id": "base"})),
-            ("dictation_model_remove", json!({"id": "base"})),
         ] {
             assert_eq!(host.dispatch_as(&agent, command, args.clone()).await.unwrap_err().key, "error.reach.person", "{command} {args}");
         }
         assert!(lock(&host.asks).pending().is_empty());
-        // The terminal is not the screen either: nothing of voice answers a person at a command line.
-        for (command, args) in [
-            ("dictation_status", json!({"appLanguage": "en"})),
-            ("dictation_start", json!({"appLanguage": "en", "hints": []})),
-            ("dictation_piece", json!({"session": "s", "seq": 0, "pcm": ""})),
-            ("dictation_end", json!({"session": "s", "release": true})),
-            ("dictation_model_install", json!({"id": "base"})),
-            ("dictation_model_remove", json!({"id": "base"})),
-            ("save_settings", json!({"patch": {"dictation": {"language": "pt"}}})),
-        ] {
-            assert_eq!(
-                host.dispatch_as(&Caller::Person, command, args.clone()).await.unwrap_err().key,
-                "error.reach.person",
-                "{command} {args}"
-            );
-        }
         for (command, args) in [
             ("remove_chat_group", json!({"id": "g1"})),
             ("remove_project", json!({"id": "p1"})),

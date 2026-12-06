@@ -10,7 +10,6 @@ compile_error!("the `test-hooks` feature is for debug test builds only; it must 
 #[cfg(windows)]
 mod legacy_drafts;
 mod media;
-mod microphone;
 #[cfg(windows)]
 mod pane;
 mod tray;
@@ -883,7 +882,6 @@ fn create_window(app: &AppHandle, hidden: bool, data_dir: &Path) -> tauri::Resul
         let _ = window.set_ignore_cursor_events(true);
     }
     visual_network::install(&window);
-    microphone::install(&window);
     let _ = WINDOW_BUILT_MS.compare_exchange(
         0,
         ms_since_start().max(1),

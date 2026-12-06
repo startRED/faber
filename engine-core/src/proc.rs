@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 #[cfg(not(windows))]
-pub use tokio::process::Child;
+use tokio::process::Child;
 use tokio::process::Command;
 use tokio::time::{Duration, Instant};
 
