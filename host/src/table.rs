@@ -377,6 +377,12 @@ table! {
     Read Free fn results(h, id: String) -> Option<faber_engine::results::Results> {
         Ok(h.engine.results(&id).filter(|r| r.cost.turns > 0))
     }
+    /// The recorded files of a saved user request, with current-version and proof status. Reads only that conversation.
+    Read Own("/id") fn request_deliveries(h, id: String, request: String) -> Vec<faber_engine::Delivery> {
+        let engine = h.engine.clone();
+        off("error.messageGone", move || engine.request_deliveries(&id, &request)).await?.ok_or_else(|| "error.messageGone".into())
+    }
+
     /// The same for a project: its total and each conversation's numbers, most spent first.
     Read Free fn project_results(h, project_id: String) -> faber_engine::results::ProjectResults {
         Ok(h.engine.project_results(&project_id))
@@ -421,6 +427,13 @@ table! {
         // blocking thread; this call waits only for the engine's lock, away from the async workers.
         let engine = h.engine.clone();
         off("error.copy.failed", move || engine.send(req)).await?
+    }
+    /// Starts a fresh conversation in another project with only the summary the person supplied and a link to its origin.
+    StartsTurn Person fn continue_project_summary(
+        h, source_id: String, source_message: String, project_id: String, summary: String, choice: faber_engine::router::Choice
+    ) -> String {
+        let engine = h.engine.clone();
+        off("error.session.refused", move || engine.continue_project_summary(&source_id, &source_message, project_id, summary, choice)).await?
     }
     /// The sessions started in a terminal in a project's folder (parity F5).
     Read Free fn cli_sessions(h, project_id: String) -> Vec<faber_engine::model::CliSession> {
@@ -1083,6 +1096,22 @@ table! {
         updated.separate_copies = on;
         h.engine.update_project(&project, &updated)
     }
+    /// Durably pauses or resumes a whole project (R615): persists pause first, interrupts active work, and blocks
+    /// schedules, standing goals, quota-reset resumes, PR fixes, helpers and child starts until resumed. Person reach.
+    Write Person fn project_pause(h, project_id: String, paused: bool) -> Project {
+        project_commands::id(&project_id)?;
+        h.engine.set_project_paused(&project_id, paused)
+    }
+    /// Sets structured engine-enforced guardrails for a project (R615: concurrency cap, propose-before-start,
+    /// human-review queue limit, publish approval gate). Person reach.
+    Write Person fn project_limits(h, project_id: String, limits: Option<faber_engine::project_guard::ProjectLimits>, rules: Option<String>) -> Project {
+        project_commands::id(&project_id)?;
+        match (limits, rules) {
+            (Some(limits), None) => h.engine.set_project_limits(&project_id, limits),
+            (None, Some(rules)) => h.engine.apply_project_rules(&project_id, &rules),
+            _ => Err("error.host.badArgs".into()),
+        }
+    }
     /// Settings > Projects and the project page's Goals fold: a project's standing goals, the switch and the day's limit.
     Read Free fn project_goals(h, project_id: String) -> faber_engine::project::goals::View {
         project_commands::id(&project_id)?;
@@ -1595,6 +1624,7 @@ mod revoke_tests {
                 parked_more: 0,
                 stuck: vec![],
                 stall: None,
+                stall_diagnosis: None,
                 wait_until: None,
                 held: None,
                 keep_going: false,
@@ -1692,6 +1722,20 @@ mod revoke_tests {
         assert!(!damaged.exists(), "reading projects must not try to open conversations");
         host.dispatch_as(&who, "conversations", json!({})).await.unwrap();
         assert!(damaged.exists(), "the control: listing notices an unreadable record");
+    }
+
+    #[tokio::test]
+    async fn deliveries_summary_continuation_is_screen_only() {
+        let (host, _) = host().await;
+        let args = json!({
+            "sourceId": "source", "sourceMessage": "reply", "projectId":"destination",
+            "summary":"Approved", "choice": {"vendor":"auto"}
+        });
+        let agent = Caller::Agent { conversation: Some("source".into()) };
+        let result = host.dispatch_as(&agent, "continue_project_summary", args.clone()).await.unwrap_err();
+        assert_eq!(result.key, crate::reach::PERSON_ONLY);
+        let result = host.dispatch_as(&Caller::Screen, "continue_project_summary", args).await.unwrap_err();
+        assert_eq!(result.key, "error.conversationGone");
     }
 
     #[tokio::test]

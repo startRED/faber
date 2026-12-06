@@ -537,7 +537,7 @@ impl Core {
         }
     }
 
-    fn start_sibling(&mut self, conv: &str, new: NewSession) -> Result<(String, bool), &'static str> {
+    fn start_sibling(&mut self, conv: &str, new: NewSession, approved: bool) -> Result<(String, bool), &'static str> {
         let NewSession { title, brief, ai, keep_going, step, model, mut effort, mut work, skills } = new;
         let skills = crate::helper::validate_skill_names(skills.iter().map(|name| Some(name.as_str())))?;
         if self.goal_out_of_money(conv) {
@@ -559,6 +559,13 @@ impl Core {
             progress::can_start(parent.plan.as_ref().ok_or("there is no plan: send the plan with its steps first")?, step)?;
         }
         let project = parent.project_id.clone().ok_or("this conversation has no project")?;
+        self.admit_project_work(&project, project_guard::child_kind(approved)).map_err(crate::project_guard::GuardRefusal::message)?;
+        if let Some(plan) = parent.plan.as_ref()
+            && let Some((preflight, mode)) = self.preflight_plan_batch(parent, plan)
+        {
+            let step = step.as_deref().ok_or("name a plan step when starting a conversation alongside a batch")?;
+            self.batch_start_allowed(parent, plan, step, &preflight, &mode)?;
+        }
         // A named AI overrides the person's pin for this background work only, never for the conversation that asked.
         let mut choice = match ai {
             Ai::Same => parent.choice.clone().ok_or("this conversation has no model chosen")?,
@@ -1374,6 +1381,9 @@ Failure reason: {key}"
         let ai = self.live.get(conv).map(|l| (l.vendor, l.model.as_deref().and_then(family_of).map(str::to_string)));
         self.sibling_allowed(&ai)?;
         let busy = self.live.get(id).is_some_and(|l| l.turn.is_some()) || state_of(false, target) == State::Working;
+        if !busy && !target.stopped && target.started_by.is_some() && self.requires_child_proposal(target.project_id.as_deref()) {
+            return Err("propose resuming that conversation before sending work to it");
+        }
         let stopped =
             target.stopped || (!target.queued.is_empty() && matches!(state_of(false, target), State::Stopped | State::Interrupted));
         let wake = Wake::of("wake.asked");
@@ -1403,6 +1413,10 @@ impl Core {
         if new.title.trim().is_empty() || new.brief.trim().is_empty() {
             return Err("start needs a title and a brief".into());
         }
+        self.session_start_inner(by, new, false)
+    }
+
+    pub(super) fn session_start_inner(&mut self, by: &str, new: NewSession, approved: bool) -> Result<String, String> {
         if let Some(model) = new.model.as_deref() {
             let vendor = match new.ai {
                 Ai::Named(vendor) => Some(vendor),
@@ -1427,7 +1441,11 @@ impl Core {
             }
         }
         let title = new.title.clone();
-        let (id, started) = self.start_sibling(by, new).map_err(str::to_string)?;
+        let project = self.load(by).and_then(|c| c.project_id.clone());
+        if !approved && self.requires_child_proposal(project.as_deref()) && self.convs.get(by).is_some_and(|c| c.started_by.is_none()) {
+            return Err(self.propose_child(by, project_guard::ChildAction::Start(new)));
+        }
+        let (id, started) = self.start_sibling(by, new, approved).map_err(str::to_string)?;
         if started { Ok(id) } else { Err(sibling::failed(&title, &id)) }
     }
     pub(super) fn session_message(&mut self, by: &str, id: &str, message: &str) -> Result<String, String> {
@@ -1456,6 +1474,10 @@ impl Core {
         Ok(format!("Stopped {title}; it can be resumed."))
     }
     pub(super) fn session_resume(&mut self, by: &str, id: &str, message: Option<&str>) -> Result<String, String> {
+        self.session_resume_inner(by, id, message, false)
+    }
+
+    pub(super) fn session_resume_inner(&mut self, by: &str, id: &str, message: Option<&str>, approved: bool) -> Result<String, String> {
         self.own(by, id)?;
         if self.goal_out_of_money(by) {
             return Err(GOAL_CAP.into());
@@ -1479,6 +1501,13 @@ impl Core {
         let text = message.unwrap_or("Continue where you stopped. Check the project's state first.");
         if text.trim().is_empty() {
             return Err("the message was empty".into());
+        }
+        let project = self.convs[id].project_id.clone();
+        if !approved && self.requires_child_proposal(project.as_deref()) {
+            return Err(self.propose_child(by, project_guard::ChildAction::Resume(id.into(), text.into())));
+        }
+        if let Some(project) = project {
+            self.admit_project_work(&project, project_guard::child_kind(approved)).map_err(|why| why.message().to_string())?;
         }
         let turn = new_id();
         let stopped = self.convs[id].stopped || matches!(state_of(false, &self.convs[id]), State::Stopped | State::Interrupted);
@@ -2717,6 +2746,76 @@ mod tests {
             assert!(report.text.contains("is waiting for the person to answer it"), "{}", report.text);
             assert!(report.text.contains("answer it with `ask`"), "{}", report.text);
             assert_eq!(p.waiting_on, None, "the lead no longer waits for a member that will not go on by itself");
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn batch_plan_reports_shared_blockers_and_start_waits_for_verified_pilot() {
+        let dir = crate::workspace::TestRoot::new();
+        let folder = dir.path().join("batch-project");
+        std::fs::create_dir_all(&folder).unwrap();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let project = engine.add_project(&folder.to_string_lossy()).unwrap();
+        engine.with_saves(false, |core| {
+            let parent = core.blank(Area::Project, Some(project.id.clone()));
+            let declaration = serde_json::json!({
+                "steps": [
+                    {"id":"a", "text":"Pilot", "state":"in_progress", "files":["a.rs"], "check":"cargo test pilot"},
+                    {"id":"b", "text":"Piece B", "files":["b.rs"], "check":"cargo test piece_b"},
+                    {"id":"c", "text":"Piece C", "files":["c.rs"], "check":"cargo test piece_c"},
+                    {"id":"d", "text":"Piece D", "files":["d.rs"], "check":"cargo test piece_d"},
+                    {"id":"e", "text":"Piece E", "files":["e.rs"], "check":"cargo test piece_e"}
+                ],
+                "contract": {"batch":{"integratedCheck":"cargo test --workspace", "items":{
+                    "a":{"repeatedPattern":true,"failureCostHigh":true},
+                    "b":{"repeatedPattern":true}, "c":{"repeatedPattern":true},
+                    "d":{"requiredAccounts":["codex"]}, "e":{"requiredAccounts":["codex"]}
+                }}}
+            });
+            let shown = core.write_progress(&parent, crate::progress::PLAN_TOOL, &declaration).unwrap();
+            assert_eq!(shown.matches("\"kind\":\"account\"").count(), 1, "{shown}");
+            assert!(shown.contains("\"itemIds\":[\"d\",\"e\"]") && shown.contains("start together now: a."), "{shown}");
+
+            let start = |step: &str| NewSession {
+                title: "Batch piece".into(),
+                brief: "Run its check".into(),
+                ai: Ai::Named(Vendor::Gemini),
+                model: None,
+                effort: None,
+                work: None,
+                keep_going: false,
+                step: Some(step.into()),
+                skills: vec![],
+            };
+            // The fake engine has no connector: reaching that ordinary refusal proves that batch admission let it through.
+            let refused = |core: &mut Core, step: &str| core.session_start(&parent, start(step)).unwrap_err();
+            assert!(refused(core, "a").contains("not connected"));
+            assert!(refused(core, "d").contains("missing prerequisites"));
+            assert!(refused(core, "b").contains("batch pilot"));
+            let update = serde_json::json!({ "advance": true, "evidence": "Joined the pilot" });
+            core.write_progress(&parent, crate::progress::PLAN_TOOL, &update).unwrap();
+            assert!(refused(core, "b").contains("batch pilot"), "a completion claim cannot release the other pieces");
+
+            let conv = core.convs.get_mut(&parent).unwrap();
+            let follow_up_at = conv.plan.as_ref().unwrap().at + 1;
+            conv.messages.push(Message::new("continue".into(), Role::User, "Continua".into(), follow_up_at));
+            let why = refused(core, "b");
+            assert!(why.contains("batch pilot"), "a follow-up cannot release the batch without proof: {why}");
+
+            let conv = core.convs.get_mut(&parent).unwrap();
+            let at = follow_up_at + 1;
+            let mut reply = Message::new("proof".into(), Role::Assistant, String::new(), at);
+            reply.tools = Some(vec![
+                serde_json::from_value(serde_json::json!({
+                    "id":"pilot-check", "name":"Bash", "input":{"command":"cargo test pilot"},
+                    "ok":true, "exitCode":0, "check":true, "started":at
+                }))
+                .unwrap(),
+            ]);
+            conv.messages.push(reply);
+            assert!(refused(core, "b").contains("not connected"));
+            assert!(refused(core, "e").contains("missing prerequisites"));
         });
         engine.shutdown();
     }

@@ -218,6 +218,54 @@ fn receipt(tool: &ToolUse) -> Option<Receipt> {
     is_look(tool).then(|| Receipt { kind: Kind::Look, commands: vec![], verify_level: None, browser: vec![] })
 }
 
+/// One recorded inspection or check that names the file it opened. The caller still checks file freshness.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileReceipt {
+    pub tool_id: String,
+    pub started: u64,
+    ended: u64,
+    kind: &'static str,
+}
+
+pub fn file_receipt(tool: &ToolUse, root: &std::path::Path, path: &str) -> Option<FileReceipt> {
+    if tool.declined || tool.interrupted || tool.ok != Some(true) {
+        return None;
+    }
+    let (started, ended) = (tool.started?, tool.ended?);
+    if ended < started {
+        return None;
+    }
+    let names_file = |word: &str| {
+        let word = word.replace('\\', "/");
+        let word = std::path::Path::new(&word);
+        word == std::path::Path::new(path) || word == root.join(path)
+    };
+    let kind = if matches!(tool.name.as_str(), "Read" | "readFile") && tool.input["file_path"].as_str().is_some_and(names_file) {
+        "inspection"
+    } else {
+        let checked = receipt(tool)?;
+        checked.commands.iter().find_map(|command| {
+            let segments = crate::nudge::successful_segments(command)?;
+            let [args] = segments.as_slice() else { return None };
+            if !args.iter().skip(1).any(|arg| names_file(arg)) {
+                return None;
+            }
+            if checked.kind == Kind::Verify || crate::nudge::runs_proven_check(args, 0) {
+                return Some("check");
+            }
+            let program = std::path::Path::new(args.first()?).file_stem()?.to_str()?;
+            (headless(command).contains(&Kind::Look) || matches!(program, "ffprobe" | "pdfinfo")).then_some("inspection")
+        })?
+    };
+    Some(FileReceipt { tool_id: tool.id.clone(), started, ended, kind })
+}
+
+/// A failed check remains unsettled until a passing run covers the same check.
+pub fn has_unsettled_checks(tools: &[&ToolUse], root: &str) -> bool {
+    !failing_checks(tools, root).is_empty()
+}
+
 /// What a call says about the checks it ran: passed (`Some(true)`), failed, or nothing when it has no result yet or its
 /// exit does not cover them (`npm test | tail` exits as `tail` does; `npm test; false` fails whatever the test did).
 /// Faber's own record for a lead (`crate::results::record_line`) reads checks the same way.
@@ -706,37 +754,56 @@ pub struct Assessment {
     pub problems: Vec<String>,
 }
 
-/// Weigh a done conclusion against the request's own calls. None when the request edited no source file: an answer or a
-/// note needs no receipt.
-pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Option<Assessment> {
-    let tools: Vec<&ToolUse> = request(c).iter().filter(|m| m.role == Role::Assistant).flat_map(|m| m.tools.iter().flatten()).collect();
-    let last_edit = tools.iter().rposition(|t| edits_source(t, root))?;
-    // A shell call that writes and then tests (`cp new.js form.js && npm test`) proves its own edit.
-    let own = after_write(tools[last_edit], root);
-    let after: Vec<&ToolUse> = own.iter().chain(tools[last_edit + 1..].iter().copied()).collect();
+fn passing_receipt(tool: &ToolUse, failing: &[Vec<String>], root: &str) -> Option<Receipt> {
+    if crate::nudge::judged(tool) != Some(true) {
+        let stale = check_verdict(tool) == Some(true)
+            && check_keys(tool, root).iter().any(|key| failing.iter().flatten().any(|failed| failed == key));
+        return if stale { None } else { receipt(tool) };
+    }
+    if failing.iter().flatten().any(|key| key == "verify") {
+        return None;
+    }
+    let mut result = receipt(tool)?;
+    if !failing.is_empty() {
+        result.commands.retain(|c| !failing.iter().flatten().any(|f| *f == verify_key(c)));
+        if result.commands.is_empty() {
+            return None;
+        }
+    }
+    Some(result)
+}
+
+/// Check the joined pilot in the lead's copy, after its plan state and any source edits.
+pub fn batch_check_passed(c: &Conversation, check: &str, root: &str, since: u64) -> bool {
+    let tools: Vec<_> = request(c).iter().filter(|m| m.role == Role::Assistant).flat_map(|m| m.tools.iter().flatten()).collect();
+    let last_edit = tools.iter().rposition(|tool| edits_source(tool, root));
+    let own = last_edit.and_then(|at| after_write(tools[at], root));
+    let after: Vec<_> = own.iter().chain(tools[last_edit.map_or(0, |at| at + 1)..].iter().copied()).collect();
     let failing = failing_checks(&after, root);
-    // A check that passed and then failed proves nothing: its newest run is the failure.
-    let stale =
-        |t: &ToolUse| check_verdict(t) == Some(true) && check_keys(t, root).iter().any(|k| failing.iter().flatten().any(|f| f == k));
-    let receipts: Vec<Receipt> = after
+    let receipts: Vec<_> = after
         .iter()
-        .filter_map(|tool| {
-            if crate::nudge::judged(tool) != Some(true) {
-                return if stale(tool) { None } else { receipt(tool) };
-            }
-            let mut result = receipt(tool)?;
-            if failing.iter().flatten().any(|key| key == "verify") {
-                return None;
-            }
-            if !failing.is_empty() {
-                result.commands.retain(|c| !failing.iter().flatten().any(|f| *f == verify_key(c)));
-                if result.commands.is_empty() {
-                    return None;
-                }
-            }
-            Some(result)
-        })
+        .filter(|tool| tool.started.is_some_and(|at| at > since))
+        .filter_map(|tool| passing_receipt(tool, &failing, root))
         .collect();
+    matches_step_check(check, &receipts)
+}
+
+/// Weigh a done conclusion against the request's own calls. None when the request edited no source file: an answer or a
+/// note needs no receipt, unless the lead declared a batch.
+pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Option<Assessment> {
+    let saved_batch = c.plan.as_ref().filter(|p| p.contract.as_ref().is_some_and(|contract| contract.batch.is_some()));
+    let plan = crate::conversation_state::fresh_plan(c).or(saved_batch);
+    let batch = saved_batch.and_then(|p| p.contract.as_ref()).and_then(|contract| contract.batch.as_ref());
+    let tools: Vec<&ToolUse> = request(c).iter().filter(|m| m.role == Role::Assistant).flat_map(|m| m.tools.iter().flatten()).collect();
+    let last_edit = tools.iter().rposition(|t| edits_source(t, root));
+    if last_edit.is_none() && batch.is_none() {
+        return None;
+    }
+    // A shell call that writes and then tests (`cp new.js form.js && npm test`) proves its own edit.
+    let own = last_edit.and_then(|at| after_write(tools[at], root));
+    let after: Vec<&ToolUse> = own.iter().chain(tools[last_edit.map_or(0, |at| at + 1)..].iter().copied()).collect();
+    let failing = failing_checks(&after, root);
+    let receipts: Vec<Receipt> = after.iter().filter_map(|tool| passing_receipt(tool, &failing, root)).collect();
     let failing_desc = failing_details(&after, &failing, root);
     let failed = !failing_desc.is_empty();
     let confirmed: Vec<bool> = summary.requirements.iter().map(|r| matches(&r.proof, &receipts)).collect();
@@ -747,7 +814,6 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
         .filter(|(_, ok)| !**ok)
         .map(|(r, _)| r.asked.chars().take(ASK_CHARS).collect())
         .collect();
-    let plan = crate::conversation_state::fresh_plan(c);
     let facts = guard::facts(&tools, asked(c), plan, root);
     let said =
         normal(&[&summary.did, &summary.result, &summary.not_done, &summary.assumed, &summary.verified].map(|s| s.as_str()).join(" "));
@@ -779,6 +845,29 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
                     missing.push(item);
                 }
                 problems.push(format!("plan step \"{}\": check \"{check}\" has not passed after the last edit", step.text));
+            }
+        }
+        if let Some(batch) = batch {
+            let mut proof = crate::batch::BatchProof::new(batch.items.keys().cloned());
+            for step in plan.steps.iter().filter(|s| batch.items.contains_key(&s.id)) {
+                let passed = step.state == crate::model::StepState::Done
+                    && step.check.as_deref().is_some_and(|check| matches_step_check(check, &receipts));
+                proof.record_piece_proof(&step.id, passed);
+            }
+            let since = batch.changed_after.values().copied().max().unwrap_or(plan.at);
+            let integrated_receipts: Vec<_> = after
+                .iter()
+                .filter(|tool| tool.started.is_some_and(|at| at > since))
+                .filter_map(|tool| passing_receipt(tool, &failing, root))
+                .filter(|receipt| matches!(receipt.kind, Kind::Verify | Kind::Check))
+                .collect();
+            proof.record_integrated_proof(matches_step_check(&batch.integrated_check, &integrated_receipts));
+            if !proof.is_complete() {
+                missing.push(batch.integrated_check.chars().take(ASK_CHARS).collect());
+                problems.push(format!(
+                    "batch proof is incomplete: finish and check every piece, then run \"{}\" on the combined work after the last change",
+                    batch.integrated_check
+                ));
             }
         }
     }

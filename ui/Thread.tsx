@@ -496,6 +496,8 @@ interface Shared {
   onBranch: OnBranch;
   /** "Branch from here" on an answer: a new conversation with every message up to it. */
   onBranchHere?: (messageId: string) => void;
+  onContinueSummary?: (messageId: string) => void;
+  onDeliveries?: (request: string) => void;
   /** The messages with other versions, and opening one (the message keeps its place there). */
   versions?: Versions[];
   onVersion?: (to: VersionAt, messageIndex: number, by: number) => void;
@@ -810,6 +812,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       copyItem(withoutViews(m().text)),
       ...(!working() && props.prompt ? [{ id: 'redo', label: retry(), run: () => props.onBranch(props.prompt!.id, props.prompt!.text) }] : []),
       ...(!working() && props.onBranchHere ? [{ id: 'branch', label: t('answer.branchHere'), run: () => props.onBranchHere!(m().id) }] : []),
+      ...(!working() && props.onContinueSummary ? [{ id: 'continue-summary', label: t('requestWork.continue'), run: () => props.onContinueSummary!(m().id) }] : []),
       ...(canLearn() && !learn.busy() ? [{ id: 'learn', label: t('answer.learn'), run: () => void learn.learn() }] : []),
     ], focus ?? link ?? undefined);
   };
@@ -1170,6 +1173,7 @@ function Mine(props: {
   onBranch: OnBranch;
   messageIndex: number;
   onRewind: () => void;
+  onDeliveries?: () => void;
   onRedo?: () => void;
   recovery?: boolean;
   versions?: Versions;
@@ -1202,6 +1206,7 @@ function Mine(props: {
           </Show>
           <div class="bar mine-bar">
             <When at={props.m().at} />
+            <Show when={props.onDeliveries}><button type="button" class="btn ghost" onClick={() => props.onDeliveries?.()}>{t('requestWork.files')}</button></Show>
             <CopyButton text={() => props.m().text} />
             <button type="button" class="iconbtn edit" onClick={() => setEditing(props.m().text)} title={t('mine.editLabel')} aria-label={t('mine.editLabel')}>
               <Icon name="edit" small />
@@ -1503,6 +1508,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
                     onBranch={props.onBranch}
                     messageIndex={(props.earlier ?? 0) + at()}
                     onRewind={() => showRestore(m())}
+                    onDeliveries={props.onDeliveries ? () => props.onDeliveries!(m().id) : undefined}
                     onRedo={m().id === redoAt() && redo() ? () => showRestore(m(), redo()) : undefined}
                     recovery={redo()?.recovery}
                     versions={props.versions?.find((v) => v.messageId === m().id)}

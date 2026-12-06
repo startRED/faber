@@ -287,7 +287,9 @@ impl Core {
             }
         }
         due.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.2.id.cmp(&b.2.id)));
-        if let Some((_, project, goal)) = due.into_iter().find(|(_, project, _)| self.goal_gates_open(project, now)) {
+        if let Some((_, project, goal)) = due.into_iter().find(|(_, project, _)| {
+            self.admit_project_work(project, crate::project_guard::WorkerKind::StandingGoal).is_ok() && self.goal_gates_open(project, now)
+        }) {
             self.goal_run(project, goal);
         }
     }

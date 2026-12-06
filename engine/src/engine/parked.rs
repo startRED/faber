@@ -66,7 +66,8 @@ fn parts(command: &str) -> Vec<Vec<String>> {
 /// What a command would have done, as one of Faber's own words, read from the program of each of its parts and the words that
 /// make it act (`git push`, `gh pr merge`, `npm install`). The most serious one wins; "" when none fits. The answer is always one
 /// of the fixed words above, so nothing of the command itself is ever kept.
-pub(super) fn does(command: &str) -> &'static str {
+fn classify(command: &str) -> (&'static str, bool) {
+    let mut publishes = false;
     let rank = |word: &str| RANK.iter().position(|r| *r == word).unwrap_or(RANK.len());
     let mut best = RANK.len();
     for words in parts(command) {
@@ -81,13 +82,16 @@ pub(super) fn does(command: &str) -> &'static str {
         if SHELLS.contains(&program) {
             // `bash -lc "<script>"` or `cmd /c <line>`: what follows the flags is a command line of its own.
             let script = rest.iter().skip_while(|w| w.starts_with('-') || **w == "/c").copied().collect::<Vec<_>>().join(" ");
-            best = best.min(rank(does(&script)));
+            let (effect, publication) = classify(&script);
+            publishes |= publication;
+            best = best.min(rank(effect));
             continue;
         }
         if program == "git" {
             // git's own options come before its command: `-C <folder>` and `-c <key=value>` take a word each.
             while let Some(first) = rest.first() {
-                let skip = if *first == "-c" { 2 } else { usize::from(first.starts_with('-')) };
+                let skip =
+                    if matches!(*first, "-c" | "-C" | "--git-dir" | "--work-tree") { 2 } else { usize::from(first.starts_with('-')) };
                 if skip == 0 {
                     break;
                 }
@@ -105,7 +109,10 @@ pub(super) fn does(command: &str) -> &'static str {
             ("git", "rm") if !dry && !has("--cached") => "delete",
             ("git", "reset") if has("--hard") => "history",
             ("git", "push") if dry => continue,
-            ("git", "push") if rest.iter().any(|w| *w == "-f" || w.starts_with("--force")) => "history",
+            ("git", "push") if rest.iter().any(|w| *w == "-f" || w.starts_with("--force")) => {
+                publishes = true;
+                "history"
+            }
             ("git", "rebase" | "filter-branch" | "filter-repo") => "history",
             ("git", "push") | ("npm" | "pnpm" | "yarn" | "cargo", "publish") => "publish",
             ("gh", "pr" | "issue" | "release" | "repo")
@@ -138,9 +145,38 @@ pub(super) fn does(command: &str) -> &'static str {
             | ("gh", "api" | "run") => "network",
             _ => continue,
         };
+        publishes |= found == "publish";
         best = best.min(rank(found));
     }
-    RANK.get(best).copied().unwrap_or_default()
+    (RANK.get(best).copied().unwrap_or_default(), publishes)
+}
+
+#[cfg(test)]
+fn does(command: &str) -> &'static str {
+    classify(command).0
+}
+
+#[cfg(test)]
+#[test]
+fn publication_is_detected_independently_of_other_effects() {
+    for command in ["git -C copy push", "git push --force-with-lease", "rm a; gh pr create --draft", "npm publish"] {
+        assert!(publication("Bash", &serde_json::json!({ "command": command })), "{command}");
+    }
+    for command in ["git push --dry-run", "gh pr view 2", "echo git push"] {
+        assert!(!publication("Bash", &serde_json::json!({ "command": command })), "{command}");
+    }
+    assert!(publication("command", &serde_json::json!({ "command": ["gh", "release", "create", "v1"] })));
+}
+
+fn command_line(input: &Value) -> String {
+    match &input["command"] {
+        Value::Array(words) => words.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "),
+        _ => ["command", "cmd"].iter().find_map(|key| input[*key].as_str()).unwrap_or_default().into(),
+    }
+}
+
+pub(super) fn publication(tool: &str, input: &Value) -> bool {
+    matches!(tool, "Bash" | "PowerShell" | "command") && classify(&command_line(input)).1
 }
 
 /// What may be kept of a denied request: its kind, a short label and, for a command, what it would have done; never the request
@@ -149,14 +185,7 @@ pub(super) fn does(command: &str) -> &'static str {
 pub(super) fn describe(tool: &str, input: &Value) -> (&'static str, String, &'static str) {
     let text = |keys: &[&str]| keys.iter().find_map(|k| input[*k].as_str()).unwrap_or_default();
     match tool {
-        "Bash" | "PowerShell" | "command" => {
-            // Codex gives the command as a list of words.
-            let line = match &input["command"] {
-                Value::Array(words) => words.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "),
-                _ => text(&["command", "cmd"]).to_owned(),
-            };
-            ("command", String::new(), does(&line))
-        }
+        "Bash" | "PowerShell" | "command" => ("command", String::new(), classify(&command_line(input)).0),
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "Read" | "fileChange" => {
             ("file", cut(text(&["file_path", "path", "notebook_path"]), MAX_LABEL), "")
         }

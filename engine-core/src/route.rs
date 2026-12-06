@@ -1036,10 +1036,15 @@ pub fn turn_role(turn: &Turn, vendor: Vendor) -> Option<TurnRole> {
     if !turn.project {
         return None;
     }
+    // Adaptive coordination effort (R615): an open hard user turn steps up to Planning even while a plan is under way
+    // so decomposition and cross-piece conflict resolution are never trapped on a low-effort conducting tier.
+    if !turn.by_faber && turn.open_hard {
+        return Some(TurnRole::Planning);
+    }
     if turn.under_way && (turn.by_faber || turn.text.chars().count() <= 280) {
         return Some(TurnRole::Conducting);
     }
-    (!turn.by_faber && !turn.under_way && turn.open_hard).then_some(TurnRole::Planning)
+    None
 }
 
 #[cfg(test)]
@@ -1053,6 +1058,16 @@ mod tests {
         assert_eq!(turn_role(&turn(carry, false, true, false), Vendor::Claude), Some(TurnRole::Conducting));
         assert_eq!(turn_role(&turn("", true, true, false), Vendor::Claude), Some(TurnRole::Conducting), "keep going conducts");
         assert_eq!(turn_role(&turn("design the sync layer", false, false, true), Vendor::Claude), Some(TurnRole::Planning));
+        assert_eq!(
+            turn_role(&turn("resolve the schema conflict across all workers", false, true, true), Vendor::Claude),
+            Some(TurnRole::Planning),
+            "open hard coordination steps up to Planning even while a plan is under way"
+        );
+        assert_eq!(
+            turn_role(&turn("continue", true, true, true), Vendor::Claude),
+            Some(TurnRole::Conducting),
+            "Faber-initiated continuation stays on Conducting"
+        );
         assert_eq!(turn_role(&turn("a question", false, false, false), Vendor::Claude), None, "nothing says change");
         let named = turn_role(&turn("use opus 5.5 no alto", false, true, false), Vendor::Claude);
         assert!(matches!(named, Some(TurnRole::Named(p)) if p.model == "claude-opus-5-5" && p.effort == "high"), "{named:?}");

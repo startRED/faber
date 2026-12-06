@@ -259,7 +259,12 @@ impl Core {
             return Ok(());
         }
         let Some(c) = self.convs.get(conv).filter(|c| c.area == Area::Project) else { return Ok(()) };
-        let Some(summary) = box_.summary.as_mut() else { return Ok(()) };
+        let Some(summary) = box_.summary.as_mut() else {
+            if c.plan.as_ref().and_then(|p| p.contract.as_ref()).is_some_and(|contract| contract.batch.is_some()) {
+                return Err("A batch needs a done summary with proof for its combined work.".into());
+            }
+            return Ok(());
+        };
         let root = self.live.get(conv).map(|l| l.cwd.to_string_lossy().into_owned()).unwrap_or_default();
         let Some(mut a) = crate::proof::assess(c, summary, &root) else { return Ok(()) };
         if !a.problems.is_empty() {
@@ -650,6 +655,72 @@ mod tests {
 
     /// A project task that edited a file and ran nothing after: done is refused three times (`MAX_ASKS`), then downgraded
     /// to `needs_you` (never `done`) with proof diagnostics attached.
+    #[tokio::test]
+    async fn batch_done_requires_a_combined_check_after_the_pieces_and_edits() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        engine.with_saves(false, |core| {
+            let id = core.blank(Area::Project, Some("p".into()));
+            core.write_progress(
+                &id,
+                crate::progress::PLAN_TOOL,
+                &json!({
+                    "steps": [
+                        {"id":"a", "text":"First", "state":"done", "evidence":"Delivered", "check":"cargo test piece_a"},
+                        {"id":"b", "text":"Second", "state":"done", "evidence":"Delivered", "check":"cargo test piece_b"}
+                    ],
+                    "contract":{"batch":{"items":{"a":{},"b":{}}, "integratedCheck":"cargo test --workspace"}}
+                }),
+            )
+            .unwrap();
+            let at = core.convs[&id].plan.as_ref().unwrap().at;
+            let tool = |command: &str, started: u64| {
+                serde_json::from_value(json!({
+                    "id":format!("{command}-{started}"), "name":"Bash", "input":{"command":command},
+                    "check":true, "ok":true, "exitCode":0, "started":started
+                }))
+                .unwrap()
+            };
+            let mut reply = Message::new("r".into(), Role::Assistant, String::new(), at);
+            reply.tools = Some(vec![
+                tool("cargo test --workspace", at.saturating_sub(1)),
+                tool("cargo test piece_a", at + 1),
+                tool("cargo test piece_b", at + 2),
+            ]);
+            let messages = &mut core.convs.get_mut(&id).unwrap().messages;
+            messages.push(Message::new("continue".into(), Role::User, "Continue".into(), at + 1));
+            messages.push(reply);
+            let close = || {
+                crate::progress::wrap_up(&json!({
+                    "outcome":"done", "did":"Joined the two pieces.", "result":"Both pieces work.", "verified":"Ran the checks.",
+                    "requirements":[{"asked":"complete the pieces", "proof":"cargo test piece_a"}]
+                }))
+                .unwrap()
+            };
+            let refused = core.weigh_proof(&id, &mut close()).unwrap_err();
+            assert!(refused.contains("batch proof is incomplete"), "{refused}");
+            let push_tool =
+                |core: &mut Core, call| core.convs.get_mut(&id).unwrap().messages.last_mut().unwrap().tools.as_mut().unwrap().push(call);
+            push_tool(core, tool("cargo test --workspace", at + 3));
+            assert!(core.weigh_proof(&id, &mut close()).is_ok());
+
+            push_tool(
+                core,
+                serde_json::from_value(json!({
+                    "id":"edit", "name":"Edit", "input":{"file_path":"src/lib.rs","old_string":"a","new_string":"b"},
+                    "ok":true, "started":at + 4
+                }))
+                .unwrap(),
+            );
+            push_tool(core, tool("cargo test piece_a", at + 5));
+            push_tool(core, tool("cargo test piece_b", at + 6));
+            assert!(core.weigh_proof(&id, &mut close()).unwrap_err().contains("batch proof is incomplete"));
+            push_tool(core, tool("cargo test --workspace", at + 7));
+            assert!(core.weigh_proof(&id, &mut close()).is_ok());
+        });
+        engine.shutdown();
+    }
+
     #[tokio::test]
     async fn done_without_proof_is_refused_three_times_then_downgraded_to_needs_you() {
         let dir = crate::workspace::TestRoot::new();
