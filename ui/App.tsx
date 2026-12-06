@@ -71,7 +71,7 @@ import { type Keep, type Section, SECTION_NAMES, Settings } from './Settings.tsx
 import { Setup } from './Setup.tsx';
 import { continuePatch, type FirstStep, firstRunStep, lookDue, setupPatch, shouldOpenSetup } from './setup.ts';
 import { Catalog, showInCatalog } from './Catalog.tsx';
-import { Sidebar } from './Sidebar.tsx';
+import { openFolded, Sidebar } from './Sidebar.tsx';
 import { keepRows, neighbour, seedQuotas, withQuota } from './sidebar.ts';
 import { stopping, stopRun } from './stopping.ts';
 import { archived as archivedPatch, echoed, keptGoing, optimistic, overEcho, settled, withoutConversation, withoutProject } from './optimistic.ts';
@@ -1393,7 +1393,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         if (mac && e.target instanceof Element && e.target.matches(TYPING)) continue;
         e.preventDefault();
         const apart = new Set((state().groups ?? []).flatMap((g) => g.conversationIds));
-        const to = inShell && !catalogOpen() ? neighbour(state().conversations, place(), dir, Date.now(), apart) : undefined;
+        const to = inShell && !catalogOpen() ? neighbour(state().conversations, place(), dir, Date.now(), apart, new Set(openFolded())) : undefined;
         if (to) openSummary(to);
       }
       if (e.key === 'Escape') {

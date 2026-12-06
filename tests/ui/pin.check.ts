@@ -12,6 +12,9 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 for (const area of ['chat', 'project'] as const) {
   check(`pin: ${area} menu preserves keyboard focus, names groups, pins newest first, searches and unpins`, async () => {
     installContextMenu();
+    // The project list folds helpers; this check is about pin order, so the one helper is shown open.
+    const layout = localStorage.getItem('faber.layout');
+    localStorage.setItem('faber.layout', JSON.stringify({ open: ['helpers:older'] }));
     const now = Date.now();
     const make = (id: string, updatedAt: number, pinnedAt?: number): Summary => ({
       id, title: `Notes ${id}`, area, projectId: area === 'project' ? 'p' : undefined, updatedAt, pinnedAt,
@@ -99,10 +102,10 @@ for (const area of ['chat', 'project'] as const) {
       const pinnedSection = conversationButton('pinned')!.closest('section');
       equal(document.getElementById(pinnedSection?.getAttribute('aria-labelledby') ?? '')?.textContent, t('side.pinned'), 'pinned rows belong to the named group');
       await menu('older', 'pin');
-      deepEqual(titles(), ['Notes older', 'Notes pinned', 'Notes recent', 'Notes child']);
+      deepEqual(titles(), area === 'project' ? ['Notes older', 'Notes child', 'Notes pinned', 'Notes recent'] : ['Notes older', 'Notes pinned', 'Notes recent', 'Notes child'], 'in a project a helper follows its pinned starter');
       // Started from the row's × button, focus still lands on the recreated row's title.
       await menu('recent', 'pin', false, '.x');
-      deepEqual(titles(), ['Notes recent', 'Notes older', 'Notes pinned', 'Notes child']);
+      deepEqual(titles(), area === 'project' ? ['Notes recent', 'Notes older', 'Notes child', 'Notes pinned'] : ['Notes recent', 'Notes older', 'Notes pinned', 'Notes child']);
       await menu('child', 'pin');
       deepEqual(titles(), ['Notes child', 'Notes recent', 'Notes older', 'Notes pinned'], 'even an agent-started conversation follows pin order');
       equal(root.querySelector('.crow')?.classList.contains('child'), false, 'the pinned group is flat');
@@ -140,6 +143,8 @@ for (const area of ['chat', 'project'] as const) {
       await menu('older', 'pin');
       deepEqual(errors, ['error.conversationGone'], 'a refused pin uses the existing error path');
     } finally {
+      if (layout === null) localStorage.removeItem('faber.layout');
+      else localStorage.setItem('faber.layout', layout);
       closeMenu();
       Object.assign(api, original);
       dispose();
