@@ -667,6 +667,38 @@
     "reach": "person"
   },
   {
+    "name": "set_choice",
+    "args": [
+      [
+        "id",
+        "String"
+      ],
+      [
+        "choice",
+        "faber_engine::router::Choice"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "choice": {
+          "description": "faber_engine::router::Choice JSON value",
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "choice"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "The person changed the conversation's model chip: every later turn uses it, whoever starts it."
+  },
+  {
     "name": "move_turn",
     "args": [
       [

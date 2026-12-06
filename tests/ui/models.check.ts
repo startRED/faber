@@ -129,6 +129,31 @@ check('models: grouped menu folds older models, searches partial names, and keep
   } finally { dispose(); root.remove(); }
 });
 
+// The owner, 2026-12-05: he picked Opus while a reply ran on Fable and nothing said the change waits for the next reply.
+check('models: a choice made while a reply runs says it applies from the next reply, until a reply runs on it', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  type Running = { vendor?: 'claude'; model?: string; effort?: string; reason?: string } | undefined;
+  const [choice, setChoice] = createSignal<Choice>({ vendor: 'claude', model: 'fable', effort: 'high' });
+  const [running, setRunning] = createSignal<Running>({ vendor: 'claude', model: 'claude-fable-5-2', effort: 'high', reason: 'reason.chosen' });
+  const conversation = { vendors: ['claude' as const], openAccounts: () => {}, get running() { return running(); } };
+  const dispose = render(() => createComponent(ModelMenu, { options: modelOptions(['claude'], []), get choice() { return choice(); }, conversation, onChoice: setChoice }), root);
+  const line = () => root.querySelector('.model-next')?.textContent;
+  try {
+    equal(line(), undefined, 'the reply runs on the chosen model');
+    setChoice({ vendor: 'claude', model: 'opus', effort: 'high' });
+    equal(line(), t('model.nextReply'), 'another model waits for the next reply');
+    setChoice({ vendor: 'auto' });
+    equal(line(), t('model.nextReply'), 'Auto too, while a hand-picked reply runs');
+    setRunning({ vendor: 'claude', model: 'claude-opus-5-5[1m]', effort: 'medium', reason: 'reason.autoConducting' });
+    equal(line(), undefined, 'the next reply runs on what Auto picked');
+    setChoice({ vendor: 'claude', model: 'opus', effort: 'high' });
+    equal(line(), t('model.nextReply'), 'another effort waits too');
+    setRunning(undefined);
+    equal(line(), undefined, 'nothing runs, nothing waits');
+  } finally { dispose(); root.remove(); }
+});
+
 check('models: a small menu has no search, supports keyboard navigation and dismisses without changing choice', async () => {
   const root = document.createElement('div');
   root.style.cssText = 'position:fixed;left:16px;bottom:12px';

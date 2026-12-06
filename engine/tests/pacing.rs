@@ -131,8 +131,15 @@ async fn auto_after_a_manual_turn_does_not_bypass_unknown_billing() {
     let id = r.engine.send(chosen).unwrap();
     finished(&mut r.rx).await;
     let sent = r.claude.wire.lines_with("\"type\":\"user\"");
-    let result = r.engine.send(SendRequest { conversation_id: Some(id.clone()), ..auto(SKY) });
-    assert_eq!(result.unwrap_err(), "error.billingUnknown");
+    // Auto judges the turn after a hand pick (R612): the gate stops it once routed, before anything reaches the CLI.
+    r.engine.send(SendRequest { conversation_id: Some(id.clone()), ..auto(SKY) }).unwrap();
+    let failed = loop {
+        let m = finished(&mut r.rx).await;
+        if m.status == Some(Status::Error) {
+            break m;
+        }
+    };
+    assert_eq!(failed.error.as_deref(), Some("error.billingUnknown"));
     tokio::time::sleep(Duration::from_millis(30)).await;
     assert_eq!(r.claude.wire.lines_with("\"type\":\"user\""), sent);
     assert_eq!(r.engine.open(&id).unwrap().messages.last().unwrap().status, Some(Status::Error));

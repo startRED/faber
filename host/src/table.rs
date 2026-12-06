@@ -326,6 +326,10 @@ table! {
     Write Person fn approve_credits(h, id: String, turn_id: String, vendor: Vendor) -> () {
         h.engine.approve_credits(&id, &turn_id, vendor)
     }
+    /// The person changed the conversation's model chip: every later turn uses it, whoever starts it.
+    Write Person fn set_choice(h, id: String, choice: faber_engine::router::Choice) -> () {
+        h.engine.set_choice(&id, choice)
+    }
     Write Own("/id") fn move_turn(h, id: String, turn_id: String) -> () {
         h.engine.move_turn(&id, &turn_id)
     }

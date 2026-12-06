@@ -8,6 +8,8 @@ interface ConversationModels {
   vendors: Vendor[];
   accounts?: Partial<Record<Vendor, AccountStatus>>;
   autoReply?: ReturnType<typeof autoDecision>;
+  /** The reply under way, if any: a choice it does not match applies from the next reply. */
+  running?: { vendor?: Vendor; model?: string; effort?: string; reason?: string };
   openAccounts: () => void;
   checkAccounts?: () => void;
 }
@@ -38,6 +40,14 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
   const autoModel = () => {
     const reply = autoReply();
     return reply ? [prettyModel(reply.model), reply.effort && t(`effort.${reply.effort}`)].filter(Boolean).join(' · ') : '';
+  };
+  // A running turn keeps the model it started on: a choice made meanwhile is said to wait for the next reply.
+  const later = () => {
+    const r = props.conversation?.running, c = props.choice;
+    if (!r?.model) return false;
+    if (c.vendor === 'auto') return r.reason === 'reason.chosen';
+    const ran = r.model.split('[')[0]!;
+    return c.vendor !== r.vendor || (!!c.model && c.model !== ran && c.model !== ran.split('-')[1]) || (!!c.effort && !!r.effort && c.effort !== r.effort);
   };
   const unavailable = (vendor: Vendor): 'setup.notInstalled' | 'setup.signedOut' | undefined => !props.conversation?.vendors.includes(vendor) ? 'setup.notInstalled'
     : props.conversation.accounts?.[vendor] === 'signedOut' ? 'setup.signedOut' : undefined;
@@ -125,6 +135,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
       <Show when={pillEffort()}><span class="model-effort">· {t(`effort.${effort()}`)}</span></Show>
       <Icon name="down" small />
     </button>
+    <Show when={later()}><span class="model-next" role="status">{t('model.nextReply')}</span></Show>
     <Show when={open()}>
       <div ref={(el) => (panel = el)} id={id} popover="auto" class="model-menu" classList={{ 'conversation-model-menu': !!props.conversation }} role="dialog" aria-label={menuLabel()}
         onToggle={(e) => {

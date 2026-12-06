@@ -1113,7 +1113,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       // Consume the reveal in App: the next automatic turn can recreate its RunBlock.
       setSearchIndex(undefined);
     });
-    setChoice(next.id ? recall<Choice | undefined>(`faber.choice.${next.id}`, done.conversation?.choice) : undefined);
+    setChoice(next.id ? done.conversation?.choice ?? recall<Choice | undefined>(`faber.choice.${next.id}`, undefined) : undefined);
     if (done.conversation) queueMicrotask(() => restoreRejected(done.conversation!.id, done.conversation!.messages.at(-1)));
   };
   const fresh = (next: Pick<Place, 'area' | 'projectId' | 'groupId'>) => {
@@ -1506,7 +1506,10 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
 
   const pickChoice = (c: Choice) => {
     setChoice(c);
-    if (current() && !current()!.temporary) remember(`faber.choice.${current()!.id}`, c);
+    const open = current();
+    if (open && !open.temporary) remember(`faber.choice.${open.id}`, c);
+    // The engine's stored choice is the one source of truth: Faber's own turns read it too.
+    if (open?.messages.length) void api.setChoice(open.id, c).catch((err) => setSaveError(failureText(err)));
   };
 
   const target = () => ({ area: area(), projectId: area() === 'project' ? projectId() : undefined });
@@ -1806,6 +1809,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const composerKey = () => place().id ?? `new-${area()}-${projectId() ?? ''}`;
   const title = () => state().conversations.find((c) => c.id === place().id)?.title ?? current()?.title;
   const composerAutoReply = createMemo(() => autoDecision(current()?.messages.findLast((message) => message.role === 'assistant')));
+  const composerRunning = createMemo(() => current()?.messages.findLast((message) => message.role === 'assistant' && message.status === 'streaming'));
   // The same conversation's draft survives moving between the greeting and the dock.
   const composer = createMemo(() => (
     <Show when={composerKey()} keyed>
@@ -1816,7 +1820,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         options={options()}
         choice={picked()}
         modelContext={{
-          vendors: state().vendors, accounts: composerAccounts(), autoReply: composerAutoReply(),
+          vendors: state().vendors, accounts: composerAccounts(), autoReply: composerAutoReply(), running: composerRunning(),
           openAccounts: openSetup, checkAccounts: checkComposerAccounts,
         }}
         onChoice={pickChoice}

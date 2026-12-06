@@ -66,6 +66,7 @@ check('effort: choices restore independently; review 8: successful deletion remo
   const originalOpen = api.open;
   const originalClock = api.setClock;
   const originalRemove = api.remove;
+  const originalSetChoice = api.setChoice;
   const conversations: Conversation[] = ['effort-one', 'effort-two'].map((id) => ({
     id, title: id, area: 'chat', sessions: {}, createdAt: 0, updatedAt: 0,
     choice: id === 'effort-one' ? { vendor: 'claude', model: 'haiku', effort: 'high' } : { vendor: 'auto' },
@@ -83,6 +84,8 @@ check('effort: choices restore independently; review 8: successful deletion remo
   };
   api.open = async (id) => conversations.find((c) => c.id === id) ?? null;
   api.setClock = async () => {};
+  // The engine keeps the chip's choice, as `set_choice` does.
+  api.setChoice = async (id, choice) => { conversations.find((c) => c.id === id)!.choice = choice; };
   for (const key of keys.slice(1)) localStorage.removeItem(key);
   try {
     for (const id of ['effort-one', 'effort-two', 'effort-one', undefined]) {
@@ -140,6 +143,7 @@ check('effort: choices restore independently; review 8: successful deletion remo
     api.open = originalOpen;
     api.setClock = originalClock;
     api.remove = originalRemove;
+    api.setChoice = originalSetChoice;
     useLanguage(language);
     keys.forEach((key, i) => { if (stored[i] === null) localStorage.removeItem(key); else localStorage.setItem(key, stored[i]!); });
   }

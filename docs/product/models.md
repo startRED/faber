@@ -156,7 +156,8 @@ phase.
    finished verdict. Its technical details retain kind, difficulty, scope and check. If its model cannot clear the bar, the
    completed answer offers the existing stronger retry on a new branch once per conversation when a rung is available.
    Other changes still need the person's picker, permission mode or setting, revoked or changed Codex catalog tools,
-   a plan-limit hand-over (rule 4), Faber's guide arriving in a session, or Auto's one move up after an easy greeting.
+   a plan-limit hand-over (rule 4), Faber's guide arriving in a session, Auto's one move up after an easy greeting, or
+   Auto's model by role (R612, `by_role`).
    Proof: `engine/tests/auto.rs`, `a_second_message_without_a_verdict_keeps_the_process_model_and_effort` and `auto_effort_`.
 4. **Hand work to another model through a written summary or a diff, not the conversation.** Thinking blocks are tied to
    the model that wrote them.

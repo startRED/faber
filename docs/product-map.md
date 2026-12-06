@@ -459,6 +459,7 @@ The screen, the `faber` [command line](product/cli.md) and a conversation's `fab
 | Results | `results` shows a conversation's delivery and cost; `project_results` shows a project's totals. |
 | Running commands | `background_commands` lists running commands; `stop_background` stops one through its original session. |
 | Quota | `set_clock`, `quota_attention`, `answer_plan`, `approve_credits`, `move_turn` and `wait_turn` manage quota and waiting turns. |
+| Model chip | `set_choice` stores the conversation's model chip in the engine at once (R612): every later turn uses it, Faber's own too; while a reply runs on another model or effort, a quiet line under the chip says it applies from the next reply. |
 | Files and links | `save_file`, `show_file`, `read_image`, `read_file_at`, `open_link`, `mentions`, `changes`, `change_patch` and `commands` handle files and links; `read_image` opens a workspace picture without following links. |
 | Voice input | `dictation_status`, `dictation_start`, `dictation_piece`, `dictation_end`, `dictation_model_install` and `dictation_model_remove` run the local speech tool for the message box. All are Person reach: an AI can never start, feed or read a dictation. |
 | Web media | `media_grant_web` scopes direct public HTTPS picture, video and audio URLs to the current conversation when web access is Live. The host honors Privacy's blocked sites and delivers bounded bytes on the existing media origin. |

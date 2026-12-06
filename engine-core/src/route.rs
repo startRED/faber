@@ -853,9 +853,267 @@ pub fn limit_note(routed: &Routed, account: &[Profile]) -> Option<PaceNote> {
     Some(PaceNote { kind: "limit".into(), vendor: held.vendor })
 }
 
+/// The usual work of an area, for a turn nobody judged: hard well-defined code in a project (the everyday model, Opus or Sol
+/// at medium), medium chat elsewhere. A later turn that carries on planned work gets the same bar.
+pub fn usual(project: bool) -> Asked {
+    let (kind, difficulty) = if project { ("code", "hard") } else { ("chat", "medium") };
+    Asked { kind, difficulty, check: "glance", scope: "tight", confidence: 1.0 }
+}
+
+/// Planning or a hard design in a project: open hard work the person cannot check at a glance, the top tier (Fable at
+/// medium, or Astra).
+pub const PLANNING: Asked = Asked { kind: "code", difficulty: "hard", check: "blind", scope: "open", confidence: 1.0 };
+
+/// What a later Auto turn does, read from facts Faber already holds, with no model call (`turn_role`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TurnRole {
+    /// The person named a model, and maybe an effort: that row of the conversation's AI.
+    Named(Profile),
+    /// The person asked for a cheaper or lighter model: the usual work's bar, at once.
+    Cheaper,
+    /// Planning or a hard design: `PLANNING`'s bar.
+    Planning,
+    /// Carrying on work already planned, or a turn Faber started in it: the usual work's bar, never above it nor left below it.
+    Conducting,
+}
+
+/// The facts a later turn is judged on: the person's words, who sent it, and where the conversation stands.
+pub struct Turn<'a> {
+    pub text: &'a str,
+    /// Faber sent it (keep going, a helper's report, a wake), not the person.
+    pub by_faber: bool,
+    pub project: bool,
+    /// A plan step has started and not every step is done, or helpers are at work: the turn conducts.
+    pub under_way: bool,
+    /// The router read this message, while it was typed, as open hard work.
+    pub open_hard: bool,
+}
+
+// shortcut: word lists in the five screen languages; move them into the router's read if people phrase it otherwise.
+/// A model counts as named only right after one of these, with at most one article between ("use o opus", "switch to sonnet").
+/// No "with" (com, con, avec, mit): "a page with haiku examples" asks for no model.
+const ASK_ONE: [&str; 11] = ["use", "usa", "usar", "model", "modelo", "modèle", "modell", "utilise", "verwende", "nimm", "nutze"];
+const ASK_TWO: [(&str, &str); 12] = [
+    ("mude", "para"),
+    ("muda", "para"),
+    ("troca", "para"),
+    ("troque", "para"),
+    ("switch", "to"),
+    ("change", "to"),
+    ("cambia", "a"),
+    ("cambia", "al"),
+    ("passe", "à"),
+    ("passe", "a"),
+    ("wechsle", "zu"),
+    ("wechsel", "zu"),
+];
+const ARTICLES: [&str; 15] = ["o", "a", "the", "el", "la", "le", "den", "das", "der", "die", "um", "uma", "un", "una", "une"];
+/// "no" negates only right before an asking word: in Portuguese it also means "in the".
+const NEGATIONS: [&str; 12] = ["não", "nao", "nunca", "not", "don't", "dont", "never", "pas", "nicht", "kein", "keine", "keinen"];
+/// Explicit asks to spend less, never a bare "light" ("deixa a página mais leve" is about the page).
+const CHEAPER: [&str; 27] = [
+    "cheaper model",
+    "lighter model",
+    "spend less",
+    "save quota",
+    "mais barato",
+    "modelo mais leve",
+    "gastar menos",
+    "gaste menos",
+    "economizar",
+    "economize",
+    "más barato",
+    "modelo más ligero",
+    "gasta menos",
+    "ahorrar",
+    "ahorra",
+    "moins cher",
+    "modèle plus léger",
+    "dépenser moins",
+    "dépense moins",
+    "économiser",
+    "günstiger",
+    "billiger",
+    "leichteres modell",
+    "weniger ausgeben",
+    "kosten sparen",
+    "spar kosten",
+    "kontingent sparen",
+];
+const EFFORTS: [(&str, &str); 14] = [
+    ("xhigh", "xhigh"),
+    ("high", "high"),
+    ("alto", "high"),
+    ("alta", "high"),
+    ("hoch", "high"),
+    ("élevé", "high"),
+    ("low", "low"),
+    ("baixo", "low"),
+    ("bajo", "low"),
+    ("niedrig", "low"),
+    ("medium", "medium"),
+    ("médio", "medium"),
+    ("medio", "medium"),
+    ("mittel", "medium"),
+];
+/// Model names that are everyday words in a screen language ("sol", "luna", "terra") never count as naming a model.
+const COMMON: [&str; 4] = ["sol", "luna", "terra", "flash"];
+
+/// The message's clauses (split at , ; . ! ? : and line ends), each a list of lowercase words without edge punctuation.
+fn clauses(text: &str) -> Vec<Vec<String>> {
+    let mut all = vec![vec![]];
+    for raw in text.to_lowercase().replace('’', "'").split_whitespace() {
+        let word = raw.trim_matches(|c: char| !c.is_alphanumeric());
+        if !word.is_empty() {
+            all.last_mut().unwrap().push(word.to_string());
+        }
+        if raw.ends_with([',', ';', '.', '!', '?', ':']) || raw.contains('\n') {
+            all.push(vec![]);
+        }
+    }
+    all
+}
+
+fn negated(before: &[String]) -> bool {
+    before.iter().enumerate().any(|(i, w)| {
+        NEGATIONS.contains(&w.as_str())
+            || w.starts_with("n'")
+            || (w == "no" && before.get(i + 1).is_some_and(|n| ASK_ONE.contains(&n.as_str()) || ASK_TWO.iter().any(|(a, _)| a == n)))
+    })
+}
+
+fn asks(before: &[String]) -> bool {
+    let ends = |b: &[String]| {
+        let n = b.len();
+        (n >= 1 && ASK_ONE.contains(&b[n - 1].as_str())) || (n >= 2 && ASK_TWO.contains(&(b[n - 2].as_str(), b[n - 1].as_str())))
+    };
+    ends(before) || before.last().is_some_and(|w| ARTICLES.contains(&w.as_str())) && ends(&before[..before.len() - 1])
+}
+
+/// The model the person explicitly asks for on `vendor`, and maybe an effort after it in the same clause: never after a
+/// negation in that clause, never a word that is part of a file name or path (`src/fable.ts`, `opus.config`).
+pub fn named(text: &str, vendor: Vendor) -> Option<Profile> {
+    let family = |p: &Profile| if vendor == Vendor::Claude { p.model.split('-').nth(1) } else { p.model.rsplit('-').next() };
+    for words in clauses(text) {
+        for (k, w) in words.iter().enumerate() {
+            if w.contains(['.', '/', '\\', '_', '-']) || COMMON.contains(&w.as_str()) || !asks(&words[..k]) || negated(&words[..k]) {
+                continue;
+            }
+            let Some(name) = PROFILES.iter().filter(|p| p.vendor == vendor).find_map(|p| family(p).filter(|f| f == w)) else { continue };
+            let effort = EFFORTS.iter().find(|(e, _)| words[k + 1..].iter().any(|a| a == e)).map_or("medium", |(_, e)| *e);
+            let rows = || PROFILES.iter().filter(|p| p.vendor == vendor && family(p) == Some(name));
+            return rows()
+                .find(|p| p.effort == effort)
+                .or_else(|| rows().find(|p| p.effort == "medium"))
+                .or_else(|| rows().next())
+                .copied();
+        }
+    }
+    None
+}
+
+/// The person explicitly asks to spend less, outside a negated clause.
+fn cheaper(text: &str) -> bool {
+    clauses(text).iter().any(|words| {
+        CHEAPER.iter().any(|phrase| {
+            let phrase: Vec<&str> = phrase.split(' ').collect();
+            words.windows(phrase.len()).position(|w| w.iter().zip(&phrase).all(|(a, b)| a == b)).is_some_and(|i| !negated(&words[..i]))
+        })
+    })
+}
+
+/// The role of a later turn of a conversation on `vendor`, or None when nothing says the model should change. The
+/// person's own words about the model win; the rest is read only in a project, where plans and helpers live.
+pub fn turn_role(turn: &Turn, vendor: Vendor) -> Option<TurnRole> {
+    if !turn.by_faber {
+        if let Some(p) = named(turn.text, vendor) {
+            return Some(TurnRole::Named(p));
+        }
+        if cheaper(turn.text) {
+            return Some(TurnRole::Cheaper);
+        }
+    }
+    if !turn.project {
+        return None;
+    }
+    if turn.under_way && (turn.by_faber || turn.text.chars().count() <= 280) {
+        return Some(TurnRole::Conducting);
+    }
+    (!turn.by_faber && !turn.under_way && turn.open_hard).then_some(TurnRole::Planning)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_later_turn_is_judged_by_what_it_does_and_the_person_s_words_win() {
+        let turn = |text, by_faber, under_way, open_hard| Turn { text, by_faber, project: true, under_way, open_hard };
+        let carry = "pode continuar agora sozinho as tarefas que vc tava fazendo e conduzindo tudo sozinho até o shipping pronto";
+        assert_eq!(turn_role(&turn(carry, false, true, false), Vendor::Claude), Some(TurnRole::Conducting));
+        assert_eq!(turn_role(&turn("", true, true, false), Vendor::Claude), Some(TurnRole::Conducting), "keep going conducts");
+        assert_eq!(turn_role(&turn("design the sync layer", false, false, true), Vendor::Claude), Some(TurnRole::Planning));
+        assert_eq!(turn_role(&turn("a question", false, false, false), Vendor::Claude), None, "nothing says change");
+        let named = turn_role(&turn("use opus 5.5 no alto", false, true, false), Vendor::Claude);
+        assert!(matches!(named, Some(TurnRole::Named(p)) if p.model == "claude-opus-5-5" && p.effort == "high"), "{named:?}");
+        let fable = turn_role(&turn("Use o Fable", false, true, false), Vendor::Claude);
+        assert!(matches!(fable, Some(TurnRole::Named(p)) if p.model == "claude-fable-5-2" && p.effort == "medium"), "{fable:?}");
+        assert_eq!(turn_role(&turn("faz mais barato", false, false, true), Vendor::Claude), Some(TurnRole::Cheaper));
+        assert_eq!(turn_role(&turn("o sol nasceu", false, false, false), Vendor::Codex), None, "an everyday word names nothing");
+        let chat = Turn { text: carry, by_faber: false, project: false, under_way: true, open_hard: true };
+        assert_eq!(turn_role(&chat, Vendor::Claude), None, "Chat keeps its rules");
+    }
+
+    #[test]
+    fn only_an_explicit_ask_names_a_model_or_a_cheaper_one_in_the_five_languages() {
+        let family = |text: &str| named(text, Vendor::Claude).map(|p| p.model.split('-').nth(1).unwrap().to_string());
+        for text in [
+            "não use o opus",
+            "don't use opus",
+            "no uses el opus",
+            "n'utilise pas opus",
+            "nicht mit opus",
+            "write a haiku",
+            "add a sonnet generator",
+            "fix src/fable.ts",
+            "use opus.config",
+            "use o `src/fable.ts`",
+            "the opus is done",
+            "a page with haiku examples",
+            "uma página com haiku",
+            "un poema con haiku",
+            "une page avec haiku",
+            "eine Seite mit haiku",
+        ] {
+            assert_eq!(family(text), None, "{text}");
+        }
+        for (text, want) in [
+            ("use o opus", "opus"),
+            ("Use opus 5.5 high", "opus"),
+            ("não use o opus, use o sonnet", "sonnet"),
+            ("no projeto use o haiku", "haiku"),
+            ("mude para o sonnet", "sonnet"),
+            ("switch to haiku", "haiku"),
+            ("usa el opus", "opus"),
+            ("cambia a sonnet", "sonnet"),
+            ("passe à opus", "opus"),
+            ("utilise haiku", "haiku"),
+            ("wechsle zu sonnet", "sonnet"),
+            ("nimm opus", "opus"),
+            ("modelo fable", "fable"),
+        ] {
+            assert_eq!(family(text).as_deref(), Some(want), "{text}");
+        }
+        for text in ["deixa a página mais leve", "make it light", "rends-la plus légère", "mach es leicht", "não precisa ser mais barato"]
+        {
+            assert!(!cheaper(text), "{text}");
+        }
+        for text in
+            ["use um modelo mais barato", "spend less on this", "gasta menos", "moins cher, s'il te plaît", "weniger ausgeben bitte"]
+        {
+            assert!(cheaper(text), "{text}");
+        }
+    }
 
     #[test]
     fn the_fifteen_percent_rule_changes_claude_expert_and_codex_medium_chat_in_the_210_pinned_picks() {

@@ -5,7 +5,7 @@ use super::*;
 use crate::auto_learned::{self, Signal};
 use crate::budget::{Purpose, Shape, Snap, Why, family_of, gate};
 use crate::route::{
-    Asked, Factor, ONE_READ_INSTRUCTIONS, ONE_READ_NO_CLARIFY_INSTRUCTIONS, OneRead, PROFILES, Profile, ROUTER, Reading, Routed,
+    Asked, Factor, ONE_READ_INSTRUCTIONS, ONE_READ_NO_CLARIFY_INSTRUCTIONS, OneRead, PROFILES, Profile, ROUTER, Reading, Routed, TurnRole,
     candidates, choose_effort, choose_paced_scoped, lifted, limit_note, one_read, question, read_cost,
 };
 use crate::router::pinned;
@@ -96,6 +96,29 @@ fn covers(guessed: &str, sent: &str) -> bool {
     guessed == sent || (!guessed.is_empty() && sent.starts_with(guessed) && guessed.chars().count() * 10 >= sent.chars().count() * 7)
 }
 
+impl Engine {
+    /// The person changed a conversation's model chip: the engine's stored choice is the one source of truth, so every later
+    /// turn uses it, the ones Faber starts by itself too. A turn under way keeps the model it started on.
+    pub fn set_choice(&self, id: &str, choice: Choice) -> Result<(), String> {
+        if choice.vendor != "auto" && Vendor::ALL.iter().all(|v| v.name() != choice.vendor) {
+            return Err("error.noSubscription".into());
+        }
+        self.with(|c| {
+            let conv = c.load(id).ok_or("error.conversationGone")?;
+            let auto = choice.vendor == "auto";
+            let stored = Choice { effort: (!auto).then(|| choice.effort.unwrap_or_default()), ..choice };
+            // The person's waiting messages follow the chip too; Faber's own read it when they start (`dispatch_queued`).
+            for q in conv.queued.iter_mut().filter(|q| !q.sending && q.wake.is_none()) {
+                q.choice = stored.clone();
+            }
+            conv.choice = Some(stored);
+            c.save(id);
+            c.emit_queue(id);
+            Ok(())
+        })
+    }
+}
+
 impl Core {
     /// Antigravity must be ready for an unattended turn before any Auto path can carry it forward.
     pub(super) fn auto_antigravity_ready(&self) -> bool {
@@ -124,7 +147,9 @@ impl Core {
             .collect()
     }
 
-    /// Auto reads later drafts inside the conversation's vendor. Hand-picked and handed-over conversations keep their rules.
+    /// Auto reads a later turn inside the conversation's vendor. Every caller asks for an Auto turn, so a conversation whose
+    /// last answer ran on a hand-picked model is routed too: choosing Auto mid-conversation takes effect on the next turn,
+    /// whoever starts it (`by_role`). Plan-limit hand-overs keep their rules.
     pub(super) fn next_route(&self, id: &str) -> Option<Option<Pick>> {
         let c = self.convs.get(id)?;
         if c.messages.is_empty() {
@@ -132,10 +157,78 @@ impl Core {
         }
         let before = same_as_before(c, self.live.get(id))
             .filter(|p| self.opts.clis.contains_key(&p.vendor) && (p.vendor != Vendor::Gemini || self.auto_antigravity_ready()))?;
-        (c.choice.as_ref().is_some_and(|c| c.vendor == "auto")
-            && !before.reason.starts_with("reason.moved")
-            && before.reason != "reason.chosen")
-            .then_some(Some(before))
+        (!before.reason.starts_with("reason.moved")).then_some(Some(before))
+    }
+
+    /// A later Auto turn's model by what the turn does (`turn_role`), and the lighter model it wants, to record. Returns no
+    /// pick when the held model stays. When a change is worth it: at once for the first Auto turn after a hand pick, a model
+    /// the person names, a cheaper one they ask for, and a raise for planning; a lighter model for conducting only on the
+    /// second turn in a row that wants it, because a model change makes the CLI read the whole conversation again. Never
+    /// over the agent's own background commands, which a restart would end.
+    pub(super) fn by_role(&self, id: &str, reply_id: &str, held: &Pick, routed: Option<&Routed>) -> (Option<Pick>, Option<&'static str>) {
+        let Some(c) = self.convs.get(id) else { return (None, None) };
+        let Some(at) = c.messages.iter().position(|m| m.id == reply_id) else { return (None, None) };
+        let question = at.checked_sub(1).map(|i| &c.messages[i]).filter(|m| m.role == Role::User);
+        let project = c.area == Area::Project;
+        let steps = c.plan.as_ref().map_or(&[][..], |p| &p.steps[..]);
+        let turn = crate::route::Turn {
+            text: question.map_or("", |q| q.text.as_str()),
+            by_faber: question.is_none_or(|q| q.wake.is_some()),
+            project,
+            under_way: (steps.iter().any(|s| s.state != StepState::Pending) && steps.iter().any(|s| s.state != StepState::Done))
+                || self.helpers_in(id),
+            open_hard: routed.is_some_and(|r| crate::route::scoped(r.kind, r.difficulty, r.scope) == "expert"),
+        };
+        let switched = held.reason == "reason.chosen";
+        let role = crate::route::turn_role(&turn, held.vendor);
+        let (verdict, reason) = match role {
+            Some(TurnRole::Named(_)) => (crate::route::usual(project), "reason.autoNamed"),
+            Some(TurnRole::Cheaper) => (crate::route::usual(project), "reason.autoCheaper"),
+            Some(TurnRole::Planning) => (crate::route::PLANNING, "reason.autoPlanning"),
+            Some(TurnRole::Conducting) => (crate::route::usual(project), "reason.autoConducting"),
+            None if switched => (crate::route::usual(project), "reason.autoTookOver"),
+            None => return (None, None),
+        };
+        let usable = self.route_profiles(Some(held.vendor));
+        let target = match role {
+            Some(TurnRole::Named(p)) => usable.into_iter().find(|u| *u == p),
+            _ => {
+                let reading = self.reading(id, 0, 0, 0, Some(held));
+                self.table_for(&verdict, Some(held.vendor), false, false, project, &reading, |_| true).map(|r| r.profile)
+            }
+        };
+        // The held model may carry the CLI's context suffix (`claude-fable-5-2[1m]`).
+        let current = PROFILES.iter().find(|p| {
+            p.vendor == held.vendor
+                && held.model.as_deref().is_some_and(|m| crate::router::same_model(p.model, m))
+                && p.effort == held.effort
+        });
+        let Some(target) = target.filter(|t| Some(t) != current || switched) else { return (None, None) };
+        let rank = |p: &Profile| (p.iq, p.agent);
+        let lighter = current.is_some_and(|c| rank(&target) < rank(c));
+        let at_once = switched || matches!(role, Some(TurnRole::Named(_) | TurnRole::Cheaper));
+        // A cheaper ask never raises; planning never lowers. Conducting goes to the everyday model either way: a building
+        // turn never stays below it (a small model the person named holds only until the plan's work goes on).
+        if (!lighter && role == Some(TurnRole::Cheaper)) || (lighter && role == Some(TurnRole::Planning)) {
+            return (None, None);
+        }
+        let wanted = c.messages[..at]
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::Assistant && m.effort.is_some())
+            .and_then(|m| m.acts.iter().rev().find_map(|a| a.params.get("wantedModel")))
+            .is_some_and(|w| w == target.model);
+        if self.background.running_in(id) || (!at_once && lighter && !wanted) {
+            return (None, lighter.then_some(target.model));
+        }
+        let pick = Pick {
+            vendor: target.vendor,
+            model: Some(target.model.into()),
+            effort: target.effort.into(),
+            reason: reason.into(),
+            pace: None,
+        };
+        (Some(pick), lighter.then_some(target.model))
     }
 
     /// The one door before a request reaches a CLI (3.4): may this vendor and family be asked for this purpose now.
@@ -174,14 +267,7 @@ impl Core {
             return fallback.clone();
         }
         let project = area == Area::Project;
-        let verdict = Asked {
-            kind: if project { "code" } else { "chat" },
-            difficulty: if project { "hard" } else { "medium" },
-            check: "glance",
-            scope: "tight",
-            confidence: 1.0,
-        };
-        match self.table_first(&verdict, None, project, &Reading::default()) {
+        match self.table_first(&crate::route::usual(project), None, project, &Reading::default()) {
             Some(routed) => Pick { reason: "reason.autoImmediate".into(), ..routed.pick() },
             None => fallback.clone(),
         }
@@ -733,8 +819,8 @@ impl Core {
         &mut self,
         id: &str,
         reply_id: &str,
-        routed: Option<Routed>,
-        fallback: (Pick, crate::act::Actor, bool),
+        mut routed: Option<Routed>,
+        mut fallback: (Pick, crate::act::Actor, bool),
         text: String,
         images: Vec<Image>,
     ) {
@@ -750,6 +836,15 @@ impl Core {
                 self.guess.as_mut().filter(|g| g.result.is_none() && g.warm.is_none() && g.waiters.iter().all(|w| w.is_closed()))
         {
             stop_router(g.stop.take());
+        }
+        let later = self
+            .convs
+            .get(id)
+            .is_some_and(|c| c.messages.iter().any(|m| m.id != reply_id && m.role == Role::Assistant && m.effort.is_some()));
+        let (role, wanted_model) = if later { self.by_role(id, reply_id, &fallback.0, routed.as_ref()) } else { (None, None) };
+        let by_role = role.is_some();
+        if let Some(pick) = role {
+            (routed, fallback) = (None, (pick, crate::act::Actor::Faber, false));
         }
         if let (Some(r), Some(t)) = (&routed, self.transfers.get_mut(id)) {
             t.check = r.check;
@@ -810,7 +905,11 @@ impl Core {
                     }
                 }
             }
+            if let Some(wanted) = wanted_model {
+                act.params.insert("wantedModel".into(), wanted.into());
+            }
             if let Some((vendor, model, Some(effort))) = &previous
+                && !by_role
                 && *vendor == Some(pick.vendor)
                 && *model == pick.model
                 && *effort != pick.effort
@@ -2025,6 +2124,196 @@ mod tests {
         engine.with(|c| c.draft_routes.insert(id.clone(), 1));
         engine.remove(&id);
         assert!(engine.with(|c| c.draft_routes.is_empty()), "nothing is kept for a removed conversation");
+        engine.shutdown();
+    }
+
+    /// A project conversation on `model` at `effort` with `reason`, in Auto now, its plan `under_way` or not, and no live
+    /// process: each turn below starts one.
+    fn role_conversation(engine: &Engine, model: &str, effort: &str, reason: &str, under_way: bool) -> String {
+        let (id, _) = effort_conversation(engine);
+        engine.note_account_events(
+            Vendor::Claude,
+            vec![EngineEvent::Signals(crate::signals::Signals { billing: Some(Billing::Subscription), ..Default::default() })],
+        );
+        engine.with(|c| {
+            c.live.remove(&id);
+            let conv = c.convs.get_mut(&id).unwrap();
+            conv.area = Area::Project;
+            let m = conv.messages.last_mut().unwrap();
+            (m.model, m.effort, m.reason) = (Some(model.into()), Some(effort.into()), Some(reason.into()));
+            plan(c, &id, under_way);
+        });
+        id
+    }
+
+    fn plan(c: &mut Core, id: &str, under_way: bool) {
+        let states = if under_way { ["done", "active", "pending"] } else { ["pending"; 3] };
+        let steps: Vec<_> = states.iter().map(|s| serde_json::json!({"text": "step", "state": s})).collect();
+        c.convs.get_mut(id).unwrap().plan = Some(serde_json::from_value(serde_json::json!({"steps": steps, "at": 0})).unwrap());
+    }
+
+    /// One later Auto turn through the path every sender shares (`next_route`, then `after_route`), the person's `text` or
+    /// a turn Faber started; the answer as it was routed.
+    fn role_turn(c: &mut Core, id: &str, text: &str, by_faber: bool, routed: Option<Routed>) -> Message {
+        let before = c.next_route(id).expect("an Auto turn is routed").expect("the conversation is under way");
+        let n = c.convs[id].messages.len();
+        let conv = c.convs.get_mut(id).unwrap();
+        let mut question = Message::new(format!("q{n}"), Role::User, text.into(), n as u64);
+        question.wake = by_faber.then(|| Wake::of("wake.keepGoing"));
+        conv.messages.push(question);
+        let mut reply = Message::new(format!("r{n}"), Role::Assistant, String::new(), n as u64);
+        reply.status = Some(Status::Streaming);
+        conv.messages.push(reply);
+        c.after_route(id, &format!("r{n}"), routed, (before, crate::act::Actor::Faber, false), text.into(), vec![]);
+        let m = c.convs.get_mut(id).unwrap().messages.last_mut().unwrap();
+        m.effort = m.acts.iter().rev().find_map(|a| a.params.get("effort").cloned());
+        m.status = Some(Status::Done);
+        m.clone()
+    }
+
+    const CARRY_ON: &str = "pode continuar agora sozinho as tarefas que vc tava fazendo e conduzindo tudo sozinho até o shipping pronto";
+
+    #[tokio::test]
+    async fn auto_chosen_mid_conversation_takes_the_next_turn_whoever_starts_it() {
+        for by_faber in [false, true] {
+            let dir = crate::workspace::TestRoot::new();
+            let (engine, _) = super::super::answer::tests::engine(&dir);
+            let id = role_conversation(&engine, "claude-fable-5-2", "high", "reason.chosen", true);
+            engine.with(|c| {
+                let next = role_turn(c, &id, CARRY_ON, by_faber, None);
+                assert_eq!(next.model.as_deref(), Some("claude-opus-5-5"), "by_faber={by_faber}: {next:?}");
+                assert_eq!(next.reason.as_deref(), Some("reason.autoConducting"));
+                assert_eq!(next.acts.last().unwrap().why.as_deref(), Some("reason.autoConducting"));
+            });
+            engine.shutdown();
+        }
+    }
+
+    #[tokio::test]
+    async fn auto_role_planning_gets_the_top_tier_and_the_person_s_words_win() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let id = role_conversation(&engine, "claude-opus-5-5", "medium", "reason.autoConducting", false);
+        engine.with(|c| {
+            let open_hard = Asked { kind: "code", difficulty: "hard", check: "glance", scope: "open", confidence: 0.95 };
+            let routed = c.table(&open_hard, Some(Vendor::Claude), true);
+            let planned = role_turn(c, &id, "design the sync layer for every device", false, routed);
+            assert_eq!((planned.model.as_deref(), planned.reason.as_deref()), (Some("claude-fable-5-2"), Some("reason.autoPlanning")));
+            plan(c, &id, true);
+            let asked = role_turn(c, &id, "use o sonnet no alto", false, None);
+            assert_eq!((asked.model.as_deref(), asked.effort.as_deref()), (Some("claude-sonnet-5-5"), Some("high")));
+            assert_eq!(asked.reason.as_deref(), Some("reason.autoNamed"));
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn auto_role_carrying_on_moves_lighter_on_the_second_turn_and_never_flips() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        // The CLI's context suffix on the held model still counts as that model.
+        let id = role_conversation(&engine, "claude-fable-5-2[1m]", "medium", "reason.route.code.hard", true);
+        engine.with(|c| {
+            let first = role_turn(c, &id, "", true, None);
+            assert_eq!(first.model.as_deref(), Some("claude-fable-5-2[1m]"), "one carry-on turn is not cause enough");
+            let second = role_turn(c, &id, "", true, None);
+            assert_eq!((second.model.as_deref(), second.reason.as_deref()), (Some("claude-opus-5-5"), Some("reason.autoConducting")));
+        });
+        engine.shutdown();
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let id = role_conversation(&engine, "claude-fable-5-2", "medium", "reason.route.code.hard", false);
+        engine.with(|c| {
+            let open_hard = Asked { kind: "code", difficulty: "hard", check: "glance", scope: "open", confidence: 0.95 };
+            for n in 0..5 {
+                let planning = n % 2 == 0;
+                plan(c, &id, !planning);
+                let routed = planning.then(|| c.table(&open_hard, Some(Vendor::Claude), true)).flatten();
+                let m = role_turn(c, &id, if planning { "design the next part" } else { "go on" }, false, routed);
+                assert_eq!(m.model.as_deref(), Some("claude-fable-5-2"), "turn {n} flipped: {m:?}");
+            }
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_small_model_the_person_named_holds_only_until_the_plan_s_work_goes_on() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let id = role_conversation(&engine, "claude-haiku-5-5", "medium", "reason.autoNamed", false);
+        engine.with(|c| {
+            let kept = role_turn(c, &id, "what does the plan say?", false, None);
+            assert_eq!(kept.model.as_deref(), Some("claude-haiku-5-5"), "the person's own question keeps the named model");
+            plan(c, &id, true);
+            let building = role_turn(c, &id, "", true, None);
+            assert_eq!((building.model.as_deref(), building.reason.as_deref()), (Some("claude-opus-5-5"), Some("reason.autoConducting")));
+        });
+        engine.shutdown();
+    }
+
+    fn queued(id: &str, text: &str, choice: Choice, wake: Option<Wake>) -> QueuedTurn {
+        QueuedTurn { id: id.into(), text: text.into(), images: None, attachments: None, choice, at: now(), sending: false, wake }
+    }
+
+    #[tokio::test]
+    async fn queued_turns_follow_the_chip_changed_after_they_were_queued() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let id = role_conversation(&engine, "claude-fable-5-2", "high", "reason.chosen", true);
+        let fable = Choice { vendor: "claude".into(), model: Some("fable".into()), effort: None };
+        engine.with(|c| {
+            let conv = c.convs.get_mut(&id).unwrap();
+            conv.area = Area::Chat;
+            conv.choice = Some(fable.clone());
+            conv.queued.push(queued("mine", "also do X", fable.clone(), None));
+        });
+        engine.set_choice(&id, Choice { vendor: "auto".into(), model: None, effort: None }).unwrap();
+        engine.with(|c| {
+            assert_eq!(c.convs[&id].queued[0].choice.vendor, "auto", "the person's waiting message follows the chip");
+            c.convs.get_mut(&id).unwrap().queued.clear();
+            c.dispatch_queued(&id, queued("wake", "", fable.clone(), Some(Wake::of("wake.keepGoing")))).unwrap();
+            assert_eq!(c.convs[&id].choice.as_ref().map(|c| c.vendor.as_str()), Some("auto"), "Faber's own turn kept the chip");
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_queued_approved_plan_takes_the_chip_unless_the_chip_moved_to_another_ai() {
+        let fable = Choice { vendor: "claude".into(), model: Some("fable".into()), effort: None };
+        for chip in ["auto", "codex"] {
+            let dir = crate::workspace::TestRoot::new();
+            let (engine, _) = super::super::answer::tests::engine(&dir);
+            let id = role_conversation(&engine, "claude-fable-5-2", "high", "reason.chosen", true);
+            engine.with(|c| c.convs.get_mut(&id).unwrap().area = Area::Chat);
+            engine.set_choice(&id, Choice { vendor: chip.into(), model: None, effort: None }).unwrap();
+            engine.with(|c| {
+                let approval = queued("go", "Go ahead with the plan.", fable.clone(), Some(Wake::of("wake.approvedPlan")));
+                c.dispatch_queued(&id, approval).unwrap();
+                assert_eq!(c.convs[&id].choice.as_ref().map(|c| c.vendor.as_str()), Some(chip), "the chip's choice stays stored");
+                let reply = c.convs[&id].messages.last().unwrap();
+                assert_eq!(reply.model.as_deref() == Some("claude-fable-5-2"), chip == "codex", "{chip}: {reply:?}");
+            });
+            engine.shutdown();
+        }
+    }
+
+    #[tokio::test]
+    async fn an_auto_message_naming_another_model_waits_for_its_own_turn() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let (id, _) = effort_conversation(&engine);
+        engine.with(|c| {
+            let m = c.convs.get_mut(&id).unwrap().messages.last_mut().unwrap();
+            (m.status, m.finished_at, m.reason) = (Some(Status::Streaming), None, Some("reason.autoConducting".into()));
+            let live = c.live.get_mut(&id).unwrap();
+            (live.turn, live.running) = (Some("answer".into()), Some("claude-sonnet-5-5".into()));
+            for (n, text) in ["use o fable", "go on"].iter().enumerate() {
+                c.convs.get_mut(&id).unwrap().queued = vec![queued(&n.to_string(), text, auto_send("").choice, None)];
+                c.hand_over_queue(&id, false);
+                let joined = c.convs[&id].queued.first().is_none_or(|q| q.sending);
+                assert_eq!(joined, n == 1, "{text}");
+            }
+        });
         engine.shutdown();
     }
 }

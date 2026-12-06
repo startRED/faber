@@ -1397,6 +1397,8 @@ export const api = {
   forgetAutoLearned: () => invoke<void>('forget_auto_learned'),
   interrupt: (id: string) => invoke<void>('interrupt', { id }),
   keepGoing: (id: string, on: boolean) => invoke<void>('keep_going', { id, on }),
+  /** The conversation's model chip changed: the engine keeps it, so every later turn uses it, Faber's own too. */
+  setChoice: (id: string, choice: Choice) => invoke<void>('set_choice', { id, choice }),
   /** The person has the conversation open on a visible window: the done card and the dot of its last run go. */
   seen: (id: string) => invoke<void>('seen', { id }),
   followUp: (id: string, file: string, dismiss: boolean) => invoke<void>('follow_up', { id, file, dismiss }),

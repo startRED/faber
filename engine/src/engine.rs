@@ -4829,8 +4829,31 @@ impl Core {
     }
 
     fn hand_over_queue(&mut self, conv: &str, coordination_only: bool) {
-        let Some(vendor) = self.live.get(conv).filter(|l| l.turn.is_some() && l.open_tools.is_empty()).map(|l| l.vendor.name()) else {
+        let Some((live_vendor, running, effort)) = self
+            .live
+            .get(conv)
+            .filter(|l| l.turn.is_some() && l.open_tools.is_empty())
+            .map(|l| (l.vendor, l.running.clone().or_else(|| l.model.clone()), l.effort.clone()))
+        else {
             return;
+        };
+        let vendor = live_vendor.name();
+        // A message whose model or effort is not the running turn's waits for its own turn, so its reply runs on what was
+        // chosen and says so; one in Auto waits too when the running turn ran on a hand-picked model.
+        let joins = |c: &Conversation, next: &QueuedTurn| {
+            let choice = &next.choice;
+            if choice.vendor == "auto" {
+                // A message that names another model than the running one waits for its own turn, on that model.
+                let named = crate::route::named(&next.text, live_vendor);
+                return c.messages.iter().rev().find(|m| m.role == Role::Assistant).and_then(|m| m.reason.as_deref())
+                    != Some("reason.chosen")
+                    && named.is_none_or(|p| running.as_deref().is_some_and(|r| crate::router::same_model(p.model, r)));
+            }
+            choice
+                .model
+                .as_deref()
+                .is_none_or(|m| running.as_deref().is_some_and(|r| crate::router::same_model(crate::router::pinned(live_vendor, m), r)))
+                && choice.effort.is_none_or(|e| e.name() == effort)
         };
         let mut handed = false;
         while let Some(c) = self.convs.get_mut(conv) {
@@ -4845,6 +4868,7 @@ impl Core {
                 || next.wake.as_ref().is_some_and(|w| !matches!(w.why.as_str(), "wake.asked" | "wake.childDone" | "wake.childQuiet"))
                 || research::question(&next.text).is_some()
                 || ![vendor, "auto"].contains(&next.choice.vendor.as_str())
+                || !joins(c, next)
             {
                 break;
             }
@@ -5183,8 +5207,21 @@ impl Core {
 
     /// Starts a queued message as a turn. If nothing can answer it, it goes back to the front of the queue, so no message is
     /// lost; once the turn exists, a failure shows on that turn's reply like any other.
-    fn dispatch_queued(&mut self, id: &str, item: QueuedTurn) -> Result<(), String> {
+    fn dispatch_queued(&mut self, id: &str, mut item: QueuedTurn) -> Result<(), String> {
         self.load(id).ok_or("error.conversationGone")?;
+        // A turn Faber queued by itself runs on the conversation's choice as it is now, not as it was when queued (R612). An
+        // approved plan takes it too while the chip is Auto or the plan's AI; when the chip moved to another AI, the plan
+        // still goes to the AI whose plan was approved, and the chip's choice stays stored.
+        let mut keep_stored = false;
+        if let Some(wake) = &item.wake
+            && let Some(choice) = self.convs.get(id).and_then(|c| c.choice.clone())
+        {
+            if wake.why != "wake.approvedPlan" || choice.vendor == "auto" || choice.vendor == item.choice.vendor {
+                item.choice = choice;
+            } else {
+                keep_stored = true;
+            }
+        }
         if let Some((area, project_id)) = self.convs.get(id).map(|c| (c.area, c.project_id.clone()))
             && area == Area::Project
             && let Err(err) = self.check_project_folder(project_id.as_deref())
@@ -5234,7 +5271,9 @@ impl Core {
         if let Some(kg) = c.keep_going.as_mut() {
             kg.wait_until = None;
         }
-        c.choice = Some(Choice { effort: (!auto).then(|| item.choice.effort.unwrap_or_default()), ..item.choice.clone() });
+        if !keep_stored {
+            c.choice = Some(Choice { effort: (!auto).then(|| item.choice.effort.unwrap_or_default()), ..item.choice.clone() });
+        }
         let routing = route.is_some();
         let pick = match &route {
             Some(Some(before)) => before.clone(),
