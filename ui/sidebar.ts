@@ -44,25 +44,6 @@ export function nest<T extends { id: string; startedBy?: string }>(rows: T[]): T
   return rows.filter((r) => !r.startedBy || !present.has(r.startedBy)).flatMap(placed);
 }
 
-/** A project's conversations with the helpers folded: each parent row is followed by one `fold` line for the conversations
- * it started, and those rows only while the fold is open. A helper stays out in the open when `keep` says so (it needs the
- * person, or is the open conversation) or when one of its own helpers does. Same row objects, so the sidebar keeps its nodes. */
-export type FoldItem<T> = { row: T; child: boolean } | { fold: string; kids: T[]; open: boolean };
-export function foldHelpers<T extends { id: string; startedBy?: string; pinnedAt?: number }>(rows: T[], isOpen: (parent: string) => boolean, keep: (row: T) => boolean): FoldItem<T>[] {
-  const present = new Set(rows.map((r) => r.id));
-  // A pinned helper stands on its own in the pinned group, not under its starter.
-  const root = (r: T) => !r.startedBy || !present.has(r.startedBy) || r.pinnedAt !== undefined;
-  const under = (id: string) => rows.filter((r) => r.startedBy === id && !root(r));
-  const shows = (r: T): boolean => keep(r) || under(r.id).some(shows);
-  const placed = (r: T, child: boolean): FoldItem<T>[] => {
-    const kids = under(r.id);
-    if (!kids.length) return [{ row: r, child }];
-    const open = isOpen(r.id);
-    return [{ row: r, child }, { fold: r.id, kids, open }, ...kids.filter((k) => open || shows(k)).flatMap((k) => placed(k, true))];
-  };
-  return rows.filter(root).flatMap((r) => placed(r, false));
-}
-
 /** A refreshed list with every item that did not change replaced by the one already held, so the sidebar keeps the nodes of the
  * rows that are the same (a refresh while a rename or a hover is open leaves them alone, and no row is built and animated again). */
 export function keepRows<T extends { id: string }>(held: readonly T[], fresh: T[]): T[] {
@@ -203,16 +184,10 @@ export function tailOf(items: RunningItem[], projectId: string): { needs: number
 /** The conversation `step` rows from the open one in the sidebar's order (pinned, today, this week, earlier) within the
  * same list: the chat list, or the open project's. None at the ends, or when the open one is not in the list. */
 export function neighbour<T extends { id: string; area: string; projectId?: string; updatedAt: number; pinnedAt?: number; archived?: boolean; startedBy?: string; reason?: string }>(
-  all: T[], at: { id?: string; area: string; projectId?: string }, step: 1 | -1, now: number, apart: ReadonlySet<string> = new Set(), opened?: ReadonlySet<string>,
+  all: T[], at: { id?: string; area: string; projectId?: string }, step: 1 | -1, now: number, apart: ReadonlySet<string> = new Set(),
 ): T | undefined {
   const here = all.filter((c) => !c.reason && !c.archived && !(at.area === 'chat' && apart.has(c.id)) && c.area === at.area && (at.area !== 'project' || c.projectId === at.projectId));
-  const flat = groupChats(here, now).flatMap((g) => g.chats);
-  // Helpers folded away in the project list are skipped, as they are not on screen (the Chat list shows them all): `opened`
-  // holds the `helpers:<id>` choices and the `seen:<id>` conversations the person opened.
-  const state = (c: T) => (c as { state?: string }).state;
-  const order = opened && at.area === 'project'
-    ? foldHelpers(flat, (id) => opened.has(`helpers:${id}`), (c) => c.id === at.id || opened.has(`seen:${c.id}`) || state(c) === 'waiting' || state(c) === 'failed').flatMap((f) => ('row' in f ? [f.row] : []))
-    : nest(flat);
+  const order = nest(groupChats(here, now).flatMap((g) => g.chats));
   const i = order.findIndex((c) => c.id === at.id);
   return i < 0 ? undefined : order[i + step];
 }

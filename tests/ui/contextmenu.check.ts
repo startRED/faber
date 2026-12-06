@@ -5,7 +5,7 @@ import { api, type Area, type Message, type Project, type RunningItem, type Summ
 import { ContextMenuHost } from '../../ui/ContextMenu.tsx';
 import { installContextMenu } from '../../ui/contextmenu.ts';
 import { pickUp } from '../../ui/running.ts';
-import { type FoldItem, foldHelpers, nest } from '../../ui/sidebar.ts';
+import { nest } from '../../ui/sidebar.ts';
 import { Sidebar } from '../../ui/Sidebar.tsx';
 import { t } from '../../ui/i18n.ts';
 import { Thread } from '../../ui/Thread.tsx';
@@ -352,8 +352,6 @@ check('move chat to project: the keyboard picker names projects, refuses busy ch
   const open = async () => {
     const row = root.querySelector<HTMLButtonElement>('.crow .item')!;
     row.focus({ preventScroll: true });
-    // A scroll left by an earlier check reaches the document on a later frame and would close the menu as it opens.
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     key(row, { key: 'F10', shiftKey: true });
     await settle();
   };
@@ -474,92 +472,28 @@ check('nested: a conversation an agent started sits under the one that started i
   ok(nest(rows).every((r) => rows.includes(r)), 'the same rows, so the sidebar keeps their nodes');
 });
 
-check('nested: the sidebar folds the helpers of a conversation into one line, open on request and kept per parent', async () => {
+check('nested: the sidebar indents a conversation an agent started under its starter', async () => {
   const root = stage();
   setArea('project');
   const now = Date.now();
-  const [place, setPlace] = createSignal<{ area: 'project'; projectId: string; id?: string }>({ area: 'project', projectId: 'p1' });
-  const [conversations, setConversations] = createSignal<Summary[]>([
-    { id: 'k1', title: 'Docs page', area: 'project', projectId: 'p1', updatedAt: now, startedBy: 'm1', state: 'working' },
-    { id: 'k2', title: 'Search page', area: 'project', projectId: 'p1', updatedAt: now, startedBy: 'm1' },
-    { id: 'm1', title: 'Main work', area: 'project', projectId: 'p1', updatedAt: now - 1 },
-  ]);
-  const dispose = render(() => createComponent(Sidebar, {
-    get conversations() { return conversations(); }, projects, vendors: [], version: '0', get place() { return place(); }, running: [], quotas: {}, now,
-    onNew: () => {}, onArea: () => {}, onProject: () => {}, onNewIn: () => {}, onAddProject: () => {}, onOpen: () => {}, onRemove: () => {}, onSettings: () => {},
-  }), root);
-  const titles = () => [...root.querySelectorAll('.proj-chats .crow')].map((r) => r.querySelector('.conversation-title')?.firstChild?.textContent);
-  const fold = () => root.querySelector<HTMLButtonElement>('.helper-fold')!;
-  try {
-    await settle();
-    deepEqual(titles(), ['Main work']);
-    equal(fold().textContent, t('side.helpers', { n: 2 }) + ' · ' + t('side.helpersBusy', { w: 1 }));
-    equal(fold().getAttribute('aria-expanded'), 'false');
-    fold().click();
-    await settle();
-    deepEqual(titles(), ['Main work', 'Docs page', 'Search page']);
-    equal(fold().getAttribute('aria-expanded'), 'true');
-    ok(JSON.parse(localStorage.getItem('faber.layout') ?? '{}').open.includes('helpers:m1'), 'the choice is kept for that parent');
-    fold().click();
-    await settle();
-    deepEqual(titles(), ['Main work']);
-    setPlace({ area: 'project', projectId: 'p1', id: 'k2' });
-    await settle();
-    deepEqual(titles(), ['Main work', 'Search page'], 'the open conversation shows even as a helper');
-    setPlace({ area: 'project', projectId: 'p1' });
-    setConversations((c) => c.map((x) => (x.id === 'k1' ? { ...x, state: 'waiting' as const } : x)));
-    await settle();
-    deepEqual(titles(), ['Main work', 'Docs page', 'Search page'], 'a helper that needs the person shows on its own, and one the person opened stays');
-    setConversations((c) => c.map((x) => (x.id === 'k1' ? { ...x, state: 'failed' as const } : x)));
-    await settle();
-    ok(root.querySelector('[data-conversation-id="k1"]')?.textContent?.includes(t('run.doneFailed')), 'a failed helper says so in a word');
-  } finally {
-    setArea('chat');
-    dispose();
-    root.remove();
-  }
-});
-
-check('nested: a search opens the folds, a pinned starter folds its helpers, and the fold line has a menu and takes the arrow keys', async () => {
-  const root = stage();
-  setArea('project');
-  const now = Date.now();
-  localStorage.removeItem('faber.layout');
   const conversations: Summary[] = [
-    { id: 'm1', title: 'Main work', area: 'project', projectId: 'p1', updatedAt: now - 1, pinnedAt: now },
     { id: 'k1', title: 'Docs page', area: 'project', projectId: 'p1', updatedAt: now, startedBy: 'm1' },
+    { id: 'm1', title: 'Main work', area: 'project', projectId: 'p1', updatedAt: now - 1 },
   ];
   const dispose = render(() => createComponent(Sidebar, {
     conversations, projects, vendors: [], version: '0', place: { area: 'project', projectId: 'p1' }, running: [], quotas: {}, now,
     onNew: () => {}, onArea: () => {}, onProject: () => {}, onNewIn: () => {}, onAddProject: () => {}, onOpen: () => {}, onRemove: () => {}, onSettings: () => {},
   }), root);
-  const titles = () => [...root.querySelectorAll('.proj-chats .crow')].map((r) => r.querySelector('.conversation-title')?.firstChild?.textContent);
-  const fold = () => root.querySelector<HTMLButtonElement>('.helper-fold')!;
   try {
     await settle();
-    deepEqual(titles(), ['Main work'], 'a pinned starter folds its helpers too');
-    ok(fold().closest('.proj-chats') !== null && fold().textContent === t('side.helpers', { n: 1 }));
-    fold().focus();
-    key(fold(), { key: 'ArrowUp' });
-    await settle();
-    equal(document.activeElement?.closest('[data-conversation-id]')?.getAttribute('data-conversation-id'), 'm1', 'the arrow keys land on the fold line');
-    rightClick(fold());
-    await settle();
-    deepEqual(labels(), [t('side.showHelpers')], 'the fold line has its own menu');
+    const rows = [...root.querySelectorAll('.proj-chats .crow')];
+    deepEqual(rows.map((r) => r.textContent?.trim()), ['Main work', 'Docs page']);
+    deepEqual(rows.map((r) => r.classList.contains('child')), [false, true]);
   } finally {
-    localStorage.removeItem('faber.layout');
     setArea('chat');
     dispose();
     root.remove();
   }
-});
-
-check('nested: a fold keeps a helper of a helper in the open when it is the one that needs the person', () => {
-  const rows = [{ id: 'a' }, { id: 'b', startedBy: 'a' }, { id: 'c', startedBy: 'b' }, { id: 'd', startedBy: 'a' }];
-  const ids = (items: FoldItem<{ id: string }>[]) => items.map((i) => ('row' in i ? i.row.id : `fold:${i.fold}`));
-  deepEqual(ids(foldHelpers(rows, () => false, () => false)), ['a', 'fold:a']);
-  deepEqual(ids(foldHelpers(rows, () => false, (r) => r.id === 'c')), ['a', 'fold:a', 'b', 'fold:b', 'c']);
-  deepEqual(ids(foldHelpers(rows, (id) => id === 'a', () => false)), ['a', 'fold:a', 'b', 'fold:b', 'd']);
 });
 
 check('archive: the pick-up lists leave out an archived conversation', () => {

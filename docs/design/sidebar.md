@@ -70,11 +70,8 @@ remain usable from the keyboard in both areas.
   Pinned rows are flat, newest pin first, and appear only once. Unpin returns the row to its normal order and nesting;
   the empty heading disappears. Search uses the usual list, without pin grouping or a new filter. Deleting still asks
   for confirmation. The existing list motion handles regrouping, instant under reduced or no motion; no timer is added.
-- An unpinned conversation an agent started sits folded inside the row of the one that started it, as one quiet line under
-  it ("4 helpers · 2 working": a button with `aria-expanded`, a small chevron, the fourth ink size). Opening it shows the
-  helpers indented 14 px with a hairline guide; the choice is kept per parent in `faber.layout` (`open`, as `helpers:<id>`).
-  A helper stays out on its own only when it waits for the person or stopped with an error (its row says so), or is the open
-  conversation. One whose starter is not listed stays in its own place. No timer.
+- An unpinned conversation an agent started sits right under the one that started it, indented 14 px with a hairline guide at
+  its left; one whose starter is not listed stays in its own place.
 - Archiving removes the pin; Unarchive does not restore it. Faber's own archiving spares pinned conversations.
   An archived conversation leaves the list. A search still shows it, its title followed by a quiet "archived" in the
   smallest size and the third ink. Opened, once its reply ends, the composer's place holds one card of the composer's
