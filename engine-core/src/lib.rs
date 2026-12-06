@@ -5,7 +5,6 @@
 pub mod act;
 pub mod action_plan;
 pub mod background;
-pub mod batch;
 pub mod browser;
 pub mod budget;
 pub mod cadence;
@@ -26,7 +25,6 @@ pub mod nudge;
 pub mod pieces;
 pub mod points;
 pub mod proc;
-pub mod project_guard;
 pub mod proof;
 pub mod results;
 pub mod review;

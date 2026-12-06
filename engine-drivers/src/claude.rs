@@ -447,10 +447,6 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
                 let mut rules = deny();
                 // Monitor can start commands too, but has no checked replacement protocol here.
                 rules.push("Monitor".into());
-                if launch.tuning.publish_approval {
-                    // Custom native agents can have their own permission mode.
-                    rules.extend(["Agent", "Task", "TeamCreate", "Workflow"].map(String::from));
-                }
                 settings["permissions"] = json!({ "deny": rules, "ask": ["Bash", "PowerShell"] });
                 settings["sandbox"] = json!({ "autoAllowBashIfSandboxed": false });
                 // A sandboxed script must not plant project settings, hooks or servers for the next host launch.
@@ -1702,22 +1698,6 @@ mod allow_tests {
             progress: false,
             faber: false,
             tools: Default::default(),
-        }
-    }
-
-    #[test]
-    fn ask_launch_requires_shell_approval_on_start_and_resume() {
-        for resume in [None, Some("saved-session".to_string())] {
-            let mut launch = project_launch();
-            launch.resume = resume;
-            launch.tuning.publish_approval = true;
-            let args = claude_args(&launch);
-            assert!(args.windows(2).any(|a| a == ["--permission-mode", "default"]));
-            assert!(!args.windows(2).any(|a| a == ["--permission-prompts", "none"]));
-            let settings: Value = serde_json::from_str(&args.windows(2).find(|a| a[0] == "--settings").unwrap()[1]).unwrap();
-            assert_eq!(settings["permissions"]["ask"], json!(["Bash", "PowerShell"]));
-            assert_eq!(settings["sandbox"]["autoAllowBashIfSandboxed"], false);
-            assert!(settings["permissions"]["deny"].as_array().unwrap().iter().any(|tool| tool == "Agent"));
         }
     }
 

@@ -793,9 +793,7 @@ impl Core {
             .convs
             .iter()
             .filter(|(id, c)| {
-                c.keep_going.as_ref().is_some_and(|k| k.wait_until.is_some())
-                    && !self.live.get(*id).is_some_and(|l| l.turn.is_some())
-                    && !c.project_id.as_deref().is_some_and(|pid| self.project_is_paused(pid))
+                c.keep_going.as_ref().is_some_and(|k| k.wait_until.is_some()) && !self.live.get(*id).is_some_and(|l| l.turn.is_some())
             })
             .filter_map(|(id, c)| {
                 let m = c.messages.last().filter(|m| m.role == Role::Assistant && m.status != Some(Status::Streaming))?;

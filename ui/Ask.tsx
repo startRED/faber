@@ -439,9 +439,6 @@ function Card(props: { conversationId: string; turnId: string; permission: Permi
   const [sending, setSending] = createSignal(false);
   const [problem, setProblem] = createSignal<string>();
   const own = () => selfInstall(props.permission.tool, props.permission.input);
-  const proposal = () => props.permission.tool === 'faber.project.child';
-  const details = () => props.permission.input as { title?: string; brief?: string; projectPublishApproval?: boolean } | null;
-  const publishing = () => details()?.projectPublishApproval === true;
   const answer = async (allow: boolean, always = false) => {
     if (sending()) return;
     setProblem(undefined);
@@ -463,17 +460,7 @@ function Card(props: { conversationId: string; turnId: string; permission: Permi
       <div class="ask permission-card" data-surface={props.surface} role="alertdialog" aria-label={t('ask.label')} aria-busy={sending()}>
         <Show
           when={own()}
-          fallback={<>
-            <Icon name="ask" small />
-            <Show when={proposal()} fallback={<>
-              <Show when={publishing()}><b>{t('ask.project.publish')}</b></Show>
-              <PermissionDetails permission={props.permission} />
-            </>}>
-              <b>{t('ask.project.child')}</b>
-              <span class="note">{details()?.title}</span>
-              <span class="note" style={{ 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere' }}>{details()?.brief}</span>
-            </Show>
-          </>}
+          fallback={<><Icon name="ask" small /><PermissionDetails permission={props.permission} /></>}
         >
           {(self) => (
             <>
@@ -495,11 +482,9 @@ function Card(props: { conversationId: string; turnId: string; permission: Permi
           <button class="btn primary" disabled={sending()} onClick={() => void answer(true)}>
             {own() ? t('ask.self.once') : t('ask.allow')}
           </button>
-          <Show when={!proposal() && !publishing()}>
           <button class="btn" disabled={sending()} onClick={() => void answer(true, true)}>
             {own() ? t(props.permission.tool === `${SELF}.settings.web_search` ? 'ask.self.alwaysWebSearch' : props.permission.tool === `${SELF}.tools.update` ? 'ask.self.alwaysUpdate' : props.permission.tool === `${SELF}.tools.repair` ? 'ask.self.alwaysRepair' : props.permission.tool === `${SELF}.tools.remove` ? 'ask.self.alwaysRemove' : props.permission.tool === `${SELF}.tools.switch` ? 'ask.self.alwaysSwitch' : 'ask.self.always') : t('ask.always')}
           </button>
-          </Show>
           <button class="btn" disabled={sending()} onClick={() => void answer(false)}>
             {t('ask.deny')}
           </button>

@@ -946,8 +946,6 @@ pub struct PlanContract {
     pub proof: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub batch: Option<crate::batch::PlanBatch>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1581,9 +1579,6 @@ pub struct Conversation {
     pub allow_always_epochs: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_of: Option<BranchOf>,
-    /// The source of a person-approved summary, unrelated to history versions or delegated work.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary_origin: Option<BranchOf>,
     /// The conversation whose agent started this one with Faber's conversation tool (`crate::sibling`). Such a conversation
     /// cannot start conversations of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1785,13 +1780,6 @@ pub struct Project {
     /// Catalog servers turned off for this project's next CLI launch; never written to a CLI's configuration.
     #[serde(rename = "disabledMcpServers", default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub disabled_mcp_servers: std::collections::BTreeSet<String>,
-    /// Durable whole-project pause (R615): persisted before interrupting running work and checked before any wake,
-    /// schedule, standing goal, PR watch, quota-reset resume, helper, or child conversation starts.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub paused: bool,
-    /// Structured engine-enforced project limits (R615: concurrency cap, propose-before-start, review queue cap).
-    #[serde(default, skip_serializing_if = "crate::project_guard::ProjectLimits::is_default")]
-    pub limits: crate::project_guard::ProjectLimits,
     /// Fields written by a newer Faber, kept as they were so this version never drops them.
     #[serde(flatten)]
     pub extra: Extra,
@@ -1809,8 +1797,6 @@ impl Project {
             path,
             separate_copies: separate_by_default(),
             disabled_mcp_servers: Default::default(),
-            paused: false,
-            limits: Default::default(),
             extra: Default::default(),
         }
     }
@@ -1963,8 +1949,6 @@ pub struct RunningItem {
     /// The agent itself seems stuck (`Message::stall`): it needs the person like a stuck subagent does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stall: Option<Stall>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stall_diagnosis: Option<crate::batch::StallDiagnosis>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait_until: Option<f64>,
     /// A followed pull request whose checks failed while the quota was tight: its number, and the commit, so each is told once.
@@ -2419,8 +2403,6 @@ pub struct Tuning {
     /// session at its start. Claude Code's file tools are denied them in every mode and Codex's guarded sandboxes keep them
     /// read-only; empty from `Settings::tuning`.
     pub protected: Vec<std::path::PathBuf>,
-    /// The project requires approval for publication. Native subagents cannot choose their own access.
-    pub publish_approval: bool,
     pub bench_persona_off: bool,
     pub bench_review_off: bool,
     pub bench_creative_off: bool,

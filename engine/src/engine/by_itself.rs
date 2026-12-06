@@ -104,10 +104,7 @@ impl Core {
     }
 
     pub(super) fn send_by_itself_with_id(&mut self, conv: &str, text: String, wake: Wake, id: String) -> Result<(), String> {
-        let project_id = self.load(conv).ok_or("error.conversationGone")?.project_id.clone();
-        if wake.why != "wake.approvedPlan" && project_id.as_deref().is_some_and(|pid| self.project_is_paused(pid)) {
-            return Err("reason.project.paused".into());
-        }
+        self.load(conv).ok_or("error.conversationGone")?;
         // A goal's fix, or a conversation its agent started, does not go on by itself once the project's day is out of money
         // (the approval of a plan is the person's own, and goes on). The caller treats it like any refusal: the person decides.
         if wake.why != "wake.approvedPlan" && self.goal_out_of_money(conv) {

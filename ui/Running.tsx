@@ -21,7 +21,6 @@ import { stallText } from './StallNote.tsx';
 import type { Option } from './models.ts';
 import { SitePane, type OpenSite } from './Site.tsx';
 import { isWaiting, waitNeedsAttention, waitingOnWords } from './running.ts';
-import { en, type Key } from './locales/en.ts';
 import { VisualPane, type OpenVisual } from './VisualAnswer.tsx';
 import type { VisualAnswer } from './api.ts';
 import { vendorName } from './models.ts';
@@ -145,17 +144,6 @@ export function Running(props: {
   const since = (item: RunningItem) => {
     const e = elapsed(item.since, now());
     return t(e.key, { n: e.n });
-  };
-
-  const stallReason = (item: RunningItem, diagnosis: NonNullable<RunningItem['stallDiagnosis']>) => {
-    const key = diagnosis.missingOrBlocker;
-    if (key === 'run.needsYou') return t('run.stallApproval');
-    if (key === 'checks.failed' || key === 'checks.needsYou') return t('run.stallChecks');
-    if (key === 'run.held' && item.held) return t(key, { pr: `#${item.held[0]}` });
-    if (key === 'run.waiting' && item.waitUntil) return t(key, { when: untilReset(item.waitUntil) });
-    if (diagnosis.kind === 'waitingOnChildren' && item.waitingOn) return waitingOnWords(item.waitingOn);
-    if (item.stall && key.startsWith('stall.')) return stallText(item.stall);
-    return Object.hasOwn(en, key) ? t(key as Key, { n: item.stuck?.length ?? 0 }) : t('wait.unknownProblem');
   };
   // A conversation that goes on by itself: how far it has come, so a person who comes back sees it is still getting somewhere.
   const progress = (p: NonNullable<RunningItem['keepProgress']>) => {
@@ -300,20 +288,6 @@ export function Running(props: {
                                     <span class="num">{progress(p())}</span>
                                     <Show when={p().last}>{(last) => <span class="last" title={last()}>{last()}</span>}</Show>
                                   </p>
-                                )}
-                              </Show>
-                              <Show when={item().stallDiagnosis}>
-                                {(diagnosis) => (
-                                  <details class="run-diagnosis">
-                                    <summary>{t('run.whyStalled')}</summary>
-                                    <div>
-                                      <p>{stallReason(item(), diagnosis())}</p>
-                                      <p>{t(`run.stallBy.${diagnosis().unblockedBy}`)}</p>
-                                      <Show when={diagnosis().lastProgress}>
-                                        {(last) => <p>{t('run.stallProgress', { progress: last() })}</p>}
-                                      </Show>
-                                    </div>
-                                  </details>
                                 )}
                               </Show>
                               {/* Always mounted: an answered question card keeps itself for its fold-away (Asks), as in the thread. */}

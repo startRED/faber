@@ -54,43 +54,6 @@ impl Core {
         }
     }
 
-    /// Deterministically match an active, unarchived child conversation of `conv` whose title overlaps
-    /// at least two meaningful (>=4 char) words of `raw_user_text`. Zero LLM calls, zero disk I/O (R615).
-    fn matching_active_child(&self, conv: &str, raw_user_text: &str) -> Option<(String, String)> {
-        let project_id = self.convs.get(conv)?.project_id.as_deref()?;
-        let words: std::collections::HashSet<String> = raw_user_text
-            .to_lowercase()
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| w.chars().count() >= 4)
-            .map(str::to_string)
-            .collect();
-        if words.len() < 2 {
-            return None;
-        }
-        let mut best: Option<(usize, u64, String, String)> = None;
-        for (id, child) in &self.convs {
-            if id == conv
-                || child.archived_at.is_some()
-                || child.stopped
-                || child.project_id.as_deref() != Some(project_id)
-                || child.started_by.as_deref() != Some(conv)
-            {
-                continue;
-            }
-            let overlap = child
-                .title
-                .to_lowercase()
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|w| w.chars().count() >= 4 && words.contains(*w))
-                .collect::<std::collections::HashSet<_>>()
-                .len();
-            if overlap >= 2 && best.as_ref().is_none_or(|(b_ov, b_at, ..)| (overlap, child.updated_at) > (*b_ov, *b_at)) {
-                best = Some((overlap, child.updated_at, id.clone(), child.title.clone()));
-            }
-        }
-        best.map(|(_, _, id, title)| (id, title))
-    }
-
     /// Build the declarative `ActionPlan` for a conversation's incoming message.
     pub(super) fn compute_action_plan(&self, conv: &str, raw_user_text: &str, read: Option<&OneRead>) -> ActionPlan {
         let Some(c) = self.convs.get(conv) else {
@@ -106,8 +69,7 @@ impl Core {
         let failed_fixes = self.debug_failures.get(conv).copied().unwrap_or(0);
         let manual_plan_mode = self.store.settings().permissions() == Permissions::Plan;
         let second_maker_available = self.second_maker_available(own);
-        let active_child_matches = self.matching_active_child(conv, raw_user_text).is_some();
-        let situation = Situation::from_read_with_child(
+        let situation = Situation::from_read(
             c.area,
             raw_user_text,
             read,
@@ -117,7 +79,6 @@ impl Core {
             None,
             manual_plan_mode,
             second_maker_available,
-            active_child_matches,
         );
         ActionPlan::decide(&situation)
     }
@@ -160,9 +121,6 @@ impl Core {
         let plan = self.compute_action_plan(conv, &raw_user_text, read.as_ref());
         self.last_plans.insert(conv.to_string(), plan);
 
-        let matched_child = (plan.coordination == crate::action_plan::CoordinationMode::FollowUpChild)
-            .then(|| self.matching_active_child(conv, &raw_user_text))
-            .flatten();
         let mut body = text;
         let mut prefixes = Vec::new();
         // New subject on a cold cache: rotate cleanly to a fresh session so stale code from the old subject never enters context.
@@ -203,10 +161,7 @@ impl Core {
             prefixes.push(handoff);
         }
 
-        if let Some(guidance) = plan.turn_guidance_with_child(
-            read.as_ref().and_then(|r| r.contract.as_ref()),
-            matched_child.as_ref().map(|(id, title)| (id.as_str(), title.as_str())),
-        ) {
+        if let Some(guidance) = plan.turn_guidance(read.as_ref().and_then(|r| r.contract.as_ref())) {
             prefixes.push(guidance);
         }
         if prefixes.is_empty() { body } else { format!("{}\n\n{body}", prefixes.join("\n")) }
@@ -468,45 +423,6 @@ mod tests {
             core.convs.get_mut(&id).unwrap().messages.push(fixed);
             core.note_turn_outcome_action_plan(&id, Some("a2"));
             assert!(!core.debug_failures.contains_key(&id), "latest passing verify resets debug_failures");
-        });
-        engine.shutdown();
-    }
-
-    #[tokio::test]
-    async fn followup_matches_active_child_and_project_open_spawns_zero_sessions() {
-        let dir = crate::workspace::TestRoot::new();
-        let proj_dir = dir.path().join("demo-proj");
-        std::fs::create_dir_all(&proj_dir).unwrap();
-        let (engine, _) = super::super::answer::tests::engine(&dir);
-        let project = engine.add_project(&proj_dir.to_string_lossy()).unwrap();
-        engine.with(|core| {
-            assert!(core.live.is_empty(), "adding/opening a project spawns zero CLI sessions (R615)");
-            assert!(core.helpers.is_empty(), "adding/opening a project spawns zero helpers (R615)");
-            let parent = core.blank(Area::Project, Some(project.id.clone()));
-            let child = core.blank(Area::Project, Some(project.id.clone()));
-            if let Some(c) = core.convs.get_mut(&child) {
-                c.title = "Payments checkout webhook".into();
-                c.started_by = Some(parent.clone());
-            }
-            let now_ms = (core.secs() * 1000.0) as u64;
-            let p = core.convs.get_mut(&parent).unwrap();
-            p.messages.push(Message::new("u1".into(), Role::User, "update the payments webhook retry".into(), now_ms));
-            p.messages.push(Message::new("a1".into(), Role::Assistant, String::new(), now_ms));
-            core.last_reads.insert(
-                parent.clone(),
-                OneRead {
-                    asked: Asked { kind: "code", difficulty: "easy", check: "machine", scope: "tight", confidence: 0.9 },
-                    size: WorkSize::Small,
-                    risk: WorkRisk::Low,
-                    new_subject: false,
-                    clarify: ClarifyDecision::Clear,
-                    title: None,
-                    contract: None,
-                },
-            );
-            let out = core.prepare_turn_action_plan(&parent, "a1", "update the payments webhook retry".into());
-            assert_eq!(core.last_plans.get(&parent).unwrap().coordination, crate::action_plan::CoordinationMode::FollowUpChild);
-            assert!(out.contains("Payments checkout webhook") && out.contains(&child));
         });
         engine.shutdown();
     }

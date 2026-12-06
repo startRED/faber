@@ -27,7 +27,6 @@ struct Args {
     vendor: String,
     model: Option<String>,
     effort: Option<Effort>,
-    conversation_id: Option<String>,
     timeout_secs: u64,
     per_run_usd: f64,
     state_dir: Option<PathBuf>,
@@ -56,10 +55,14 @@ impl Args {
         while let Some(name) = words.next() {
             let argument = match name {
                 "--check-only" => None,
-                "--folder" | "--prompt-file" | "--vendor" | "--model" | "--effort" | "--conversation-id" | "--timeout-secs"
-                | "--per-run-usd" | "--state-dir" => Some(
-                    words.next().filter(|v| !v.trim().is_empty() && !v.starts_with("--")).ok_or_else(|| format!("{name} needs a value"))?,
-                ),
+                "--folder" | "--prompt-file" | "--vendor" | "--model" | "--effort" | "--timeout-secs" | "--per-run-usd" | "--state-dir" => {
+                    Some(
+                        words
+                            .next()
+                            .filter(|v| !v.trim().is_empty() && !v.starts_with("--"))
+                            .ok_or_else(|| format!("{name} needs a value"))?,
+                    )
+                }
                 _ => return Err(format!("unexpected argument: {name}")),
             };
             if options.insert(name, argument).is_some() {
@@ -93,7 +96,6 @@ impl Args {
             vendor,
             model: value("--model"),
             effort,
-            conversation_id: value("--conversation-id"),
             timeout_secs,
             per_run_usd,
             state_dir: value("--state-dir").map(PathBuf::from),
@@ -192,42 +194,6 @@ fn status_name(status: Option<Status>) -> &'static str {
     }
 }
 
-/// Sum token counters across one turn's replies, flagging incomplete usage whenever any reply lacks counters.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct TurnTokens {
-    input: Option<u64>,
-    output: Option<u64>,
-    cache_read: Option<u64>,
-    cache_write: Option<u64>,
-    incomplete: bool,
-}
-
-fn sum_turn_tokens(replies: &[&Message]) -> TurnTokens {
-    if replies.is_empty() {
-        return TurnTokens { incomplete: true, ..Default::default() };
-    }
-    let mut input = 0_u64;
-    let mut output = 0_u64;
-    let mut cache_read = 0_u64;
-    let mut cache_write = 0_u64;
-    let mut incomplete = false;
-    for reply in replies {
-        let Some(inp) = reply.input_tokens else {
-            return TurnTokens { incomplete: true, ..Default::default() };
-        };
-        let Some(out) = reply.output_tokens else {
-            return TurnTokens { incomplete: true, ..Default::default() };
-        };
-        input = input.saturating_add(inp);
-        output = output.saturating_add(out);
-        cache_read = cache_read.saturating_add(reply.cache_read_tokens.unwrap_or(0));
-        cache_write =
-            cache_write.saturating_add(reply.cache_write_tokens.unwrap_or(0)).saturating_add(reply.cache_write_1h_tokens.unwrap_or(0));
-        incomplete |= reply.incomplete.unwrap_or(false);
-    }
-    TurnTokens { input: Some(input), output: Some(output), cache_read: Some(cache_read), cache_write: Some(cache_write), incomplete }
-}
-
 /// Preserve absent timings for interrupted or older replies instead of reporting a partial sum.
 fn reply_ms(replies: &[&Message]) -> Option<u64> {
     if replies.is_empty() {
@@ -275,20 +241,10 @@ async fn run(args: Args) -> Result<serde_json::Value, String> {
     engine.set_verifier(faber_engine::verify::Verifier::real(None, None));
     engine.save_settings(Settings { permissions: Some(Permissions::FullAccess), ..Default::default() })?;
 
-    let folder_str = args.folder.to_string_lossy().to_string();
-    let project = match engine.projects().into_iter().find(|p| p.path == folder_str) {
-        Some(existing) => existing,
-        None => engine.add_project(&folder_str)?,
-    };
+    let project = engine.add_project(&args.folder.to_string_lossy())?;
     engine.update_project(&project, &Project { separate_copies: false, ..project.clone() })?;
-    let prior_replies = args
-        .conversation_id
-        .as_deref()
-        .and_then(|cid| engine.open(cid))
-        .map(|c| c.messages.iter().filter(|m| m.role == Role::Assistant).count())
-        .unwrap_or(0);
     let id = engine.send(SendRequest {
-        conversation_id: args.conversation_id.clone(),
+        conversation_id: None,
         area: Area::Project,
         project_id: Some(project.id),
         text: prompt,
@@ -302,10 +258,8 @@ async fn run(args: Args) -> Result<serde_json::Value, String> {
     tokio::time::sleep(Duration::from_millis(300)).await;
     let cost_usd = ledger_delta(baseline, ledger_snapshot(&engine.ledger()));
 
-    let all_replies: Vec<&Message> =
+    let replies: Vec<&Message> =
         conv.as_ref().map(|c| c.messages.iter().filter(|m| m.role == Role::Assistant).collect()).unwrap_or_default();
-    let replies: Vec<&Message> = all_replies.into_iter().skip(prior_replies).collect();
-    let tokens = sum_turn_tokens(&replies);
     let last = replies.last().copied();
     let wrap = last.and_then(|m| m.wrap_up.as_ref());
     let proof = wrap.and_then(|w| w.proof.as_ref());
@@ -326,7 +280,6 @@ async fn run(args: Args) -> Result<serde_json::Value, String> {
     let reply_tail = last.map(|m| tail_chars(&m.text, 1000)).unwrap_or_default();
 
     Ok(json!({
-        "conversationId": id,
         "claimedDone": claimed_done,
         "needsYou": needs_you,
         "labelled": labelled,
@@ -338,11 +291,6 @@ async fn run(args: Args) -> Result<serde_json::Value, String> {
         "tookMs": started.elapsed().as_millis() as u64,
         "replyMs": reply_ms(&replies),
         "costUsd": cost_usd,
-        "inputTokens": tokens.input,
-        "outputTokens": tokens.output,
-        "cacheReadTokens": tokens.cache_read,
-        "cacheWriteTokens": tokens.cache_write,
-        "incompleteUsage": tokens.incomplete,
         "timedOut": timed_out,
         "capped": capped,
         "error": error,
@@ -392,25 +340,6 @@ mod tests {
             assert!(parse(args).is_err(), "{args:?}");
         }
         assert_eq!(parse(&["--per-run-usd", "0.50"]).unwrap().per_run_usd, 0.5);
-        assert_eq!(parse(&["--conversation-id", "conv-42"]).unwrap().conversation_id.as_deref(), Some("conv-42"));
-    }
-
-    #[test]
-    fn turn_tokens_flag_missing_counters_as_incomplete() {
-        let mut ok = Message::new("r1".into(), Role::Assistant, String::new(), 0);
-        ok.input_tokens = Some(1200);
-        ok.output_tokens = Some(300);
-        ok.cache_read_tokens = Some(800);
-        ok.cache_write_tokens = Some(100);
-        let mut missing = Message::new("r2".into(), Role::Assistant, String::new(), 0);
-        missing.input_tokens = Some(500);
-        assert_eq!(
-            sum_turn_tokens(&[&ok]),
-            TurnTokens { input: Some(1200), output: Some(300), cache_read: Some(800), cache_write: Some(100), incomplete: false }
-        );
-        assert!(sum_turn_tokens(&[]).incomplete);
-        assert!(sum_turn_tokens(&[&ok, &missing]).incomplete);
-        assert_eq!(sum_turn_tokens(&[&ok, &missing]).input, None);
     }
 
     #[test]

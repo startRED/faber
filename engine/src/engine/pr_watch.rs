@@ -348,9 +348,6 @@ impl Core {
     /// The admission blocker for a turn Faber would start on its own.
     pub(super) fn autonomous_spend_blocker(&self, conv: &str) -> Option<&'static str> {
         let Some(c) = self.convs.get(conv) else { return Some("error.conversationGone") };
-        if c.project_id.as_deref().is_some_and(|pid| self.project_is_paused(pid)) {
-            return Some("reason.project.paused");
-        }
         let choice = c.choice.clone().unwrap_or(Choice { vendor: "auto".into(), model: None, effort: None });
         let fallback = pick_model(&choice, &self.vendors(), self.codex_recommended.as_deref());
         // The vendor `send` will use: the one picked by hand, or under Auto the one the conversation runs on.

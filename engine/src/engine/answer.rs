@@ -34,9 +34,6 @@ impl Engine {
     /// else in the engine waits for the CLI.
     pub async fn answer(&self, conv: &str, turn_id: &str, request_id: &str, allow: bool, always: bool) -> Result<(), String> {
         // Faber's own self-change card (an install) is no request of the CLI: nothing is written to it, so the answer is settled here.
-        if let Some(settled) = self.with(|c| c.answer_child_proposal(conv, turn_id, request_id, allow)) {
-            return settled;
-        }
         if let Some(settled) = self.with(|c| c.answer_self_change(conv, turn_id, request_id, allow, always)) {
             return settled;
         }
@@ -149,7 +146,6 @@ impl Engine {
 impl Core {
     /// Once another turn starts, an earlier Codex plan is no longer waiting for approval, including after restart.
     pub(super) fn clear_older_plan_cards(&mut self, conv: &str, reply: &str) {
-        self.clear_older_child_proposal(conv, reply);
         let Some(c) = self.convs.get_mut(conv) else { return };
         let mut changed = Vec::new();
         for m in c.messages.iter_mut().filter(|m| m.id != reply && m.vendor == Some(Vendor::Codex)) {
@@ -261,19 +257,11 @@ impl Core {
         let always = always
             && tool != "AskUserQuestion"
             && tool != "ExitPlanMode"
-            && clicked.input["projectPublishApproval"] != true
-            && !self.publication_requires_approval(conv, &tool, &clicked.input)
             && live.permissions != Permissions::Plan
             && epoch == self.store.settings().grants_epoch;
-        let others = waiting.iter().filter(|p| {
-            allow
-                && always
-                && p.tool == tool
-                && p.request_id != request_id
-                && p.input["projectPublishApproval"] != true
-                && !self.publication_requires_approval(conv, &p.tool, &p.input)
-                && self.plan_allows(conv, &p.tool, &p.input)
-        });
+        let others = waiting
+            .iter()
+            .filter(|p| allow && always && p.tool == tool && p.request_id != request_id && self.plan_allows(conv, &p.tool, &p.input));
         let ids = std::iter::once(request_id).chain(others.map(|p| p.request_id.as_str()));
         let requests = ids
             .map(|id| (id.to_string(), live.session.answer_with(id, allow, (id == request_id).then(|| choices.clone()).flatten())))
@@ -297,7 +285,6 @@ impl Core {
         results: &[(String, Option<Delivery>)],
     ) -> Result<(), String> {
         self.live.get(conv).filter(|l| l.sid == sid && l.turn.as_deref() == Some(turn_id)).ok_or(STALE)?;
-        let require_publish_approval = remember.is_some() && self.project_requires_publish_approval(conv);
         let c = self.convs.get_mut(conv).ok_or(STALE)?;
         let reply = c.messages.iter_mut().find(|m| m.id == turn_id).ok_or(STALE)?;
         let clicked = results.first().and_then(|r| r.1);
@@ -314,11 +301,7 @@ impl Core {
         if remember && clicked == Some(Delivery::Delivered) {
             // The tool is allowed from now on, so a question that came in while the engine waited gets its answer too.
             if let Some(waiting) = reply.permissions.as_mut() {
-                (late, *waiting) = std::mem::take(waiting).into_iter().partition(|p| {
-                    p.tool == tool
-                        && p.input["projectPublishApproval"] != true
-                        && !(require_publish_approval && super::parked::publication(&p.tool, &p.input))
-                });
+                (late, *waiting) = std::mem::take(waiting).into_iter().partition(|p| p.tool == tool);
             }
             let list = c.allow_always.get_or_insert_default();
             if !list.iter().any(|t| t == tool) {
@@ -479,23 +462,6 @@ pub(super) mod tests {
             ask: None,
         };
         (Engine::new(opts, Arc::new(move |e| sink.lock().unwrap().push(e))).unwrap(), events)
-    }
-
-    #[tokio::test]
-    async fn an_always_answer_leaves_a_late_publish_request_waiting() {
-        let dir = crate::workspace::TestRoot::new();
-        let (engine, _) = engine(&dir);
-        let id = seed(&engine, Session::from_fn(|_| {}), &[("turn", &[("clicked", "Bash"), ("publish", "Bash")])]);
-        engine.with(|c| {
-            let waiting = c.turn(&id).unwrap().permissions.as_mut().unwrap();
-            waiting[1].input = json!({"command":"git push", "projectPublishApproval":true});
-            let epoch = c.store.settings().grants_epoch;
-            c.settle_answer(&id, "turn", 1, "Bash", Some(epoch), &[("clicked".into(), Some(Delivery::Delivered))]).unwrap();
-            let waiting = c.turn(&id).unwrap().permissions.as_deref().unwrap();
-            assert_eq!(waiting.len(), 1);
-            assert_eq!(waiting[0].request_id, "publish");
-        });
-        engine.shutdown();
     }
 
     /// A chat whose replies are `turns`, each a message id with the (request id, tool) pairs it waits on. The last is

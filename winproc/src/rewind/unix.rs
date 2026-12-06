@@ -639,13 +639,6 @@ fn apply(file: &File, protection: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-/// Latest filesystem change, including metadata changes that can restore the last-write time.
-pub fn changed_at(file: &File) -> io::Result<std::time::SystemTime> {
-    let meta = file.metadata()?;
-    let seconds = u64::try_from(meta.ctime()).map_err(|_| io::ErrorKind::InvalidData)?;
-    Ok(std::time::UNIX_EPOCH + std::time::Duration::new(seconds, meta.ctime_nsec() as u32))
-}
-
 pub fn fingerprint(file: &File) -> io::Result<Vec<u8>> {
     Ok(capture_metadata(file)?.0)
 }

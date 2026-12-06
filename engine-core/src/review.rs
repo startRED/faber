@@ -160,7 +160,6 @@ pub fn brief(role: Role, request: &str, claim: &str, diff: &str) -> String {
     format!(
         r#"Review the changes against the copy base. Work read-only and change nothing. {role}
 Score each line from 0 to 5 (5 is best): 1. Does what was asked; 2. Correct; 3. Safe; 4. Simple; 5. Checked.
-Under line 4 (Simple), flag out-of-scope edits or unnecessary over-engineering, but never penalize necessary validation, error handling, or tests.
 For every lost point give a row with its line number, file, optional line number, what is there, what it should be, and evidence: the code as it stands, the sentence of the request it breaks, or a run that fails. A row without evidence is dropped. Give severity P0 (breaks or loses data), P1 (wrong result), P2 (worse but works) or P3 (polish), and visible: true when a person using the result would notice it on a first pass. Nothing to report (all fives and no rows) is a correct answer. Never guess at a problem you cannot point to.
 Answer with one JSON object and nothing else: {{"lines":[5 ints],"rows":[{{"line":1-5,"file":"path","at":int|null,"what":"...","should":"...","evidence":"...","severity":"P0-P3","visible":bool}}]}}
 
@@ -396,14 +395,6 @@ pub fn next(rounds: &[Round]) -> Next {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn brief_puts_scope_and_necessary_safeguards_under_simple() {
-        for role in [Role::Defects, Role::Skeptic] {
-            assert!(brief(role, "request", "claim", "diff").lines().any(|line| line ==
-                "Under line 4 (Simple), flag out-of-scope edits or unnecessary over-engineering, but never penalize necessary validation, error handling, or tests."));
-        }
-    }
 
     fn row(line: u32, file: &str) -> Row {
         Row {

@@ -1575,12 +1575,6 @@ pub fn thread_params(area: Area, t: &CodexThread) -> (&'static str, Value) {
         let config = params.entry("config").or_insert_with(|| json!({})).as_object_mut().unwrap();
         config.extend(crate::permissions::data_sandbox_config(&t.cwd, t.permissions != Permissions::Plan));
     }
-    if t.tuning.publish_approval {
-        // A custom native role can carry its own configuration. Only helpers launched by Faber inherit its gate.
-        params["config"]["agents.enabled"] = false.into();
-        params["config"]["features.multi_agent"] = false.into();
-        params["config"]["features.multi_agent_v2"] = false.into();
-    }
     // Codex's own subagents (`helper::Subagents`): its documented defaults for every agent it spawns without naming a model.
     if let Some(team) =
         t.subagents.as_ref().filter(|_| area == Area::Project && t.helper == crate::helper::Helper::Offers && t.instructions.is_none())
@@ -4786,26 +4780,6 @@ mod rewind_tests {
             match permissions {
                 Permissions::FullAccess => assert!(profile.is_none(), "{params}"),
                 _ => assert_eq!(profile.unwrap()[&kept], "read", "{permissions:?} {params}"),
-            }
-        }
-    }
-
-    #[test]
-    fn ask_policy_reaches_new_resumed_and_helper_threads() {
-        for resume in [None, Some("native-one".into())] {
-            for helper in [crate::helper::Helper::Offers, crate::helper::Helper::Is] {
-                let mut t = thread(Arc::new(|_| {}));
-                t.params.resume = resume.clone();
-                t.params.permissions = Permissions::Ask;
-                t.params.tuning.publish_approval = true;
-                t.params.helper = helper;
-                let (method, params) = t.open_params(Area::Project, true);
-                assert_eq!(method, if resume.is_some() { "thread/resume" } else { "thread/start" });
-                assert_eq!(params["approvalPolicy"], "untrusted");
-                assert_eq!(params["approvalsReviewer"], "user");
-                assert_ne!(params["sandbox"], "danger-full-access");
-                assert_eq!(params["config"]["agents.enabled"], false);
-                assert_eq!(params["config"]["features.multi_agent_v2"], false);
             }
         }
     }

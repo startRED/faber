@@ -134,21 +134,9 @@ impl Core {
             .collect()
     }
 
-    pub(super) fn fallback_model(&self, choice: &Choice, publish_protected: bool) -> Option<Pick> {
-        let vendors = if choice.vendor == "auto" {
-            self.routing_vendors(None).into_iter().filter(|v| *v != Vendor::Gemini || !publish_protected).collect()
-        } else {
-            self.vendors()
-        };
+    pub(super) fn fallback_model(&self, choice: &Choice) -> Option<Pick> {
+        let vendors = if choice.vendor == "auto" { self.routing_vendors(None) } else { self.vendors() };
         pick_model(choice, &vendors, self.codex_recommended.as_deref())
-    }
-
-    pub(super) fn no_auto_vendor_error(&self, publish_protected: bool) -> &'static str {
-        if publish_protected && self.opts.clis.contains_key(&Vendor::Gemini) {
-            "error.antigravity.publishApproval"
-        } else {
-            "error.noSubscription"
-        }
     }
 
     pub(super) fn route_profiles(&self, only: Option<Vendor>) -> Vec<Profile> {
@@ -159,14 +147,6 @@ impl Core {
             .collect()
     }
 
-    pub(super) fn turn_route_profiles(&self, id: &str, only: Option<Vendor>) -> Vec<Profile> {
-        let mut profiles = self.route_profiles(only);
-        if self.project_requires_publish_approval(id) {
-            profiles.retain(|profile| profile.vendor != Vendor::Gemini);
-        }
-        profiles
-    }
-
     /// Auto reads a later turn inside the conversation's vendor. Every caller asks for an Auto turn, so a conversation whose
     /// last answer ran on a hand-picked model is routed too: choosing Auto mid-conversation takes effect on the next turn,
     /// whoever starts it (`by_role`). Plan-limit hand-overs keep their rules.
@@ -175,10 +155,8 @@ impl Core {
         if c.messages.is_empty() {
             return Some(None);
         }
-        let before = same_as_before(c, self.live.get(id)).filter(|p| {
-            self.opts.clis.contains_key(&p.vendor)
-                && (p.vendor != Vendor::Gemini || (!self.project_requires_publish_approval(id) && self.auto_antigravity_ready()))
-        })?;
+        let before = same_as_before(c, self.live.get(id))
+            .filter(|p| self.opts.clis.contains_key(&p.vendor) && (p.vendor != Vendor::Gemini || self.auto_antigravity_ready()))?;
         (!before.reason.starts_with("reason.moved")).then_some(Some(before))
     }
 
@@ -533,7 +511,7 @@ impl Core {
     pub(super) fn route_for(&mut self, id: &str, request: &str, attached: usize, only: Option<Vendor>) -> oneshot::Receiver<RouteAnswer> {
         self.sent_draft(id);
         let (tx, rx) = oneshot::channel();
-        if self.bench.off(BenchPart::Router) || self.turn_route_profiles(id, only).len() <= 1 {
+        if self.bench.off(BenchPart::Router) || self.route_profiles(only).len() <= 1 {
             let _ = tx.send(None);
             return rx;
         }
@@ -852,9 +830,6 @@ impl Core {
         if !waiting(self) {
             return;
         }
-        if self.project_requires_publish_approval(id) && routed.as_ref().is_some_and(|r| r.pick().vendor == Vendor::Gemini) {
-            routed = None;
-        }
         // Nobody else waits for a route that came too late: its session stops now.
         if routed.is_none()
             && let Some(g) =
@@ -886,8 +861,7 @@ impl Core {
         let mut pick = routed.as_ref().map(|r| r.pick()).unwrap_or(fallback.0);
         let route_reason = pick.reason.starts_with("reason.route.").then(|| pick.reason.clone());
         let only = self.convs.get(id).filter(|c| c.messages.len() > 2).map(|_| pick.vendor);
-        let profiles = self.turn_route_profiles(id, only);
-        if let [profile] = profiles.as_slice()
+        if let [profile] = self.route_profiles(only).as_slice()
             && previous.is_none()
             && (only.is_none() || (Some(profile.model) == pick.model.as_deref() && profile.effort == pick.effort))
         {
@@ -902,7 +876,7 @@ impl Core {
                     pace: None,
                 };
             }
-        } else if previous.is_none() && !from_router && !fallback.2 && profiles.len() > 1 {
+        } else if previous.is_none() && !from_router && !fallback.2 && self.route_profiles(only).len() > 1 {
             pick.reason = "reason.autoImmediate".into();
         }
         let shown_pick = pick.resolved(self.codex_recommended.as_deref(), &self.codex_models);
@@ -1714,14 +1688,6 @@ mod tests {
         engine.note_antigravity_account(AccountStatus::SignedIn, Some(plan("g1-pro-tier")));
         assert_eq!(allowed(), Ok(()), "the tier suffices without a quota reading");
         engine.with(|c| assert!(!c.route_profiles(Some(vendor)).is_empty(), "the signed-in subscription enters Auto"));
-        let project = engine.add_project(&dir.path().to_string_lossy()).unwrap();
-        let id = engine.with(|c| c.blank(Area::Project, Some(project.id.clone())));
-        engine.with(|c| assert!(!c.turn_route_profiles(&id, None).is_empty(), "Antigravity is the only connected provider"));
-        engine.apply_project_rules(&project.id, "Ask before publishing").unwrap();
-        engine.with(|c| {
-            assert!(c.turn_route_profiles(&id, None).is_empty(), "the single-profile shortcut must not offer Antigravity");
-            assert!(!c.route_profiles(Some(vendor)).is_empty(), "the restriction belongs only to the project");
-        });
 
         engine.note_antigravity_out(None);
         assert_eq!(allowed(), Err(Why::Exhausted));

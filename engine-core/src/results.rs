@@ -238,20 +238,6 @@ impl Reply<'_> {
     }
 }
 
-/// Explicit file links in a finished answer also cover outputs written by renderers and other commands.
-pub fn local_output_links(text: &str) -> Vec<String> {
-    use pulldown_cmark::{Event, Parser, Tag};
-    Parser::new(text)
-        .filter_map(|event| match event {
-            Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
-                let url = dest_url.strip_prefix("sandbox:/mnt/data/").unwrap_or(&dest_url);
-                ((!url.contains("://") || url.starts_with("file://")) && !url.starts_with('#')).then(|| url.to_string())
-            }
-            _ => None,
-        })
-        .collect()
-}
-
 /// Everything a conversation's stored messages say about what it delivered and what that cost. Messages a rewind took away are
 /// not here, and neither is what they cost.
 pub fn tally(c: &Conversation) -> Results {

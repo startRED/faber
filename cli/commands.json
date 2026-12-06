@@ -898,38 +898,6 @@
     "about": "What a conversation delivered (files, checks, commits, answers) and what it cost; none before its first reply."
   },
   {
-    "name": "request_deliveries",
-    "args": [
-      [
-        "id",
-        "String"
-      ],
-      [
-        "request",
-        "String"
-      ]
-    ],
-    "inputSchema": {
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "request": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "request"
-      ],
-      "type": "object"
-    },
-    "kind": "read",
-    "reach": "own",
-    "conversation": "/id",
-    "about": "The recorded files of a saved user request, with current-version and proof status. Reads only that conversation."
-  },
-  {
     "name": "project_results",
     "args": [
       [
@@ -1112,62 +1080,6 @@
     "kind": "startsTurn",
     "reach": "own",
     "conversation": "/req/conversationId"
-  },
-  {
-    "name": "continue_project_summary",
-    "args": [
-      [
-        "sourceId",
-        "String"
-      ],
-      [
-        "sourceMessage",
-        "String"
-      ],
-      [
-        "projectId",
-        "String"
-      ],
-      [
-        "summary",
-        "String"
-      ],
-      [
-        "choice",
-        "faber_engine::router::Choice"
-      ]
-    ],
-    "inputSchema": {
-      "properties": {
-        "choice": {
-          "description": "faber_engine::router::Choice JSON value",
-          "type": "object"
-        },
-        "projectId": {
-          "type": "string"
-        },
-        "sourceId": {
-          "type": "string"
-        },
-        "sourceMessage": {
-          "type": "string"
-        },
-        "summary": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "sourceId",
-        "sourceMessage",
-        "projectId",
-        "summary",
-        "choice"
-      ],
-      "type": "object"
-    },
-    "kind": "startsTurn",
-    "reach": "person",
-    "about": "Starts a fresh conversation in another project with only the summary the person supplied and a link to its origin."
   },
   {
     "name": "cli_sessions",
@@ -3629,75 +3541,6 @@
     "kind": "write",
     "reach": "person",
     "about": "Settings > Projects: whether each new conversation of this project works in a separate copy (R201). Person reach (R585): a project's setting is the person's."
-  },
-  {
-    "name": "project_pause",
-    "args": [
-      [
-        "projectId",
-        "String"
-      ],
-      [
-        "paused",
-        "bool"
-      ]
-    ],
-    "inputSchema": {
-      "properties": {
-        "paused": {
-          "type": "boolean"
-        },
-        "projectId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "projectId",
-        "paused"
-      ],
-      "type": "object"
-    },
-    "kind": "write",
-    "reach": "person",
-    "about": "Durably pauses or resumes a whole project (R615): persists pause first, interrupts active work, and blocks schedules, standing goals, quota-reset resumes, PR fixes, helpers and child starts until resumed. Person reach."
-  },
-  {
-    "name": "project_limits",
-    "args": [
-      [
-        "projectId",
-        "String"
-      ],
-      [
-        "limits",
-        "Option<faber_engine::project_guard::ProjectLimits>"
-      ],
-      [
-        "rules",
-        "Option<String>"
-      ]
-    ],
-    "inputSchema": {
-      "properties": {
-        "limits": {
-          "description": "faber_engine::project_guard::ProjectLimits JSON value",
-          "type": "object"
-        },
-        "projectId": {
-          "type": "string"
-        },
-        "rules": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "projectId"
-      ],
-      "type": "object"
-    },
-    "kind": "write",
-    "reach": "person",
-    "about": "Sets structured engine-enforced guardrails for a project (R615: concurrency cap, propose-before-start, human-review queue limit, publish approval gate). Person reach."
   },
   {
     "name": "project_goals",

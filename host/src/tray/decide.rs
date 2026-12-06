@@ -639,7 +639,6 @@ mod tests {
             parked_more: 0,
             stuck: vec![],
             stall: None,
-            stall_diagnosis: None,
             held: None,
             keep_going: false,
             keep_wait: None,

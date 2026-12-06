@@ -11,100 +11,6 @@ impl Engine {
 }
 
 impl Core {
-    pub(super) fn preflight_plan_batch(
-        &self,
-        c: &Conversation,
-        plan: &Plan,
-    ) -> Option<(crate::batch::BatchPreflight, crate::batch::BatchMode)> {
-        use crate::batch::{BatchItem, PreflightEnv, choose_execution_mode, preflight_batch};
-
-        let batch = plan.contract.as_ref()?.batch.as_ref()?;
-        let project = c.project_id.as_deref().and_then(|id| self.project_record(id));
-        let folder_present = project.as_ref().is_some_and(|p| std::path::Path::new(&p.path).is_dir());
-        let available_tools = if batch.items.values().any(|item| !item.required_tools.is_empty()) {
-            self.catalog_store()
-                .installed()
-                .into_keys()
-                .filter(|id| project.as_ref().is_some_and(|p| !p.disabled_mcp_servers.contains(id)))
-                .collect()
-        } else {
-            Default::default()
-        };
-        let available_accounts = self
-            .vendors()
-            .into_iter()
-            .filter(|v| self.ledger.of(*v).billing == Billing::Subscription)
-            .map(|v| v.name().to_string())
-            .collect();
-        let items: Vec<_> = plan
-            .steps
-            .iter()
-            .filter_map(|step| {
-                let access = batch.items.get(&step.id)?;
-                let open = step.state != StepState::Done;
-                Some(BatchItem {
-                    id: step.id.clone(),
-                    title: step.text.clone(),
-                    required_tools: if open { access.required_tools.clone() } else { vec![] },
-                    required_accounts: if open { access.required_accounts.clone() } else { vec![] },
-                    depends_on: step
-                        .waits
-                        .iter()
-                        .filter(|id| !plan.steps.iter().any(|dep| dep.id == **id && dep.state == StepState::Done))
-                        .cloned()
-                        .collect(),
-                    repeated_pattern: access.repeated_pattern,
-                    failure_cost_high: access.failure_cost_high,
-                })
-            })
-            .collect();
-        let preflight = preflight_batch(&items, &PreflightEnv { folder_present, available_tools, available_accounts });
-        let mode = choose_execution_mode(&preflight.ready);
-        Some((preflight, mode))
-    }
-
-    pub(super) fn batch_start_allowed(
-        &self,
-        c: &Conversation,
-        plan: &Plan,
-        step: &str,
-        preflight: &crate::batch::BatchPreflight,
-        mode: &crate::batch::BatchMode,
-    ) -> Result<(), &'static str> {
-        use crate::batch::BatchMode;
-        let Some(batch) = plan.contract.as_ref().and_then(|contract| contract.batch.as_ref()) else { return Ok(()) };
-        if !batch.items.contains_key(step) {
-            return Ok(());
-        }
-        if preflight.blocked.iter().any(|id| id == step) {
-            return Err("that batch piece has missing prerequisites; the plan lists the shared blockers");
-        }
-        match mode {
-            BatchMode::Serial
-                if plan.steps.iter().any(|s| {
-                    batch.items.contains_key(&s.id)
-                        && s.id != step
-                        && s.state != StepState::Done
-                        && (s.worker.is_some() || s.conversation.is_some())
-                }) =>
-            {
-                Err("this batch runs one piece at a time")
-            }
-            BatchMode::PilotFirst { pilot_id, .. } if pilot_id != step => {
-                let passed = plan.steps.iter().any(|pilot| {
-                    pilot.id == *pilot_id
-                        && pilot.state == StepState::Done
-                        && pilot.check.as_deref().is_some_and(|check| {
-                            let root = self.live.get(&c.id).map(|l| l.cwd.to_string_lossy()).unwrap_or_default();
-                            crate::proof::batch_check_passed(c, check, &root, batch.changed_after.get(pilot_id).copied().unwrap_or(plan.at))
-                        })
-                });
-                if passed { Ok(()) } else { Err("join the batch pilot, mark it done and run its check before starting the rest") }
-            }
-            _ => Ok(()),
-        }
-    }
-
     fn boundary_demand(&self, conv: &str, tool: &str, input: &serde_json::Value) -> (crate::model::PlanSize, Option<&'static str>) {
         use crate::model::PlanSize;
         let Some(c) = self.convs.get(conv).filter(|c| c.area == Area::Project) else { return (PlanSize::Small, None) };
@@ -622,14 +528,6 @@ impl Core {
                     progress::keep_workers(had, &mut plan)?;
                 }
                 if let Some(plan) = &plan {
-                    if let Some(batch) = plan.contract.as_ref().and_then(|contract| contract.batch.as_ref()) {
-                        if !leads {
-                            return Err("Only the project's lead can declare a batch.".into());
-                        }
-                        if plan.steps.iter().any(|s| batch.items.contains_key(&s.id) && s.conversation.is_some() && s.worker.is_none()) {
-                            return Err("Start batch conversations with their step ids before linking them.".into());
-                        }
-                    }
                     for step in plan.steps.iter().filter(|s| s.state == StepState::Done) {
                         let id = step.worker.as_ref().map(|w| w.conversation.as_str()).or(step.conversation.as_deref());
                         if id.is_some_and(|id| matches!(self.plan_member_state(id), MemberState::Running | MemberState::Waiting)) {
@@ -648,6 +546,7 @@ impl Core {
                         "No step was changed: {id} is not a conversation you started. Give a step only the id that start answered."
                     ));
                 }
+                let c = self.convs.get_mut(conv).ok_or("The conversation is gone.")?;
                 let mut shown = plan.as_ref().map_or("The plan is cleared.".to_string(), |p| {
                     if p.steps.is_empty() && !p.parts.is_empty() {
                         return format!("The person sees the plan with {} parts.", p.parts.len());
@@ -656,31 +555,9 @@ impl Core {
                     format!("The person sees the plan: {} of {} steps done.", n.done, n.total)
                 });
                 if let Some(p) = plan.as_ref().filter(|_| leads) {
-                    let batch_status = self.preflight_plan_batch(c, p);
-                    let wave = if let Some((preflight, mode)) = &batch_status {
-                        let mut serial_piece = false;
-                        progress::wave_where(p, |step| {
-                            if self.batch_start_allowed(c, p, &step.id, preflight, mode).is_err() {
-                                return false;
-                            }
-                            if matches!(mode, crate::batch::BatchMode::Serial) && preflight.ready.iter().any(|item| item.id == step.id) {
-                                return !std::mem::replace(&mut serial_piece, true);
-                            }
-                            true
-                        })
-                    } else {
-                        progress::wave(p)
-                    };
-                    let wave: Vec<_> = wave.iter().map(|s| s.id.as_str()).collect();
+                    let wave: Vec<_> = progress::wave(p).iter().map(|s| s.id.as_str()).collect();
                     if !wave.is_empty() {
                         shown = format!("{shown} Steps that can start together now: {}.", wave.join(", "));
-                    }
-                    if let Some((preflight, mode)) = batch_status {
-                        shown = format!(
-                            "{shown} Batch execution: {}. Shared blockers: {}.",
-                            serde_json::json!(mode),
-                            serde_json::json!(preflight.shared_blockers)
-                        );
                     }
                 }
                 if estimate.is_some_and(|e| e.economy) {
@@ -689,7 +566,6 @@ impl Core {
                 for note in notes {
                     shown = format!("{shown} {note}");
                 }
-                let c = self.convs.get_mut(conv).ok_or("The conversation is gone.")?;
                 (c.plan, c.estimate) = (plan, estimate);
                 // During a reply the answer says when what the person sees trails the work (`progress::map_behind`).
                 if let Some(status_at) = self.turn(conv).map(|m| m.now_at) {

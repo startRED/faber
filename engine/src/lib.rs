@@ -13,6 +13,4 @@ pub mod dictation;
 pub mod engine;
 
 pub use engine::BenchPart;
-pub use engine::{
-    AppEvent, AppState, BranchRequest, Clock, Delivery, Engine, EngineOptions, SendRequest, TabStep, TerminalCommand, WarmRequest,
-};
+pub use engine::{AppEvent, AppState, BranchRequest, Clock, Engine, EngineOptions, SendRequest, TabStep, TerminalCommand, WarmRequest};
