@@ -363,6 +363,7 @@ pub(super) mod tests {
                 request_id: "approve".into(),
                 tool: "ExitPlanMode".into(),
                 input: serde_json::Value::Null,
+                asked_at: None,
                 epoch: None,
             }]);
             core.arm_command_wait(&conv, Some("r1"));

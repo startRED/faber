@@ -617,6 +617,7 @@ mod tests {
                             request_id: "newly-asked".into(),
                             tool: "ExitPlanMode".into(),
                             input: serde_json::json!({}),
+                            asked_at: None,
                             epoch: None,
                         }]);
                     }
@@ -806,6 +807,7 @@ mod tests {
                 request_id: "late-plan".into(),
                 tool: "ExitPlanMode".into(),
                 input: serde_json::json!({}),
+                asked_at: None,
                 epoch: None,
             }]);
             core.live.get_mut(&id).unwrap().turn = None;

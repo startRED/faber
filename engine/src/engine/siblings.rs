@@ -1860,8 +1860,13 @@ mod tests {
         c.stopped = false;
         c.messages[0].status = Some(Status::Stopped);
         assert_eq!(state_of(false, &c), State::Stopped);
-        c.messages[0].permissions =
-            Some(vec![Permission { request_id: "q".into(), tool: "AskUserQuestion".into(), input: serde_json::Value::Null, epoch: None }]);
+        c.messages[0].permissions = Some(vec![Permission {
+            request_id: "q".into(),
+            tool: "AskUserQuestion".into(),
+            input: serde_json::Value::Null,
+            asked_at: None,
+            epoch: None,
+        }]);
         assert_eq!(state_of(false, &c), State::Waiting);
     }
 
@@ -2216,6 +2221,7 @@ mod tests {
                 request_id: "approve".into(),
                 tool: "ExitPlanMode".into(),
                 input: serde_json::Value::Null,
+                asked_at: None,
                 epoch: None,
             }]);
             let list = core.list_siblings(&reader, 0, sibling::LIST_PAGE_SIZE).unwrap();
@@ -2571,8 +2577,13 @@ mod tests {
             let mut reply = Message::new(new_id(), Role::Assistant, String::new(), 0);
             reply.status = Some(Status::Streaming);
             if asking {
-                let question =
-                    Permission { request_id: "q".into(), tool: "AskUserQuestion".into(), input: serde_json::Value::Null, epoch: None };
+                let question = Permission {
+                    request_id: "q".into(),
+                    tool: "AskUserQuestion".into(),
+                    input: serde_json::Value::Null,
+                    asked_at: None,
+                    epoch: None,
+                };
                 reply.permissions = Some(vec![question]);
             }
             let c = core.convs.get_mut(&id).unwrap();
