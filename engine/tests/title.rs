@@ -231,3 +231,35 @@ async fn title_timeout_keeps_fallback_and_late_answer_cannot_rename() {
     assert_eq!(e.open(&id).unwrap().title, "Link: example.com");
     e.shutdown();
 }
+
+#[tokio::test]
+async fn title_follows_a_clearly_new_subject_only_while_it_is_fabers_own() {
+    let root = crate::workspace::TestRoot::new();
+    let e = engine(&root);
+    let id = exchange(&e, "Fix the login page");
+    let second = |e: &Engine, id: &str| {
+        e.with(|c| {
+            c.convs.get_mut(id).unwrap().messages.push(Message::new("again".into(), Role::User, "Plan my trip to Lisbon".into(), now()));
+        })
+    };
+    let title = |e: &Engine, id: &str| e.with(|c| c.convs[id].title.clone());
+    // The title Faber wrote for the first message follows the subject; the first message alone never moves it.
+    e.with(|c| {
+        c.convs.get_mut(&id).unwrap().titled_by_faber = true;
+        c.titles.clear();
+        c.retitle_on_new_subject(&id, "Too early");
+    });
+    assert_eq!(title(&e, &id), fallback("Fix the login page", "en"));
+    second(&e, &id);
+    e.with(|c| c.retitle_on_new_subject(&id, "\"Plan a Lisbon trip\""));
+    assert_eq!(title(&e, &id), "Plan a Lisbon trip");
+    // A benchmark run that switches titles off never retitles either.
+    e.set_bench_part(Some(crate::BenchPart::Title));
+    e.with(|c| c.retitle_on_new_subject(&id, "Benchmark title"));
+    assert_eq!(title(&e, &id), "Plan a Lisbon trip");
+    e.set_bench_part(None);
+    // A title the person typed stays, even when it equals one Faber wrote.
+    e.rename(&id, "My own name");
+    e.with(|c| c.retitle_on_new_subject(&id, "Something else entirely"));
+    assert_eq!(title(&e, &id), "My own name");
+}

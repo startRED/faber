@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { api, errorText, type BackgroundCommand, type Message, type RunAppView } from './api.ts';
 import { CommandStop } from './Commands.tsx';
 import { Icon } from './Glyphs.tsx';
@@ -187,6 +187,8 @@ function Shell(props: { link: TerminalLink; conversationId: string; settings: Te
       }
     });
   });
+  // The text size and scrollback chosen in Settings reach a terminal that is already open.
+  createEffect(on(() => [props.settings.fontSize, props.settings.scrollback] as const, ([size, lines]) => view?.tune(size, lines), { defer: true }));
   onCleanup(() => { gone = true; view?.dispose(); });
   return <div class="term-emulator" ref={host} role="group" aria-label={t('terminal.interactive')} />;
 }

@@ -37,6 +37,10 @@ fn do_not_ask_text(ctx: &mut Ctx) -> Result {
     // Calm: no permission sentence over the conversation, whatever the mode.
     page.wait_visible(&css("article .ai, article.ai"))?;
     ensure(page.count(&css(".col .hint[role=status]"))? == 0, || "a permission sentence sits over the thread".into())?;
+    // Stop the reply first (the recording waits for an answer that never comes here): a stricter mode chosen while a reply
+    // runs asks to stop it, which is another scenario's matter.
+    page.click(&css(".composer .send.stop"))?;
+    page.wait_for("the reply to end", "!document.querySelector('.composer .send.stop')")?;
     // The details are in Settings.
     let settings = page.named("button", "settings.open")?.exact();
     page.click(&settings)?;

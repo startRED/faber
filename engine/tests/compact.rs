@@ -240,6 +240,25 @@ async fn a_compaction_the_cli_reports_resets_the_meter_to_the_summary() {
 }
 
 #[tokio::test]
+async fn a_compaction_without_a_size_blanks_the_meter_until_the_cli_reports_one() {
+    let (dir, project) = (crate::support::DataFolder::new(), crate::support::work_folder());
+    let (engine, mut rx, mut agent, id) = started(&dir, project.path()).await;
+    agent.say(response(Value::Null, 2, 200_000, 5_000)).await;
+    agent.say(result(1_000_000)).await;
+    until(&engine, &id, |c| idle(c) && c.context.is_some_and(|c| c.used == 205_002)).await;
+    let _ = context_events(&mut rx);
+    agent
+        .say(json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "auto", "pre_tokens": 205_002 } }))
+        .await;
+    until(&engine, &id, |c| c.context.is_none()).await;
+    assert_eq!(context_events(&mut rx).last(), Some(&None), "the screen is told the old size is gone");
+    // The window alone, reported later, never brings the old size back.
+    agent.say(result(1_000_000)).await;
+    assert_eq!(engine.open(&id).unwrap().context, None);
+    engine.shutdown();
+}
+
+#[tokio::test]
 async fn the_agent_compacts_itself_when_its_turn_ends_and_gets_its_own_next_word_for_word() {
     let (dir, project) = (crate::support::DataFolder::new(), crate::support::work_folder());
     let (engine, _rx, mut agent, id) = started(&dir, project.path()).await;
