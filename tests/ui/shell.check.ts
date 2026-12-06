@@ -1,4 +1,4 @@
-import { createComponent } from 'solid-js';
+import { createComponent, createRoot } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import { api, type AppState, type Conversation } from '../../ui/api.ts';
@@ -905,4 +905,22 @@ check('shell: the column over the stage has one edge, not a border beside a shad
     equal(style.borderLeftColor, 'rgba(0, 0, 0, 0)', 'the line is the look ring in the shadow; the border only keeps forced colours');
     ok(!/-18px/.test(style.boxShadow), 'no second, pasted shadow');
   } finally { work.remove(); }
+});
+
+// The review of 2026-12-05: at 720 px the sidebar's "New conver…" and "Search or comman…" were cut while their key hint kept its place.
+check('shell: a key hint beside a label hides while the whole label does not fit, and returns when it does', async () => {
+  const { fitHint } = await import('../../ui/controls.tsx');
+  const box = document.createElement('div');
+  box.innerHTML = '<button style="display:flex;gap:8px;width:90px;padding:0"><span style="flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">A label that is long</span><kbd style="flex:none">Ctrl N</kbd></button>';
+  document.body.append(box);
+  const button = box.querySelector('button')!;
+  let cleanup = () => {};
+  try {
+    createRoot((dispose) => { fitHint(button); cleanup = dispose; });
+    await frames(3);
+    ok(button.classList.contains('tight'), 'too narrow for the label: the hint goes first');
+    button.style.width = '400px';
+    await frames(3);
+    ok(!button.classList.contains('tight'), 'room again: the hint is back');
+  } finally { cleanup(); box.remove(); }
 });

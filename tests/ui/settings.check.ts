@@ -251,6 +251,7 @@ check('settings: the new sections are written in every language, and the file hi
     'set.group.newChats',
     'set.group.copies',
     'set.group.projectChecks',
+    'set.group.review',
     'set.acct.view',
     'set.previews',
     'set.previewsHint',

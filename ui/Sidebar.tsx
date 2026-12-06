@@ -1,6 +1,7 @@
 import { confirmProjectRemoval } from './RecoveryNotes.tsx';
 import { createComputed, createEffect, createMemo, createSignal, createUniqueId, For, type JSX, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
+import { fitHint } from './controls.tsx';
 import { UpdateLine } from './UpdateStage.tsx';
 import { api, type Area, type ChatGroup, type Conversation, type MessageHit, type Project, type RunningItem, type Summary, type UpdateStatus, type Vendor, type VendorUsage } from './api.ts';
 import { windowHidden } from './appearance.ts';
@@ -484,7 +485,7 @@ export function Sidebar(props: Props) {
   return (
     <>
       <div class="side-start">
-        <button class="newchat" onClick={() => props.onNew()}>
+        <button class="newchat" ref={fitHint} onClick={() => props.onNew()}>
           <Icon name="edit" small />
           <span>{t('side.new')}</span>
           <kbd>{keysOf('new')}</kbd>
@@ -514,7 +515,7 @@ export function Sidebar(props: Props) {
       <Show when={!props.catalogOpen}>
       <Show when={props.onPalette}>
         <div class="side-search">
-          <button type="button" class="field palette-trigger" aria-haspopup="dialog" onClick={props.onPalette}>
+          <button type="button" class="field palette-trigger" ref={fitHint} aria-haspopup="dialog" onClick={props.onPalette}>
             <Icon name="search" small /><span>{t('side.commandSearch')}</span><kbd>{keysOf('palette')}</kbd>
           </button>
           <button type="button" class="iconbtn" ref={(el) => (filterButton = el)} aria-label={t('side.messageSearch')} title={t('side.messageSearch')} aria-expanded={filterOpen()} onClick={toggleFilter}><Icon name="down" small /></button>

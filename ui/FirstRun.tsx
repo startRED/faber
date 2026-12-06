@@ -114,7 +114,8 @@ export function advanceOnEnter(event: KeyboardEvent, advance: () => void) {
 
 /** What Faber decided for the person, as the boards show it: the AIs it found and the three defaults it starts with, each a way
  * into the page of Settings where it is changed. Nothing here is a choice made on the way: those were saved by the steps. */
-export function FirstReceipt(props: { saved: Settings; vendors?: Vendor[]; onSettings: (section: Section) => void }) {
+/** `away`: the tutorial's card is over the screen. It keeps the receipt's place and hides it, so the two never print over each other. */
+export function FirstReceipt(props: { saved: Settings; vendors?: Vendor[]; away?: boolean; onSettings: (section: Section) => void }) {
   const connected = () => new Intl.ListFormat(lang(), { type: 'conjunction' }).format((props.vendors ?? []).map((v) => (v === 'gemini' ? t('setup.antigravity') : vendorName(v))));
   const model = () => {
     const choice = props.saved.defaultModel;
@@ -126,7 +127,7 @@ export function FirstReceipt(props: { saved: Settings; vendors?: Vendor[]; onSet
     [t('area.projects'), t('first.copies'), 'projects'],
   ];
   return (
-    <section class="first-receipt" aria-labelledby="first-receipt-title">
+    <section class="first-receipt" classList={{ away: props.away }} aria-hidden={props.away || undefined} aria-labelledby="first-receipt-title">
       <header>
         <Icon name="check" small />
         <h2 id="first-receipt-title">{t('first.ready')}</h2>

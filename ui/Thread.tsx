@@ -37,7 +37,7 @@ import { inlineMediaPaths, linkedPages, pageAddress, openLinks, pressImage } fro
 import { PieceReply } from './VisualPiece.tsx';
 import { VisualFiles } from './VisualAnswer.tsx';
 import type { VisualAnswer } from './api.ts';
-import { agentActivity, agentMeta, ChangedLines, Delta, openedAgent, SourceList, showAgent, startMessage, talkAbout } from './AgentChat.tsx';
+import { agentActivity, agentParts, ChangedLines, Delta, openedAgent, SourceList, showAgent, startMessage, talkAbout } from './AgentChat.tsx';
 import { untilReset } from './Sidebar.tsx';
 import { AnswerPictures, answerPicturesOf, BeforeAfter } from './BeforeAfter.tsx';
 import { appsOf, AwayPage, awaySites, SiteCard, sitesOf, stepsOf } from './Site.tsx';
@@ -217,7 +217,7 @@ function AgentRow(props: { step: Accessor<AgentStep>; streaming: boolean; conver
         </span>
         <Show when={step().helper && props.vendor}><ActorMark actor={props.vendor === 'claude' ? 'codex' : 'claude'} /></Show>
         <span class="agent-name"><b>{step().title || t('agent.untitled')}</b><Show when={step().model}>{(model) => <span class="agent-ai">{prettyModel(model())}</span>}</Show></span>
-        <span class="agent-meta">{agentMeta(step(), props.streaming)}</span>
+        <span class="agent-meta"><For each={agentParts(step(), props.streaming)}>{(part, i) => <>{i() > 0 && <i class="agent-sep"> · </i>}<span>{part}</span></>}</For></span>
         <Show when={agentActivity(step(), props.streaming)}>{(current) => <span class="agent-now" title={current()}>{current()}</span>}</Show>
       </button>
       <Show when={state() === 'stuck' && step().call.sign}>

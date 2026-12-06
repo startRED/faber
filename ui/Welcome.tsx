@@ -7,7 +7,7 @@ import { greetingParts } from './greeting.ts';
 import { lang, t } from './i18n.ts';
 import { vendorName } from './models.ts';
 import { animateList } from './motion.ts';
-import { Mark, Peek } from './Mark.tsx';
+import { Mark } from './Mark.tsx';
 import { ProjectGoals } from './ProjectGoals.tsx';
 import { ProjectResults } from './Results.tsx';
 import { ProjectMemory } from './ProjectMemory.tsx';
@@ -81,7 +81,7 @@ export function Welcome(props: {
         <Show when={heading()} keyed>
           {(_heading) => (
             <div class="home-heading">
-              <Show when={props.project} fallback={<Mark size={30} />}><Peek /></Show>
+              <Show when={!props.project}><Mark size={30} /></Show>
               <h1 class="display hello">{title()[0]}<Show when={title()[1]}>{' '}<em>{title()[1]}</em></Show></h1>
             </div>
           )}

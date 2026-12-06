@@ -1,4 +1,4 @@
-import { createComponent } from 'solid-js';
+import { createComponent, createSignal } from 'solid-js';
 import { api } from '../../ui/api.ts';
 import { render } from 'solid-js/web';
 import { de } from '../../ui/locales/de.ts';
@@ -421,5 +421,23 @@ check('first run: the receipt says what Faber decided (the AIs, the model, the a
     for (const button of host.querySelectorAll<HTMLButtonElement>('.first-adjust')) button.click();
     host.querySelector<HTMLButtonElement>('header .btn')!.click();
     deepEqual(opened, ['accounts', 'access', 'projects', 'appearance'], 'each row opens its own page, the button keeps Appearance');
+  } finally { dispose(); host.remove(); }
+});
+
+check('first run: while the tutorial card is over the screen the receipt keeps its place and hides, so they never print over each other', async () => {
+  useLanguage('en');
+  const host = document.createElement('div');
+  document.body.append(host);
+  const [away, setAway] = createSignal(true);
+  const dispose = render(() => createComponent(FirstReceipt, { saved: {}, vendors: ['claude'], get away() { return away(); }, onSettings: () => {} }), host);
+  try {
+    const card = host.querySelector<HTMLElement>('.first-receipt')!;
+    equal(getComputedStyle(card).visibility, 'hidden');
+    ok(card.getBoundingClientRect().height > 0, 'it still holds its place');
+    setAway(false);
+    // It comes back only after the tutorial card's exit fade, so the fading card never prints over it.
+    equal(getComputedStyle(card).visibility, 'hidden', 'not at once');
+    await new Promise((done) => setTimeout(done, 1500));
+    equal(getComputedStyle(card).visibility, 'visible', 'and comes back when the tutorial ends');
   } finally { dispose(); host.remove(); }
 });

@@ -1,4 +1,4 @@
-import { availableChoice, modelOptions, vendorName } from '../../ui/models.ts';
+import { availableChoice, modelOptions, noteReplied, vendorName } from '../../ui/models.ts';
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { ModelMenu } from '../../ui/ModelMenu.tsx';
@@ -149,4 +149,17 @@ check('models: a small menu has no search, supports keyboard navigation and dism
     menu.hidePopover(); await settle();
     equal(chip.getAttribute('aria-expanded'), 'false'); equal(picks, 0);
   } finally { dispose(); root.remove(); }
+});
+
+// The menu rows keep one name form and show the newest version a reply named, as a suffix (the review of 2026-12-05).
+check('models: a Claude row keeps its name and shows the newest version any reply named, never an older one', () => {
+  const haiku = () => modelOptions(['claude']).find((o) => o.choice.model === 'haiku')!;
+  equal(haiku().version, undefined);
+  noteReplied(['claude-haiku-4-1']);
+  equal(haiku().version, '4.1');
+  noteReplied(['claude-haiku-5-5']);
+  equal(haiku().version, '5.5');
+  noteReplied(['claude-haiku-4-1', 'claude-haiku-5-2']);
+  equal(haiku().version, '5.5', 'an old conversation does not replace a newer version');
+  equal(haiku().label, 'Claude Haiku', 'the name stays the same form');
 });

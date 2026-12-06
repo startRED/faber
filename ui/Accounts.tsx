@@ -153,7 +153,8 @@ function Card(props: { vendor: Vendor; check: CheckResult | 'failed' | undefined
   // A sign-in billed per use, or one the CLI has not confirmed, is refused by Auto and reads "out" in the engine, but it has no
   // quota to run out of: say what it is, calmly (C002).
   const billing = () => (u()?.billedPerUse ? 'billed' : u()?.billingUnknown ? 'unconfirmed' : undefined);
-  const word = () => (line() === 'connected' && u() ? t(`usage.pill.${billing() ?? u()!.state}`) : t(WORDS[line()]));
+  // "Unknown" beside a plan that is known read as a contradiction: the row then says only "Connected".
+  const word = () => (line() === 'connected' && u() && (billing() || u()!.state !== 'unknown' || !u()!.plan) ? t(`usage.pill.${billing() ?? u()!.state}`) : t(WORDS[line()]));
   const warn = () => line() === 'connected' && !!u() && !billing() && WARN.has(u()!.state);
   return (
     <section class="st-card acct" data-vendor={v()} data-state={line()} aria-labelledby={`acct-${v()}-name`} ref={animateList}>

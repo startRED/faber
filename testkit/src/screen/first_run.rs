@@ -199,6 +199,24 @@ fn settings_redesign(ctx: &mut Ctx) -> Result {
         same(app.page.count(&css(".s-main[data-motion-list]"))?, 0, "the settings page is not animated")?;
         shot(ctx, &mut app, name)?;
     }
+    // General scrolled to its end: the Storage group and the data folder row.
+    let general = app.page.named("button", "set.general")?.exact();
+    app.page.click(&general)?;
+    app.page.wait_visible(&css("[data-opt=set-language]"))?;
+    app.page.eval("(() => { const s = document.querySelector('.s-main'); s.scrollTop = s.scrollHeight; })()")?;
+    app.page.wait_visible(&css("#set-storage"))?;
+    shot(ctx, &mut app, "settings-redesign-general-storage")?;
+    // A default model with effort levels brings the default effort row, offering the levels the model menu offers.
+    let models = app.page.named("button", "set.subscriptions")?.exact();
+    app.page.click(&models)?;
+    app.page.click(&css("[data-opt=set-default-model] .model-chip"))?;
+    app.page.click(&css(".model-menu .model-option").has_text("Haiku"))?;
+    app.page.wait_visible(&css("[data-opt=set-default-effort]"))?;
+    same(app.page.count(&css("[data-opt=set-default-effort] option"))?, 3, "the default effort offers the three levels of the model menu")?;
+    shot(ctx, &mut app, "settings-redesign-models-effort")?;
+    let appearance = app.page.named("button", "set.appearance")?.exact();
+    app.page.click(&appearance)?;
+    app.page.wait_visible(&css(".s-prev"))?;
     size(&mut app.page, 720, 700)?;
     let light = app.page.named("button", "look.manha.name")?.exact();
     app.page.click(&light)?;
@@ -338,6 +356,8 @@ fn step_two(ctx: &mut Ctx) -> Result {
         format!("receipt omits what Faber decided: {receipt}")
     })?;
     ensure(receipt.contains("Settings"), || format!("receipt has no way into Settings: {receipt}"))?;
+    // The tutorial card leaves with a fade: the photo waits until it is gone and the receipt is still.
+    app.page.wait_for("the tutorial card to leave", "!document.querySelector('.motion-exit')")?;
     ctx.shot(&mut app, "first-run-receipt")?;
     ctx.close(app.id)
 }

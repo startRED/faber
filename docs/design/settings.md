@@ -9,8 +9,9 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
 - Faber 2.0 boards: nav icons are gear, sparkle (AI and models), shield, bell and lock; Shortcuts is an App entry that opens the
   keyboard list. General groups You, How the AI works, Startup, Maintenance and Storage (the data folder is a row; only the
   size by kind is in a fold, since measuring scans). AI and models lists Your AIs as compact rows (state, quota, View
-  account or Install) and New conversations; the default effort stays in the model menu. Projects and Git has Working
-  copies (a switch per project) and Checks per project (Edit). Browser has Where the AI can browse.
+  account or Install) and New conversations (the default model, and a default effort when that model has levels). Projects and Git has Review,
+  Working copies (a switch per project) and Checks per project (Edit; Faber keeps one list of checks per project, not
+  separate start, test and check commands). Browser has Where the AI can browse.
 - AI and models offers the shared marked model menu for the default in new Chat and Projects conversations. The Antigravity
   group requires a connected account. If a saved model is unavailable, the draft uses Auto until the model comes back.
   At phone widths the Settings navigation wraps above the screen so controls retain the full width.

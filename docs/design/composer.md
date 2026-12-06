@@ -30,7 +30,8 @@ gate. Completed titles with reported usage add known spend to the subscription l
 
 The conversation model and effort share one pill. Auto shows its own name before a turn and, once the latest reply
 records an Auto decision, adds the provider mark, model and effort from Faber's routing action when available. A quota
-handoff names the destination. The model reported by the CLI stays on the answer itself. Draft warming does not expose
+handoff names the destination. The model reported by the CLI stays on the answer itself. A Claude row and chip add the latest version a
+reply named, quietly. Menus stay in the stage; a titled one starts at its chip's left edge. Draft warming does not expose
 a model decision to the screen. There is no Auto priority setting or quota forecast.
 
 The native top-layer menu matches the composer width. It opens below when there is room and above near the bottom.

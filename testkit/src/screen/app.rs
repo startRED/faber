@@ -246,8 +246,8 @@ fn shows_the_brand(ctx: &mut Ctx) -> Result {
     page.click(&demo)?;
     let name = role("heading", "Demo");
     page.wait_visible(&name)?;
-    // The project home draws him beside the name in the ink colour (the redesign); the empty states keep the third ink.
-    looks(page, "a project with no conversations", "ink")?;
+    // The project home follows the board: the name has no mascot beside it (the empty states keep the third ink).
+    same(page.eval(&peeks())?["found"].as_array().map(Vec::len), Some(0), "drawings of Curioso on a project home")?;
     ctx.shot(&mut app, "peek-project")
 }
 
@@ -1059,11 +1059,9 @@ fn black_hole_in_a_project(ctx: &mut Ctx) -> Result {
     app.page.click(&demo)?;
     app.page.wait_visible(&css(".welcome-grid.project h1.hello").has_text("Demo"))?;
     app.page.wait_for("the black hole to run in a shown, focused window", &format!("{live} === 'on'"))?;
-    // The entrance plays once: Curioso wakes, the spark flies, the scene lights up from the hole, and then it ends.
+    // The entrance plays once: the spark flies, the scene lights up from the hole, and then it ends.
     let intro = "document.querySelector('canvas.amb-hole')?.dataset.intro";
     same(app.page.eval(intro)?.as_str(), Some("on"), "a new session opens with the entrance")?;
-    let wakes = app.page.eval("getComputedStyle(document.querySelector('.peek svg')).animationName")?;
-    same(wakes.as_str(), Some("wake"), "Curioso wakes during the entrance")?;
     std::thread::sleep(std::time::Duration::from_millis(950));
     ctx.shot(&mut app, "project-hole-spark")?;
     std::thread::sleep(std::time::Duration::from_millis(600));

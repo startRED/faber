@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup,
 import { DEFAULT_EFFORT, type AccountStatus, type Choice, type Vendor } from './api.ts';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { t } from './i18n.ts';
-import { type autoDecision, type Option, modelExample, prettyModel, vendorName } from './models.ts';
+import { type autoDecision, type Option, effortsOf, modelExample, prettyModel, vendorName } from './models.ts';
 
 interface ConversationModels {
   vendors: Vendor[];
@@ -30,7 +30,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
   const label = () => props.choice.vendor === 'auto' ? t(props.conversation ? 'model.autoShort' : 'model.autoChoose') : currentOption()?.label ?? prettyModel(props.choice.model);
   const autoMark = () => props.conversation ? <span class="model-auto-mark" aria-hidden="true" /> : <Icon name="auto" small />;
   const menuLabel = () => props.modelOnlyLabel ?? t('composer.model');
-  const efforts = () => currentOption()?.efforts ?? (['low', 'medium', 'high'] as const);
+  const efforts = () => effortsOf(currentOption());
   const effort = () => props.choice.effort ?? currentOption()?.choice.effort ?? DEFAULT_EFFORT;
   const showEffort = () => !props.modelOnlyLabel && props.choice.vendor !== 'auto' && !!props.choice.model && efforts().length > 1;
   const pillEffort = () => showEffort() || (!!props.conversation && props.choice.vendor !== 'auto' && !!currentOption()?.efforts?.length);
@@ -69,7 +69,8 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
       const limit = props.conversation ? 402 : 360;
       if (anchor) panel.style.width = `${box.width}px`;
       const below = innerHeight - box.bottom - 14;
-      const above = box.top - 14;
+      // Opening upward stays under the top bar: the menu belongs to the stage, not to the window.
+      const above = box.top - Math.max(0, trigger.closest('.work')?.getBoundingClientRect().top ?? 0) - 14;
       const down = below >= Math.min(panel.scrollHeight, limit) || below >= above;
       panel.style.maxHeight = `${Math.max(0, Math.min(limit, down ? below : above))}px`;
       panel.style.left = `${Math.max(8, Math.min(box.left, innerWidth - panel.offsetWidth - 8))}px`;
@@ -80,7 +81,10 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
       if (!open() || !panel?.isConnected) return;
       panel.showPopover();
       position();
-      (panel.querySelector<HTMLElement>('.model-option[aria-pressed="true"], .model-group[aria-pressed="true"]') ?? panel.querySelector<HTMLElement>('button'))?.focus();
+      const first = panel.querySelector<HTMLElement>('.model-option[aria-pressed="true"], .model-group[aria-pressed="true"]') ?? panel.querySelector<HTMLElement>('button');
+      first?.focus({ preventScroll: true });
+      // The chosen model's row, not its vendor's (which comes first), must clear the effort row pinned under the list.
+      panel.querySelector('.model-content .model-option[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
     });
     window.addEventListener('resize', position);
     document.addEventListener('scroll', position, true);
@@ -91,7 +95,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
   });
   createEffect(() => { query(); group(); queueMicrotask(() => position()); });
   const row = (option: Option) => <button type="button" class="model-option" aria-pressed={selected(option)} onClick={() => pick(option)}>
-    <span>{option.label}<Show when={props.conversation && modelExample(option)}>{(example) => <small>{example()}</small>}</Show></span>
+    <span>{option.label}<Show when={option.version}>{(version) => <span class="model-version">{version()}</span>}</Show><Show when={props.conversation && modelExample(option)}>{(example) => <small>{example()}</small>}</Show></span>
     <Show when={selected(option)}><Icon name="check" small /></Show>
   </button>;
   const effortControl = () => <Show when={showEffort()}>
@@ -109,14 +113,14 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
   }));
   return <>
     <button ref={(el) => (trigger = el)} type="button" class="chip choose model-chip" data-tour="auto" disabled={props.disabled}
-      aria-label={`${menuLabel()}: ${label()}${autoModel() ? ` · ${autoModel()}` : ''}${pillEffort() ? ` · ${t('effort.label')}: ${t(`effort.${effort()}`)}` : ''}`}
+      aria-label={`${menuLabel()}: ${label()}${props.choice.vendor !== 'auto' && currentOption()?.version ? ` ${currentOption()!.version}` : ''}${autoModel() ? ` · ${autoModel()}` : ''}${pillEffort() ? ` · ${t('effort.label')}: ${t(`effort.${effort()}`)}` : ''}`}
       data-restore={props.conversation ? 'composer-model' : undefined}
       aria-keyshortcuts={props.conversation ? 'Control+M Meta+M' : undefined}
       aria-haspopup="dialog" aria-expanded={open()} aria-controls={open() ? id : undefined}
       onClick={() => open() ? close() : show()}
       onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); show(); } }}>
       <Show when={props.choice.vendor !== 'auto'} fallback={autoMark()}><span class={`mk ${props.choice.vendor}`} aria-hidden="true" /></Show>
-      <span class="model-label">{label()}</span>
+      <span class="model-label">{label()}<Show when={props.choice.vendor !== 'auto' && currentOption()?.version}>{(version) => <span class="model-version">{version()}</span>}</Show></span>
       <Show when={autoReply()}>{(reply) => <><span aria-hidden="true">·</span><VendorMark vendor={reply().vendor} /><span class="model-label model-effort">{autoModel()}</span></>}</Show>
       <Show when={pillEffort()}><span class="model-effort">· {t(`effort.${effort()}`)}</span></Show>
       <Icon name="down" small />

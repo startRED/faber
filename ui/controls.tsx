@@ -1,12 +1,27 @@
 import { createEffect, createSignal, createUniqueId, For, type JSX, onCleanup, onMount, Show } from 'solid-js';
 import { Icon } from './Glyphs.tsx';
-import { t } from './i18n.ts';
+import { lang, t } from './i18n.ts';
 import { keepForExit } from './motion.ts';
 
 // What Settings (and the first run) are made of: a card per group, one row per option with its name and one line at the left
 // and its control at the right, and the longer text of an option behind a small "?" next to its name.
 
 export type Option<T> = [T, string];
+
+/** A shortcut hint beside a label shows only while the whole label fits beside it: the words come first. */
+export function fitHint(button: HTMLElement) {
+  const label = button.querySelector('span')!;
+  const fit = () => {
+    button.classList.remove('tight');
+    button.classList.toggle('tight', label.scrollWidth > label.clientWidth);
+  };
+  const watch = new ResizeObserver(fit);
+  watch.observe(button);
+  createEffect(() => { lang(); queueMicrotask(fit); });
+  // A font that arrives late widens the words without resizing the button.
+  document.fonts?.addEventListener('loadingdone', fit);
+  onCleanup(() => { watch.disconnect(); document.fonts?.removeEventListener('loadingdone', fit); });
+}
 
 /** The choice a control shows while its save runs: the pick at once, then what was saved (the pick, or the old value again
  * when the save failed) once the save has answered. */
@@ -196,6 +211,7 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
   let button: HTMLButtonElement | undefined;
   let menu: HTMLDivElement | undefined;
   let list: HTMLDivElement | undefined;
+  let shrunk = '';
   const at = () => Math.max(0, props.options.findIndex(([v]) => v === chosen()));
   const name = () => props.options[at()]?.[1] ?? '';
   const show = () => {
@@ -224,7 +240,17 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
       // A menu's title and footer stay in place over the list: the chosen row must clear both.
       const head = menu.querySelector<HTMLElement>('.st-menu-head')?.offsetHeight ?? 0;
       const foot = menu.querySelector<HTMLElement>('.st-menu-foot')?.offsetHeight ?? 0;
-      menu.scrollTop = Math.min(option.offsetTop - head, Math.max(menu.scrollTop, option.offsetTop + option.offsetHeight + foot - menu.clientHeight));
+      // A menu too short for every row shrinks until its scroll ends on a row's edge, and scrolls to rows' edges, so no row
+      // sits half cut under the title.
+      const edges = [...list!.children].map((row) => (row as HTMLElement).offsetTop - head);
+      if (shrunk && menu.style.maxHeight === shrunk) menu.style.maxHeight = '';
+      const over = menu.scrollHeight - menu.clientHeight;
+      const end = over > 0 ? edges.find((top) => top >= over) : undefined;
+      // Never below the room the chosen row needs.
+      if (end !== undefined && end > over && menu.clientHeight - (end - over) - head - foot >= option.offsetHeight) menu.style.maxHeight = shrunk = `${menu.offsetHeight - (end - over)}px`;
+      const need = Math.min(option.offsetTop - head, Math.max(menu.scrollTop, option.offsetTop + option.offsetHeight + foot - menu.clientHeight));
+      const edge = edges.find((top) => top >= need);
+      menu.scrollTop = need <= 0 ? 0 : Math.min(edge ?? need, option.offsetTop - head);
     });
   });
   onMount(() => {
@@ -234,12 +260,14 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
     document.addEventListener('pointerdown', away);
     onCleanup(() => document.removeEventListener('pointerdown', away));
   });
-  // A menu with a title starts at its button's left edge, kept inside the composer it opens from.
+  // A menu with a title starts at its button's left edge, kept inside the stage (not the composer: a chip far to the right
+  // would otherwise push it left of its own edge).
   const alignToButton = (el: HTMLElement) => {
     const room = root?.closest('.composer')?.getBoundingClientRect();
     const from = button?.getBoundingClientRect();
     if (!room || !from) return;
-    el.style.left = `${Math.max(0, Math.min(from.left - room.left, room.width - el.offsetWidth))}px`;
+    const edge = (root?.closest('.work')?.getBoundingClientRect().right ?? room.right) - 12;
+    el.style.left = `${Math.max(0, Math.min(from.left - room.left, edge - room.left - el.offsetWidth))}px`;
     el.style.right = 'auto';
   };
   const onKey = (e: KeyboardEvent) => {

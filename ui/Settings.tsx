@@ -1,8 +1,8 @@
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js';
-import { api, type Appearance, type Look, type ModelInfo, PERMISSION_MODES, type PermissionMode, type Project, type ReasoningSummary, type Settings as Saved, type Vendor, type VendorUsage, type ReplyStyle, type WebSearch } from './api.ts';
+import { api, DEFAULT_EFFORT, type Effort, type Appearance, type Look, type ModelInfo, PERMISSION_MODES, type PermissionMode, type Project, type ReasoningSummary, type Settings as Saved, type Vendor, type VendorUsage, type ReplyStyle, type WebSearch } from './api.ts';
 import { AccountsSection, ForgetLearned } from './Accounts.tsx';
 import { AppearanceSection } from './Appearance.tsx';
-import { Fold, Group, Opt, PickMenu, Segmented, Toggle } from './controls.tsx';
+import { fitHint, Fold, Group, Opt, PickMenu, Segmented, Toggle } from './controls.tsx';
 import { TerminalSection } from './TerminalSettings.tsx';
 import { factory } from './draft.ts';
 import { GlobalMemoryFold } from './GlobalMemory.tsx';
@@ -10,7 +10,7 @@ import { Icon } from './Glyphs.tsx';
 import { LANGUAGES, t } from './i18n.ts';
 import { openShortcuts } from './Shortcuts.tsx';
 import { ModelMenu } from './ModelMenu.tsx';
-import { availableChoice, modelOptions, vendorName } from './models.ts';
+import { availableChoice, effortsOf, modelOptions, vendorName } from './models.ts';
 import { ProjectsSection } from './ProjectSettings.tsx';
 import { VoiceSettings } from './VoiceSettings.tsx';
 import { showPictureChanges, setShowPictureChanges } from './picture-diff.ts';
@@ -123,6 +123,12 @@ export const forgetSection = (): void => { lastSection = 'general'; };
 
 export function Settings(props: Props) {
   const defaultOptions = createMemo(() => modelOptions(props.vendors, props.models, props.antigravityModels));
+  const defaultChoice = () => availableChoice(defaultOptions(), props.saved.defaultModel);
+  // The effort a new conversation starts with is the one the default model's choice already carries; Auto picks its own.
+  const defaultEfforts = () => {
+    const choice = defaultChoice();
+    return choice.vendor === 'auto' ? [] : effortsOf(defaultOptions().find((o) => o.choice.vendor === choice.vendor && o.choice.model === choice.model));
+  };
   const [section, setSectionNow] = createSignal<Section>(props.start ?? lastSection);
   const setSection = (id: Section) => { if (id === section()) return; hookRequest++; setHookLines([]); lastSection = id; setSectionNow(id); };
   if (props.start) lastSection = props.start;
@@ -205,7 +211,7 @@ export function Settings(props: Props) {
   return (
     <div class="settings" data-screen="settings" data-surface="settings" onClick={hooksClick}>
       <nav class="s-nav nav" aria-label={t('set.label')}>
-        <button class="item s-back" ref={(el) => { back = el; }} onClick={() => props.onClose()}>
+        <button class="item s-back" ref={(el) => { back = el; fitHint(el); }} onClick={() => props.onClose()}>
           <Icon name="left" small />
           <span>{t('set.back')}</span>
           <kbd aria-hidden="true">{t('key.esc')}</kbd>
@@ -374,11 +380,21 @@ export function Settings(props: Props) {
               <Opt id="set-default-model" label={t('set.defaultModel')} hint={t('set.defaultModelHint')}>
                 <ModelMenu
                   options={defaultOptions()}
-                  choice={availableChoice(defaultOptions(), props.saved.defaultModel)}
+                  choice={defaultChoice()}
                   modelOnlyLabel={t('set.defaultModel')}
                   onChoice={(defaultModel) => void save({ defaultModel })}
                 />
               </Opt>
+              <Show when={defaultEfforts().length > 1}>
+                <Opt id="set-default-effort" label={t('set.defaultEffort')} hint={t('set.defaultEffortHint')}>
+                  <Select
+                    label={t('set.defaultEffort')}
+                    value={defaultChoice().effort ?? DEFAULT_EFFORT}
+                    options={defaultEfforts().map((level): [Effort, string] => [level, t(`effort.${level}`)])}
+                    onPick={(effort) => save({ defaultModel: { ...defaultChoice(), effort } })}
+                  />
+                </Opt>
+              </Show>
               <Toggle id="set-stronger" label={t('set.strongerWhenStuck')} hint={t('set.strongerWhenStuckHint')} more={t('set.strongerWhenStuckMore')} checked={props.saved.strongerWhenStuck === true} onChange={(on) => save({ strongerWhenStuck: on })} />
               <Opt id="set-reply-style" label={t('set.replyStyle')} hint={t('set.replyStyle.line')} more={t('set.replyStyle.more')}>
                 <Select
@@ -424,10 +440,8 @@ export function Settings(props: Props) {
             <ForgetLearned />
           </Match>
           <Match when={section() === 'projects'}>
-            <div class="psets">
-              <Group><Toggle id="set-picture-changes" label={t('beforeAfter.showChanges')} checked={showPictureChanges()} onChange={setShowPictureChanges} /></Group>
-              <ProjectsSection projects={props.projects ?? []} />
-            </div>
+            <Group title={t('set.group.review')}><Toggle id="set-picture-changes" label={t('beforeAfter.showChanges')} checked={showPictureChanges()} onChange={setShowPictureChanges} /></Group>
+            <ProjectsSection projects={props.projects ?? []} />
           </Match>
           <Match when={section() === 'voice'}>
             <VoiceSettings saved={props.saved} onSave={save} onError={props.onError} />
@@ -478,7 +492,7 @@ function BlockedSites(props: Pick<Props, 'saved' | 'onSave' | 'onError'>) {
   return <>
     <Opt id="set-blocked-hosts" label={t('set.blockedHosts')} hint={t('set.blockedHostsHint')} more={t('set.blockedHostsMore')} htmlFor="blocked-host">
       <form class="blocked-host-add" onSubmit={(event) => { event.preventDefault(); if (host().trim() && hosts().length < 50) void save([...hosts(), host().trim()], true); }}>
-        <input ref={(el) => { field = el; }} id="blocked-host" class="field" value={host()} maxLength={253} disabled={saving() || hosts().length >= 50} autoCapitalize="none" spellcheck={false} onInput={(event) => setHost(event.currentTarget.value)} />
+        <input ref={(el) => { field = el; }} id="blocked-host" class="field" placeholder={t('set.blockedHostsPlaceholder')} value={host()} maxLength={253} disabled={saving() || hosts().length >= 50} autoCapitalize="none" spellcheck={false} onInput={(event) => setHost(event.currentTarget.value)} />
         <button type="submit" class="btn" disabled={saving() || !host().trim() || hosts().length >= 50}>{t('set.blockedHostsAdd')}</button>
       </form>
     </Opt>

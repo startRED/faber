@@ -171,9 +171,14 @@ export function startMessage(text: string) {
 /** The words under a subagent's name: its kind, where it is, how many steps it ran and, once it ended, how long it took (a
  * second or more; a refused one never ran). */
 export function agentMeta(step: AgentStep, streaming: boolean): string {
+  return agentParts(step, streaming).join(' · ');
+}
+
+/** The same words one by one: the cells of a helper's row. */
+export function agentParts(step: AgentStep, streaming: boolean): string[] {
   const { started, ended, declined } = step.call;
   const took = started !== undefined && ended !== undefined && ended - started >= 1000 && !declined ? elapsed(started, ended) : undefined;
-  return [agentKind(step.kind), t(agentWord(step, streaming)), t('activity.steps', { n: step.tools.length }), took && t(took.key, { n: took.n })].filter(Boolean).join(' · ');
+  return [agentKind(step.kind), t(agentWord(step, streaming)), t('activity.steps', { n: step.tools.length }), took && t(took.key, { n: took.n })].filter((part): part is string => !!part);
 }
 
 /** Keep the last observed step between tools, marked with its result; never invent work or retain it after the helper ends. */

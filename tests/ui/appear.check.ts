@@ -130,10 +130,11 @@ check('appear: the home between a project and a chat swaps its header with a cro
   }));
   try {
     await settle(50);
-    equal(view.host.querySelector('.home-heading .peek'), null, 'the chat home shows the compact mark');
+    ok(view.host.querySelector('.home-heading svg'), 'the chat home shows the compact mark');
     const before = view.host.querySelector('.hello')!.textContent;
     setOpen(project);
-    await until(() => view.host.querySelector('.home-heading .peek'));
+    await until(() => !view.host.querySelector('.home-heading svg'));
+    equal(view.host.querySelector('.home-heading .peek'), null, 'the project header has no mascot, as on the board');
     const header = view.host.querySelector<HTMLElement>('.home-heading');
     ok(header, 'the project header is there');
     ok(header.getAnimations().length > 0, 'it arrives instead of appearing');
@@ -143,8 +144,8 @@ check('appear: the home between a project and a chat swaps its header with a cro
     await until(() => !document.querySelector('.motion-exit'));
     equal(document.querySelector('.motion-exit'), null, 'and the copy is removed when it has faded');
     setOpen(undefined);
-    await until(() => document.querySelector('.motion-exit')?.shadowRoot?.querySelector('.home-heading .peek'));
-    ok(document.querySelector('.motion-exit')?.shadowRoot?.querySelector('.home-heading .peek'), 'the project header leaves as a copy too');
+    await until(() => document.querySelector('.motion-exit')?.shadowRoot?.querySelector('.home-heading .hello'));
+    equal(document.querySelector('.motion-exit')?.shadowRoot?.querySelector('.home-heading .hello')?.textContent, 'Atlas', 'the project header leaves as a copy too, still naming the project');
     await until(() => !document.querySelector('.motion-exit'));
   } finally { view.stop(); }
 }));

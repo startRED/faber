@@ -48,7 +48,7 @@ import { Grip } from './Grip.tsx';
 import { createWindowWidth, dockable, fit, isWide, type Kind, limitsOf, paneUsual, savedWidths, SIDE, STAGE_ROOMY, widthClass } from './layout.ts';
 import { Lockup } from './Mark.tsx';
 import { isFirstInstall, newestId, NOTES, type Note, whatsNew } from './notes.ts';
-import { autoDecision, availableChoice, modelOptions, vendorName } from './models.ts';
+import { autoDecision, availableChoice, modelOptions, noteReplied, vendorName } from './models.ts';
 import { animateDetails, animateList, keepForExit, leaveColumn, watchMotion } from './motion.ts';
 import { Palette } from './Palette.tsx';
 import { Shortcuts, shortcutsOpen } from './Shortcuts.tsx';
@@ -1691,7 +1691,10 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (forgotten.some((ok) => !ok)) setSaveError(t('composer.draftRemoveFailed'));
   };
 
+  // The Claude models this conversation's replies came from: they give the menu rows their versions.
+  const repliedModels = createMemo(() => [...new Set(current()?.messages.flatMap((m) => (m.role === 'assistant' && m.vendor === 'claude' && m.model ? [m.model] : [])))].join(' '));
   const options = createMemo(() => (lang(), modelOptions(state().vendors, state().models, state().antigravityModels)));
+  createEffect(() => noteReplied(repliedModels().split(' ')));
   const project = () => state().projects.find((p) => p.id === projectId());
   // Faber's checks of the last reply (R146), and a compaction, keep the conversation at work: what is written waits for them, and Stop ends them.
   const engineBusy = () => {
@@ -1796,7 +1799,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   const setupReceipt = () => (
     <Show when={area() === 'chat' && firstReceipt()}>
-      <FirstReceipt saved={firstReceipt()!} vendors={state().vendors} onSettings={(section) => openSettings(section)} />
+      <FirstReceipt saved={firstReceipt()!} vendors={state().vendors} away={tourOpen()} onSettings={(section) => openSettings(section)} />
     </Show>
   );
   const restartForUpdate = () => void api.updateRestart().catch((err) => setSaveError(failureText(err)));

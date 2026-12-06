@@ -1,8 +1,11 @@
+import { createSignal } from 'solid-js';
 import { DEFAULT_EFFORT, type Choice, type Effort, type Message, type ModelInfo, type Vendor } from './api.ts';
 import { fromEngine, t } from './i18n.ts';
 
 export interface Option {
   label: string;
+  /** The version of the model an alias runs, "5.5", once a reply has named one: a quiet suffix, never part of the name. */
+  version?: string;
   choice: Choice;
   current?: boolean;
   efforts?: Effort[];
@@ -15,11 +18,27 @@ const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh'];
 const AUTO_MODELS = new Set(['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra']);
 
 // Claude Code has no model list, so its aliases are fixed; ChatGPT's list comes from the account.
+// Claude Code has no list that names versions, and an alias runs the newest model, so a family's version is the newest one
+// any reply of this session came from (the same source as the reply header's "Haiku 5.5"). An old conversation's older
+// reply never replaces it.
+const [claudeVersions, setClaudeVersions] = createSignal<Record<string, [number, number]>>({});
+const newer = (a: [number, number], b?: [number, number]) => !b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
+/** Notes the models replies came from (full ids such as "claude-opus-5-5"). Called from an effect, never from a memo. */
+export function noteReplied(ids: string[]): void {
+  let next: Record<string, [number, number]> | undefined;
+  for (const id of ids) {
+    const seen = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(id);
+    if (!seen) continue;
+    const version: [number, number] = [Number(seen[2]), Number(seen[3])];
+    if (newer(version, (next ?? claudeVersions())[seen[1]!])) next = { ...(next ?? claudeVersions()), [seen[1]!]: version };
+  }
+  if (next) setClaudeVersions(next);
+}
 export function modelOptions(vendors: Vendor[], codexModels: ModelInfo[] = [], antigravityModels?: ModelInfo[]): Option[] {
   const options: Option[] = [{ label: t('model.autoChoose'), choice: { vendor: 'auto' } }];
   if (vendors.includes('claude')) {
     for (const [label, model] of [['Fable', 'fable'], ['Opus', 'opus'], ['Sonnet', 'sonnet'], ['Haiku', 'haiku']] as const) {
-      options.push({ label: `Claude ${label}`, choice: { vendor: 'claude', model }, current: true });
+      options.push({ label: `Claude ${label}`, version: claudeVersions()[model]?.join('.'), choice: { vendor: 'claude', model }, current: true });
     }
   }
   if (vendors.includes('codex')) {
@@ -48,6 +67,9 @@ export function modelOptions(vendors: Vendor[], codexModels: ModelInfo[] = [], a
   }
   return options;
 }
+
+/** The effort levels a model offers: its own list, or the three every model has. The model menu and Settings both read this. */
+export const effortsOf = (option?: Option): readonly Effort[] => option?.efforts ?? (['low', 'medium', 'high'] as const);
 
 export const vendorName = (vendor: Vendor) => vendor === 'gemini' ? t('setup.antigravity') : VENDOR_NAME[vendor];
 

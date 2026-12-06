@@ -85,6 +85,10 @@ fn composer_menus(ctx: &mut Ctx) -> Result {
     composer_size(&mut app.page, 720, 480)?;
     app.page.click(&chip)?;
     app.page.wait_visible(&css(".model-menu"))?;
+    app.page.wait_for(
+        "the effort row to show whole at 720 px, with the chosen row above it",
+        "(() => { const m = document.querySelector('.model-menu').getBoundingClientRect(), e = document.querySelector('.model-menu .model-efforts .seg-ctl').getBoundingClientRect(), row = document.querySelector('.model-content .model-option[aria-pressed=true]').getBoundingClientRect(), pin = document.querySelector('.model-menu .model-efforts').getBoundingClientRect(); return e.height > 0 && e.top >= m.top && e.bottom <= m.bottom && m.bottom <= innerHeight && row.top >= m.top && row.bottom <= pin.top + 0.5; })()",
+    )?;
     ctx.shot(&mut app, "composer-model-720")?;
     ctx.close(app.id)?;
 
@@ -100,6 +104,10 @@ fn composer_menus(ctx: &mut Ctx) -> Result {
     light.page.wait_for(
         "the access menu to fit at 720 px",
         "(() => { const r = document.querySelector('.composer .permission-chip .st-menu').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; })()",
+    )?;
+    light.page.wait_for(
+        "no access row cut under the menu's title",
+        "(() => { const head = document.querySelector('.composer .permission-chip .st-menu-head').getBoundingClientRect().bottom; return [...document.querySelectorAll('.composer .permission-chip .st-menu-opt')].every(r => { const b = r.getBoundingClientRect(); return b.top >= head - 0.5 || b.bottom <= head + 0.5; }); })()",
     )?;
     ctx.shot(&mut light, "composer-access-light-720")?;
     ctx.close(light.id)
