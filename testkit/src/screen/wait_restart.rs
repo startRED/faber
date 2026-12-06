@@ -227,7 +227,8 @@ fn restart(ctx: &mut Ctx) -> Result {
         .map_err(|e| e.to_string())?;
     std::fs::write(&setup, json!({"vendor":"claude", "version":"2.1.0", "chat":recording}).to_string()).map_err(|e| e.to_string())?;
     let since = now();
-    let until = since + 20_000;
+    // A loaded CI runner can take over 20 s to open the first window; the deadline must still be ahead when it reads the wait.
+    let until = since + 45_000;
     super::shell::seed(ctx, ID, "Wait recovery thread", Some("demo"), since - 10)?;
     let file = ctx.sb.data.join("conversations").join(format!("{ID}.json"));
     let saved =
@@ -245,7 +246,7 @@ fn restart(ctx: &mut Ctx) -> Result {
     same(first.page.eval(&wait_state)?, wait.clone(), "the original deadline loaded from disk")?;
     ctx.close(first.id)?;
     ensure(ctx.exited(first.id).is_some() && now() < until, || "the first native process must exit before the saved deadline".into())?;
-    eventually("the deadline to pass while no app process exists", Duration::from_secs(20), || now() > until)?;
+    eventually("the deadline to pass while no app process exists", Duration::from_secs(45), || now() > until)?;
     same(saved()?["waitingOn"].clone(), wait, "the closed app made no change to the wait")?;
 
     let launch = Launch { claude: CliSlot::Fake, recording: Some(setup), ..Launch::default() };
