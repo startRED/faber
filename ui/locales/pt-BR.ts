@@ -3497,10 +3497,6 @@ export const ptBR: Messages = {
   'error.session.useSession': "Uma IA abre uma conversa com start_conversation e escreve para outra com message_conversation, nunca com send.",
 
   "set.nav.shortcuts": "Atalhos",
-  "set.search": "Buscar nas configurações",
-  "set.search.results": "Resultados",
-  "set.search.count": { one: "{n} configuração encontrada", other: "{n} configurações encontradas" },
-  "set.search.none": "Nada encontrado. Tente outra palavra ou abra uma seção.",
   "set.group.startup": "Inicialização",
   "set.group.upkeep": "Manutenção",
   "set.group.browse": "Onde a IA pode navegar",

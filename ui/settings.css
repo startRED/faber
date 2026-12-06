@@ -99,8 +99,3 @@
   .fr-stage:not(.plain) .picks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fr-stage:not(.plain) .pick { min-width: 0; }
 }
-/* Search: the field tops the side navigation; its results replace the page as a plain list of rows. */
-.s-nav .s-search { width: 100%; margin-bottom: 4px; grid-column: 1 / -1; }
-.s-found { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.s-found-row { display: grid; gap: 2px; width: 100%; padding: 10px 14px; text-align: left; background: transparent; border: 0; border-radius: var(--r-sm); color: inherit; cursor: pointer; }
-.s-found-row:hover { background: var(--s2); }

@@ -14,8 +14,7 @@ import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
 import { useLanguage } from '../../ui/i18n.ts';
 import { accountLine, seedQuotas, usageRows } from '../../ui/sidebar.ts';
-import { forgetSection, SECTION_NAMES, Settings } from '../../ui/Settings.tsx';
-import { SETTINGS_ROWS } from '../../ui/settings-index.ts';
+import { forgetSection, Settings } from '../../ui/Settings.tsx';
 import { closeShortcuts } from '../../ui/Shortcuts.tsx';
 import { MovingTools } from '../../ui/MovingTools.tsx';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
@@ -1381,7 +1380,7 @@ check('settings keyboard traversal: entry, reading order, hidden controls and vi
           const controls = () => [...settings.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.matches(':disabled') && !el.closest('[inert]') && el.getClientRects().length > 0);
           const inspect = () => {
             const all = controls();
-            deepEqual(all.filter((el) => !el.matches('.s-search')).slice(0, nav.length), nav, 'navigation precedes the section controls in reading order');
+            deepEqual(all.slice(0, nav.length), nav, 'navigation precedes the section controls in reading order');
             for (const el of all) {
               equal(el.tabIndex, 0, `native Tab order: ${el.outerHTML}`);
               el.focus();
@@ -1928,97 +1927,4 @@ check('shown is true: Settings says a running reply keeps its access, and that o
       }
     }
   } finally { view.stop(); }
-});
-
-check('settings search: the registry matches the rows on every page, results open the row and Escape clears before it leaves', async () => {
-  // Rows that exist only in some states, or that sit inside a closed fold or a list of the person's own items.
-  const sometimes = new Set(['set-tour', 'set-default-effort', 'set-awake', 'set-autostart', 'set-auto-learned', 'set-voice-language', 'set-voice-mic', 'set-voice-model', 'set-voice-words', 'set-contrast', 'set-locked', 'set-file', 'set-folder']);
-  const inside = /^set-(mcp|storage-|voice-kit|global-memory-|codex|summary|hooks-)/;
-  const originalLanguage = 'en';
-  try {
-    const seen = new Set<string>();
-    for (const section of SECTION_NAMES) {
-      forgetSection();
-      const view = mount(() => createComponent(Settings, { look: look(), saved: SHOWN, vendors: [], quotas: {}, now: 0, start: section as never, onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true, onTour: () => {} }));
-      try {
-        await tick();
-        for (const row of view.host.querySelectorAll<HTMLElement>('[data-opt], [data-fold]')) {
-          const id = row.dataset.opt ?? row.dataset.fold!;
-          if (!id.startsWith('set-') || inside.test(id)) continue;
-          seen.add(id);
-          const listed = SETTINGS_ROWS.find(([name]) => name === id);
-          ok(listed, `${section}: the row ${id} is in the registry`);
-          equal(listed![3], section, `${id} is listed under the section it is on`);
-        }
-      } finally { view.stop(); }
-    }
-    for (const [id] of SETTINGS_ROWS) ok(seen.has(id) || sometimes.has(id), `the registry row ${id} is on a page`);
-    ok(new Set(SETTINGS_ROWS.map(([id]) => id)).size === SETTINGS_ROWS.length, 'no row is listed twice');
-
-    for (const [code, words] of Object.entries({ en, 'pt-BR': ptBR, es, fr, de })) {
-      for (const key of ['set.search', 'set.search.results', 'set.search.count', 'set.search.none'] as const) ok(words[key] !== undefined, `${code}: ${key}`);
-    }
-
-    forgetSection();
-    useLanguage('pt-BR');
-    let escapes = 0;
-    const count = (e: KeyboardEvent) => { if (e.key === 'Escape') escapes++; };
-    window.addEventListener('keydown', count);
-    const view = mount(() => createComponent(Settings, { look: look(), saved: SHOWN, vendors: [], quotas: {}, now: 0, start: 'general', onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true }));
-    try {
-      const field = view.host.querySelector<HTMLInputElement>('input[type="search"]')!;
-      equal(field.getAttribute('aria-label'), 'Buscar nas configurações');
-      const status = view.host.querySelector('[role="status"]')!;
-      const type = async (text: string) => { field.value = text; field.dispatchEvent(new InputEvent('input', { bubbles: true })); await tick(); };
-      const rows = () => [...view.host.querySelectorAll<HTMLButtonElement>('.s-found-row')];
-      await type('Notif');
-      ok(view.host.querySelector('ul.s-found'), 'results are a list');
-      ok(rows().some((row) => row.textContent!.includes('Avisos') || row.textContent!.includes(ptBR['set.nav.notifications'])), 'the row says its section');
-      equal(status.textContent, ptBR['set.search.count'][rows().length === 1 ? 'one' : 'other'].replace('{n}', String(rows().length)), 'the count is announced');
-      const first = status.textContent;
-      await type('Notifi');
-      await type('Notifiq');
-      equal(status.textContent, first, 'the count is read once while results keep the same kind');
-      await type('zzzzzz');
-      equal(status.textContent, ptBR['set.search.none']);
-      await type('ação');
-      ok(rows().length > 0, 'accents and case do not matter');
-      await type('bloqueados');
-      const target = rows()[0]!;
-      target.click();
-      await tick();
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      equal(field.value, '', 'the field is clear after a pick');
-      equal(view.host.querySelector('.s-found'), null);
-      equal(view.host.querySelector('.s-nav [aria-current="true"]')!.textContent, ptBR['set.nav.browser']);
-      ok(view.host.querySelector('[data-opt="set-blocked-hosts"]')!.contains(document.activeElement), 'the row has the focus');
-      // A section name finds that section's rows, and a nav click leaves the search.
-      await type('Privacidade');
-      ok(rows().some((row) => row.textContent!.includes(ptBR['set.privacy'])), 'a section name finds its rows');
-      await type('Voz');
-      ok(rows().length > 0, 'the voice section name finds rows');
-      const arrow = (el: Element, key: string) => el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-      arrow(field, 'ArrowDown');
-      equal(document.activeElement, rows()[0], 'ArrowDown from the field focuses the first result');
-      if (rows().length > 1) { arrow(rows()[0]!, 'ArrowDown'); equal(document.activeElement, rows()[1], 'ArrowDown moves to the next result'); arrow(rows()[1]!, 'ArrowUp'); }
-      arrow(rows()[0]!, 'ArrowUp');
-      equal(document.activeElement, field, 'ArrowUp on the first result returns to the field');
-      view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item:not(.s-back)')[1]!.click();
-      await tick();
-      equal(field.value, '', 'a nav click clears the search');
-      equal(view.host.querySelector('.s-found'), null, 'and the section shows');
-      await type('contraste');
-      rows()[0]!.click();
-      await tick();
-      for (let i = 0; i < 12; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
-      ok(view.host.querySelector('[data-opt="set-contrast"]')!.contains(document.activeElement), 'a row inside a closed fold opens the fold and gets the focus');
-      await type('idioma');
-      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-      await tick();
-      equal(field.value, '', 'Escape clears the search first');
-      equal(escapes, 0, 'and does not leave Settings');
-      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-      equal(escapes, 1, 'Escape from an empty field goes on to leave Settings');
-    } finally { view.stop(); window.removeEventListener('keydown', count); }
-  } finally { useLanguage(originalLanguage); forgetSection(); }
 });

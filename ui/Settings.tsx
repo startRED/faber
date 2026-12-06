@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js';
 import { api, DEFAULT_EFFORT, type Effort, type Appearance, type Look, type ModelInfo, PERMISSION_MODES, type PermissionMode, type Project, type ReasoningSummary, type Settings as Saved, type Vendor, type VendorUsage, type ReplyStyle, type WebSearch } from './api.ts';
 import { AccountsSection, ForgetLearned } from './Accounts.tsx';
 import { AppearanceSection } from './Appearance.tsx';
@@ -15,7 +15,6 @@ import { ProjectsSection } from './ProjectSettings.tsx';
 import { VoiceSettings } from './VoiceSettings.tsx';
 import { showPictureChanges, setShowPictureChanges } from './picture-diff.ts';
 import { Recents } from './Recents.tsx';
-import { findSettings, type SettingsRow } from './settings-index.ts';
 import { ReportProblem } from './ReportProblem.tsx';
 import { StorageLocation, StorageUse } from './StorageUse.tsx';
 import type { Quotas } from './sidebar.ts';
@@ -163,48 +162,6 @@ export function Settings(props: Props) {
   };
   onCleanup(() => { hookRequest++; setHookLines([]); });
   const title = () => t(SECTIONS.find(([id]) => id === section())![1]);
-  const [query, setQuery] = createSignal('');
-  const sectionName = (id: string) => t(SECTIONS.find(([name]) => name === id)![1]);
-  const found = createMemo(() => findSettings(query(), sectionName));
-  const searching = () => query().trim() !== '';
-  // The count is announced when results appear or run out, not on every key: the text is read once per change of kind.
-  const announced = createMemo(() => (!searching() ? '' : found().length ? 'some' : 'none'));
-  const announcement = createMemo(() => {
-    const kind = announced();
-    return kind === 'some' ? t('set.search.count', { n: untrack(() => found().length) }) : kind === 'none' ? t('set.search.none') : '';
-  });
-  const openRow = ([id, , , to, fold]: SettingsRow) => {
-    setQuery('');
-    setSection(to as Section);
-    // The section is drawn at once; a row that waits for data or sits in a closed fold is looked for on the next frames.
-    let frames = 10;
-    const focusRow = () => {
-      const closed = fold && main?.querySelector<HTMLElement>(`#${fold}[aria-expanded="false"]`);
-      if (closed) { closed.click(); return false; }
-      const row = main?.querySelector<HTMLElement>(`[data-opt="${id}"], [data-fold="${id}"]`);
-      if (!row) return false;
-      row.scrollIntoView?.({ block: 'center' });
-      // A row with no control of its own (a reading such as Contrast) takes the focus itself.
-      const target = row.matches('button') ? row : row.querySelector<HTMLElement>('input, select, textarea, button:not(.st-q), [tabindex]') ?? row.querySelector<HTMLElement>('button') ?? row;
-      if (target === row) row.tabIndex = -1;
-      target.focus();
-      return true;
-    };
-    const retry = () => {
-      if (focusRow()) return;
-      if (--frames > 0) requestAnimationFrame(retry);
-      else { const title = main?.querySelector<HTMLElement>('.s-title'); if (title) { title.tabIndex = -1; title.focus(); } } // the row never came: the person lands on the section
-    };
-    queueMicrotask(retry);
-  };
-  const rowArrows = (e: KeyboardEvent) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    e.preventDefault();
-    const rows = [...(main?.querySelectorAll<HTMLElement>('.s-found-row') ?? [])];
-    const at = rows.indexOf(e.currentTarget as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1);
-    if (at < 0) main?.ownerDocument.querySelector<HTMLElement>('.s-search')?.focus();
-    else rows[Math.min(at, rows.length - 1)]?.focus();
-  };
   let back: HTMLButtonElement | undefined;
   onMount(() => {
     // Returning from account cards restores Manage accounts through the caller.
@@ -268,23 +225,6 @@ export function Settings(props: Props) {
           <span>{t('set.back')}</span>
           <kbd aria-hidden="true">{t('key.esc')}</kbd>
         </button>
-        <input
-          class="field s-search"
-          type="search"
-          autocomplete="off"
-          spellcheck={false}
-          aria-label={t('set.search')}
-          placeholder={t('set.search')}
-          value={query()}
-          onInput={(e) => setQuery(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown' && found().length) { e.preventDefault(); main?.querySelector<HTMLElement>('.s-found-row')?.focus(); }
-            // Escape clears a search first and leaves Settings only from an empty field.
-            if (e.key === 'Escape' && query()) { e.preventDefault(); e.stopPropagation(); setQuery(''); }
-            else if (e.key === 'Enter' && found()[0]) { e.preventDefault(); openRow(found()[0]!); }
-          }}
-        />
-        <span class="sr-only" role="status" aria-live="polite">{announcement()}</span>
         <For each={GROUPS}>
           {([heading, items]) => (
             <div class="s-nav-group" role="group" aria-label={t(heading)}>
@@ -292,7 +232,7 @@ export function Settings(props: Props) {
               <For each={items as readonly (typeof SECTIONS)[number][]}>
                 {([id, key, icon]) => (
                   <>
-                    <button class="item" aria-current={id === section()} onClick={() => { setQuery(''); setSection(id); }}>
+                    <button class="item" aria-current={id === section()} onClick={() => setSection(id)}>
                       <Icon name={icon} small />
                       <span>{t(key)}</span>
                     </button>
@@ -319,26 +259,7 @@ export function Settings(props: Props) {
           <p class="s-version">{t('notes.version', { version: props.version! })}</p>
         </Show>
       </nav>
-      <div class="s-main" classList={{ wide: section() === 'appearance' && !searching(), 'can-scroll-down': canScrollDown() }} onScroll={updateFade} ref={(el) => { main = el; }}>
-        <Show when={searching()}>
-          <h1 class="display s-title">{t('set.search.results')}</h1>
-          <Show when={found().length} fallback={<p class="st-hint">{t('set.search.none')}</p>}>
-            <ul class="s-found" aria-label={t('set.search.results')}>
-              <For each={found()}>
-                {(row) => (
-                  <li>
-                    <button type="button" class="s-found-row" onClick={() => openRow(row)} onKeyDown={rowArrows}>
-                      <span class="st-name">{t(row[1])}</span>
-                      <Show when={row[2]}><span class="st-hint">{t(row[2]!)}</span></Show>
-                      <span class="st-hint">{sectionName(row[3])}</span>
-                    </button>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
-        </Show>
-        <Show when={!searching()}>
+      <div class="s-main" classList={{ wide: section() === 'appearance', 'can-scroll-down': canScrollDown() }} onScroll={updateFade} ref={(el) => { main = el; }}>
         <h1 class="display s-title">{title()}</h1>
         <Switch>
           <Match when={section() === 'general'}>
@@ -555,7 +476,6 @@ export function Settings(props: Props) {
             </div>
           </Match>
         </Switch>
-        </Show>
         <Show when={startsFresh()}><p class="hint st-note st-later" role="status">{t('set.startsFresh')}</p></Show>
       </div>
     </div>

@@ -3510,10 +3510,6 @@ export const de: Messages = {
   'error.session.useSession': "Eine KI startet ein Gespräch mit start_conversation und schreibt an eines mit message_conversation, nie mit send.",
 
   "set.nav.shortcuts": "Tastenkürzel",
-  "set.search": "In den Einstellungen suchen",
-  "set.search.results": "Ergebnisse",
-  "set.search.count": { one: "{n} Einstellung gefunden", other: "{n} Einstellungen gefunden" },
-  "set.search.none": "Nichts gefunden. Versuche ein anderes Wort oder öffne einen Bereich.",
   "set.group.startup": "Start",
   "set.group.upkeep": "Wartung",
   "set.group.browse": "Wo die KI surfen darf",
