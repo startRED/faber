@@ -3,7 +3,6 @@ import type { GuardFact, Plan, PlanCount, Proof, WrapUp } from './api.ts';
 import { Collapse } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
-import { closingBlocker, ReplyBlocker } from './ReplyCards.tsx';
 
 /** "3 of 7": how far a plan has come, for the running column and the sidebar. */
 export const planWords = (n: PlanCount) => t('plan.count', { done: n.done, total: n.total });
@@ -20,7 +19,7 @@ export function PlanList(props: { plan: Plan; now?: string; names?: Record<strin
   const [open, setOpen] = createSignal(false);
   const current = () => props.plan.steps.find((s) => s.state === 'active') ?? props.plan.steps.find((s) => s.state === 'pending');
   return (
-    <section class="plan" classList={{ 'reply-plan': !props.inDetails }} aria-label={t('plan.label')}>
+    <section class="plan" aria-label={t('plan.label')}>
       <Show when={!props.inDetails && props.plan.steps.length}>
         <button type="button" class="plan-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
           <Icon name={open() ? 'down' : 'right'} small />
@@ -59,7 +58,6 @@ export function PlanList(props: { plan: Plan; now?: string; names?: Record<strin
               <Show when={step.state === 'active' && props.now}>
                 <span class="now"> · {props.now}</span>
               </Show>
-              <Show when={step.files?.length}><span class="member plan-files">{step.files?.join(' · ')}</span></Show>
               <span class="sr">{t(`plan.state.${step.state}`)}</span>
               <Show when={step.state === 'done' && step.evidence}>{(evidence) => <span class="now"> · {evidence()}</span>}</Show>
               <Show when={step.conversation}>
@@ -106,7 +104,7 @@ function ProofLines(props: { proof: Proof }) {
 
 /** The closing box of a task: the recap, and one question whose buttons reply for the person, the recommendation first. A
  * question Faber answered for them while Keep going ran keeps no buttons: the reply's answers card says what it chose. */
-export function WrapUpBox(props: { box: WrapUp; open: boolean; written?: boolean; onReply?: (text: string) => void; onWrite?: () => void }) {
+export function WrapUpBox(props: { box: WrapUp; open: boolean; written?: boolean; onReply?: (text: string) => void }) {
   // A conclusion with its summary is the AI's own last message in the thread: the box then holds only its question, if any.
   // An AI that concluded and wrote nothing after it leaves the recap here, so the result is never lost.
   const selected = () => props.box.present === 'summary';
@@ -116,16 +114,32 @@ export function WrapUpBox(props: { box: WrapUp; open: boolean; written?: boolean
     return proof && (selected() || !own() || proof.labelled || proof.failed || proof.unchecked ||
       proof.confirmed < proof.total || proof.missing?.length || proof.facts?.length) ? proof : undefined;
   };
-  const blocking = () => props.open && closingBlocker(props.box);
   return (
-    <Show when={!own() || props.box.ask || visibleProof() || blocking()}>
-      <section class="wrap-up" classList={{ 'with-blocker': blocking() }} aria-label={t('wrap.label')}>
+    <Show when={!own() || props.box.ask || visibleProof()}>
+      <section class="wrap-up" aria-label={t('wrap.label')}>
         <Show when={!own()}>
           <p class="recap">{props.box.recap}</p>
         </Show>
         <Show when={visibleProof()}>{(proof) => <ProofLines proof={proof()} />}</Show>
-        <Show when={blocking()} fallback={<Show when={props.box.ask}><div class="wrap-ask"><p class="q">{props.box.ask}</p></div></Show>}>
-          <ReplyBlocker box={props.box} onReply={props.onReply} onWrite={props.onWrite} />
+        <Show when={props.box.ask}>
+          {(ask) => (
+            <div class="wrap-ask">
+              <p class="q">{ask()}</p>
+              <Show when={!props.box.answered}>
+                <Show when={props.open && props.onReply}>
+                  <div class="wrap-actions">
+                    <For each={props.box.actions ?? []}>
+                      {(action, i) => (
+                        <button type="button" class={i() === 0 ? 'btn primary' : 'btn secondary'} onClick={() => props.onReply?.(action)}>
+                          {action}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </Show>
+            </div>
+          )}
         </Show>
       </section>
     </Show>

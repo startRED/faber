@@ -397,7 +397,7 @@ mod tests {
         engine.with(|c| {
             c.handle(&id, 1, parked("toolu_1", "Bash", json!({ "command": "x" })));
             c.turn(&id).unwrap().permissions =
-                Some(vec![Permission { request_id: "r1".into(), tool: "Bash".into(), input: json!({}), asked_at: None, epoch: None }]);
+                Some(vec![Permission { request_id: "r1".into(), tool: "Bash".into(), input: json!({}), epoch: None }]);
         });
         engine.parked_seen(&id, "reply").unwrap();
         engine.with(|c| c.refresh_running());

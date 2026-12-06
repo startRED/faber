@@ -112,13 +112,7 @@ impl Core {
         let turn = if let Some(m) = self.turn(conv) {
             let list = m.permissions.get_or_insert_default();
             list.retain(|p| p.request_id != request);
-            list.push(Permission {
-                request_id: request.into(),
-                tool: "AskUserQuestion".into(),
-                input: card,
-                asked_at: Some(now()),
-                epoch: None,
-            });
+            list.push(Permission { request_id: request.into(), tool: "AskUserQuestion".into(), input: card, epoch: None });
             Some(m.id.clone())
         } else {
             None

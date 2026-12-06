@@ -1,6 +1,5 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack } from 'solid-js';
-import { PlanList } from './Plan.tsx';
-import { api, PERMISSION_MODES, type AgentAsk, type Parked, type Permission, type PermissionMode, type Plan } from './api.ts';
+import { api, PERMISSION_MODES, type AgentAsk, type Parked, type Permission, type PermissionMode } from './api.ts';
 import { PermissionChip } from './Composer.tsx';
 import { Markdown, openLinks } from './markdown.tsx';
 import { motion } from './appearance.ts';
@@ -378,7 +377,7 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
 }
 
 /** The same plan decision in the thread and running column; the engine owns both the mode and the run. */
-export function PlanCard(props: { conversationId: string; turnId: string; permission: Permission; surface?: string; plan?: Plan }) {
+export function PlanCard(props: { conversationId: string; turnId: string; permission: Permission; surface?: string }) {
   const input = () => props.permission.input as { mode?: PermissionMode; plan?: unknown };
   const plan = () => typeof input()?.plan === 'string' ? input().plan as string : '';
   const modes = PERMISSION_MODES.filter((m) => m !== 'plan');
@@ -408,9 +407,6 @@ export function PlanCard(props: { conversationId: string; turnId: string; permis
       <div class="ask plan-approval" data-surface={props.surface} data-testid="plan-approval" role="group" aria-label={t('ask.plan.title')} aria-busy={sending()}>
         <b role={props.surface === 'ask' ? 'status' : undefined} aria-live={props.surface === 'ask' ? 'polite' : undefined}><Icon name="list" small />{t('ask.plan.title')}</b>
         <Show when={plan()}>{(text) => <div class="md" onClick={openLinks}><Markdown text={text()} /></div>}</Show>
-        <Show when={props.plan?.steps.length}>
-          <PlanList plan={props.plan!} />
-        </Show>
         <div class="plan-mode">
           <PermissionChip mode={mode()} onMode={setMode} modes={modes} caption={t('ask.plan.mode')} disabled={sending() || changed()} />
           <p class="note">{t('ask.plan.shared')}</p>
@@ -502,7 +498,7 @@ function Card(props: { conversationId: string; turnId: string; permission: Permi
 
 /** The first waiting question as a card, and a note for the others. `turnId` is the id of the message that holds the
  * question (in the thread) or of the running item's turn (in the column): the same id. */
-export function Asks(props: { conversationId: string; turnId: string; permissions: Permission[]; surface?: string; plan?: Plan }) {
+export function Asks(props: { conversationId: string; turnId: string; permissions: Permission[]; surface?: string }) {
   // The card is kept while the same question stays first, however often the list is rebuilt around it.
   const first = createMemo(() => props.permissions[0], undefined, { equals: (a, b) => a?.requestId === b?.requestId });
   // An answered question card stays until it has folded away, so the thread under it glides up instead of jumping.
@@ -526,7 +522,7 @@ export function Asks(props: { conversationId: string; turnId: string; permission
       <Show when={shown()} keyed>
         {(p) =>
           p.tool === 'ExitPlanMode' ? (
-            <PlanCard conversationId={props.conversationId} turnId={props.turnId} permission={p} surface={props.surface} plan={props.plan} />
+            <PlanCard conversationId={props.conversationId} turnId={props.turnId} permission={p} surface={props.surface} />
           ) : p.tool === 'AskUserQuestion' ? (
             <QuestionCard conversationId={props.conversationId} turnId={props.turnId} permission={p} surface={props.surface} gone={gone()} />
           ) : (

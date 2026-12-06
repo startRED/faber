@@ -401,9 +401,6 @@ pub struct Permission {
     pub request_id: String,
     pub tool: String,
     pub input: Value,
-    /// When the person first had this request to answer, in Unix milliseconds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub asked_at: Option<u64>,
     /// The grants epoch current when the card was made. An "Always allow" on it is remembered only if the epoch is still
     /// that one when the answer settles. Never shown or saved.
     #[serde(skip)]
@@ -641,9 +638,6 @@ pub struct Message {
     /// On a reply: the closing box of the task it ended (`crate::progress::wrap_up`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap_up: Option<WrapUp>,
-    /// Distinct commands and their last confirmed result, computed for the screen from full receipts.
-    #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
-    pub reply_checks: Vec<(String, bool)>,
     /// On the latest reply while its conversation works: a sign that the agent itself seems stuck (task 110). Never read back
     /// from disk, so a sign can outlive neither its work nor Faber.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
@@ -1286,9 +1280,6 @@ impl Message {
         // Sources are Arc-backed, so cloning the message never copies the snapshot bytes before removing them.
         self.visual_file_count = (!self.visual_files.is_empty()).then_some(self.visual_files.len());
         self.visual_files.clear();
-        if self.status != Some(Status::Streaming) || self.finished_at.is_some() {
-            self.reply_checks = crate::proof::reply_checks(&self);
-        }
         // A subagent's words are loaded when its side chat opens (`Engine::child_words`), so they never ride in every update.
         for call in self.tools.iter_mut().flatten() {
             call.verify_checks = None;
@@ -1380,7 +1371,6 @@ impl Message {
             now: None,
             now_at: None,
             wrap_up: None,
-            reply_checks: vec![],
             tool_kit: None,
             stall: None,
         }

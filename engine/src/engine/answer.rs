@@ -481,7 +481,6 @@ pub(super) mod tests {
                     request_id: request_id.to_string(),
                     tool: tool.to_string(),
                     input: if *tool == "ExitPlanMode" { json!({"modeRevision": revision}) } else { json!({}) },
-                    asked_at: None,
                     epoch: None,
                 };
                 reply.permissions = (!waiting.is_empty()).then(|| waiting.iter().map(ask).collect());
@@ -747,13 +746,8 @@ pub(super) mod tests {
                 let mut plan = Message::new("new-plan".into(), Role::Assistant, "Another plan.".into(), 3);
                 plan.status = Some(Status::Done);
                 plan.vendor = Some(Vendor::Codex);
-                plan.permissions = Some(vec![Permission {
-                    request_id: "new-request".into(),
-                    tool: "ExitPlanMode".into(),
-                    input: json!({}),
-                    asked_at: None,
-                    epoch: None,
-                }]);
+                plan.permissions =
+                    Some(vec![Permission { request_id: "new-request".into(), tool: "ExitPlanMode".into(), input: json!({}), epoch: None }]);
                 conversation.messages.push(plan);
                 conversation.queued.push(QueuedTurn {
                     id: "waiting".into(),
@@ -1618,7 +1612,6 @@ pub(super) mod tests {
             c.convs.get_mut(&id).unwrap().allow_always = Some(vec!["Write".into(), "Bash".into()]);
             c.live.get_mut(&id).unwrap().permissions = Permissions::Plan;
         });
-        let asked_after = now();
         ask(&engine, &id, "7", "Write");
         ask(&engine, &id, "8", "Bash");
         for _ in 0..50 {
@@ -1626,9 +1619,6 @@ pub(super) mod tests {
         }
         assert!(s.asked.lock().unwrap().is_empty(), "nothing was answered for the person");
         assert_eq!(waiting(&engine, &id, "t1"), ["7", "8"]);
-        let saved = engine.open(&id).unwrap();
-        let first = &saved.messages.last().unwrap().permissions.as_ref().unwrap()[0];
-        assert!(first.asked_at.is_some_and(|time| (asked_after..=now()).contains(&time)));
         // Allowing with Always under Plan allows that one request only: no grant, and the same tool waiting stays waiting.
         assert_eq!(engine.answer(&id, "t1", "7", true, true).await, Ok(()));
         assert_eq!(*s.asked.lock().unwrap(), ["7"]);

@@ -30,13 +30,8 @@ async fn send_admission_idle_failure_restores_existing_turn_and_can_retry_once()
         let reply = c.convs.get_mut(&id).unwrap().messages.last_mut().unwrap();
         reply.status = Some(Status::Done);
         reply.vendor = Some(Vendor::Codex);
-        reply.permissions = Some(vec![Permission {
-            request_id: "plan".into(),
-            tool: "ExitPlanMode".into(),
-            input: serde_json::json!({}),
-            asked_at: None,
-            epoch: None,
-        }]);
+        reply.permissions =
+            Some(vec![Permission { request_id: "plan".into(), tool: "ExitPlanMode".into(), input: serde_json::json!({}), epoch: None }]);
         c.save(&id);
     });
     let before = app.open(&id).unwrap();

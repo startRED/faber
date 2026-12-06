@@ -313,41 +313,6 @@ fn failing_checks(after: &[&ToolUse], root: &str) -> Vec<Vec<String>> {
     failures
 }
 
-/// Latest result of each command in this reply. Use the full receipts before the screen trims them.
-pub(crate) fn reply_checks(message: &Message) -> Vec<(String, bool)> {
-    let mut calls: Vec<_> = message
-        .tools
-        .iter()
-        .flatten()
-        .filter(|tool| !tool.interrupted && tool.parent.is_none())
-        .filter_map(|tool| check_verdict(tool).map(|passed| (tool, passed)))
-        .collect();
-    calls.sort_by_key(|(tool, _)| tool.ended);
-    let mut latest = std::collections::BTreeMap::new();
-    for (tool, passed) in calls {
-        if let Some(checks) = &tool.verify_checks {
-            latest.extend(checks.passed.iter().map(|command| (verify_key(command), true)));
-            latest.extend(checks.failed.iter().map(|command| (verify_key(command), false)));
-            continue;
-        }
-        // A chain's failing exit does not identify which command failed or which later commands ran.
-        if let Some(command) = script(tool) {
-            let runs = crate::nudge::segments(&command).unwrap_or_default();
-            if runs.iter().filter(|words| words.first().is_some_and(|word| word != "cd")).count() > 1 {
-                if !passed {
-                    latest.insert(command.trim().to_owned(), false);
-                    continue;
-                }
-                latest.remove(command.trim());
-            }
-        }
-        for command in check_keys(tool, "").into_iter().filter(|key| key != "verify") {
-            latest.insert(command, passed);
-        }
-    }
-    latest.into_iter().collect()
-}
-
 /// Every check the request under way ran, oldest first, with how it ended: each check command a call's exit covers, by the
 /// name a later run of the same check has (`check_keys`). Faber's own reading of the tool record, never the agent's words:
 /// a lesson may cite one of these as checked by a machine. The aggregate `verify` names no command, so it is left out.
@@ -1105,30 +1070,6 @@ mod tests {
         assert_eq!(check_verdict(&powershell("cargo test 2>&1", false)), Some(false));
         let test_path = "Test-Path absent.mjs";
         assert!(!matches(test_path, &[receipt(&call(test_path)).unwrap()]));
-    }
-
-    #[test]
-    fn reply_checks_keep_the_latest_confirmed_result_per_command() {
-        let mut reply = Message::new("r".into(), Role::Assistant, String::new(), 1);
-        let mut later = powershell("cargo test", true);
-        later.ended = Some(40);
-        let mut earlier = powershell("cargo test", false);
-        earlier.ended = Some(30);
-        let mut refused = powershell("cargo fmt --check", false);
-        refused.declined = true;
-        reply.tools = Some(vec![later, earlier, powershell("npm run lint", false), refused]);
-        assert_eq!(reply_checks(&reply), vec![("cargo test".into(), true), ("npm run lint".into(), false)]);
-    }
-
-    #[test]
-    fn reply_checks_do_not_guess_which_command_in_a_chain_failed() {
-        let mut reply = Message::new("r".into(), Role::Assistant, String::new(), 1);
-        let command = "npm run lint && npm test";
-        let chain = |ok| tool("Bash", json!({ "command": command }), ok);
-        reply.tools = Some(vec![chain(false)]);
-        assert_eq!(reply_checks(&reply), vec![(command.into(), false)]);
-        reply.tools.as_mut().unwrap().push(chain(true));
-        assert_eq!(reply_checks(&reply), vec![("npm run lint".into(), true), ("npm test".into(), true)]);
     }
 
     fn powershell(script: &str, ok: bool) -> ToolUse {

@@ -26,7 +26,6 @@ import { SignInCard } from './SignInCard.tsx';
 import { StallNote } from './StallNote.tsx';
 import { ResultsNote } from './Results.tsx';
 import { ChecksLine, DetailsLine, FollowLine } from './Details.tsx';
-import { closingBlocker, ReplyChecks, ReplyWait } from './ReplyCards.tsx';
 import { PlanList, PlanNotice, WrapUpBox } from './Plan.tsx';
 import { LessonUnder, useLearn } from './Lesson.tsx';
 import { PlanMap, type PlanComparison } from './PlanMap.tsx';
@@ -506,7 +505,6 @@ interface Shared {
   onPlanComparison?: (comparison: PlanComparison, opener: HTMLButtonElement) => void;
   /** A button of a closing box: its words go as the person's message. */
   onReply?: (text: string) => void;
-  onWriteWaitMessage?: () => void;
   onActChange?: (target: NonNullable<import('./api.ts').FaberAct['change']>) => void;
   conversationNames?: Record<string, string>;
   /** Opens another conversation, as its sidebar row does: a plan step's link (task 040). */
@@ -572,13 +570,6 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   tickWhile(createMemo(() => agePending(m(), !!props.last, ageNow())));
   const foot = () => footText(m(), !!props.last, ageNow(), props.last ? props.running?.find((r) => r.conversationId === props.conversationId) : undefined);
   const waiting = () => m().permissions ?? [];
-  const closingOpen = () => !!props.last && m().id === props.messages?.at(-1)?.id && !working() && !waiting().length;
-  const blockedClosing = () => closingOpen() && closingBlocker(m().wrapUp);
-  const waitingSince = createMemo(() => {
-    if (!props.last) return undefined;
-    return waiting().length ? waiting()[0]?.askedAt : blockedClosing() ? m().finishedAt : undefined;
-  });
-  const approval = () => waiting()[0]?.tool === 'ExitPlanMode';
   // Its own memo, so a tick that adds only words never parses the thinking again.
   const thinkingText = createMemo(() => m().thinking ?? '');
   const thinking = createMemo(() => thinkingParts(thinkingText()));
@@ -714,10 +705,9 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
   // A memo, so the timer is made again only when another step starts, not on every tick of the stream.
   const runningSince = () => runningStep()?.started;
   createEffect(() => {
-    const blocking = waitingSince() !== undefined;
-    if ((!blocking && runningSince() === undefined) || windowHidden()) return;
+    if (runningSince() === undefined || windowHidden()) return;
     setClock(Date.now());
-    const timer = setInterval(() => setClock(Date.now()), blocking ? 1000 : 15_000);
+    const timer = setInterval(() => setClock(Date.now()), 15_000);
     onCleanup(() => clearInterval(timer));
   });
   const longFor = () => {
@@ -827,7 +817,6 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
           <b>{shown()}</b>
         </span>
         <Show when={m().vendor && m().effort}><span class="effort"><span aria-hidden="true">· {t(`effort.${m().effort!}`)}</span><span class="sr-only">{t(`answer.effort.${m().effort!}`)}</span></span></Show>
-        <Show when={waitingSince() !== undefined}><ReplyWait since={waitingSince()!} now={clock()} /></Show>
         <Show when={showsReason()}><em>· {reason()}</em></Show>
         <Show when={!showsReason() && autoChosen()}><em>· {t('answer.autoChosen')}</em></Show>
         <Show when={byFaber()}>
@@ -966,9 +955,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       <Show when={working() && sources().hosts.length}>
         <SourceList sources={sources()} />
       </Show>
-      <Show when={!working() && m().replyChecks?.length}><ReplyChecks results={m().replyChecks!} /></Show>
-      <Asks conversationId={props.conversationId} turnId={m().id} permissions={waiting()} surface="ask" plan={props.last ? props.plan : undefined} />
-      <Show when={m().wrapUp}>{(box) => <WrapUpBox box={box()} written={m().text.trim() !== ''} open={closingOpen()} onReply={props.onReply} onWrite={props.onWriteWaitMessage} />}</Show>
+      <Asks conversationId={props.conversationId} turnId={m().id} permissions={waiting()} surface="ask" />
       <Parkeds
         parked={m().parked ?? []}
         more={m().parkedMore}
@@ -985,12 +972,12 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       {/* The agent's own work seems stuck (a step with no news, a long compaction, the same step again): said where the eye is, with Stop. */}
       <StallNote conversationId={props.conversationId} m={m()} />
       <Show when={props.last && props.area === 'project'}><ResultsNote conversationId={props.conversationId} message={m()} /></Show>
-      {/* Keep the map before the folded steps, and the other living views beside them. */}
+      {/* The map first, then the steps as one folded line; both stay while work is left or the reply works. */}
       <Show when={props.last && props.plan?.parts?.length ? props.plan : undefined}>{(plan) => <>
-        <Show when={!approval() || !plan().steps.length}><PlanNotice plan={plan()} /></Show>
+        <PlanNotice plan={plan()} />
         <PlanMap conversationId={props.conversationId} plan={plan()} requestAt={requestAt()} running={working()} onCompare={props.onPlanComparison} />
       </>}</Show>
-      <Show when={props.last && !approval() && (props.plan?.steps.length || (!props.plan?.parts?.length && props.plan?.raisedBecause)) ? props.plan : undefined}>
+      <Show when={props.last && (props.plan?.steps.length || (props.plan?.raisedBecause && !props.plan.parts?.length)) && (working() || props.plan?.steps.some((s) => s.state !== 'done')) ? props.plan : undefined}>
         {(plan) => <PlanList plan={plan().parts?.length ? { ...plan(), raisedBecause: undefined } : plan()} now={planNow()} names={props.conversationNames} onOpen={props.onOpenConversation} />}
       </Show>
       <Show when={props.last}><LivingViews conversationId={props.conversationId} /></Show>
@@ -1046,6 +1033,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
           {fromEngine(m().halt, { ai: m().vendor ? vendorName(m().vendor!) : t('model.auto') })}
         </p>
       </Show>
+      <Show when={m().wrapUp}>{(box) => <WrapUpBox box={box()} written={m().text.trim() !== ''} open={!!props.last && !working() && !m().permissions?.some((p) => p.tool === 'ExitPlanMode')} onReply={props.onReply} />}</Show>
       {/* What Faber learned from this answer (R607): one quiet line with Undo, or a card that asks first. */}
       <Show when={props.area === 'project' && !streaming() && m().lesson}>{(note) => <LessonUnder conversationId={props.conversationId} note={note()} />}</Show>
       <Show when={learn.said()}>{(text) => <p class="pace lesson" role="status">{text()}</p>}</Show>
@@ -1381,7 +1369,7 @@ function AwayLine(props: { away: NonNullable<Message['away']> }) {
   );
 }
 
-export function Thread(props: Shared & { messages: Message[]; temporary?: boolean; archived?: boolean; earlier?: number; queued?: QueuedTurn[]; busy?: boolean; noConnectedAccounts?: boolean; onError?: (err: unknown) => void; onQueuedRecovered?: (id: string, text: string) => void; from: number; until?: number; searchIndex?: number; rewindNotice?: string; onRewind?: () => Promise<void>; onOpenWaitAccounts?: () => void }) {
+export function Thread(props: Shared & { messages: Message[]; temporary?: boolean; archived?: boolean; earlier?: number; queued?: QueuedTurn[]; busy?: boolean; noConnectedAccounts?: boolean; onError?: (err: unknown) => void; onQueuedRecovered?: (id: string, text: string) => void; from: number; until?: number; searchIndex?: number; rewindNotice?: string; onRewind?: () => Promise<void>; onOpenWaitAccounts?: () => void; onWriteWaitMessage?: () => void }) {
   const conversation = createMemo(() => props.conversationId);
   const folder = createMemo(() => props.workingFolder ?? '');
   const media = createMemo(() => {
