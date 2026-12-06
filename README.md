@@ -12,7 +12,7 @@ for.<br />You say what you want and judge the result. Faber does the expert's pa
 puts a small team on it, checks that "done" is true and asks another AI to review.
 
 **[Download today's build](#install)** · [What works today](#what-works-today-and-what-is-being-built) ·
-[Discord](https://discord.gg/upP7DSKYp9) · [Roadmap](docs/product/README.md)
+[Discord](https://discord.gg/BqAefcJFkf) · [Roadmap](docs/product/README.md)
 
 [![Status: Faber 2.0 in progress](https://img.shields.io/badge/status-Faber%202.0%20in%20progress-e8a33d?style=flat-square&labelColor=141a11)](#what-works-today-and-what-is-being-built)
 [![Latest release](https://img.shields.io/github/v/release/startRED/faber?style=flat-square&color=d6dc48&labelColor=141a11)](https://github.com/startRED/faber/releases/latest)
@@ -25,7 +25,7 @@ puts a small team on it, checks that "done" is true and asks another AI to revie
 > **Work in progress: Faber 2.0 is being built in the open.** The pictures on this page are its new design, drawn
 > before the code. The stable download still has the older look and already does most of what you see here. The new
 > parts reach the preview builds first, and [one table](#what-works-today-and-what-is-being-built) says where each
-> one stands. Things will break. When they do, [tell us on Discord](https://discord.gg/upP7DSKYp9) or send a
+> one stands. Things will break. When they do, [tell us on Discord](https://discord.gg/BqAefcJFkf) or send a
 > [one-minute bug report](https://github.com/startRED/faber/issues/new?template=bug_report.yml).
 
 <img src="docs/media/v2/request-map.png" alt="The Faber 2.0 design: a project conversation where one big request, an online shop for a bakery, is split into parts. A bar reads 9 of 15 parts of the request working. The cart is open: adding and removing items works, with a link to see the proof; the total with the delivery fee failed and Faber is fixing it; saving the cart has not started." width="100%" />
@@ -264,7 +264,7 @@ Faber is early, so each person who shows up now changes what gets built next.
 - Star the repository if you want to see where this goes. It is how other people find a project this small.
 - When Faber breaks, freezes, loses something or does what you did not ask,
   [open a bug report](https://github.com/startRED/faber/issues/new?template=bug_report.yml). It takes a minute.
-- [Join the Discord](https://discord.gg/upP7DSKYp9) to see 2.0 screens before they ship and ask for help, or say
+- [Join the Discord](https://discord.gg/BqAefcJFkf) to see 2.0 screens before they ship and ask for help, or say
   what you expected in [Discussions](https://github.com/startRED/faber/discussions).
 - Try Faber on a Mac or Linux, or correct your own language in the app: both are in
   [help wanted](https://github.com/startRED/faber/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
