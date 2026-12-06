@@ -206,11 +206,13 @@ function brokenWords(element: Element) {
     const range = document.createRange();
     range.setStart(text, word.index);
     range.setEnd(text, word.index + word[0].length);
-    return range.getClientRects().length !== 1;
+    // WebKit splits one line into several rects where a glyph comes from another font, so a break is pieces on different lines.
+    const tops = [...range.getClientRects()].filter((r) => r.width > 0).map((r) => r.top);
+    return Math.max(...tops) - Math.min(...tops) > 2;
   }).map((word) => word[0]);
 }
 
-check('plan-map: an area title never breaks inside a word, and the pile keeps its icon by its count and is as wide as a card', () => {
+check('plan-map: an area title never breaks inside a word, and the pile keeps its icon by its count and is as wide as a card', async () => {
   const plan = shared();
   const names = ['Configurações', 'Internacionalização', 'Personalização', 'Janela', 'Busca'];
   const working = { ...plan.parts![0]!, pictures: [] };
@@ -222,6 +224,8 @@ check('plan-map: an area title never breaks inside a word, and the pile keeps it
     ] }, true);
     view.root.style.width = `${width}px`;
     try {
+      view.root.getBoundingClientRect();
+      await document.fonts.ready;
       for (const title of view.root.querySelectorAll('.plan-map-area strong')) deepEqual(brokenWords(title), [], `${title.textContent} at ${width}`);
       const pile = view.root.querySelector('.plan-map-pile')!;
       const count = pile.querySelector('strong')!;
