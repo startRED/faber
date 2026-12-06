@@ -2063,6 +2063,57 @@ pub struct Settings {
     /// 2026-11-13 harness study). Off by default until the owner chooses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_assumptions: Option<bool>,
+    /// Voice input in the message field (docs/design/voice.md): language, speech model and the person's own words. None means
+    /// the app's language, the model Faber picks for this PC and no words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dictation: Option<Dictation>,
+}
+
+/// What the person set for dictation. Every field is optional: none follows the app's language and the PC.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Dictation {
+    /// `auto` detects the language of each piece; a language code fixes it; none follows the app's language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// A speech model id (`tiny`, `base`, `small`); none lets Faber choose from the models on this PC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The microphone, by the id the web view gave it; none is the system's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    /// The person's own words (names, terms) that the recogniser is told about, most important first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<String>,
+}
+
+pub const DICTATION_WORDS: usize = 60;
+pub const DICTATION_WORD_LIMIT: usize = 40;
+/// The languages the speech models know that Faber's screen offers, plus `auto`.
+pub const DICTATION_LANGUAGES: &[&str] = &["auto", "en", "pt", "es", "fr", "de"];
+
+impl Dictation {
+    /// The prefs as they may be kept: a language or model Faber does not know is dropped, words are single clean lines.
+    pub fn cleaned(&self) -> Dictation {
+        let mut words: Vec<String> = Vec::new();
+        for raw in &self.words {
+            let word: String = raw.chars().filter(|c| !c.is_control()).collect();
+            let word: String = word.trim().chars().take(DICTATION_WORD_LIMIT).collect();
+            if !word.is_empty() && words.len() < DICTATION_WORDS && !words.iter().any(|w| w.eq_ignore_ascii_case(&word)) {
+                words.push(word);
+            }
+        }
+        Dictation {
+            language: self.language.clone().filter(|l| DICTATION_LANGUAGES.contains(&l.as_str())),
+            model: self.model.clone().filter(|m| matches!(m.as_str(), "tiny" | "base" | "small" | "medium")),
+            device: self
+                .device
+                .clone()
+                .map(|d| d.chars().filter(|c| !c.is_control()).take(256).collect::<String>())
+                .filter(|d| !d.is_empty()),
+            words,
+        }
+    }
 }
 
 /// A fresh grants epoch: 244 random bits as hex.
