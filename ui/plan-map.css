@@ -21,10 +21,12 @@
 }
 .plan-map-area {
   flex: 1 1 10rem;
+  min-width: min-content;
   display: grid;
   align-content: center;
   gap: 5px;
   overflow-wrap: normal;
+  word-break: normal;
   padding: 9px;
   border: 1px solid var(--line-2);
   border-radius: var(--r-sm);
@@ -33,7 +35,7 @@
   font-size: var(--fs-ui);
   text-align: start;
 }
-.plan-map-area strong { display: flex; align-items: center; gap: 5px; color: var(--ink); }
+.plan-map-area strong { display: flex; align-items: center; gap: 5px; color: var(--ink); overflow-wrap: normal; word-break: normal; }
 .plan-map-area .i, .plan-map-pile .i { flex: none; }
 .plan-map-area:hover, .plan-map-area[aria-expanded='true'] { background: var(--s2); }
 .plan-map-area[aria-pressed='true'] { border-color: var(--amber-ink); background: var(--amber-soft); }
