@@ -876,6 +876,8 @@ export interface RunningItem {
   /** The agent said it waits for the conversations it started (`ids`) or for a reason of its own (`note`): its turn ended, yet
    * the work is not over. `since` is in milliseconds. */
   waitingOn?: WaitingOn;
+  /** The agent ended its turn to wait for its own background work: what runs, and since when (ms). One line says it. */
+  background?: { commands: number; agents: number; label: string; since: number };
   /** How far a conversation that goes on by itself has come: turns of work, when it began (ms, 0 unknown), the last line it wrote. */
   keepProgress?: { turns: number; since: number; last?: string };
   /** The agent finished and only the CLI's turn is closing, with nothing else running: the screen leaves the row out. */

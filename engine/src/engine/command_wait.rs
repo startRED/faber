@@ -10,10 +10,12 @@
 //! It belongs to the reply, even when its driver retires before its commands are known to have ended. Never saved.
 
 use super::*;
-use crate::model::{Outcome, Wake};
+use crate::model::{BackgroundWait, Outcome, Wake};
 
-/// The longest a reply waits for its background command before it ends as its closing box said (seconds).
-pub(super) const COMMAND_LIMIT: f64 = 1800.0;
+/// The one safety ceiling of a wait for background work (seconds): six hours. A test run or a ship script takes 20 to 70 minutes
+/// (2026-12-06: the old half hour ended the wait under a run that was still going). Past it the reply ends as its closing box said
+/// and says so in words (`note.waitCeiling`); the command itself is never stopped by it.
+pub(super) const COMMAND_LIMIT: f64 = 21600.0;
 
 /// The reply, its original command deadline, and the fallback while no command runs.
 pub(super) struct CommandWait {
@@ -42,7 +44,41 @@ pub(super) enum CommandWaitKey {
     Reply(u64),
 }
 
+impl CommandWait {
+    /// No command has ended since it began: its work still runs, nothing is about to wake the reply.
+    pub(super) fn running(&self) -> bool {
+        self.grace.is_none()
+    }
+}
+
 impl Core {
+    /// Background work of the conversation that the CLI reported and that still runs: its commands, and the helper agents and
+    /// other tasks its driver tracks as writers (`task:`), which are not in the command list.
+    pub(super) fn background_work(&self, conv: &str) -> bool {
+        self.background.running_in(conv) || self.rewind.has_task(conv)
+    }
+
+    /// What a reply that ended to wait for its own work waits for, for the one line the screen shows.
+    pub(super) fn background_wait(&self, c: &Conversation) -> Option<BackgroundWait> {
+        let commands: Vec<&crate::background::Command> = self.background.running_rows(&c.id).collect();
+        // Agents are the task writers no command row accounts for; a CLI that reports commands without a task writer (Codex) adds none.
+        let tasks = self.rewind.task_count(&c.id) as u32;
+        let tracked = self.rewind.task_count_of(&c.id, |id| self.background.has_native(&c.id, id)) as u32;
+        let (n, agents) = (commands.len() as u32, tasks.saturating_sub(tracked));
+        if n + agents == 0 {
+            return None;
+        }
+        let reply = c.messages.last()?;
+        let since = commands.iter().map(|c| c.started).min().unwrap_or_else(|| reply.finished_at.unwrap_or(reply.at));
+        let label = commands.iter().min_by_key(|c| c.started).map_or(String::new(), |c| c.command.chars().take(80).collect());
+        Some(BackgroundWait { commands: n, agents, label, since })
+    }
+
+    /// The wait reached its ceiling and said so on the reply: work that still runs no longer keeps the session from closing.
+    pub(super) fn wait_ceiled(&self, conv: &str) -> bool {
+        self.convs.get(conv).and_then(|c| c.messages.last()).and_then(|m| m.note.as_deref()).is_some_and(|n| n.contains("note.waitCeiling"))
+    }
+
     pub(super) fn waiting_command(&self, conv: &str) -> Option<&CommandWait> {
         let wait = self.command_waits.get(conv)?;
         let c = self.convs.get(conv)?;
@@ -69,12 +105,7 @@ impl Core {
         let Some(reply_id) = reply_id else { return };
         self.command_waits.remove(conv);
         let Some(c) = self.convs.get(conv) else { return };
-        if !self.background.running_in(conv)
-            || c.keep_going.is_some()
-            || c.stopped
-            || c.archived_at.is_some()
-            || wait::has_open_permission(c)
-        {
+        if !self.background_work(conv) || c.keep_going.is_some() || c.stopped || c.archived_at.is_some() || wait::has_open_permission(c) {
             return;
         }
         let Some(m) = c.messages.last().filter(|m| m.id == reply_id && m.status == Some(Status::Done)) else { return };
@@ -94,7 +125,7 @@ impl Core {
 
     /// A late start cancels the old fallback without giving the reply any more time to wait for commands.
     pub(super) fn command_wait_started(&mut self, conv: &str) {
-        if !self.background.running_in(conv) || self.waiting_command(conv).is_none_or(|w| w.grace.is_none()) {
+        if !self.background_work(conv) || self.waiting_command(conv).is_none_or(|w| w.grace.is_none()) {
             return;
         }
         let Some(w) = self.command_waits.get_mut(conv) else { return };
@@ -108,7 +139,7 @@ impl Core {
     /// The last background command of the conversation ended (`command_ended`): the reply that waited for it goes on, by the
     /// CLI's own turn or, a moment later, by Faber's.
     pub(super) fn command_wait_ended(&mut self, conv: &str, native: bool) {
-        if self.background.running_in(conv) || self.waiting_command(conv).is_none_or(|w| w.grace.is_some()) {
+        if self.background_work(conv) || self.waiting_command(conv).is_none_or(|w| w.grace.is_some()) {
             return;
         }
         self.next_wait_timer += 1;
@@ -148,7 +179,13 @@ impl Core {
             w.limit_passed = true;
             return;
         }
+        let work = self.background_work(conv);
         if self.take_command_wait(conv, id) {
+            // Never a silent end: the reply says that Faber stopped waiting, not that the work ended.
+            if work && let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.last_mut()) {
+                // Joined to a note the reply already has (keys, space apart), never in its place.
+                m.note = Some(m.note.take().map_or_else(|| "note.waitCeiling".into(), |n| format!("{n} note.waitCeiling")));
+            }
             self.command_wait_closed(conv);
         }
     }
@@ -219,7 +256,11 @@ pub(super) mod tests {
 
     /// A project turn that starts a background render, then ends with `text` while the render still runs.
     pub(in crate::engine) fn turn_ends_with_render(engine: &Engine, vendor: Vendor, text: &str) -> String {
-        let conv = super::super::answer::tests::seed(engine, Session::from_fn(|_| {}), &[("r1", &[])]);
+        turn_ends_with_render_on(engine, vendor, text, Session::from_fn(|_| {}))
+    }
+
+    fn turn_ends_with_render_on(engine: &Engine, vendor: Vendor, text: &str, session: Session) -> String {
+        let conv = super::super::answer::tests::seed(engine, session, &[("r1", &[])]);
         engine.with_saves(false, |core| {
             let conversation = core.convs.get_mut(&conv).unwrap();
             conversation.area = Area::Project;
@@ -645,6 +686,108 @@ pub(super) mod tests {
         }
         assert!(needs_you(&engine, &conv), "past the limit the reply ends as its closing box said");
         assert!(row(&engine, &conv).is_none_or(|i| i.keep_wait.is_none()));
+        engine.shutdown();
+    }
+
+    fn writers(active: &[&str]) -> EngineEvent {
+        EngineEvent::Writers { active: active.iter().map(|w| w.to_string()).collect(), unknown: false }
+    }
+
+    /// What the CLI session was asked to do, by name.
+    fn recorder() -> (Session, Arc<std::sync::Mutex<Vec<String>>>) {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        (Session::from_fn(move |c| log.lock().unwrap().push(format!("{c:?}").split([' ', '(', '{']).next().unwrap().into())), seen)
+    }
+
+    /// 2026-12-06: tests and ship scripts ran 20 to 70 minutes under a reply that ended to wait for them. The old half hour ended
+    /// the wait ("ended without a conclusion"), and a changed CLI closed the idle process under its command and its helper agent.
+    #[tokio::test(start_paused = true)]
+    async fn a_wait_for_commands_and_helper_agents_outlasts_the_old_limit_and_a_changed_cli() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let (session, seen) = recorder();
+        let conv = turn_ends_with_render_on(&engine, Vendor::Claude, WAITING, session);
+        engine.with(|core| core.handle(&conv, 1, writers(&["task:render", "task:helper"])));
+        let item = row(&engine, &conv).expect("still at work");
+        let work = item.background.expect("the row says what it waits for");
+        assert_eq!((work.commands, work.agents, work.label.as_str()), (1, 1, "hyperframes render ."));
+        assert!(!needs_you(&engine, &conv));
+
+        // A changed CLI (an update) and the idle timer both come while the work runs.
+        engine.with(|core| {
+            let mut clis = core.opts.clis.clone();
+            clis.insert(Vendor::Claude, Cli { command: "claude-next".into(), prefix: vec![] });
+            core.replace_clis(clis);
+        });
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+        assert!(!seen.lock().unwrap().iter().any(|c| c == "Close"), "closing the session kills its commands and agents: {seen:?}");
+        assert!(
+            seen.lock().unwrap().iter().any(|c| c == "Retire"),
+            "the replaced session is retired, to leave when its work ends: {seen:?}"
+        );
+        assert!(row(&engine, &conv).is_some_and(|i| i.background.is_some()), "an hour later it still waits, and says so");
+        assert!(!needs_you(&engine, &conv));
+        engine.shutdown();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_ceiling_ends_the_wait_in_words_and_leaves_the_command_running() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let (session, seen) = recorder();
+        let conv = turn_ends_with_render_on(&engine, Vendor::Claude, WAITING, session);
+        tokio::time::sleep(Duration::from_secs_f64(COMMAND_LIMIT + 1.0)).await;
+        engine.with(|core| {
+            assert!(core.waiting_command(&conv).is_none());
+            assert!(core.background.running_in(&conv), "the ceiling does not stop the command");
+            assert_eq!(core.convs[&conv].messages.last().unwrap().note.as_deref(), Some("note.waitCeiling"));
+            assert!(core.wait_ceiled(&conv) && core.session_idle(&conv), "past the ceiling a hung command no longer holds the session");
+        });
+        assert!(!seen.lock().unwrap().iter().any(|c| c == "Close"), "{seen:?}");
+        engine.shutdown();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_that_waits_only_for_a_helper_agent_waits_and_goes_on_when_it_ends() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let conv = super::super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("r1", &[])]);
+        engine.with_saves(false, |core| {
+            let c = core.convs.get_mut(&conv).unwrap();
+            c.area = Area::Project;
+            c.project_id = Some("test-project".into());
+            let cli = core.live[&conv].cli.clone();
+            core.opts.clis.insert(Vendor::Claude, cli);
+            core.handle(&conv, 1, writers(&["task:helper"]));
+            core.handle(&conv, 1, EngineEvent::Text(WAITING.into()));
+            core.handle(&conv, 1, done());
+        });
+        let work = row(&engine, &conv).and_then(|i| i.background).expect("it waits for its helper agent");
+        assert_eq!((work.commands, work.agents), (0, 1));
+        assert!(!needs_you(&engine, &conv));
+        engine.with(|core| {
+            core.handle(&conv, 1, writers(&[]));
+            assert!(core.waiting_command(&conv).unwrap().grace.is_some(), "its end wakes the reply like a command's end");
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn agents_are_the_task_writers_no_command_row_accounts_for_and_a_note_is_joined() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let conv = turn_ends_with_render(&engine, Vendor::Claude, WAITING);
+        // A Codex-like CLI: the command has a row and no task writer, one helper agent has a writer only.
+        engine.with(|core| core.handle(&conv, 1, writers(&["task:helper"])));
+        let work = row(&engine, &conv).and_then(|i| i.background).unwrap();
+        assert_eq!((work.commands, work.agents), (1, 1));
+        engine.with(|core| {
+            core.convs.get_mut(&conv).unwrap().messages.last_mut().unwrap().note = Some("note.historyResent".into());
+            let id = core.waiting_command(&conv).unwrap().id;
+            core.command_wait_over(&conv, id);
+            assert_eq!(core.convs[&conv].messages.last().unwrap().note.as_deref(), Some("note.historyResent note.waitCeiling"));
+        });
         engine.shutdown();
     }
 }

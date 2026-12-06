@@ -127,7 +127,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const saved = recall<Place | undefined>('faber.place', undefined);
   useLanguage(props.initial.settings.language);
   const [state, setState] = createSignal<AppState>(props.initial);
-  tickWhile(() => state().conversations.some((c) => c.waitingOn !== undefined && !c.waitingOn.problem));
+  tickWhile(() => state().conversations.some((c) => c.waitingOn !== undefined && !c.waitingOn.problem) || state().running.items.some((i) => i.background));
   // The area, the project and the conversation the user is in, changed together so no screen ever shows a conversation
   // with another conversation's project.
   const [place, setPlace] = createSignal<Place>({ area: saved?.area ?? 'chat', projectId: saved?.projectId, groupId: saved?.groupId });

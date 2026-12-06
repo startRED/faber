@@ -3,7 +3,7 @@ import type { Message } from './api.ts';
 import { windowHidden } from './appearance.ts';
 import { t } from './i18n.ts';
 import type { RunningItem } from './api.ts';
-import { elapsed, waitingOnWords } from './running.ts';
+import { backgroundLine, elapsed, waitingOnWords } from './running.ts';
 
 // The quiet line in the foot of a reply (docs/design/layout.md, "Answers"): that it finished, how long it worked, and, on the
 // newest reply only, how long ago it last changed; while it works, only a quiet stretch.
@@ -46,6 +46,7 @@ function stillGoing(row: RunningItem | undefined, at: number): string | undefine
     const e = elapsed(row.waitingOn.since, at);
     return `${words} · ${t('foot.since', { time: t(e.key, { n: e.n }) })}`;
   }
+  if (row.background) return backgroundLine(row.background, at);
   if (row.keepWait) return t(`run.kg.wait.${row.keepWait.why}`);
   if (row.keepGoing) return t('run.keepGoing');
   return undefined;
