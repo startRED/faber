@@ -2746,8 +2746,9 @@ impl Core {
             }
         }
         for id in stale {
+            // A retired session stays until its commands and helper agents are done: closing it would kill them.
             if let Some(l) = self.retire(&id) {
-                l.session.close();
+                l.session.retire();
             }
         }
         self.opts.clis = clis;
@@ -3531,6 +3532,14 @@ impl Core {
             && (current || self.rewind_tracks_session(conv, sid))
         {
             self.rewind_event(conv, sid, &event, command_wait_on_exit);
+            // The last helper agent of a waiting reply ended: it has no command row, so its end is read from the writers.
+            if current
+                && matches!(event, EngineEvent::Writers { .. })
+                && !self.background_work(conv)
+                && self.waiting_command(conv).is_some_and(|w| w.running())
+            {
+                self.command_ended(conv);
+            }
             self.refresh_running();
             if !current && matches!(event, EngineEvent::WriterExit { confirmed: true }) {
                 self.evict_if_unused(conv);
@@ -4618,13 +4627,13 @@ impl Core {
     /// A scheduled compaction/continuation is work even when no CLI turn runs. An unsent queue can stay
     /// after Stop and needs no live process, regardless of whether the running list already consumed `stopped`.
     fn session_idle(&self, conv: &str) -> bool {
-        self.session_work_drained(conv) && !self.rewind_writing(conv)
+        self.session_work_drained(conv) && (self.wait_ceiled(conv) || !self.rewind_writing(conv))
     }
 
     fn session_work_drained(&self, conv: &str) -> bool {
         !self.live.get(conv).is_some_and(|l| l.turn.is_some())
             && !self.checks_running(conv)
-            && !self.background.running_in(conv)
+            && (self.wait_ceiled(conv) || !self.background_work(conv))
             && !self.helpers_in(conv)
             && self.waiting_command(conv).is_none()
             && !self.compacts.contains_key(conv)
@@ -7350,7 +7359,9 @@ impl Core {
     }
 
     fn running_item(&self, c: &Conversation) -> Option<RunningItem> {
-        running_item(c, self.live.get(&c.id), self.waiting_command(&c.id))
+        let waiting = self.waiting_command(&c.id);
+        let work = (waiting.is_some() || self.keep_going_command_wait(&c.id).is_some()).then(|| self.background_wait(c)).flatten();
+        running_item(c, self.live.get(&c.id), waiting, work)
     }
 }
 
@@ -7364,7 +7375,12 @@ fn approved_plan_resuming(c: &Conversation, live: Option<&Live>, reply: &Message
 }
 
 /// The running row includes an active reply and work still pending: permission requests, checks and tracked waits.
-fn running_item(c: &Conversation, live: Option<&Live>, command: Option<&command_wait::CommandWait>) -> Option<RunningItem> {
+fn running_item(
+    c: &Conversation,
+    live: Option<&Live>,
+    command: Option<&command_wait::CommandWait>,
+    background: Option<BackgroundWait>,
+) -> Option<RunningItem> {
     let reply = c.messages.last().filter(|m| m.role == Role::Assistant)?;
     let permissions = reply.permissions.clone().unwrap_or_default();
     let seen = reply.parked_seen == Some(true);
@@ -7448,6 +7464,7 @@ fn running_item(c: &Conversation, live: Option<&Live>, command: Option<&command_
         keep_going: c.keep_going.is_some(),
         keep_wait,
         waiting_on,
+        background,
         keep_progress: c.keep_going.as_ref().map(|k| crate::model::KeepProgress {
             turns: k.work,
             since: k.since,

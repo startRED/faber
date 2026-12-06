@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js';
-import { type Area, errorText, type RunningItem, type RunningList, type RunStateName, type Summary } from './api.ts';
+import { type Area, errorText, type Message, type RunningItem, type RunningList, type RunStateName, type Summary } from './api.ts';
 import { lang, t } from './i18n.ts';
 import { ageNow } from './foot.ts';
 import { en, type Key } from './locales/en.ts';
@@ -98,7 +98,42 @@ export function doneCards(all: Summary[], items: RunningItem[], onScreen?: strin
 
 /** A row at work that waits between turns (a quota reset, a rest of Keep going, the conversations its agent started): no AI is
  * answering in it right now, yet the work is not over. */
-export const isWaiting = (i: RunningItem): boolean => i.state === 'working' && !!(i.waitUntil || i.keepWait || i.waitingOn);
+export const isWaiting = (i: RunningItem): boolean => i.state === 'working' && !!(i.waitUntil || i.keepWait || i.waitingOn || i.background);
+
+/** What a reply that ended to wait for its own background work waits for, in plain words: "a command (npm test) and 2 helper agents". */
+export function backgroundWords(b: NonNullable<RunningItem['background']>): string {
+  const parts = [
+    b.commands === 1 ? t('wait.bg.oneCommand', { label: b.label.split('\n')[0]! }) : b.commands ? t('wait.bg.command', { n: b.commands }) : '',
+    b.agents ? t('wait.bg.agent', { n: b.agents }) : '',
+  ].filter(Boolean);
+  return parts.length === 2 ? t('wait.bg.and', { a: parts[0]!, b: parts[1]! }) : (parts[0] ?? '');
+}
+
+/** The one line of a wait for background work: "Waiting: a command (npm test), for 12 min". */
+export function backgroundLine(b: NonNullable<RunningItem['background']>, at: number): string {
+  const e = elapsed(b.since, at);
+  return `${t('foot.waits', { what: backgroundWords(b) })}, ${t('foot.since', { time: t(e.key, { n: e.n }) })}`;
+}
+
+// A wait word, then only filler: anything else ("failed", a number, "your review") is news and never folds.
+const WAIT_WORDS = new Set(['waiting', 'aguardando', 'esperando', 'warte', 'wartend', 'attente', "j'attends", 'attends']);
+const FILLER = new Set([
+  'still', 'standing', 'by', 'for', 'the', 'a', 'it', 'to', 'finish', 'end', 'command', 'commands', 'tests', 'test', 'build', 'render', 'job', 'run', 'process', 'background',
+  'ainda', 'o', 'os', 'as', 'comando', 'comandos', 'testes', 'teste', 'terminar', 'finalizar', 'fim', 'para',
+  'aún', 'todavía', 'el', 'los', 'la', 'las', 'pruebas', 'prueba', 'terminar',
+  'noch', 'auf', 'den', 'die', 'das', 'befehl', 'befehle', 'ende',
+  'toujours', 'encore', 'en', 'de', 'le', 'les', 'commande', 'commandes', 'fin',
+]);
+
+/** A reply to a wake that is only a wait word and filler ("Waiting.", "Still waiting for the tests"): no steps, no closing box,
+ * no digits, nothing else. It says nothing the waiting line does not, so the thread folds it into that line; any reply with
+ * another word is never hidden. */
+export function waitOnly(m: Message): boolean {
+  if (m.role !== 'assistant' || m.status === 'streaming' || m.tools?.length || m.wrapUp || m.error || m.checks || m.follow || m.halt) return false;
+  if (m.permissions?.length || m.parked?.length || m.files?.length) return false;
+  const words = m.text.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+  return words.length <= 8 && words.some((w) => WAIT_WORDS.has(w)) && words.every((w) => WAIT_WORDS.has(w) || FILLER.has(w));
+}
 
 /** The saved wait words in the running column. */
 export function waitingOnWords(w: NonNullable<RunningItem['waitingOn']>): string {

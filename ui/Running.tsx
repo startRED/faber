@@ -20,7 +20,7 @@ import { QuickQuestion } from './QuickQuestion.tsx';
 import { stallText } from './StallNote.tsx';
 import type { Option } from './models.ts';
 import { SitePane, type OpenSite } from './Site.tsx';
-import { isWaiting, waitNeedsAttention, waitingOnWords } from './running.ts';
+import { backgroundWords, isWaiting, waitNeedsAttention, waitingOnWords } from './running.ts';
 import { VisualPane, type OpenVisual } from './VisualAnswer.tsx';
 import type { VisualAnswer } from './api.ts';
 import { vendorName } from './models.ts';
@@ -134,6 +134,8 @@ export function Running(props: {
         ? t('run.needsYou')
         : item.waitingOn
           ? waitingOnWords(item.waitingOn)
+          : item.background
+          ? t('foot.waits', { what: backgroundWords(item.background) })
           : item.keepWait
           ? t(`run.kg.wait.${item.keepWait.why}`)
           : item.keepGoing
