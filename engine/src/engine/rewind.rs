@@ -45,31 +45,6 @@ impl State {
     pub(super) fn captured_for_test(&mut self, reply: &str) {
         self.attempted.insert(reply.into());
     }
-    /// Background tasks (commands and helper agents) the conversation's CLI sessions report as running.
-    pub(super) fn task_count(&self, conversation: &str) -> usize {
-        self.session_writers
-            .iter()
-            .filter(|((c, _), _)| c == conversation)
-            .flat_map(|(_, (w, _))| w)
-            .filter(|w| w.starts_with("task:"))
-            .count()
-    }
-
-    /// Of those, the ones whose task id `is` accepts.
-    pub(super) fn task_count_of(&self, conversation: &str, is: impl Fn(&str) -> bool) -> usize {
-        self.session_writers
-            .iter()
-            .filter(|((c, _), _)| c == conversation)
-            .flat_map(|(_, (w, _))| w)
-            .filter_map(|w| w.strip_prefix("task:"))
-            .filter(|id| is(id))
-            .count()
-    }
-
-    pub(super) fn has_task(&self, conversation: &str) -> bool {
-        self.task_count(conversation) > 0
-    }
-
     fn observe_writers(&mut self, conversation: &str, sid: u64, active: &[String], unknown: bool) {
         let key = (conversation.to_string(), sid);
         if active.is_empty() && !unknown {

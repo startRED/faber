@@ -389,7 +389,7 @@ impl Core {
     /// comes back is the reply to go on from, once the queue went out (`keep_going_after`).
     pub(super) fn keep_going_ended(&mut self, conv: &str, turn_id: Option<&str>) -> Option<String> {
         let reply_id = turn_id?;
-        let command = self.background_work(conv);
+        let command = self.background.running_in(conv);
         let c = self.convs.get_mut(conv)?;
         let m = c.messages.last_mut().filter(|m| m.id == reply_id && m.role == Role::Assistant)?;
         // The stop line leaves every reply, Keep going on or off: an agent told about it once may write it again later.
@@ -900,7 +900,7 @@ impl Core {
 
     /// A new running command displaces the fallback, but reuses the timer for the original command limit.
     pub(super) fn command_started(&mut self, conv: &str) {
-        if !self.background_work(conv) {
+        if !self.background.running_in(conv) {
             return;
         }
         self.command_wait_started(conv);
@@ -925,7 +925,7 @@ impl Core {
     pub(super) fn command_ended(&mut self, conv: &str) {
         let own = self.live.get(conv).is_some_and(|l| l.vendor == Vendor::Claude);
         self.command_wait_ended(conv, own);
-        if self.background_work(conv) {
+        if self.background.running_in(conv) {
             return;
         }
         let Some(w) = self.keep_going_command_wait(conv).filter(|w| w.command_limit.is_none()) else { return };

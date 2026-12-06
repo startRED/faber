@@ -1437,20 +1437,6 @@ pub struct QueuedTurn {
     pub wake: Option<Wake>,
 }
 
-/// The background work a finished reply waits for (`RunningItem::background`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BackgroundWait {
-    /// Commands still running.
-    pub commands: u32,
-    /// Helper agents and other background tasks still running.
-    pub agents: u32,
-    /// The oldest running command's own text, cut short; empty when only agents run.
-    pub label: String,
-    /// When the oldest of them started, in milliseconds.
-    pub since: u64,
-}
-
 /// What an agent that called `wait` waits for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", from = "SavedWaitingOn")]
@@ -1978,10 +1964,6 @@ pub struct RunningItem {
     /// its turn ended, yet the work is not over, so the row stays and says what it waits for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_on: Option<WaitingOn>,
-    /// The agent ended its turn to wait for its own background work (commands, helper agents): the screen says what and since
-    /// when, in one line, and the row stays at work.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub background: Option<BackgroundWait>,
     /// "Keep going" is on: how far it has come.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_progress: Option<KeepProgress>,

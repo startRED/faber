@@ -53,7 +53,7 @@ import { prettyModel, vendorName, type Option } from './models.ts';
 import { animateList, keepForExit } from './motion.ts';
 import { rowKey } from './optimistic.ts';
 import { windowHidden } from './appearance.ts';
-import { elapsed, waitNeedsAttention, waitOnly, waitWords, warmLeft } from './running.ts';
+import { elapsed, waitNeedsAttention, waitWords, warmLeft } from './running.ts';
 import { statusOf } from './livework.ts';
 import { agePending, ageNow, footText, tickWhile } from './foot.ts';
 import { quotaPending } from './QuotaCard.tsx';
@@ -785,7 +785,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
     return wake ? fromEngine(wakeKey(wake), { pr: wake.pr ? `#${wake.pr}` : '', checks: (wake.checks ?? []).join(', '), count: (wake.ids?.length ?? 0) + 1 }) : '';
   };
   // What Faber did around this turn by itself: the message it sent, a history it sent again. A tooltip, never a row.
-  const byFaber = () => [wokeWhy(), m().note ? m().note!.split(' ').map((k) => fromEngine(k)).join(' · ') : ''].filter(Boolean).join(' · ');
+  const byFaber = () => [wokeWhy(), m().note ? fromEngine(m().note) : ''].filter(Boolean).join(' · ');
   const headerTitle = () =>
     [m().vendor ? vendorName(m().vendor!) : '', m().vendor && !standIn() ? prettyModel(m().model) : '', reason(), byFaber()]
       .filter(Boolean)
@@ -1417,9 +1417,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
   const prompt = (at: number) => (props.messages[at - 1]?.role === 'user' ? props.messages[at - 1] : undefined);
   const reviewOwners = createMemo(() => new Map(props.messages.filter((m) => m.role === 'user' && m.rewind).map((m) => [m.rewind!.id, m.id])));
   const reviewable = (at: number) => { const p = prompt(at); return !p?.rewind || reviewOwners().get(p.rewind.id) === p.id; };
-  // A wake's reply that only says it still waits is the waiting line's: folded only while the conversation waits, under its line.
-  const waits = () => !!props.running?.some((r) => r.conversationId === props.conversationId && r.background);
-  const drawn = (m: Message, at: number) => !(prompt(at)?.wake && m.status !== 'streaming' && (empty(m) || (waitOnly(m) && waits())) && !(at === props.messages.length - 1 && (props.endState === 'unconcluded' || m.closed)));
+  const drawn = (m: Message, at: number) => !(prompt(at)?.wake && m.status !== 'streaming' && empty(m) && !(at === props.messages.length - 1 && (props.endState === 'unconcluded' || m.closed)));
   // Turns Faber sent by itself, one after another, read as one run (task 018): its earlier turns fold under one header,
   // and if the newest turns had nothing for the person, the last turn of the run with content stays open below the header.
   const runs = createMemo(() => runsOf(props.messages, drawn));

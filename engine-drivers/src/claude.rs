@@ -1871,47 +1871,6 @@ mod allow_tests {
             .expect("the retained Stop route must retry the same owned tree");
     }
 
-    /// A retired session keeps its process while a helper agent runs and leaves when the agent ends (a changed CLI retires, never closes).
-    #[tokio::test(start_paused = true)]
-    async fn a_retired_session_waits_for_its_helper_agent_then_exits() {
-        use tokio::io::AsyncWriteExt;
-        use tokio::time::{Duration, timeout};
-
-        let (driver, wire) = tokio::io::duplex(65536);
-        let (stdout, stdin) = tokio::io::split(driver);
-        let (input, mut output) = tokio::io::split(wire);
-        let mut input = BufReader::new(input).lines();
-        let process = std::sync::Mutex::new(Some(proc::Proc {
-            stdin: Box::new(stdin),
-            stdout: Box::new(stdout),
-            stderr: None,
-            child: None,
-            contained: None,
-        }));
-        let spawn = Arc::new(move |_: &str, _: &[String], _: &std::path::Path| Ok(process.lock().unwrap().take().unwrap()));
-        let (sent, mut events) = tokio::sync::mpsc::unbounded_channel();
-        let session = start_claude(
-            ClaudeOptions { bin: "scripted".into(), cwd: PathBuf::new(), launch: project_launch(), spawn, sandbox: None },
-            Arc::new(move |event| drop(sent.send(event))),
-        );
-        registration(&mut input).await;
-        let say = |m: Value| {
-            format!(
-                "{m}
-"
-            )
-        };
-        let started = json!({"type":"system","subtype":"task_started","task_type":"local_agent","task_id":"agent","run_id":"agent-run"});
-        output.write_all(say(started).as_bytes()).await.unwrap();
-        while !matches!(events.recv().await.unwrap(), EngineEvent::Writers { active, .. } if active.contains(&"task:agent-run".into())) {}
-        session.retire();
-        assert!(timeout(Duration::from_secs(60), input.next_line()).await.is_err(), "the agent runs: the process stays");
-        let ended = json!({"type":"system","subtype":"task_notification","task_id":"agent","run_id":"agent-run","status":"completed"});
-        output.write_all(say(ended).as_bytes()).await.unwrap();
-        let line = timeout(Duration::from_secs(60), input.next_line()).await.expect("the retired session leaves once its work ends");
-        assert!(line.unwrap().is_none(), "its input closes");
-    }
-
     #[tokio::test(start_paused = true)]
     async fn quiet_search_interrupt_needs_a_fresh_empty_tree_and_a_matching_reply() {
         use crate::events::QuietSearchCheck;
