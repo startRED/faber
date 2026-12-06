@@ -155,7 +155,6 @@ impl Core {
         let expected = pending.expected.clone();
         let Some(c) = self.load(id).filter(|c| c.title == expected) else { return };
         c.title = cleaned;
-        c.titled_by_faber = true;
         self.titles.remove(id);
         self.save(id);
         self.list_changed();
@@ -165,24 +164,6 @@ impl Core {
         let Some(pending) = self.titles.remove(id) else { return };
         let Some(title) = answer.map(clean).filter(|s| !s.is_empty()) else { return };
         let Some(c) = self.load(id).filter(|c| c.title == pending.expected) else { return };
-        c.title = title;
-        c.titled_by_faber = true;
-        self.save(id);
-        self.list_changed();
-    }
-
-    /// A later message the one read calls a clearly new subject gives the conversation the read's own title (no extra model
-    /// call), unless the person named it or the first title is still being made.
-    pub(super) fn retitle_on_new_subject(&mut self, id: &str, raw: &str) {
-        let title = clean(raw);
-        if self.bench.off(BenchPart::Title) || title.is_empty() || self.titles.contains_key(id) {
-            return;
-        }
-        let Some(c) = self.load(id).filter(|c| c.titled_by_faber && c.title != title) else { return };
-        // The first exchange already carries the first subject; a later user message is what can move it.
-        if c.messages.iter().filter(|m| m.role == Role::User).count() < 2 {
-            return;
-        }
         c.title = title;
         self.save(id);
         self.list_changed();

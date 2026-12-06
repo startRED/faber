@@ -45,7 +45,7 @@ use serde_json::{Value, json};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 use tokio::runtime::Handle;
@@ -390,7 +390,6 @@ impl Wiring {
             models: Arc::default(),
             antigravity_models: Mutex::default(),
             loading_models: Arc::default(),
-            models_read_at: Arc::default(),
             pane: OnceLock::new(),
             asks: Mutex::default(),
             #[cfg(test)]
@@ -418,8 +417,6 @@ pub struct Host {
     /// Set while Codex is being asked for its limits and models, which starts two Codex processes: one asking at a time is
     /// enough.
     loading_models: Arc<AtomicBool>,
-    /// When the account's model list was last read, in seconds since the epoch; 0 before the first reading.
-    models_read_at: Arc<AtomicU64>,
     voice: Voice,
     /// Voice input: nothing is loaded until a dictation starts, and it is let go after a few idle minutes.
     dictation: Arc<faber_engine::dictation::Dictation>,
@@ -640,12 +637,6 @@ impl Host {
         reach::root(id, |at| starters.get(at).cloned())
     }
 
-    /// The list is empty or was read more than ten minutes ago: a screen that saw a reply on a model it does not list asks again.
-    pub fn models_stale(&self) -> bool {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        lock(&self.models).is_empty() || now.saturating_sub(self.models_read_at.load(Ordering::Acquire)) > 600
-    }
-
     /// Asks Codex for this account's models in the background; the picker fills in when it answers. A call while an asking is
     /// under way does nothing: that asking answers for both.
     pub fn load_models(&self, codex: faber_engine::cli::Cli, cwd: PathBuf) {
@@ -662,7 +653,7 @@ impl Host {
         let real = real_spawner();
         let prefix = codex.prefix.clone();
         let spawn: Spawner = Arc::new(move |bin, args, cwd| real(bin, &prefix.iter().chain(args).cloned().collect::<Vec<_>>(), cwd));
-        let (engine, models, voice, read_at) = (self.engine.clone(), self.models.clone(), self.voice.clone(), self.models_read_at.clone());
+        let (engine, models, voice) = (self.engine.clone(), self.models.clone(), self.voice.clone());
         self.runtime.spawn(async move {
             let _done = done;
             let list = read_codex_account_models(&codex.command, &cwd, cfg!(windows), spawn, Duration::from_secs(20), |events| {
@@ -672,7 +663,6 @@ impl Host {
             let recommended = list.iter().find(|m| m.is_default).map(|m| m.id.clone());
             engine.set_codex_models(list.iter().map(|m| m.id.clone()).collect(), recommended);
             *lock(&models) = list;
-            read_at.store(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()), Ordering::Release);
             voice.say(&AppEvent::List);
         });
     }

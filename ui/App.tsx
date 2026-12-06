@@ -25,7 +25,6 @@ import {
   type Vendor,
   type Versions,
   type VisualAnswer,
-  stricterPick,
   STOPS,
 } from './api.ts';
 import { inOrder, refreshed, saveAndApply, watchSystem, windowHidden } from './appearance.ts';
@@ -114,8 +113,6 @@ const KEEP = 3 * PAGE;
 /** How long a pointer rests on the left edge before the stepped-aside sidebar floats over the stage, and how long it stays after the pointer leaves. */
 const PEEK_DWELL = 100;
 const PEEK_GRACE = 300;
-/** The longest a streaming turn's edits wait before Changes reads the list again. */
-const CHANGES_EVERY = 3000;
 // Faber's browser is a pane of the window only on Windows (R161 step 7).
 const isWindows = navigator.userAgent.includes('Windows');
 const TYPING = 'textarea, input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), [contenteditable]';
@@ -235,26 +232,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     const reply = c.messages.findLast((m) => m.role === 'assistant');
     return `${c.id}\0${reply?.id ?? ''}\0${reply?.status ?? ''}`;
   });
-  // Edits made during a long turn read the list again, at most once in a few seconds; the list on screen stays until the new one lands.
-  const editCount = createMemo(() => {
-    const c = current();
-    return c?.area === 'project' ? (c.messages.findLast((m) => m.role === 'assistant')?.tools?.filter((tool) => tool.change).length ?? 0) : 0;
-  });
-  // When each unlisted model was last asked about: the host reads the list again only if its last reading is over ten minutes old.
-  const askedModels = new Map<string, number>();
-  const [editsSeen, setEditsSeen] = createSignal(0);
-  let editTimer: ReturnType<typeof setTimeout> | undefined;
-  // A timer started in one conversation never reads the list of another; edits not yet read arm a new one.
-  createEffect(on(() => [current()?.id, editCount()] as const, ([id], before) => {
-    if (before && before[0] !== id) { clearTimeout(editTimer); editTimer = undefined; }
-    if (editCount() !== editsSeen()) editTimer ??= setTimeout(() => { editTimer = undefined; setEditsSeen(editCount()); }, CHANGES_EVERY);
-  }));
-  onCleanup(() => clearTimeout(editTimer));
-  const changesSource = () => { const key = changesKey(); return key && `${key}\0${editsSeen()}`; };
-  const [changes, { mutate: setChanges }] = createResource(changesSource, (source) => {
-    const key = source.split('\0').slice(0, 3).join('\0');
-    return api.changes(key.split('\0')[0]!).catch(() => ({ files: [], incomplete: true, next: '' })).then((list) => ({ key, ...list }));
-  });
+  const [changes, { mutate: setChanges }] = createResource(changesKey, (key) => api.changes(key.split('\0')[0]!).catch(() => ({ files: [], incomplete: true, next: '' })).then((list) => ({ key, ...list })));
   const [loadingMoreChanges, setLoadingMoreChanges] = createSignal(false);
   const changeList = () => {
     const list = changes();
@@ -524,7 +502,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     setSettingsOpen(true);
   };
   const closeSettings = () => {
-    stopAsk()?.answer(false);
     const key = settingsOpener;
     settingsOpener = undefined;
     setSettingsOpen(false);
@@ -548,8 +525,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // The head button tells apart an AI answering now from work that waits between turns, so a waiting lead never reads as nothing.
   const waitingCount = createMemo(() => items().filter(isWaiting).length);
   const workingCount = createMemo(() => items().filter((i) => i.state === 'working' && !isWaiting(i)).length);
-  // Every live turn, waiting ones too: a stricter save stops them all.
-  const liveTurns = () => items().length;
   const needing = () => new Set([...items().filter((i) => i.state === 'needsYou').map((i) => i.conversationId), ...agentAsks().map((a) => a.conversation)]).size;
   const allWaitingKeys = () => [...waitingKeys(items()), ...agentAsks().map((a) => `agent-ask:${a.id}`)];
   // A run that ended while nobody looked stays a done card in the column and a dot on its sidebar row (task 016) until the person
@@ -1261,12 +1236,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
           setChildUpdates((held) => ({ ...held, [row.id]: { childLine: line || row.childLine, childChoice: message.vendor ? { vendor: message.vendor, model: message.model } : row.childChoice } }));
         }
       }
-      // A reply on a model the list does not have means the CLI knows more than the picker: read the lists again, once per model.
-      if (e.type === 'message' && e.message.role === 'assistant' && e.message.vendor === 'codex' && e.message.model
-        && Date.now() - (askedModels.get(e.message.model) ?? 0) > 11 * 60_000 && !state().models?.some((m) => m.id === e.message.model)) {
-        askedModels.set(e.message.model, Date.now());
-        void api.setupCheck('codex').catch(() => {});
-      }
       if (e.type === 'message') restoreRejected(e.conversationId, e.message.role === 'assistant' ? e.message : undefined);
       if (e.type === 'quota') setQuotas((q) => withQuota(q, e));
       if (e.type === 'message' && opening.hear(e.conversationId, e.message) === 'apply') {
@@ -1537,23 +1506,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // falls back to Auto without forgetting it, so it comes back if the model does.
   const picked = (): Choice => availableChoice(options(), choice() ?? (!current()?.messages.length ? state().settings.defaultModel : undefined));
 
-  // The model the person saved that is no longer offered: the chip shows Auto, so the engine is told Auto too and Faber's own turns
-  // never run the missing one. The line beside the chip says why, until the conversation is opened again.
-  // Gone only once that vendor is connected and its list has loaded: Codex's models arrive after the window opens.
-  const goneModel = createMemo(() => {
-    const saved = choice();
-    if (!current()?.messages.length || !saved || saved.vendor === 'auto' || picked().vendor !== 'auto') return undefined;
-    const listed = saved.vendor === 'codex' ? !!state().models?.length : true;
-    return state().vendors.includes(saved.vendor) && listed ? saved.model : undefined;
-  });
-  let toldAuto = '';
-  createEffect(() => {
-    const id = current()?.id;
-    const gone = goneModel();
-    if (!id || !gone || current()?.temporary || current()?.choice?.vendor === 'auto' || toldAuto === `${id}|${gone}`) return;
-    toldAuto = `${id}|${gone}`;
-    void api.setChoice(id, { vendor: 'auto' }).catch(() => { toldAuto = ''; });
-  });
   const pickChoice = (c: Choice) => {
     setChoice(c);
     const open = current();
@@ -1676,28 +1628,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       return false;
     }
   };
-  // A stricter access or web-search choice stops the replies under way (the engine does it in the same save), so with any
-  // working it waits for one explicit answer instead of ending a long run without a word.
-  const [stopAsk, setStopAsk] = createSignal<{ answer: (yes: boolean) => void }>();
-  const saveSettings = (patch: Saved): Promise<boolean> => {
-    stopAsk()?.answer(false);
-    if (!liveTurns() || !stricterPick(patch, state().settings)) return inTurn(() => persist(patch));
-    return new Promise((done) => setStopAsk({ answer: (yes) => {
-      setStopAsk(undefined);
-      // Judged again at the answer: what is saved now may already be as strict, and a reply may have ended meanwhile.
-      done(yes && stricterPick(patch, state().settings) ? inTurn(() => persist(patch)) : false);
-    } }));
-  };
-  // The question is for the moment it was asked: Escape or leaving Settings keeps things as they were, and with nothing left
-  // to stop the choice simply applies.
-  createEffect(() => {
-    const ask = stopAsk();
-    if (!ask) return;
-    if (!liveTurns()) return ask.answer(true);
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') ask.answer(false); };
-    window.addEventListener('keydown', key);
-    onCleanup(() => window.removeEventListener('keydown', key));
-  });
+  const saveSettings = (patch: Saved) => inTurn(() => persist(patch));
 
   const switchArea = (next: Place['area']) => {
     closeSettings();
@@ -1891,7 +1822,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         options={options()}
         choice={picked()}
         modelContext={{
-          vendors: state().vendors, accounts: composerAccounts(), autoReply: composerAutoReply(), running: composerRunning(), gone: goneModel(),
+          vendors: state().vendors, accounts: composerAccounts(), autoReply: composerAutoReply(), running: composerRunning(),
           openAccounts: openSetup, checkAccounts: checkComposerAccounts,
         }}
         onChoice={pickChoice}
@@ -2213,15 +2144,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         </Show>
         <WindowControls />
       </header>
-      <Show when={stopAsk()}>
-        {(ask) => (
-          <div class="toast" role="alert">
-            <span>{t('access.stopAsk', { n: liveTurns() })}</span>
-            <button type="button" class="toast-retry" onClick={() => ask().answer(false)}>{t('access.stopKeep')}</button>
-            <button type="button" class="toast-retry" onClick={() => ask().answer(true)}>{t('access.stopApply')}</button>
-          </div>
-        )}
-      </Show>
       <Show when={saveError() || storageNotice()}>
         <div class="toast" role={saveError() ? 'alert' : 'status'}>
           <span>{saveError() || t(storageNotice() ?? 'reason.storage.default')}</span>
@@ -2296,7 +2218,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               usage={state().usage ?? []}
               projects={state().projects}
               now={clock()}
-              running={liveTurns()}
               version={state().version}
               start={back()?.section ?? settingsAt()}
               kept={back()?.draft}

@@ -673,15 +673,8 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   // The checks this reply ran, ticking up as each one ends (R161 step 9). The engine marks a check when it starts, so the
   // screen keeps no list of its own; a subagent's checks are its own facts.
   const tally = createMemo(() => {
-    // One entry per distinct command, holding its latest result: a repeated run is not another check, and a pass after a failure clears it.
-    const latest = new Map<string, boolean>();
-    for (const tool of own()) {
-      if (!tool.check || tool.ok === undefined || tool.declined) continue;
-      const command = tool.input && typeof tool.input === 'object' ? (tool.input as { command?: unknown }).command : tool.input;
-      latest.set(`${tool.name}
-${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, tool.ok);
-    }
-    return { ran: latest.size, failed: [...latest.values()].filter((ok) => !ok).length };
+    const ended = own().filter((tool) => tool.check && tool.ok !== undefined && !tool.declined);
+    return { ran: ended.length, failed: ended.filter((tool) => tool.ok === false).length };
   });
   // The sites it opened, for research (R161 step 9); a subagent's reading stays in its own step.
   const sources = createMemo(() => sourcesOf(own()));

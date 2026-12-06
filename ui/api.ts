@@ -767,12 +767,6 @@ export type PermissionMode = 'ask' | 'acceptEdits' | 'plan' | 'auto' | 'dontAsk'
 /** The modes in the order they are listed, strictest first; full access is the default. */
 export const PERMISSION_MODES: PermissionMode[] = ['ask', 'acceptEdits', 'plan', 'auto', 'dontAsk'];
 export type WebSearch = 'off' | 'cached' | 'live';
-const MODE_RANK: Record<PermissionMode, number> = { dontAsk: 0, auto: 1, acceptEdits: 2, ask: 3, plan: 4 };
-const WEB_RANK: Record<WebSearch, number> = { live: 0, cached: 1, off: 2 };
-/** Whether a save narrows what the AI may do: the engine stops the replies under way for it (the ranks are the engine's). */
-export const stricterPick = (patch: { permissions?: PermissionMode; webSearch?: WebSearch }, saved: { permissions?: PermissionMode; webSearch?: WebSearch }): boolean =>
-  (patch.permissions !== undefined && MODE_RANK[patch.permissions] > MODE_RANK[saved.permissions ?? 'dontAsk']) ||
-  (patch.webSearch !== undefined && WEB_RANK[patch.webSearch] > WEB_RANK[saved.webSearch ?? 'live']);
 export type ReasoningSummary = 'default' | 'auto' | 'concise' | 'detailed' | 'none';
 export type ReplyStyle = 'default' | 'short' | 'explained' | 'own';
 export interface Settings {

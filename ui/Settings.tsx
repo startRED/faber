@@ -60,7 +60,6 @@ const MORE = {
   auto: 'set.permissions.auto.more',
   dontAsk: 'set.permissionsDontAskBody',
 } as const;
-const RESTARTS = ['permissions', 'webSearch', 'reasoningSummary', 'replyStyle', 'replyStyleText', 'language', 'showAssumptions', 'userHooks'];
 const WEB = [['off', 'set.webSearch.off'], ['cached', 'set.webSearch.cached'], ['live', 'set.webSearch.live']] as const;
 const SUMMARY = [['default', 'set.default'], ['auto', 'set.summary.auto'], ['concise', 'set.summary.concise'], ['detailed', 'set.summary.detailed'], ['none', 'set.summary.none']] as const;
 const REPLY_STYLE = [['default', 'set.replyStyle.default'], ['short', 'set.replyStyle.short'], ['explained', 'set.replyStyle.explained'], ['own', 'set.replyStyle.own']] as const;
@@ -77,8 +76,6 @@ interface Props {
   usage?: VendorUsage[];
   /** The projects Faber knows, each with its own settings. */
   projects?: Project[];
-  /** Replies at work now: a new access choice reaches them only from their next reply. */
-  running?: number;
   /** The time now in milliseconds, which the screen moves on every minute: an old reading stops counting. */
   now: number;
   /** The version of Faber, shown once at the bottom of the list of sections. */
@@ -204,13 +201,7 @@ export function Settings(props: Props) {
     ),
   );
   const isWindows = () => navigator.userAgent.includes('Windows');
-  // What a save of these does later: every idle conversation starts its next reply on a fresh CLI. Said once, until Settings closes.
-  const [startsFresh, setStartsFresh] = createSignal(false);
-  const save = async (patch: Saved) => {
-    const done = await props.onSave(patch);
-    if (done && RESTARTS.some((key) => key in patch)) setStartsFresh(true);
-    return done;
-  };
+  const save = (patch: Saved) => props.onSave(patch);
   let replyStyleDraft: string | undefined;
   onCleanup(() => {
     // Escape removes Settings without blurring the field, so its change event may never run.
@@ -264,7 +255,7 @@ export function Settings(props: Props) {
         <Switch>
           <Match when={section() === 'general'}>
             <Group title={t('set.group.you')}>
-              <Opt id="set-language" label={t('set.language')} hint={t('set.languageHint')}>
+              <Opt id="set-language" label={t('set.language')}>
                 {/* An empty value means "follow the system"; names are shown in their own language. */}
                 <Select
                   label={t('set.language')}
@@ -353,7 +344,6 @@ export function Settings(props: Props) {
                   onPick={(permissions) => save({ permissions })}
                 />
               </Opt>
-              <Show when={props.running}><p class="hint st-note st-later">{t('access.laterWhenRunning')}</p></Show>
               <Opt id="set-web" label={t('set.webSearch')} hint={t('set.webSearch.line')} more={t('set.webSearch.more')}>
                 <Segmented
                   bare
@@ -476,7 +466,6 @@ export function Settings(props: Props) {
             </div>
           </Match>
         </Switch>
-        <Show when={startsFresh()}><p class="hint st-note st-later" role="status">{t('set.startsFresh')}</p></Show>
       </div>
     </div>
   );

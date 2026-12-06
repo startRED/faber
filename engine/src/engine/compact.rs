@@ -125,13 +125,6 @@ impl Core {
         }
         if after.is_some() {
             self.note_context(conv, vendor, after, None);
-        } else if vendor == Vendor::Claude
-            && let Some(c) = self.convs.get_mut(conv)
-            && c.context.take().is_some()
-        {
-            // Claude Code names the new size in the same line, so none means unknown (Codex reports it as a context update of its own). The size before the compaction is no longer true: the meter goes blank until the CLI reports the new one.
-            c.reported.0 = None;
-            (self.emit)(AppEvent::Context { conversation_id: conv.to_string(), context: None });
         }
     }
 

@@ -1,7 +1,7 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
-import { api, type AppState, type Appearance, type CheckResult, type Look, type QuotaReading, type Settings as Saved, stricterPick, type Vendor, type VendorUsage } from '../../ui/api.ts';
+import { api, type AppState, type Appearance, type CheckResult, type Look, type QuotaReading, type Settings as Saved, type Vendor, type VendorUsage } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
 import { AppearanceSection } from '../../ui/Appearance.tsx';
 import { previewer } from '../../ui/appearance.ts';
@@ -1887,44 +1887,5 @@ check('settings: General keeps its rows under You, Startup, Maintenance and Stor
     ok(view.host.querySelector('[data-opt="set-storage-location"]'), 'the data folder is a row, not behind a fold');
     equal(view.host.querySelector('#set-storage')!.getAttribute('aria-expanded'), 'false', 'only the measuring waits behind the fold');
     equal(view.host.querySelector('[data-opt="set-awake"] .st-hint'), null, 'a row with nothing to add has no line');
-  } finally { view.stop(); }
-});
-
-check('shown is true: a stricter access or search choice is told apart from a looser one, with the engine\'s own order', () => {
-  const same = (patch: Saved, saved: Saved, want: boolean) => equal(stricterPick(patch, saved), want, JSON.stringify([patch, saved]));
-  same({ permissions: 'ask' }, {}, true);
-  same({ permissions: 'plan' }, { permissions: 'ask' }, true);
-  same({ permissions: 'ask' }, { permissions: 'plan' }, false);
-  same({ permissions: 'dontAsk' }, { permissions: 'auto' }, false);
-  same({ permissions: 'ask' }, { permissions: 'ask' }, false);
-  same({ webSearch: 'off' }, {}, true);
-  same({ webSearch: 'cached' }, { webSearch: 'off' }, false);
-  same({ webSearch: 'live' }, { webSearch: 'off' }, false);
-  same({ replyStyle: 'short' }, {}, false);
-});
-
-check('shown is true: Settings says a running reply keeps its access, and that open conversations restart, only while it matters', async () => {
-  const [running, setRunning] = createSignal(2);
-  const [saved, setSaved] = createSignal<Saved>({});
-  const view = mount(() => createComponent(Settings, {
-    look: look(), get saved() { return saved(); }, vendors: ['claude'], quotas: {}, now: 0, get running() { return running(); },
-    start: 'access', onClose: () => {}, onOpenSetup: () => {},
-    onSave: async (patch) => { setSaved({ ...saved(), ...patch }); return true; },
-  }));
-  try {
-    ok(view.host.textContent!.includes(en['access.laterWhenRunning']), 'with replies at work, the new choice is said to start from the next one');
-    equal(view.host.textContent!.includes(en['set.startsFresh']), false, 'nothing is pending before a save');
-    setRunning(0);
-    await tick();
-    equal(view.host.textContent!.includes(en['access.laterWhenRunning']), false, 'with nothing running the line goes');
-    view.host.querySelector<HTMLButtonElement>('[data-opt="set-web"] button[aria-pressed]')!.click();
-    await tick();
-    await tick();
-    ok(view.host.querySelector('.st-later')!.textContent!.includes(en['set.startsFresh']), 'a saved access choice says the next reply starts fresh');
-    for (const [code, words] of Object.entries({ ptBR, es, fr, de })) {
-      for (const key of ['access.laterWhenRunning', 'set.startsFresh', 'access.stopAsk', 'access.stopApply', 'access.stopKeep', 'composer.keepGoing.onLater', 'set.languageHint', 'model.gone'] as const) {
-        ok(words[key] !== undefined && JSON.stringify(words[key]) !== JSON.stringify(en[key]), `${code}: ${key} is written in its own language`);
-      }
-    }
   } finally { view.stop(); }
 });

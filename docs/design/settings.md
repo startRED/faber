@@ -89,7 +89,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   explains the limit and that a running reply keeps its style. Like a permission change, a reply-style change applies
   from the next turn of an idle conversation, after the running turn otherwise. The existing settings-change path
   closes idle sessions and retires affected Codex servers; running checks, a scheduled compaction and its continuation,
-  messages being sent and Keep going rests still count as work. A stricter access or search choice stops replies under way, so with one working it asks first ("Stop and apply"); a looser one waits for the next reply, and the page says so, then says idle conversations start fresh. A queue left by Stop stays saved but does not keep a
+  messages being sent and Keep going rests still count as work. A queue left by Stop stays saved but does not keep a
   retired session alive; sending it later starts a session with the new settings. A pending compaction and its
   continuation follow the
   conversation across session replacements, including an automatic correction after failed checks. The next launch

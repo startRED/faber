@@ -89,7 +89,7 @@ check('worklog: the checks a running reply ran tick up, with how many failed', (
   useLanguage('en');
   const root = document.createElement('div');
   document.body.append(root);
-  const run = (id: string, ok?: boolean) => ({ id, name: 'Bash', input: { command: id === 'b' ? 'npm run lint' : 'cargo test' }, check: true, ok });
+  const run = (id: string, ok?: boolean) => ({ id, name: 'Bash', input: { command: 'cargo test' }, check: true, ok });
   const [message, setMessage] = createSignal<Message>({
     id: 'tally', role: 'assistant', at: 0, status: 'streaming', text: '',
     tools: [{ id: 'i', name: 'Bash', input: { command: 'npm install' }, ok: true }, run('a')],

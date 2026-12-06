@@ -20,8 +20,6 @@ export interface ShellOptions {
 
 export interface ShellView {
   focus(): void;
-  /** Text size and scrollback of a terminal that is open: a changed Setting shows in it at once. */
-  tune(fontSize: number, scrollback: number): void;
   dispose(): void;
 }
 
@@ -226,11 +224,6 @@ export async function mountShell(host: HTMLElement, options: ShellOptions): Prom
 
   return {
     focus: () => emulator.focus(),
-    tune: (fontSize, scrollback) => {
-      emulator.options.fontSize = fontSize;
-      emulator.options.scrollback = scrollback;
-      refit();
-    },
     dispose: () => {
       if (disposed) return;
       disposed = true;

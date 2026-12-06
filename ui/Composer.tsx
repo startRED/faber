@@ -1079,7 +1079,7 @@ export function Composer(props: Props) {
             type="button"
             class="chip choose keep"
             aria-pressed={props.keepGoing}
-            title={t(props.keepGoing ? (props.busy ? 'composer.keepGoing.onLater' : 'composer.keepGoing.on') : 'composer.keepGoing.line')}
+            title={t(props.keepGoing ? 'composer.keepGoing.on' : 'composer.keepGoing.line')}
             onClick={() => props.onKeepGoing!(!props.keepGoing)}
           >
             <Icon name="loop" small />

@@ -6,7 +6,7 @@ in [layout.md](layout.md).
 
 Keep going (R199): in a project conversation under way, the composer bar has a "Keep going" chip after the model's,
 with the loop icon; pressed (`aria-pressed`) it takes the accent's soft fill and ink, never the amber, and its tooltip
-says the composer's Stop ends it, and, while a reply runs, that it starts when that reply ends. A message Faber sent by itself takes no row (R241): the reply to it shows the same icon,
+says the composer's Stop ends it. A message Faber sent by itself takes no row (R241): the reply to it shows the same icon,
 small, after the model's name, with "Faber asked it to keep going" as its tooltip, and a reply to it with nothing in it
 is not drawn. A reply after which it stopped by itself ends with one calm line that says why (C001). Nothing moves.
 When every AI it may use is near its limit, spent faster than its daily line, out, or billed per use (R216), one
