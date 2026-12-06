@@ -245,6 +245,16 @@ impl Commands {
         self.entries.iter().any(|e| e.row.conversation_id == conv && e.row.state == State::Running)
     }
 
+    /// The conversation's commands that still run, oldest first.
+    pub fn running_rows(&self, conv: &str) -> impl Iterator<Item = &Command> {
+        self.entries.iter().filter(move |e| e.row.conversation_id == conv && e.row.state == State::Running).map(|e| &e.row)
+    }
+
+    /// Whether a running row of this conversation is the CLI task `id` (`task:<id>` writers name tasks by native id).
+    pub fn has_native(&self, conv: &str, id: &str) -> bool {
+        self.entries.iter().any(|e| e.row.conversation_id == conv && e.row.state == State::Running && e.native == id)
+    }
+
     pub fn running_for(&self, session: u64) -> bool {
         self.entries.iter().any(|e| e.sid == session && e.row.state == State::Running)
     }

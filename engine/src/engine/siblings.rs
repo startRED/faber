@@ -2624,7 +2624,7 @@ mod tests {
             started(core, 1, false);
             let c = core.convs.values_mut().find(|c| c.started_by.is_some()).unwrap();
             c.messages.last_mut().unwrap().status = Some(Status::Done);
-            assert!(crate::engine::running_item(c, None, None).is_none(), "a finished turn with nothing pending leaves the list");
+            assert!(crate::engine::running_item(c, None, None, None).is_none(), "a finished turn with nothing pending leaves the list");
             let wait = crate::model::WaitingOn {
                 storage_blocked: false,
                 ids: vec!["child".into()],
@@ -2635,7 +2635,7 @@ mod tests {
                 pr: None,
             };
             c.waiting_on = Some(wait.clone());
-            let item = crate::engine::running_item(c, None, None).expect("a waiting conversation is still at work");
+            let item = crate::engine::running_item(c, None, None, None).expect("a waiting conversation is still at work");
             assert_eq!(item.state, crate::model::RunState::Working);
             assert_eq!(item.waiting_on, Some(wait));
             assert!(!item.settled);
