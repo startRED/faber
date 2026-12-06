@@ -752,6 +752,28 @@ export interface Settings {
   seeOtherWindows?: boolean;
   /** Executable names the AI never sees, lower case; the shell sends the default list when none is saved. */
   programsOutOfReach?: string[];
+  /** Voice input (ui/VoiceSettings.tsx); none follows the app's language and the model Faber picks for this PC. */
+  dictation?: DictationPrefs;
+}
+/** What the person set for voice input; the engine keeps only what it knows. */
+export interface DictationPrefs {
+  /** `auto` detects the language; a code fixes it; none follows the app. */
+  language?: string;
+  /** `tiny`, `base` or `small`; none lets Faber pick for this PC. */
+  model?: string;
+  /** The microphone, by the device id the screen was given; none is the system's. */
+  device?: string;
+  /** The person's own words (names, terms) the recogniser should expect. */
+  words?: string[];
+}
+export interface DictationStatus {
+  kit: { installed: boolean; available: boolean; uv: boolean; size: number };
+  models: { id: string; installed: boolean; size: number; recommended: boolean }[];
+  chosen?: string;
+  loaded?: string;
+  cores: number;
+  freeMb: number;
+  device?: string;
 }
 export interface ModelInfo {
   id: string;
@@ -1402,6 +1424,12 @@ export const api = {
   tellHelper: (id: string, callId: string, text: string) => invoke<void>('tell_helper', { id, callId, text }),
   /** `@` in the composer: the working folder's entries that match `query`, at most 50; a new chat has none. */
   mentions: (id: string | undefined, projectId: string | undefined, query: string) => invoke<Mention[]>('mentions', { id, projectId, query }),
+  dictationStatus: (appLanguage: string) => invoke<DictationStatus>('dictation_status', { appLanguage }),
+  dictationStart: (appLanguage: string, hints: string[]) => invoke<{ session: string; model: string; language: string; better: boolean }>('dictation_start', { appLanguage, hints }),
+  dictationPiece: (session: string, seq: number, pcm: string) => invoke<{ seq: number; text: string; heard: boolean; language?: string }>('dictation_piece', { session, seq, pcm }),
+  dictationEnd: (session: string, release: boolean) => invoke<void>('dictation_end', { session, release }),
+  dictationModelInstall: (id: string) => invoke<void>('dictation_model_install', { id }),
+  dictationModelRemove: (id: string) => invoke<void>('dictation_model_remove', { id }),
   commands: (id?: string, vendor?: Vendor) => invoke<Command[]>('commands', { id, vendor }),
   compactNow: (id: string) => invoke<void>('compact_now', { id }),
   contextParts: (id: string) => invoke<boolean>('context_parts', { id }),

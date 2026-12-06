@@ -22,6 +22,7 @@ pub(super) fn first_user_blocked(command: &str) -> bool {
             | "tools_remove"
             | "tools_set_enabled"
             | "tools_restore"
+            | "dictation_model_install"
             | "site_open"
             | "site_go"
             | "site_step"
@@ -52,6 +53,7 @@ mod first_user_tests {
             "tools_remove",
             "tools_set_enabled",
             "tools_restore",
+            "dictation_model_install",
             "site_open",
             "site_go",
             "site_step",

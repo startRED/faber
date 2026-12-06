@@ -361,6 +361,18 @@ impl Store {
         ledger.into_iter().filter(|(id, _)| valid_id(id) && present(id)).collect()
     }
 
+    /// An installed Python runtime's folder and its checked interpreter, for Faber's own use of it (dictation never goes
+    /// through a model session, R610). None when it is not installed, or when its files are not the pinned ones.
+    pub fn runtime_interpreter(&self, id: &str) -> Option<(PathBuf, PathBuf)> {
+        let item = self.items.iter().find(|item| item.id == id && item.runtime.is_some())?;
+        if !self.installed().contains_key(id) {
+            return None;
+        }
+        let dir = self.dir(item);
+        let command = runtime::interpreter(&dir, item)?;
+        Some((dir, command))
+    }
+
     /// Why the project agent may not install `item` now: Faber holds something of it already (a ledger entry, a switch left off, an
     /// Undo copy of a removal). The `bool` is whether the agent's call succeeded (it did, if the tool is there and healthy).
     pub fn held(&self, item: &Item) -> Option<(bool, &'static str)> {
