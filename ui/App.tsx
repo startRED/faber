@@ -34,6 +34,7 @@ import { Composer, type Draft } from './Composer.tsx';
 import { dirtyCount, forgetDraft, queuedDrafts, recoverQueuedDraft, retryDraftRemovals } from './unsent.ts';
 import { ContextMeter } from './Context.tsx';
 import { heardParts } from './context.ts';
+import { heardViews } from './LivingViews.tsx';
 import { Empty } from './Empty.tsx';
 import { Find } from './Find.tsx';
 import { FirstReceipt, LookStep, StorageQuestion } from './FirstRun.tsx';
@@ -1254,6 +1255,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         setCurrent((c) => (c?.id === e.conversationId ? { ...c, context: e.context ?? undefined } : c));
       }
       if (e.type === 'contextParts') heardParts(e.conversationId, e.parts);
+      if (e.type === 'views') heardViews(e.conversationId, e.views);
       if (e.type === 'plan') {
         if (opening.id === e.conversationId) planHeard.plan = { id: e.conversationId, plan: e.plan ?? undefined };
         setCurrent((c) => (c?.id === e.conversationId ? { ...c, plan: e.plan ?? undefined } : c));

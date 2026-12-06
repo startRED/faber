@@ -440,6 +440,63 @@ impl Core {
         Some((c.project_id.clone()?, c))
     }
 
+    /// The screen's living views of a conversation, folded from its stored messages (`views::living`); `always` also sends none.
+    pub(super) fn emit_views(&self, conv: &str, always: bool) {
+        let Some(c) = self.convs.get(conv) else { return };
+        let mut views = crate::views::living(&c.messages);
+        self.see_views(conv, &mut views);
+        if always || !views.is_empty() {
+            (self.emit)(AppEvent::Views { conversation_id: conv.to_string(), views });
+        }
+    }
+
+    /// After a step that can change what a fact says (a check, an edit, Verify, a helper), the views go again with fresh
+    /// facts. A conversation with no views costs one scan of its stored text and sends nothing.
+    pub(super) fn step_views(&self, conv: &str, call: &str) {
+        let Some(c) = self.convs.get(conv) else { return };
+        let step = c.messages.iter().rev().flat_map(|m| m.tools.iter().flatten()).find(|t| t.id == call);
+        if step.is_some_and(|t| t.check || t.name == crate::nudge::TOOL || t.name == "Helper" || !crate::nudge::edited(t).is_empty()) {
+            self.emit_views(conv, false);
+        }
+    }
+
+    /// Faber's own facts for the views (`views::see`): the stored steps, and the browser captures kept on disk.
+    fn see_views(&self, conv: &str, views: &mut [crate::views::Living]) {
+        let Some(c) = self.convs.get(conv).filter(|_| !views.is_empty()) else { return };
+        crate::views::see(views, &c.messages, &super::browse::kept_pictures(&self.opts.data_dir, c));
+    }
+
+    /// The `view` tool: patches a view by id and answers its problems, or with no source answers its current source. The
+    /// call is stored with the reply like any tool call, and the views are folded from there; applying it here as well
+    /// changes nothing when it is already stored, since a patch merged twice gives the same view.
+    fn view_call(&mut self, conv: &str, input: &serde_json::Value) -> Result<String, String> {
+        use crate::views;
+        let id = input["id"].as_str().unwrap_or(views::MAIN);
+        let mut living = views::living(&self.convs.get(conv).ok_or("The conversation is gone.")?.messages);
+        let Some(source) = input["source"].as_str() else {
+            return Ok(living
+                .iter()
+                .find(|view| view.id == id)
+                .map_or(format!("There is no view {id} yet."), |view| view.program.to_string()));
+        };
+        let message = self.turn(conv).map(|m| m.id.clone()).unwrap_or_default();
+        let mut issues = views::apply(&mut living, id, source, &message, now());
+        let Some(view) = living.iter_mut().find(|view| view.id == id) else {
+            return Ok(serde_json::to_string(&issues).unwrap_or_default());
+        };
+        let (root, more) = views::resolve(&view.program);
+        view.root = root;
+        issues.extend(more);
+        let count = view.program.statements.len();
+        self.see_views(conv, &mut living);
+        (self.emit)(AppEvent::Views { conversation_id: conv.to_string(), views: living });
+        if issues.is_empty() {
+            Ok(format!("OK: the person sees view {id}, {count} statements."))
+        } else {
+            Ok(format!("View {id} shows what it can; fix these: {}", serde_json::to_string(&issues).unwrap_or_default()))
+        }
+    }
+
     pub(super) fn write_progress(&mut self, conv: &str, tool: &str, input: &serde_json::Value) -> Result<String, String> {
         match tool {
             progress::PLAN_TOOL => {
@@ -520,6 +577,7 @@ impl Core {
                 self.refresh_running();
                 Ok(shown)
             }
+            progress::VIEW_TOOL => self.view_call(conv, input),
             progress::STATUS_TOOL => {
                 let now_line = progress::status(input)?;
                 let m = self.turn(conv).ok_or("No reply is under way.")?;
@@ -919,6 +977,70 @@ mod tests {
         })
         .await
         .expect("a closing box refreshes stale paths, including a blocked close");
+        app.shutdown();
+    }
+
+    #[tokio::test]
+    async fn the_view_tool_patches_by_id_answers_problems_reads_back_and_reaches_the_screen() {
+        use serde_json::json;
+        let dir = crate::workspace::TestRoot::new();
+        let (app, events) = crate::engine::answer::tests::engine(&dir);
+        let id = crate::engine::answer::tests::seed(&app, crate::events::Session::from_fn(|_| {}), &[("reply", &[])]);
+        let map = "root = Map([p1, p2])
+p1 = Part(\"Site\", \"Login page\", \"now\")
+p2 = Part(\"Site\", \"Booking\", \"missing\")";
+        app.with(|c| {
+            // The driver stores each call with the reply before Faber answers it, as it does every tool call.
+            let call = |c: &mut Core, input: serde_json::Value| {
+                let stored = json!({ "id": format!("call-{}", input), "name": crate::views::TOOL, "input": input });
+                c.turn(&id).unwrap().tools.get_or_insert_default().push(serde_json::from_value(stored).unwrap());
+                c.write_progress(&id, progress::VIEW_TOOL, &input).unwrap()
+            };
+            assert_eq!(call(c, json!({ "id": "map" })), "There is no view map yet.");
+            assert_eq!(call(c, json!({ "id": "map", "source": map })), "OK: the person sees view map, 3 statements.");
+            let answer = call(c, json!({ "id": "map", "source": "p2 = Part(\"Site\", \"Booking\", \"later\")" }));
+            assert!(answer.contains("\"code\":\"type-mismatch\"") && answer.contains("\"statement\":\"p2\""), "{answer}");
+            assert!(call(c, json!({ "id": "map" })).contains("p2 = Part(\"Site\", \"Booking\", \"later\")"));
+            assert!(call(c, json!({ "id": "bad id", "source": map })).contains("over-limit"));
+        });
+        let sent = events.lock().unwrap().iter().rev().find_map(|event| match event {
+            AppEvent::Views { conversation_id, views } if *conversation_id == id => Some(views.clone()),
+            _ => None,
+        });
+        let views = sent.expect("the screen gets the views");
+        assert_eq!((views.len(), views[0].id.as_str(), views[0].message_id.as_str()), (1, "map", "reply"));
+        let json = serde_json::to_value(&views[0]).unwrap();
+        assert_eq!(json["root"]["parts"].as_array().unwrap().len(), 1, "p2 is dropped, p1 still shows: {json}");
+        app.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_step_that_changes_a_fact_sends_the_views_again_and_others_do_not() {
+        use crate::events::EngineEvent;
+        use serde_json::json;
+        let dir = crate::workspace::TestRoot::new();
+        let (app, events) = crate::engine::answer::tests::engine(&dir);
+        let id = crate::engine::answer::tests::seed(&app, crate::events::Session::from_fn(|_| {}), &[("reply", &[])]);
+        let sent = || {
+            events.lock().unwrap().iter().rev().find_map(|event| match event {
+                AppEvent::Views { conversation_id, views } if *conversation_id == id => Some(views.clone()),
+                _ => None,
+            })
+        };
+        let step = |c: &mut Core, call: &str, name: &str, input: serde_json::Value| {
+            c.handle(&id, 1, EngineEvent::Tool { id: call.into(), name: name.into(), input, parent: None });
+            events.lock().unwrap().clear();
+            c.handle(&id, 1, EngineEvent::ToolResult { id: call.into(), ok: true, declined: false, exit_code: None, text: String::new() });
+        };
+        app.with(|c| {
+            c.turn(&id).unwrap().text =
+                "```faber-view\nroot = Part(\"Site\", \"Login\", now, null, null, null, @files(\"src/*\"))\n```".into();
+            step(c, "r1", "Read", json!({ "file_path": "src/a.ts" }));
+        });
+        assert!(sent().is_none(), "a read changes no fact");
+        app.with(|c| step(c, "e1", "Edit", json!({ "file_path": "src/a.ts" })));
+        let views = sent().expect("an edit sends the views again");
+        assert_eq!(views[0].facts["files:src/*"], crate::views::Seen::Files { changed: 1 });
         app.shutdown();
     }
 }

@@ -110,12 +110,26 @@ pub fn progress_line(messages: &[Message]) -> Option<String> {
         {
             return Some(now.clone());
         }
-        m.text
-            .lines()
-            .rev()
-            .map(|l| l.trim_start_matches(|ch: char| ch.is_whitespace() || "#>*-`".contains(ch)).trim_end())
-            .find(|l| !l.is_empty())
-            .map(str::to_string)
+        // The last line outside fenced blocks: a living view or a piece is the AI's code, never its words.
+        let (mut open, mut last): (Option<(char, usize)>, Option<&str>) = (None, None);
+        for line in m.text.lines() {
+            let bare = line.trim_start_matches(' ');
+            let mark = bare.chars().next().filter(|ch| matches!(ch, '`' | '~'));
+            let count = mark.map_or(0, |mark| bare.chars().take_while(|&ch| ch == mark).count());
+            if let Some(mark) = mark.filter(|_| count >= 3) {
+                match open {
+                    None => open = Some((mark, count)),
+                    Some((marker, size)) if marker == mark && count >= size && bare[count..].trim().is_empty() => open = None,
+                    _ => {}
+                }
+                continue;
+            }
+            let words = line.trim_start_matches(|ch: char| ch.is_whitespace() || "#>*-`".contains(ch)).trim_end();
+            if open.is_none() && !words.is_empty() {
+                last = Some(words);
+            }
+        }
+        last.map(str::to_string)
     })?;
     Some(match text.char_indices().nth(LINE_CHARS) {
         Some((at, _)) => format!("{}…", text[..at].trim_end()),

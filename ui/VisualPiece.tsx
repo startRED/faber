@@ -5,6 +5,7 @@ import { MarkdownReferences, referenceLinks } from './markdown.tsx';
 import { pieceResult } from './piece-expression.ts';
 import { pieceEdit, reconcilePieceEdit } from './piece-edits.ts';
 import { VisualReply } from './VisualAnswer.tsx';
+import { splitViews, ViewLine } from './LivingViews.tsx';
 
 /** Trusted components receive only the engine's validated data; model strings are always text nodes. */
 export function PieceView(props: { piece: VisualPiece; conversationId: string; revision?: number; confirmedValue?: PieceValue; refreshing?: boolean; onValue?: (value: PieceValue) => void; onDirty?: (dirty: boolean) => void }) {
@@ -160,9 +161,10 @@ function PieceMessage(props: { text: string; offset: number; messageId: string; 
       at = end;
     }
     if (at < props.text.length) result.push({ text: props.text.slice(at), offset: at + props.offset });
-    return result;
+    // A living view's block is drawn under the newest reply, never here: its place keeps one quiet line.
+    return result.flatMap<(typeof result)[number] & { view?: { id: string; closed: boolean } }>((part) => (part.piece ? [part] : splitViews(part)));
   });
-  return <MarkdownReferences.Provider value={createMemo(() => referenceLinks(props.text))}><Index each={parts()}>{(part) => <Show when={part().piece ? `${part().piece!.messageId}:${part().piece!.block}` : undefined} keyed fallback={<VisualReply text={part().text} offset={part().offset} messageId={props.messageId} conversationId={props.conversationId} answers={props.answers} />}>
+  return <MarkdownReferences.Provider value={createMemo(() => referenceLinks(props.text))}><Index each={parts()}>{(part) => <Show when={part().piece ? `${part().piece!.messageId}:${part().piece!.block}` : undefined} keyed fallback={part().view ? <ViewLine id={part().view!.id} conversationId={props.conversationId} messageId={props.messageId} /> : <VisualReply text={part().text} offset={part().offset} messageId={props.messageId} conversationId={props.conversationId} answers={props.answers} />}>
     {(_identity) => <InlinePiece piece={part().piece!} conversationId={props.conversationId} revision={pieces()?.revision ?? 0} refreshing={(pieces()?.revision ?? 0) !== (props.revision ?? 0)} />}
   </Show>}</Index></MarkdownReferences.Provider>;
 }

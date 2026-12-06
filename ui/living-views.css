@@ -1,0 +1,37 @@
+/* Living views: a neutral card per view under the newest reply. Nothing here takes a colour from what the AI wrote, and no
+   state is coloured: the AI's words about its work are not Faber's proof. */
+.living-views { display: grid; gap: 12px; margin: 14px 0; min-width: 0; }
+.living-view { min-width: 0; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--s1); overflow-wrap: anywhere; }
+.living-view-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 9px 14px; border-bottom: 1px solid var(--line-2); color: var(--ink-2); font-size: var(--fs-sm); }
+.living-view-head h3 { margin: 0; color: var(--ink); font-size: var(--fs-ui); font-weight: 580; }
+.living-view-age { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.living-view-body { display: grid; gap: 12px; padding: 12px 14px 14px; }
+.living-view-body :is(h4, p, ul, figure) { margin: 0; }
+.living-view-body h4 { font-size: var(--fs-ui); font-weight: 580; }
+.living-view-stack { display: grid; gap: 14px; }
+.living-view-map { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; padding: 0; }
+.living-view-area { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.living-view-area ul { display: grid; gap: 6px; padding: 0; list-style: none; }
+/* One grid for the whole team, so names, tasks and helper facts line up in columns. */
+.living-view-team { display: grid; grid-template-columns: minmax(6em, max-content) minmax(0, 1fr) auto; gap: 6px 14px; padding: 0; list-style: none; }
+.living-view-team > li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
+.living-view-part { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: var(--r-sm); list-style: none; }
+.living-view-member { padding: 7px 9px; border: 1px solid var(--line-2); border-radius: var(--r-sm); }
+.living-view-name, .living-view-member b { flex: 1 1 auto; min-width: 0; color: var(--ink); font-weight: 560; }
+.living-view-state { color: var(--ink-2); font-size: var(--fs-sm); }
+.living-view-part p { flex-basis: 100%; color: var(--ink-2); font-size: var(--fs-sm); }
+.living-view-task { min-width: 0; color: var(--ink-2); font-size: var(--fs-sm); }
+.living-view-state[data-unconfirmed] { color: var(--ink-2); font-style: italic; }
+.living-view-example { font-style: italic; }
+/* Faber's own facts: an accent edge and the "Faber saw" mark set them apart from the AI's words around them. */
+.living-view-fact { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 2px 8px; border: 1px solid var(--line-2); border-inline-start: 3px solid var(--accent); border-radius: var(--r-xs); background: var(--accent-soft); color: var(--ink); font-size: var(--fs-sm); }
+.living-view-fact > b { color: var(--ink-2); font-size: var(--fs-xs, .75rem); font-weight: 500; letter-spacing: .02em; text-transform: uppercase; }
+.living-view-fact[data-result='false'] { border-inline-start-color: var(--danger); }
+.living-view-fact[data-seen='notFound'], .living-view-fact[data-result='none'] { border-inline-start-color: var(--line-3); background: none; color: var(--ink-2); }
+.living-view-shot { display: block; padding: 0; border: 0; border-radius: var(--r-xs); background: none; cursor: zoom-in; }
+.living-view-shot img { display: block; max-width: 100%; max-height: 160px; border-radius: var(--r-xs); }
+.living-view-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 8px; }
+.living-view-slot { display: grid; place-items: center; align-content: center; gap: 6px; min-height: 120px; padding: 10px; border: 1px dashed var(--line-3); border-radius: var(--r-sm); color: var(--ink-2); font-size: var(--fs-sm); }
+.living-view-compare figcaption { margin-top: 8px; color: var(--ink-2); font-size: var(--fs-sm); }
+.living-view-piece { min-width: 0; margin: 0; padding: 0; border: 0; }
+.living-view-line, .living-view-empty { margin: 6px 0; color: var(--ink-3); font-size: var(--fs-sm); }

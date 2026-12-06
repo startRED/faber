@@ -1410,6 +1410,9 @@ fim", 2
         assert!(line.ends_with('…') && line.chars().count() <= LINE_CHARS + 1, "{line}");
         assert_eq!(progress_line(&[reply("   \n")]), None);
         assert_eq!(progress_line(&[]), None);
+        // A view or a piece at the end is code, never the line; a shorter fence inside a longer one does not close it.
+        let view = reply("The map is up.\n\n````faber-view map\nroot = Map([p1])\n```\np1 = Part(\"A\", \"B\", now)\n````\n");
+        assert_eq!(progress_line(&[view]).as_deref(), Some("The map is up."));
     }
 
     #[test]

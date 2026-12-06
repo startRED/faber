@@ -58,6 +58,15 @@ fn own_browse_calls(c: &Conversation) -> std::collections::HashSet<&str> {
         .collect()
 }
 
+/// The conversation's kept captures, oldest first, as (call, milliseconds): the list `site_pictures` gives the screen.
+pub(super) fn kept_pictures(data: &Path, c: &Conversation) -> Vec<(String, u64)> {
+    let own = own_browse_calls(c);
+    picture_history(&data.join("attachments").join(&c.id), |call| own.contains(call))
+        .into_iter()
+        .map(|(at, call, _)| (call, at.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64))
+        .collect()
+}
+
 fn picture_history(dir: &Path, own: impl Fn(&str) -> bool) -> Vec<(SystemTime, String, PathBuf)> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let picture = |entry: std::fs::DirEntry| {

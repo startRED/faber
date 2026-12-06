@@ -16,6 +16,7 @@ pub mod first_run;
 pub mod helper_both;
 pub mod homes;
 pub mod killed;
+mod living_views;
 mod local_media;
 pub mod long_session;
 pub mod mcp_servers;
@@ -94,7 +95,7 @@ pub fn all() -> Vec<Scenario> {
         .chain(sentinel::scenarios());
     #[cfg(windows)]
     let all = all.chain(terminal::scenarios());
-    let all = all.chain(visual_network::scenarios()).chain([local_media::scenario(), reply_media::scenario()]);
+    let all = all.chain(visual_network::scenarios()).chain([local_media::scenario(), reply_media::scenario(), living_views::scenario()]);
     #[cfg(windows)]
     let all = all.chain(browser_pane::scenarios());
     #[cfg(windows)]

@@ -141,7 +141,9 @@ impl TranscriptStore {
         input: &mut serde_json::Value,
     ) -> Option<crate::model::ToolDetail> {
         let text = input.to_string();
-        if text.len() <= 4096 {
+        // A view's patches stay in the message: its views are folded from the stored calls (`views::living`). A source past
+        // the view's own limit is refused anyway; the bound leaves room for JSON escapes.
+        if text.len() <= 4096 || (name == crate::views::TOOL && text.len() <= 2 * crate::views::PROGRAM_BYTES + 256) {
             return None;
         }
         let pages = self.append_detail(conversation, call, &text).ok()?;

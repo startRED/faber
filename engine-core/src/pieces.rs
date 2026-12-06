@@ -66,7 +66,7 @@ impl PieceData {
         data.valid().then_some(data)
     }
 
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         let title = match self {
             Self::Number { title, items } => {
                 if !count(items.len()) || !items.iter().all(|item| text(&item.label, 120) && text(&item.value, 500)) {

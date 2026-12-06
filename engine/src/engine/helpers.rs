@@ -581,6 +581,7 @@ impl Core {
             });
         }
         self.change_team(conv, call, |_| {});
+        self.emit_views(conv, false);
     }
 
     /// Remembers a call that started or failed to start; only recent ones matter, so the set stays small.
@@ -1847,10 +1848,16 @@ impl Core {
         let Some(c) = self.convs.get_mut(conv) else { return };
         let Some(m) = c.messages.iter_mut().rev().find(|m| m.tools.iter().flatten().any(|t| t.id == call)) else { return };
         let Some(team) = m.tools.iter_mut().flatten().find(|t| t.id == call).and_then(|t| t.team.as_mut()) else { return };
+        let before = team.state;
         change(team);
+        let moved = team.state != before;
         let id = m.id.clone();
         self.save(conv);
         self.push(conv, Some(&id), true);
+        // A helper's state is a fact a view may show.
+        if moved {
+            self.emit_views(conv, false);
+        }
     }
 
     fn team_record(&mut self, conv: &str, ends: (&str, &str), kind: TeamKind, text: &str, question: Option<String>) {

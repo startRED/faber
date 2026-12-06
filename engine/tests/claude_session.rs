@@ -1216,6 +1216,8 @@ fn the_largest_prompt_faber_appends_stays_within_its_byte_budget() {
     eprintln!("lead prompt {} bytes, chat prompt {} bytes", lead.len(), chat.len());
     assert!(lead.len() <= LEAD_BUDGET, "the lead's prompt grew to {} bytes (budget {LEAD_BUDGET})", lead.len());
     assert!(chat.len() <= CHAT_BUDGET, "the chat prompt grew to {} bytes (budget {CHAT_BUDGET})", chat.len());
+    // The view tool comes with the progress tools only, and its sentence with it.
+    assert!(lead.contains(faber_engine::persona::LIVING_VIEWS) && !chat.contains("view tool"));
 }
 
 /// E6: the assumptions list reaches a project's own agent only when the person turned it on; Chat, a helper and the default

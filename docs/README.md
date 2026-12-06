@@ -83,6 +83,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/projects.md](design/projects.md) | The Projects screens, what a project stores, and how its checks run |
 | [design/meta-harness.md](design/meta-harness.md) | Declarative plan of action, risk-sized review, auto-discovered checks, project map and global preferences (R602–R605) |
 | [design/request-map.md](design/request-map.md) | The map below a project reply, its proof, and how saved captures compare |
+| [design/living-views.md](design/living-views.md) | The views the AI keeps current: their cards under the newest reply, the fixed header, fact chips, the hidden block |
 | [design/test-runs.md](design/test-runs.md) | What the AI reads after a test run, and which AI can get the short form of its own runs |
 | [dev/testing.md](dev/testing.md) | Tests: `cargo t`, screen tests, build folder and slots, what a run prints |
 | [dev/update-proof.md](dev/update-proof.md) | The real install on a throwaway Windows runner that updates itself and must come back, and its reopen scenarios |

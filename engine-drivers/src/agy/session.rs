@@ -139,6 +139,7 @@ pub fn first_turn_text(
             if tools.progress {
                 // Verify is named only when this session has it (Ask mode offers none).
                 instructions.push_str(&crate::persona::project_details(&crate::model::Tuning::default(), tools.verify, false));
+                instructions.push_str(crate::persona::LIVING_VIEWS);
                 instructions.push_str(crate::persona::BIGGER_OFFER);
             }
             if tools.helper {

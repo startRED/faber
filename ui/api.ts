@@ -441,6 +441,47 @@ export interface VisualAnswer {
   kind: 'html' | 'svg' | 'mermaid';
   versions: VisualVersion[];
 }
+/** A fact a view points at (engine `views::Fact`); Faber, not the AI, says what it holds. Not resolved yet. */
+export interface ViewFact {
+  kind: 'check' | 'files' | 'helper' | 'picture';
+  id: string;
+}
+
+/** One node of a living view's tree (engine `views::Node`); `id` is the statement's name, absent for an inline call. */
+export type ViewNode = { id?: string } & (
+  | { kind: 'Stack'; children: ViewNode[] }
+  | { kind: 'Map'; parts: ViewNode[] }
+  | {
+      kind: 'Part'; area: string; name: string; state: 'missing' | 'now' | 'done' | 'redo';
+      why?: string; example?: string; check?: ViewFact; files?: ViewFact; picture?: ViewFact;
+    }
+  | { kind: 'Compare'; title: string; before: ViewFact; after: ViewFact; note?: string }
+  | { kind: 'Team'; members: ViewNode[] }
+  | { kind: 'Member'; name: string; task: string; helper?: ViewFact }
+  | { kind: 'Piece'; data: PieceData }
+);
+
+/** A conversation's living view (engine `views::Living`), folded from its stored messages; no root when nothing can show. */
+export interface LivingView {
+  id: string;
+  root?: ViewNode;
+  /** The message that last changed it, and when (milliseconds since the Unix epoch). */
+  messageId: string;
+  at: number;
+  /** The messages whose patch changed it, oldest first; only their blocks leave a quiet line. */
+  changedBy?: string[];
+  /** What Faber itself saw for each fact, by `kind:id` (engine `views::Seen`); a missing key reads as not found. */
+  facts?: Record<string, ViewSeen>;
+}
+
+/** A fact as Faber saw it, never as the AI said it. */
+export type ViewSeen =
+  | { seen: 'check'; passed?: boolean | null; at?: number | null; changedAfter: boolean }
+  | { seen: 'files'; changed: number }
+  | { seen: 'helper'; state: 'running' | 'finished' | 'stopped'; title: string }
+  | { seen: 'picture'; call: string; at: number }
+  | { seen: 'notFound' };
+
 export type PieceData =
   | { type: 'number'; title: string; items: { label: string; value: string }[] }
   | { type: 'table'; title: string; columns: string[]; rows: string[][] }
@@ -1185,6 +1226,7 @@ export type AppEvent =
   | { type: 'context'; conversationId: string; context?: ContextFill }
   | { type: 'contextParts'; conversationId: string; parts: ContextPart[] }
   | { type: 'plan'; conversationId: string; plan?: Plan }
+  | { type: 'views'; conversationId: string; views: LivingView[] }
   | { type: 'sitePictures'; conversationId: string }
   | { type: 'halted'; conversationId: string; title: string; why: string; vendor?: Vendor }
   /** A conversation could not be written to disk and no command was waiting to say so; `key` is an `error.chat.*` key (or `error.store.read` or `error.store.corrupt`). */

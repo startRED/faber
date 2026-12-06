@@ -176,6 +176,11 @@ pub enum AppEvent {
         conversation_id: String,
         plan: Option<Plan>,
     },
+    /// The conversation's living views, all of them, when one changed or the conversation was opened.
+    Views {
+        conversation_id: String,
+        views: Vec<crate::views::Living>,
+    },
     /// A browse or live capture was kept; the open pane can refresh its picture history.
     SitePictures {
         conversation_id: String,
@@ -1530,6 +1535,7 @@ impl Engine {
             let opened = core.opened(id)?;
             core.close_other_temporary(id);
             core.shown(id);
+            core.emit_views(id, false);
             let plan = core.shown_plan(id);
             Some(Conversation { plan, ..opened.for_screen() })
         })
@@ -1557,6 +1563,7 @@ impl Engine {
             let opened = core.opened_window(id, newest)?;
             core.close_other_temporary(id);
             core.shown(id);
+            core.emit_views(id, false);
             Some(opened.for_screen())
         })
     }
@@ -3998,6 +4005,7 @@ impl Core {
                     crate::visual::capture(&mut conversation.messages, &root, &id);
                 }
                 self.settle_facts(conv, &id);
+                self.step_views(conv, &id);
                 self.watch_ended(conv, &id);
                 self.pr_seen(conv, &id, &text);
                 self.hand_over_at_step(conv);
@@ -4011,6 +4019,7 @@ impl Core {
                     tool.output = Some(text.chars().take(TOOL_OUTPUT_CHARS).collect());
                 }
                 self.settle_facts(conv, &id);
+                self.step_views(conv, &id);
                 self.watch_ended(conv, &id);
             }
             EngineEvent::TeamCall { id, .. } => {
@@ -4287,6 +4296,8 @@ impl Core {
                     self.goal_spent(&project, crate::project::goals::DAILY_CAP_USD);
                 }
                 self.check_estimate(conv);
+                // Every turn end: a new block, and facts the turn's steps changed (nothing is sent when there are no views).
+                self.emit_views(conv, false);
                 if let Some(sign) = offered {
                     self.count_look("offered", &sign, area);
                 }

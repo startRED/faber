@@ -29,6 +29,7 @@ import { ChecksLine, DetailsLine, FollowLine } from './Details.tsx';
 import { PlanList, PlanNotice, WrapUpBox } from './Plan.tsx';
 import { LessonUnder, useLearn } from './Lesson.tsx';
 import { PlanMap, type PlanComparison } from './PlanMap.tsx';
+import { LivingViews, withoutViews } from './LivingViews.tsx';
 import { PlanBeforeAfter } from './PlanBeforeAfter.tsx';
 import { Rewind } from './Rewind.tsx';
 import { AnswerChanges } from './AnswerChanges.tsx';
@@ -789,7 +790,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
         if (replyHostBlocked(url.hostname.replace(/\.$/, ''), web.blocked)) return web.onError?.('error.browser.blockedHost');
         void web.open(url.href, link.textContent?.trim() || url.href).then((opened) => { if (opened === false) web.onError?.('media.webPaneUnavailable'); }, (err: unknown) => web.onError?.(err));
       })] : []),
-      copyItem(m().text),
+      copyItem(withoutViews(m().text)),
       ...(!working() && props.prompt ? [{ id: 'redo', label: retry(), run: () => props.onBranch(props.prompt!.id, props.prompt!.text) }] : []),
       ...(!working() && props.onBranchHere ? [{ id: 'branch', label: t('answer.branchHere'), run: () => props.onBranchHere!(m().id) }] : []),
       ...(canLearn() && !learn.busy() ? [{ id: 'learn', label: t('answer.learn'), run: () => void learn.learn() }] : []),
@@ -818,7 +819,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
         </Show>
         <Show when={!working()}>
           <span class="answer-header-actions">
-            <CopyButton text={() => m().text} />
+            <CopyButton text={() => withoutViews(m().text)} />
             <button type="button" class="iconbtn answer-more" aria-haspopup="menu" aria-label={t('answer.more')} title={t('answer.more')}
               onClick={(e) => replyMenu(e, e.currentTarget)}><Icon name="more" small /></button>
           </span>
@@ -972,6 +973,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
       <Show when={props.last && (props.plan?.steps.length || (props.plan?.raisedBecause && !props.plan.parts?.length)) && (working() || props.plan?.steps.some((s) => s.state !== 'done')) ? props.plan : undefined}>
         {(plan) => <PlanList plan={plan().parts?.length ? { ...plan(), raisedBecause: undefined } : plan()} now={planNow()} names={props.conversationNames} onOpen={props.onOpenConversation} />}
       </Show>
+      <Show when={props.last}><LivingViews conversationId={props.conversationId} /></Show>
       <Show when={m().files?.length}>
         <div class="files" aria-label={t('files.label')} ref={animateList}>
           <For each={m().files}>{(f) => <FileCard conversationId={props.conversationId} file={f} inline={inlineMedia()?.has(localMedia(f.path)?.path ?? '') ?? false} />}</For>

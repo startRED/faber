@@ -52,6 +52,7 @@ import './before-after.check.ts';
 import './project-map.check.ts';
 import './reply-web-media.check.ts';
 import './visual-pieces.check.ts';
+import './living-views.check.ts';
 import './commands.check.ts';
 import './terminal.check.ts';
 import './idle.check.ts';

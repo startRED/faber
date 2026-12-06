@@ -495,6 +495,7 @@ impl Engine {
             c.pending.remove(id);
             c.list_changed();
             c.refresh_running();
+            c.emit_views(id, true);
             Ok::<_, String>(())
         });
         if let Err(error) = saved {

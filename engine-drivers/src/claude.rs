@@ -497,6 +497,7 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
                     words.push_str(crate::helper::HELPERS);
                 }
                 if launch.progress {
+                    words.push_str(crate::persona::LIVING_VIEWS);
                     words.push_str(crate::persona::BIGGER_OFFER);
                 }
                 if launch.progress && launch.tuning.assumptions {

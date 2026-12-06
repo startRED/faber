@@ -272,6 +272,7 @@ pub(crate) fn called(name: &Value, tools: Tools) -> Option<&'static str> {
         crate::map::NAME if tools.map => Some(crate::map::NAME),
         crate::progress::PLAN if tools.progress => Some(crate::progress::PLAN),
         crate::progress::STATUS if tools.progress => Some(crate::progress::STATUS),
+        crate::progress::VIEW if tools.progress => Some(crate::progress::VIEW),
         crate::progress::WRAP_UP if tools.progress => Some(crate::progress::WRAP_UP),
         crate::toolbox::SETTINGS if tools.progress => Some(crate::toolbox::SETTINGS),
         crate::toolbox::QUOTA if tools.progress => Some(crate::toolbox::QUOTA),
@@ -946,7 +947,7 @@ mod tests {
         let call =
             |name: &str, tools| mcp(&json!({"method":"tools/call","params":{"name":name,"arguments":{}},"jsonrpc":"2.0","id":9}), tools);
         let offered = Tools { progress: true, ..Tools::default() };
-        for name in ["settings", "quota", "catalog", "memory_search", "offer_bigger", "judge_creative"] {
+        for name in ["view", "settings", "quota", "catalog", "memory_search", "offer_bigger", "judge_creative"] {
             assert!(matches!(call(name, offered), Mcp::Call { tool, .. } if tool == name), "{name} is offered with the progress tools");
             assert!(
                 matches!(call(name, Tools { verify: true, map: true, ..Tools::default() }), Mcp::Answer(_)),
@@ -956,7 +957,10 @@ mod tests {
         assert!(matches!(call("wrap_up", offered), Mcp::Call { tool, .. } if tool == "wrap_up"), "legacy calls remain available");
         let Mcp::Answer(list) = mcp(&json!({"method":"tools/list","jsonrpc":"2.0","id":1}), offered) else { panic!() };
         let names: Vec<_> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["review", "plan", "status", "judge_creative", "settings", "quota", "catalog", "memory_search", "offer_bigger"]);
+        assert_eq!(
+            names,
+            ["review", "plan", "status", "view", "judge_creative", "settings", "quota", "catalog", "memory_search", "offer_bigger"]
+        );
     }
 
     #[test]

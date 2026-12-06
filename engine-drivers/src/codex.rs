@@ -1487,6 +1487,7 @@ pub fn thread_params(area: Area, t: &CodexThread) -> (&'static str, Value) {
                     words.push_str(crate::helper::HELPERS);
                 }
                 if t.progress {
+                    words.push_str(crate::persona::LIVING_VIEWS);
                     words.push_str(crate::persona::BIGGER_OFFER);
                 }
                 if t.progress && t.tuning.assumptions {

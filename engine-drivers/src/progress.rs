@@ -15,14 +15,17 @@ use std::collections::HashSet;
 /// The names both drivers give the calls, whatever the CLI calls them.
 pub const PLAN_TOOL: &str = "Plan";
 pub const STATUS_TOOL: &str = "Status";
+pub const VIEW_TOOL: &str = crate::views::TOOL;
 pub const WRAP_UP_TOOL: &str = "WrapUp";
 /// The tools as Codex knows them, and as Faber's MCP server lists them to Claude Code.
 pub const PLAN: &str = "plan";
 pub const STATUS: &str = "status";
+pub const VIEW: &str = "view";
 pub const WRAP_UP: &str = "wrap_up";
 /// The tools as Claude Code names them: `mcp__<server>__<tool>`.
 pub const CLAUDE_PLAN: &str = "mcp__faber__plan";
 pub const CLAUDE_STATUS: &str = "mcp__faber__status";
+pub const CLAUDE_VIEW: &str = "mcp__faber__view";
 pub const CLAUDE_WRAP_UP: &str = "mcp__faber__wrap_up";
 
 /// Steps one plan holds at most.
@@ -126,6 +129,25 @@ fn plan_schema() -> Value {
     })
 }
 
+/// The kind table's own prompt, then how ids and patches work.
+fn view_description() -> String {
+    format!(
+        "{}You can keep up to 8 living views, each by id (default main), which the person sees beside the conversation. With source the call patches that view and answers its problems; without source it answers the view's current source.",
+        crate::views::prompt()
+    )
+}
+
+fn view_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "id": { "type": "string", "description": "The view's id, letters, digits, - or _; default main." },
+            "source": { "type": "string", "description": "Statements to merge into the view; leave out to read it." }
+        },
+        "additionalProperties": false
+    })
+}
+
 fn status_schema() -> Value {
     json!({
         "type": "object",
@@ -136,18 +158,20 @@ fn status_schema() -> Value {
 }
 
 /// The tools offered to new threads; legacy wrap_up calls are still accepted.
-pub fn codex_tools() -> [Value; 2] {
+pub fn codex_tools() -> [Value; 3] {
     [
         json!({ "type": "function", "name": PLAN, "description": PLAN_DESCRIPTION, "inputSchema": plan_schema() }),
         json!({ "type": "function", "name": STATUS, "description": STATUS_DESCRIPTION, "inputSchema": status_schema() }),
+        json!({ "type": "function", "name": VIEW, "description": view_description(), "inputSchema": view_schema() }),
     ]
 }
 
 /// The tools offered to Claude Code.
-pub fn mcp_tools() -> [Value; 2] {
+pub fn mcp_tools() -> [Value; 3] {
     [
         json!({ "name": PLAN, "description": PLAN_DESCRIPTION, "inputSchema": plan_schema() }),
         json!({ "name": STATUS, "description": STATUS_DESCRIPTION, "inputSchema": status_schema() }),
+        json!({ "name": VIEW, "description": view_description(), "inputSchema": view_schema() }),
     ]
 }
 
@@ -246,6 +270,7 @@ pub fn tool_of(name: &str) -> Option<&'static str> {
     match name {
         PLAN => Some(PLAN_TOOL),
         STATUS => Some(STATUS_TOOL),
+        VIEW => Some(VIEW_TOOL),
         WRAP_UP => Some(WRAP_UP_TOOL),
         _ => None,
     }
@@ -256,6 +281,7 @@ pub fn claude_tool(name: &str) -> Option<&'static str> {
     match name {
         CLAUDE_PLAN => Some(PLAN_TOOL),
         CLAUDE_STATUS => Some(STATUS_TOOL),
+        CLAUDE_VIEW => Some(VIEW_TOOL),
         CLAUDE_WRAP_UP => Some(WRAP_UP_TOOL),
         _ => None,
     }
