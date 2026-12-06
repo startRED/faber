@@ -1,4 +1,7 @@
 import { readAs } from './attachments.ts';
+import { microphone, type Capture } from './capture.ts';
+import { buildHints, createVoice, fileNames, insertSpoken, normalizeSpoken, type Recogniser } from './dictation.ts';
+import { engineRecogniser, MicButton, primeVoice, VoiceNotice, VoiceStrip, voiceDevice } from './Voice.tsx';
 import { batch, createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { DEFAULT_EFFORT, type Choice, type Command, type Mention, PERMISSION_MODES, type PermissionMode, type Vendor } from './api.ts';
 import { Ghost } from './Ghost.tsx';
@@ -75,6 +78,8 @@ interface Props {
   onRecap?: () => void;
   /** Web search is enabled; other capability limits are known only to the CLI. */
   canResearch?: boolean;
+  /** The microphone and the recogniser behind voice input; the checks give fakes, the product gives none. */
+  voice?: { capture: Capture; recogniser: Recogniser };
 }
 
 type Completion = { path: string; dir: boolean; command?: Command; aside?: 'btw' | 'recap'; research?: boolean; history?: boolean };
@@ -341,7 +346,7 @@ export function Composer(props: Props) {
     });
   });
   const hasContent = () => draft().text.trim() !== '' || draft().images.length > 0 || draft().files.length > 0;
-  const canSend = () => attachmentsReady() && !props.locked && !recalling() && historyMode() !== 'search' && hasContent() && props.vendors.length > 0;
+  const canSend = () => attachmentsReady() && !props.locked && !recalling() && historyMode() !== 'search' && (hasContent() || voice.active()) && props.vendors.length > 0;
   useDraft(hasContent);
   createEffect(() => props.draftKey && keep(props.draftKey, historyMode() ? beforeHistory.text : draft().text));
   onCleanup(() => props.draftKey && release(props.draftKey));
@@ -589,7 +594,76 @@ export function Composer(props: Props) {
       if (held > MAX_ATTACHMENTS_BYTES) return file.name || t('thumb.file');
     }
   };
+  // Voice input (docs/design/voice.md). Words go in at the caret as each phrase is recognised; never sent by themselves. A
+  // dictation belongs to the draft it started in: when the box moves to another draft or the message is sent, it ends.
+  let voiceRev = 0;
+  let startedRev = 0;
+  const [offer, setOffer] = createSignal<{ name: string; path: string }>();
+  const within = <T,>(ask: (signal: AbortSignal) => Promise<T> | undefined, fallback: T): Promise<T> => {
+    const stop = new AbortController();
+    const slow = setTimeout(() => stop.abort(), 800);
+    return Promise.race([
+      Promise.resolve(ask(stop.signal)).catch(() => fallback),
+      new Promise<T>((done) => stop.signal.addEventListener('abort', () => done(fallback))),
+    ]).finally(() => clearTimeout(slow)) as Promise<T>;
+  };
+  const voice = createVoice({
+    capture: props.voice?.capture ?? microphone,
+    recogniser: props.voice?.recogniser ?? engineRecogniser,
+    deviceId: () => voiceDevice(),
+    hints: async () => {
+      const [entries, earlier] = await Promise.all([
+        within((signal) => props.onMention?.('').then((list) => (signal.aborted ? [] : list)), [] as Mention[]),
+        within((signal) => props.onHistory?.(signal), [] as string[]),
+      ]);
+      return buildHints({ draft: draft().text, entries: entries.map((m) => m.path), earlier });
+    },
+    insert: (words) => {
+      if (!alive || !field) return;
+      if (startedRev !== voiceRev) return voice.cancel();
+      const value = draft().text;
+      const start = Math.min(value.length, field.selectionStart ?? value.length);
+      const end = Math.min(value.length, field.selectionEnd ?? start);
+      const put = insertSpoken(value, start, end, words);
+      editDraft((d) => ({ ...d, text: put.value }));
+      warm();
+      queueMicrotask(() => field?.setSelectionRange(put.caret, put.caret));
+    },
+    onFile: (words) => void offerFile(words),
+  });
+  onCleanup(() => voice.cancel());
+  onMount(primeVoice);
+  createEffect(on(() => props.draftKey, () => { voiceRev++; voice.cancel(); setOffer(undefined); }, { defer: true }));
+  // A spoken file name that is a file of the working folder is offered as a mention, never written as one by itself.
+  const offerFile = async (words: string) => {
+    const name = fileNames(normalizeSpoken(words))[0];
+    if (!name || !props.onMention) return;
+    const list = await props.onMention(name).catch(() => [] as Mention[]);
+    const hits = list.filter((m) => !m.dir && m.path.split('/').pop()?.toLowerCase() === name.toLowerCase());
+    if (hits.length === 1 && alive && draft().text.toLowerCase().includes(name.toLowerCase())) setOffer({ name, path: hits[0]!.path });
+  };
+  const takeOffer = () => {
+    const o = offer();
+    setOffer(undefined);
+    if (!o) return;
+    editDraft((d) => {
+      const at = d.text.toLowerCase().indexOf(o.name.toLowerCase());
+      return at < 0 ? d : { ...d, text: d.text.slice(0, at) + mentionText(o.path, false).trimEnd() + d.text.slice(at + o.name.length) };
+    });
+  };
+  const startVoice = (how: 'toggle' | 'press') => {
+    if (voice.state() === 'idle') startedRev = voiceRev;
+    if (how === 'press') voice.press(); else voice.toggle();
+  };
+  let sendingAfterVoice = false;
+  // Sending while it listens finishes the dictation first, so the last words are in the message that goes.
   const send = () => {
+    if (!voice.active()) return sendNow();
+    if (sendingAfterVoice) return;
+    sendingAfterVoice = true;
+    void voice.confirm().then(() => { sendingAfterVoice = false; if (alive) sendNow(); }, () => { sendingAfterVoice = false; });
+  };
+  const sendNow = () => {
     if (!canSend() || historyMode() === 'search') return;
     const refused = refusedAttachment(attachmentSizes());
     if (refused !== undefined) {
@@ -601,6 +675,8 @@ export function Composer(props: Props) {
     closeMentions();
     clearTimeout(pause);
     additions++;
+    voiceRev++;
+    setOffer(undefined);
     setAttachmentReadError(undefined);
     const sending = draft();
     sentWith.set(sending, inlined());
@@ -834,6 +910,7 @@ export function Composer(props: Props) {
           lookForMention(e.currentTarget);
         }}
         onBlur={() => {
+          voice.release();
           setFocused(false);
           leaveHistory(true);
           cancelHistoryRead();
@@ -853,6 +930,18 @@ export function Composer(props: Props) {
         }}
         onKeyDown={(e) => {
           if (e.isComposing) return;
+          if (pressed(e, 'dictate')) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!e.repeat && !props.locked) startVoice('press');
+            return;
+          }
+          if (e.key === 'Escape' && voice.active()) {
+            e.preventDefault();
+            e.stopPropagation();
+            voice.cancel();
+            return;
+          }
           if (props.onHistory && pressed(e, 'search')) {
             e.preventDefault();
             e.stopPropagation();
@@ -911,6 +1000,8 @@ export function Composer(props: Props) {
         }}
         // The caret moved away from the token (or to another one): the shared list follows it.
         onKeyUp={(e) => {
+          // Letting go of the shortcut ends a held dictation (push to talk); a short press has left it on.
+          if (e.key === ' ' || e.key === 'Control' || e.key === 'Shift' || e.key === 'Meta') voice.release();
           if (/^(Arrow(Left|Right)|Home|End|Page(Up|Down))$/.test(e.key)) lookForMention(e.currentTarget);
         }}
         onClick={(e) => lookForMention(e.currentTarget)}
@@ -927,6 +1018,8 @@ export function Composer(props: Props) {
           queueMicrotask(() => el.focus());
         }}
       />
+      <VoiceStrip voice={voice} />
+      <VoiceNotice voice={voice} offer={offer()} onOffer={takeOffer} onDismissOffer={() => setOffer(undefined)} />
       <Show when={slow() && !mentions().length}>
         <p class="mentions waiting" role="status">{t('composer.mentionsWaiting')}</p>
       </Show>
@@ -999,6 +1092,7 @@ export function Composer(props: Props) {
             {countLabel()} <Icon name="down" small />
           </button>
         </Show>
+        <MicButton voice={{ ...voice, toggle: () => startVoice('toggle') }} disabled={props.locked} />
         <Show when={props.busy && stopping()}>
           <StopAsk helpers={props.helpers ?? 0} onStop={() => {
             setStopping(false);

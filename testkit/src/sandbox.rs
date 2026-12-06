@@ -68,6 +68,9 @@ pub struct Launch {
     pub checks_out: Option<PathBuf>,
     /// A substring of check names, applied before any check body runs.
     pub checks_filter: Option<String>,
+    /// A WAV file the webview serves as its microphone (Chromium's own fake device fed from a file, played once). The
+    /// permission still goes through the app's rule; only the capture device is a file instead of a person's voice.
+    pub fake_audio: Option<PathBuf>,
 }
 
 pub struct Sandbox {
@@ -257,7 +260,11 @@ pub fn child_env(parent: &[(String, String)], sb: &Sandbox, launch: &Launch, fak
         set("WEBVIEW2_USER_DATA_FOLDER", path(&sb.webview));
     }
     // Component downloads can outlive the browser job and hold the synthetic TEMP folder open.
-    set("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-component-update".into());
+    let mut browser = String::from("--disable-component-update");
+    if let Some(wav) = &launch.fake_audio {
+        browser += &format!(" --use-fake-device-for-media-stream --use-file-for-fake-audio-capture={}%noloop", path(wav));
+    }
+    set("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", browser);
     set("FABER_HIDDEN", "1".into());
     if launch.software_rendering {
         set("FABER_SOFTWARE_RENDERING", "1".into());

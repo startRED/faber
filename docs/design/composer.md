@@ -9,6 +9,7 @@ a draft can still be queued beside Stop. An open conversation aligns the compose
 reply placeholder. In a new Chat, the prompt is both the placeholder and the first idle hint. Quick suggestions sit
 immediately below the box.
 File attachments use pills; images retain their preview and removal controls.
+A microphone before Send dictates into the draft ([voice.md](voice.md)).
 
 From 660 px wide through heights of 540 px, the conversation box uses a 26 px minimum field and replaces the attachment
 strip with a localized count beside Send or Stop. Opening the count reserves a row for the attachment panel above the

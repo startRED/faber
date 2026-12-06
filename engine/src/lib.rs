@@ -9,6 +9,7 @@ pub use faber_engine_drivers::*;
 pub use faber_engine_projects::*;
 pub use faber_engine_store::*;
 
+pub mod dictation;
 pub mod engine;
 
 pub use engine::BenchPart;

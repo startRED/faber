@@ -3068,6 +3068,7 @@ impl Core {
                 .map(|list| crate::model::clean_programs(&list))
                 .or(before.programs_out_of_reach),
             show_assumptions: patch.show_assumptions.or(before.show_assumptions),
+            dictation: patch.dictation.as_ref().map(|d| d.cleaned()).or(before.dictation),
         };
         // A stricter mode revokes every remembered "Always allow" in the very save that changes the mode, by replacing the grants
         // epoch: a grant made under another one never counts again, even if a conversation file below fails to update.

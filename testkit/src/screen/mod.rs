@@ -38,6 +38,8 @@ pub mod thread_order;
 pub mod thread_scroll;
 pub mod ux_audit;
 pub mod visual_network;
+#[cfg(windows)]
+pub mod voice;
 pub mod wait_restart;
 
 use crate::app::{Ctx, Paths};
@@ -89,6 +91,8 @@ pub fn all() -> Vec<Scenario> {
     let all = all.chain(visual_network::scenarios()).chain([local_media::scenario(), reply_media::scenario()]);
     #[cfg(windows)]
     let all = all.chain(browser_pane::scenarios());
+    #[cfg(windows)]
+    let all = all.chain(voice::scenarios());
     #[cfg(windows)]
     let all = all.chain(containment::scenarios());
     #[cfg(windows)]
@@ -361,6 +365,8 @@ fn run_timed(paths: &Paths, scenario: &Scenario) -> Outcome {
     let time = Some(started.elapsed());
     match (result, audit) {
         (Ok(()), Ok(())) => Outcome::pass_with(Suite::Screen, scenario.name, time, &ctx.notes.join(", ")),
+        // A scenario that needs something this PC does not have says so and is counted as skipped, never as passed.
+        (Err(e), Ok(())) if e.starts_with("skip: ") => Outcome::skipped(Suite::Screen, scenario.name, &e["skip: ".len()..]),
         (Err(e), Ok(())) => Outcome::fail(Suite::Screen, scenario.name, time, &e),
         (Ok(()), Err(a)) => Outcome::fail(Suite::Screen, scenario.name, time, &format!("audit: {a}")),
         (Err(e), Err(a)) if retries_infrastructure(scenario.name) => {

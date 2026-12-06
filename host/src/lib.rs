@@ -14,6 +14,7 @@ mod agent_commands;
 mod ask;
 pub mod autostart;
 pub mod awake;
+mod dictation;
 mod failure;
 mod feed;
 pub mod folder;
@@ -366,10 +367,16 @@ impl Wiring {
 
     /// The host around `engine`. `hidden` is a test or automated run: no visible dialog may open in it.
     pub fn host(self, engine: Engine, data_dir: PathBuf, hidden: bool, runtime: Handle) -> Host {
+        let tools = engine.clone();
+        let dictation = faber_engine::dictation::Dictation::new(
+            &data_dir,
+            Arc::new(move || tools.tool_store().runtime_interpreter(faber_engine::dictation::KIT)),
+        );
         Host {
             engine,
             feed: self.feed,
             voice: Voice { shell: self.shell.clone(), events: self.events },
+            dictation,
             shell: self.shell,
             data_dir: data_dir.clone(),
             hidden,
@@ -405,6 +412,8 @@ pub struct Host {
     /// enough.
     loading_models: Arc<AtomicBool>,
     voice: Voice,
+    /// Voice input: nothing is loaded until a dictation starts, and it is let go after a few idle minutes.
+    dictation: Arc<faber_engine::dictation::Dictation>,
     /// Faber's own browser pane, when a host test wires one directly; the Tauri shell answers the pane's commands itself.
     pane: OnceLock<Arc<pane::Pane>>,
     asks: Mutex<ask::Book>,

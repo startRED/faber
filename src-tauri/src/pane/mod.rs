@@ -525,6 +525,9 @@ impl Pane {
             .map_err(|_| "Faber's browser environment did not answer")?
             .map_err(|_| "Faber's screen closed before the browser opened")?;
         let webview = window.add_child(builder, PARKED, SIZE).map_err(|e| e.to_string())?;
+        // Dictation's microphone is the screen's alone (docs/design/voice.md): a page in the pane never gets it, nor the camera.
+        #[cfg(windows)]
+        crate::microphone::refuse(&webview);
         #[cfg(feature = "test-hooks")]
         native::test_process_failed(&webview, test_ending);
         // The browser's keys pressed on the page are the screen's: the page is a native view, so they never reach it there.

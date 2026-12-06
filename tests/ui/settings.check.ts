@@ -856,7 +856,7 @@ check('R140: every mode has a name, a line and, for the three new ones, details,
 
 // ---- the calm grammar (calm screens, delivery 2) ----
 
-const SECTION_IDS = ['set.general', 'set.appearance', 'set.subscriptions', 'set.nav.access', 'set.nav.browser', 'set.projects', 'set.nav.notifications', 'set.privacy'] as const;
+const SECTION_IDS = ['set.general', 'set.appearance', 'set.subscriptions', 'set.nav.access', 'set.nav.browser', 'set.projects', 'set.voice', 'set.nav.notifications', 'set.privacy'] as const;
 // The cards of the AIs are one compact row each; the usage and notes open from View account.
 const viewAccounts = (host: HTMLElement) => host.querySelectorAll<HTMLButtonElement>('.acct-head button[aria-expanded]').forEach((b) => b.click());
 const navButton = (host: HTMLElement, key: (typeof SECTION_IDS)[number]) => [...host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].find((b) => b.textContent!.includes(en[key]))!;
@@ -870,8 +870,8 @@ check('settings: groups contain real pages and the Catalog opens from Tools', ()
   try {
     const items = [...view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].slice(1).map((b) => b.textContent!.trim());
     const expected: string[] = SECTION_IDS.map((key) => en[key]);
-    expected.splice(6, 0, en['area.catalog']);
-    expected.splice(8, 0, en['set.nav.shortcuts']);
+    expected.splice(7, 0, en['area.catalog']);
+    expected.splice(9, 0, en['set.nav.shortcuts']);
     deepEqual(items, expected);
     // The icons of the boards: gear, sparkle, shield, bell and lock; Shortcuts is the keyboard.
     const drawn = (label: string) => [...view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].find((b) => b.textContent!.trim() === label)!.querySelector('path')!.getAttribute('d');

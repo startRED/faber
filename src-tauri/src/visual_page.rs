@@ -106,6 +106,8 @@ impl Pages {
             .header("Content-Security-Policy", format!("{policy}, {LOADER}{DEV_ANCESTOR}"))
             .header("Cache-Control", "no-store")
             .header("Referrer-Policy", "no-referrer")
+            // No answer frame ever gets the microphone or the camera, whatever the system's own rule does (docs/design/voice.md).
+            .header("Permissions-Policy", "microphone=(), camera=()")
             .header("X-Content-Type-Options", "nosniff")
             .body(bytes)
             .expect("fixed visual response headers are valid")
