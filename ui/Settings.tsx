@@ -3,6 +3,7 @@ import { api, type Appearance, type Look, type ModelInfo, PERMISSION_MODES, type
 import { AccountsSection, ForgetLearned } from './Accounts.tsx';
 import { AppearanceSection } from './Appearance.tsx';
 import { Fold, Group, Opt, PickMenu, Segmented, Toggle } from './controls.tsx';
+import { TerminalSection } from './TerminalSettings.tsx';
 import { factory } from './draft.ts';
 import { GlobalMemoryFold } from './GlobalMemory.tsx';
 import { Icon } from './Glyphs.tsx';
@@ -33,6 +34,7 @@ const GROUPS = [
     ['browser', 'set.nav.browser', 'globe'],
     ['projects', 'set.projects', 'folder'],
     ['voice', 'set.voice', 'mic'],
+    ['terminal', 'set.nav.terminal', 'terminal'],
   ]],
   ['set.nav.app', [
     ['notifications', 'set.nav.notifications', 'bell'],
@@ -357,6 +359,9 @@ export function Settings(props: Props) {
               <Toggle id="set-notify" label={t('set.notifyMe')} hint={t('set.notifyHint')} checked={props.saved.notifications === true} onChange={(on) => save({ notifications: on })} />
               <Toggle id="set-sound" label={t('set.playSound')} hint={t('set.soundLine')} more={t('set.soundHint')} checked={props.saved.notificationSound === true} onChange={(on) => save({ notificationSound: on })} />
             </Group>
+          </Match>
+          <Match when={section() === 'terminal'}>
+            <TerminalSection saved={props.saved} windows={isWindows()} onSave={save} />
           </Match>
           <Match when={section() === 'browser'}>
             <Group title={t('set.group.browse')}>

@@ -1,11 +1,12 @@
 import { createMemo, createSignal, For, Show, type Accessor, type ComponentProps } from 'solid-js';
-import { api, errorText, type AgentAsk, type BackgroundCommand, type Conversation, type FileChange, type Project, type RunningItem, type Summary } from './api.ts';
+import { api, errorText, type AgentAsk, type BackgroundCommand, type Conversation, type FileChange, type Message, type Project, type RunningItem, type Summary } from './api.ts';
 import { AgentChat } from './AgentChat.tsx';
 import { DetailsPane } from './Details.tsx';
 import { ProjectMapPane } from './ProjectMap.tsx';
 import { Changes } from './Changes.tsx';
 import { FilePane } from './FileView.tsx';
 import { Commands } from './Commands.tsx';
+import { Terminal } from './Terminal.tsx';
 import { Asks, Parkeds } from './Ask.tsx';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { StateGlyph, stateKind } from './icons/kinds.tsx';
@@ -37,6 +38,9 @@ export function Running(props: {
   changeCount?: number;
   onRunningTab?: () => void;
   onChangesTab?: () => void;
+  onTerminalTab?: () => void;
+  /** The conversation on screen has an interactive terminal open: the Terminal tab shows a mark. */
+  terminalOpen?: boolean;
   onBrowserTab?: () => void;
   agentAsks?: AgentAsk[];
   onOpenAsk?: (id: string) => void;
@@ -71,6 +75,8 @@ export function Running(props: {
   conversations?: Summary[];
   commands?: boolean;
   onCommands?: () => void;
+  /** The Terminal tab's view of the conversation on screen: its replies (for Faber's checks) and the way to its preview. */
+  terminal?: { conversationId: string; messages: Message[]; onPreview: (url: string) => void; settings: { shell: string; fontSize: number; scrollback: number }; windows: boolean };
   /** Back from an opened subagent or the commands to the list. */
   onBack?: () => void;
   /** The open subagent or browser page fills the stage (the column sits over the work area), and the control in its head that swaps the two. */
@@ -149,16 +155,17 @@ export function Running(props: {
   const transient = () =>
     props.map ? t('map.title') : props.details ? t('details.title') : props.agent ? props.agent.step.title || t('agent.untitled') :
       props.visual ? t('pane.visual') : props.aside ? t('aside.title') : props.file ? t('pane.file') : props.commands ? t('commands.title') : undefined;
-  const activeTab = () => transient() ? 'current' : props.site ? 'browser' : props.changes ? 'changes' : 'running';
-  const tabs = ['browser', 'changes', 'running', 'current'] as const;
+  const activeTab = () => transient() ? 'current' : props.site ? 'browser' : props.changes ? 'changes' : props.terminal ? 'terminal' : 'running';
+  const tabs = ['browser', 'changes', 'terminal', 'running', 'current'] as const;
   const label = (tab: typeof tabs[number]) =>
-    tab === 'browser' ? t('pane.browser') : tab === 'changes' ? t('changes.title') : tab === 'running' ? t('pane.running') : transient();
+    tab === 'browser' ? t('pane.browser') : tab === 'changes' ? t('changes.title') : tab === 'terminal' ? t('terminal.title') : tab === 'running' ? t('pane.running') : transient();
   const available = (tab: typeof tabs[number]) =>
-    tab === 'browser' ? props.onBrowserTab || props.site : tab === 'changes' ? props.onChangesTab || props.changes : tab === 'running' || transient();
+    tab === 'browser' ? props.onBrowserTab || props.site : tab === 'changes' ? props.onChangesTab || props.changes : tab === 'terminal' ? props.onTerminalTab || props.terminal : tab === 'running' || transient();
   const selectTab = (tab: typeof tabs[number]) => {
     if (tab === activeTab()) return;
     if (tab === 'browser') props.onBrowserTab?.();
     else if (tab === 'changes') props.onChangesTab?.();
+    else if (tab === 'terminal') props.onTerminalTab?.();
     else if (tab === 'running') props.onRunningTab?.();
   };
   const moveTab = (e: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
@@ -180,8 +187,9 @@ export function Running(props: {
               aria-selected={activeTab() === tab} aria-controls="dock-panel" tabindex={activeTab() === tab ? 0 : -1}
               classList={{ need: tab === 'running' && props.needsAttention }}
               title={label(tab)} onClick={(e) => { e.currentTarget.focus(); selectTab(tab); }}>
-              <Icon name={tab === 'browser' ? 'globe' : tab === 'changes' ? 'changes' : tab === 'running' ? 'list' : 'panel'} small />
+              <Icon name={tab === 'browser' ? 'globe' : tab === 'changes' ? 'changes' : tab === 'terminal' ? 'terminal' : tab === 'running' ? 'list' : 'panel'} small />
               <span class="dock-tab-label">{label(tab)}</span>
+              <Show when={tab === 'terminal' && props.terminalOpen}><i class="term-dot" aria-hidden="true" /><span class="sr-only">{t('terminal.tabOpen')}</span></Show>
               <Show when={tab === 'running' ? props.runningCount : tab === 'changes' ? props.changeCount : undefined}>{(count) => <span class="pane-count">{count()}</span>}</Show>
             </button>
           </Show>}</For>
@@ -200,7 +208,7 @@ export function Running(props: {
       <Show
         when={props.agent}
         fallback={
-          <Show when={props.visual} fallback={<Show when={props.site} fallback={<Show when={props.aside} fallback={<Show when={props.file} fallback={<Show when={props.changes} fallback={<Show when={props.commands} fallback={<>
+          <Show when={props.visual} fallback={<Show when={props.site} fallback={<Show when={props.aside} fallback={<Show when={props.file} fallback={<Show when={props.changes} fallback={<Show when={props.terminal} fallback={<Show when={props.commands} fallback={<>
             <div class="rc-head">
               <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={() => props.onClose()}>
                 <Icon name="close" />
@@ -364,6 +372,8 @@ export function Running(props: {
             </div>
           </>}>
             <Commands items={props.background ?? []} conversations={props.conversations ?? []} onBack={() => props.onBack?.()} onClose={props.onClose} />
+          </Show>}>
+            {(terminal) => <Terminal conversationId={terminal().conversationId} messages={terminal().messages} background={props.background ?? []} onPreview={terminal().onPreview} settings={terminal().settings} windows={terminal().windows} />}
           </Show>}>
             {(changes) => <Changes id={changes().id} files={changes().files} loading={changes().loading} incomplete={changes().incomplete} loadingMore={changes().loadingMore} onMore={changes().onMore} onReview={changes().onReview} onClose={props.onClose} />}
           </Show>}>

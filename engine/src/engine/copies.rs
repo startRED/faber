@@ -77,6 +77,8 @@ fn sweep_state(c: &mut Core, id: &str, data: &Path) -> Option<(WorkCopy, bool, (
         // A closed session's final rewind scan still reads this folder.
         || c.rewind_sealing_in(Path::new(&record.path))
         || c.app_active(id, Path::new(&record.path))
+        // The person's own shell may stand in the copy.
+        || c.terminals.is_open(id)
         || c.asking.values().any(|a| a.conversation() == id)
         || c.verifier.as_ref().is_some_and(|verifier| verifier.active_in(Path::new(&record.path)));
     Some((record, busy, mark))

@@ -1015,6 +1015,45 @@ table! {
         terminal::open(&cmd).map_err(|_| "error.terminal.open")?;
         Ok(true)
     }
+    /// The person's own terminal of a project conversation: opens it in the conversation's folder, or attaches to the one it
+    /// has, and answers what it printed so far. Only the screen sends the terminal commands: the AI cannot start, type into or
+    /// read a terminal.
+    Write Screen fn terminal_open(h, id: String, cols: u16, rows: u16) -> faber_engine::engine::terminals::Opened {
+        project_commands::id(&id)?;
+        let engine = h.engine.clone();
+        off("error.terminal.open", move || engine.terminal_open(&id, cols, rows)).await?
+    }
+    /// What the person typed or pasted, at most 64 KiB at a time.
+    Write Screen fn terminal_write(h, id: String, data: String) -> () {
+        project_commands::id(&id)?;
+        // A shell that is not reading holds this write; it must not hold one of the async workers.
+        let engine = h.engine.clone();
+        off("error.terminal.none", move || engine.terminal_write(&id, &data)).await?
+    }
+    /// The terminal's size in columns and rows.
+    Write Screen fn terminal_resize(h, id: String, cols: u16, rows: u16) -> () {
+        project_commands::id(&id)?;
+        // Resizing asks the console host, which is another program.
+        let engine = h.engine.clone();
+        off("error.terminal.none", move || engine.terminal_resize(&id, cols, rows)).await?
+    }
+    /// The screen stopped showing the terminal: the shell goes on and its output only fills the replay.
+    Write Screen fn terminal_detach(h, id: String) -> () {
+        project_commands::id(&id)?;
+        h.engine.terminal_detach(&id);
+        Ok(())
+    }
+    /// Ends the terminal and its whole process tree.
+    Write Screen fn terminal_close(h, id: String) -> () {
+        project_commands::id(&id)?;
+        let engine = h.engine.clone();
+        off("error.terminal.close", move || engine.terminal_close(&id)).await?
+    }
+    /// Whether the conversation has an open terminal.
+    Read Screen fn terminal_status(h, id: String) -> bool {
+        project_commands::id(&id)?;
+        Ok(h.engine.terminal_is_open(&id))
+    }
     /// Prepare the exact fields the person can review before opening the bug form.
     Read Screen fn problem_report(h, language: String, crash: bool) -> crate::report::Report {
         Ok(crate::report::prepare(&h.data_dir, &h.shell.version(), h.shell.report_shell(), &language, crash))
@@ -1168,6 +1207,11 @@ table! {
     Read Person fn run_app_status(h, id: String) -> faber_engine::engine::run_app::View {
         project_commands::id(&id)?;
         Ok(h.engine.run_app_status(&id))
+    }
+    /// The last lines the conversation's app printed and when it started, for the Terminal tab; empty when it never ran.
+    Read Person fn run_app_output(h, id: String) -> faber_engine::engine::run_app::Output {
+        project_commands::id(&id)?;
+        Ok(h.engine.run_app_output(&id))
     }
     /// Stop the app owned by this conversation.
     Write Person fn run_app_stop(h, id: String) -> faber_engine::engine::run_app::View {

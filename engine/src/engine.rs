@@ -112,6 +112,7 @@ mod storage;
 mod stronger;
 mod stuck_watch;
 mod temporary;
+pub mod terminals;
 mod title;
 mod toolbox;
 mod toolbox_replace;
@@ -128,6 +129,17 @@ pub use wait::WaitCheck;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum AppEvent {
+    /// What the person's own terminal printed since the last event. For the screen alone: it never reaches a subscriber of
+    /// the command line or an AI.
+    Terminal {
+        conversation_id: String,
+        data: String,
+    },
+    /// The person's own terminal ended, with its exit code when known.
+    TerminalExit {
+        conversation_id: String,
+        code: Option<i32>,
+    },
     Background {
         revision: u64,
         items: Vec<crate::background::Command>,
@@ -789,6 +801,8 @@ struct Core {
     heard: HashMap<String, silence::Heard>,
     after_pictures: HashMap<String, pictures::PictureTask>,
     apps: Vec<run_app::Run>,
+    /// The person's terminals (`terminals.rs`): they die with their conversation and with Faber.
+    terminals: Arc<terminals::Terminals>,
     listening: bool,
     /// When the silence check last looked (`silence.rs`).
     looked: f64,
@@ -891,6 +905,15 @@ impl Engine {
         crate::startup::mark("rewind");
         let unclean_exit = crate::crash::take_unclean(&opts.data_dir);
         let slow_log = opts.data_dir.clone();
+        let terminals = {
+            let emit = emit.clone();
+            Arc::new(terminals::Terminals::new(Arc::new(move |event| {
+                emit(match event {
+                    terminals::Event::Data { conversation, text } => AppEvent::Terminal { conversation_id: conversation, data: text },
+                    terminals::Event::Exit { conversation, code } => AppEvent::TerminalExit { conversation_id: conversation, code },
+                })
+            })))
+        };
         let core = Arc::new_cyclic(|me| {
             slow_lock::Timed::new(
                 Core {
@@ -1016,6 +1039,7 @@ impl Engine {
                     heard: HashMap::new(),
                     after_pictures: HashMap::new(),
                     apps: Vec::new(),
+                    terminals: terminals.clone(),
                     listening: false,
                     looked: 0.0,
                     draft_routes: HashMap::new(),
@@ -1759,6 +1783,54 @@ impl Engine {
     pub fn terminal(&self, id: &str) -> Option<TerminalCommand> {
         self.with(|c| c.terminal(id))
     }
+    /// The registry of the person's terminals: it is read under the engine's lock and used outside it.
+    fn terminals(&self) -> Arc<terminals::Terminals> {
+        self.with(|c| c.terminals.clone())
+    }
+    /// Opens the person's own terminal of a project conversation in its copy or the project folder, or attaches to the one it
+    /// already has (`terminals.rs`). Only the screen reaches this.
+    pub fn terminal_open(&self, id: &str, cols: u16, rows: u16) -> Result<terminals::Opened, String> {
+        let (cwd, choice) = self.with(|c| c.terminal_place(id))?;
+        let (program, args, label) = terminals::resolve_shell(
+            &choice,
+            cfg!(windows),
+            cfg!(target_os = "macos"),
+            &|name| std::env::var(name).ok(),
+            &|path| path.is_file(),
+            &cwd,
+        )
+        .ok_or("error.terminal.noShell")?;
+        let registry = self.terminals();
+        let opened = registry.open(id, terminals::Spawn { program, args, cwd, cols, rows }, &label).map_err(str::to_string)?;
+        // The conversation may have been deleted while the shell started: its deletion ended terminals before this one existed.
+        if self.with(|c| c.load(id).is_none_or(|conversation| conversation.temporary)) {
+            registry.end_where(|conversation| conversation == id);
+            return Err("error.conversationGone".into());
+        }
+        Ok(opened)
+    }
+    pub fn terminal_write(&self, id: &str, data: &str) -> Result<(), String> {
+        self.terminals().write(id, data).map_err(str::to_string)
+    }
+    pub fn terminal_resize(&self, id: &str, cols: u16, rows: u16) -> Result<(), String> {
+        self.terminals().resize(id, cols, rows).map_err(str::to_string)
+    }
+    /// The screen stopped showing the terminal: the shell goes on and its output only fills the replay.
+    pub fn terminal_detach(&self, id: &str) {
+        self.terminals().detach(id);
+    }
+    pub fn terminal_is_open(&self, id: &str) -> bool {
+        self.terminals().is_open(id)
+    }
+    /// Ends the terminal's whole process tree and waits until it is gone (up to two seconds).
+    pub fn terminal_close(&self, id: &str) -> Result<(), String> {
+        self.terminals().close(id).map_err(str::to_string)
+    }
+    /// Tests: every terminal opened afterwards is this fake, so no test starts a process.
+    #[doc(hidden)]
+    pub fn set_terminal_backend(&self, backend: Arc<dyn terminals::Backend>) {
+        self.terminals().set_backend(backend);
+    }
     /// Gives the engine Faber's own browser (R161 step 7). Sessions that start afterwards offer it to a project's agent.
     pub fn set_browser(&self, browser: std::sync::Arc<dyn crate::browser::Browser>) {
         self.with(|c| c.browser = Some(browser));
@@ -2042,6 +2114,16 @@ impl Engine {
             c.stop_apps(run_app::STOP_HELD, |run| run.project == id)?;
             projects.retain(|p| p.id != id);
             c.store.save_projects(&projects).map_err(|_| "error.store.write".to_string())?;
+            // Only once the removal is saved: a failed save leaves the project and its terminals as they were.
+            let terminals = c.terminals.clone();
+            terminals.end_where(|conversation| {
+                let project = c
+                    .convs
+                    .get(conversation)
+                    .map(|conv| conv.project_id.clone())
+                    .or_else(|| c.store.get(conversation).map(|conv| conv.project_id));
+                project.flatten().as_deref() == Some(id)
+            });
             c.goals.loaded = None;
             c.mcp_servers.retain(|(project, _), _| project != id);
             c.list_changed();
@@ -2118,6 +2200,9 @@ impl Engine {
             core.closing = true;
             if let Err(reason) = core.stop_apps(run_app::STOP_HELD, |_| true) {
                 eprintln!("faber: shutdown could not confirm app exit ({reason})");
+            }
+            if !core.terminals.close_all(run_app::STOP_HELD) {
+                eprintln!("faber: shutdown could not confirm every terminal's exit");
             }
             core.apps.clear();
             core.after_pictures.clear();
@@ -3069,6 +3154,12 @@ impl Core {
                 .or(before.programs_out_of_reach),
             show_assumptions: patch.show_assumptions.or(before.show_assumptions),
             dictation: patch.dictation.as_ref().map(|d| d.cleaned()).or(before.dictation),
+            terminal_shell: patch
+                .terminal_shell
+                .filter(|shell| crate::model::TERMINAL_SHELLS.contains(&shell.as_str()))
+                .or(before.terminal_shell),
+            terminal_font_size: patch.terminal_font_size.map(|size| size.clamp(10, 24)).or(before.terminal_font_size),
+            terminal_scrollback: patch.terminal_scrollback.map(|lines| lines.clamp(200, 20_000)).or(before.terminal_scrollback),
         };
         // A stricter mode revokes every remembered "Always allow" in the very save that changes the mode, by replacing the grants
         // epoch: a grant made under another one never counts again, even if a conversation file below fails to update.
@@ -6857,6 +6948,7 @@ impl Core {
         if let Some(old) = self.draft.take() {
             self.draft_routes.remove(&old);
             self.stop_removed_app(&old);
+            self.terminals.end_where(|id| id == old);
             self.kit_checks.retain(|_, check| check.owner != old);
             if let Some(l) = self.retire(&old) {
                 l.session.close();
@@ -6972,6 +7064,7 @@ impl Core {
         }
         self.heard.remove(id);
         self.stop_removed_app(id);
+        self.terminals.end_where(|conversation| conversation == id);
         self.after_pictures.remove(id);
         self.titles.remove(id);
         self.last_reads.remove(id);
@@ -7015,6 +7108,16 @@ impl Core {
         }
         self.list_changed();
         Ok(())
+    }
+
+    /// Where the person's terminal of this conversation opens, and the shell their settings choose.
+    fn terminal_place(&mut self, id: &str) -> Result<(PathBuf, String), String> {
+        let area = self.load(id).filter(|c| !c.temporary).map(|c| c.area).ok_or("error.conversationGone")?;
+        if area != Area::Project {
+            return Err("error.terminal.project".into());
+        }
+        let folder = self.conversation_folder(id).filter(|folder| folder.is_dir()).ok_or("error.workingFolder")?;
+        Ok((folder, self.store.settings().terminal_shell()))
     }
 
     fn terminal(&mut self, id: &str) -> Option<TerminalCommand> {

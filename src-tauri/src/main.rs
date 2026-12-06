@@ -805,7 +805,9 @@ fn create_window(app: &AppHandle, hidden: bool, data_dir: &Path) -> tauri::Resul
         // as it does on macOS and Linux. With Tauri's own drag and drop handler on, Windows keeps those events to itself.
         .disable_drag_drop_handler()
         // Only the screen's explicit open_link command opens a browser; an authored frame never may.
-        .on_navigation(screen_navigation_allowed);
+        .on_navigation(screen_navigation_allowed)
+        // A link in a terminal's output (or any script) cannot open a window of its own: links go through open_link.
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
     // The page of the screen's checks never sees the system's reduced-motion preference (tests/ui/system-motion.js): a CI
     // runner asks for it, and the motion checks would stand aside or fail.
     #[cfg(feature = "test-hooks")]

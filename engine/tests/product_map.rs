@@ -47,6 +47,9 @@ fn settings_keys() -> Vec<String> {
         programs_out_of_reach: Some(Vec::new()),
         show_assumptions: Some(true),
         dictation: Some(Default::default()),
+        terminal_shell: Some(String::new()),
+        terminal_font_size: Some(0),
+        terminal_scrollback: Some(0),
     };
     serde_json::to_value(every).unwrap().as_object().unwrap().keys().cloned().collect()
 }

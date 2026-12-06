@@ -92,7 +92,7 @@ fn every_word_the_guide_quotes_is_a_screen_word_and_is_in_the_table_unless_all_l
 
 /// The settings of the map that a person changes in Settings, with the key of the label each shows in the screen. A new one
 /// stops here: name it in the guide and add it.
-const SETTINGS: [(&str, &str); 22] = [
+const SETTINGS: [(&str, &str); 25] = [
     ("appearance", "set.appearance"),
     ("language", "set.language"),
     ("userName", "set.name"),
@@ -115,6 +115,9 @@ const SETTINGS: [(&str, &str); 22] = [
     ("seeOtherWindows", "set.otherWindows"),
     ("programsOutOfReach", "set.outOfReach"),
     ("dictation", "set.voice"),
+    ("terminalShell", "terminal.set.shell"),
+    ("terminalFontSize", "terminal.set.fontSize"),
+    ("terminalScrollback", "terminal.set.scrollback"),
 ];
 
 #[test]
@@ -164,7 +167,7 @@ fn every_settings_row_and_section_of_the_product_map_is_in_the_guide() {
     let found: Vec<_> = sections.lines().filter_map(|l| l.strip_prefix("- **")?.split("**").next()).collect();
     assert_eq!(
         found,
-        ["General", "Access and security", "Notifications", "Projects", "Appearance", "AI and models", "Browser", "Voice"],
+        ["General", "Access and security", "Notifications", "Projects", "Appearance", "AI and models", "Browser", "Voice", "Terminal"],
         "Settings has new sections: update the guide"
     );
     for key in [
@@ -175,6 +178,7 @@ fn every_settings_row_and_section_of_the_product_map_is_in_the_guide() {
         "set.appearance",
         "set.subscriptions",
         "set.nav.browser",
+        "set.nav.terminal",
         "set.privacy",
     ] {
         named(key);

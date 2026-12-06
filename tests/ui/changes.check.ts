@@ -365,7 +365,9 @@ check('conversation changes: at 720 px, the auto-opened column becomes modal, pa
     equal(selected(), changesTab, 'the changes control selects the matching tab');
     changesTab.focus();
     changesTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
-    equal(document.activeElement, runningTab, 'arrow keys move within the tab row before activation');
+    equal(document.activeElement, modal.querySelector('#dock-tab-terminal'), 'arrow keys move within the tab row before activation, the Terminal tab sits between Changes and Running');
+    (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    equal(document.activeElement, runningTab, 'and on to Running');
     runningTab.click();
     equal(selected(), runningTab, 'the running tab takes over the shared column');
     equal(control!.getAttribute('aria-pressed'), 'false');

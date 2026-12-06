@@ -76,6 +76,9 @@ pub const PERSON_SETTINGS: &[&str] = &[
     // Voice is the person's alone: its words steer what the recogniser writes, its model costs memory, its language and
     // microphone are the person's choices. No AI and no terminal changes any of them.
     "dictation",
+    "terminalShell",
+    "terminalFontSize",
+    "terminalScrollback",
 ];
 
 /// Refusals, as the keys a caller reads.
@@ -332,6 +335,25 @@ mod tests {
         }
         for patch in &patches {
             assert_eq!(check(&Caller::Screen, "save_settings", Reach::Ask, patch, families()), Ok(()), "the person on the screen");
+        }
+    }
+
+    #[test]
+    fn no_ai_and_no_command_line_changes_the_terminals_settings_and_only_the_screen_sends_its_commands() {
+        for key in ["terminalShell", "terminalFontSize", "terminalScrollback"] {
+            let patch = json!({"patch": {"language": "de", key: if key == "terminalShell" { json!("cmd") } else { json!(18) }}});
+            for caller in [Caller::Person, agent("c1"), Caller::Agent { conversation: None }] {
+                assert_eq!(check(&caller, "save_settings", Reach::Ask, &patch, families()), Err(PERSON_ONLY), "{caller:?} {key}");
+            }
+            assert_eq!(check(&Caller::Screen, "save_settings", Reach::Ask, &patch, families()), Ok(()), "the person on the screen: {key}");
+        }
+        let all = json!({"id": "c1", "cols": 80, "rows": 24, "data": "x"});
+        for name in ["terminal_open", "terminal_write", "terminal_resize", "terminal_detach", "terminal_close", "terminal_status"] {
+            // The command line is a person at a terminal; an AI is an agent with or without a conversation.
+            for caller in [Caller::Person, agent("c1"), Caller::Agent { conversation: None }] {
+                assert_eq!(check(&caller, name, Reach::Screen, &all, families()), Err(SCREEN_ONLY), "{caller:?} {name}");
+            }
+            assert_eq!(check(&Caller::Screen, name, Reach::Screen, &all, families()), Ok(()), "{name}");
         }
     }
 

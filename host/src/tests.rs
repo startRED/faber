@@ -90,7 +90,7 @@ fn the_command_line_lists_every_command_anything_but_the_screen_may_send() {
     }
     let kept = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
     assert!(kept == now, "cli/commands.json is not the table's exported commands: run this test with FABER_WRITE_COMMANDS=1");
-    for name in ["run_app_start", "run_app_confirm", "run_app_status", "run_app_stop"] {
+    for name in ["run_app_start", "run_app_confirm", "run_app_status", "run_app_output", "run_app_stop"] {
         let app_command = Host::exported().find(|command| command.name == name).unwrap();
         assert_eq!(app_command.reach, "person", "{name} is reserved for the person");
     }
@@ -331,6 +331,56 @@ async fn an_announcement_reaches_every_subscriber() {
     let mut heard = host.subscribe();
     host.announce(&AppEvent::List);
     assert_eq!(heard.recv().await.unwrap()["type"], "list");
+}
+
+const TERMINAL_COMMANDS: [&str; 6] =
+    ["terminal_open", "terminal_write", "terminal_resize", "terminal_detach", "terminal_close", "terminal_status"];
+
+#[tokio::test]
+async fn nothing_but_the_screen_reaches_the_persons_terminal() {
+    for name in TERMINAL_COMMANDS {
+        assert_eq!(Host::reach(name), Some(Reach::Screen), "{name}");
+        assert!(Host::exported().all(|c| c.name != name), "{name} is in the command line's list");
+    }
+    let (host, _dir) = host().await;
+    for name in TERMINAL_COMMANDS {
+        for caller in [Caller::Person, Caller::Agent { conversation: Some("c1".into()) }, Caller::Agent { conversation: None }] {
+            let args = json!({ "id": "c1", "cols": 80, "rows": 24, "data": "x" });
+            assert_eq!(key(host.dispatch_as(&caller, name, args).await), "error.reach.screen", "{caller:?} {name}");
+        }
+    }
+    assert!(!host.engine.terminal_is_open("c1"));
+}
+
+#[tokio::test]
+async fn what_the_persons_terminal_prints_reaches_the_window_alone() {
+    #[derive(Default)]
+    struct Window {
+        emitted: Mutex<Vec<Value>>,
+        heard: Mutex<usize>,
+    }
+    impl Shell for Window {
+        fn emit(&self, event: &Value) {
+            self.emitted.lock().unwrap().push(event.clone());
+        }
+        fn heard(&self, _event: &AppEvent) {
+            *self.heard.lock().unwrap() += 1;
+        }
+    }
+    let window = Arc::new(Window::default());
+    let wiring = Wiring::new(window.clone());
+    let mut subscriber = wiring.events.subscribe();
+    let emit = wiring.emitter();
+    emit(AppEvent::Terminal { conversation_id: "c1".into(), data: "a secret the shell printed".into() });
+    emit(AppEvent::TerminalExit { conversation_id: "c1".into(), code: Some(0) });
+    emit(AppEvent::List);
+    assert_eq!(subscriber.try_recv().unwrap()["type"], "list", "the first thing any subscriber hears is the list");
+    assert!(subscriber.try_recv().is_err(), "no subscriber of the command line or of an AI hears the terminal");
+    assert_eq!(*window.heard.lock().unwrap(), 1, "no rule of the tray reads it");
+    let emitted = window.emitted.lock().unwrap();
+    let types: Vec<_> = emitted.iter().map(|event| event["type"].as_str().unwrap_or_default()).collect();
+    assert_eq!(&types[..2], ["terminal", "terminalExit"], "the window hears both");
+    assert_eq!(emitted[0]["conversationId"], "c1");
 }
 
 #[test]
@@ -804,6 +854,20 @@ mod faber_tool {
 
     fn names(found: &[Value]) -> Vec<&str> {
         found.iter().map(|command| command["name"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn the_persons_terminal_is_found_by_no_words_and_offered_to_no_agent() {
+        for scope in SCOPES {
+            assert!(agent_commands::offered(scope).all(|command| !command.name.starts_with("terminal_")));
+            for words in
+                ["terminal", "open terminal", "type into the terminal", "shell", "write to terminal", "powershell", "run a command"]
+            {
+                assert!(
+                    agent_commands::find(words, scope).iter().all(|command| !command["name"].as_str().unwrap().starts_with("terminal_"))
+                );
+            }
+        }
     }
 
     #[test]

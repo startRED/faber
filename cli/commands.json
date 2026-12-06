@@ -4138,6 +4138,29 @@
     "about": "Read the conversation's app status, local address or recent output if it stopped."
   },
   {
+    "name": "run_app_output",
+    "args": [
+      [
+        "id",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "kind": "read",
+    "reach": "person",
+    "about": "The last lines the conversation's app printed and when it started, for the Terminal tab; empty when it never ran."
+  },
+  {
     "name": "run_app_stop",
     "args": [
       [

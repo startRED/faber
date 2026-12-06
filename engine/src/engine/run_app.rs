@@ -42,6 +42,16 @@ impl View {
     }
 }
 
+/// What a running (or just ended) dev server printed, for the Terminal tab, and since when it runs.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Output {
+    pub text: String,
+    /// Unix milliseconds the run started; 0 when there is none.
+    pub since: u64,
+    /// The command the person confirmed, as shown, for the list's name of the run.
+    pub command: String,
+}
+
 pub(super) struct Run {
     owner: String,
     pub(super) project: String,
@@ -50,6 +60,9 @@ pub(super) struct Run {
     stop: Option<oneshot::Sender<()>>,
     tree: Option<Arc<Containment>>,
     task: JoinHandle<()>,
+    tail: Arc<Mutex<VecDeque<u8>>>,
+    started: u64,
+    command: String,
 }
 
 impl Run {
@@ -58,8 +71,29 @@ impl Run {
         let tree = proc.contained.take().map(Arc::new);
         let view = Arc::new(Mutex::new(View::Starting));
         let (stop, cancel) = oneshot::channel();
-        let task = tokio::spawn(monitor(proc, tree.clone(), view.clone(), cancel));
-        Ok(Self { owner: owner.into(), project: project.into(), folder, view, stop: Some(stop), tree, task })
+        let tail = Arc::new(Mutex::new(VecDeque::new()));
+        let task = tokio::spawn(monitor(proc, tree.clone(), view.clone(), cancel, tail.clone()));
+        let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        Ok(Self {
+            owner: owner.into(),
+            project: project.into(),
+            folder,
+            view,
+            stop: Some(stop),
+            tree,
+            task,
+            tail,
+            started,
+            command: String::new(),
+        })
+    }
+
+    fn output(&self) -> Output {
+        Output {
+            text: render(&mut self.tail.lock().unwrap_or_else(|e| e.into_inner())),
+            since: self.started,
+            command: self.command.clone(),
+        }
     }
 
     fn active(&self) -> bool {
@@ -112,6 +146,11 @@ impl Engine {
         self.with(|core| core.apps.iter().find(|run| run.owner == id).map_or(View::Idle, Run::view))
     }
 
+    /// The last lines the conversation's dev server printed, while it runs and after it ended; empty when it never ran.
+    pub fn run_app_output(&self, id: &str) -> Output {
+        self.with(|core| core.apps.iter().rev().find(|run| run.owner == id).map(Run::output).unwrap_or_default())
+    }
+
     pub fn run_app_stop(&self, id: &str) -> View {
         self.with(|core| {
             let Some(run) = core.apps.iter_mut().find(|run| run.owner == id && run.active()) else { return View::Idle };
@@ -157,10 +196,14 @@ impl Core {
             self.store.save_projects(&projects).map_err(|_| "error.store.write")?;
         }
         let Some(cli) = cli else { return Ok(View::notice("reason.runApp.managerMissing")) };
+        let shown = declared.command();
         let args: Vec<_> = cli.prefix.into_iter().chain(["run".into(), declared.script.into()]).collect();
         // npm can start its own cmd.exe for a script, which may flash a console on Windows.
         let run = match Run::start(id, &project_id, folder, &self.opts.spawn, &cli.command, &args) {
-            Ok(run) => run,
+            Ok(mut run) => {
+                run.command = shown;
+                run
+            }
             Err(_) => return Ok(View::notice("reason.runApp.launch")),
         };
         // Keep the latest notices for reopening a pane. Running copies always keep their slots.
@@ -303,13 +346,27 @@ fn read_url(line: &mut Vec<u8>, bytes: &[u8]) -> Option<String> {
     None
 }
 
-async fn monitor(proc: Proc, tree: Option<Arc<Containment>>, view: Arc<Mutex<View>>, mut cancel: oneshot::Receiver<()>) {
+/// The last 20 lines and 8 KB of what a run printed, as plain text.
+fn render(tail: &mut VecDeque<u8>) -> String {
+    let text = plain(&String::from_utf8_lossy(tail.make_contiguous())).replace("\r\n", "\n").replace('\r', "\n");
+    let text = text.trim_end();
+    let last = text.rsplitn(21, '\n').nth(20).map_or(text, |older| &text[older.len() + 1..]);
+    let start = last.ceil_char_boundary(last.len().saturating_sub(TAIL));
+    last[start..].into()
+}
+
+async fn monitor(
+    proc: Proc,
+    tree: Option<Arc<Containment>>,
+    view: Arc<Mutex<View>>,
+    mut cancel: oneshot::Receiver<()>,
+    tail: Arc<Mutex<VecDeque<u8>>>,
+) {
     let Proc { stdin, mut stdout, mut stderr, mut child, .. } = proc;
     drop(stdin);
     let (mut out, mut err) = ([0; 4096], [0; 4096]);
     let mut eof = false;
     let mut lines = [Vec::new(), Vec::new()];
-    let mut tail = VecDeque::new();
     let mut ready = false;
     let mut exited = child.is_none();
     let mut deadline = Some(Instant::now() + STARTUP);
@@ -350,8 +407,12 @@ async fn monitor(proc: Proc, tree: Option<Arc<Containment>>, view: Arc<Mutex<Vie
                 (1, &err[..n])
             },
         };
-        tail.extend(bytes);
-        tail.drain(..tail.len().saturating_sub(TAIL));
+        {
+            let mut tail = tail.lock().unwrap_or_else(|e| e.into_inner());
+            tail.extend(bytes);
+            let over = tail.len().saturating_sub(TAIL);
+            tail.drain(..over);
+        }
         if !ready && let Some(url) = read_url(&mut lines[stream], bytes) {
             ready = true;
             if !exited || child.is_none() {
@@ -370,13 +431,7 @@ async fn monitor(proc: Proc, tree: Option<Arc<Containment>>, view: Arc<Mutex<Vie
         let _ = child.start_kill();
         let _ = tokio::time::timeout_at(stop_by, child.wait()).await;
     }
-    let mut output = || {
-        let text = plain(&String::from_utf8_lossy(tail.make_contiguous())).replace("\r\n", "\n").replace('\r', "\n");
-        let text = text.trim_end();
-        let last = text.rsplitn(21, '\n').nth(20).map_or(text, |older| &text[older.len() + 1..]);
-        let start = last.ceil_char_boundary(last.len().saturating_sub(TAIL));
-        last[start..].into()
-    };
+    let output = || render(&mut tail.lock().unwrap_or_else(|e| e.into_inner()));
     let failed = if let Some(tree) = tree { !tokio::time::timeout_at(stop_by, tree.finish()).await.unwrap_or(false) } else { false };
     let mut view = view.lock().unwrap_or_else(|e| e.into_inner());
     *view = if failed {
@@ -434,6 +489,11 @@ mod tests {
         writer.write_all(b"173/\x1b[0m\nhttp://localhost:7000/\n").await.unwrap();
         tokio::task::yield_now().await;
         assert_eq!(run.view(), View::Running { url: "http://localhost:5173/".into() });
+        let live = run.output();
+        assert!(
+            live.since > 0 && live.text.contains("http://localhost:7000/") && !live.text.contains(''),
+            "the tab reads a running server's lines"
+        );
         writer.write_all(&vec![b'a'; 12_000]).await.unwrap();
         writer.write_all(b"\n").await.unwrap();
         for line in 0..30 {

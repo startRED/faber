@@ -61,6 +61,8 @@ interface Props {
   onBrowser?: () => void;
   onChanges?: () => void;
   onModel?: () => void;
+  /** Present only in a project conversation on screen: opens its Terminal tab. */
+  onTerminal?: () => void;
 }
 
 /** Ctrl+K: one box that opens a conversation or a project and runs the actions the sidebar and the topbar already have. It is
@@ -82,6 +84,7 @@ export function Palette(props: Props) {
       { id: 'new', kind: 'action', label: t('side.new'), icon: 'edit', keys: keysOf('new'), run: props.onNew },
       ...optional(props.onBrowser, { id: 'browser', label: t('site.browser'), icon: 'globe', keys: keysOf('browser') }),
       ...optional(props.onChanges, { id: 'changes', label: t('changes.title'), icon: 'changes', keys: keysOf('changes') }),
+      ...optional(props.onTerminal, { id: 'terminal', label: t('palette.terminal'), icon: 'terminal' }),
       ...optional(props.onModel, { id: 'model', label: t('palette.model'), icon: 'auto', keys: keysOf('model') }),
       ...optional(props.onSidebar, { id: 'sidebar', label: t(props.sidebarOpen === false ? 'side.show' : 'side.hide'), icon: 'panel', keys: keysOf('focus') }),
       { id: 'chat', kind: 'action', label: t('palette.goArea', { area: t('area.chat') }), icon: 'chat', keys: keysOf('chat'), run: () => props.onArea('chat') },

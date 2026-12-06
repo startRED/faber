@@ -2067,6 +2067,16 @@ pub struct Settings {
     /// the app's language, the model Faber picks for this PC and no words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dictation: Option<Dictation>,
+    /// The shell Settings > Terminal opens in a project's Terminal tab: one of [`TERMINAL_SHELLS`], never a path. Only the
+    /// person changes it, on the screen (`PERSON_SETTINGS`): it decides which program Faber starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_shell: Option<String>,
+    /// The terminal's text size in points, 10 to 24 (13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_font_size: Option<u8>,
+    /// How many lines the terminal keeps to scroll back, 200 to 20,000 (5,000). Each costs memory in the screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_scrollback: Option<u32>,
 }
 
 /// What the person set for dictation. Every field is optional: none follows the app's language and the PC.
@@ -2116,6 +2126,10 @@ impl Dictation {
     }
 }
 
+/// The shells the terminal setting offers: `auto` is PowerShell 7 when installed, else Windows PowerShell, and the person's
+/// own shell elsewhere.
+pub const TERMINAL_SHELLS: [&str; 8] = ["auto", "pwsh", "powershell", "cmd", "bash", "zsh", "fish", "sh"];
+
 /// A fresh grants epoch: 244 random bits as hex.
 pub fn new_epoch() -> String {
     format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
@@ -2164,6 +2178,18 @@ impl Settings {
         self.see_other_windows.unwrap_or(false)
     }
 
+    pub fn terminal_shell(&self) -> String {
+        self.terminal_shell.clone().filter(|shell| TERMINAL_SHELLS.contains(&shell.as_str())).unwrap_or_else(|| "auto".into())
+    }
+
+    pub fn terminal_font_size(&self) -> u8 {
+        self.terminal_font_size.unwrap_or(13).clamp(10, 24)
+    }
+
+    pub fn terminal_scrollback(&self) -> u32 {
+        self.terminal_scrollback.unwrap_or(5000).clamp(200, 20_000)
+    }
+
     pub fn programs_out_of_reach(&self) -> Vec<String> {
         self.programs_out_of_reach.clone().unwrap_or_else(|| DEFAULT_OUT_OF_REACH.iter().map(|p| p.to_string()).collect())
     }
@@ -2182,6 +2208,9 @@ impl Settings {
             stronger_when_stuck: Some(self.stronger_when_stuck()),
             see_other_windows: Some(self.see_other_windows()),
             programs_out_of_reach: Some(self.programs_out_of_reach()),
+            terminal_shell: Some(self.terminal_shell()),
+            terminal_font_size: Some(self.terminal_font_size()),
+            terminal_scrollback: Some(self.terminal_scrollback()),
             ..self
         }
     }
@@ -2659,7 +2688,7 @@ mod tests {
         assert_eq!(programs, Some(serde_json::json!(DEFAULT_OUT_OF_REACH)), "the key's list starts with the default programs");
         assert_eq!(
             shown,
-            serde_json::json!({ "userHooks": false, "permissions": "dontAsk", "notifications": true, "notificationSound": true, "keepAwake": true, "resumeInterrupted": true, "autostart": false, "strongerWhenStuck": false, "seeOtherWindows": false })
+            serde_json::json!({ "userHooks": false, "permissions": "dontAsk", "notifications": true, "notificationSound": true, "keepAwake": true, "resumeInterrupted": true, "autostart": false, "strongerWhenStuck": false, "seeOtherWindows": false, "terminalShell": "auto", "terminalFontSize": 13, "terminalScrollback": 5000 })
         );
         let mine = Settings { keep_awake: Some(false), language: Some("de".into()), ..Settings::default() };
         assert_eq!(serde_json::to_value(&mine).unwrap(), serde_json::json!({ "keepAwake": false, "language": "de" }));

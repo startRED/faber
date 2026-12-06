@@ -501,6 +501,10 @@ export type RunAppView =
   | { phase: 'running'; url: string }
   | { phase: 'notice'; reason: string; output: string }
   | { phase: 'stopFailed'; output: string };
+/** What the project's dev server printed last (plain text, at most 20 lines) and since when it runs (Unix ms); empty when it never ran. */
+/** What opening the person's terminal answers: the shell's name, its folder and what it printed before (for a repaint). */
+export interface TerminalOpened { shell: string; cwd: string; replay: string; fresh: boolean }
+export interface RunAppOutput { text: string; since: number; command: string }
 /** The tokens a conversation's own agent holds, and the window they are counted against. */
 export interface ContextFill {
   used: number;
@@ -718,6 +722,10 @@ export type WebSearch = 'off' | 'cached' | 'live';
 export type ReasoningSummary = 'default' | 'auto' | 'concise' | 'detailed' | 'none';
 export type ReplyStyle = 'default' | 'short' | 'explained' | 'own';
 export interface Settings {
+  /** The shell of the Terminal tab: `auto` or one name of a fixed list. */
+  terminalShell?: string;
+  terminalFontSize?: number;
+  terminalScrollback?: number;
   defaultModel?: Choice;
   blockedHosts?: string[];
   appearance?: Appearance;
@@ -1150,6 +1158,9 @@ export interface AgentAsk { id: string; conversation: string; label: 'organize' 
 
 export type AppEvent =
   | { type: 'lagged' }
+  /** What the person's own terminal printed; sent to the window alone. */
+  | { type: 'terminal'; conversationId: string; data: string }
+  | { type: 'terminalExit'; conversationId: string; code?: number | null }
   | { type: 'asks'; asks: AgentAsk[] }
   /** An agent's `show_panel`: a Settings section or the Catalog to open. */
   | { type: 'showPanel'; panel: string }
@@ -1578,6 +1589,13 @@ export const api = {
   runAppStart: (id: string) => invoke<RunAppView>('run_app_start', { id }),
   runAppConfirm: (id: string, seen: string) => invoke<RunAppView>('run_app_confirm', { id, seen }),
   runAppStatus: (id: string) => invoke<RunAppView>('run_app_status', { id }),
+  runAppOutput: (id: string) => invoke<RunAppOutput>('run_app_output', { id }),
+  terminalOpen: (id: string, cols: number, rows: number) => invoke<TerminalOpened>('terminal_open', { id, cols, rows }),
+  terminalWrite: (id: string, data: string) => invoke<void>('terminal_write', { id, data }),
+  terminalResize: (id: string, cols: number, rows: number) => invoke<void>('terminal_resize', { id, cols, rows }),
+  terminalDetach: (id: string) => invoke<void>('terminal_detach', { id }),
+  terminalClose: (id: string) => invoke<void>('terminal_close', { id }),
+  terminalStatus: (id: string) => invoke<boolean>('terminal_status', { id }),
   runAppStop: (id: string) => invoke<RunAppView>('run_app_stop', { id }),
   projectGoals: (projectId: string) => invoke<GoalsView>('project_goals', { projectId }),
   projectGoalsAuto: (projectId: string, on: boolean) => invoke<GoalsView>('project_goals_auto', { projectId, on }),

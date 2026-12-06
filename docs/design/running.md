@@ -15,6 +15,7 @@ See the [product map](../product-map.md) and [layout](layout.md) for data and wi
   A stop failure says so on its row and leaves retry available; an acknowledgement waits for the AI's end event.
   Finished rows leave when the conversation's turn ends, or immediately when they finish after it. The list updates
   by events, with no polling, new motion, console or terminal; closing the view releases its output elements.
+- The Terminal tab sits between Changes and Running ([terminal](terminal.md)).
 - The Changes tab and stage button appear when a project has changes. The pane is a split view: the changed files
   on the left under a filter box (name, known counts, a "new" mark only when git says the file was added), the
   selected file's line-numbered patch on the right. The first file is selected when the pane opens; a click or

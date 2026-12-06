@@ -1,0 +1,221 @@
+import { createComponent } from 'solid-js';
+import { render } from 'solid-js/web';
+import { api, type BackgroundCommand, type Message, type RunAppView } from '../../ui/api.ts';
+import { t, useLanguage } from '../../ui/i18n.ts';
+import { Terminal } from '../../ui/Terminal.tsx';
+import { allowedLink, PENDING_MAX } from '../../ui/terminal-flow.ts';
+import type { TerminalHeard, TerminalLink } from '../../ui/terminal-link.ts';
+import { composeRuns } from '../../ui/terminal-runs.ts';
+import { check, deepEqual, equal, ok } from './check.ts';
+
+const command = (id: string, over: Partial<BackgroundCommand> = {}): BackgroundCommand => ({ id, conversationId: 'term', vendor: 'codex', command: 'npm test', started: 1, output: 'ok', state: 'done', stoppable: false, ...over });
+const reply = (over: Partial<Message> = {}): Message => ({ id: 'r', role: 'assistant', at: 1_000, text: 'done', ...over });
+
+check('terminal tab: the runs are composed from the server, the newest checks and the conversation\'s commands', () => {
+  const running: RunAppView = { phase: 'running', url: 'http://localhost:5173/' };
+  const rows = composeRuns({
+    view: running, output: 'ready', command: 'npm run dev', since: 5_000,
+    messages: [reply({ checks: { state: 'failed', passed: 1, failed: [{ command: 'npm test' }] } }), reply({ id: 's', at: 9_000, checks: { state: 'passed', passed: 3 } })],
+    background: [command('a', { started: 1 }), command('b', { started: 2, state: 'failed' })],
+  });
+  deepEqual(rows.map((row) => [row.id, row.state]), [['server', 'running'], ['checks', 'passed'], ['ai', 'failed']]);
+  equal(rows[0].command, 'npm run dev');
+  equal(rows[1].at, 9_000, 'the top says the state now, the older failure stays in the history');
+  equal(rows[2].count, 2);
+  deepEqual(composeRuns({ view: { phase: 'idle' }, output: '', command: '', since: 0, messages: [], background: [] }), [], 'a conversation that ran nothing lists nothing');
+  equal(composeRuns({ view: { phase: 'idle' }, output: 'old lines', command: 'npm run dev', since: 1, messages: [], background: [] })[0].state, 'stopped', 'an ended server keeps its last lines');
+  equal(composeRuns({ view: undefined, output: '', command: '', since: 0, messages: [], background: [command('r', { state: 'running', stoppable: true })] })[0].state, 'running');
+});
+
+check('terminal tab: lists the runs, shows the chosen output read-only and stops the server by its Stop', async () => {
+  useLanguage('en');
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const host = document.createElement('div');
+  document.body.append(host);
+  const before = { runAppStatus: api.runAppStatus, runAppOutput: api.runAppOutput, runAppStop: api.runAppStop, stopBackground: api.stopBackground };
+  const stopped: string[] = [];
+  api.runAppStatus = async () => ({ phase: 'running', url: 'http://localhost:5173/' });
+  api.runAppOutput = async () => ({ text: '<script>alert(1)</script>\nVITE ready', since: Date.now() - 60_000, command: 'npm run dev' });
+  api.runAppStop = async (id) => { stopped.push(id); return { phase: 'stopping' }; };
+  api.stopBackground = async () => {};
+  const opened: string[] = [];
+  const dispose = render(() => createComponent(Terminal, {
+    conversationId: 'term',
+    messages: [reply({ checks: { state: 'failed', passed: 2, failed: [{ command: 'npm run lint', lines: ['a.ts:3 unused import'] }] } })],
+    background: [command('mine', { state: 'running', stoppable: true }), command('other', { conversationId: 'elsewhere' })],
+    onPreview: (url) => opened.push(url),
+  }), host);
+  try {
+    await settle();
+    const rows = [...host.querySelectorAll<HTMLButtonElement>('.term-run')];
+    equal(rows.length, 3);
+    ok(rows[0].getAttribute('aria-label')!.startsWith('npm run dev, ' + t('terminal.state.running')), 'each run has a name and a state for a screen reader');
+    equal(rows[0].getAttribute('aria-current'), 'true', 'the server is chosen first');
+    const out = host.querySelector('.term-output')!;
+    equal(out.querySelector('script'), null, 'output is plain text');
+    ok(out.textContent!.includes('VITE ready'));
+    ok(host.textContent!.includes(t('terminal.readOnly')));
+    equal(host.querySelector('.term-detail input, .term-detail textarea'), null, 'a run of Faber takes no typing');
+    host.querySelector<HTMLButtonElement>('.term-actions .btn:not(.ghost)')!.click();
+    deepEqual(opened, ['http://localhost:5173/'], 'Open preview hands the address to the browser tab');
+    host.querySelector<HTMLButtonElement>('.term-actions .btn.ghost')!.click();
+    await settle();
+    deepEqual(stopped, ['term']);
+    const again = () => [...host.querySelectorAll<HTMLButtonElement>('.term-run')];
+    again()[1].click();
+    await settle();
+    ok(host.querySelector('.term-output')!.textContent!.includes('a.ts:3 unused import'), 'a failed check shows its first lines');
+    equal(host.querySelector('.term-actions'), null, 'Stop server only belongs to the server');
+    again()[2].click();
+    await settle();
+    equal(host.querySelectorAll('.term-ai li').length, 1, 'only this conversation\'s commands');
+    equal(host.querySelectorAll('.command-stop').length, 1);
+  } finally {
+    dispose(); host.remove(); Object.assign(api, before);
+  }
+});
+
+check('terminal tab: the interactive terminal loads its emulator on demand, types, pastes plain text, repaints and lets go of everything', async () => {
+  useLanguage('en');
+  const settle = (ms = 120) => new Promise((resolve) => setTimeout(resolve, ms));
+  const host = document.createElement('div');
+  host.style.cssText = 'width: 640px; height: 480px';
+  document.body.append(host);
+  const before = { runAppStatus: api.runAppStatus, runAppOutput: api.runAppOutput };
+  api.runAppStatus = async () => ({ phase: 'idle' });
+  api.runAppOutput = async () => ({ text: '', since: 0, command: '' });
+  const calls: string[] = [];
+  const typed: string[] = [];
+  let listener: ((heard: TerminalHeard) => void) | undefined;
+  let listening = 0;
+  let alive = false;
+  const link: TerminalLink = {
+    open: async (id, cols, rows) => { calls.push(`open ${id} ${cols > 0 && rows > 0 ? 'sized' : 'unsized'}`); alive = true; return { shell: 'PowerShell', cwd: 'x', replay: 'earlier output\r\n', fresh: true }; },
+    write: async (_id, data) => { typed.push(data); },
+    resize: async () => {},
+    detach: async (id) => { calls.push(`detach ${id}`); },
+    close: async (id) => { calls.push(`close ${id}`); alive = false; },
+    status: async () => alive,
+    hear: async (next) => { listener = next; listening++; return () => { listening--; listener = undefined; }; },
+  };
+  const dispose = render(() => createComponent(Terminal, { conversationId: 'term', messages: [], background: [], onPreview: () => {}, link, windows: true, settings: { shell: 'auto', fontSize: 13, scrollback: 500 } }), host);
+  try {
+    await settle();
+    equal(host.querySelector('.xterm'), null, 'no emulator exists before the person opens the terminal');
+    equal(calls.length, 0, 'the tab alone opens nothing');
+    host.querySelector<HTMLButtonElement>('.term-open')!.click();
+    await settle(400);
+    ok(host.querySelector('.xterm') !== null, 'the emulator appears once the person opens the terminal');
+    deepEqual(calls, ['open term sized']);
+    equal(listening, 1);
+    const rows = () => host.querySelector('.xterm-rows')?.textContent ?? '';
+    ok(rows().includes('earlier output'), 'the replay of what it printed is repainted');
+    listener!({ type: 'data', id: 'term', data: 'hello from the shell\r\n' });
+    listener!({ type: 'data', id: 'other', data: 'not mine\r\n' });
+    await settle();
+    ok(rows().includes('hello from the shell'), 'output is written to the screen');
+    ok(!rows().includes('not mine'), "another conversation's output is ignored");
+    const input = host.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')!;
+    equal(input.getAttribute('aria-label'), t('terminal.inputName'), 'the input has an accessible name');
+    input.focus();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', keyCode: 65, bubbles: true, cancelable: true }));
+    await settle();
+    ok(typed.join('').includes('a'), 'a typed key reaches the shell');
+    const data = new DataTransfer();
+    data.setData('text/plain', 'pa\u001bste');
+    host.querySelector('.term-emulator')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    await settle();
+    ok(typed.join('').includes('paste') && !typed.join('').includes('\u001b'), 'a paste is plain text: no escape character reaches the shell');
+    listener!({ type: 'exit', id: 'term', code: 0 });
+    await settle();
+    ok(rows().includes('ended'), 'the end of the shell is written on the screen');
+    ok(host.querySelector('.term-open') !== null, 'the person can open it again');
+    host.querySelector<HTMLButtonElement>('.term-open')!.click();
+    await settle(400);
+    host.querySelector<HTMLButtonElement>('.term-shell .btn.ghost')!.click();
+    await settle();
+    ok(calls.includes('close term'), 'Close terminal asks the engine to end the tree');
+    equal(host.querySelector('.xterm'), null, 'closing takes the emulator away');
+    equal(listening, 0, 'closing releases the listener');
+  } finally {
+    dispose(); host.remove(); Object.assign(api, before);
+  }
+  ok(calls.some((c) => c.startsWith('detach')), 'letting go of the emulator tells the engine the screen is gone, not the shell');
+});
+
+check('terminal tab: a terminal left open is found again on coming back, and choosing it repaints its output', async () => {
+  useLanguage('en');
+  const settle = (ms = 120) => new Promise((resolve) => setTimeout(resolve, ms));
+  const host = document.createElement('div');
+  host.style.cssText = 'width: 640px; height: 480px';
+  document.body.append(host);
+  const before = { runAppStatus: api.runAppStatus, runAppOutput: api.runAppOutput };
+  api.runAppStatus = async () => ({ phase: 'idle' });
+  api.runAppOutput = async () => ({ text: '', since: 0, command: '' });
+  const calls: string[] = [];
+  const link: TerminalLink = {
+    open: async (id) => { calls.push(`open ${id}`); return { shell: 'PowerShell', cwd: 'x', replay: 'what it printed before\r\n', fresh: false }; },
+    write: async () => {}, resize: async () => {}, detach: async () => {}, close: async () => {},
+    status: async () => true,
+    hear: async () => () => {},
+  };
+  const dispose = render(() => createComponent(Terminal, { conversationId: 'back', messages: [], background: [], onPreview: () => {}, link, windows: true }), host);
+  try {
+    await settle();
+    equal(host.querySelector('.xterm'), null, 'coming back shows the list first, with no emulator');
+    const rows = [...host.querySelectorAll<HTMLButtonElement>('.term-list .term-run')];
+    rows[rows.length - 1].click();
+    await settle(400);
+    ok(host.querySelector('.xterm') !== null, 'choosing the open terminal mounts the emulator');
+    ok((host.querySelector('.xterm-rows')?.textContent ?? '').includes('what it printed before'), 'its output is repainted');
+    deepEqual(calls, ['open back']);
+  } finally {
+    dispose(); host.remove(); Object.assign(api, before);
+  }
+});
+
+check('terminal tab: a link in the output opens only as a web page', () => {
+  equal(allowedLink('https://example.org/a?b=1'), 'https://example.org/a?b=1');
+  equal(allowedLink('http://localhost:5173/'), 'http://localhost:5173/');
+  for (const uri of ['file:///C:/Windows/System32/calc.exe', 'javascript:alert(1)', 'ms-settings:privacy', 'vscode://file/x', 'data:text/html,hi', '//host/share', 'C:/x.exe', 'not a link', '']) {
+    equal(allowedLink(uri), undefined, `${uri} never opens`);
+  }
+});
+
+check('terminal tab: output piled up past the cap is dropped whole and the engine\'s replay is painted again, never a cut of it', async () => {
+  useLanguage('en');
+  const settle = (ms = 120) => new Promise((resolve) => setTimeout(resolve, ms));
+  const host = document.createElement('div');
+  host.style.cssText = 'width: 640px; height: 480px';
+  document.body.append(host);
+  const before = { runAppStatus: api.runAppStatus, runAppOutput: api.runAppOutput };
+  api.runAppStatus = async () => ({ phase: 'idle' });
+  api.runAppOutput = async () => ({ text: '', since: 0, command: '' });
+  let opens = 0;
+  let listener: ((heard: TerminalHeard) => void) | undefined;
+  const link: TerminalLink = {
+    open: async () => ({ shell: 'PowerShell', cwd: 'x', replay: opens++ ? 'the replay after the flood\r\n' : 'first replay\r\n', fresh: opens === 1 }),
+    write: async () => {}, resize: async () => {}, detach: async () => {}, close: async () => {},
+    status: async () => false,
+    hear: async (next) => { listener = next; return () => { listener = undefined; }; },
+  };
+  const dispose = render(() => createComponent(Terminal, { conversationId: 'flood', messages: [], background: [], onPreview: () => {}, link, windows: true }), host);
+  try {
+    await settle();
+    host.querySelector<HTMLButtonElement>('.term-open')!.click();
+    await settle(400);
+    const rows = () => host.querySelector('.xterm-rows')?.textContent ?? '';
+    ok(rows().includes('first replay'));
+    // Five chunks in one turn, before a frame can draw any of them, are more than the screen holds.
+    for (let n = 0; n < 5; n++) listener!({ type: 'data', id: 'flood', data: `\u001b]0;${'t'.repeat(PENDING_MAX / 4)}` });
+    await settle(400);
+    equal(opens, 2, 'the replay was read again');
+    ok(rows().includes('the replay after the flood'), 'the screen shows what the engine kept');
+    ok(!rows().includes('first replay'), 'the emulator was reset, not written over');
+    listener!({ type: 'data', id: 'flood', data: 'and then more\r\n' });
+    await settle();
+    ok(rows().includes('and then more'), 'a cut escape sequence did not swallow what came after');
+  } finally {
+    dispose(); host.remove(); Object.assign(api, before);
+  }
+});

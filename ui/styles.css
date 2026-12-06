@@ -444,6 +444,66 @@ svg.i.sm { width: 14px; height: 14px; }
 .command-line, .command-output { margin: 0; font-family: var(--font-data); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .command-output { color: var(--ink-2); }
 .command-row .bad { margin: 0; }
+/* The Terminal tab: the runs on the left, the chosen run's read-only output beside them (wrapping under them when narrow). */
+.rc-body.terminal-view { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; padding-top: 12px; }
+.term-list { flex: 1 1 170px; min-width: 0; display: grid; gap: 4px; }
+.term-list ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.term-label { margin: 0 0 4px; padding-inline: 8px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: 500; }
+.term-run { width: 100%; min-height: var(--h-md); display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); text-align: left; transition: background var(--dur-fast) var(--ease); }
+.term-run:is(:hover, .on) { background: var(--s2); }
+.term-run:active { transition: none; background: var(--s3); }
+.term-run-text { min-width: 0; display: grid; gap: 1px; font-size: var(--fs-sm); }
+.term-run-text b { font-weight: 500; overflow-wrap: anywhere; }
+.term-mark { flex: none; width: 16px; display: grid; place-items: center; color: var(--ink-3); }
+.term-mark i { width: 7px; height: 7px; border-radius: var(--r-pill); background: var(--ink-2); }
+.term-mark[data-state='passed'] { color: var(--accent-text); }
+.term-mark[data-state='failed'] { color: var(--danger); }
+.term-mark[data-state='running'] i { background: var(--accent); }
+.term-detail { flex: 3 1 260px; min-width: 0; display: grid; gap: 10px; align-content: start; }
+.term-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; justify-content: space-between; }
+.term-head-text { min-width: 0; display: grid; gap: 2px; }
+.term-head-text code { font-family: var(--font-data); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.term-head-text .side-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.term-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.term-actions .bad { flex-basis: 100%; margin: 0; }
+.term-output { margin: 0; max-height: 60vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--s1); color: var(--ink-2); font-family: var(--font-data); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+.term-checks, .term-ai { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.term-ai li { display: grid; gap: 6px; }
+.term-ai-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.term-ai-head .command-stop { margin-left: auto; }
+.term-label-gap { margin-top: 12px; }
+.term-open { width: 100%; justify-content: flex-start; }
+.term-dot { display: inline-block; width: 6px; height: 6px; margin-left: 4px; border-radius: var(--r-pill); background: var(--accent); }
+.term-shell { gap: 8px; }
+/* The emulator fills the column; its own sheet (`@xterm/xterm/css/xterm.css`) loads with it. The colours come from the look's tokens. */
+.term-emulator { min-width: 0; height: min(60vh, 520px); padding: 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--s1); overflow: hidden; }
+.term-emulator .xterm { height: 100%; position: relative; cursor: text; user-select: none; outline: none; }
+.xterm .xterm-helpers { position: absolute; top: 0; z-index: 5; }
+.xterm .xterm-helper-textarea { position: absolute; left: -9999em; top: 0; width: 0; height: 0; padding: 0; border: 0; margin: 0; opacity: 0; z-index: -5; overflow: hidden; resize: none; white-space: nowrap; }
+.xterm .composition-view { display: none; position: absolute; z-index: 1; white-space: nowrap; background: var(--s2); color: var(--ink); }
+.xterm .composition-view.active { display: block; }
+.xterm .xterm-viewport { position: absolute; inset: 0; overflow-y: scroll; cursor: default; background: transparent; }
+.xterm .xterm-screen { position: relative; }
+.xterm-char-measure-element { display: inline-block; visibility: hidden; position: absolute; top: 0; left: -9999em; line-height: normal; }
+.xterm.enable-mouse-events { cursor: default; }
+.xterm .xterm-accessibility:not(.debug), .xterm .xterm-message { position: absolute; inset: 0; z-index: 10; color: transparent; pointer-events: none; }
+.xterm .xterm-accessibility-tree { font-family: var(--font-data); user-select: text; white-space: pre; }
+.xterm .xterm-accessibility-tree > div { transform-origin: left; width: fit-content; }
+.xterm .live-region { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.xterm-dim { opacity: 1 !important; }
+.xterm-underline-1 { text-decoration: underline; }
+.xterm-underline-2 { text-decoration: double underline; }
+.xterm-underline-3 { text-decoration: wavy underline; }
+.xterm-underline-4 { text-decoration: dotted underline; }
+.xterm-underline-5 { text-decoration: dashed underline; }
+.xterm-overline { text-decoration: overline; }
+.xterm-strikethrough { text-decoration: line-through; }
+.xterm-screen .xterm-decoration-container .xterm-decoration { z-index: 6; position: absolute; }
+.xterm .xterm-scrollable-element > .scrollbar { cursor: default; }
+.xterm .xterm-scrollable-element > .scrollbar > .slider { background: var(--ink-3); opacity: .4; border-radius: var(--r-pill); }
+.xterm .xterm-scrollable-element > .scrollbar > .slider:hover { opacity: .7; }
+.xterm .xterm-scrollable-element > .invisible { opacity: 0; pointer-events: none; }
+.xterm .xterm-scrollable-element > .shadow { display: none; }
 .changes-view { min-width: 0; }
 .changes-head { flex-wrap: wrap; }
 .changes-review { order: 4; display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }

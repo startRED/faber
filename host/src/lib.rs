@@ -353,6 +353,12 @@ impl Wiring {
     pub fn emitter(&self) -> Emit {
         let (shell, feed, events) = (self.shell.clone(), self.feed.clone(), self.events.clone());
         Arc::new(move |event: AppEvent| {
+            // What the person's terminal prints is for the window alone: no tray rule reads it and no subscriber of the
+            // command line or of an AI hears it.
+            if matches!(event, AppEvent::Terminal { .. } | AppEvent::TerminalExit { .. }) {
+                shell.emit(&serde_json::to_value(&event).unwrap_or(Value::Null));
+                return;
+            }
             shell.heard(&event);
             let event = match event {
                 AppEvent::Settings { settings } => AppEvent::Settings { settings: shell.shown_settings(settings) },

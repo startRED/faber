@@ -44,6 +44,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/looks.md](design/looks.md) | Themes, presets, colour, type, motion, the one grammar, idle cost, effects |
 | [design/scenes.md](design/scenes.md) | Static drawings for empty screens and first run |
 | [design/brand.md](design/brand.md) | The mark, the app icon, empty states, brand rules |
+| [design/terminal.md](design/terminal.md) | The Terminal tab: the project's runs (server, checks, the AI's commands) read-only, then the person's own interactive shell and its command contract |
 | [design/icons.md](design/icons.md) | The drawing of each kind of step and each state, and who is speaking: when a screen needs a picture for one |
 | [design/homes.md](design/homes.md) | Chat and project homes, including recent conversations |
 | [design/answer-line.md](design/answer-line.md) | The line under an answer: its buttons, hover bar, the reply's state and why it stopped |

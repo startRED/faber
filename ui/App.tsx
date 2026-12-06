@@ -40,6 +40,7 @@ import { FirstReceipt, LookStep, StorageQuestion } from './FirstRun.tsx';
 import { keepFocusIn } from './focus.ts';
 import { Icon } from './Glyphs.tsx';
 import { failureText, lang, t, templates, useLanguage } from './i18n.ts';
+import { terminalIsOpen } from './terminal-state.ts';
 import { keysOf, pressed, pressedAny, SHORTCUTS } from './keys.ts';
 import { homeHints } from './idle.ts';
 import { createFileDrop } from './drop.ts';
@@ -221,7 +222,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   onCleanup(clearSearch);
   const [changesOpen, setChangesOpen] = createSignal<string>();
-  const [backgroundOpen, setBackgroundOpen] = createSignal(false);
+  // The column's slot for the AI's commands (true) or for the Terminal tab ('terminal'): one signal, so every place that clears the side views clears both.
+  const [backgroundOpen, setBackgroundOpen] = createSignal<boolean | 'terminal'>(false);
   // A stable key avoids reading git on every streamed token; a turn ending reads the list again.
   const changesKey = createMemo(() => {
     const c = current();
@@ -894,6 +896,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (openedVisual() && openedVisual()!.conversationId !== id) showVisual(undefined);
     if (openedAside() && openedAside()!.conversationId !== id) showAside(undefined);
     if (changesOpen() !== id) setChangesOpen(undefined);
+    if (backgroundOpen() === 'terminal' && current()?.area !== 'project') setBackgroundOpen(false);
     if (openedFile()) showFile(undefined);
     // Only a view that is open goes: these signals notify on every write, and a write would cancel the column's exit.
     if (openedDetails() && openedDetails() !== id) showDetails(undefined);
@@ -1948,6 +1951,38 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (conversation?.id !== place().id || conversation?.area !== 'project') return undefined;
     return conversation.copy?.branch || conversation.workingFolder || conversation.copy?.path;
   };
+  const openCommandSlot = (slot: true | 'terminal') => {
+    showAgent(undefined);
+    showSite(undefined);
+    showVisual(undefined);
+    showAside(undefined);
+    showFile(undefined);
+    showDetails(undefined);
+    showMap(undefined);
+    setChangesOpen(undefined);
+    setBackgroundOpen(slot);
+    if (!byUser()) {
+      closeSide(false);
+      setByUser(true);
+    }
+    queueMicrotask(() => column?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus());
+  };
+  const openTerminalTab = () => {
+    openCommandSlot('terminal');
+    if (!colShown()) openColumn(true);
+  };
+  const terminalView = () => {
+    const c = current();
+    if (!c || backgroundOpen() !== 'terminal' || c.id !== place().id || c.area !== 'project') return undefined;
+    const id = c.id;
+    return {
+      conversationId: id,
+      messages: c.messages,
+      onPreview: (url: string) => void api.siteOpen(id, url).then(() => showSite({ conversationId: id, url, title: '' })).catch(() => {}),
+      settings: { shell: state().settings.terminalShell ?? 'auto', fontSize: state().settings.terminalFontSize ?? 13, scrollback: state().settings.terminalScrollback ?? 5000 },
+      windows: isWindows,
+    };
+  };
   const runningColumn = () => (
     <Running
       items={items()}
@@ -1963,23 +1998,11 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       projects={state().projects}
       conversations={state().conversations}
       background={state().background?.items ?? []}
-      commands={backgroundOpen()}
-      onCommands={() => {
-        showAgent(undefined);
-        showSite(undefined);
-        showVisual(undefined);
-        showAside(undefined);
-        showFile(undefined);
-        showDetails(undefined);
-        showMap(undefined);
-        setChangesOpen(undefined);
-        setBackgroundOpen(true);
-        if (!byUser()) {
-          closeSide(false);
-          setByUser(true);
-        }
-        queueMicrotask(() => column?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus());
-      }}
+      commands={backgroundOpen() === true}
+      onCommands={() => openCommandSlot(true)}
+      terminal={terminalView()}
+      onTerminalTab={current()?.id === place().id && current()?.area === 'project' ? () => openCommandSlot('terminal') : undefined}
+      terminalOpen={terminalIsOpen(current()?.id)}
       modal={trapped()}
       onOpen={openRunning}
       onDetails={(item) => void openRunning(item)?.then(() => {
@@ -2622,6 +2645,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         onSidebar={paletteShell() ? toggleSidebar : undefined}
         onBrowser={paletteShell() && !catalogOpen() && canBrowse() ? () => void toggleSite() : undefined}
         onChanges={paletteShell() && !catalogOpen() && current()?.id === place().id && hasChanges() ? toggleChanges : undefined}
+        onTerminal={paletteShell() && !catalogOpen() && current()?.id === place().id && current()?.area === 'project' ? openTerminalTab : undefined}
         onModel={paletteShell() && !catalogOpen() && !trapped() && !sideOverlay() && modelChip() ? () => openModelMenu() : undefined}
       />
       <Shortcuts enabled={!step() && !setupOpen() && !tourOpen() && !notesOpen()} />

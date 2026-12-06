@@ -34,6 +34,8 @@ pub mod settings;
 pub mod setup;
 pub mod shell;
 pub mod streaming;
+#[cfg(windows)]
+pub mod terminal;
 pub mod thread_order;
 pub mod thread_scroll;
 pub mod ux_audit;
@@ -88,6 +90,8 @@ pub fn all() -> Vec<Scenario> {
         .chain(thread_scroll::scenarios())
         .chain(ux_audit::scenarios())
         .chain(sentinel::scenarios());
+    #[cfg(windows)]
+    let all = all.chain(terminal::scenarios());
     let all = all.chain(visual_network::scenarios()).chain([local_media::scenario(), reply_media::scenario()]);
     #[cfg(windows)]
     let all = all.chain(browser_pane::scenarios());
@@ -158,6 +162,8 @@ pub const SOLO: &[(&str, &str)] = &[
     (browser_pane::PREVIEW, "physical hidden-window resizing for native browser photographs"),
     #[cfg(windows)]
     (browser_pane::INTERRUPT, "physical hidden-window resizing and active layout transition"),
+    #[cfg(windows)]
+    (terminal::NAME, "memory and processor of the app's tree with and without a real shell"),
     #[cfg(windows)]
     (control_walk::WINDOW, "native window maximize, restore and close state"),
     ("reading: a real restart preserves an old reading point within the memory budget", "processor, memory"),

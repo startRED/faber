@@ -952,7 +952,31 @@ fn owned_job(pid: u32, job: win32job::Job) -> io::Result<Containment> {
 
 #[cfg(unix)]
 fn join_job(child: &Child) -> io::Result<Containment> {
-    let pid = child.id().ok_or_else(|| io::Error::other("the process already ended"))?;
+    group_of(child.id().ok_or_else(|| io::Error::other("the process already ended"))?)
+}
+
+/// Holds a process a pseudo-terminal started (the person's own shell) the way a CLI is held: Windows puts it in a job that
+/// kills everything in it when closed, Unix owns its process group (the pty makes the shell a session leader, so the group
+/// is its pid). `handle` is the process handle on Windows and unused elsewhere.
+pub fn contain_pty(pid: u32, handle: Option<isize>) -> io::Result<Containment> {
+    #[cfg(windows)]
+    {
+        let handle = handle.ok_or_else(|| io::Error::other("the process has no handle"))?;
+        let mut limits = win32job::ExtendedLimitInfo::new();
+        limits.limit_kill_on_job_close();
+        let job = win32job::Job::create_with_limit_info(&limits).map_err(io::Error::other)?;
+        job.assign_process(handle).map_err(io::Error::other)?;
+        owned_job(pid, job)
+    }
+    #[cfg(unix)]
+    {
+        let _ = handle;
+        group_of(pid)
+    }
+}
+
+#[cfg(unix)]
+fn group_of(pid: u32) -> io::Result<Containment> {
     let started_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_micros() as u64).max(1);
     // A short command can exit before this query; its group remains owned and an unknown root excludes nothing.
     let root = faber_winproc::process_tree::group_process_identity(pid, pid).ok();
