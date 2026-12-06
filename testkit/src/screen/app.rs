@@ -135,10 +135,6 @@ pub fn scenarios() -> Vec<Scenario> {
             name: "conversation changes: thirty 3990-line files stay within the memory budget while switching and after closing",
             run: changes_memory,
         },
-        Scenario {
-            name: "commit from changes: the ticked files are committed on the copy's branch after the repository's own hook",
-            run: commit_from_changes,
-        },
         Scenario { name: "visual answers: pane memory before opening, while open and after closing", run: visual_answers_pane_memory },
         Scenario {
             name: "visual answers: one open frame stays within the memory budget while switching versions and after closing",
@@ -1288,94 +1284,6 @@ fn changes_memory(ctx: &mut Ctx) -> Result {
     );
     ctx.notes.push(numbers.clone());
     ensure(peak <= BUDGET_MB && closed <= BUDGET_MB, || format!("{numbers}; over the {BUDGET_MB} MB budget"))
-}
-
-/// The person picks files in the Changes tab and saves a commit: git, with its own hook, makes it on the copy's branch.
-fn commit_from_changes(ctx: &mut Ctx) -> Result {
-    let fixture = super::projects_ui::fixture(ctx)?;
-    let repo = ctx.sb.sandbox.join("repo");
-    let copy = ctx.sb.data.join("copies/changed-project");
-    std::fs::create_dir_all(copy.parent().ok_or("the copy has no parent")?).map_err(|e| e.to_string())?;
-    let git = faber_engine::cli::find_cli("git").ok_or("git is unavailable")?;
-    let program = git.command;
-    super::projects::git(
-        &program,
-        &repo,
-        &["worktree", "add", "-b", "faber/commit-local", copy.to_str().ok_or("the copy path is not UTF-8")?],
-    )?;
-    let owner_before = super::projects::git(&program, &repo, &["rev-parse", "refs/heads/owner"])?;
-    let mut tools = vec![];
-    for name in ["a.txt", "b.txt", "c.txt"] {
-        std::fs::write(copy.join(name), "one\n").map_err(|e| e.to_string())?;
-        tools.push(json!({ "id": format!("edit-{name}"), "name": "Write", "input": { "file_path": name }, "ok": true }));
-    }
-    let mut recorded: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(ctx.paths.fixtures.join("conversation-changes.json")).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
-    let conversation = &mut recorded["conversation"];
-    conversation["projectId"] = json!("demo");
-    conversation["messages"][1]["tools"] = json!(tools);
-    conversation["copy"] = json!({
-        "root": repo.to_string_lossy(), "path": copy.to_string_lossy(),
-        "branch": "faber/commit-local", "base": "refs/heads/owner"
-    });
-    let folder = ctx.sb.data.join("conversations");
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    std::fs::write(folder.join("changed-project.json"), conversation.to_string()).map_err(|e| e.to_string())?;
-
-    let mut launch = claude_chat(ctx);
-    launch.git_bin = fixture.git_bin;
-    let mut app = ctx.launch(launch)?;
-    let projects = app.page.named("button", "area.projects")?.exact();
-    app.page.click(&projects)?;
-    app.page.click(&css(".prow .item").has_text("Demo"))?;
-    app.page.click(&css(".proj-chats .item").has_text("Update the greeting"))?;
-    app.page.click(&css(".topbar .pane-changes"))?;
-    let ticks = css(".change-list input.change-tick");
-    app.page.wait_count(&ticks, 3)?;
-    // c.txt (the last row) stays out of the commit.
-    app.page.click(&css(".change-list li:nth-child(3) input.change-tick"))?;
-    let two = app.page.text_with("changes.included", &json!({ "n": 2 }), None)?;
-    same(app.page.inner_text(&css(".commit-included"))?.contains(&two), true, "the footer counts the two ticked files")?;
-    let open = app.page.named("button", "commit.open")?;
-    app.page.click(&open)?;
-    let subject = css(".commit-box input.field");
-    app.page.fill(&subject, "fix: save two files")?;
-    app.page.press_on(&subject, "Control+Enter")?;
-    app.page.wait_visible(&css(".commit-saved"))?;
-    same(
-        super::projects::git(&program, &copy, &["log", "-1", "--format=%s"])?,
-        "fix: save two files".to_string(),
-        "the message the person wrote",
-    )?;
-    let taken = super::projects::git(&program, &copy, &["show", "--name-only", "--format=", "HEAD"])?;
-    same(taken.replace("\r\n", "\n"), "a.txt\nb.txt".to_string(), "only the ticked files are in the commit")?;
-    same(
-        super::projects::git(&program, &copy, &["rev-parse", "--abbrev-ref", "HEAD"])?,
-        "faber/commit-local".to_string(),
-        "on the copy's own branch",
-    )?;
-    same(super::projects::git(&program, &copy, &["status", "--porcelain"])?, "?? c.txt".to_string(), "the unticked file is untouched")?;
-    same(super::projects::git(&program, &repo, &["rev-parse", "refs/heads/owner"])?, owner_before, "the person's own branch did not move")?;
-    // The committed files leave the choice; the one left can be saved too, but the repository's own hook refuses first.
-    app.page.wait_count(&ticks, 1)?;
-    std::fs::write(repo.join(".git/hooks/pre-commit"), "#!/bin/sh\necho 'lint says no' >&2\nexit 1\n").map_err(|e| e.to_string())?;
-    app.page.click(&open)?;
-    app.page.fill(&subject, "fix: the last file")?;
-    app.page.press_on(&subject, "Control+Enter")?;
-    app.page.wait_visible(&css(".commit-error"))?;
-    same(app.page.inner_text(&css(".commit-error"))?.contains("lint says no"), true, "the hook's own words reach the person")?;
-    same(
-        super::projects::git(&program, &copy, &["log", "-1", "--format=%s"])?,
-        "fix: save two files".to_string(),
-        "a refused hook makes no commit",
-    )?;
-    std::fs::remove_file(repo.join(".git/hooks/pre-commit")).map_err(|e| e.to_string())?;
-    app.page.press_on(&subject, "Control+Enter")?;
-    app.page.wait_visible(&css(".commit-saved"))?;
-    app.page.wait_count(&ticks, 0)?;
-    same(super::projects::git(&program, &copy, &["status", "--porcelain"])?, String::new(), "everything is saved")?;
-    ctx.shot(&mut app, "commit-from-changes")
 }
 
 // Weak references prove DOM disposal; process identities and working sets show Chromium's delayed teardown separately.

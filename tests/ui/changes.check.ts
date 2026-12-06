@@ -543,7 +543,7 @@ check('conversation changes: a long diff mounts only the lines near the view and
   try {
     await settle();
     ok(lines().length > 0 && lines().length < 300, `only a window is mounted: ${lines().length}`);
-    ok(lines()[0]!.textContent!.startsWith(t('file.lines', { from: 1, to: 3989 })), 'the first line (the block bar with its range) is mounted at the top');
+    equal(lines()[0]!.textContent, '@@ -0,0 +1,3989 @@', 'the first line is mounted at the top');
     host.scrollTop = host.scrollHeight;
     await settle();
     ok(lines().length < 300, `still a window at the end: ${lines().length}`);
@@ -551,7 +551,7 @@ check('conversation changes: a long diff mounts only the lines near the view and
     equal(lines().at(-1)!.dataset.after, '3989');
     host.scrollTop = 0;
     await settle();
-    ok(lines()[0]!.textContent!.startsWith(t('file.lines', { from: 1, to: 3989 })), 'and back at the top the first line returns');
+    equal(lines()[0]!.textContent, '@@ -0,0 +1,3989 @@', 'and back at the top the first line returns');
   } finally {
     dispose(); host.remove(); api.changePatch = before;
   }

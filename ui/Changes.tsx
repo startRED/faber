@@ -1,28 +1,10 @@
-import { createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
+import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { api, type FileChange } from './api.ts';
 import { Breakable, Delta } from './AgentChat.tsx';
-import { CommitBox } from './CommitBox.tsx';
-import { PAGE_PICK, type PagePick } from './Composer.tsx';
 import { Icon } from './Glyphs.tsx';
-import { failureText, t } from './i18n.ts';
+import { t } from './i18n.ts';
 
-/** One line of a patch. A `@@` line carries the block it opens: the lines it covers after the change and what git printed beside it. */
-type PatchLine = { text: string; kind: string; before?: number; after?: number; block?: { first: number; last: number; context: string } };
-
-/** What the Changes pane knows of the conversation for saving a commit and comparing: absent for a conversation with no copy. */
-export interface CommitSetup {
-  /** The branch the copy was made from, named in the "everything since" label. */
-  base?: string;
-  /** The last reply's id, whose changes "this request" shows. */
-  message?: string;
-  /** The conversation's own branch, named once a commit is saved. */
-  branch?: string;
-  /** A commit was saved: the file list is read again. */
-  onSaved: () => void;
-}
-
-const rangeOf = (block: { first: number; last: number }) => (block.first === block.last ? t('file.line', { line: block.first }) : t('file.lines', { from: block.first, to: block.last }));
-const labelOf = (block: { first: number; last: number; context: string }) => (block.context ? `${rangeOf(block)} · ${block.context}` : rangeOf(block));
+type PatchLine = { text: string; kind: string; before?: number; after?: number };
 
 /** Above this many lines a patch is drawn in a window; below it every line is mounted. */
 const WINDOWED = 400;
@@ -31,24 +13,14 @@ const SPARE = 60;
 
 function rows(lines: PatchLine[], from: number, to: number) {
   const fragment = document.createDocumentFragment();
-  lines.slice(from, to).forEach((line, i) => {
+  for (const line of lines.slice(from, to)) {
     const row = document.createElement('span');
     row.className = line.kind ? `patch-line ${line.kind}` : 'patch-line';
     if (line.before !== undefined) row.dataset.before = String(line.before);
     if (line.after !== undefined) row.dataset.after = String(line.after);
-    row.textContent = line.block ? labelOf(line.block) : line.text || ' ';
-    if (line.block) {
-      // The block's bar: its lines, and the one control that puts the block in the message field.
-      const comment = document.createElement('button');
-      comment.type = 'button';
-      comment.className = 'patch-comment';
-      comment.dataset.at = String(from + i);
-      comment.textContent = t('changes.comment');
-      comment.setAttribute('aria-label', `${t('changes.comment')}: ${rangeOf(line.block)}`);
-      row.append(comment);
-    }
+    row.textContent = line.text || ' ';
     fragment.append(row);
-  });
+  }
   return fragment;
 }
 
@@ -62,12 +34,7 @@ function clips(from: HTMLElement) {
 /** The patch lines are static, so they are made once as plain nodes (no effect or closure per line). A long patch keeps only the
  * lines in or near the view mounted, between two paddings that stand for the rest: 4,000 lines stay light on memory (R125).
  * shortcut: the browser's own find sees only the mounted lines, and rows are one fixed height, so a line never wraps. */
-function fill(pre: HTMLElement, lines: PatchLine[], comment: (at: number) => void) {
-  // One listener for every bar, mounted or not yet: the rows of a long patch come and go with the window.
-  pre.addEventListener('click', (event) => {
-    const at = (event.target as Element).closest<HTMLElement>('button[data-at]')?.dataset.at;
-    if (at !== undefined) comment(Number(at));
-  });
+function fill(pre: HTMLElement, lines: PatchLine[]) {
   if (lines.length <= WINDOWED) return void pre.append(rows(lines, 0, lines.length));
   pre.classList.add('windowed');
   pre.append(rows(lines, 0, 1));
@@ -103,78 +70,37 @@ function windowed(pre: HTMLElement, lines: PatchLine[]) {
   onCleanup(() => { watch.disconnect(); removeEventListener('scroll', update, { capture: true }); });
 }
 
-/** The numbered lines of a patch from its first block on, each block's bar included. */
-function parse(raw: string[]): PatchLine[] {
-  const start = raw.findIndex((text) => text.startsWith('@@ '));
-  if (start < 0) return [];
-  let before = 0;
-  let after = 0;
-  return raw.slice(start).map((text) => {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@ ?(.*)$/.exec(text);
-    if (hunk) {
-      before = Number(hunk[1]);
-      after = Number(hunk[2]);
-    }
-    const kind = hunk ? 'hunk' : text.startsWith('+') ? 'add' : text.startsWith('-') ? 'del' : '';
-    const numbered = !hunk && !text.startsWith('\\');
-    const block = hunk ? { first: after, last: Math.max(after, after + (hunk[3] === undefined ? 1 : Number(hunk[3])) - 1), context: hunk[4]!.trim() } : undefined;
-    return { text, kind, block, before: numbered && kind !== 'add' ? before++ : undefined, after: numbered && kind !== 'del' ? after++ : undefined };
-  });
-}
-
-/** A block as the message field takes it: where it is, then its lines as a diff. At most 200 lines, so one block stays small. */
-function blockText(path: string, lines: PatchLine[], at: number) {
-  const end = lines.findIndex((line, i) => i > at && line.block);
-  const body = lines.slice(at, end < 0 ? undefined : end).slice(0, 200).map((line) => line.text).join('\n');
-  return `${t('changes.commentAbout', { path, range: rangeOf(lines[at]!.block!) })}\n\`\`\`diff\n${body}\n\`\`\`\n`;
-}
-
-/** The patch lines in their pre. A bar's "comment" gives the block to `comment`. */
-function Diff(props: { path: string; lines: PatchLine[]; comment: (name: string, block: string) => void }) {
-  return <pre class="change-patch numbered-patch" tabindex="0" ref={(pre) => fill(pre, props.lines, (at) => props.comment(`${props.path} · ${rangeOf(props.lines[at]!.block!)}`, blockText(props.path, props.lines, at)))} />;
-}
-
 /** Mounted only while the file is open, so closing it releases its patch and its lines. */
-function Patch(props: { id: string; file: FileChange; comment: (name: string, block: string) => void }) {
+function Patch(props: { id: string; file: FileChange }) {
   const [patch, { refetch }] = createResource(() => props.file.path, (path) => api.changePatch(props.id, path).catch(() => ({ text: '', tooLarge: false, binary: false, error: 'error.changes.read' })));
-  const lines = createMemo(() => parse((patch()?.text ?? '').replace(/\n$/, '').split('\n')));
+  const lines = createMemo(() => {
+    const text = patch()?.text ?? '';
+    const start = /^@@ /m.exec(text)?.index ?? -1;
+    if (start < 0) return [];
+    let before = 0;
+    let after = 0;
+    return text.slice(start).replace(/\n$/, '').split('\n').map((text) => {
+      const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
+      if (hunk) {
+        before = Number(hunk[1]);
+        after = Number(hunk[2]);
+      }
+      const kind = hunk ? 'hunk' : text.startsWith('+') ? 'add' : text.startsWith('-') ? 'del' : '';
+      const numbered = !hunk && !text.startsWith('\\');
+      return { text, kind, before: numbered && kind !== 'add' ? before++ : undefined, after: numbered && kind !== 'del' ? after++ : undefined };
+    });
+  });
   return (
     <Show when={!patch.loading} fallback={<p class="side-meta" role="status">{t('changes.loading')}</p>}>
       <Show when={!patch()?.error} fallback={<><p class="side-meta" role="status">{t('error.changes.read')}</p><button class="btn ghost" onClick={() => void refetch()}>{t('changes.retry')}</button></>}>
         <Show when={!patch()?.tooLarge} fallback={<p class="side-meta">{t('changes.tooLarge')}</p>}>
           <Show when={!props.file.binary && !patch()?.binary} fallback={<p class="side-meta">{t('changes.binary')}</p>}>
             <Show when={lines().length} fallback={<p class="side-meta">{t('changes.empty')}</p>}>
-              <Diff path={props.file.path} lines={lines()} comment={props.comment} />
+              <pre class="change-patch numbered-patch" tabindex="0" ref={(pre) => fill(pre, lines())} />
             </Show>
           </Show>
         </Show>
       </Show>
-    </Show>
-  );
-}
-
-/** One file of "this request": the saved differences of the last reply, a page of lines at a time. */
-function RequestPatch(props: { id: string; message: string; file: FileChange; comment: (name: string, block: string) => void }) {
-  const [lines, setLines] = createSignal<string[]>([]);
-  const [offset, setOffset] = createSignal(0);
-  const [page, { refetch }] = createResource(offset, async (at) => {
-    const data = await api.answerChangePatch(props.id, props.message, props.file.path, at);
-    if (!data.notice && !data.tooLarge && !data.binary) setLines((all) => (at === 0 ? data.lines : [...all, ...data.lines]));
-    return data;
-  });
-  const more = () => (page()?.total ?? 0) > lines().length && !!page()?.lines.length;
-  return (
-    <Show when={!page.error} fallback={<><p class="side-meta" role="status">{failureText(page.error)}</p><button class="btn ghost" onClick={() => void refetch()}>{t('changes.retry')}</button></>}>
-      <Show when={page()} fallback={<p class="side-meta" role="status">{t('changes.loading')}</p>}>{(data) => <>
-        <Show when={data().notice}>{(key) => <p class="side-meta">{t(key())}</p>}</Show>
-        <Show when={data().tooLarge}><p class="side-meta">{t('changes.tooLarge')}</p></Show>
-        <Show when={data().binary}><p class="side-meta">{t('changes.binary')}</p></Show>
-        <Show when={lines().length}>
-          {/* A later page makes a new array: the diff is drawn again from it, keeping the lines already read. */}
-          <Show when={lines()} keyed>{(all) => <Diff path={props.file.path} lines={parse(all)} comment={props.comment} />}</Show>
-          <Show when={more()}><button class="btn ghost changes-more" disabled={page.loading} onClick={() => setOffset(lines().length)}>{t('changes.more')}</button></Show>
-        </Show>
-      </>}</Show>
     </Show>
   );
 }
@@ -192,17 +118,8 @@ export function ChangesPreview<T extends { path: string }>(props: { files: T[]; 
   );
 }
 
-/** Gives a block to the composer of the conversation (the way a part picked in the browser comes in); false when no composer took it. */
-const commentTo = (id: string) => (name: string, block: string) => {
-  const detail: PagePick = { conversationId: id, name, block };
-  document.dispatchEvent(new CustomEvent(PAGE_PICK, { detail }));
-  return !!detail.taken;
-};
-
-type SplitProps = { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; loadingMore?: boolean; onMore?: () => void; commit?: CommitSetup };
-
 /** The conversation's whole change, in the running column's existing side view. */
-export function Changes(props: SplitProps & { onReview?: (security: boolean) => void; onClose: () => void }) {
+export function Changes(props: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; loadingMore?: boolean; onMore?: () => void; onReview?: (security: boolean) => void; onClose: () => void }) {
   return (
     <>
       <div class="rc-head side-head changes-head">
@@ -222,34 +139,14 @@ export function Changes(props: SplitProps & { onReview?: (security: boolean) => 
   );
 }
 
-/** The board's split view: the files on the left with a filter and a tick box each, the selected file's diff on the right, and the
- * commit below. Only that one diff is mounted. "This request" and "everything since" change what is shown, never what is saved. */
-function ChangesSplit(props: SplitProps) {
-  const [mode, setMode] = createSignal<'request' | 'all'>('all');
-  const group = createUniqueId();
+/** The board's split view: the files on the left with a filter, the selected file's diff on the right. Only that one diff is mounted. */
+function ChangesSplit(props: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; loadingMore?: boolean; onMore?: () => void }) {
   const [query, setQuery] = createSignal('');
   const [picked, setPicked] = createSignal<string>();
-  const [note, setNote] = createSignal('');
-  const request = () => mode() === 'request' && !!props.commit?.message;
-  // The last reply's own changes, read only while "this request" is the view.
-  const [asked] = createResource(() => (request() ? ([props.id, props.commit!.message!] as const) : undefined), ([id, message]) =>
-    api.answerChanges(id, message, 0).then((page) => ({ files: page.files, error: undefined as string | undefined }), (reason: unknown) => ({ files: [] as FileChange[], error: failureText(reason) })));
-  const files = () => (request() ? asked()?.files ?? [] : props.files);
-  // The files a commit may take, read again whenever the list is.
-  const [takeable] = createResource(() => (props.commit ? ([props.id, props.files] as const) : undefined), ([id]) => api.commitFiles(id).then((paths) => ({ paths, error: '' }), (reason: unknown) => ({ paths: [] as string[], error: failureText(reason) || ' ' })));
-  const takePaths = () => takeable()?.paths;
-  // The line that says a commit was saved belongs here, not to the box: the save empties the list and the box goes with it.
-  const [saved, setSaved] = createSignal('');
-  const [left, setLeft] = createSignal<ReadonlySet<string>>(new Set<string>());
-  const included = createMemo(() => (takePaths() ?? []).filter((path) => !left().has(path)));
-  const totals = createMemo(() => props.files.filter((file) => included().includes(file.path) && file.countsKnown !== false && !file.binary).reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 }));
-  const tick = (path: string, on: boolean) => setLeft((all) => { const next = new Set(all); if (on) next.delete(path); else next.add(path); return next; });
-  const selected = createMemo(() => (files().find((file) => file.path === picked()) ?? files()[0])?.path);
-  const current = createMemo(() => files().find((file) => file.path === selected()));
-  const shown = createMemo(() => { const word = query().trim().toLowerCase(); return word ? files().filter((file) => file.path.toLowerCase().includes(word)) : files(); });
+  const selected = createMemo(() => (props.files.find((file) => file.path === picked()) ?? props.files[0])?.path);
+  const current = createMemo(() => props.files.find((file) => file.path === selected()));
+  const shown = createMemo(() => { const word = query().trim().toLowerCase(); return word ? props.files.filter((file) => file.path.toLowerCase().includes(word)) : props.files; });
   const tabbable = () => (shown().some((file) => file.path === selected()) ? selected() : shown()[0]?.path);
-  const comment = (name: string, block: string) => setNote(commentTo(props.id)(name, block) ? t('changes.commentAdded') : t('changes.commentNone'));
-  const base = () => props.commit?.base?.replace(/^refs\/(?:heads|remotes)\//, '') || 'main';
   // The list sits beside the diff only when the pane is 560 px or wider (a size observer, not a container query: the query's style tracking cost memory on 4,000 lines).
   const wide = (box: HTMLElement) => { const watch = new ResizeObserver(([entry]) => box.toggleAttribute('data-wide', entry!.contentRect.width >= 560)); watch.observe(box); onCleanup(() => watch.disconnect()); };
   let list!: HTMLUListElement;
@@ -264,56 +161,33 @@ function ChangesSplit(props: SplitProps) {
     row.click();
   };
   return (
-    <>
-    <Show when={saved()}><p class="commit-saved" role="status">{saved()}</p></Show>
     <Show when={!props.loading} fallback={<p class="side-meta" role="status">{t('changes.loading')}</p>}>
       <Show when={props.files.length} fallback={!props.incomplete && <p class="side-meta">{t('changes.empty')}</p>}>
-        <Show when={props.commit?.message}>
-          <fieldset class="change-compare">
-            <legend class="sr-only">{t('changes.compare')}</legend>
-            <label><input type="radio" name={group} checked={mode() === 'request'} onChange={() => setMode('request')} /> {t('changes.thisRequest')}</label>
-            <label><input type="radio" name={group} checked={mode() === 'all'} onChange={() => setMode('all')} /> {t('changes.sinceBase', { base: base() })}</label>
-            <span class="side-meta">{t('changes.compareNote')}</span>
-          </fieldset>
-        </Show>
         <div class="changes-split" ref={wide}><div class="changes-split-in">
           <div class="change-side">
             <input class="field change-filter" type="search" placeholder={t('changes.filter')} aria-label={t('changes.filter')} value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
-            <Show when={request() && asked.loading}><p class="side-meta" role="status">{t('changes.loading')}</p></Show>
-            <Show when={request() && asked()?.error}>{(why) => <p class="side-meta" role="status">{why()}</p>}</Show>
-            <Show when={shown().length} fallback={!asked.loading && !asked()?.error && <p class="side-meta" role="status">{t(query().trim() ? 'changes.noMatch' : 'changes.empty')}</p>}>
+            <Show when={shown().length} fallback={<p class="side-meta" role="status">{t('changes.noMatch')}</p>}>
               <ul class="change-list" ref={list} onKeyDown={keys}>
                 <For each={shown()}>{(file) => (
-                  <li>
-                    <Show when={props.commit && takePaths()?.includes(file.path)} fallback={<Show when={props.commit && takeable()}><span class="change-tick" aria-hidden="true" /></Show>}>
-                      <input type="checkbox" class="change-tick" aria-label={t('changes.include', { path: file.path })} checked={!left().has(file.path)} onChange={(event) => tick(file.path, event.currentTarget.checked)} />
-                    </Show>
-                    <button class="item change-row" aria-current={file.path === selected() ? 'true' : undefined} tabindex={file.path === tabbable() ? 0 : -1} title={file.path} onClick={() => setPicked(file.path)}>
-                      <span class="change-path"><Breakable text={file.path} /></span>
-                      <Show when={file.status === 'added'}><span class="change-new">{t('changes.new')}</span></Show>
-                      <Show when={file.countsKnown !== false && !file.binary} fallback={<span class="change-counts">{t(file.binary ? 'changes.binary' : 'changes.countsUnknown')}</span>}><Delta change={file} /></Show>
-                    </button>
-                  </li>
+                  <li><button class="item change-row" aria-current={file.path === selected() ? 'true' : undefined} tabindex={file.path === tabbable() ? 0 : -1} title={file.path} onClick={() => setPicked(file.path)}>
+                    <span class="change-path"><Breakable text={file.path} /></span>
+                    <Show when={file.status === 'added'}><span class="change-new">{t('changes.new')}</span></Show>
+                    <Show when={file.countsKnown !== false && !file.binary} fallback={<span class="change-counts">{t(file.binary ? 'changes.binary' : 'changes.countsUnknown')}</span>}><Delta change={file} /></Show>
+                  </button></li>
                 )}</For>
               </ul>
             </Show>
           </div>
-          {/* Drawn again when the file or the comparison changes: the diff never keeps lines of another. */}
-          <Show when={[mode(), selected()] as const} keyed>{([, path]) => path && (
+          <Show when={selected()} keyed>{(path) => (
             <div class="change-view" role="region" aria-label={path}>
               <p class="change-view-path"><Breakable text={path} /></p>
-              <Show when={current()}>{(file) => <Show when={!file().tooLarge} fallback={<p class="side-meta">{t('changes.tooLarge')}</p>}>
-                <Show when={request()} fallback={<Patch id={props.id} file={file()} comment={comment} />}><RequestPatch id={props.id} message={props.commit!.message!} file={file()} comment={comment} /></Show>
-              </Show>}</Show>
-              <p class="side-meta" role="status">{note()}</p>
+              <Show when={current()}>{(file) => <Show when={!file().tooLarge} fallback={<p class="side-meta">{t('changes.tooLarge')}</p>}><Patch id={props.id} file={file()} /></Show>}</Show>
             </div>
           )}</Show>
         </div></div>
-        <Show when={props.commit}>{(commit) => <CommitBox id={props.id} paths={included()} totals={totals()} anyOpen={!!takePaths()?.length} readError={takeable()?.error} branch={commit().branch} onOpen={() => setSaved('')} onSaved={(line) => { setSaved(line); setLeft(new Set<string>()); commit().onSaved(); }} />}</Show>
       </Show>
       <Show when={props.incomplete}><p class="side-meta" role="status">{t('changes.incomplete')}</p><button class="btn ghost changes-more" disabled={props.loadingMore} onClick={props.onMore}>{t(props.loadingMore ? 'changes.loading' : 'changes.more')}</button></Show>
     </Show>
-    </>
   );
 }
 
@@ -323,7 +197,7 @@ export function ChangesFiles(props: { id: string; files: FileChange[]; loading: 
         <Show when={!props.loading} fallback={<p class="side-meta" role="status">{t('changes.loading')}</p>}>
           <Show when={props.files.length} fallback={!props.incomplete && <p class="side-meta">{t('changes.empty')}</p>}>
             <ChangesPreview files={props.files} summary={(file) => <Show when={file.countsKnown !== false && !file.binary} fallback={<span class="change-counts">{t(file.binary ? 'changes.binary' : 'changes.countsUnknown')}</span>}><Delta change={file} /></Show>}>
-              {(file) => <Show when={!file.tooLarge} fallback={<p class="side-meta">{t('changes.tooLarge')}</p>}><Patch id={props.id} file={file} comment={commentTo(props.id)} /></Show>}
+              {(file) => <Show when={!file.tooLarge} fallback={<p class="side-meta">{t('changes.tooLarge')}</p>}><Patch id={props.id} file={file} /></Show>}
             </ChangesPreview>
           </Show>
           <Show when={props.incomplete}><p class="side-meta" role="status">{t('changes.incomplete')}</p><button class="btn ghost changes-more" disabled={props.loadingMore} onClick={props.onMore}>{t(props.loadingMore ? 'changes.loading' : 'changes.more')}</button></Show>

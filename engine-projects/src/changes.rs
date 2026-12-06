@@ -7,9 +7,7 @@ use std::io::Read;
 use std::path::Path;
 use std::time::{Duration, Instant};
 mod cache;
-mod commit;
 mod recovery;
-pub use commit::{DraftInput, Refused, Saved, draft_input, pending, save};
 pub use recovery::snapshot as recovery_snapshot;
 
 pub const PATCH_BYTES: usize = 400 * 1024;

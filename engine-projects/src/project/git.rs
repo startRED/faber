@@ -8,13 +8,11 @@ use std::time::{Duration, Instant};
 pub enum GitError {
     Command,
     Process,
-    /// Git was stopped because its deadline passed (only a person's call waits that long: a save and its hooks).
-    Timeout,
 }
 impl GitError {
     pub fn key(self) -> &'static str {
         match self {
-            Self::Command | Self::Timeout => "reason.git.command",
+            Self::Command => "reason.git.command",
             Self::Process => "reason.git.unknown",
         }
     }
@@ -55,14 +53,6 @@ pub struct Invocation {
 }
 impl Invocation {
     pub fn new(cwd: &Path, args: &[&str]) -> Self {
-        Self::build(cwd, args, false)
-    }
-    /// A command the person asked for on the screen (saving a commit): the repository's own hooks and the person's own git
-    /// settings stay on, as they do when the person runs git; everything else of [`Invocation::new`] stays fixed.
-    pub fn person(cwd: &Path, args: &[&str]) -> Self {
-        Self::build(cwd, args, true)
-    }
-    fn build(cwd: &Path, args: &[&str], person: bool) -> Self {
         let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
         let mut fixed = vec![];
         for config in [
@@ -82,10 +72,6 @@ impl Invocation {
             format!("core.attributesFile={null}"),
             "diff.external=".into(),
         ] {
-            // The person's commit keeps the repository's hooks and the person's signing choice.
-            if person && (config.starts_with("core.hooksPath=") || config.starts_with("commit.gpgSign=")) {
-                continue;
-            }
             fixed.extend(["-c".into(), config]);
         }
         fixed.extend(args.iter().map(|s| (*s).into()));
@@ -104,11 +90,6 @@ pub struct Output {
 }
 pub trait Executor {
     fn execute(&mut self, call: &Invocation) -> Result<Output, GitError>;
-    /// Runs a command built with [`Invocation::person`]: its stdout and stderr come back together (git says why a hook or an
-    /// identity refused there), under the call's deadline. The default is `execute`, which fake runners answer.
-    fn execute_person(&mut self, call: &Invocation) -> Result<Output, GitError> {
-        self.execute(call)
-    }
     /// The real runner contains Git's housekeeping children and limits their memory and lifetime.
     fn maintain(&mut self, root: &Path) -> Result<(), GitError> {
         self.execute(&super::maintenance::invocation(root)).and_then(|out| if out.success { Ok(()) } else { Err(GitError::Command) })
@@ -248,78 +229,6 @@ impl Executor for Process {
         command.args(self.overrides(call, Instant::now() + COMMAND_TIME)?);
         let out = command.args(&call.args).output().map_err(|_| GitError::Process)?;
         Ok(Output { success: successful(call, out.status.code()), stdout: out.stdout })
-    }
-
-    /// The person's own environment (home folder, user name) so git finds their identity and settings; hooks run as git runs
-    /// them. A call with no deadline gets none to wait on and is refused.
-    fn execute_person(&mut self, call: &Invocation) -> Result<Output, GitError> {
-        let deadline = call.deadline.ok_or(GitError::Command)?;
-        let mut command = Command::new(&self.executable);
-        command.env_clear().current_dir(&call.cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        for name in [
-            "PATH",
-            "SystemRoot",
-            "WINDIR",
-            "ComSpec",
-            "TEMP",
-            "TMP",
-            "TMPDIR",
-            "LANG",
-            "HOME",
-            "USERPROFILE",
-            "HOMEDRIVE",
-            "HOMEPATH",
-            "APPDATA",
-            "LOCALAPPDATA",
-            "ProgramData",
-            "ProgramFiles",
-            "ProgramFiles(x86)",
-            "XDG_CONFIG_HOME",
-            "USERNAME",
-            "USER",
-            "COMPUTERNAME",
-        ] {
-            if let Some(value) = std::env::var_os(name) {
-                command.env(name, value);
-            }
-        }
-        // The repository's own `filter.*` drivers and config-declared hooks never run on a click (hooks in the hooks folder do).
-        let overrides = self.overrides(call, Instant::now() + COMMAND_TIME)?;
-        command.env("GIT_TERMINAL_PROMPT", "0").env("GIT_LITERAL_PATHSPECS", "1").args(overrides).args(&call.args);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000);
-        }
-        // The whole process tree (git, its hooks and what they start) lives in one job object: on the deadline all of it ends.
-        let runtime = tokio::runtime::Handle::try_current().map_err(|_| GitError::Process)?;
-        let command = tokio::process::Command::from(command);
-        runtime.block_on(async move {
-            let process = crate::proc::spawn_check(command, None).map_err(|_| GitError::Process)?;
-            let (cancel, cancelled) = tokio::sync::oneshot::channel();
-            let result = crate::proc::command_output(process, cancelled);
-            tokio::pin!(result);
-            let wait = deadline.saturating_duration_since(Instant::now());
-            let mut timed_out = false;
-            let output = tokio::select! {
-                output = &mut result => output,
-                _ = tokio::time::sleep(wait) => {
-                    timed_out = true;
-                    let _ = cancel.send(());
-                    result.await
-                }
-            };
-            if let Some(tree) = output.unresolved {
-                // A failed OS query must not release the last identity of a possibly live child: retry, as maintenance does.
-                while tree.retire().await.is_err() {
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                }
-            }
-            if timed_out {
-                return Err(GitError::Timeout);
-            }
-            Ok(Output { success: output.success, stdout: output.text.into_bytes() })
-        })
     }
 
     fn execute_window(&mut self, call: &Invocation, skip: usize, limit: usize) -> Result<Output, GitError> {

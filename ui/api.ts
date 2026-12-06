@@ -192,7 +192,7 @@ export interface Parked {
 }
 export type FaberActor = { who: 'faber' } | { who: 'ai'; vendor: 'claude' | 'codex'; model?: string; role: 'router' | 'helper' };
 export interface FaberAct {
-  kind: 'route' | 'kit' | 'wake' | 'recovery' | 'helper' | 'reach' | 'commit';
+  kind: 'route' | 'kit' | 'wake' | 'recovery' | 'helper' | 'reach';
   actor: FaberActor;
   what: string; why?: string; params?: Record<string, string>;
   change?: 'composerModel' | 'keepGoing' | 'toolKit' | 'checks' | 'settings';
@@ -620,8 +620,6 @@ export interface Ended {
 export interface WorkCopy {
   path: string;
   branch: string;
-  /** The branch the copy was made from (`refs/heads/main`), what "everything since" is measured against. */
-  base?: string;
 }
 
 /** A session the person started with a CLI in a terminal, as that CLI lists it (parity F5). */
@@ -1519,12 +1517,6 @@ export const api = {
   rewindRestore: (request: RewindRequest) => invoke<RewindResult>('rewind_restore', { request }),
   rewindRedo: (request: RewindRedoRequest) => invoke<RewindResult>('rewind_redo', { request }),
   changePatch: (id: string, path: string) => invoke<ChangePatch>('change_patch', { id, path }),
-  /** The changed files a local commit may take (the person's screen only). */
-  commitFiles: (id: string) => invoke<string[]>('commit_files', { id }),
-  /** One draft message for the chosen files; refused with `error.commit.noAi` when no model can be asked now. */
-  commitMessage: (id: string, paths: string[]) => invoke<string>('commit_message', { id, paths }),
-  /** Commits exactly these files on the conversation's own branch; refused with an `error.commit.*` key. Never pushes. */
-  commitLocal: (id: string, paths: string[], message: string) => invoke<{ commit: string; files: number }>('commit_local', { id, paths, message }),
   /** A quick question on the side (R250); refused with an `error.aside.*` key, `error.quotaOut` or `error.billedPerUse`. */
   askAside: (id: string, question: string, model?: string) => invoke<string>('ask_aside', { id, question, model }),
   stopAside: (asideId: string) => invoke<void>('stop_aside', { asideId }),

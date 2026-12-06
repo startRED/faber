@@ -200,16 +200,13 @@ impl Core {
         }
     }
 
-    /// Whether Faber is running its own work on this conversation's files, so nothing new starts on them: the code-enforced done
-    /// gate's checks on the newest reply, or a local commit being saved.
+    /// Whether Faber's code-enforced done gate is actively running checks on this conversation's newest reply.
     pub(super) fn checks_running(&self, conv: &str) -> bool {
-        self.committing.contains(conv)
-            || self
-                .convs
-                .get(conv)
-                .and_then(|c| c.messages.last())
-                .and_then(|m| m.checks.as_ref())
-                .is_some_and(|k| k.state == ChecksState::Running)
+        self.convs
+            .get(conv)
+            .and_then(|c| c.messages.last())
+            .and_then(|m| m.checks.as_ref())
+            .is_some_and(|k| k.state == ChecksState::Running)
     }
 
     /// Code-enforced done gate (R599, amends R571): when a project agent edited source files and attempts to conclude `done`

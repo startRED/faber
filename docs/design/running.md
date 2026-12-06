@@ -17,15 +17,14 @@ See the [product map](../product-map.md) and [layout](layout.md) for data and wi
   by events, with no polling, new motion, console or terminal; closing the view releases its output elements.
 - The Terminal tab sits between Changes and Running ([terminal](terminal.md)).
 - The Changes tab and stage button appear when a project has changes. The pane is a split view: the changed files
-  on the left under a filter box (name, known counts, a "new" mark for added files), the
+  on the left under a filter box (name, known counts, a "new" mark only when git says the file was added), the
   selected file's line-numbered patch on the right. The first file is selected when the pane opens; a click or
   Up, Down, Home and End select (the selected row is pressed at once), and only the selected file's patch is in the
   DOM, so choosing another releases the last. A patch over 400 lines keeps only the lines in or near the view mounted between
   two spacer paddings (fixed row height; the browser's find sees only mounted lines). When the pane is narrower than 560 px the list sits above the patch.
   Loading, empty, binary and oversized files have distinct messages. Failed reads offer retry. Incomplete results
   offer more files. Changes opened over the stage is modal and traps focus. Ending a turn refreshes the list.
-  Technical details keeps its own accordion of the same files.
-- Local commit, the two comparisons, block comments: [commit](commit.md).
+  Technical details keeps its own one-at-a-time accordion of the same files.
 - With changed files, the Changes head offers "Review" as its main action and a quieter "Review with security" beside it
   (R279). The actions wrap in a narrow column; they use the existing button states and reduced-motion rules. Each sends
   its localized request to the conversation's own agent through the message box's send path, so it queues while busy and

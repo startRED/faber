@@ -28,8 +28,6 @@ pub enum ActKind {
     Wake,
     Recovery,
     Helper,
-    /// The person saved a local commit from the Changes tab.
-    Commit,
     /// An agent's `Ask` command ran without the person's yes, because the conversation is in Full Access (R587).
     Reach,
 }
@@ -113,10 +111,6 @@ impl FaberAct {
             act.params.insert("vendor".into(), vendor.name().into());
         }
         act
-    }
-    /// The person saved a local commit of chosen files from the Changes tab: a quiet line, never a reason.
-    pub fn committed() -> Self {
-        Self::new(ActKind::Commit, "act.commit.saved")
     }
     /// Faber ran an agent's `Ask` command without asking, because the conversation is in Full Access (R587); `done` is false
     /// when the command failed, which may have changed part of what it touched. `label` is the group the request card would
