@@ -56,8 +56,6 @@ export const SHORTCUTS = {
   line: { group: 'message', label: 'keys.line', caps: ['shift', 'enter'] },
   earlier: { group: 'message', label: 'keys.earlier', caps: ['up'], also: ['down'] },
   pick: { group: 'message', label: 'keys.pick', caps: ['tab'], also: ['enter'] },
-  // Hold to talk, tap to leave it on (docs/design/voice.md); Ctrl+Space alone is the input method switch on many systems.
-  dictate: { group: 'message', label: 'keys.dictate', caps: ['ctrl', 'shift', 'Space'], ctrl: ' ', shift: true },
   search: { group: 'message', label: 'keys.search', caps: ['ctrl', 'R'], ctrl: 'r' },
   model: { group: 'message', label: 'composer.model', caps: ['ctrl', 'M'], ctrl: 'm' },
   // Faber's browser answers these itself while it has the focus (`siteKeyOf` on the screen, the shell's `site_key` on the

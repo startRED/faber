@@ -380,7 +380,7 @@ export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual; prev
       <span class="side-meta">{t(!page.error && !navigationFailed() && page()?.live ? 'visual.live' : 'visual.offline')}</span>
     </div>
     <Show when={!page.error && !navigationFailed()} fallback={<p class="side-meta" role="alert">{t('visual.failed')}</p>}>
-      <Show when={page() && !rebuilding()}><iframe ref={created} onLoad={loaded} class="visual-frame" title={visualName(props.answer)} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer" inert={props.preview} tabIndex={props.preview ? -1 : undefined} src={untrack(() => page()!.url)} /></Show>
+      <Show when={page() && !rebuilding()}><iframe ref={created} onLoad={loaded} class="visual-frame" title={visualName(props.answer)} sandbox="allow-scripts" referrerPolicy="no-referrer" inert={props.preview} tabIndex={props.preview ? -1 : undefined} src={untrack(() => page()!.url)} /></Show>
     </Show>
   </div>;
 }

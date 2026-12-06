@@ -481,22 +481,17 @@ fn failure_in(ctx: &mut Ctx, language: &str, width: u32) -> Result {
     ctx.close(app.id)
 }
 
-pub(super) fn open_browser(ctx: &mut Ctx) -> Result<(crate::app::Opened, Fixture)> {
+fn open_browser(ctx: &mut Ctx) -> Result<(crate::app::Opened, Fixture)> {
     open_browser_in(ctx, "en")
 }
 
 fn open_browser_in(ctx: &mut Ctx, language: &str) -> Result<(crate::app::Opened, Fixture)> {
-    open_browser_with(ctx, language, no_cli())
-}
-
-/// The same opening with the launch the scenario chooses (the voice scenarios give the webview a file as its microphone).
-pub(super) fn open_browser_with(ctx: &mut Ctx, language: &str, launch: crate::sandbox::Launch) -> Result<(crate::app::Opened, Fixture)> {
     start_settings(ctx, language)?;
     super::shell::seed_project(ctx, "Browser proof")?;
     super::shell::seed(ctx, CONVERSATION, "Browser proof", Some("demo"), 1_790_000_000_000)?;
     super::shell::seed(ctx, OTHER_CONVERSATION, "Other fixture", Some("demo"), 1_790_000_000_100)?;
     let fixture = Fixture::start()?;
-    let mut app = ctx.launch(launch)?;
+    let mut app = ctx.launch(no_cli())?;
     let projects = app.page.named("button", "area.projects")?.exact();
     app.page.click(&projects)?;
     app.page.click(&css(".prow .item").has_text("Browser proof"))?;
@@ -756,12 +751,12 @@ fn reopen_snapshot(ctx: &Ctx, page: &mut crate::page::Page, width: u32, phase: &
     let snapshot = page.eval(&format!("Promise.all([window.__TAURI_INTERNALS__.invoke('site_tabs',{{id:{}}}),window.__TAURI_INTERNALS__.invoke('test_site_probe',{{capture:false}})]).then(([tabs,native])=>({{tabs,native,address:document.querySelector('.site-address')?.value,strip:[...document.querySelectorAll('.site-tab')].map(t=>({{text:t.textContent,front:t.classList.contains('front')}}))}}))", json!(OTHER_CONVERSATION)))?;
     std::fs::write(ctx.paths.target.join(format!("browser-reopen-{phase}-{width}.json")), snapshot.to_string()).map_err(|e| e.to_string())
 }
-pub(super) fn enter(page: &mut crate::page::Page, url: &str) -> Result {
+fn enter(page: &mut crate::page::Page, url: &str) -> Result {
     page.fill(&css(".site-address"), url)?;
     page.press_on(&css(".site-address"), "Enter")
 }
 
-pub(super) fn wait_page(page: &mut crate::page::Page, fixture: &Fixture, name: &str) -> Result {
+fn wait_page(page: &mut crate::page::Page, fixture: &Fixture, name: &str) -> Result {
     let expected_url = fixture.url(&format!("/{name}"));
     let loaded = page.wait_for(
         &format!("the child WebView2 to show {name}"),
@@ -815,7 +810,7 @@ fn sample_memory(ctx: &mut Ctx, id: usize, peak: &mut f64) -> Result {
     ensure(*peak <= 400.0, || format!("browser-pane sampled peak {peak:.1} MB exceeds 400 MB"))
 }
 
-pub(super) fn probe(page: &mut crate::page::Page, capture: bool) -> Result<Value> {
+fn probe(page: &mut crate::page::Page, capture: bool) -> Result<Value> {
     page.eval(&format!("window.__TAURI_INTERNALS__.invoke('test_site_probe', {{capture:{capture}}})"))
 }
 
@@ -829,7 +824,7 @@ fn save_picture(ctx: &Ctx, probe: &Value, name: &str) -> Result {
     std::fs::write(ctx.paths.shots.join(name), bytes).map_err(|e| e.to_string())
 }
 
-pub(super) struct Fixture {
+struct Fixture {
     origin: String,
     requests: Arc<Mutex<Vec<String>>>,
     events: Arc<Mutex<Vec<String>>>,
@@ -868,7 +863,7 @@ impl Fixture {
         Ok(Self { origin, requests, events, stop, thread: Some(thread) })
     }
 
-    pub(super) fn url(&self, path: &str) -> String {
+    fn url(&self, path: &str) -> String {
         format!("{}{path}", self.origin)
     }
 
@@ -934,12 +929,10 @@ fn serve(mut stream: TcpStream, requests: &Mutex<Vec<String>>, events: &Mutex<Ve
     let (status, title, body, color, link) = match path {
         "/one" => ("200 OK", "Native fixture one", "Native page one", "#f5b942", "/two"),
         "/two" => ("200 OK", "Native fixture two", "Native page two", "#397fbd", "/one"),
-        // Asks for the microphone; the voice scenario reads the answer the page writes down.
-        "/mic" => ("200 OK", "Native fixture mic", "Native page mic", "#ddd", "/one"),
         _ => ("404 Not Found", "Not found", "Not found", "#ddd", "/one"),
     };
     let body = format!(
-        "<!doctype html><meta charset=utf-8><title>{title}</title><style>body{{font:24px sans-serif;padding:32px;background:{color}}}</style><h1>{body} · load {load}</h1><p id=storage-proof></p><script>if(location.pathname==='/one'){{localStorage.setItem('faber-browser-proof','synthetic-conversation-one');document.querySelector('#storage-proof').textContent='storage: written'}}else{{document.querySelector('#storage-proof').textContent='storage: '+(localStorage.getItem('faber-browser-proof')??'absent')}}</script><a href='{link}'>Next page</a><p id=mic-proof></p><script>if(location.pathname==='/mic'){{const say=r=>document.querySelector('#mic-proof').textContent='mic: '+r;navigator.mediaDevices.getUserMedia({{audio:true}}).then(s=>{{s.getTracks().forEach(t=>t.stop());say('granted')}},e=>say(e.name))}}</script>"
+        "<!doctype html><meta charset=utf-8><title>{title}</title><style>body{{font:24px sans-serif;padding:32px;background:{color}}}</style><h1>{body} · load {load}</h1><p id=storage-proof></p><script>if(location.pathname==='/one'){{localStorage.setItem('faber-browser-proof','synthetic-conversation-one');document.querySelector('#storage-proof').textContent='storage: written'}}else{{document.querySelector('#storage-proof').textContent='storage: '+(localStorage.getItem('faber-browser-proof')??'absent')}}</script><a href='{link}'>Next page</a>"
     );
     let response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",

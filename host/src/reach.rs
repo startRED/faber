@@ -73,9 +73,6 @@ pub const PERSON_SETTINGS: &[&str] = &[
     "autostart",
     "seeOtherWindows",
     "programsOutOfReach",
-    // Voice is the person's alone: its words steer what the recogniser writes, its model costs memory, its language and
-    // microphone are the person's choices. No AI and no terminal changes any of them.
-    "dictation",
 ];
 
 /// Refusals, as the keys a caller reads.
@@ -321,9 +318,6 @@ mod tests {
             json!({"patch": {"seeOtherWindows": false}}),
             json!({"patch": {"programsOutOfReach": []}}),
             json!({"patch": {"language": "de", "programsOutOfReach": ["keepass.exe"]}}),
-            json!({"patch": {"dictation": {"words": ["steer"]}}}),
-            json!({"patch": {"dictation": {"model": "medium", "device": "mic"}}}),
-            json!({"patch": {"language": "de", "dictation": null}}),
         ];
         for caller in [Caller::Person, agent("c1"), Caller::Agent { conversation: None }] {
             for patch in &patches {

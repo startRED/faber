@@ -112,10 +112,7 @@ fn checked(p: &Value, testing: bool) -> Result<&str, String> {
         return Err("explicit app target does not match this backend".into());
     }
     let action = p.get("action").map_or(Some("read"), Value::as_str).ok_or("invalid action")?;
-    // "mic" exists only in test builds: a release build refuses it like any unknown action.
-    if !["read", "click", "type", "scroll", "screenshot", "close"].contains(&action)
-        && !(cfg!(feature = "test-hooks") && testing && action == "mic")
-    {
+    if !["read", "click", "type", "scroll", "screenshot", "close"].contains(&action) {
         return Err("unsupported app action".into());
     }
     if matches!(action, "click" | "type") && !p["ref"].as_u64().is_some_and(|n| n > 0 && n <= u32::MAX as u64) {
@@ -253,9 +250,6 @@ pub(crate) async fn act(app: AppHandle, conversation: String, p: Value) -> Resul
         let builder = tokio::time::timeout(CALL, rx).await.map_err(|_| "app environment timed out")?.map_err(|e| e.to_string())?;
         active(&app, &label)?;
         let view = app.get_window("main").ok_or("main window closed")?.add_child(builder, PARKED, SIZE).map_err(|e| e.to_string())?;
-        // The agent's view of the app loads the screen's own origin, which `decide` would allow: it never gets the microphone.
-        #[cfg(windows)]
-        crate::microphone::refuse(&view);
         active(&app, &label)?;
         // WebView2 shares incognito storage while any sibling remains alive. Clear only
         // our app origin before its first script can read another owner's drafts.
@@ -272,15 +266,6 @@ pub(crate) async fn act(app: AppHandle, conversation: String, p: Value) -> Resul
         app.get_webview(&label).ok_or("app session closed")?
     };
     active(&app, &label)?;
-    // Test builds only: what this view is told when its page asks for the microphone and the camera, before the screen inside
-    // mounts (the rule belongs to the view, not to what it shows).
-    #[cfg(feature = "test-hooks")]
-    if action == "mic" {
-        let answer = mic_proof(&view).await?;
-        finish(&app, &label)?;
-        session.keep = true;
-        return Ok(Page { title: "mic".into(), text: answer.to_string(), ..Page::default() });
-    }
     if let Some(size) = p["size"].as_str() {
         let (w, h) = size.split_once('x').unwrap();
         view.set_size(LogicalSize::new(w.parse::<f64>().unwrap(), h.parse::<f64>().unwrap())).map_err(|e| e.to_string())?;
@@ -475,18 +460,6 @@ pub(crate) async fn proof(app: &AppHandle) -> Result<Value, String> {
         })()"#,
         "returnByValue": true, "awaitPromise":true
     })).await.map(|r| { let mut v=r["result"]["value"].clone();v["buildSource"]=json!(env!("CARGO_MANIFEST_DIR"));v["revision"]=json!("scoped-events-2");v })
-}
-
-/// What the agent's app view is told when its page asks for the microphone, the camera and nothing else: the error's name.
-#[cfg(feature = "test-hooks")]
-async fn mic_proof(view: &tauri::Webview) -> Result<Value, String> {
-    call(view, "Runtime.evaluate", json!({
-        "expression": r#"(async () => {
-          const ask = constraints => navigator.mediaDevices.getUserMedia(constraints).then(s => { s.getTracks().forEach(t => t.stop()); return 'granted'; }, e => e.name);
-          return { microphone: await ask({ audio: true }), camera: await ask({ video: true }) };
-        })()"#,
-        "returnByValue": true, "awaitPromise": true
-    })).await.map(|r| r["result"]["value"].clone())
 }
 
 #[cfg(feature = "test-hooks")]
