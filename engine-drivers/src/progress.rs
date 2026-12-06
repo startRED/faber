@@ -56,7 +56,7 @@ pub const RUNNING: &str = "error.plan.running";
 pub const NO_EVIDENCE: &str = "error.plan.noEvidence";
 pub const BAD_BEFORE: &str = "error.plan.badBefore";
 
-const PLAN_DESCRIPTION: &str = "You can show a persistent checklist of up to 12 short imperative steps; update it when it changes. Keep exactly one in_progress while working. Every done step or advance needs evidence of what you ran or saw. Never repeat the list in text. Link a started conversation to its step. For big work give an estimate; for visible or behavior changes give a contract in the person's language, except questions and small fixes. For work the person can use, list parts in their words and group them by area once at the start, then send only changes by id.";
+const PLAN_DESCRIPTION: &str = "You can show a persistent checklist of up to 12 short imperative steps; update it when it changes. Keep exactly one in_progress while working. Every done step or advance needs evidence of what you ran or saw. Never repeat the list in text. Link a started conversation to its step. For big work give an estimate; for visible or behavior changes give a contract in the person's language, except questions and small fixes. For work the person can use, list parts in their words grouped by area and keep them current: add parts as the work grows, mark the one you are on now, send only changes by id, and send fresh with the new parts when the work enters a new phase.";
 
 const STATUS_DESCRIPTION: &str = "Shows the person, in 3 to 6 words (at most 50 characters) and their language, what you are doing now, with no tool, command or file names: \"Fixing the login page\". You can use it when substantial work starts or the phase changes.";
 
@@ -105,6 +105,7 @@ fn plan_schema() -> Value {
                     "additionalProperties": false
                 }
             },
+            "fresh": { "type": "boolean", "description": "Start the map over: the parts sent become the whole map." },
             "contract": {
                 "type": "object",
                 "description": "For visible or behavior changes: what this extends or why it is new, proof, and a speed, size or cost target in the person's language; omit for questions and small fixes.",
@@ -317,7 +318,8 @@ struct PartChange {
 }
 
 fn merge_parts(before: Option<&Plan>, input: &Value, at: u64) -> Result<Vec<PlanPart>, String> {
-    let mut parts = before.map_or_else(Vec::new, |p| p.parts.clone());
+    // `fresh` starts the map over: earlier parts are dropped, not kept as ghosts.
+    let mut parts = before.filter(|_| input["fresh"] != true).map_or_else(Vec::new, |p| p.parts.clone());
     let Some(changes) = input.get("parts") else { return Ok(parts) };
     let changes = changes.as_array().ok_or("error.plan.badParts: send parts as a list")?;
     if changes.len() > MAX_PARTS {
@@ -388,12 +390,20 @@ fn merge_parts(before: Option<&Plan>, input: &Value, at: u64) -> Result<Vec<Plan
             parts.push(part);
         }
     }
-    if parts.len() > MAX_PARTS {
-        return Err(format!("error.plan.tooManyParts: keep at most {MAX_PARTS} parts"));
+    // Removed parts are ghosts the person may open; they never count toward the limits, and past as many again the oldest go.
+    let live = parts.iter().filter(|p| !p.removed);
+    if live.clone().count() > MAX_PARTS {
+        return Err(format!("error.plan.tooManyParts: keep at most {MAX_PARTS} parts; remove finished ones or send fresh"));
     }
-    if parts.iter().map(|p| &p.area).collect::<HashSet<_>>().len() > MAX_AREAS {
-        return Err(format!("error.plan.tooManyAreas: group parts in at most {MAX_AREAS} areas"));
+    if live.map(|p| &p.area).collect::<HashSet<_>>().len() > MAX_AREAS {
+        return Err(format!("error.plan.tooManyAreas: group parts in at most {MAX_AREAS} areas, or send fresh"));
     }
+    let mut extra = parts.iter().filter(|p| p.removed).count().saturating_sub(MAX_PARTS);
+    parts.retain(|p| {
+        let gone = p.removed && extra > 0;
+        extra -= usize::from(gone);
+        !gone
+    });
     Ok(parts)
 }
 
@@ -404,12 +414,32 @@ fn valid_id(id: &str) -> bool {
 /// A new step list replaces the checklist, `advance` moves it one step on, and changed parts merge by id.
 /// A malformed update is refused whole. `at` is the engine's clock for the plan and its part state changes.
 pub fn plan(before: Option<&Plan>, input: &Value, at: u64) -> Result<Option<Plan>, String> {
+    plan_noted(before, input, at).map(|(plan, _)| plan)
+}
+
+/// `plan`, and what it changed of the call that the agent must read: steps cut or demoted, and refused parts, which no longer
+/// refuse the steps sent with them.
+pub fn plan_noted(before: Option<&Plan>, input: &Value, at: u64) -> Result<(Option<Plan>, Vec<String>), String> {
+    let mut notes = vec![];
     let size = match input.get("size") {
         None => PlanSize::Small,
         Some(value) => serde_json::from_value::<PlanSize>(value.clone()).map_err(|_| "Send size as small, normal or risky.")?,
     }
     .max(before.map_or(PlanSize::Small, |p| p.size));
-    let parts = merge_parts(before, input, at)?;
+    let sent_parts = input.get("parts").is_some() || input["fresh"] == true;
+    let (parts, parts_sent) = match merge_parts(before, input, at) {
+        Ok(parts) => (parts, sent_parts),
+        Err(why) if input["steps"].is_array() => {
+            notes.push(format!("The map was not changed ({why}); the steps were."));
+            (before.map_or_else(Vec::new, |p| p.parts.clone()), false)
+        }
+        Err(why) => return Err(why),
+    };
+    let earlier = before.map_or(0, |p| {
+        let working = p.parts.iter().filter(|p| !p.removed && p.state == PartState::Done).count() as u32;
+        p.earlier + if parts_sent && input["fresh"] == true { working } else { 0 }
+    });
+    let (mut cut, mut demoted) = (0, vec![]);
     let mut steps = match input.get("steps").and_then(Value::as_array) {
         Some(list) => {
             let mut active = false;
@@ -423,13 +453,18 @@ pub fn plan(before: Option<&Plan>, input: &Value, at: u64) -> Result<Option<Plan
                     continue;
                 };
                 if steps.len() == MAX_STEPS {
-                    break;
+                    cut += 1;
+                    continue;
                 }
                 let state = match s["state"].as_str() {
                     Some("done") => StepState::Done,
                     Some("in_progress") if !active => {
                         active = true;
                         StepState::Active
+                    }
+                    Some("in_progress") => {
+                        demoted.push(text.clone());
+                        StepState::Pending
                     }
                     _ => StepState::Pending,
                 };
@@ -489,8 +524,14 @@ pub fn plan(before: Option<&Plan>, input: &Value, at: u64) -> Result<Option<Plan
         None if before.is_none() && input.get("parts").is_some() => Vec::new(),
         None => before.map(|p| p.steps.clone()).ok_or("There is no plan yet: send steps or parts first.")?,
     };
+    if cut > 0 {
+        notes.push(format!("Only the first {MAX_STEPS} steps were kept; {cut} more were dropped: group steps so the list fits."));
+    }
+    if !demoted.is_empty() {
+        notes.push(format!("Only one step can be in_progress; these became pending: {}.", demoted.join("; ")));
+    }
     if steps.is_empty() && parts.is_empty() && size == PlanSize::Small {
-        return Ok(None);
+        return Ok((None, notes));
     }
     if input.get("advance").and_then(Value::as_bool) == Some(true) {
         let current = steps.iter_mut().find(|s| s.state == StepState::Active);
@@ -517,7 +558,23 @@ pub fn plan(before: Option<&Plan>, input: &Value, at: u64) -> Result<Option<Plan
     } else {
         before.and_then(|p| p.contract.clone())
     };
-    Ok(Some(Plan { steps, parts, size, raised_because: before.and_then(|p| p.raised_because.clone()), contract, at, estimate: None }))
+    let parts_at = if parts_sent { at } else { before.map_or(0, |p| p.parts_at) };
+    let raised_because = before.and_then(|p| p.raised_because.clone());
+    Ok((Some(Plan { steps, parts, size, raised_because, contract, at, parts_at, earlier, estimate: None }), notes))
+}
+
+/// How long the map or the status may trail the steps before the agent is told (one sentence in the tool's answer).
+pub const BEHIND_MS: u64 = 10 * 60_000;
+
+/// One sentence when the map no longer shows the work, for the answer of a `plan` call during a reply: parts exist but none is
+/// under way while a step is, or this call moved the steps and the parts were last sent more than `BEHIND_MS` before it.
+pub fn map_behind(plan: &Plan, steps_moved: bool) -> Option<&'static str> {
+    let live: Vec<_> = plan.parts.iter().filter(|p| !p.removed).collect();
+    let step_open = plan.steps.iter().any(|s| s.state == StepState::Active);
+    let none_now = !live.iter().any(|p| matches!(p.state, PartState::Now | PartState::Redo));
+    let old = steps_moved && plan.at.saturating_sub(plan.parts_changed()) > BEHIND_MS;
+    (!live.is_empty() && ((none_now && step_open) || old))
+        .then_some("The map is behind the work: mark the part you are on now, add new parts, or send fresh with this phase's parts.")
 }
 
 /// The strings of an optional list; anything that is not a string becomes "" (so the checks after refuse it), anything that
@@ -938,6 +995,82 @@ mod tests {
         assert_eq!(ghost["removed"], true);
         assert_eq!(ghost["why"], "Already covered by search");
         assert_eq!(ghost["since"], 10);
+    }
+
+    fn parts(range: std::ops::Range<usize>, area: &str, extra: Value) -> Value {
+        let mut list: Vec<Value> = range.map(|i| json!({"id":format!("p{i}"),"area":area,"name":"Part","state":"missing"})).collect();
+        for part in &mut list {
+            part.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        }
+        Value::Array(list)
+    }
+
+    #[test]
+    fn fresh_starts_the_map_over_and_keeps_only_how_many_earlier_parts_worked() {
+        let done = json!({"state":"done","evidence":"seen"});
+        let first = plan(None, &json!({"parts": parts(0..15, "Settings", done.clone())}), 1).unwrap().unwrap();
+        assert_eq!((first.parts_at, first.earlier), (1, 0));
+        let next = plan(Some(&first), &json!({"fresh":true,"parts": parts(20..22, "Window", json!({}))}), 9).unwrap().unwrap();
+        assert_eq!(next.parts.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["p20", "p21"], "no ghosts of the old map");
+        assert_eq!((next.earlier, next.parts_at, next.parts[0].since), (15, 9, 9));
+        let steps = plan(Some(&next), &json!({"steps":[{"text":"Go","state":"in_progress"}]}), 12).unwrap().unwrap();
+        assert_eq!((steps.earlier, steps.parts_at, steps.at), (15, 9, 12), "a steps-only call keeps when the map last changed");
+        let again = plan(Some(&steps), &json!({"fresh":true,"parts": parts(30..31, "Done", done)}), 20).unwrap().unwrap();
+        assert_eq!(again.earlier, 15, "the earlier count adds the parts that worked, none here");
+    }
+
+    #[test]
+    fn removed_parts_never_count_toward_the_part_and_area_limits() {
+        let why = json!({"removed":true,"why":"Changed"});
+        let mut p = plan(None, &json!({"parts": parts(0..60, "Old", json!({}))}), 1).unwrap().unwrap();
+        p = plan(Some(&p), &json!({"parts": parts(0..60, "Old", why.clone())}), 2).unwrap().unwrap();
+        for (i, area) in ["A", "B", "C", "D", "E", "F", "G", "H"].iter().enumerate() {
+            p = plan(Some(&p), &json!({"parts": parts(100 + i * 7..107 + i * 7, area, json!({}))}), 3).unwrap().unwrap();
+        }
+        assert_eq!(p.parts.iter().filter(|p| !p.removed).count(), 56, "60 ghosts and 8 areas live beside 56 live parts");
+        p = plan(Some(&p), &json!({"parts": parts(100..105, "A", why)}), 4).unwrap().unwrap();
+        assert_eq!(p.parts.iter().filter(|p| p.removed).count(), MAX_PARTS, "past the limit the oldest ghosts go");
+        assert!(plan(Some(&p), &json!({"parts": parts(200..201, "Ninth", json!({}))}), 5).unwrap_err().contains("send fresh"));
+    }
+
+    #[test]
+    fn a_cut_a_demotion_or_refused_parts_are_reported_and_the_steps_still_apply() {
+        let long = json!({"steps": (0..15).map(|i| json!({"text": format!("Step {i}"), "state": if i < 2 { "in_progress" } else { "pending" }})).collect::<Vec<_>>()});
+        let (p, notes) = plan_noted(None, &long, 1).unwrap();
+        assert_eq!(p.unwrap().steps.len(), MAX_STEPS);
+        assert!(notes[0].contains("3 more were dropped"), "{notes:?}");
+        assert!(notes[1].contains("became pending: Step 1"), "{notes:?}");
+        let first = plan(None, &json!({"parts": parts(0..2, "A", json!({}))}), 1).unwrap().unwrap();
+        let call = json!({"steps":[{"text":"Build","state":"in_progress"}],"parts":[{"id":"p0","state":"done"}]});
+        let (p, notes) = plan_noted(Some(&first), &call, 2).unwrap();
+        let p = p.unwrap();
+        assert_eq!((p.steps[0].text.as_str(), p.parts, p.parts_at), ("Build", first.parts.clone(), 1));
+        assert!(notes[0].starts_with("The map was not changed (error.plan.noEvidence"), "{notes:?}");
+        assert!(plan_noted(Some(&first), &json!({"parts":[{"id":"p0","state":"done"}]}), 2).is_err(), "parts alone still refuse");
+        assert!(plan_noted(None, &json!({"steps":[{"text":"One","state":"pending"}]}), 1).unwrap().1.is_empty());
+    }
+
+    #[test]
+    fn the_map_is_behind_when_no_part_is_under_way_or_the_steps_moved_long_after_it() {
+        let call = json!({"steps":[{"text":"Build","state":"in_progress"}],"parts":[
+            {"id":"a","area":"A","name":"One","state":"now"},{"id":"b","area":"A","name":"Two","state":"missing"}]});
+        let p = plan(None, &call, 1).unwrap().unwrap();
+        assert_eq!(map_behind(&p, true), None, "a part under way, sent with the steps");
+        let later = plan(
+            Some(&p),
+            &json!({"steps":[{"text":"Build","state":"done","evidence":"ran"},{"text":"Test","state":"in_progress"}]}),
+            1 + BEHIND_MS + 1,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(map_behind(&later, true).is_some(), "steps moved over ten minutes after the map");
+        assert_eq!(map_behind(&later, false), None, "a call that moved no step");
+        let caught_up = plan(Some(&later), &json!({"parts":[{"id":"b","state":"now"}]}), 2 + BEHIND_MS).unwrap().unwrap();
+        assert_eq!(map_behind(&caught_up, true), None);
+        let idle = plan(Some(&caught_up), &json!({"parts":[{"id":"b","state":"missing"},{"id":"a","state":"missing"}]}), 3 + BEHIND_MS)
+            .unwrap()
+            .unwrap();
+        assert!(map_behind(&idle, false).is_some(), "a step in progress and no part under way");
     }
 
     #[test]

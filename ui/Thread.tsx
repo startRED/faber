@@ -52,6 +52,7 @@ import { animateList, keepForExit } from './motion.ts';
 import { rowKey } from './optimistic.ts';
 import { windowHidden } from './appearance.ts';
 import { elapsed, waitNeedsAttention, waitWords, warmLeft } from './running.ts';
+import { statusOf } from './livework.ts';
 import { agePending, ageNow, footText, tickWhile } from './foot.ts';
 import { quotaPending } from './QuotaCard.tsx';
 import { teamCounts } from './team.ts';
@@ -677,7 +678,15 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   // The sites it opened, for research (R161 step 9); a subagent's reading stays in its own step.
   const sources = createMemo(() => sourcesOf(own()));
   // What the agent said it is doing now (task 017), in its own words.
-  const nowLine = () => (working() ? m().now : undefined);
+  // When the request under way began (the person's last own message), as the engine's `fresh_plan` reads it.
+  const requestAt = () => (props.messages ?? []).findLast((x) => x.role === 'user' && !x.wake)?.at ?? 0;
+  // An old one says its age, and gives way to a newer step (`statusOf`).
+  const nowLine = () => {
+    const status = working() ? statusOf(m()) : undefined;
+    if (!status?.old) return status?.text;
+    const e = elapsed(status.old, Date.now());
+    return t('plan.statusAge', { status: status.text, time: t(e.key, { n: e.n }) });
+  };
   // A long step says how long it has run, from when the engine saw it start (R161 step 9). Only past half a minute, so a
   // quick step never shows a number that changes before it can be read; the clock ticks only while such a step runs and
   // the window shows.
@@ -955,15 +964,13 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
       {/* The agent's own work seems stuck (a step with no news, a long compaction, the same step again): said where the eye is, with Stop. */}
       <StallNote conversationId={props.conversationId} m={m()} />
       <Show when={props.last && props.area === 'project'}><ResultsNote conversationId={props.conversationId} message={m()} /></Show>
-      <Show when={props.last && props.plan?.parts?.length ? props.plan.parts : undefined} fallback={
-        <Show when={props.last && (props.plan?.steps.length || props.plan?.raisedBecause) && (working() || props.plan?.steps.some((s) => s.state !== 'done')) ? props.plan : undefined}>
-          {(plan) => <PlanList plan={plan()} now={planNow()} names={props.conversationNames} onOpen={props.onOpenConversation} />}
-        </Show>
-      }>
-        {(parts) => <>
-          <PlanNotice plan={props.plan!} />
-          <PlanMap conversationId={props.conversationId} parts={parts()} running={working()} onCompare={props.onPlanComparison} />
-        </>}
+      {/* The map first, then the steps as one folded line; both stay while work is left or the reply works. */}
+      <Show when={props.last && props.plan?.parts?.length ? props.plan : undefined}>{(plan) => <>
+        <PlanNotice plan={plan()} />
+        <PlanMap conversationId={props.conversationId} plan={plan()} requestAt={requestAt()} running={working()} onCompare={props.onPlanComparison} />
+      </>}</Show>
+      <Show when={props.last && (props.plan?.steps.length || (props.plan?.raisedBecause && !props.plan.parts?.length)) && (working() || props.plan?.steps.some((s) => s.state !== 'done')) ? props.plan : undefined}>
+        {(plan) => <PlanList plan={plan().parts?.length ? { ...plan(), raisedBecause: undefined } : plan()} now={planNow()} names={props.conversationNames} onOpen={props.onOpenConversation} />}
       </Show>
       <Show when={m().files?.length}>
         <div class="files" aria-label={t('files.label')} ref={animateList}>

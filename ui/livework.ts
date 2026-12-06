@@ -72,9 +72,24 @@ export function liveWork(input: LiveInput): LiveWork | undefined {
   return { kind: 'working', ...base, what: agentWorks ? whatOf(m) : undefined };
 }
 
+/** A status this old says its age on screen. */
+export const STATUS_OLD = 3 * 60_000;
+
+/** The agent's status with when it was set once that is over `STATUS_OLD` ago; none when it is old and one of the agent's own
+ * steps opened after it is still running, so an old status never hides a newer real step. */
+export function statusOf(m: Message, clock = Date.now()): { text: string; old?: number } | undefined {
+  const text = m.now?.trim();
+  if (!text) return undefined;
+  const at = m.nowAt;
+  if (at === undefined || clock - at < STATUS_OLD) return { text };
+  const newer = (m.tools ?? []).some((tool) => !tool.parent && !isProgressCall(tool) && tool.ok === undefined && (tool.started ?? 0) > at);
+  return newer ? undefined : { text, old: at };
+}
+
 /** What the agent said it is doing, else its newest open step of its own, unless that step is a command. */
 function whatOf(m: Message): string | undefined {
-  if (m.now?.trim()) return m.now.trim();
+  const status = statusOf(m);
+  if (status) return status.text;
   const own = (m.tools ?? []).filter((tool) => !tool.parent && !isAgentCall(tool) && !isProgressCall(tool));
   const open = own.findLast((tool) => tool.ok === undefined);
   // A command, by its tool's name or by what it was given (a tool server's terminal), never shows as words.

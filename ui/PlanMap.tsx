@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import { api, type PlanPart } from './api.ts';
+import { api, type Plan, type PlanPart } from './api.ts';
 import { idleLife } from './idle.ts';
 import { windowHidden } from './appearance.ts';
 import { Icon } from './Glyphs.tsx';
@@ -27,7 +27,7 @@ function liveTime(since: number, clock: number) {
   return t(key, { n });
 }
 
-function PlanMapLive(props: { current?: PlanPart; lastDone?: PlanPart }) {
+function PlanMapLive(props: { current?: PlanPart; lastDone?: PlanPart; changedAt: number }) {
   const [clock, setClock] = createSignal(Date.now());
   createEffect(() => {
     if (windowHidden()) return;
@@ -35,8 +35,9 @@ function PlanMapLive(props: { current?: PlanPart; lastDone?: PlanPart }) {
     const timer = setInterval(() => setClock(Date.now()), 15_000);
     onCleanup(() => clearInterval(timer));
   });
-  return <p class="plan-map-live">
-    <Show when={props.current}>{(part) =>
+  // Amber only while a part is under way; with none, a neutral line says how old the map is and that it may be behind.
+  return <p class="plan-map-live" data-quiet={props.current ? undefined : ''}>
+    <Show when={props.current} fallback={<span>{t('planMap.updated', { time: liveTime(props.changedAt, clock()) })}</span>}>{(part) =>
       <strong>
         {t('planMap.current', { part: part().name, time: liveTime(part().since, clock()) })}
         <Show when={part().tries}>{(n) =>
@@ -44,7 +45,7 @@ function PlanMapLive(props: { current?: PlanPart; lastDone?: PlanPart }) {
         }</Show>
       </strong>
     }</Show>
-    <Show when={props.lastDone}>{(part) =>
+    <Show when={props.current && props.lastDone}>{(part) =>
       <span>{t('planMap.lastWorking', { time: liveTime(part().since, clock()) })}</span>
     }</Show>
   </p>;
@@ -130,7 +131,9 @@ function PartBlock(props: {
 
 export function PlanMap(props: {
   conversationId: string;
-  parts: PlanPart[];
+  plan: Plan;
+  /** When the request under way began: a map last changed before it is from an earlier phase and folds into one line. */
+  requestAt: number;
   running: boolean;
   onCompare?: (comparison: PlanComparison, opener: HTMLButtonElement) => void;
 }) {
@@ -140,7 +143,11 @@ export function PlanMap(props: {
   const [expanded, setExpanded] = createSignal(false);
   const [proof, setProof] = createSignal<string>();
   const [proofMount, setProofMount] = createSignal<HTMLElement>();
-  const live = createMemo(() => props.parts.filter((part) => !part.removed));
+  const parts = () => props.plan.parts ?? [];
+  const live = createMemo(() => parts().filter((part) => !part.removed));
+  const changedAt = () => parts().reduce((at, part) => Math.max(at, part.since), props.plan.partsAt ?? 0);
+  const old = () => changedAt() < props.requestAt;
+  const [showOld, setShowOld] = createSignal(false);
   const count = (state: PlanPart['state']) => live().filter((part) => part.state === state).length;
   const lastDone = createMemo(() => live().filter((part) => part.state === 'done').sort(newestFirst)[0]);
   const current = createMemo(() => {
@@ -149,7 +156,7 @@ export function PlanMap(props: {
   });
   const areas = createMemo(() => {
     const byName = new Map<string, Area>();
-    for (const part of props.parts) {
+    for (const part of parts()) {
       if (!byName.has(part.area)) byName.set(part.area, { name: part.area, parts: [] });
       byName.get(part.area)!.parts.push(part);
     }
@@ -211,7 +218,15 @@ export function PlanMap(props: {
     setExpanded(!expanded());
   };
   const extra = () => blocks().left.length - blocks().foldedDone - blocks().later;
-  return <section class="plan-map" aria-label={t('planMap.label')} classList={{ 'plan-map-pulse': props.running && idleLife() }}>
+  return <>
+  <Show when={old()}>
+    <button type="button" class="link plan-map-before" aria-expanded={showOld()} onClick={() => setShowOld(!showOld())}>
+      {t('planMap.before', { n: count('done') })}
+    </button>
+  </Show>
+  <Show when={!old() || showOld()}>
+  <section class="plan-map" aria-label={t('planMap.label')} classList={{ 'plan-map-pulse': props.running && !old() && idleLife() }}>
+    <Show when={!old() && props.plan.earlier}>{(n) => <p class="plan-map-earlier">{t('planMap.before', { n: n() })}</p>}</Show>
     <p class="plan-map-summary">
       <strong>{t('planMap.working', { done: count('done'), total: live().length })}</strong>
       <Show when={count('redo')}>{(n) => <span>{' · '}{t('planMap.redoCount', { n: n() })}</span>}</Show>
@@ -263,8 +278,10 @@ export function PlanMap(props: {
       </Show>
       <div class="plan-map-proof-mount" ref={setProofMount} />
     </section>
-    <Show when={props.running && (current() || lastDone())}>
-      <PlanMapLive current={current()} lastDone={lastDone()} />
+    <Show when={props.running && !old()}>
+      <PlanMapLive current={current()} lastDone={lastDone()} changedAt={changedAt()} />
     </Show>
-  </section>;
+  </section>
+  </Show>
+  </>;
 }

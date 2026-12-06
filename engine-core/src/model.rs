@@ -632,6 +632,9 @@ pub struct Message {
     /// On a reply: what the agent said it is doing now, in a few words (`crate::progress::status`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now: Option<String>,
+    /// When the agent last set `now`, in milliseconds, so the screen and the agent can tell its age.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now_at: Option<u64>,
     /// On a reply: the closing box of the task it ended (`crate::progress::wrap_up`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap_up: Option<WrapUp>,
@@ -911,6 +914,12 @@ pub struct Plan {
     pub contract: Option<PlanContract>,
     /// When the agent last sent it, in milliseconds.
     pub at: u64,
+    /// When the agent last sent parts, in milliseconds (`at` moves with every call); 0 on plans saved before it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub parts_at: u64,
+    /// How many parts were working in the maps a `fresh` call dropped, so the screen can say it in one line.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub earlier: u32,
     /// The conversation's estimate, copied here for the screen only (`Conversation::shown_plan`): the plan that is stored never
     /// holds one, since the estimate belongs to the job and outlives any list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1081,6 +1090,11 @@ impl Plan {
     /// How far it has come: steps done, and steps in all.
     pub fn count(&self) -> PlanCount {
         PlanCount { done: self.steps.iter().filter(|s| s.state == StepState::Done).count() as u32, total: self.steps.len() as u32 }
+    }
+
+    /// When the map last changed: `parts_at`, or on a plan saved before it the newest part state change.
+    pub fn parts_changed(&self) -> u64 {
+        self.parts.iter().map(|p| p.since).fold(self.parts_at, u64::max)
     }
 }
 
@@ -1355,6 +1369,7 @@ impl Message {
             moved_at: None,
             finished_at: None,
             now: None,
+            now_at: None,
             wrap_up: None,
             tool_kit: None,
             stall: None,

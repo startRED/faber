@@ -3,7 +3,8 @@ import { render } from 'solid-js/web';
 import { api, type Message, type Plan } from '../../ui/api.ts';
 import { DetailsPane } from '../../ui/Details.tsx';
 import { Thread } from '../../ui/Thread.tsx';
-import { check, equal, ok } from './check.ts';
+import { statusOf } from '../../ui/livework.ts';
+import { check, deepEqual, equal, ok } from './check.ts';
 
 const picture = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const shared = (): Plan => {
@@ -40,7 +41,10 @@ check('plan-map: the newest reply shows current work, missing work and proof in 
     equal(view.root.querySelector('.plan-map-part[data-state="now"] strong')?.textContent, 'Abrir a conversa');
     equal(view.root.querySelector('.plan-map-part[data-state="missing"] strong')?.textContent, 'Voltar sem perder a busca');
     ok(view.root.querySelector('.plan-map-live')?.textContent?.includes('9 min'), 'last time a part started working');
-    equal(view.root.querySelector('.plan'), null, 'internal plan is behind technical details');
+    const list = view.root.querySelector('.plan');
+    ok(list && view.root.querySelector('.plan-map')!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING, 'the steps follow the map');
+    equal(list?.querySelector('.plan-head')?.getAttribute('aria-expanded'), 'false', 'the steps are one folded line');
+    ok(list?.querySelector('.plan-head')?.textContent?.includes('Internal work'));
     view.root.querySelector<HTMLButtonElement>('.plan-map-proof-toggle')!.click();
     equal(view.root.querySelector('.plan-map-proof p')?.textContent, 'Typed pizza, list showed 3 results');
     await Promise.resolve();
@@ -76,7 +80,7 @@ check('plan-map: folded areas and removed parts can be opened in a narrow conver
   try {
     equal(view.root.querySelector('.plan-map-panel h3')?.textContent, 'Inside Busca');
     equal(view.root.querySelectorAll('.plan-map-areas .plan-map-area').length, 2);
-    equal(getComputedStyle(view.root.querySelector('.plan-map-blocks')!).flexDirection, 'column');
+    equal(getComputedStyle(view.root.querySelector('.plan-map-blocks')!).gridAutoFlow, 'row', 'the blocks stack');
     ok(view.root.scrollWidth <= view.root.clientWidth, 'the map fits the available width');
     equal(view.root.querySelector('.plan-map-part[data-state="removed"]'), null);
     view.root.querySelector<HTMLButtonElement>('.plan-map-more')!.click();
@@ -161,4 +165,85 @@ check('plan-map: failed checks show on the part under way and their count in the
     view.close();
     api.sitePicture = original;
   }
+});
+
+check('plan-map: with no part under way the live line is neutral and says how old the map is', () => {
+  const plan = shared();
+  const partsAt = Date.now() - 6 * 3_600_000;
+  const view = mount({ ...plan, parts: plan.parts!.map((part) => ({ ...part, state: part.state === 'now' ? 'missing' as const : part.state, since: partsAt })), partsAt }, true);
+  try {
+    const line = view.root.querySelector('.plan-map-live')!;
+    equal(line.hasAttribute('data-quiet'), true);
+    equal(line.textContent, 'Map updated 6 h ago · it may be behind the work');
+    equal(getComputedStyle(line).backgroundColor === getComputedStyle(view.root.querySelector('.plan-map-panel')!).backgroundColor, true, 'not amber');
+    view.setPlan(shared());
+    equal(view.root.querySelector('.plan-map-live')!.hasAttribute('data-quiet'), false, 'amber again with a part under way');
+  } finally { view.close(); }
+});
+
+check('plan-map: a map from an earlier request folds into one line, and a fresh map says how many worked before', () => {
+  const plan = shared();
+  // Last changed before the person's message (at 1 in `mount`).
+  const done = plan.parts!.map((part) => ({ ...part, state: 'done' as const, since: 0, evidence: 'ok' }));
+  const view = mount({ ...plan, steps: [], parts: done, at: Date.now() }, true);
+  try {
+    equal(view.root.querySelector('.plan-map'), null, 'an old map is not shown as the current one');
+    const fold = view.root.querySelector<HTMLButtonElement>('.plan-map-before')!;
+    equal(fold.textContent, 'Before: 3 parts working');
+    fold.click();
+    ok(view.root.querySelector('.plan-map'), 'it opens');
+    equal(view.root.querySelector('.plan-map-live'), null, 'no live line on an old map');
+    view.setPlan({ ...plan, earlier: 15 });
+    equal(view.root.querySelector('.plan-map-before'), null);
+    equal(view.root.querySelector('.plan-map-earlier')?.textContent, 'Before: 15 parts working');
+  } finally { view.close(); }
+});
+
+/** The words of an element's text that are drawn on more than one line (broken inside). */
+function brokenWords(element: Element) {
+  const text = element.lastChild!;
+  return [...text.textContent!.matchAll(/\S+/g)].filter((word) => {
+    const range = document.createRange();
+    range.setStart(text, word.index);
+    range.setEnd(text, word.index + word[0].length);
+    return range.getClientRects().length !== 1;
+  }).map((word) => word[0]);
+}
+
+check('plan-map: an area title never breaks inside a word, and the pile keeps its icon by its count and is as wide as a card', () => {
+  const plan = shared();
+  const names = ['Configurações', 'Internacionalização', 'Personalização', 'Janela', 'Busca'];
+  const working = { ...plan.parts![0]!, pictures: [] };
+  for (const width of [720, 1280]) {
+    const view = mount({ ...plan, parts: [
+      ...names.slice(0, 4).map((area, n) => ({ ...working, id: `w${n}`, area })),
+      ...Array.from({ length: 3 }, (_, n) => ({ ...working, id: `b${n}`, area: 'Busca', since: working.since - n })),
+      ...plan.parts!.slice(1),
+    ] }, true);
+    view.root.style.width = `${width}px`;
+    try {
+      for (const title of view.root.querySelectorAll('.plan-map-area strong')) deepEqual(brokenWords(title), [], `${title.textContent} at ${width}`);
+      const pile = view.root.querySelector('.plan-map-pile')!;
+      const count = pile.querySelector('strong')!;
+      deepEqual(brokenWords(count), [], `pile count at ${width}`);
+      const icon = pile.querySelector('svg')!;
+      ok(icon.getBoundingClientRect().top >= count.getBoundingClientRect().top - 1 && icon.getBoundingClientRect().bottom <= count.getBoundingClientRect().bottom + 1, `icon beside its count at ${width}`);
+      ok(pile.scrollWidth <= pile.clientWidth, `pile fits at ${width}`);
+      if (width > 700) {
+        const card = view.root.querySelector('.plan-map-blocks > .plan-map-part')!;
+        ok(Math.abs(pile.getBoundingClientRect().width - card.getBoundingClientRect().width) <= 1, `pile and card share a width at ${width}: ${pile.getBoundingClientRect().width} ${card.getBoundingClientRect().width}`);
+      }
+      ok(view.root.scrollWidth <= view.root.clientWidth);
+    } finally { view.close(); }
+  }
+});
+
+check('plan-map: an old status says its age and never hides a newer step', () => {
+  const at = Date.now();
+  const m: Message = { id: 'a', role: 'assistant', text: '', at, now: 'Fixing the login', nowAt: at - 60_000 };
+  equal(statusOf(m, at)?.old, undefined, 'a fresh status shows as it is');
+  equal(statusOf({ ...m, nowAt: at - 10 * 60_000 }, at)?.old, at - 10 * 60_000, 'an old one carries its time');
+  const step = { id: 't', name: 'Edit', input: {}, started: at - 60_000 } as NonNullable<Message['tools']>[number];
+  equal(statusOf({ ...m, nowAt: at - 10 * 60_000, tools: [step] }, at), undefined, 'a newer open step wins');
+  equal(statusOf({ ...m, tools: [step] }, at)?.text, 'Fixing the login', 'a fresh status is kept beside a step');
 });

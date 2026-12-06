@@ -72,6 +72,8 @@ impl Core {
             raised_because: None,
             contract: None,
             at: now(),
+            parts_at: 0,
+            earlier: 0,
             estimate: None,
         });
         if size > plan.size {
@@ -446,7 +448,9 @@ impl Core {
                 let c = self.convs.get(conv).ok_or("The conversation is gone.")?;
                 let leads = siblings::offers(c.area) && c.started_by.is_none();
                 let estimate = progress::estimate(c.estimate, input, c.spent_cents())?;
-                let mut plan = progress::plan(c.plan.as_ref(), input, now())?;
+                let at = now();
+                let (mut plan, notes) = progress::plan_noted(c.plan.as_ref(), input, at)?;
+                let steps_moved = c.plan.as_ref().map(|p| &p.steps) != plan.as_ref().map(|p| &p.steps);
                 if let Some(changes) = input["parts"].as_array() {
                     for before in changes.iter().filter_map(|change| change["before"].as_str()) {
                         if !self.has_part_picture(conv, before) {
@@ -496,7 +500,19 @@ impl Core {
                 if estimate.is_some_and(|e| e.economy) {
                     shown = format!("{shown} {}", progress::ECONOMY_LINE);
                 }
+                for note in notes {
+                    shown = format!("{shown} {note}");
+                }
                 (c.plan, c.estimate) = (plan, estimate);
+                // During a reply the answer says when what the person sees trails the work (`progress::map_behind`).
+                if let Some(status_at) = self.turn(conv).map(|m| m.now_at) {
+                    if let Some(behind) = self.convs[conv].plan.as_ref().and_then(|p| progress::map_behind(p, steps_moved)) {
+                        shown = format!("{shown} {behind}");
+                    }
+                    if steps_moved && status_at.is_some_and(|t| at.saturating_sub(t) > progress::BEHIND_MS) {
+                        shown = format!("{shown} Your status line is over 10 minutes old: send status with what you do now.");
+                    }
+                }
                 self.save(conv);
                 self.resume_plan_permissions(conv);
                 let plan = self.shown_plan(conv);
@@ -508,6 +524,7 @@ impl Core {
                 let now_line = progress::status(input)?;
                 let m = self.turn(conv).ok_or("No reply is under way.")?;
                 m.now = Some(now_line);
+                m.now_at = Some(now());
                 let id = m.id.clone();
                 self.push(conv, Some(&id), true);
                 self.refresh_running();
@@ -604,6 +621,26 @@ mod tests {
                 "size_boundary_engine: {:.0} ns/call including existing-parent probes over 1000 approvals (debug)",
                 started.elapsed().as_nanos() as f64 / 1_000.0
             );
+        });
+        app.shutdown();
+    }
+
+    #[tokio::test]
+    async fn the_plan_answer_says_when_the_map_or_the_status_trails_the_work() {
+        let dir = crate::workspace::TestRoot::new();
+        let (app, _) = crate::engine::answer::tests::engine(&dir);
+        let id = crate::engine::answer::tests::seed(&app, crate::events::Session::from_fn(|_| {}), &[("reply", &[])]);
+        app.with(|c| {
+            let call = serde_json::json!({"steps":[{"text":"Build","state":"in_progress"}],
+                "parts":[{"id":"a","area":"A","name":"One","state":"done","evidence":"ran"}]});
+            let answer = c.write_progress(&id, progress::PLAN_TOOL, &call).unwrap();
+            assert!(answer.contains("The map is behind the work"), "{answer}");
+            c.write_progress(&id, progress::STATUS_TOOL, &serde_json::json!({"text":"Building"})).unwrap();
+            c.turn(&id).unwrap().now_at = Some(1);
+            let call = serde_json::json!({"steps":[{"text":"Build","state":"done","evidence":"ran"},{"text":"Test","state":"in_progress"}],
+                "parts":[{"id":"b","area":"A","name":"Two","state":"now"}]});
+            let answer = c.write_progress(&id, progress::PLAN_TOOL, &call).unwrap();
+            assert!(!answer.contains("map is behind") && answer.contains("status line is over 10 minutes old"), "{answer}");
         });
         app.shutdown();
     }

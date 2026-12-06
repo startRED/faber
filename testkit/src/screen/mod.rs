@@ -22,6 +22,7 @@ pub mod mcp_servers;
 pub mod menus;
 pub mod performance;
 pub mod permissions;
+pub mod plan_map;
 pub mod projects;
 pub mod projects_ui;
 pub mod reading;
@@ -70,6 +71,7 @@ pub fn all() -> Vec<Scenario> {
         .chain(permissions::scenarios())
         .chain(performance::scenarios())
         .chain(approve_plan::scenarios())
+        .chain(plan_map::scenarios())
         .chain(projects::scenarios())
         .chain(shell::scenarios())
         .chain(review::scenarios())

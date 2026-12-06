@@ -11,17 +11,20 @@
 .plan-map :is(p, h3) { margin: 0; }
 .plan-map-summary { font-size: var(--fs-ui); color: var(--ink-2); }
 .plan-map-summary strong { color: var(--map-working); }
+.plan-map-earlier { font-size: var(--fs-ui); color: var(--ink-2); }
+.plan-map-before { justify-self: start; margin: 6px 0; font-size: var(--fs-ui); }
+/* Area cards wrap to another row or grow; a title never breaks inside a word (their min width is the longest word). */
 .plan-map-areas {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .plan-map-area {
+  flex: 1 1 10rem;
   display: grid;
   align-content: center;
   gap: 5px;
-  min-width: 0;
+  overflow-wrap: normal;
   padding: 9px;
   border: 1px solid var(--line-2);
   border-radius: var(--r-sm);
@@ -50,8 +53,9 @@
   border-radius: var(--r-md);
 }
 .plan-map-panel h3 { font-size: var(--fs-ui); }
-.plan-map-blocks { display: flex; align-items: flex-start; gap: var(--map-gap); }
-.plan-map-blocks > * { flex: 1 1 0; min-width: 0; position: relative; }
+/* Equal columns: a flex basis of 0 would give the padded pile its padding on top of a card's width. */
+.plan-map-blocks { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: start; gap: var(--map-gap); }
+.plan-map-blocks > * { min-width: 0; position: relative; }
 .plan-map-blocks > * + *::before {
   content: '';
   position: absolute;
@@ -74,7 +78,10 @@
   font-size: var(--fs-ui);
   line-height: 1.35;
 }
-.plan-map-pile { flex-grow: .85; }
+/* The icon stays beside the count, whose words never break; the button joins their line when it fits, else goes below. */
+.plan-map-pile { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; overflow-wrap: normal; }
+.plan-map-pile strong { flex: 1 1 0; min-width: min-content; }
+.plan-map-pile .link { white-space: nowrap; }
 .plan-map-pile[data-state='done'], [data-state='done'] > .plan-map-card {
   border: 1px solid var(--map-working);
   background: color-mix(in srgb, var(--map-working) 8%, var(--s2));
@@ -144,6 +151,7 @@
   color: var(--ink-2);
   font-size: var(--fs-ui);
 }
+.plan-map-live[data-quiet] { background: var(--s1); border-color: var(--line-2); }
 .plan-map-live strong { color: var(--ink); }
 .plan-map-live strong::before {
   content: '';
@@ -172,8 +180,7 @@
   @keyframes plan-map-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 }
 @container (max-width: 640px) {
-  .plan-map-areas { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .plan-map-blocks { flex-direction: column; align-items: stretch; }
+  .plan-map-blocks { grid-auto-flow: row; align-items: stretch; }
   .plan-map-blocks > * + *::before {
     inset-inline: 15px auto;
     top: auto;

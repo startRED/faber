@@ -290,6 +290,8 @@ export interface Message {
   finishedAt?: number;
   /** On a reply: what the agent said it is doing now, in a few words (task 017). */
   now?: string;
+  /** When the agent last set `now`, in milliseconds. */
+  nowAt?: number;
   /** On a reply: the closing box of the task it ended. */
   wrapUp?: WrapUp;
 }
@@ -328,6 +330,10 @@ export interface Plan {
   parts?: PlanPart[];
   contract?: { size?: 'small' | 'normal' | 'risky'; extends?: string; newBecause?: string; proof?: string; target?: string };
   at: number;
+  /** When the agent last sent parts (`at` moves with every call); absent on plans saved before it. */
+  partsAt?: number;
+  /** How many parts were working in the maps the agent started over. */
+  earlier?: number;
   /** The conversation's estimate, put here by the engine for the screen; `economy` once the job went half over it (rule 7). */
   estimate?: { cents: number; base: number; economy: boolean };
 }

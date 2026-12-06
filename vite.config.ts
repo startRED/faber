@@ -38,5 +38,7 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 5173, strictPort: true },
   // The capture worklet (ui/capture-worklet.js) is loaded by address, and the page's CSP has no data: scripts: never inline it.
-  build: { outDir: '../dist', emptyOutDir: true, target: 'es2023', assetsInlineLimit: (file) => (file.endsWith('capture-worklet.js') ? false : undefined) },
+  // WebView2 is evergreen Chromium: below 123 the CSS minifier rewrites light-dark() into variables only a CSS color-scheme
+  // sets, while the look sets it inline on <html>, so every light-dark() colour came out invalid (the map's green edges).
+  build: { outDir: '../dist', emptyOutDir: true, target: 'es2023', cssTarget: 'chrome123', assetsInlineLimit: (file) => (file.endsWith('capture-worklet.js') ? false : undefined) },
 });
