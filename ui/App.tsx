@@ -251,7 +251,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   }));
   onCleanup(() => clearTimeout(editTimer));
   const changesSource = () => { const key = changesKey(); return key && `${key}\0${editsSeen()}`; };
-  const [changes, { mutate: setChanges }] = createResource(changesSource, (source) => {
+  const [changes, { mutate: setChanges, refetch: readChanges }] = createResource(changesSource, (source) => {
     const key = source.split('\0').slice(0, 3).join('\0');
     return api.changes(key.split('\0')[0]!).catch(() => ({ files: [], incomplete: true, next: '' })).then((list) => ({ key, ...list }));
   });
@@ -2119,7 +2119,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       visual={sideVisual()}
       aside={sideAside() && { conversation: current(), options: options() }}
       file={sideFile()}
-      changes={sideChanges() ? { id: sideChanges()!, files: changeList()?.files ?? [], incomplete: changeList()?.incomplete ?? false, loading: changes.loading, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges(), onReview: canReview() ? (security) => {
+      changes={sideChanges() ? { id: sideChanges()!, files: changeList()?.files ?? [], incomplete: changeList()?.incomplete ?? false, loading: changes.loading, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges(),
+        commit: current()?.copy ? { base: current()!.copy!.base, branch: current()!.copy!.branch, message: current()!.messages.findLast((m) => m.role === 'assistant')?.id, onSaved: () => void readChanges() } : undefined, onReview: canReview() ? (security) => {
         if (!canReview()) return;
         const text = t(security ? 'changes.reviewSecurityRequest' : 'changes.reviewRequest');
         // The column goes, so the findings stream in the conversation the topbar's button opened it over.

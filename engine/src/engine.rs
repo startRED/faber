@@ -45,6 +45,7 @@ mod changes;
 mod clarify;
 mod closed;
 mod command_wait;
+mod commit;
 mod compact;
 mod copies;
 mod creative_judges;
@@ -608,6 +609,8 @@ struct Core {
     parent_reports: HashMap<String, HashSet<String>>,
     /// Leads whose owed reports are being gathered into their queue, to go out as one turn (`refill_parent_reports`).
     collecting: HashSet<String>,
+    /// Conversations whose files a local commit is saving: nothing new starts on them until it returns (`commit.rs`).
+    committing: HashSet<String>,
     /// Routine reports held a few seconds before they wake an idle lead, so the ones that follow join them (`report_hold.rs`).
     holds: HashMap<String, report_hold::Hold>,
     /// Reports that wait together go out together, and an idle lead's wake waits for the ones that follow. Off only to
@@ -953,6 +956,7 @@ impl Engine {
                     transcript_timer: false,
                     parent_reports: HashMap::new(),
                     collecting: HashSet::new(),
+                    committing: HashSet::new(),
                     holds: HashMap::new(),
                     batch_reports: true,
                     stage_told: HashMap::new(),

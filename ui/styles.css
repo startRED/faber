@@ -524,6 +524,24 @@ svg.i.sm { width: 14px; height: 14px; }
 .change-row .change-counts { flex: none; max-width: 45%; text-align: end; white-space: normal; }
 .change-new { flex: none; padding: 0 6px; border-radius: var(--r-xs); background: var(--accent-soft); color: var(--diff-add); font-size: var(--fs-xs); }
 .change-row .change-new, .change-row .delta span { flex: none; overflow: visible; text-overflow: clip; }
+.change-compare { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; margin: 0 0 12px; padding: 0; border: 0; }
+.change-compare label { display: inline-flex; align-items: center; gap: 6px; }
+.change-compare .side-meta { flex-basis: 100%; }
+.change-list li { display: flex; align-items: center; gap: 6px; }
+.change-list li .change-row { flex: 1; min-width: 0; }
+.change-tick { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.patch-comment { margin-inline-start: 12px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-xs); background: var(--s2); color: var(--ink-2); font: inherit; font-size: var(--fs-xs); line-height: 1.3; }
+.commit-foot { display: grid; gap: 8px; min-width: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.commit-included { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.commit-saved { margin: 0; color: var(--diff-add); }
+.commit-box { display: grid; gap: 8px; min-width: 0; }
+.commit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.commit-head h3 { margin: 0; font-size: var(--fs-sm); }
+.commit-head .btn { margin-inline-start: auto; }
+.commit-ai { padding: 0 6px; border-radius: var(--r-xs); background: var(--accent-soft); color: var(--ink-2); font-size: var(--fs-xs); }
+.commit-box .field { max-width: none; }
+.commit-error { margin: 0; color: var(--danger); }
+.commit-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .change-view { min-width: 0; }
 .change-patch.windowed { overflow-anchor: none; }
 .change-patch.windowed .patch-line { height: 1.5em; line-height: 1.5em; }

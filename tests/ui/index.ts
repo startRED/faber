@@ -43,6 +43,7 @@ import './waits.check.ts';
 import './livework.check.ts';
 import './checks.check.ts';
 import './changes.check.ts';
+import './commit.check.ts';
 import './answer-changes.check.ts';
 import './project-memory.check.ts';
 import './project-skills.check.ts';

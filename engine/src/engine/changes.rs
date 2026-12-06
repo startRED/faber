@@ -61,7 +61,7 @@ impl Core {
 }
 
 impl Engine {
-    fn change_plan(&self, id: &str) -> Option<(GitRunner, WorkCopy)> {
+    pub(super) fn change_plan(&self, id: &str) -> Option<(GitRunner, WorkCopy)> {
         self.with(|c| {
             let run = c.git.clone()?;
             let conv = c.load(id)?;
