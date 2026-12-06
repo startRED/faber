@@ -787,12 +787,29 @@ pub fn wrap_up(input: &Value) -> Result<WrapUp, String> {
         summary: Some(summary),
         answered: None,
         proof: None,
+        present: serde_json::from_value(input["present"].clone()).ok(),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presentation_is_optional_restricted_and_never_discards_a_conclusion() {
+        for value in [json!("comparison"), json!("media"), json!("sites"), json!("summary"), json!("unknown"), json!(42), json!(null)] {
+            let input = json!({"outcome":"done", "did":"Built it.", "result":"Ready.", "verified":"Checked.", "present":value});
+            let closing = wrap_up(&input).unwrap();
+            assert_eq!(closing.present.is_some(), value.as_str().is_some_and(|s| ["comparison", "media", "sites", "summary"].contains(&s)));
+            let mut stored = serde_json::to_value(&closing).unwrap();
+            stored["present"] = value;
+            let restored: WrapUp = serde_json::from_value(stored).unwrap();
+            assert_eq!(restored.present, closing.present);
+            assert!(restored.done);
+        }
+        let old: WrapUp = serde_json::from_value(json!({"recap":"Old", "done":true})).unwrap();
+        assert!(old.present.is_none() && old.done);
+    }
 
     #[test]
     fn plan_parts_repeating_removal_keeps_the_first_reason() {

@@ -1119,6 +1119,22 @@ pub struct WrapUp {
     /// receipts confirm, and what its look at the edits noticed (`crate::guard`). Absent when it had nothing to weigh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof: Option<Proof>,
+    /// The format the agent chose for presenting its response.
+    #[serde(default, deserialize_with = "present_or_none", skip_serializing_if = "Option::is_none")]
+    pub present: Option<Present>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Present {
+    Comparison,
+    Media,
+    Sites,
+    Summary,
+}
+
+fn present_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Present>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(d)?).ok())
 }
 
 /// Faber's own reading of a done conclusion (`crate::proof::assess`), shown under it so the person sees what is confirmed.

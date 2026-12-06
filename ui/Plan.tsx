@@ -107,14 +107,20 @@ function ProofLines(props: { proof: Proof }) {
 export function WrapUpBox(props: { box: WrapUp; open: boolean; written?: boolean; onReply?: (text: string) => void }) {
   // A conclusion with its summary is the AI's own last message in the thread: the box then holds only its question, if any.
   // An AI that concluded and wrote nothing after it leaves the recap here, so the result is never lost.
-  const own = () => !!props.box.summary && props.written !== false;
+  const selected = () => props.box.present === 'summary';
+  const own = () => !!props.box.summary && props.written !== false && !selected();
+  const visibleProof = () => {
+    const proof = props.box.proof;
+    return proof && (selected() || !own() || proof.labelled || proof.failed || proof.unchecked ||
+      proof.confirmed < proof.total || proof.missing?.length || proof.facts?.length) ? proof : undefined;
+  };
   return (
-    <Show when={!own() || props.box.ask || props.box.proof}>
+    <Show when={!own() || props.box.ask || visibleProof()}>
       <section class="wrap-up" aria-label={t('wrap.label')}>
         <Show when={!own()}>
           <p class="recap">{props.box.recap}</p>
         </Show>
-        <Show when={props.box.proof}>{(proof) => <ProofLines proof={proof()} />}</Show>
+        <Show when={visibleProof()}>{(proof) => <ProofLines proof={proof()} />}</Show>
         <Show when={props.box.ask}>
           {(ask) => (
             <div class="wrap-ask">

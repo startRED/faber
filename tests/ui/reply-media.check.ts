@@ -293,7 +293,7 @@ check('reply media: Projects show media from successful writes even with no Mark
     from: 0,
     onBranch: () => {},
     messages: [{
-      id: 'reply', role: 'assistant', at: 0, status: 'done', text: 'The export is ready.',
+      id: 'reply', role: 'assistant', at: 0, status: 'done', text: 'The export is ready.', wrapUp: { recap: 'Exported.', present: 'media' },
       tools: [
         { id: 'write', name: 'fileChange', input: [{ path: 'tone.wav' }], ok: true },
         { id: 'pictures', name: 'fileChange', input: [{ path: 'one.png' }, { path: 'two.png' }], ok: true },

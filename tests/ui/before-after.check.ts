@@ -12,14 +12,14 @@ import { check, equal, frames, ok } from './check.ts';
 const picture = (name: string) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><title>${name}</title><rect width="160" height="100" fill="${name.startsWith('before') ? '#c33' : '#3c3'}"/></svg>`)}`;
 
-const answer = (id = 'reply-1', status: Message['status'] = 'done'): Message => ({ id, role: 'assistant', at: 1, text: 'The header is fixed.', status });
+const answer = (id = 'reply-1', status: Message['status'] = 'done'): Message => ({ id, role: 'assistant', at: 1, text: 'The header is fixed.', wrapUp: { recap: 'Fixed.', present: 'comparison' }, status });
 
 /** Draws a project thread over a fake host whose answers kept `pictured` (each read of a conversation gives the next map,
  * the last one stays; a conversation with no list never answers), and records what it asked for. */
 async function thread(
   pictured: Record<string, AnswerPage[]>[] | Record<string, Record<string, AnswerPage[]>[]>,
   messages: Message[] = [answer()],
-  options: { conversation?: () => string; style?: string } = {},
+  options: { conversation?: () => string; style?: string; background?: import('../../ui/api.ts').BackgroundCommand[] } = {},
 ) {
   const original = { answerPictures: api.answerPictures, sitePicture: api.sitePicture };
   const asked: string[] = [];
@@ -42,7 +42,7 @@ async function thread(
   document.body.append(host);
   const dispose = render(() => createComponent(Thread, {
     get conversationId() { return options.conversation?.() ?? 'before-after'; },
-    area: 'project', options: [], from: 0, onBranch: () => {},
+    area: 'project', options: [], from: 0, onBranch: () => {}, background: options.background,
     messages: [{ id: 'q', role: 'user', at: 0, text: 'Fix the header.' }, ...messages],
   }), host);
   await frames(2);
@@ -117,6 +117,63 @@ check('before-after: an answer with no pair, or still running, shows nothing', a
       equal(view.host.querySelector('.before-after'), null, 'no row');
       equal(view.shown.length, 0, 'no picture loads');
     } finally { view.close(); }
+  }
+});
+
+const pair = { 'reply-1': [{ page: 1, before: 'before-reply-1-1.jpg', after: 'after-reply-1-1.jpg' }] };
+const closed = (present?: NonNullable<Message['wrapUp']>['present']): Message => ({ ...answer(), wrapUp: { recap: 'Done.', done: true, present } });
+
+check('before-after: no choice or the comparison shows the pictures; another choice reads none', async () => {
+  for (const [message, shows] of [[{ ...answer(), wrapUp: undefined }, true], [closed(), true], [closed('comparison'), true], [closed('summary'), false], [closed('media'), false]] as const) {
+    const view = await thread([pair], [message]);
+    try {
+      await frames(4);
+      equal(view.asked.length, shows ? 1 : 0, shows ? 'the pictures are read' : 'a declined comparison reads nothing');
+      equal(!!view.host.querySelector('.before-after'), shows);
+    } finally { view.close(); }
+  }
+});
+
+check('before-after: written pictures and opened pages show only when chosen', async () => {
+  const original = { mediaEnter: api.mediaEnter, mediaGrant: api.mediaGrant, mediaRelease: api.mediaRelease, mediaLeave: api.mediaLeave };
+  Object.assign(api, { mediaEnter: async () => 'present-test', mediaGrant: async () => picture('after-x.png'), mediaRelease: async () => {}, mediaLeave: async () => {} });
+  const tools = [
+    { id: 'w', name: 'Write', input: { file_path: 'shot.png' }, ok: true },
+    { id: 'b', name: 'Browser', input: { url: 'https://example.org/' }, ok: true, output: ["Opened https://example.org/ in Faber's browser; the person can see it there.", 'Title: Example', '', 'Text.', '---'].join('\n') },
+  ];
+  try {
+    for (const [present, media, sites] of [[undefined, false, false], ['media', true, false], ['sites', false, true], ['summary', false, false]] as const) {
+      const view = await thread([{}], [{ ...closed(present), tools }]);
+      try {
+        await frames(3);
+        equal(!!view.host.querySelector('.reply-media-shell'), media, `media with ${present}`);
+        equal(!!view.host.querySelector('.files[aria-label="Pages opened"]'), sites, `pages with ${present}`);
+      } finally { view.close(); }
+    }
+    const login = { ...tools[1]!, output: "Opened https://example.org/ in Faber's browser\nTitle: Example\nYour turn: the page asks for a login, which only the person does." };
+    const view = await thread([{}], [{ ...closed(), tools: [login] }]);
+    try {
+      ok(view.host.querySelector('.files .site'), 'a page needing the person stays available');
+    } finally { view.close(); }
+  } finally { Object.assign(api, original); }
+});
+
+check('before-after: a local app remains available from a link or running command after its startup line leaves the log', async () => {
+  const wrapped = String.raw`"C:\Program Files\PowerShell\7\pwsh.exe" -Command 'npm run dev'`;
+  const prefixed = 'export PATH=/opt/node/bin:$PATH && npm run dev';
+  for (const [vendor, name, input, command] of [
+    ['codex', 'commandExecution', wrapped, wrapped],
+    ['claude', 'Bash', { command: prefixed }, prefixed],
+  ] as const) {
+    const tool = { id: 'dev', name, input, output: 'Local: http://localhost:3000', ok: true };
+    for (const mode of ['linked', 'running', 'unrelated', 'finished']) {
+      const view = await thread([{}], [{ ...closed(), text: mode === 'linked' ? '[App](http://localhost:3000)' : 'Started.', tools: [tool] }], {
+        background: mode === 'linked' ? [] : [{ id: 'live', conversationId: 'before-after', vendor, command: mode === 'unrelated' ? 'npm test' : command,
+          output: 'A later log line.', started: 1, state: mode === 'finished' ? 'done' : 'running', stoppable: true }],
+      });
+      try { equal(!!view.host.querySelector('.files .site'), mode === 'linked' || mode === 'running', vendor + ' ' + mode); }
+      finally { view.close(); }
+    }
   }
 });
 

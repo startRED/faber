@@ -105,9 +105,13 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
   If a queued message had already been handed over and its receipt is missing, it stays in the queue for the person
   to check. Keep going stops on that reply so the queued message cannot be sent twice.
 
+## Choosing the reply format
+
+The assistant writes the answer in Markdown. Inline media links, visual pieces, files and pages it authors carry its explicit choices. A standalone link matching an opened page or local app can show its card in either area. In Projects the closing block can also request supporting material with `present`: `comparison` for captured changes to a project page, `media` for media discovered in tool results, `sites` for pages opened or apps started, and `summary` for a separate recap and its proof. Questions, failed or incomplete proof, permission requests and live operational state stay visible independently of those choices.
+
 ## Before and after
 
-Under a finished project answer whose app pages Faber pictured before and after it (`engine/src/engine/pictures.rs`),
+Under a finished project answer that has pictures from both sides, unless its closing block chose another `present` than `comparison` (`engine/src/engine/pictures.rs`),
 one quiet row sits below the reply's files and pages (`ui/BeforeAfter.tsx`): a small label in the third ink, then for
 each page its before and after thumbnails side by side, 96 × 60 px, each captioned "Before" or "After" in the small
 size. A thumbnail opens the shared picture viewer, whose arrows move through that answer's pictures only, in the row's
