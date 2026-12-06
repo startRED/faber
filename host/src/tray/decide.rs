@@ -643,7 +643,6 @@ mod tests {
             keep_going: false,
             keep_wait: None,
             waiting_on: None,
-            background: None,
             keep_progress: None,
             settled: false,
             plan: None,
