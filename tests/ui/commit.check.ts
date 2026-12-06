@@ -1,0 +1,192 @@
+import { createComponent, createSignal } from 'solid-js';
+import { render } from 'solid-js/web';
+import { api, type AnswerChangePatch, type AnswerChanges, type FileChange } from '../../ui/api.ts';
+import { Changes, type CommitSetup } from '../../ui/Changes.tsx';
+import { PAGE_PICK, type PagePick } from '../../ui/Composer.tsx';
+import { t, useLanguage } from '../../ui/i18n.ts';
+import { check, deepEqual, equal, ok } from './check.ts';
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+const files: FileChange[] = [
+  { path: 'src/a.ts', added: 4, removed: 1, binary: false, status: 'modified' },
+  { path: 'src/b.ts', added: 6, removed: 0, binary: false, status: 'added' },
+  { path: 'src/old.ts', added: 2, removed: 2, binary: false, status: 'modified' },
+];
+const patch = [
+  '@@ -41,2 +41,3 @@ function Login()',
+  ' keep',
+  '-old button',
+  '+new button',
+  '+second line',
+  '@@ -90 +91 @@',
+  '-gone',
+  '+there',
+].join('\n') + '\n';
+
+type Spies = { saved: Parameters<typeof api.commitLocal>[]; asked: string[][]; onSaved: number };
+/** Mounts the Changes pane with the commit calls replaced; `restore` puts the real ones back. */
+async function mount(options: { open?: string[]; readFails?: boolean; emptyAfterSave?: boolean; draft?: () => Promise<string>; save?: () => Promise<{ commit: string; files: number }>; commit?: Partial<CommitSetup> } = {}) {
+  useLanguage('en');
+  const before = { commitFiles: api.commitFiles, commitMessage: api.commitMessage, commitLocal: api.commitLocal, changePatch: api.changePatch, answerChanges: api.answerChanges, answerChangePatch: api.answerChangePatch };
+  const spies: Spies = { saved: [], asked: [], onSaved: 0 };
+  api.commitFiles = async () => (options.readFails ? Promise.reject({ key: 'error.commit.failed', detail: 'git went away' }) : options.open ?? ['src/a.ts', 'src/b.ts']);
+  const [list, setList] = createSignal(files);
+  api.commitMessage = async (_id, paths) => { spies.asked.push(paths); return options.draft ? options.draft() : 'feat(login): new button\n\nSwaps the button.'; };
+  api.commitLocal = async (...call) => { spies.saved.push(call); return options.save ? options.save() : { commit: 'abc1234', files: call[1].length }; };
+  api.changePatch = async () => ({ text: patch, tooLarge: false, binary: false });
+  const host = document.createElement('div');
+  host.dataset.motion = 'none';
+  document.body.append(host);
+  const commit: CommitSetup = { base: 'refs/heads/develop', message: 'm1', branch: 'faber/login', onSaved: () => { spies.onSaved++; if (options.emptyAfterSave) setList([]); }, ...options.commit };
+  const dispose = render(() => createComponent(Changes, { id: 'conv', get files() { return list(); }, loading: false, onClose: () => {}, commit }), host);
+  await settle();
+  return { host, spies, restore: () => { dispose(); host.remove(); Object.assign(api, before); } };
+}
+const ticks = (host: HTMLElement) => [...host.querySelectorAll<HTMLInputElement>('input.change-tick')];
+const type = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => { field.value = text; field.dispatchEvent(new Event('input', { bubbles: true })); };
+const ctrlEnter = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+
+check('commit from changes: the tick boxes decide what is saved, the totals follow, and the saved commit names exactly those files', async () => {
+  const { host, spies, restore } = await mount();
+  try {
+    const boxes = ticks(host);
+    deepEqual(boxes.map((box) => box.getAttribute('aria-label')), [t('changes.include', { path: 'src/a.ts' }), t('changes.include', { path: 'src/b.ts' })], 'a real check box with the file name, only for files a commit can take');
+    ok(boxes.every((box) => box.checked), 'every changed file starts included');
+    equal(host.querySelector('.change-row[title="src/old.ts"]')?.parentElement?.querySelector('input'), null, 'a file already saved in a commit has no box');
+    const included = () => host.querySelector('.commit-included')!.textContent!;
+    ok(included().includes(t('changes.included', { n: 2 })) && included().includes('+10'), included());
+    boxes[0]!.click();
+    await settle();
+    ok(host.querySelector('.commit-included')!.textContent!.includes(t('changes.included', { n: 1 })), 'unticking a file takes it off the count and the totals');
+    ok(host.querySelector('.commit-included')!.textContent!.includes('+6') && !host.querySelector('.commit-included')!.textContent!.includes('+10'));
+    deepEqual(spies.asked, [], 'no AI is asked until the person opens the commit box');
+    host.querySelector<HTMLButtonElement>('.commit-foot .btn.primary')!.click();
+    await settle();
+    deepEqual(spies.asked, [['src/b.ts']], 'the draft is asked once, for the ticked files');
+    const [subject, body] = [host.querySelector<HTMLInputElement>('.commit-box input')!, host.querySelector<HTMLTextAreaElement>('.commit-box textarea')!];
+    equal(subject.value, 'feat(login): new button');
+    equal(body.value, 'Swaps the button.');
+    ok(host.querySelector('.commit-ai'), 'the draft says the AI wrote it');
+    type(subject, 'feat(login): edited title');
+    await settle();
+    equal(host.querySelector('.commit-ai'), null, 'the tag goes once the person edits it');
+    ok(host.querySelector('.commit-actions')!.textContent!.includes(t('commit.local', { n: 1 })) && host.querySelector('.commit-actions')!.textContent!.includes(t('commit.onlyHere')));
+    ctrlEnter(subject);
+    await settle();
+    deepEqual(spies.saved, [['conv', ['src/b.ts'], 'feat(login): edited title\n\nSwaps the button.']], 'Ctrl+Enter saves exactly the ticked files with the edited message');
+    equal(spies.onSaved, 1, 'the file list is read again');
+    equal(host.querySelector('.commit-box'), null, 'the box closes');
+    ok(host.querySelector('.commit-saved')!.textContent!.includes('abc1234'), 'and says what was saved');
+  } finally { restore(); }
+});
+
+check('commit from changes: with no AI the box is empty and says so, and nothing saves until the person writes a title', async () => {
+  const { host, spies, restore } = await mount({ draft: () => Promise.reject({ key: 'error.commit.noAi' }) });
+  try {
+    host.querySelector<HTMLButtonElement>('.commit-foot .btn.primary')!.click();
+    await settle();
+    ok(host.textContent!.includes(t('commit.noAi')), 'says no AI can write it');
+    const save = [...host.querySelectorAll<HTMLButtonElement>('.commit-actions button')].find((b) => b.textContent === t('commit.save'))!;
+    ok(save.disabled, 'an empty title cannot be saved');
+    type(host.querySelector<HTMLInputElement>('.commit-box input')!, 'fix: by hand');
+    await settle();
+    ok(!save.disabled);
+    save.click();
+    await settle();
+    deepEqual(spies.saved.map((call) => call[2]), ['fix: by hand']);
+  } finally { restore(); }
+});
+
+check('commit from changes: a refused save keeps the box and the words, and says why in the person\'s words', async () => {
+  const { host, spies, restore } = await mount({ save: () => Promise.reject({ key: 'error.commit.failed', detail: 'lint says no' }) });
+  try {
+    host.querySelector<HTMLButtonElement>('.commit-foot .btn.primary')!.click();
+    await settle();
+    const subject = host.querySelector<HTMLInputElement>('.commit-box input')!;
+    ctrlEnter(subject);
+    await settle();
+    const alert = host.querySelector('.commit-error')!;
+    equal(alert.getAttribute('role'), 'alert');
+    ok(alert.textContent!.includes('lint says no'), 'git or the hook\'s own words come through');
+    equal(subject.value, 'feat(login): new button', 'the person\'s words stay');
+    equal(spies.onSaved, 0, 'nothing was saved, so the list is not read again');
+    ok(host.querySelector('.commit-box'), 'the box stays open to try again');
+  } finally { restore(); }
+});
+
+check('commit from changes: "this request" and "everything since" are a radio group that only changes what is shown, never what is ticked', async () => {
+  const { host, restore } = await mount({ commit: { base: 'refs/heads/develop' } });
+  const answer: AnswerChanges = { files: [files[0]!], total: 1, coverage: { saved: 1, skipped: 0, unavailable: false, incomplete: false }, sealed: true, shared: false };
+  const reads: string[] = [];
+  const earlier = { answerChanges: api.answerChanges, answerChangePatch: api.answerChangePatch };
+  api.answerChanges = async (_id, message) => { reads.push(message); return answer; };
+  api.answerChangePatch = async (): Promise<AnswerChangePatch> => ({ lines: ['@@ -1 +1 @@', '-before', '+after'], total: 3, binary: false, tooLarge: false });
+  try {
+    const radios = [...host.querySelectorAll<HTMLInputElement>('.change-compare input[type="radio"]')];
+    equal(radios.length, 2);
+    equal(host.querySelector('.change-compare legend')!.textContent, t('changes.compare'));
+    deepEqual(radios.map((r) => r.parentElement!.textContent!.trim()), [t('changes.thisRequest'), t('changes.sinceBase', { base: 'develop' })], 'the base\'s real name is in the label');
+    ok(host.textContent!.includes(t('changes.compareNote')));
+    ok(radios[1]!.checked && new Set(radios.map((r) => r.name)).size === 1, 'one group, "everything" selected first');
+    ticks(host)[1]!.click();
+    await settle();
+    radios[0]!.click();
+    await settle();
+    deepEqual(reads, ['m1'], 'the last reply\'s changes are read, once');
+    deepEqual([...host.querySelectorAll('.change-row')].map((row) => (row as HTMLElement).title), ['src/a.ts'], 'the list is the request\'s files');
+    ok(host.querySelector('.patch-line.add')!.textContent!.includes('after'), 'and the diff is the saved one');
+    radios[1]!.click();
+    await settle();
+    equal(host.querySelectorAll('.change-row').length, 3);
+    deepEqual(ticks(host).map((box) => box.checked), [true, false], 'the ticks did not move with the view');
+  } finally { restore(); Object.assign(api, earlier); }
+});
+
+check('commit from changes: each changed block has its line range and "Comment on this block", which hands the block to the message field', async () => {
+  const { host, restore } = await mount();
+  const picks: PagePick[] = [];
+  let take = false;
+  const listen = (event: Event) => { const detail = (event as CustomEvent<PagePick>).detail; picks.push(detail); detail.taken = take; };
+  document.addEventListener(PAGE_PICK, listen);
+  try {
+    const bars = [...host.querySelectorAll('.patch-line.hunk')];
+    equal(bars.length, 2);
+    ok(bars[0]!.textContent!.startsWith(`${t('file.lines', { from: 41, to: 43 })} · function Login()`), bars[0]!.textContent!);
+    ok(bars[1]!.textContent!.startsWith(t('file.line', { line: 91 })), 'a one-line block says "Line 91"');
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('.patch-comment')];
+    equal(buttons.length, 2);
+    equal(buttons[0]!.textContent, t('changes.comment'));
+    equal(buttons[0]!.getAttribute('aria-label'), `${t('changes.comment')}: ${t('file.lines', { from: 41, to: 43 })}`, 'a screen reader hears which block');
+    buttons[0]!.click();
+    await settle();
+    equal(picks.length, 1);
+    equal(picks[0]!.conversationId, 'conv');
+    ok(picks[0]!.block.includes('src/a.ts') && picks[0]!.block.includes('```diff') && picks[0]!.block.includes('+new button'), 'the block carries its file, its lines and its diff');
+    ok(!picks[0]!.block.includes('+there'), 'and not the next block');
+    ok(host.textContent!.includes(t('changes.commentNone')), 'a message field that did not take it is said, not hidden');
+    take = true;
+    buttons[1]!.click();
+    await settle();
+    ok(picks[1]!.block.includes('+there') && !picks[1]!.block.includes('+new button'));
+    ok(host.textContent!.includes(t('changes.commentAdded')));
+  } finally { document.removeEventListener(PAGE_PICK, listen); restore(); }
+});
+
+check('commit from changes: the saved line stays when the save empties the list, and a failed read is shown, never "nothing to commit"', async () => {
+  const saved = await mount({ emptyAfterSave: true });
+  try {
+    saved.host.querySelector<HTMLButtonElement>('.commit-foot .btn.primary')!.click();
+    await settle();
+    ctrlEnter(saved.host.querySelector<HTMLInputElement>('.commit-box input')!);
+    await settle();
+    equal(saved.host.querySelector('.commit-foot'), null, 'the box goes with the list');
+    ok(saved.host.querySelector('.commit-saved')!.textContent!.includes('abc1234'), 'but the person still reads what was saved');
+  } finally { saved.restore(); }
+  const failed = await mount({ readFails: true });
+  try {
+    const alert = failed.host.querySelector('.commit-error')!;
+    ok(alert.textContent!.includes(t('commit.readFailed')), 'the failed read is said');
+    ok(!failed.host.textContent!.includes(t('changes.nothingToCommit')), 'and is not shown as nothing to commit');
+    equal(failed.host.querySelector('.commit-foot .btn.primary'), null, 'there is nothing to open');
+  } finally { failed.restore(); }
+});

@@ -90,7 +90,16 @@ fn the_command_line_lists_every_command_anything_but_the_screen_may_send() {
     }
     let kept = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
     assert!(kept == now, "cli/commands.json is not the table's exported commands: run this test with FABER_WRITE_COMMANDS=1");
-    for name in ["run_app_start", "run_app_confirm", "run_app_status", "run_app_output", "run_app_stop"] {
+    for name in [
+        "run_app_start",
+        "run_app_confirm",
+        "run_app_status",
+        "run_app_output",
+        "run_app_stop",
+        "commit_files",
+        "commit_local",
+        "commit_message",
+    ] {
         let app_command = Host::exported().find(|command| command.name == name).unwrap();
         assert_eq!(app_command.reach, "person", "{name} is reserved for the person");
     }
@@ -888,6 +897,18 @@ mod faber_tool {
             }
         }
         assert!(agent_commands::offered(PROJECT).all(|command| !matches!(command.reach, "person" | "screen")));
+        // Saving a commit from the Changes tab is the person's: an agent neither finds nor sends it, on any scope.
+        for scope in SCOPES {
+            for words in ["commit", "save a local commit", "write the commit message", "commit files"] {
+                assert!(!names(&agent_commands::find(words, scope)).iter().any(|name| name.starts_with("commit_")), "{words}");
+            }
+        }
+        for name in ["commit_files", "commit_local", "commit_message"] {
+            let agent = Caller::Agent { conversation: Some("c1".into()) };
+            assert_eq!(Host::reach(name), Some(Reach::Person));
+            assert_eq!(reach::check(&agent, name, Reach::Person, &json!({}), |_| None), Err(reach::PERSON_ONLY));
+            assert_eq!(reach::check(&Caller::Person, name, Reach::Person, &json!({}), |_| None), Err(reach::PERSON_ONLY));
+        }
         assert!(!names(&agent_commands::find("project goals", CHAT)).iter().any(|name| name.starts_with("project_")));
         assert!(names(&agent_commands::find("project goals", PROJECT)).contains(&"project_goals"));
         assert!(!names(&agent_commands::find("setup check", SCOPES[3])).contains(&"setup_check"), "a read in name only");

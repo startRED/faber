@@ -677,6 +677,23 @@ table! {
         let engine = h.engine.clone();
         off("error.changes.read", move || engine.answer_change_patch(&id, &message_id, &path, offset)).await?
     }
+    /// The changed files a local commit may take, for the Changes tab's tick boxes. Person reach: the choice of what is saved is the
+    /// person's, never an agent's.
+    Read Person fn commit_files(h, id: String) -> Vec<String> [Failure] {
+        let engine = h.engine.clone();
+        off("error.changes.read", move || engine.commit_files(&id)).await?.map_err(Failure::key)
+    }
+    /// Saves exactly the chosen files as one commit on the conversation's own branch, with the person's git identity and the
+    /// repository's hooks; never pushes. Person reach: an agent has its own git and never reaches this command.
+    Write Person fn commit_local(h, id: String, paths: Vec<String>, message: String) -> faber_engine::changes::Saved [Failure] {
+        let engine = h.engine.clone();
+        off("error.commit.failed", move || engine.commit_local(&id, &paths, &message)).await?.map_err(|refused| Failure::with(refused.key, refused.detail))
+    }
+    /// One call to the cheapest model for a draft message of the chosen files; asked only when the person opens the commit box.
+    /// Person reach: it spends the person's quota.
+    StartsTurn Person fn commit_message(h, id: String, paths: Vec<String>) -> String [Failure] {
+        h.engine.commit_message(&id, paths).await.map_err(Failure::key)
+    }
     Read Free fn rewind_points(h, id: String) -> Vec<faber_engine::rewind::PointInfo> {
         let engine = h.engine.clone();
         off("error.rewind.storage", move || engine.rewind_points(&id)).await?

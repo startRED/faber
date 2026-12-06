@@ -694,6 +694,9 @@ impl Core {
             if c.is_some_and(|c| c.compacting) {
                 writers.push("compaction".into());
             }
+            if self.committing.contains(id) {
+                writers.push("commit".into());
+            }
             if self.helpers_in(id) {
                 writers.push("helpers".into());
             }
