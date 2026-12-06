@@ -3510,6 +3510,10 @@ export const es: Messages = {
   'error.session.useSession': "Una IA empieza una conversación con start_conversation y escribe en otra con message_conversation, nunca con send.",
 
   "set.nav.shortcuts": "Atajos",
+  "set.search": "Buscar en los ajustes",
+  "set.search.results": "Resultados",
+  "set.search.count": { one: "{n} ajuste encontrado", other: "{n} ajustes encontrados" },
+  "set.search.none": "No hay coincidencias. Prueba otra palabra o abre una sección.",
   "set.group.startup": "Inicio",
   "set.group.upkeep": "Mantenimiento",
   "set.group.browse": "Dónde puede navegar la IA",

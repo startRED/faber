@@ -3390,6 +3390,10 @@ export const en = {
   'error.session.useSession': "An AI starts a conversation with start_conversation and writes to one with message_conversation, never with send.",
 
   "set.nav.shortcuts": "Shortcuts",
+  "set.search": "Search settings",
+  "set.search.results": "Results",
+  "set.search.count": { one: "{n} setting found", other: "{n} settings found" },
+  "set.search.none": "Nothing matches. Try another word, or open a section.",
   "set.group.startup": "Startup",
   "set.group.upkeep": "Maintenance",
   "set.group.browse": "Where the AI can browse",
