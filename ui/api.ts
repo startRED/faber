@@ -59,6 +59,17 @@ export interface PageError {
   network: boolean;
 }
 
+/** One extension folder of the browser's developer mode (R616): its manifest's name and version, or the error key it fails with. */
+export interface SiteExtension {
+  folder: string;
+  name: string | null;
+  version: string | null;
+  error: string | null;
+  enabled: boolean;
+  /** A save in its folder reloaded it in the pane open now. */
+  reloaded: boolean;
+}
+
 export type SiteTabStep = 'new' | 'reopen' | 'bring' | 'close' | 'closeOthers';
 
 export interface UpdateStatus {
@@ -818,6 +829,9 @@ export interface Settings {
   terminalShell?: string;
   terminalFontSize?: number;
   terminalScrollback?: number;
+  /** Extension developer mode in Faber's browser (R616): off by default; only the person changes it. */
+  extensionDevMode?: boolean;
+  extensionReload?: boolean;
   defaultModel?: Choice;
   blockedHosts?: string[];
   appearance?: Appearance;
@@ -1633,6 +1647,13 @@ export const api = {
   /** What went wrong on that conversation's page in the pane since it started, oldest first; `onSiteErrors` says it changed. */
   siteErrors: (id: string) => invoke<PageError[]>('site_errors', { id }),
   onSiteErrors: (listener: () => void) => listen<null>('faber:site-errors', () => listener()),
+  /** The extension folders of the browser's developer mode; `onSiteExtensions` says a save reloaded one. */
+  siteExtensions: () => invoke<SiteExtension[]>('site_extensions'),
+  /** "Load folder": the system's folder dialog; null when the person closed it. */
+  siteExtensionAdd: () => invoke<SiteExtension[] | null>('site_extension_add'),
+  siteExtensionSet: (folder: string, step: 'on' | 'off' | 'remove') => invoke<void>('site_extension_set', { folder, step }),
+  siteExtensionProfileDelete: () => invoke<void>('site_extension_profile_delete'),
+  onSiteExtensions: (listener: () => void) => listen<null>('faber:site-extensions', () => listener()),
   onSiteTabs: (listener: (id: string) => void) => listen<string>('faber:site-tabs', (e) => listener(e.payload)),
   onSiteBusy: (listener: (busy: { conversation: string; tab: string; busy: boolean }) => void) =>
     listen<{ conversation: string; tab: string; busy: boolean }>('faber:site-busy', (e) => listener(e.payload)),

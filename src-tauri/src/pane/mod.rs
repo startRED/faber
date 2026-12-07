@@ -17,6 +17,8 @@
 pub(crate) use faber_host::pane::firefox;
 pub(crate) mod app;
 #[cfg(windows)]
+pub(crate) mod extensions;
+#[cfg(windows)]
 mod live_reload;
 pub(crate) mod native;
 
@@ -143,6 +145,9 @@ pub struct Pane {
 struct State {
     #[cfg(windows)]
     live_reload: faber_engine::browser::live::ReloadClocks,
+    /// Extension developer mode's side of the pane (R616): which pane is the developer profile's, and its extensions.
+    #[cfg(windows)]
+    dev: extensions::DevState,
     /// The corners the screen's card asks for (radius, colour), and the ones the page has with the DevTools script that
     /// draws them; a new pane has none until it is placed.
     round: (f64, [u8; 3]),
@@ -155,6 +160,9 @@ struct State {
     /// conversation's pages in the profile they share.
     era: u64,
     bound: Option<(u64, String)>,
+    /// On the pane behind: it works alone for the agent while extension developer mode is on (R616), so the agent never
+    /// browses in the developer profile, where the person's extensions run. It clears its private profile when it is made.
+    alone: bool,
     webview: Option<Webview>,
     shown: bool,
     used: Option<Instant>,
@@ -600,8 +608,13 @@ impl Pane {
         let front = self.behind.is_some();
         let navigation_app = self.app.clone();
         let (navigating, navigating_mine) = (Arc::downgrade(self), mine.clone());
+        // Developer mode (R616): the pane the person sees opens in the on-disk developer profile instead of a private one.
+        #[cfg(windows)]
+        let dev = self.dev_mode().then(|| extensions::profile_dir(&self.app)).flatten();
+        #[cfg(not(windows))]
+        let dev: Option<std::path::PathBuf> = None;
         let builder = WebviewBuilder::new(self.label, WebviewUrl::External(blank))
-            .incognito(true)
+            .incognito(dev.is_none())
             .on_navigation(move |url| {
                 let go = allowed(url)
                     && navigation_app.try_state::<crate::Faber>().is_some_and(|faber| {
@@ -665,19 +678,24 @@ impl Pane {
                     }
                 }
             });
-        // Reuse the host's environment: WebView2 rejects differing options in a shared browser process.
-        let (ready, waiting) = tokio::sync::oneshot::channel();
-        self.app
-            .get_webview("main")
-            .ok_or("Faber's screen is closed")?
-            .with_webview(move |host| {
-                let _ = ready.send(builder.with_environment(host.environment()));
-            })
-            .map_err(|e| e.to_string())?;
-        let builder = tokio::time::timeout(CALL, waiting)
-            .await
-            .map_err(|_| "Faber's browser environment did not answer")?
-            .map_err(|_| "Faber's screen closed before the browser opened")?;
+        let builder = if let Some(dir) = dev.clone() {
+            // An environment of its own: extensions on and an on-disk folder are options the screen's browser process never has.
+            builder.data_directory(dir).browser_extensions_enabled(true)
+        } else {
+            // Reuse the host's environment: WebView2 rejects differing options in a shared browser process.
+            let (ready, waiting) = tokio::sync::oneshot::channel();
+            self.app
+                .get_webview("main")
+                .ok_or("Faber's screen is closed")?
+                .with_webview(move |host| {
+                    let _ = ready.send(builder.with_environment(host.environment()));
+                })
+                .map_err(|e| e.to_string())?;
+            tokio::time::timeout(CALL, waiting)
+                .await
+                .map_err(|_| "Faber's browser environment did not answer")?
+                .map_err(|_| "Faber's screen closed before the browser opened")?
+        };
         let webview = window.add_child(builder, PARKED, SIZE).map_err(|e| e.to_string())?;
         // Dictation's microphone is the screen's alone (docs/design/voice.md): a page in the pane never gets it, nor the camera.
         #[cfg(windows)]
@@ -717,7 +735,8 @@ impl Pane {
         let making = Making { pane: self, made, done: false };
         // The pane behind shares the first pane's profile, which holds this same conversation's pages: clearing it would sign
         // the person's tab out.
-        if self.behind.is_some() && !clear_new(&webview).await {
+        let alone = crate::lock(&self.state).alone;
+        if (self.behind.is_some() || alone) && !clear_new(&webview).await {
             // Never a page on data that may be another conversation's: the next open makes a new pane and tries again.
             return Err("Faber's browser could not start fresh; try again".into());
         }
@@ -726,8 +745,14 @@ impl Pane {
             s.brought = true;
             s.held.iter().find(|h| h.conversation == conversation).map(|h| h.cookies.clone())
         };
-        if let Some(cookies) = held {
+        // Sign-ins brought over never go into the developer profile (R577).
+        if let Some(cookies) = held.filter(|_| dev.is_none()) {
             self.set_cookies(&cookies).await;
+        }
+        #[cfg(windows)]
+        if dev.is_some() {
+            // Fails closed: `making` closes the pane on the way out.
+            self.start_extensions(&webview, made).await?;
         }
         if crate::lock(&self.state).made != made || !self.still_behind() {
             return Err("the browser closed".into());
@@ -840,7 +865,8 @@ impl Pane {
                         s.bound = None;
                         #[cfg(feature = "test-hooks")]
                         test_ending("closed when idle".into());
-                        Err((s.webview.take(), had))
+                        let developer = s.dev.made == Some(s.made);
+                        Err((s.webview.take().map(|w| (w, developer)), had))
                     } else {
                         Ok(left.max(Duration::from_secs(1)))
                     }
@@ -848,8 +874,8 @@ impl Pane {
                 match wait {
                     Ok(wait) => tokio::time::sleep(wait).await,
                     Err((webview, had)) => {
-                        if let Some(webview) = webview {
-                            let _ = webview.close();
+                        if let Some((webview, developer)) = webview {
+                            Pane::close_view(webview, developer);
                         }
                         if had {
                             pane.errors_gone();
@@ -883,11 +909,12 @@ impl Pane {
             (s.keeps_for, s.tab) = (None, None);
             s.era += 1;
             s.bound = None;
-            (s.webview.take(), had)
+            let developer = s.dev.made == Some(s.made);
+            (s.webview.take().map(|w| (w, developer)), had)
         };
         self.looking.send_replace(false);
-        if let Some(webview) = webview {
-            let _ = webview.close();
+        if let Some((webview, developer)) = webview {
+            Pane::close_view(webview, developer);
         }
         if had {
             self.errors_gone();
@@ -1191,6 +1218,10 @@ impl Pane {
     /// Puts the sign-ins the person brought over in `conversation` into the pane, once per pane and only while its page is
     /// that conversation's. Answers how many cookies the pane took.
     async fn bring_in(&self, conversation: &str) -> usize {
+        let mode = self.settings().extension_dev_mode == Some(true);
+        if faber_host::pane::extensions::sign_ins_allowed(mode, self.is_dev()).is_err() {
+            return 0;
+        }
         let cookies = {
             let mut s = crate::lock(&self.state);
             if s.brought || s.webview.is_none() || s.owner.as_deref() != Some(conversation) {
@@ -1246,6 +1277,7 @@ impl Pane {
     /// The sites of a Firefox profile that hold cookies, for the person to pick from: names, counts and kinds, never a
     /// cookie. Kept under a new ticket, which the import has to name, for `LISTING`.
     pub async fn list_sites(&self, profile: String) -> Result<(String, Vec<firefox::Site>), &'static str> {
+        faber_host::pane::extensions::sign_ins_allowed(self.settings().extension_dev_mode == Some(true), self.is_dev())?;
         let (profile, sites) = tokio::task::spawn_blocking(move || {
             let profile = firefox::profiles().into_iter().find(|p| p.id == profile).ok_or("error.cookies.missing")?;
             firefox::sites(&profile, unix_now()).map(|sites| (profile.id, sites))
@@ -1262,6 +1294,8 @@ impl Pane {
     /// now loads again with them, and every page the conversation opens later gets them, until Faber quits or the person
     /// forgets them. No other conversation's pages ever get them. Answers how many sites came over.
     pub async fn import(&self, conversation: &str, ticket: &str, picked: &[String]) -> Result<usize, &'static str> {
+        // Never into the developer profile, where the person's extensions could read them (R577).
+        faber_host::pane::extensions::sign_ins_allowed(self.settings().extension_dev_mode == Some(true), self.is_dev())?;
         // The list stays until an import from it is done, so one that failed (Firefox still open) can be tried again.
         let (profile, sites, hosts) = {
             let s = crate::lock(&self.state);
@@ -1949,20 +1983,28 @@ impl Drop for Busy {
 
 /// Which pane the agent's call on tab `tab` goes to: the one that holds it; else the first pane, unless that one holds
 /// another tab of the same conversation, which is the person's and stays as it is: the pane behind takes the agent's then.
+/// While extension developer mode is on, or the first pane is still a developer one, every call of the agent goes to the
+/// pane behind, alone (R616): the agent never browses where the person's extensions run.
 fn agent_pane(main: &Arc<Pane>, conversation: &str, tab: &str, front: Option<&str>) -> Arc<Pane> {
     let Some(behind) = main.behind.clone() else { return main.clone() };
+    let alone = main.settings().extension_dev_mode == Some(true) || main.is_dev();
     let (person_s, era) = {
         let s = crate::lock(&main.state);
         (goes_behind(s.webview.is_some(), s.owner.as_deref(), s.tab.as_deref(), conversation, tab, front), s.era)
     };
-    if !person_s {
+    if !person_s && !alone {
         return main.clone();
     }
     // Bound to this era of the first pane and this conversation: a pane behind bound to another goes first.
     let bound = Some((era, conversation.to_string()));
-    if crate::lock(&behind.state).bound != bound {
+    let rebind = {
+        let s = crate::lock(&behind.state);
+        s.bound != bound || s.alone != alone
+    };
+    if rebind {
         behind.close();
-        crate::lock(&behind.state).bound = bound;
+        let mut s = crate::lock(&behind.state);
+        (s.bound, s.alone) = (bound, alone);
     }
     behind
 }
@@ -1989,9 +2031,17 @@ impl Pane {
     /// open on the same conversation in the era it was bound to.
     fn still_behind(&self) -> bool {
         let Some(main) = self.front_of.get() else { return true };
-        let Some((era, conversation)) = crate::lock(&self.state).bound.clone() else { return false };
+        let (bound, alone) = {
+            let s = crate::lock(&self.state);
+            (s.bound.clone(), s.alone)
+        };
+        let Some((era, conversation)) = bound else { return false };
         let Some(main) = main.upgrade() else { return false };
         let s = crate::lock(&main.state);
+        // Alone, it shares no profile with the first pane: it only lives no longer than the era it was bound in.
+        if alone {
+            return s.era == era;
+        }
         s.webview.is_some() && s.era == era && s.owner.as_deref() == Some(conversation.as_str())
     }
 

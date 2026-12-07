@@ -462,6 +462,9 @@ export function Settings(props: Props) {
             <Group title={t('set.group.browse')}>
               <BlockedSites saved={props.saved} onSave={save} onError={props.onError} />
             </Group>
+            <Group title={t('site.extensions')}>
+              <ExtensionSettings saved={props.saved} onSave={save} onError={props.onError} />
+            </Group>
           </Match>
           <Match when={section() === 'accounts'}>
             <AccountsSection vendors={props.vendors} quotas={props.quotas} usage={props.usage} now={props.now} onManage={() => props.onOpenSetup({ section: section(), draft: draft() })} />
@@ -560,6 +563,31 @@ export function Settings(props: Props) {
       </div>
     </div>
   );
+}
+
+/** Extension developer mode (R577, R616): off by default; while on, Faber's browser opens in its own on-disk profile. The
+ * profile's folder stays when the mode goes off, until the person deletes it here with a second click. */
+function ExtensionSettings(props: Pick<Props, 'saved' | 'onSave' | 'onError'>) {
+  const on = () => props.saved.extensionDevMode === true;
+  const [sure, setSure] = createSignal(false);
+  const [deleted, setDeleted] = createSignal(false);
+  const remove = async () => {
+    if (!sure()) return setSure(true);
+    setSure(false);
+    try {
+      await api.siteExtensionProfileDelete();
+      setDeleted(true);
+    } catch (error) { props.onError?.(error); }
+  };
+  return <>
+    <Toggle id="set-extension-dev" label={t('set.extensionDevMode')} hint={t('set.extensionDevModeHint')} more={t('set.extensionDevModeMore')} checked={on()} onChange={(next) => (setDeleted(false), props.onSave({ extensionDevMode: next }))} />
+    <Toggle id="set-extension-reload" label={t('set.extensionReload')} hint={t('set.extensionReloadHint')} checked={props.saved.extensionReload !== false} disabled={!on()} onChange={(next) => props.onSave({ extensionReload: next })} />
+    <Opt id="set-extension-profile" label={t('set.extensionProfileDelete')} hint={deleted() ? t('set.extensionProfileDeleted') : t('set.extensionProfileDeleteHint')}>
+      <button class="btn danger" disabled={on()} onClick={() => void remove()} onBlur={() => setSure(false)}>
+        {sure() ? t('set.extensionProfileDeleteConfirm') : t('set.extensionProfileDelete')}
+      </button>
+    </Opt>
+  </>;
 }
 
 function BlockedSites(props: Pick<Props, 'saved' | 'onSave' | 'onError'>) {

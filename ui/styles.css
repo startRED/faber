@@ -1014,6 +1014,15 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 /* What went wrong on the page (board F19): a count and Ask, and the list under them in the column's flow, never over the page. */
 .site-errors .site-errors-count { display: inline-flex; align-items: center; gap: 4px; color: var(--danger); font-size: inherit; }
 .site-errors .site-errors-fix { font-size: inherit; }
+.site-bar .site-extensions[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-text); }
+.site-extensions-mode { display: inline-flex; align-items: center; gap: 6px; }
+.site-extensions-load { display: inline-flex; align-items: center; gap: 4px; font-size: inherit; }
+.site-extensions-panel .bad, .site-extensions-none { flex-basis: 100%; margin: 0; }
+.site-extensions-list { flex-basis: 100%; max-height: 10rem; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.site-extensions-list li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.site-extension-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.site-extension-meta { flex: 1; min-width: 0; color: var(--ink-3); }
+
 .site-errors-list { flex-basis: 100%; max-height: 8rem; overflow: auto; margin: 0; padding: 0; list-style: none; }
 .site-errors-list li { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; }
 .site-error-text { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink); font-family: var(--font-data); }

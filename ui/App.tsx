@@ -63,6 +63,7 @@ import { openedMap, showMap } from './ProjectMap.tsx';
 import { agentWide, dropHelperTarget, helperTarget, openedAgent, showAgent, startMessage, toggleAgentWide } from './AgentChat.tsx';
 import { openedVisual, showVisual } from './VisualAnswer.tsx';
 import { openedSite, showSite, siteWide, sitesOf, toggleSiteWide } from './Site.tsx';
+import { setExtensionMode } from './Extensions.tsx';
 import { openedFile, showFile } from './fileref.ts';
 import { answered, btw, heardAsides, openedAside, showAside } from './QuickQuestion.tsx';
 import { agentSteps, helperNumbers, helpersAtWork } from './worklog.ts';
@@ -1689,6 +1690,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       done(yes && stricterPick(patch, state().settings) ? inTurn(() => persist(patch)) : false);
     } }));
   };
+  // Extension developer mode (R616) reaches the browser's bar and panel as saved; the panel's switch saves it like Settings.
+  createEffect(() => setExtensionMode({ on: state().settings.extensionDevMode === true, save: (on) => saveSettings({ extensionDevMode: on }) }));
   // The question is for the moment it was asked: Escape or leaving Settings keeps things as they were, and with nothing left
   // to stop the choice simply applies.
   createEffect(() => {

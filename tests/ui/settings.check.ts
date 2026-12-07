@@ -387,6 +387,57 @@ check('the key: Privacy has the other-windows switch, off until saved on, and th
   }
 });
 
+check('extensions: Settings > Browser has developer mode off by default, reload greyed until it is on, and a profile delete that asks twice', async () => {
+  const motion = document.documentElement.dataset.motion;
+  document.documentElement.dataset.motion = 'none';
+  const deleteProfile = api.siteExtensionProfileDelete;
+  let deletes = 0;
+  api.siteExtensionProfileDelete = async () => void deletes++;
+  try {
+    for (const language of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
+      useLanguage(language);
+      const [saved, setSaved] = createSignal<Saved>({ extensionDevMode: false, extensionReload: true });
+      const patches: Saved[] = [];
+      const view = mount(() => createComponent(Settings, {
+        look: look(), get saved() { return saved(); }, vendors: [], quotas: {}, now: 0, start: 'browser', onClose: () => {}, onOpenSetup: () => {},
+        onSave: async (patch) => (patches.push(patch), setSaved({ ...saved(), ...patch }), true),
+      }));
+      try {
+        view.host.querySelector<HTMLElement>('.settings')!.style.cssText = 'position:fixed;inset:0;width:720px;height:700px';
+        await tick();
+        const dev = view.host.querySelector<HTMLInputElement>('#set-extension-dev-switch')!;
+        const reload = view.host.querySelector<HTMLInputElement>('#set-extension-reload-switch')!;
+        const remove = view.host.querySelector<HTMLButtonElement>('[data-opt="set-extension-profile"] button')!;
+        ok(dev && reload && remove, `${language}: the three extension rows are on the Browser page`);
+        equal(view.host.querySelector('#set-extension-dev-name')?.textContent?.trim(), { en, 'pt-BR': ptBR, es, fr, de }[language]['set.extensionDevMode']);
+        deepEqual([dev.checked, reload.checked, reload.disabled, remove.disabled], [false, true, true, false], 'off by default; reload waits for it');
+        remove.click();
+        await tick();
+        equal(deletes, 0, 'the first click only asks');
+        equal(remove.textContent?.trim(), { en, 'pt-BR': ptBR, es, fr, de }[language]['set.extensionProfileDeleteConfirm']);
+        remove.click();
+        await tick();
+        equal(deletes, 1, 'the second click deletes the profile');
+        ok(view.host.querySelector('[data-opt="set-extension-profile"]')?.textContent?.includes({ en, 'pt-BR': ptBR, es, fr, de }[language]['set.extensionProfileDeleted']));
+        dev.click();
+        await tick();
+        deepEqual(patches.at(-1), { extensionDevMode: true });
+        deepEqual([reload.disabled, remove.disabled], [false, true], 'on: reload can change, the profile in use cannot be deleted');
+        reload.click();
+        await tick();
+        deepEqual(patches.at(-1), { extensionReload: false });
+        const card = view.host.querySelector('[data-opt="set-extension-profile"]')!;
+        ok(card.scrollWidth <= card.clientWidth + 1, `${language}: the rows fit at 720 px`);
+        deletes = 0;
+      } finally { view.stop(); }
+    }
+  } finally {
+    api.siteExtensionProfileDelete = deleteProfile;
+    useLanguage('en');
+    document.documentElement.dataset.motion = motion;
+  }
+});
+
 check('blocked sites: Settings adds and removes saved hosts, retains failed edits and fits at 720 px in every language', async () => {
   const motion = document.documentElement.dataset.motion;
   document.documentElement.dataset.motion = 'none';

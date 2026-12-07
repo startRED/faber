@@ -2147,6 +2147,25 @@ pub struct Settings {
     /// How many lines the terminal keeps to scroll back, 200 to 20,000 (5,000). Each costs memory in the screen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_scrollback: Option<u32>,
+    /// Extension developer mode in Faber's browser (R577, R616): off by default. While on, the pane opens in a separate on-disk
+    /// profile with browser extensions on; off, it is the usual in-memory one. Only the person changes it (`PERSON_SETTINGS`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_dev_mode: Option<bool>,
+    /// While developer mode is on, a saved file in a loaded extension's folder reloads that extension (true).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_reload: Option<bool>,
+    /// The extension folders the person picked in the browser's Extensions panel, in order. Only that panel writes them
+    /// (`Engine::set_browser_extensions`): `save_settings` keeps them as they are, so no patch adds a folder nobody picked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_extensions: Option<Vec<BrowserExtension>>,
+}
+
+/// An extension folder loaded in the developer profile, and whether the person left it on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserExtension {
+    pub folder: String,
+    pub enabled: bool,
 }
 
 /// What the person set for dictation. Every field is optional: none follows the app's language and the PC.
@@ -2281,6 +2300,8 @@ impl Settings {
             terminal_shell: Some(self.terminal_shell()),
             terminal_font_size: Some(self.terminal_font_size()),
             terminal_scrollback: Some(self.terminal_scrollback()),
+            extension_dev_mode: Some(self.extension_dev_mode == Some(true)),
+            extension_reload: Some(self.extension_reload != Some(false)),
             ..self
         }
     }
@@ -2758,7 +2779,7 @@ mod tests {
         assert_eq!(programs, Some(serde_json::json!(DEFAULT_OUT_OF_REACH)), "the key's list starts with the default programs");
         assert_eq!(
             shown,
-            serde_json::json!({ "userHooks": false, "permissions": "dontAsk", "notifications": true, "notificationSound": true, "keepAwake": true, "resumeInterrupted": true, "autostart": false, "strongerWhenStuck": false, "seeOtherWindows": false, "terminalShell": "auto", "terminalFontSize": 13, "terminalScrollback": 5000 })
+            serde_json::json!({ "userHooks": false, "permissions": "dontAsk", "notifications": true, "notificationSound": true, "keepAwake": true, "resumeInterrupted": true, "autostart": false, "strongerWhenStuck": false, "seeOtherWindows": false, "terminalShell": "auto", "terminalFontSize": 13, "terminalScrollback": 5000, "extensionDevMode": false, "extensionReload": true })
         );
         let mine = Settings { keep_awake: Some(false), language: Some("de".into()), ..Settings::default() };
         assert_eq!(serde_json::to_value(&mine).unwrap(), serde_json::json!({ "keepAwake": false, "language": "de" }));

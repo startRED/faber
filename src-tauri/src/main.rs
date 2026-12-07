@@ -162,6 +162,11 @@ impl Shell for TauriShell {
     fn settings_saved(&self, settings: &Settings) {
         lock(&self.awake).set_enabled(settings.keep_awake());
         update::discard_disallowed(&self.handle, settings.previews == Some(true));
+        // Extension developer mode switched: a pane open in the other profile closes (R616).
+        #[cfg(windows)]
+        if let Some(pane) = self.handle.try_state::<Arc<pane::Pane>>() {
+            pane.extension_mode(settings.extension_dev_mode == Some(true));
+        }
     }
 
     fn pick_folder(&self) -> BoxFuture<'_, Picked> {
@@ -542,6 +547,61 @@ fn site_errors(app: AppHandle, id: String) -> serde_json::Value {
     }
     let _ = (app, id);
     serde_json::json!([])
+}
+
+/// The extension folders of the browser's developer mode (R616), each with its manifest's name and version, whether it is on
+/// and whether a save reloaded it.
+#[tauri::command]
+async fn site_extensions(app: AppHandle) -> serde_json::Value {
+    // Off the main thread: each row reads its folder's manifest from disk.
+    #[cfg(windows)]
+    if let Some(pane) = app.try_state::<Arc<pane::Pane>>().map(|p| p.inner().clone()) {
+        return tauri::async_runtime::spawn_blocking(move || pane.extension_rows()).await.unwrap_or_default();
+    }
+    let _ = app;
+    serde_json::json!([])
+}
+
+/// "Load folder": the system's folder dialog, then the folder is kept and loaded once its `manifest.json` reads. Answers the
+/// rows, or none when the person closed the dialog. Only a folder picked here is ever loaded.
+#[tauri::command]
+async fn site_extension_add(app: AppHandle) -> Res<Option<serde_json::Value>> {
+    #[cfg(windows)]
+    if let Some(pane) = app.try_state::<Arc<pane::Pane>>().map(|p| p.inner().clone()) {
+        let dialog = app.clone();
+        let ask = move || file_dialog(&dialog, None).blocking_pick_folder();
+        let folder =
+            picked(tauri::async_runtime::spawn_blocking(ask).await.ok().flatten()).map_err(|_| "error.folder.notLocal".to_string())?;
+        let Some(folder) = folder else { return Ok(None) };
+        return pane.add_extension(folder).await.map(Some);
+    }
+    let _ = app;
+    Err(faber_host::NO_WINDOW.into())
+}
+
+/// Turns a kept extension folder `on`, `off`, or `remove`s it.
+#[tauri::command]
+async fn site_extension_set(app: AppHandle, folder: String, step: String) -> Res<()> {
+    #[cfg(windows)]
+    if let Some(pane) = app.try_state::<Arc<pane::Pane>>().map(|p| p.inner().clone()) {
+        return pane.set_extension(&folder, &step).await;
+    }
+    let _ = (app, folder, step);
+    Err(faber_host::NO_WINDOW.into())
+}
+
+/// Deletes the developer profile's folder once the person said yes; refused while developer mode is on.
+#[tauri::command]
+async fn site_extension_profile_delete(app: AppHandle) -> Res<()> {
+    #[cfg(windows)]
+    if let Some(pane) = app.try_state::<Arc<pane::Pane>>().map(|p| p.inner().clone()) {
+        let deleting = app.clone();
+        return tauri::async_runtime::spawn_blocking(move || pane::extensions::delete_profile(&deleting, &pane))
+            .await
+            .unwrap_or_else(|_| Err("error.extension.profileBusy".into()));
+    }
+    let _ = app;
+    Err(faber_host::NO_WINDOW.into())
 }
 
 /// Clears conversation `id`'s browsing data once the person said yes: tabs, closed tabs, sign-ins and the page's own data.
@@ -1020,6 +1080,10 @@ fn main() {
                 site_history,
                 site_pick,
                 site_errors,
+                site_extensions,
+                site_extension_add,
+                site_extension_set,
+                site_extension_profile_delete,
                 cookie_profiles,
                 cookie_sites,
                 cookie_import,

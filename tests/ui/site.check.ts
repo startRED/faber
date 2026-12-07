@@ -13,6 +13,7 @@ import { quietTabs } from './site-tabs.check.ts';
 import { addressOf, appsOf, awaySites, cornersOf, covered, looksOf, openedSite, showSite, SiteCard, siteOf, sitesOf, SitePane, stepsOf, type OpenSite } from '../../ui/Site.tsx';
 import { Thread } from '../../ui/Thread.tsx';
 import { Cookies } from '../../ui/Cookies.tsx';
+import { extensionMode, setExtensionMode } from '../../ui/Extensions.tsx';
 import { closeMenu, menu } from '../../ui/contextmenu.ts';
 import { check, deepEqual, equal, frames, matches, ok } from './check.ts';
 import act from '../../host/src/pane/act.js';
@@ -112,6 +113,89 @@ check('page in the browser: the reply shows a card for it, and its button opens 
     api.sitePicture = sitePicture;
     dispose();
     root.remove();
+  }
+});
+
+check('extensions: the bar shows Extensions only in developer mode, and its panel lists, loads, turns off and removes folders', async () => {
+  useLanguage('en');
+  const restoreTabs = quietTabs();
+  const saved = { siteExtensions: api.siteExtensions, siteExtensionAdd: api.siteExtensionAdd, siteExtensionSet: api.siteExtensionSet, onSiteExtensions: api.onSiteExtensions, sitePlace: api.sitePlace, sitePark: api.sitePark, siteSize: api.siteSize, onSite: api.onSite };
+  const mode = extensionMode();
+  const steps: string[] = [];
+  const modes: boolean[] = [];
+  let reloaded = () => {};
+  let rows = [
+    { folder: 'C:\\dev\\tab-tidy', name: 'Tab Tidy', version: '0.3', error: null, enabled: true, reloaded: false },
+    { folder: 'C:\\dev\\broken', name: null, version: null, error: 'error.extension.badManifest', enabled: false, reloaded: false },
+  ];
+  api.siteExtensions = async () => rows;
+  api.onSiteExtensions = async (listener) => ((reloaded = listener), () => {});
+  api.siteExtensionSet = async (folder, step) => void steps.push(`${step} ${folder}`);
+  api.siteExtensionAdd = async () => { steps.push('add'); throw 'error.extension.noManifest'; };
+  api.sitePlace = async () => true;
+  api.sitePark = async () => {};
+  api.siteSize = async () => ({ now: null, sizes: [] });
+  api.onSite = async () => () => {};
+  setExtensionMode({ on: false, save: async (on) => (modes.push(on), true) });
+  const root = document.createElement('div');
+  root.dataset.motion = 'none';
+  root.style.cssText = 'position:fixed;left:0;top:0;width:480px;height:600px;display:flex';
+  document.body.append(root);
+  const dispose = render(() => createComponent(Running, {
+    site: { conversationId: 'extensions-c1', url: 'http://localhost:5173/', title: 'App' },
+    items: [], projects: [], modal: false, onOpen: () => {}, onClose: () => {}, ref: () => {},
+  }), root);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  try {
+    await frames(2);
+    equal(root.querySelector('.site-extensions'), null, 'off by default: no Extensions button');
+    setExtensionMode({ ...extensionMode(), on: true });
+    await frames(1);
+    const button = root.querySelector<HTMLButtonElement>('.site-bar .site-extensions')!;
+    ok(button, 'developer mode brings the button to the bar');
+    equal(button.getAttribute('aria-label'), t('site.extensions'));
+    equal(button.getAttribute('aria-pressed'), 'false');
+    button.click();
+    for (let i = 0; i < 20 && !root.querySelector('.site-extensions-list li'); i++) await settle();
+    equal(button.getAttribute('aria-pressed'), 'true');
+    const list = () => [...root.querySelectorAll('.site-extensions-list li')];
+    deepEqual(list().map((row) => [row.querySelector('.site-extension-name')?.textContent, row.querySelector('.site-extension-meta')?.textContent]), [
+      ['Tab Tidy', 'v0.3'],
+      ['broken', t('error.extension.badManifest')],
+    ], 'each folder by its manifest name and version, or the folder and why it does not load');
+    deepEqual(list().map((row) => row.querySelector<HTMLInputElement>('input[role=switch]')!.checked), [true, false]);
+
+    rows = [{ ...rows[0]!, reloaded: true }, rows[1]!];
+    reloaded();
+    for (let i = 0; i < 20 && !list()[0]?.textContent?.includes('reloaded'); i++) await settle();
+    equal(list()[0]!.querySelector('.site-extension-meta')?.textContent, 'v0.3 · reloaded', 'a save that reloaded it says so on its row');
+
+    list()[0]!.querySelector<HTMLInputElement>('input[role=switch]')!.click();
+    for (let i = 0; i < 20 && steps.length < 1; i++) await settle();
+    // The panel holds every control while a change is on its way; Remove is pressed once that one is done.
+    for (let i = 0; i < 20 && list()[1]!.querySelector<HTMLButtonElement>('button')!.disabled; i++) await settle();
+    list()[1]!.querySelector<HTMLButtonElement>('button')!.click();
+    for (let i = 0; i < 20 && steps.length < 2; i++) await settle();
+    deepEqual(steps, ['off C:\\dev\\tab-tidy', 'remove C:\\dev\\broken']);
+    equal(list()[1]!.querySelector('button')?.getAttribute('aria-label'), t('site.extensions.remove', { name: 'broken' }));
+
+    for (let i = 0; i < 20 && root.querySelector<HTMLButtonElement>('.site-extensions-load')!.disabled; i++) await settle();
+    root.querySelector<HTMLButtonElement>('.site-extensions-load')!.click();
+    for (let i = 0; i < 20 && !root.querySelector('.site-extensions-panel [role=alert]'); i++) await settle();
+    equal(root.querySelector('.site-extensions-panel [role=alert]')?.textContent, t('error.extension.noManifest'), 'a folder with no manifest is refused in words');
+
+    root.querySelector<HTMLInputElement>('.site-extensions-mode input')!.click();
+    await settle();
+    deepEqual(modes, [false], 'the panel’s switch turns developer mode off');
+    setExtensionMode({ ...extensionMode(), on: false });
+    await frames(1);
+    equal(root.querySelector('.site-extensions-panel'), null, 'off: the panel and its button go');
+  } finally {
+    dispose();
+    root.remove();
+    setExtensionMode(mode);
+    Object.assign(api, saved);
+    restoreTabs();
   }
 });
 

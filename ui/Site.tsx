@@ -3,6 +3,7 @@ import { api, errorText, type Message, type RunAppView, type SitePick, type Site
 import { PAGE_PICK, type PagePick } from './Composer.tsx';
 import { appliedLook } from './appearance.ts';
 import { Cookies, cookieProfiles } from './Cookies.tsx';
+import { ExtensionsButton, ExtensionsPanel, extensionMode } from './Extensions.tsx';
 import { PageErrors } from './PageErrors.tsx';
 import { type MenuItem, openMenu } from './contextmenu.ts';
 import { Icon } from './Glyphs.tsx';
@@ -805,6 +806,8 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
   // instead of reaching the page. The screen waits for the pick a few seconds at a time; the page (Esc there), the button,
   // Esc here, another page or anything that takes the page out of view ends it.
   const [picking, setPicking] = createSignal(false);
+  // The Extensions panel of developer mode (R616), open under the bar.
+  const [extensionsOpen, setExtensionsOpen] = createSignal(false);
   const [pickRefused, setPickRefused] = createSignal(false);
   let pickTurn = 0;
   let pickOwner = '';
@@ -1084,6 +1087,7 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
               <Icon name="pick" />
             </button>
           </Show>
+          <ExtensionsButton open={extensionsOpen()} onToggle={() => setExtensionsOpen(!extensionsOpen())} />
           <button class="iconbtn site-more" aria-haspopup="menu" aria-label={t('site.more')} title={t('site.more')} onClick={more}>
             <Icon name="more" />
           </button>
@@ -1098,6 +1102,9 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
             return (url: string) => { if (before === navigation) void go(url); };
           }}
         />}
+      </Show>
+      <Show when={extensionMode().on && extensionsOpen()}>
+        <ExtensionsPanel />
       </Show>
       <Show when={picking()}>
         <div class="site-preview site-pick-hint" role="status">

@@ -50,6 +50,9 @@ fn settings_keys() -> Vec<String> {
         terminal_shell: Some(String::new()),
         terminal_font_size: Some(0),
         terminal_scrollback: Some(0),
+        extension_dev_mode: Some(true),
+        extension_reload: Some(true),
+        browser_extensions: Some(Vec::new()),
     };
     serde_json::to_value(every).unwrap().as_object().unwrap().keys().cloned().collect()
 }

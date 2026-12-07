@@ -1421,6 +1421,27 @@ table! {
         let _ = (h, id);
         Ok(json!([]))
     }
+    /// The extension folders of the browser's developer mode (R616), each with its name, version, whether it is on and whether a
+    /// save reloaded it. The Tauri shell answers them from its developer profile; this host has none, so it answers none.
+    Window Screen fn site_extensions(h) -> Value {
+        let _ = h;
+        Ok(json!([]))
+    }
+    /// "Load folder": the person picks an extension folder, which is kept and loaded once its `manifest.json` reads. Tauri only.
+    Window Screen fn site_extension_add(h) -> Option<Value> {
+        let _ = h;
+        Err(NO_WINDOW.into())
+    }
+    /// Turns a kept extension folder `on`, `off`, or `remove`s it. Tauri only.
+    Window Screen fn site_extension_set(h, folder: String, step: String) -> () {
+        let _ = (h, folder, step);
+        Err(NO_WINDOW.into())
+    }
+    /// Deletes the developer profile's folder once the person said yes, with developer mode off. Tauri only.
+    Window Screen fn site_extension_profile_delete(h) -> () {
+        let _ = h;
+        Err(NO_WINDOW.into())
+    }
     /// Clears conversation `id`'s browsing data once the person said yes: tabs, closed tabs, sign-ins and the page's own data.
     Window Screen fn site_clear(h, id: String) -> () {
         h.pane()?.site_clear(id).await

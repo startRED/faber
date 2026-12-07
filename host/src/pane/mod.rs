@@ -17,6 +17,7 @@
 
 mod agent;
 mod driver;
+pub mod extensions;
 pub mod firefox;
 mod home;
 mod lifecycle;

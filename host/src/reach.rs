@@ -79,6 +79,10 @@ pub const PERSON_SETTINGS: &[&str] = &[
     "terminalShell",
     "terminalFontSize",
     "terminalScrollback",
+    // Extension code runs in the developer profile only when the person turns it on (R577).
+    "extensionDevMode",
+    "extensionReload",
+    "browserExtensions",
 ];
 
 /// Refusals, as the keys a caller reads.

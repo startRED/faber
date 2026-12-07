@@ -262,6 +262,150 @@ pub fn clear_all(webview: &tauri::Webview) -> oneshot::Receiver<Result<(), Strin
     rx
 }
 
+/// What to do to one extension of the developer profile.
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy)]
+pub enum Change {
+    Enable(bool),
+    Remove,
+}
+
+#[cfg(windows)]
+type ExtensionList = webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2BrowserExtensionList;
+
+/// Runs `then` on the developer profile's list of extensions, on the view's own thread; `then` answers `slot` itself, now or
+/// from a handler it starts. The pane's profile must have extensions on (`browser_extensions_enabled`), or this fails.
+#[cfg(windows)]
+fn with_extensions<T: Send + 'static>(
+    webview: &tauri::Webview,
+    then: impl FnOnce(ExtensionList, Slot<T>) -> windows_core::Result<()> + Send + 'static,
+) -> oneshot::Receiver<Result<T, String>> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_13, ICoreWebView2Profile7};
+    use webview2_com::ProfileGetBrowserExtensionsCompletedHandler;
+    use windows_core::Interface;
+    let (tx, rx) = oneshot::channel();
+    let tx: Slot<T> = Arc::new(Mutex::new(Some(tx)));
+    let failed = tx.clone();
+    let queued = webview.with_webview(move |platform| {
+        let done = tx.clone();
+        let handler = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |result, list| {
+            let ran = result.and_then(|()| list.ok_or_else(|| windows_core::Error::from(windows_core::HRESULT(-2147467259))));
+            if let Err(e) = ran.and_then(|list| then(list, done.clone())) {
+                answer(&done, Err(e.message()));
+            }
+            Ok(())
+        }));
+        // SAFETY: live COM objects on the thread that owns them, as in `devtools`; WebView2 keeps the handler until it completes.
+        let called = unsafe { platform.controller().CoreWebView2() }
+            .and_then(|core| core.cast::<ICoreWebView2_13>())
+            .and_then(|core| unsafe { core.Profile() })
+            .and_then(|profile| profile.cast::<ICoreWebView2Profile7>())
+            .and_then(|profile| unsafe { profile.GetBrowserExtensions(&handler) });
+        if let Err(e) = called {
+            answer(&tx, Err(e.message()));
+        }
+    });
+    if let Err(e) = queued {
+        answer(&failed, Err(e.to_string()));
+    }
+    rx
+}
+
+/// The ids of the extensions the developer profile holds now (R616).
+#[cfg(windows)]
+pub fn extensions(webview: &tauri::Webview) -> oneshot::Receiver<Result<Vec<String>, String>> {
+    use webview2_com::take_pwstr;
+    use windows_core::PWSTR;
+    with_extensions(webview, |list, slot| {
+        let mut count = 0u32;
+        // SAFETY: the list and each extension are live COM objects for the length of this handler, and the strings are released
+        // by `take_pwstr`.
+        unsafe { list.Count(&mut count)? };
+        let mut loaded = Vec::new();
+        for at in 0..count {
+            let mut id = PWSTR::null();
+            unsafe { list.GetValueAtIndex(at)?.Id(&mut id)? };
+            loaded.push(take_pwstr(id));
+        }
+        answer(&slot, Ok(loaded));
+        Ok(())
+    })
+}
+
+/// Turns extension `id` of the developer profile on or off, or removes it; answers once WebView2 did it. An id the profile
+/// no longer holds is done already.
+#[cfg(windows)]
+pub fn change_extension(webview: &tauri::Webview, id: String, change: Change) -> oneshot::Receiver<Result<(), String>> {
+    use webview2_com::{BrowserExtensionEnableCompletedHandler, BrowserExtensionRemoveCompletedHandler, take_pwstr};
+    use windows_core::PWSTR;
+    with_extensions(webview, move |list, slot| {
+        let mut count = 0u32;
+        // SAFETY: as in `extensions`; WebView2 keeps each completion handler until it completes.
+        unsafe { list.Count(&mut count)? };
+        for at in 0..count {
+            let extension = unsafe { list.GetValueAtIndex(at)? };
+            let mut raw = PWSTR::null();
+            unsafe { extension.Id(&mut raw)? };
+            if take_pwstr(raw) != id {
+                continue;
+            }
+            let done = slot.clone();
+            let finish = move |result: windows_core::Result<()>| {
+                answer(&done, result.map_err(|e| e.message()));
+                Ok(())
+            };
+            unsafe {
+                match change {
+                    Change::Enable(on) => extension.Enable(on, &BrowserExtensionEnableCompletedHandler::create(Box::new(finish)))?,
+                    Change::Remove => extension.Remove(&BrowserExtensionRemoveCompletedHandler::create(Box::new(finish)))?,
+                }
+            }
+            return Ok(());
+        }
+        answer(&slot, Ok(()));
+        Ok(())
+    })
+}
+
+/// Loads the unpacked extension in `folder` into the pane's developer profile and answers its id. The folder was picked by the
+/// person and its manifest read first (`faber_host::pane::extensions::read_manifest`).
+#[cfg(windows)]
+pub fn add_extension(webview: &tauri::Webview, folder: std::path::PathBuf) -> oneshot::Receiver<Result<String, String>> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_13, ICoreWebView2Profile7};
+    use webview2_com::{ProfileAddBrowserExtensionCompletedHandler, take_pwstr};
+    use windows_core::{Interface, PWSTR};
+    let (tx, rx) = oneshot::channel();
+    let tx: Slot = Arc::new(Mutex::new(Some(tx)));
+    let failed = tx.clone();
+    let queued = webview.with_webview(move |platform| {
+        let done = tx.clone();
+        let handler = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |result, extension| {
+            let id = result.and_then(|()| {
+                let extension = extension.ok_or_else(|| windows_core::Error::from(windows_core::HRESULT(-2147467259)))?;
+                let mut raw = PWSTR::null();
+                // SAFETY: a live COM object for the length of this handler; the string is released by `take_pwstr`.
+                unsafe { extension.Id(&mut raw)? };
+                Ok(take_pwstr(raw))
+            });
+            answer(&done, id.map_err(|e| e.message()));
+            Ok(())
+        }));
+        // SAFETY: as in `with_extensions`; the path string outlives the call.
+        let called = unsafe { platform.controller().CoreWebView2() }
+            .and_then(|core| core.cast::<ICoreWebView2_13>())
+            .and_then(|core| unsafe { core.Profile() })
+            .and_then(|profile| profile.cast::<ICoreWebView2Profile7>())
+            .and_then(|profile| unsafe { profile.AddBrowserExtension(&HSTRING::from(folder.as_path()), &handler) });
+        if let Err(e) = called {
+            answer(&tx, Err(e.message()));
+        }
+    });
+    if let Err(e) = queued {
+        answer(&failed, Err(e.to_string()));
+    }
+    rx
+}
+
 /// The browser's keys Faber answers while the pane's page has the focus (`ui/keys.ts`, `SITE_KEYS`), by the name the screen
 /// knows them by, from the key pressed (a Windows virtual key) and whether Ctrl, Shift and Alt are down. The page never
 /// sees them; every other key is the page's.

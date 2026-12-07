@@ -1411,6 +1411,15 @@ impl Engine {
             Ok(settings)
         })
     }
+    /// Keeps the extension folders of Faber's browser's developer mode: only the shell's Extensions panel calls it, after the
+    /// person picked each folder, which `save_settings` never changes.
+    pub fn set_browser_extensions(&self, list: Vec<crate::model::BrowserExtension>) -> Result<Settings, String> {
+        self.with(|c| {
+            let settings = Settings { browser_extensions: Some(list), ..c.store.settings() };
+            c.store.save_settings(&settings).map_err(|_| "error.settings.saveFailed".to_string())?;
+            Ok(settings)
+        })
+    }
     pub fn open(&self, id: &str) -> Option<Conversation> {
         self.with(|core| core.opened(id))
     }
@@ -3177,6 +3186,9 @@ impl Core {
                 .or(before.terminal_shell),
             terminal_font_size: patch.terminal_font_size.map(|size| size.clamp(10, 24)).or(before.terminal_font_size),
             terminal_scrollback: patch.terminal_scrollback.map(|lines| lines.clamp(200, 20_000)).or(before.terminal_scrollback),
+            extension_dev_mode: patch.extension_dev_mode.or(before.extension_dev_mode),
+            extension_reload: patch.extension_reload.or(before.extension_reload),
+            browser_extensions: before.browser_extensions,
         };
         // A stricter mode revokes every remembered "Always allow" in the very save that changes the mode, by replacing the grants
         // epoch: a grant made under another one never counts again, even if a conversation file below fails to update.
