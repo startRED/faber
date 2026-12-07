@@ -12,7 +12,7 @@ import { en } from '../../ui/locales/en.ts';
 import { es } from '../../ui/locales/es.ts';
 import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
-import { useLanguage } from '../../ui/i18n.ts';
+import { t, useLanguage } from '../../ui/i18n.ts';
 import { accountLine, seedQuotas, usageRows } from '../../ui/sidebar.ts';
 import { forgetSection, SECTION_NAMES, Settings } from '../../ui/Settings.tsx';
 import { SETTINGS_ROWS } from '../../ui/settings-index.ts';
@@ -1292,9 +1292,21 @@ check('reply_style: Escape saves the focused words before Settings closes and re
     await open();
     navButton(view.host, 'set.subscriptions').click();
     const select = view.host.querySelector<HTMLSelectElement>('[data-opt="set-reply-style"] select')!;
+    const save = api.saveSettings;
+    let finishSave!: () => void;
+    api.saveSettings = (patch) => new Promise((resolve) => {
+      finishSave = () => resolve(save(patch));
+    });
     select.value = 'own';
     select.dispatchEvent(new Event('change', { bubbles: true }));
+    // Other live regions (the empty one of the account cards) sit in Settings too: only the Saving line counts.
+    const pending = () => [...view.host.querySelectorAll('.settings [role=status]')].find((node) => node.textContent === t('feedback.saving'))?.textContent;
+    equal(pending(), t('feedback.saving'));
     await tick();
+    finishSave();
+    api.saveSettings = save;
+    await tick();
+    equal(pending(), undefined);
     const field = view.host.querySelector<HTMLTextAreaElement>('textarea[aria-labelledby="set-reply-style-name"]')!;
     field.focus();
     field.value = 'Explain with game examples.';

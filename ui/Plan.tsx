@@ -106,7 +106,7 @@ function ProofLines(props: { proof: Proof }) {
 
 /** The closing box of a task: the recap, and one question whose buttons reply for the person, the recommendation first. A
  * question Faber answered for them while Keep going ran keeps no buttons: the reply's answers card says what it chose. */
-export function WrapUpBox(props: { box: WrapUp; open: boolean; written?: boolean; onReply?: (text: string) => void; onWrite?: () => void }) {
+export function WrapUpBox(props: { box: WrapUp; open: boolean; written?: boolean; sending?: boolean; onReply?: (text: string) => void; onWrite?: () => void }) {
   // A conclusion with its summary is the AI's own last message in the thread: the box then holds only its question, if any.
   // An AI that concluded and wrote nothing after it leaves the recap here, so the result is never lost.
   const selected = () => props.box.present === 'summary';
@@ -125,7 +125,7 @@ export function WrapUpBox(props: { box: WrapUp; open: boolean; written?: boolean
         </Show>
         <Show when={visibleProof()}>{(proof) => <ProofLines proof={proof()} />}</Show>
         <Show when={blocking()} fallback={<Show when={props.box.ask}><div class="wrap-ask"><p class="q">{props.box.ask}</p></div></Show>}>
-          <ReplyBlocker box={props.box} onReply={props.onReply} onWrite={props.onWrite} />
+          <ReplyBlocker box={props.box} sending={props.sending} onReply={props.onReply} onWrite={props.onWrite} />
         </Show>
       </section>
     </Show>

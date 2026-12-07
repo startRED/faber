@@ -154,3 +154,20 @@ check('end rows: an unconcluded reply, closing request and interrupted reply sta
     equal(root.querySelector('.ai .faber-act-line button')?.textContent, t('answer.closedContinue'));
   } finally { dispose(); root.remove(); }
 });
+
+check('plumbing: engine updates replace choosing with opening and thinking until the first words', () => {
+  const [m, setM] = createSignal<Message>(reply('a1', { status: 'streaming', text: '', vendor: undefined, reason: 'reason.routing' }));
+  const view = mount(() => [mine, m()]);
+  const line = () => view.root.querySelector('.live-line')?.textContent;
+  try {
+    ok(view.root.querySelector('.choosing')?.textContent?.includes(t('act.choosing')));
+    equal(line(), undefined);
+    setM({ ...m(), vendor: 'claude', reason: 'reason.autoOnly', openingSession: true });
+    equal(line(), t('feedback.openingSession'));
+    equal(view.root.querySelector('.choosing'), null);
+    setM({ ...m(), openingSession: false });
+    equal(line(), t('activity.thinkingNow'));
+    setM({ ...m(), text: 'First words.' });
+    ok(view.root.querySelector('.md')?.textContent?.includes('First words.'));
+  } finally { view.close(); }
+});

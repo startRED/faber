@@ -31,8 +31,8 @@ import {
 import { inOrder, refreshed, saveAndApply, watchSystem, windowHidden } from './appearance.ts';
 import { useClock } from './clock.ts';
 import { tickWhile } from './foot.ts';
-import { Composer, type Draft } from './Composer.tsx';
-import { dirtyCount, forgetDraft, queuedDrafts, recoverQueuedDraft, retryDraftRemovals } from './unsent.ts';
+import { Composer, keepRefusedDraft, type Draft } from './Composer.tsx';
+import { attachmentDiscardVersion, dirtyCount, forgetDraft, queuedDrafts, recoverQueuedDraft, retryDraftRemovals } from './unsent.ts';
 import { ContextMeter } from './Context.tsx';
 import { heardParts } from './context.ts';
 import { heardViews } from './LivingViews.tsx';
@@ -368,7 +368,24 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   let restore: ((draft: Draft) => boolean) | undefined;
   let clearRestored: ((draft: Draft) => boolean) | undefined;
   const held = new Map<string, { draft: Draft; reply?: string; restored?: boolean }>();
-  let sendTicket = 0;
+  type PendingSend = { draft: Draft; known: Set<string>; echoed: boolean };
+  const [pendingSends, setPendingSends] = createSignal(new Map<string, PendingSend>());
+  const visibleSend = () => {
+    const send = pendingSends().get(composerKey());
+    return send && !send.echoed ? send.draft : undefined;
+  };
+  const sendPreview = () => (
+    <Show when={visibleSend()}>{(draft) => (
+      <div class="mine" data-send-preview>
+        <div class="you">
+          <Show when={draft().text}><div class="sent-text">{draft().text}</div></Show>
+          <For each={draft().images}>{(image) => <img class="thumb" alt={t('thumb.file')} src={`data:${image.mediaType};base64,${image.base64}`} />}</For>
+          <For each={draft().files}>{(file) => <div>{file.name}</div>}</For>
+        </div>
+        <div class="note" role="status">{t('feedback.sending')}</div>
+      </div>
+    )}</Show>
+  );
   const restoreRejected = (id: string, m: Pick<import("./api.ts").Message, "id" | "status" | "error"> | undefined) => {
     const saved = held.get(id);
     if (!saved || !m || (saved.reply && saved.reply !== m.id)) return;
@@ -1055,13 +1072,16 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // A plan that changed while its conversation was opening: the snapshot may be older (task 017).
   const planHeard: { plan?: { id: string; plan?: Plan } } = {};
   // The conversation the user is in: opening it asks the engine for a snapshot and the answer takes a while.
+  const [closingPrivate, setClosingPrivate] = createSignal(false);
   const go = async (next: Place, messageIndex?: number, privateChat = false) => {
     const generation = ++historyGeneration;
     const leaving = place().id;
     const privateNext = privateChat || (leaving === next.id && temporary());
+    setClosingPrivate(!!(temporary() && leaving && next.id !== leaving));
     if (temporary() && leaving && next.id !== leaving) {
       try { await api.closeChat(leaving); }
       catch (err) { if (generation === historyGeneration) fail(err); return; }
+      finally { if (generation === historyGeneration) setClosingPrivate(false); }
       if (generation !== historyGeneration) return;
     }
     if (temporary() && leaving && next.id !== leaving) held.delete(leaving);
@@ -1075,10 +1095,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     setFrom(Math.max(0, (current()?.messages.length ?? 0) - PAGE));
     planHeard.plan = undefined;
     setVersions([]);
-    batch(() => { setTemporary(privateNext); setPlace(next); });
+    batch(() => { setLoading(next.id !== undefined); setTemporary(privateNext); setPlace(next); });
     remember('faber.place', next);
     const token = opening.begin(next.id);
-    setLoading(next.id !== undefined);
     setError(undefined);
     stick = true;
     lastScrollTop = 0;
@@ -1100,8 +1119,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     // Messages that came while the snapshot was on its way are already in it, merged by `opening`.
     const done = opening.finish(token, snapshot);
     if (done.stale) return;
-    setTemporary(privateNext || !!done.conversation?.temporary);
-    setLoading(false);
+
     const offset = done.conversation?.earlier ?? 0;
     const target = messageIndex !== undefined && messageIndex >= offset && messageIndex < offset + (done.conversation?.messages.length ?? 0) ? messageIndex - offset : undefined;
     const saved = target === undefined && next.id ? scrolls.get(next.id) : undefined;
@@ -1115,7 +1133,11 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     fillPage();
     const heard = planHeard.plan as { id: string; plan?: Plan } | undefined;
     const plan = heard?.id === done.conversation?.id ? heard : undefined;
-    setCurrent(done.conversation && plan ? { ...done.conversation, plan: plan.plan } : done.conversation);
+    batch(() => {
+      setCurrent(done.conversation && plan ? { ...done.conversation, plan: plan.plan } : done.conversation);
+      setTemporary(privateNext || !!done.conversation?.temporary);
+      setLoading(false);
+    });
     setSearchIndex(target ?? left?.reveal);
     if (left) searchFrame = requestAnimationFrame(() => {
       if (place().id !== next.id) return;
@@ -1268,6 +1290,14 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         && Date.now() - (askedModels.get(e.message.model) ?? 0) > 11 * 60_000 && !state().models?.some((m) => m.id === e.message.model)) {
         askedModels.set(e.message.model, Date.now());
         void api.setupCheck('codex').catch(() => {});
+      }
+      if (e.type === 'message' || e.type === 'queue') {
+        const pending = pendingSends().get(e.conversationId);
+        if (pending && !pending.echoed &&
+          (e.type === 'message' ? e.message.role === 'user' && !e.message.wake && !pending.known.has(e.message.id)
+            : e.queued.some((q) => !q.wake && !pending.known.has(q.id)))) {
+          setPendingSends((sends) => new Map(sends).set(e.conversationId, { ...pending, echoed: true }));
+        }
       }
       if (e.type === 'message') restoreRejected(e.conversationId, e.message.role === 'assistant' ? e.message : undefined);
       if (e.type === 'quota') setQuotas((q) => withQuota(q, e));
@@ -1586,7 +1616,12 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     const at = place();
     const privateChat = temporary();
     const chosen = picked();
-    const ticket = ++sendTicket;
+    let pendingKey = composerKey();
+    if (pendingSends().has(pendingKey)) return;
+    const discarded = attachmentDiscardVersion(pendingKey);
+    const before = current();
+    const known = new Set([...(before?.messages ?? []), ...(before?.queued ?? [])].map(({ id }) => id));
+    setPendingSends((sends) => new Map(sends).set(pendingKey, { draft: outgoing, known, echoed: false }));
     // Written while an answer runs, the message is queued or handed to that answer: it is the engine's to keep, so a
     // rejected answer must not put it back in the box.
     const alongside = engineBusy();
@@ -1600,10 +1635,12 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     // (ui/optimistic.ts); the engine's own messages then take their places, and a refused send takes them away.
     const open = current();
     const echo = !alongside && !!open && open.id === at.id && open.messages.length > 0;
+    // The echo already stands in the thread; the preview is for a new chat or a message queued alongside.
+    if (echo) setPendingSends((sends) => new Map(sends).set(pendingKey, { draft: outgoing, known, echoed: true }));
     try {
       if (echo) setCurrent(echoed(open, outgoing.text, draft.images));
       const id = await api.send({
-        conversationId: current()?.id,
+        conversationId: before?.id,
         area: at.area,
         projectId: at.area === 'project' ? at.projectId : undefined,
         text: outgoing.text,
@@ -1616,12 +1653,23 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       accepted = true;
       if (privateChat && place() !== at) return;
       if (aim && helperTarget() === aim) dropHelperTarget();
-      if (ticket === sendTicket && !alongside) held.set(id, { draft: outgoing });
+      if (!alongside) held.set(id, { draft: outgoing });
       const moved = place() === at && id !== opening.id;
-      if (moved) await go({ ...at, id });
+      if (moved) {
+        setPendingSends((sends) => {
+          const next = new Map(sends);
+          const pending = next.get(pendingKey);
+          next.delete(pendingKey);
+          // The thread may already hold the message: then the bubble stands and the preview must not draw.
+          if (pending) next.set(id, { ...pending, echoed: pending.echoed || (current()?.id === id && !!current()?.messages.some((m) => m.role === 'user' && !m.wake && !known.has(m.id))) });
+          return next;
+        });
+        pendingKey = id;
+        await go({ ...at, id });
+      }
       const sent = moved && current()?.id === id ? current() : place() === at ? await api.open(id) : undefined;
       if (echo) setCurrent((c) => (c?.id === id ? settled(c, sent ?? undefined, open) : c));
-      if (ticket === sendTicket && !alongside) {
+      if (!alongside) {
         const reply = sent?.messages.at(-1);
         const tracked = held.get(id) ?? { draft: outgoing };
         tracked.reply = reply?.id;
@@ -1630,8 +1678,16 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       }
     } catch (err) {
       fail(err);
-      if (echo) setCurrent((c) => c && settled(c, undefined, open));
-      if (!accepted && place() === at) restore?.(draft);
+      if (echo) setCurrent((c) => (c && c.id === open?.id ? settled(c, undefined, open) : c));
+      if (!accepted && !(composerKey() === pendingKey && restore?.(draft)) && !privateChat) {
+        void keepRefusedDraft(pendingKey, draft, discarded).catch(fail);
+      }
+    } finally {
+      setPendingSends((sends) => {
+        const next = new Map(sends);
+        next.delete(pendingKey);
+        return next;
+      });
     }
   };
 
@@ -1681,13 +1737,19 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // A stricter access or web-search choice stops the replies under way (the engine does it in the same save), so with any
   // working it waits for one explicit answer instead of ending a long run without a word.
   const [stopAsk, setStopAsk] = createSignal<{ answer: (yes: boolean) => void }>();
+  const [savingSettings, setSavingSettings] = createSignal(0);
+  // The save in flight shows "Saving" (not the wait for the stop question).
+  const saving = (save: Promise<boolean>) => {
+    setSavingSettings((count) => count + 1);
+    return save.finally(() => setSavingSettings((count) => count - 1));
+  };
   const saveSettings = (patch: Saved): Promise<boolean> => {
     stopAsk()?.answer(false);
-    if (!liveTurns() || !stricterPick(patch, state().settings)) return inTurn(() => persist(patch));
+    if (!liveTurns() || !stricterPick(patch, state().settings)) return saving(inTurn(() => persist(patch)));
     return new Promise((done) => setStopAsk({ answer: (yes) => {
       setStopAsk(undefined);
       // Judged again at the answer: what is saved now may already be as strict, and a reply may have ended meanwhile.
-      done(yes && stricterPick(patch, state().settings) ? inTurn(() => persist(patch)) : false);
+      done(yes && stricterPick(patch, state().settings) ? saving(inTurn(() => persist(patch))) : false);
     } }));
   };
   // Extension developer mode (R616) reaches the browser's bar and panel as saved; the panel's switch saves it like Settings.
@@ -1818,7 +1880,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // With no AI, Projects says what Chat says ("No AI connected") instead of offering a folder nothing could work in.
   const needsProject = () => area() === 'project' && !project() && state().vendors.length > 0;
   // The new conversation of a chat with a connected AI is the one place the effects of a look appear.
-  const newChat = () => !groupPage() && (area() === 'chat' || !!project()) && state().vendors.length > 0 && !current()?.messages.length && !current()?.rewindNotice;
+  const newChat = () => !loading() && !groupPage() && (area() === 'chat' || !!project()) && state().vendors.length > 0 && !current()?.messages.length && !current()?.rewindNotice;
   const showDock = () => !newChat() && !needsProject() && state().vendors.length > 0;
   // A new conversation the user is in, not a remembered one that is still on its way: the tutorial would open over it and
   // vanish when its messages arrive.
@@ -1900,11 +1962,15 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         }}
         onChoice={pickChoice}
         mode={state().settings.permissions ?? 'dontAsk'}
-        onMode={(permissions) => saveSettings({ permissions })}
+        onMode={(permissions) => {
+          void saveSettings({ permissions });
+        }}
         onSettings={() => openSettings('access')}
         busy={busy() && !loading()}
         helpers={helpersAtWork(current()?.messages)}
-        locked={loading()}
+        locked={loading() || closingPrivate()}
+        sending={pendingSends().has(composerKey())}
+        savingMode={savingSettings() > 0}
         placeholder={newChat() ? t(area() === 'project' ? 'composer.projectPlaceholder' : 'composer.chatPlaceholder') : t('composer.replyPlaceholder')}
         hints={newChat() ? homeHints(area() === 'project' ? 'project' : 'chat') : undefined}
         about={helperTarget()?.conversationId === current()?.id ? helperTarget()?.name : undefined}
@@ -2147,7 +2213,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       visual={sideVisual()}
       aside={sideAside() && { conversation: current(), options: options() }}
       file={sideFile()}
-      changes={sideChanges() ? { id: sideChanges()!, files: changeList()?.files ?? [], incomplete: changeList()?.incomplete ?? false, loading: changes.loading, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges(),
+      changes={sideChanges() ? { id: sideChanges()!, files: changeList()?.files ?? [], incomplete: changeList()?.incomplete ?? false, loading: changes.loading, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges(), sending: pendingSends().has(composerKey()),
         commit: current()?.copy ? { base: current()!.copy!.base, branch: current()!.copy!.branch, message: current()!.messages.findLast((m) => m.role === 'assistant')?.id, onSaved: () => void readChanges() } : undefined, onReview: canReview() ? (security) => {
         if (!canReview()) return;
         const text = t(security ? 'changes.reviewSecurityRequest' : 'changes.reviewRequest');
@@ -2318,6 +2384,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
             <Settings
               look={state().look}
               saved={state().settings}
+              saving={savingSettings() > 0}
               vendors={state().vendors}
               models={state().models}
               antigravityModels={state().antigravityModels}
@@ -2531,6 +2598,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                 </div>
               </div>
               <div class="work" classList={{ under: colShown() && !docked() }} ref={(el) => { work = el; animateList(el); }}>
+                <Show when={closingPrivate()}><p class="note" role="status">{t('feedback.openingConversation')}</p></Show>
                 <Show when={temporary() && !state().vendors.length}>
                   <p class="hint" data-temporary-chat role="status">{t('chat.temporaryLine')}</p>
                 </Show>
@@ -2568,7 +2636,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                               <MissingFolder project={area() === 'project' ? project() : undefined} onFind={(id) => void findProjectFolder(id)} onRemove={(id) => void removeProjectFromFaber(id)} />
                               <Show
                                 when={current()?.messages.length || current()?.rewindNotice ? current() : undefined}
-                                fallback={<><NoAiOrProject vendors={state().vendors.length} area={area()} project={project()} onConnect={openSetup} />{setupReceipt()}<Show when={area() === 'project' && project() && project()!.state !== 'missing' && project()!.state !== 'disconnected' ? project() : undefined}>{(project) => <><ProjectGoals projectId={project().id} /><ProjectMemory projectId={project().id} /></>}</Show></>}
+                                fallback={<Show when={!loading()} fallback={<Show when={!visibleSend()}><div class="note" role="status">{t('feedback.openingConversation')}</div></Show>}><NoAiOrProject vendors={state().vendors.length} area={area()} project={project()} onConnect={openSetup} />{setupReceipt()}<Show when={area() === 'project' && project() && project()!.state !== 'missing' && project()!.state !== 'disconnected' ? project() : undefined}>{(project) => <><ProjectGoals projectId={project().id} /><ProjectMemory projectId={project().id} /></>}</Show></Show>}
                               >
                                 {(c) => (
                                   <Thread
@@ -2619,6 +2687,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                     }}
                                     plan={c().plan}
                                     onOpenConversation={openPlanConversation}
+                                    sending={pendingSends().has(composerKey())}
                                     onReply={(text) => void send({ text, images: [], files: [] })}
                                     onActChange={(target) => {
                                       if (target === 'composerModel') document.querySelector<HTMLButtonElement>('.composer .model-chip')?.focus();
@@ -2629,6 +2698,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                   />
                                 )}
                               </Show>
+                              {sendPreview()}
                               <For each={agentAsks().filter((ask) => ask.conversation === current()?.id)}>{(ask) => <AgentAskCard ask={ask} onAnswered={removeAgentAsk} />}</For>
                               <Show when={error()}>
                                 <div class="note err" role="alert">
@@ -2656,6 +2726,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                             onFindProjectFolder={(id) => void findProjectFolder(id)}
                             onRemoveProject={(id) => void removeProjectFromFaber(id)}
                           >
+                            {sendPreview()}
                             {composer()}
                             {setupReceipt()}
                           </Welcome>

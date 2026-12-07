@@ -73,7 +73,7 @@ export function Running(props: {
   /** A file a reply named (parity P2), shown the same way. */
   file?: { conversationId: string; at: string };
   /** The conversation's changes, opened from the topbar. */
-  changes?: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; loadingMore?: boolean; onMore?: () => void; onReview?: (security: boolean) => void; commit?: CommitSetup };
+  changes?: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; loadingMore?: boolean; onMore?: () => void; sending?: boolean; onReview?: (security: boolean) => void; commit?: CommitSetup };
   details?: Omit<ComponentProps<typeof DetailsPane>, 'onBack' | 'onClose'>;
   /** The project map of the conversation on screen (task 206). */
   map?: Omit<ComponentProps<typeof ProjectMapPane>, 'onBack' | 'onClose'>;
@@ -387,7 +387,7 @@ export function Running(props: {
           </Show>}>
             {(pr) => <PrTab id={pr().id} follow={pr().follow} onAsk={pr().onAsk} onChanges={pr().onChanges} />}
           </Show>}>
-            {(changes) => <Changes id={changes().id} files={changes().files} loading={changes().loading} incomplete={changes().incomplete} loadingMore={changes().loadingMore} onMore={changes().onMore} onReview={changes().onReview} commit={changes().commit} onClose={props.onClose} />}
+            {(changes) => <Changes id={changes().id} files={changes().files} loading={changes().loading} incomplete={changes().incomplete} loadingMore={changes().loadingMore} onMore={changes().onMore} sending={changes().sending} onReview={changes().onReview} commit={changes().commit} onClose={props.onClose} />}
           </Show>}>
             {(file) => <FilePane conversationId={file().conversationId} at={file().at} onBack={() => props.onBack?.()} onClose={props.onClose} />}
           </Show>}>

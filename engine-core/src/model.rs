@@ -642,6 +642,9 @@ pub struct Message {
     /// When the agent last set `now`, in milliseconds, so the screen and the agent can tell its age.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now_at: Option<u64>,
+    /// The engine is opening or resuming the native session for this reply.
+    #[serde(default, skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
+    pub opening_session: bool,
     /// On a reply: the closing box of the task it ended (`crate::progress::wrap_up`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap_up: Option<WrapUp>,
@@ -1387,6 +1390,7 @@ impl Message {
             finished_at: None,
             now: None,
             now_at: None,
+            opening_session: false,
             wrap_up: None,
             reply_checks: vec![],
             tool_kit: None,
