@@ -115,7 +115,7 @@ impl Core {
         let collecting = self.collecting.contains(conv);
         let c = self.load(conv).ok_or("error.conversationGone")?;
         let choice = c.choice.clone().unwrap_or(Choice { vendor: "auto".into(), model: None, effort: None });
-        let coordination = matches!(wake.why.as_str(), "wake.asked" | "wake.childDone" | "wake.childQuiet");
+        let coordination = matches!(wake.why.as_str(), "wake.asked" | "wake.childDone" | "wake.childQuiet" | "wake.recalled");
         let returning_from_wait = wake.why == "wake.wait";
         let approved_plan = wake.why == "wake.approvedPlan";
         // Recovery picks up the cut reply before waiting messages, keeping those messages in every admission save.
@@ -720,5 +720,122 @@ mod tests {
                 engine.shutdown();
             }
         }
+    }
+
+    type Delivered = Arc<Mutex<Vec<(String, String)>>>;
+
+    fn steers(engine: &Engine) -> (String, Delivered) {
+        let delivered = Arc::new(Mutex::new(Vec::new()));
+        let sink = delivered.clone();
+        let session = Session::from_fn(move |command| {
+            if let SessionCommand::Steer { turn, tag } = command {
+                sink.lock().unwrap().push((turn.text, tag));
+            }
+        });
+        (super::super::answer::tests::seed(engine, session, &[("reply", &[])]), delivered)
+    }
+
+    #[tokio::test]
+    async fn a_compaction_inside_a_turn_hands_the_request_back_at_once_or_at_the_next_message() {
+        for tools_open in [false, true] {
+            let dir = crate::workspace::TestRoot::new();
+            let (engine, _) = super::super::answer::tests::engine(&dir);
+            let (id, delivered) = steers(&engine);
+            engine.with_saves(false, |core| {
+                core.ledger.claude.billing = Billing::Subscription;
+                if tools_open {
+                    core.live.get_mut(&id).unwrap().open_tools.push("build".into());
+                }
+                core.note_compacted(&id, Vendor::Claude, None);
+                let sent = delivered.lock().unwrap().clone();
+                if tools_open {
+                    assert!(sent.is_empty() && core.repins.contains(&id), "mid-tool, the person's words wait for the next message");
+                    return;
+                }
+                assert_eq!(sent.len(), 1, "the running turn is told now");
+                assert!(sent[0].0.contains("compacted while you worked") && sent[0].0.contains("> question"), "{}", sent[0].0);
+                assert!(!core.repins.contains(&id), "said already, so not said again at the next message");
+                core.taken_in(&id, Some(sent[0].1.clone()));
+                let note = &core.convs[&id].messages[2];
+                assert_eq!(note.wake.as_ref().unwrap().why, "wake.recalled");
+                assert!(!note.joins, "Faber's own note is not part of the request");
+            });
+            engine.shutdown();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_message_taken_in_mid_run_joins_the_request_the_done_gate_judges() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let (id, delivered) = steers(&engine);
+        engine.with_saves(false, |core| {
+            core.ledger.claude.billing = Billing::Subscription;
+            core.convs.get_mut(&id).unwrap().queued.push(QueuedTurn {
+                id: "late".into(),
+                text: "also fix the footer".into(),
+                images: None,
+                attachments: None,
+                choice: Choice { vendor: "claude".into(), model: None, effort: None },
+                at: 3,
+                sending: false,
+                wake: None,
+            });
+            core.hand_over_at_step(&id);
+            let tag = delivered.lock().unwrap()[0].1.clone();
+            core.taken_in(&id, Some(tag));
+            let c = &core.convs[&id];
+            assert!(c.messages[2].joins && c.messages[2].text == "also fix the footer");
+            assert_eq!(crate::proof::asked(c), "question\n\nalso fix the footer", "the gate weighs both");
+            assert_eq!(crate::proof::request(c).len(), 3, "and the replies of both");
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_line_taken_in_after_its_turn_ended_starts_a_request_of_its_own() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let (id, delivered) = steers(&engine);
+        engine.with_saves(false, |core| {
+            core.ledger.claude.billing = Billing::Subscription;
+            core.convs.get_mut(&id).unwrap().queued.push(QueuedTurn {
+                id: "late".into(),
+                text: "and something else".into(),
+                images: None,
+                attachments: None,
+                choice: Choice { vendor: "claude".into(), model: None, effort: None },
+                at: 3,
+                sending: false,
+                wake: None,
+            });
+            core.hand_over_at_step(&id);
+            let tag = delivered.lock().unwrap()[0].1.clone();
+            core.live.get_mut(&id).unwrap().held = Some(None);
+            core.taken_in(&id, Some(tag));
+            let c = &core.convs[&id];
+            assert!(!c.messages[2].joins, "the turn had ended: nothing running was joined");
+            assert_eq!(crate::proof::asked(c), "and something else");
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_recall_the_turn_never_took_in_is_dropped_for_the_next_message_and_never_piles_up() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let (id, delivered) = steers(&engine);
+        engine.with_saves(false, |core| {
+            core.ledger.claude.billing = Billing::Subscription;
+            core.note_compacted(&id, Vendor::Claude, None);
+            core.note_compacted(&id, Vendor::Claude, None);
+            assert_eq!(delivered.lock().unwrap().len(), 1, "one waits at a time");
+            assert_eq!(core.convs[&id].queued.len(), 1);
+            core.repins.clear();
+            core.end_turn(&id, Some("reply".into()), None);
+            assert!(core.convs[&id].queued.is_empty(), "no paid turn of its own");
+            assert!(core.repins.contains(&id), "the next message carries the request instead");
+        });
+        engine.shutdown();
     }
 }

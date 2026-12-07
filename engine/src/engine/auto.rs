@@ -496,6 +496,11 @@ impl Core {
         rx
     }
 
+    /// The ready verdict of a queued message says it starts an unrelated subject (never read for one that has none).
+    pub(super) fn queued_new_subject(&self, turn: &str) -> bool {
+        self.queued_routes.get(turn).and_then(|r| r.answer.as_ref()).and_then(|(read, _)| read.as_ref()).is_some_and(|r| r.new_subject)
+    }
+
     pub(super) fn forget_queued_routes(&mut self, id: &str) {
         let queued = self.convs.get(id).map(|c| &c.queued);
         self.queued_routes.retain(|turn, r| r.conversation != id || queued.is_some_and(|q| q.iter().any(|q| q.id == *turn)));
@@ -1256,6 +1261,22 @@ mod tests {
             c.keep_going_after(&id, Some("reply".into()));
             assert_eq!(c.convs[&id].queued[0].id, "queued");
             assert!(c.queued_routes.contains_key("queued"), "refused admission must retain the ready verdict with its message");
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_queued_message_the_router_read_as_another_subject_is_known_as_one() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let id = super::super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("reply", &[])]);
+        queued_verdict(&engine, &id);
+        engine.with(|c| {
+            assert!(!c.queued_new_subject("queued") && !c.queued_new_subject("nothing read"));
+            if let Some((Some(read), _)) = c.queued_routes.get_mut("queued").unwrap().answer.as_mut() {
+                read.new_subject = true;
+            }
+            assert!(c.queued_new_subject("queued"), "taken_in then leaves it out of the request");
         });
         engine.shutdown();
     }

@@ -4536,6 +4536,15 @@ impl Core {
             // Whatever was handed to the turn and not taken in stays in the queue, and goes out like the rest of it.
             l.steering.clear();
         }
+        // A note about a compaction that the turn never took in is not worth a turn of its own: the next message carries it.
+        let dropped = self.convs.get_mut(conv).is_some_and(|c| {
+            let before = c.queued.len();
+            c.queued.retain(|q| q.wake.as_ref().is_none_or(|w| w.why != "wake.recalled"));
+            c.queued.len() != before
+        });
+        if dropped {
+            self.repins.insert(conv.to_string());
+        }
         let mut unsent = false;
         if let Some(c) = self.convs.get_mut(conv) {
             unsent = c.queued.iter().any(|q| q.sending);
@@ -4894,7 +4903,10 @@ impl Core {
             if finished
                 || c.stopped
                 || (coordination_only && next.wake.is_none())
-                || next.wake.as_ref().is_some_and(|w| !matches!(w.why.as_str(), "wake.asked" | "wake.childDone" | "wake.childQuiet"))
+                || next
+                    .wake
+                    .as_ref()
+                    .is_some_and(|w| !matches!(w.why.as_str(), "wake.asked" | "wake.childDone" | "wake.childQuiet" | "wake.recalled"))
                 || research::question(&next.text).is_some()
                 || ![vendor, "auto"].contains(&next.choice.vendor.as_str())
                 || !joins(c, next)
@@ -4979,9 +4991,12 @@ impl Core {
         let before = l.turn.clone();
         let (vendor, model) = (l.vendor, l.running.clone().or_else(|| l.model.clone()));
         // A line taken in after its turn ended (`finish` held it) is a turn of the CLI's own: it is counted from now.
-        if l.held.take().is_some() && l.started == 0.0 {
+        let held = l.held.take().is_some();
+        if held && l.started == 0.0 {
             l.started = secs;
         }
+        // It joins the request only when it reached a running turn, and the router did not read it as another subject.
+        let joins = !held && !self.queued_new_subject(&queued_id);
         self.flush_trailer(conv, true);
         let point = self.take_rewind_steer(&queued_id);
         let Some(c) = self.convs.get_mut(conv) else { return };
@@ -4997,6 +5012,7 @@ impl Core {
         question.images = item.images.clone();
         question.attachments = item.attachments.clone();
         question.wake = item.wake.clone();
+        question.joins = item.wake.is_none() && joins;
         if let Some(wake) = &question.wake {
             question.acts.push(crate::act::FaberAct::wake(wake, &item.text));
         }

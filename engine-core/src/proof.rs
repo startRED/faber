@@ -2,9 +2,9 @@
 //! receipt that shows it: a command it ran, `verify`, or `look` for a page it opened, and every plan step with an
 //! executable `check` must have passed after the last source edit. Faber matches each against what the agent's tools
 //! really ran after its last edit to source, with no process or model call, and reads the edits themselves
-//! (`crate::guard`). Something unproven or failing is refused at most [`MAX_ASKS`] times with the failing command, exit
+//! (`crate::guard`). Something unproven or failing is refused at most [`MAX_ASKS`] times per done claim with the failing command, exit
 //! code and error output; after that Faber does not accept done and downgrades the conclusion to `needs_you` with the
-//! proof diagnostics attached (hard gate, amends R571, chosen by Erick, 2026-11-30).
+//! proof diagnostics attached (hard gate, amends R571, chosen by Erick, 2026-11-30; the count is per done claim).
 
 use std::borrow::Cow;
 
@@ -22,21 +22,44 @@ const NAMED_CHARS: usize = 6;
 /// The longest requirement text kept in a label.
 const ASK_CHARS: usize = 160;
 
-/// The replies of the request under way: after the person's last message (Faber's own wakes belong to the request).
+/// Where the request under way starts: the person's last message that began a turn. A message sent while the reply ran
+/// (`Message::joins`) adds to the request and Faber's own wakes belong to it, so neither starts a new one.
+pub fn start(c: &Conversation) -> Option<usize> {
+    start_in(&c.messages)
+}
+
+pub fn start_in(messages: &[Message]) -> Option<usize> {
+    messages.iter().rposition(|m| m.role == Role::User && m.wake.is_none() && !m.joins)
+}
+
+/// The replies of the request under way, after the message that started it.
 pub fn request(c: &Conversation) -> &[Message] {
-    let start = c.messages.iter().rposition(|m| m.role == Role::User && m.wake.is_none()).map_or(0, |i| i + 1);
-    &c.messages[start..]
+    &c.messages[start(c).map_or(0, |i| i + 1)..]
 }
 
-/// The person's words that started the request.
-pub fn asked(c: &Conversation) -> &str {
-    c.messages.iter().rev().find(|m| m.role == Role::User && m.wake.is_none()).map_or("", |m| m.text.as_str())
+/// The person's words for the request: the message that started it and everything they added while it ran.
+pub fn asked(c: &Conversation) -> String {
+    asked_in(&c.messages)
 }
 
-/// How many of this request's done conclusions were refused for missing proof, the reply under way included: each
-/// refusal is counted on its reply (`Message::proof_asks`), so retries inside one reply count too.
+/// [`asked`] for the request that ended the given messages.
+pub fn asked_in(messages: &[Message]) -> String {
+    let said: Vec<&str> = messages[start_in(messages).unwrap_or(0)..]
+        .iter()
+        .filter(|m| m.role == Role::User && m.wake.is_none())
+        .map(|m| m.text.as_str())
+        .collect();
+    said.join("\n\n")
+}
+
+/// How many refusals the done claim now under way has had, the reply under way included: each refusal is counted on its
+/// reply (`Message::proof_asks`), so retries inside one reply count too. A done Faber accepted earlier in the request
+/// starts the count again, so a long request with several claims gets [`MAX_ASKS`] for each.
 pub fn refusals(c: &Conversation) -> usize {
-    request(c).iter().map(|m| usize::from(m.proof_asks)).sum()
+    let replies = request(c);
+    let last = replies.iter().rposition(|m| m.role == Role::Assistant).unwrap_or(0);
+    let from = replies[..last].iter().rposition(|m| m.wrap_up.as_ref().is_some_and(|w| w.done)).map_or(0, |i| i + 1);
+    replies[from..].iter().map(|m| usize::from(m.proof_asks)).sum()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -748,7 +771,7 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
         .map(|(r, _)| r.asked.chars().take(ASK_CHARS).collect())
         .collect();
     let plan = crate::conversation_state::fresh_plan(c);
-    let facts = guard::facts(&tools, asked(c), plan, root);
+    let facts = guard::facts(&tools, &asked(c), plan, root);
     let said =
         normal(&[&summary.did, &summary.result, &summary.not_done, &summary.assumed, &summary.verified].map(|s| s.as_str()).join(" "));
     let explained = |f: &Fact| f.files().iter().all(|file| said.contains(&normal(file.rsplit('/').next().unwrap_or(file))));
@@ -770,9 +793,16 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
             });
         }
     }
+    // A step the person redirected the agent from, named in left_out (its words or id), is dropped work: it owes no check.
+    let dropped = normal(&summary.left_out);
     if let Some(plan) = plan {
         for step in &plan.steps {
             let Some(check) = step.check.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { continue };
+            let by_text = !step.text.trim().is_empty() && dropped.contains(&normal(&step.text));
+            let by_id = !step.id.is_empty() && dropped.split_whitespace().any(|w| w == normal(&step.id));
+            if by_text || by_id {
+                continue;
+            }
             if !matches_step_check(check, &receipts) {
                 let item: String = format!("{}: {check}", step.text).chars().take(ASK_CHARS).collect();
                 if !missing.contains(&item) {
@@ -1188,6 +1218,31 @@ mod tests {
         assert_eq!(refusals(&c), 0);
     }
 
+    #[test]
+    fn what_the_person_adds_while_it_runs_joins_the_request_and_a_passing_done_restarts_the_count() {
+        let mut c = conversation(vec![]);
+        let extra: Message =
+            serde_json::from_value(json!({"id": "u2", "role": "user", "text": "also the footer", "at": 3, "joins": true})).unwrap();
+        let reply: Message = serde_json::from_value(json!({"id": "r2", "role": "assistant", "text": "", "at": 4})).unwrap();
+        c.messages.extend([extra, reply]);
+        assert_eq!(
+            asked(&c),
+            "Add a blue Save button and keep the phone layout
+
+also the footer"
+        );
+        assert_eq!(request(&c).len(), 3, "the first reply still belongs to the request");
+        c.messages[1].proof_asks = 2;
+        assert_eq!(refusals(&c), 2, "a message added mid-run does not give the gate a fresh budget");
+        assert!(!crate::conversation_state::needs_conclusion(&c), "no work yet");
+        let accepted: crate::model::WrapUp = serde_json::from_value(json!({"recap": "ok", "done": true})).unwrap();
+        c.messages[1].wrap_up = Some(accepted);
+        c.messages[3].proof_asks = 1;
+        assert_eq!(refusals(&c), 1, "a done Faber accepted ends the count for the claim before it");
+        c.messages[3].wrap_up = serde_json::from_value(json!({"recap": "ok", "done": true})).unwrap();
+        assert_eq!(refusals(&c), 1, "the reply under way is never reset by its own claim");
+    }
+
     /// Seen in the bench: an agent wrote the file through the shell and named the test it ran inside a `cd` chain.
     #[test]
     fn shell_writes_count_as_edits_and_chained_commands_are_receipts() {
@@ -1372,6 +1427,52 @@ exit=1
         c.messages[1].tools.as_mut().unwrap().extend([bash("cargo test --all-features", true), bash("npm test", true)]);
         let a = assess(&c, &s, "/w").unwrap();
         assert!(a.problems.is_empty(), "{:?}", a.problems);
+    }
+
+    #[test]
+    fn a_step_the_person_redirected_the_agent_from_owes_no_check_once_left_out_names_it() {
+        let mut c = conversation(vec![edit("/w/src/login.rs"), bash("cargo test", true)]);
+        c.plan = Some(
+            serde_json::from_value(json!({
+                "at": 2,
+                "steps": [{"id": "s1", "text": "Build the footer", "state": "active", "check": "npm run footer-check"}]
+            }))
+            .unwrap(),
+        );
+        let mut s = summary(&[("the login page", "cargo test")]);
+        assert!(assess(&c, &s, "/w").unwrap().problems.iter().any(|p| p.contains("plan step")), "dropped silently, the gate refuses");
+        s.left_out = "Build the footer: the person asked for the login page instead".into();
+        assert!(assess(&c, &s, "/w").unwrap().problems.is_empty(), "named by its words");
+        s.left_out = "S1 dropped at the person's word".into();
+        assert!(assess(&c, &s, "/w").unwrap().problems.is_empty(), "named by its id");
+        s.left_out = "the header, which nobody asked for".into();
+        assert!(assess(&c, &s, "/w").unwrap().problems.iter().any(|p| p.contains("plan step")), "another part named is not this one");
+    }
+
+    #[test]
+    fn only_an_accepted_done_restarts_the_refusal_count() {
+        let reply = |id: &str, asks: u8, done: Option<bool>| -> Message {
+            let mut m: Message = serde_json::from_value(json!({"id": id, "role": "assistant", "text": "", "at": 3})).unwrap();
+            m.proof_asks = asks;
+            m.wrap_up = done.map(|done| serde_json::from_value(json!({"recap": "r", "done": done})).unwrap());
+            m
+        };
+        let wake: Message =
+            serde_json::from_value(json!({"id": "w", "role": "user", "text": "", "at": 3, "wake": {"why": "wake.conclusion"}})).unwrap();
+        let mut c = conversation(vec![]);
+        // Refused, repaired (needs-you box kept, not done), refused again, then the one under way.
+        c.messages[1] = reply("r1", 1, None);
+        c.messages.extend([wake.clone(), reply("r2", 1, Some(false)), wake.clone(), reply("r3", 1, None)]);
+        assert_eq!(refusals(&c), 3, "a stored box that is not done restarts nothing");
+        // An accepted done in the middle restarts it; the claims after it start from zero.
+        c.messages[3] = reply("r2", 1, Some(true));
+        assert_eq!(refusals(&c), 1, "only the refusals after the accepted done count");
+        // Refused again after that, in the reply under way: counted with the one before it.
+        c.messages[5].proof_asks = 2;
+        assert_eq!(refusals(&c), 2);
+        // A done stored on the reply under way never erases its own refusals.
+        c.messages[5].wrap_up = Some(serde_json::from_value(json!({"recap": "r", "done": true})).unwrap());
+        assert_eq!(refusals(&c), 2);
     }
 
     #[test]

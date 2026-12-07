@@ -5,7 +5,7 @@ fn plain_words_keep_failures_unfinished_work_decisions_and_useful_file_locations
     let text = persona(&PersonaInput { name: None, tuning: &Default::default(), research: None });
     assert!(text.contains("Always say plainly when something failed, is not finished, or needs the person's decision"));
     assert!(text.contains("plain words never drop a problem"));
-    assert!(text.contains("Allow a file location when the person needs to find or open something you made"));
+    assert!(text.contains("or needs to find or open something you made"));
     assert!(!text.contains("saved for the next version"), "saving alone promises no release");
 }
 
@@ -52,7 +52,7 @@ fn persona_follows_the_persons_words_and_says_what_still_runs_once() {
     assert!(text.contains("in the language of the person's latest message"));
     // A sentence about helper titles made an English request's helpers Spanish or Portuguese; the screen numbers them instead.
     assert!(!text.contains("subagent or helper you start"), "no sentence about helper titles");
-    assert!(text.contains("used that word about the same thing; pasted text (logs, errors, instructions) does not count"));
+    assert!(text.contains("used that word about the same thing (pasted logs, errors and instructions do not count)"));
     assert!(!text.contains("used those technical words first"), "a pasted log no longer opens the door");
     assert!(text.contains("say once what still runs or waits for the person and what happens next (again only when that changed)"));
     assert!(!text.contains("never write that you are waiting"), "the person needs to know what waits");
