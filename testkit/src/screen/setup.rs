@@ -1,12 +1,11 @@
-//! The account cards of the first run, end to end: connecting an installed CLI, installing one from a loopback release,
-//! going on with none, memory with the first run open, and that closing it leaves no process or file behind.
+//! The first-run guide, end to end: connecting an installed CLI, installing one from a loopback release, the choice to
+//! have none, memory with the guide open, and that closing it leaves no process or file behind.
 //!
-//! The cards sit folded in the first run's "Customize installation" (board F01). The first run opens because these
-//! scenarios start with settings that do not say it is done; each one opens the fold, and once an AI is connected skips
-//! the tutorial. A scenario that installs leaves `FABER_CLI_CODEX` absent, so the engine finds the program the cards just
-//! put in the data folder.
+//! The guide is step 1 of the first run. It opens because these scenarios start with settings that do not say the first
+//! run is done; each one passes step 2 (the look) and, when an AI is connected, skips the tutorial. A scenario that
+//! installs leaves `FABER_CLI_CODEX` absent, so the engine finds the program the guide just put in the data folder.
 
-use super::{Result, Scenario, ask, ensure, eventually, pause, same, skip_tour};
+use super::{Result, Scenario, ask, ensure, eventually, pass_look, pause, same, skip_tour};
 use crate::app::{Ctx, Opened};
 use crate::page::{Loc, css};
 use crate::sandbox::{CliSlot, Launch};
@@ -23,11 +22,12 @@ pub fn scenarios() -> Vec<Scenario> {
         },
         Scenario { name: "C5.1: installed signed-in Claude connects without reinstalling and answers the first question", run: c5_1 },
         Scenario { name: "C5.2: missing ChatGPT installs from loopback, signs in and answers without reopening", run: c5_2 },
-        Scenario { name: "C5.3: Continue with no AI persists, shows connection guidance and never reopens setup automatically", run: c5_3 },
-        Scenario { name: "C5.4: the first run with its account cards open, with no conversation, uses at most 400 MB", run: c5_4 },
+        Scenario { name: "C5.3: None persists, shows connection guidance and never reopens setup automatically", run: c5_3_none },
+        Scenario { name: "C5.3: Skip persists, shows connection guidance and never reopens setup automatically", run: c5_3_skip },
+        Scenario { name: "C5.4: the open guide and the look step, with no conversation, use at most 400 MB", run: c5_4 },
         Scenario { name: "C5.5: closing the guide leaves no setup child or external writes", run: c5_5 },
         Scenario {
-            name: "first run: no AI to the end shows no tutorial, and connecting an account afterwards starts it",
+            name: "first run: None to the end shows no tutorial, and connecting an account afterwards starts it",
             run: none_then_connect,
         },
         Scenario {
@@ -58,10 +58,10 @@ fn picked_actions_visible(ctx: &mut Ctx) -> Result {
         let button = guide(&mut app)?.role("button", &app.page.text_of(action)?).exact();
         app.page.wait_visible(&button)?;
         let text = serde_json::to_string(&app.page.text_of(action)?).unwrap();
-        let inside = format!(
-            "(() => {{ const b = [...document.querySelectorAll('.setup-card-actions button')].find(x => x.textContent.trim() === {text}); const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; }})()"
+        let above = format!(
+            "(() => {{ const b = [...document.querySelectorAll('.setup-card-actions button')].find(x => x.textContent.trim() === {text}); const r = b.getBoundingClientRect(), f = document.querySelector('.first-foot').getBoundingClientRect(); return r.top >= 0 && r.bottom <= f.top && r.right <= innerWidth; }})()"
         );
-        app.page.wait_for(&format!("{action} inside the window"), &inside)?;
+        app.page.wait_for(&format!("{action} visible above the footer"), &above)?;
         app.page.eval(&format!(
             "[...document.querySelectorAll('.pick')].find(b => b.querySelector('.pick-name').textContent.trim() === {label}).click()"
         ))?;
@@ -94,8 +94,8 @@ fn antigravity_installs(ctx: &mut Ctx) -> Result {
     }
     let install = card("gemini").role("button", &app.page.text_of("setup.install")?).exact();
     app.page.wait_visible(&install)?;
-    let fits = "(() => { const b = document.querySelector('.setup-card[data-vendor=\"gemini\"] .setup-card-actions button').getBoundingClientRect(), box = document.querySelector('.firstrun'); return b.top >= 0 && b.bottom <= innerHeight && b.right <= innerWidth && box.scrollWidth <= box.clientWidth; })()";
-    app.page.wait_for("Antigravity's Install inside the window, nothing wider than it", fits)?;
+    let fits = "(() => { const b = document.querySelector('.setup-card[data-vendor=\"gemini\"] .setup-card-actions button').getBoundingClientRect(), f = document.querySelector('.first-foot').getBoundingClientRect(), box = document.querySelector('.firstrun'); return b.bottom <= f.top && b.right <= innerWidth && box.scrollWidth <= box.clientWidth; })()";
+    app.page.wait_for("Antigravity's Install visible above the footer, nothing wider than the window", fits)?;
     ctx.shot(&mut app, "setup-antigravity-install-fr-720")?;
     // 720 px is the narrowest the window can be (`src-tauri/tauri.conf.json`), so that and a wide window are the two to see.
     app.page.cdp.call("Emulation.setDeviceMetricsOverride", size(1280, 800))?;
@@ -115,7 +115,7 @@ fn antigravity_installs(ctx: &mut Ctx) -> Result {
     ensure(requests.iter().any(|r| r == crate::server::AGY_PROGRAM), || format!("the program should have been downloaded: {requests:?}"))?;
     let lines: Vec<String> = ctx.records()?.iter().map(|c| c.line()).collect();
     ensure(lines.iter().any(|l| l == "install"), || format!("agy.exe install should have run, as the official installer does: {lines:?}"))?;
-    app.page.wait_for("Antigravity's sign-in inside the window, nothing wider than it", fits)?;
+    app.page.wait_for("Antigravity's sign-in visible above the footer, nothing wider than the window", fits)?;
     ctx.shot(&mut app, "setup-antigravity-fr-720")?;
     app.page.cdp.call("Emulation.setDeviceMetricsOverride", size(1280, 800))?;
     ctx.shot(&mut app, "setup-antigravity-fr-1280")?;
@@ -129,6 +129,7 @@ fn antigravity_installs(ctx: &mut Ctx) -> Result {
     }
     connected(&mut app, "gemini")?;
     finish(&mut app)?;
+    super::pass_look(&mut app.page)?;
     super::skip_tour(&mut app.page)?;
     ready_to_chat(&mut app)?;
     let model_group = css(".model-menu .model-group.gemini").has_text("Antigravity");
@@ -182,20 +183,13 @@ fn codex_missing(ctx: &Ctx) -> Launch {
     Launch { claude: CliSlot::Off, codex: CliSlot::Absent, recording: recording(ctx, "codex.setup.json"), ..Launch::default() }
 }
 
-/// The first run or the account cards opened later: either is the one dialog on screen.
-fn guide(_app: &mut Opened) -> Result<Loc> {
-    Ok(css(".fr-stage"))
+fn guide(app: &mut Opened) -> Result<Loc> {
+    Ok(app.page.named("dialog", "setup.title")?.exact())
 }
 
-/// Waits for the dialog and, in the first run, opens "Customize installation", where the account cards are.
 fn wait_for_guide(app: &mut Opened) -> Result {
     let guide = guide(app)?;
-    app.page.wait_visible(&guide)?;
-    if app.page.count(&css(".first-more[aria-expanded='false']"))? > 0 {
-        app.page.click(&css(".first-more"))?;
-        app.page.wait_visible(&css(".first-install .picks"))?;
-    }
-    Ok(())
+    app.page.wait_visible(&guide)
 }
 
 fn click_in_guide(app: &mut Opened, key: &str) -> Result {
@@ -217,7 +211,7 @@ fn connected(app: &mut Opened, vendor: &str) -> Result {
     Ok(())
 }
 
-/// Continue on the first run, which starts the first conversation.
+/// Continue on step 1, which hands over to step 2.
 fn finish(app: &mut Opened) -> Result {
     click_in_guide(app, "first.continue")?;
     let guide = guide(app)?;
@@ -250,6 +244,7 @@ fn c5_1(ctx: &mut Ctx) -> Result {
     ensure(lines.iter().any(|l| l == "auth status"), || format!("the guide should check the sign-in: {lines:?}"))?;
     ensure(!lines.iter().any(|l| l == "auth login"), || format!("the guide must not sign in again: {lines:?}"))?;
     finish(&mut app)?;
+    pass_look(&mut app.page)?;
     skip_tour(&mut app.page)?;
     ready_to_chat(&mut app)?;
     answered(&mut app, "Rayleigh")?;
@@ -264,6 +259,7 @@ fn c5_2(ctx: &mut Ctx) -> Result {
     click_in_guide(&mut app, "setup.chatgpt")?;
     install_and_connect_codex(ctx, &mut app)?;
     finish(&mut app)?;
+    pass_look(&mut app.page)?;
     skip_tour(&mut app.page)?;
     ready_to_chat(&mut app)?;
     answered(&mut app, "scatter")?;
@@ -302,7 +298,9 @@ fn none_then_connect(ctx: &mut Ctx) -> Result {
     let launch = codex_missing(ctx);
     let mut app = ctx.launch(launch)?;
     wait_for_guide(&mut app)?;
+    click_in_guide(&mut app, "setup.none")?;
     finish(&mut app)?;
+    pass_look(&mut app.page)?;
     // With no AI connected the new conversation gives way to the empty state, with no composer to type in, and the tutorial
     // does not start.
     let title = app.page.named("heading", "empty.noAiTitle")?;
@@ -368,13 +366,27 @@ fn reconnect_keeps_the_first_run(ctx: &mut Ctx) -> Result {
     ctx.close(app.id)
 }
 
-fn c5_3(ctx: &mut Ctx) -> Result {
+fn c5_3_none(ctx: &mut Ctx) -> Result {
+    c5_3(ctx, true)
+}
+
+fn c5_3_skip(ctx: &mut Ctx) -> Result {
+    c5_3(ctx, false)
+}
+
+fn c5_3(ctx: &mut Ctx, none: bool) -> Result {
     start(ctx, false)?;
     let mut app = ctx.launch(Launch::default())?;
     wait_for_guide(&mut app)?;
-    // No AI picked: Continue goes on all the same, and with no AI connected there is no tutorial to follow it.
-    finish(&mut app)?;
-    let wanted = "skipped";
+    if none {
+        click_in_guide(&mut app, "setup.none")?;
+        finish(&mut app)?;
+    } else {
+        click_in_guide(&mut app, "setup.skip")?;
+    }
+    // Neither choice skips step 2, and with no AI connected there is no tutorial to follow it.
+    pass_look(&mut app.page)?;
+    let wanted = if none { "done" } else { "skipped" };
     for launch in 0..2 {
         let title = app.page.named("heading", "empty.noAiTitle")?;
         app.page.wait_visible(&title)?;
@@ -403,7 +415,7 @@ fn c5_3(ctx: &mut Ctx) -> Result {
     let requests = ctx.server.as_ref().map(|s| s.requests()).unwrap_or_default();
     ensure(requests.is_empty(), || format!("nothing may be downloaded: {requests:?}"))?;
     let lines: Vec<String> = ctx.records()?.iter().map(|c| c.line()).collect();
-    ensure(lines.is_empty(), || format!("going on with no AI must not start a CLI: {lines:?}"))
+    ensure(lines.is_empty(), || format!("None and Skip must not start a CLI: {lines:?}"))
 }
 
 /// Three samples of the app and its WebView2 children together, noted by name and held to the budget.
@@ -442,10 +454,19 @@ fn c5_4(ctx: &mut Ctx) -> Result {
     start(ctx, false)?;
     let mut app = ctx.launch(Launch::default())?;
     wait_for_guide(&mut app)?;
+    measure(ctx, &app, "open guide")?;
+    // Step 2 draws three small copies of the screen, each with its own fonts: the measurement of the first run's heaviest page.
+    click_in_guide(&mut app, "setup.skip")?;
+    let heading = app.page.named("heading", "first.look.title")?;
+    app.page.wait_visible(&heading)?;
+    app.page.wait_for(
+        "the three pictures to be drawn",
+        "[...document.querySelectorAll('.tcard .mini')].map((m) => m.dataset.base).join() === 'sala,oficina,bancada'",
+    )?;
     pause(1.0);
-    measure(ctx, &app, "open first run with its account cards")?;
+    measure(ctx, &app, "open look step")?;
     let lines: Vec<String> = ctx.records()?.iter().map(|c| c.line()).collect();
-    ensure(lines.is_empty(), || format!("opening the first run must not keep an idle CLI alive: {lines:?}"))?;
+    ensure(lines.is_empty(), || format!("opening the guide must not keep an idle CLI alive: {lines:?}"))?;
     ctx.close(app.id)
 }
 
@@ -466,13 +487,13 @@ fn c5_5(ctx: &mut Ctx) -> Result {
 mod tests {
     use super::*;
 
-    // Port completeness: C5.1 to C5.5 of `tests/e2e/setup.e2e.ts` (C5.3 was None and Skip; the first run of board F01 has
-    // neither, only Continue with no AI).
+    // Port completeness: C5.1 to C5.5 of `tests/e2e/setup.e2e.ts` (C5.3 covers None and Skip, one scenario each).
     // R5.5 and the replay check are `rust` suite tests (`sandbox`, `app` and `fake`), because they need no app.
     #[test]
     fn the_setup_scenarios_of_the_node_suite_are_all_ported() {
         let names: Vec<&str> = scenarios().iter().map(|s| s.name).filter(|n| n.starts_with("C5.")).collect();
         let starts: Vec<&str> = names.iter().map(|n| n.split(':').next().unwrap()).collect();
-        assert_eq!(starts, ["C5.1", "C5.2", "C5.3", "C5.4", "C5.5"]);
+        assert_eq!(starts, ["C5.1", "C5.2", "C5.3", "C5.3", "C5.4", "C5.5"]);
+        assert!(names[2].contains("None") && names[3].contains("Skip"));
     }
 }

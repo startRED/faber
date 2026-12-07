@@ -2166,11 +2166,6 @@ pub struct Settings {
     /// (`Engine::set_browser_extensions`): `save_settings` keeps them as they are, so no patch adds a folder nobody picked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser_extensions: Option<Vec<BrowserExtension>>,
-    /// What opens by itself beside the chat (the first run's question, board F01): only the chat (none: an install from before
-    /// the question), the preview when an app the agent started announces its address, or that and the terminal when a
-    /// project's agent starts a command.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile: Option<Profile>,
 }
 
 /// An extension folder loaded in the developer profile, and whether the person left it on.
@@ -2319,10 +2314,6 @@ impl Settings {
         self.terminal_scrollback.unwrap_or(5000).clamp(200, 20_000)
     }
 
-    pub fn profile(&self) -> Profile {
-        self.profile.unwrap_or_default()
-    }
-
     pub fn programs_out_of_reach(&self) -> Vec<String> {
         self.programs_out_of_reach.clone().unwrap_or_else(|| DEFAULT_OUT_OF_REACH.iter().map(|p| p.to_string()).collect())
     }
@@ -2346,7 +2337,6 @@ impl Settings {
             terminal_scrollback: Some(self.terminal_scrollback()),
             extension_dev_mode: Some(self.extension_dev_mode == Some(true)),
             extension_reload: Some(self.extension_reload != Some(false)),
-            profile: Some(self.profile()),
             ..self
         }
     }
@@ -2515,17 +2505,6 @@ impl Settings {
             ..Tuning::default()
         }
     }
-}
-
-/// The first run's answer to "How do you want to start?"; none is [`Profile::Chat`], which opens nothing by itself, as every
-/// install did before the question. The first run's screen starts on Browser, so a new install gets that unless changed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Profile {
-    #[default]
-    Chat,
-    Browser,
-    Tools,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2835,7 +2814,7 @@ mod tests {
         assert_eq!(programs, Some(serde_json::json!(DEFAULT_OUT_OF_REACH)), "the key's list starts with the default programs");
         assert_eq!(
             shown,
-            serde_json::json!({ "userHooks": false, "permissions": "dontAsk", "notifications": true, "notificationSound": true, "keepAwake": true, "resumeInterrupted": true, "autostart": false, "strongerWhenStuck": false, "seeOtherWindows": false, "terminalShell": "auto", "terminalFontSize": 13, "terminalScrollback": 5000, "extensionDevMode": false, "extensionReload": true, "profile": "chat" })
+            serde_json::json!({ "userHooks": false, "permissions": "dontAsk", "notifications": true, "notificationSound": true, "keepAwake": true, "resumeInterrupted": true, "autostart": false, "strongerWhenStuck": false, "seeOtherWindows": false, "terminalShell": "auto", "terminalFontSize": 13, "terminalScrollback": 5000, "extensionDevMode": false, "extensionReload": true })
         );
         let mine = Settings { keep_awake: Some(false), language: Some("de".into()), ..Settings::default() };
         assert_eq!(serde_json::to_value(&mine).unwrap(), serde_json::json!({ "keepAwake": false, "language": "de" }));

@@ -1,21 +1,20 @@
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from 'solid-js';
 import themes from '../src-tauri/src/themes.json';
-import { api, type Look, type PermissionMode, type Profile, type Settings, type Vendor } from './api.ts';
-import { applyLook } from './appearance.ts';
-import { Collapse } from './controls.tsx';
+import { api, type Settings, type Appearance, type Experience, type Look, type Motion, type Vendor } from './api.ts';
+import { appliedLook, applyLook, motion as motionNow, previewer, switchTheme } from './appearance.ts';
+import { Segmented } from './controls.tsx';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { failureText, lang, t } from './i18n.ts';
 import { vendorName } from './models.ts';
 import type { Section } from './Settings.tsx';
 import type { Key } from './locales/en.ts';
 import { Mark } from './Mark.tsx';
-import { Setup } from './Setup.tsx';
 
-// The first run (board F01): one screen with no sidebar that asks one question, how much opens beside the chat, and starts the
-// first conversation. The account cards (ui/Setup.tsx) wait inside its "Customize installation". The stage is a modal dialog:
-// nothing else is on screen.
+// The first run: a stage with no sidebar, a stepper on top, and the step below it. Step 1 is `Setup` (ui/Setup.tsx) and
+// step 2 is `LookStep`; step 3 is the new conversation itself. The stage is a modal dialog: nothing else is on screen.
 
-const PROFILES: readonly Profile[] = ['chat', 'browser', 'tools'];
+const THEMES = themes['user-controls'].themes;
+const STEPS = ['accounts', 'look', 'chat'] as const;
 
 export function StorageQuestion(props: { onDone: () => void; onError: (error: unknown) => void }) {
   const [busy, setBusy] = createSignal(false);
@@ -50,6 +49,24 @@ export function StorageQuestion(props: { onDone: () => void; onError: (error: un
   );
 }
 
+/** Three steps: the ones before `at` are done, `at` is the current one. */
+export function Stepper(props: { at: 1 | 2 }) {
+  return (
+    <ol class="stepper" aria-label={t('first.steps')}>
+      <For each={STEPS}>
+        {(id, i) => (
+          <li classList={{ done: i() < props.at - 1, cur: i() === props.at - 1 }} aria-current={i() === props.at - 1 ? 'step' : undefined}>
+            <Show when={i() < props.at - 1}>
+              <Icon name="check" small />
+            </Show>
+            {t(`first.step.${id}` as Key)}
+          </li>
+        )}
+      </For>
+    </ol>
+  );
+}
+
 /** The window's title bar names the screen, as on the boards. It is placed over the bar, so the bar's own layout is untouched. */
 function TitleLabel() {
   const label = document.createElement('span');
@@ -63,13 +80,19 @@ function TitleLabel() {
   return null;
 }
 
-/** The window of the first run. `first` is the first run's own question; the cards that only reconnect an account, and the
- * storage question, are plain. */
-export function Stage(props: { first?: boolean; labelledby: string; children: JSX.Element }) {
+/** The window of the first run. `step` is the stepper's place; the cards that only reconnect an account have none. */
+export function Stage(props: { step?: 1 | 2; labelledby: string; children: JSX.Element }) {
   return (
-    <div class="fr-stage" data-screen={props.first ? 'first' : 'setup'} classList={{ plain: !props.first }} role="dialog" aria-modal="true" aria-labelledby={props.labelledby}>
-      <Show when={props.first}>
-        <TitleLabel />
+    <div class="fr-stage" data-screen={props.step === 1 ? 'first.accounts' : props.step === 2 ? 'first.look' : 'setup'} classList={{ plain: !props.step }} role="dialog" aria-modal="true" aria-labelledby={props.labelledby}>
+      <Show when={props.step}>
+        {(at) => (
+          <>
+            <TitleLabel />
+            <div class="fr-top">
+              <Stepper at={at()} />
+            </div>
+          </>
+        )}
       </Show>
       <div class="firstrun">{props.children}</div>
     </div>
@@ -79,6 +102,14 @@ export function Stage(props: { first?: boolean; labelledby: string; children: JS
 /** The heading takes focus so keyboard and screen-reader users start at the new question. */
 export function Title(props: { id: string; text: string }) {
   return <h1 id={props.id} class="display fr-title" tabindex="-1" ref={(el) => queueMicrotask(() => el.focus())}>{props.text}</h1>;
+}
+
+/** Enter advances from a heading or a text field; native buttons and controls keep their own keys. */
+export function advanceOnEnter(event: KeyboardEvent, advance: () => void) {
+  if (event.key !== 'Enter' || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (!(event.target instanceof HTMLElement) || !event.target.matches('.fr-title, #fr-name')) return;
+  event.preventDefault();
+  advance();
 }
 
 /** What Faber decided for the person, as the boards show it: the AIs it found and the three defaults it starts with, each a way
@@ -238,92 +269,191 @@ export function LookCard(props: { id: string; prefix: string; size: 'sm' | 'lg';
   );
 }
 
-/** The first run's one question (board F01): how much opens beside the chat, as three radio cards with "Chat and browser"
- * picked. Arrows move between the cards, Enter continues from a card or the heading. The default access is said, not asked;
- * the account cards wait folded in "Customize installation". */
-export function FirstStart(props: {
-  /** The access new conversations start with. */
-  access: PermissionMode;
-  /** Saves the answer. Resolves to false when the save failed, and the screen stays open. */
-  onContinue: (profile: Profile) => Promise<boolean>;
+
+/** Step 2: the three looks side by side, the first settings, and the question that decides how much the tutorial says. */
+export function LookStep(props: {
+  /** The saved appearance, none for a first run. */
+  initial?: Appearance;
+  experience?: Experience;
+  /** The name typed so far, or the one already saved. */
+  userName?: string;
+  /** The key to other windows as chosen so far or saved; it starts off (the owner's answer 4, 2026-11-25). */
+  otherWindows?: boolean;
+  /** Going back keeps the choices made so far, for when the person comes forward again. */
+  onBack: (appearance: Appearance, experience: Experience | undefined, name: string, otherWindows: boolean) => void;
+  /** Saves everything. Resolves to false when the save failed, and the step stays open. */
+  onContinue: (appearance: Appearance, experience: Experience | undefined, name: string, otherWindows: boolean) => Promise<boolean>;
+  onError: (err: unknown) => void;
 }) {
-  const [profile, setProfile] = createSignal<Profile>('browser');
-  const [open, setOpen] = createSignal(false);
+  const [draft, setDraft] = createSignal<Appearance>(props.initial ?? { base: themes.default });
+  const [experience, setExperience] = createSignal<Experience | undefined>(props.experience);
+  const [name, setName] = createSignal(props.userName ?? '');
+  const [otherWindows, setOtherWindows] = createSignal(props.otherWindows === true);
   const [busy, setBusy] = createSignal(false);
-  let group: HTMLDivElement | undefined;
+  // Every choice goes to the look engine at once, and only the answer to the newest request is applied to the page.
+  const preview = previewer(api.previewLook, (look) => applyLook(look), props.onError);
+  // A request still on its way when this step closes must not land on the next screen.
+  onCleanup(() => preview.cancel());
+  const change = (next: Appearance) => {
+    setDraft(next);
+    void preview(next);
+  };
+  const density = () => draft().density ?? appliedLook()?.appearance.density ?? 1;
+  const textSize = () => draft().textSize ?? appliedLook()?.appearance.textSize ?? 15;
+  // Nothing chosen yet means the look's own level, held down by a system that asks for less motion.
+  const shownMotion = () => draft().motion ?? motionNow();
+  const questions = ['first.look.title', 'set.textSize', 'set.density', 'set.motion', 'first.xp.title', 'set.name', 'set.otherWindows'] as const;
+  const [question, setQuestion] = createSignal(0);
   const go = async () => {
     if (busy()) return;
+    if (question() < questions.length - 1) {
+      setQuestion(question() + 1);
+      return;
+    }
     setBusy(true);
+    // The saved look is applied when the save answers, so no preview may land after it.
+    preview.cancel();
     try {
-      await props.onContinue(profile());
+      await props.onContinue(draft(), experience(), name(), otherWindows());
     } finally {
       setBusy(false);
     }
   };
-  const onKey = (event: KeyboardEvent) => {
-    const target = event.target;
-    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || !(target instanceof HTMLElement)) return;
-    const step = ({ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 } as Record<string, number>)[event.key];
-    if (step && target.matches('.profiles .pick')) {
-      event.preventDefault();
-      const next = PROFILES[(PROFILES.indexOf(profile()) + step + PROFILES.length) % PROFILES.length]!;
-      setProfile(next);
-      group?.querySelector<HTMLElement>(`[data-profile=${next}]`)?.focus();
-    } else if (event.key === 'Enter' && !event.repeat && !event.shiftKey && target.matches('.fr-title, .profiles .pick')) {
-      event.preventDefault();
-      void go();
-    }
-  };
+
   return (
-    <Stage first labelledby="fr-title">
-      <div class="fr-col fr-start" onKeyDown={onKey}>
-        <Title id="fr-title" text={t('first.start.title')} />
-        <p class="sub">{t('first.start.sub')}</p>
-        <div class="picks profiles" role="radiogroup" aria-labelledby="fr-title" inert={busy()} ref={(el) => (group = el)}>
-          <For each={PROFILES}>
-            {(id) => (
-              <button
-                type="button"
-                role="radio"
-                class="pick"
-                data-profile={id}
-                aria-checked={profile() === id}
-                tabindex={profile() === id ? 0 : -1}
-                aria-describedby={`profile-line-${id}`}
-                onClick={() => setProfile(id)}
-              >
-                <span class="radio" aria-hidden="true" />
-                <span class="pick-txt">
-                  <span class="pick-name">
-                    {t(`first.profile.${id}` as Key)}
-                    <Show when={id === 'browser'}>
-                      <small>{t('first.profile.recommended')}</small>
-                    </Show>
-                  </span>
-                  <small id={`profile-line-${id}`}>{t(`first.profile.${id}.line` as Key)}</small>
-                </span>
-              </button>
-            )}
-          </For>
-        </div>
-        <div class="first-foot">
-          <div class="first-left">
-            <p>{t('first.access', { mode: t(`access.level.${props.access}` as Key) })}</p>
-            <button type="button" class="btn ghost first-more" aria-expanded={open()} aria-controls="first-install" onClick={() => setOpen(!open())}>
-              {t('first.customize')}
-              <Icon name="down" small />
-            </button>
+    <Stage step={2} labelledby="fr-title">
+      <div class="fr-question" data-question={question()} onKeyDown={(event) => advanceOnEnter(event, () => void go())}>
+        <Show when={questions[question()]} keyed>
+          {(key) => <Title id="fr-title" text={t(key)} />}
+        </Show>
+        <Show when={question() === 0}>
+          <p class="sub">{t('first.look.sub')}</p>
+          <div class="themes" role="group" aria-labelledby="fr-title" inert={busy()}>
+            <For each={THEMES}>
+              {(id) => (
+                <LookCard id={id} prefix="fr" size="lg" selected={draft().base === id} onPick={() => change(switchTheme(draft(), id))} />
+              )}
+            </For>
           </div>
-          <button type="button" class="btn primary big" disabled={busy()} onClick={() => void go()}>
-            {t('first.continue')}
-            <kbd class="key-chip" aria-hidden="true">{t('key.enter')}</kbd>
-          </button>
+        </Show>
+        <div class="first-ctl" inert={busy()}>
+          <Show when={question() === 1}>
+            <div class="ctl">
+              <label class="sr-only" for="fr-size">
+                {t('set.textSize')}
+              </label>
+              <input
+                id="fr-size"
+                class="range"
+                type="range"
+                min={themes['user-controls']['text-size'].min}
+                max={themes['user-controls']['text-size'].max}
+                step={themes['user-controls']['text-size'].step}
+                value={textSize()}
+                aria-describedby="fr-size-value"
+                onInput={(e) => change({ ...draft(), textSize: e.currentTarget.valueAsNumber })}
+              />
+              <p class="hint" id="fr-size-value">
+                {t('set.textSizeValue', { n: textSize() })}
+              </p>
+            </div>
+          </Show>
+          <Show when={question() === 2}>
+            <Segmented
+              id="fr-density"
+              bare
+              label={t('set.density')}
+              value={density()}
+              onPick={(d) => change({ ...draft(), density: d })}
+              options={[
+                [1, t('set.densityComfortable')],
+                [0.8, t('set.densityCompact')],
+              ]}
+            />
+          </Show>
+          <Show when={question() === 3}>
+            <div class="ctl">
+              <Segmented
+                id="fr-motion"
+                bare
+                label={t('set.motion')}
+                value={shownMotion()}
+                onPick={(m) => change({ ...draft(), motion: m })}
+                options={(['full', 'reduced', 'none'] as Motion[]).map((m): [Motion, string] => [m, t(`look.motion.${m}` as Key)])}
+              />
+              <p class="hint">{t('first.motionHint')}</p>
+            </div>
+          </Show>
+          <Show when={question() === 4}>
+            <div class="ctl">
+              <span class="sr-only" id="fr-xp">
+                {t('first.xp.title')}
+              </span>
+              <div class="choice2" role="group" aria-labelledby="fr-xp">
+                <For each={['beginner', 'experienced'] as const}>
+                  {(level) => (
+                    <button type="button" aria-pressed={experience() === level} onClick={() => setExperience(level)}>
+                      {t(`first.xp.${level}` as Key)}
+                      <small>{t(`first.xp.${level}Hint` as Key)}</small>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+          </Show>
+          <Show when={question() === 5}>
+            <div class="ctl">
+              <label class="sr-only" for="fr-name">
+                {t('set.name')}
+              </label>
+              <input
+                id="fr-name"
+                class="field"
+                type="text"
+                maxLength={40}
+                autocomplete="off"
+                aria-describedby="fr-name-hint"
+                value={name()}
+                onInput={(e) => setName(e.currentTarget.value)}
+              />
+              <p class="hint" id="fr-name-hint">
+                {t('first.name.hint')}
+              </p>
+            </div>
+          </Show>
+          <Show when={question() === 6}>
+            <div class="ctl first-key">
+              <div class="first-key-row">
+                <input
+                  id="fr-other-windows"
+                  class="sw2"
+                  type="checkbox"
+                  role="switch"
+                  aria-describedby="fr-other-windows-hint"
+                  checked={otherWindows()}
+                  onChange={(e) => setOtherWindows(e.currentTarget.checked)}
+                />
+                <label class="lbl" for="fr-other-windows">
+                  {t('set.otherWindows')}
+                </label>
+              </div>
+              <p class="hint" id="fr-other-windows-hint">
+                {t('first.otherWindowsHint')}
+              </p>
+            </div>
+          </Show>
         </div>
-        <Collapse open={open()}>
-          <div id="first-install">
-            <Setup mode="firstRun" />
-          </div>
-        </Collapse>
+      </div>
+      <div class="first-foot">
+        <p>{t('first.foot')}</p>
+        <button type="button" class="btn ghost" disabled={busy()} onClick={() => question() > 0 ? setQuestion(question() - 1) : props.onBack(draft(), experience(), name(), otherWindows())}>
+          <Icon name="left" small />
+          {t('first.back')}
+        </button>
+        <button type="button" class="btn primary big" disabled={busy()} onClick={() => void go()}>
+          {t('first.continue')}
+          <kbd class="key-chip" aria-hidden="true">{t('key.enter')}</kbd>
+        </button>
       </div>
     </Stage>
   );

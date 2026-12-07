@@ -18,7 +18,6 @@ import './appearance.check.ts';
 import './thread-stall.check.ts';
 import './check.check.ts';
 import './composer.check.ts';
-import './profile.check.ts';
 import './sidebar-navigation.check.ts';
 import './sidebar-results.check.ts';
 import './details.check.ts';

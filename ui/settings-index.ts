@@ -10,7 +10,6 @@ export const SETTINGS_ROWS: readonly SettingsRow[] = [
   ['set-language', 'set.language', 'set.languageHint', 'general'],
   ['set-name', 'set.name', 'set.nameHint', 'general'],
   ['set-xp', 'first.xp.title', 'set.xpHint', 'general'],
-  ['set-profile', 'set.profile', 'set.profileHint', 'general'],
   ['set-tour', 'set.tour', undefined, 'general'],
   ['set-global-memory', 'set.globalMemory', 'set.globalMemoryHint', 'general'],
   ['set-folder', 'set.chatFolder', 'set.chatFolderHint', 'general'],

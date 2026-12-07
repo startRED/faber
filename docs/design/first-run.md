@@ -1,30 +1,22 @@
 # First run and tutorial
 
-How the first run's one screen and the tutorial look and behave. The Settings screen is in [settings.md](settings.md).
+How the first-run steps and the tutorial look and behave. The Settings screen is in [settings.md](settings.md).
 
 - On a new installation with no saved data, when the default drive has less than 10 GB free, a modal offers Change and
-  Keep default before the first run's question. The first run must still be due.
+  Keep default before the accounts. The account setup must still be due.
   Change opens the system folder picker for new project copies and catalog installs. The choice also lives in
   Settings > General > Storage.
 
-- The first run is one screen with one question (board F01, R618), in a window with no sidebar, no frame and no steps; the
-  title bar says "First run". It is a modal dialog: its heading takes focus when it opens, and Esc and the shortcuts of the
-  shell (Ctrl N, Ctrl comma, Ctrl period) do nothing until a button is used. The column is 640 px wide and centred.
-- "How do you want to start?" with "You can change the profile later." under it, then three radio cards (a ring, the name, one
-  line): Chat only (the tools stay closed until needed), Chat and browser (picked, marked Recommended: the preview opens when
-  the app runs) and Chat, browser and tools (the preview, and the terminal when a project's AI starts a command). An install
-  from before the question has no profile and opens nothing by itself. What opens by itself never takes the focus, waits
-  while the person types, and stays out of the Catalog, focus mode, a view already open and a narrow window. Arrows move
-  the pick and the focus and wrap; Tab stops once, on the picked card; Enter on a card or the heading continues.
-- Under a line, the foot: "Default access: …" names the access new conversations start with by its level (Full access
-  unless changed), with "Customize installation" folded under it; Continue with its Enter key is on the right. The profile
-  never changes the access.
-- "Customize installation" opens the account cards under the foot; they are not in the page while folded, so nothing is
-  checked until the person opens them. The cards are 70 px with a ring (a check when picked), the name and one line about
-  the plan it needs. Choosing only checks the account. Installing or signing in still needs its own action, and the card
-  scrolls into view when its actions appear. Opened later, from the no-AI state or from Settings, the same cards are a plain
-  dialog with only a Close button. They save `setup` and nothing else, so reconnecting an account never restarts the first
-  run or the tutorial.
+- The first run has three steps in a window with no sidebar: connected accounts, appearance, first conversation. A quiet stepper
+  above the column shows the place, there is no frame around the step, and the title bar says "First run". Each step is a modal dialog: its heading takes focus when it opens, and Esc and the
+  shortcuts of the shell (Ctrl N, Ctrl comma, Ctrl period) do nothing until a button is used.
+- Step 1 shows the account choices as 70 px cards in a centered reading column: a ring (a check when picked), the name and one
+  line about the plan it needs. The foot names Faber's default access. Choosing only checks the account.
+  Installing or signing in still needs its own action. When the selected card has actions, the step scrolls them above
+  the footer if necessary. With Continue and Skip, both go on to step 2 (or straight to the Chat home when a look is
+  already saved). Opened later, from the no-AI state or from
+  Settings, the same cards have no stepper and only a Close button. They save `setup` and nothing else, so reconnecting an
+  account never restarts the first run or the tutorial.
 - Antigravity is a third choice, after Codex, always. Its CLI (`agy`) is found on PATH or in its installer's folder
   (`%LOCALAPPDATA%\agy\bin` on Windows). Without it, its card is the other two's: Not installed with Install, the same
   steps while installing, and Try again beside the official page (antigravity.google/docs/cli/install) after a failure;
@@ -39,12 +31,13 @@ How the first run's one screen and the tutorial look and behave. The Settings sc
   under that folder; Faber keeps only the verdict. Connected Antigravity cannot answer yet: it is not one of the AIs Faber
   lists or starts (R531).
 - A failed install explains the problem and next step in the card, with Try again and the official page together. The same card appears in Settings. A rejected install request also leaves the card ready to retry when no progress event arrived.
-- Continue saves the setup decision (`skipped` with no AI connected, so the sidebar later offers another AI), the profile
-  and the tutorial state in one call and opens a new conversation; a refused
-  save keeps the screen open with the error. The look, text size, name, AI experience and access to other windows keep
-  their defaults and live in Settings.
+- Step 2 presents one choice at a time in this order: look, text size, spacing, motion, AI experience, optional name
+  and access to other windows. The three look cards show small previews and the look controls apply their draft
+  immediately. Back walks through the questions and keeps the draft when returning to accounts. Enter from a
+  question heading or the name field advances. The last Continue saves the appearance, experience, name, any changed
+  other-window access and tutorial state in one call. Returning from a refused save keeps the last question open.
   The new conversation shows a receipt 18 px below the composer: the AIs found and what Faber decided (default model, default
-  access, a separate copy per task), each a button into its page of Settings, and a Settings button that opens Appearance. The receipt is in memory for this launch and clears on sending.
+  access, a separate copy per task), each a button into its page of Settings, and a Settings button that opens Appearance. The receipt is in memory for this launch and clears on sending. An older install whose appearance lacks a base sees step 2 once.
 - The tutorial starts at the new conversation, with an AI connected, while `tutorialDone` is false. A beginner gets three
   cards (Chat, Projects, Follow along); someone who answered "A lot" gets two (Auto, the running list); no answer counts as
   a beginner. A card has Curioso, "n of total", a title, one or two sentences, Next (Got it on the last) and, except on

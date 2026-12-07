@@ -67,9 +67,9 @@ check('thread: a numbered list keeps the number it starts at', () => {
 
 check('first run: the primary button stays inside the stage at 1440x900 and at the minimum window, however tall the step is', () => {
   for (const [w, h] of [[1440, 900], [720, 480]] as const) {
-    // A step far taller than the stage must scroll under a footer that stays.
+    // The stage is the window minus the 52px stepper row; a step far taller than it must scroll under a footer that stays.
     onPage(
-      `<div style="position:fixed;left:0;top:0;width:${w}px;height:${h}px;display:grid"><div class="fr-stage"><div class="firstrun"><div style="height:2000px"></div><div class="first-foot"><button class="btn primary big">Continue</button></div></div></div></div>`,
+      `<div style="position:fixed;left:0;top:0;width:${w}px;height:${h}px;display:grid"><div class="fr-stage"><div class="fr-top"></div><div class="firstrun"><div style="height:2000px"></div><div class="first-foot"><button class="btn primary big">Continue</button></div></div></div></div>`,
       (root) => {
         const frame = root.firstElementChild!.getBoundingClientRect();
         const button = root.querySelector('.btn.primary')!.getBoundingClientRect();

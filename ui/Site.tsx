@@ -232,9 +232,6 @@ function announced(output: string): string[] {
   return out;
 }
 
-/** The first local address a running command's output announces as a server that is up, if any. */
-export const announcedApp = (output: string): string | undefined => announced(output)[0];
-
 /** The apps the agent started on this computer (step 7, the app pane): a local address with its port that a command's
  * output announces, such as a dev server's "Local: http://localhost:3000/", never one an error or a page of text only
  * mentions; one card per server, the latest command's address. A server the agent already opened in Faber's browser has

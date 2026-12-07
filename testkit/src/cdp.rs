@@ -614,7 +614,6 @@ fn key_info(key: &str) -> Result<(String, String, u32, Option<&'static str>), St
         "Home" => fixed("Home", "Home", 36, None),
         "End" => fixed("End", "End", 35, None),
         "ArrowUp" => fixed("ArrowUp", "ArrowUp", 38, None),
-        "ArrowDown" => fixed("ArrowDown", "ArrowDown", 40, None),
         "ArrowLeft" => fixed("ArrowLeft", "ArrowLeft", 37, None),
         "ArrowRight" => fixed("ArrowRight", "ArrowRight", 39, None),
         "." => fixed(".", "Period", 190, Some(".")),

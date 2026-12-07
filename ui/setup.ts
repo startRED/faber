@@ -1,4 +1,4 @@
-import type { Profile, Settings, Vendor } from './api.ts';
+import type { Appearance, Experience, Settings, Vendor } from './api.ts';
 
 export type Subscription = 'claude' | 'codex' | 'gemini' | 'none';
 
@@ -52,21 +52,47 @@ export function shouldOpenSetup(
   return conversations.length === 0;
 }
 
-/** `manage` is the account cards with a Close button: it saves `setup` and nothing else, so reconnecting an account later can
- * neither restart the first run nor reset the tutorial. `firstRun` is the same cards inside the first run's "Customize
- * installation", where Continue saves. */
+/** The two steps that come before the first conversation. Step 3 is the new conversation itself. */
+export type FirstStep = 'accounts' | 'look';
+
+/** `firstRun` is step 1 of 3 and moves on to step 2. `manage` is only the account cards with a Close button: it saves
+ * `setup` and nothing else, so reconnecting an account later can neither restart the first run nor reset the tutorial. */
 export type SetupMode = 'firstRun' | 'manage';
 
-/** What the account cards' Close saves. Nothing else about the first run changes with it. */
+/** Step 2 is due until an appearance with a `base` is saved. That covers new users after step 1 and, once, an install
+ * that was saved by an older version (whose appearance has no `base`, so the engine hands the screen none). */
+export function lookDue(settings: Pick<Settings, 'appearance'> | undefined): boolean {
+  return !settings?.appearance?.base;
+}
+
+/** The step the window opens at: step 1 under the old rule, else step 2 when it is due, else none. */
+export function firstRunStep(settings: Settings | undefined, conversations: readonly unknown[]): FirstStep | undefined {
+  if (shouldOpenSetup(settings, conversations)) return 'accounts';
+  return lookDue(settings) ? 'look' : undefined;
+}
+
+/** What `setup` saves, in either mode. Nothing else about the first run changes with it. */
 export function setupPatch(result: 'done' | 'skipped'): Settings {
   return { setup: result };
 }
 
-/** What Continue on the first run saves, in one call (board F01): the setup decision and the profile picked. Going on with
- * no AI connected (`connected` 0) is the old Skip, so the sidebar later reminds the person to connect another AI.
- * `tutorialDone` is left out when it is already true, so an install that finished the tutorial is not taught again. */
-export function firstPatch(profile: Profile, tutorialDone: boolean | undefined, connected: number): Settings {
-  const patch: Settings = { setup: connected > 0 ? 'done' : 'skipped', profile };
+/** What Continue on step 2 saves, in one call. `tutorialDone` is left out when it is already true, so an install that
+ * finished the tutorial is not taught again; no answer to the question leaves `experience` out, and counts as a beginner.
+ * `name` is how the person asked to be called; empty leaves it out. */
+export function continuePatch(
+  appearance: Appearance,
+  experience: Experience | undefined,
+  tutorialDone: boolean | undefined,
+  name?: string,
+  otherWindows?: boolean,
+  otherWindowsSaved?: boolean,
+): Settings {
+  const patch: Settings = { appearance };
+  if (experience) patch.experience = experience;
+  // The name is optional: a field left empty is a skip, and nothing is saved for it.
+  if (name?.trim()) patch.userName = name;
+  // The key starts off, so a switch left off saves nothing; turning off a key saved on before is saved.
+  if (otherWindows === true || (otherWindows === false && otherWindowsSaved === true)) patch.seeOtherWindows = otherWindows;
   if (tutorialDone !== true) patch.tutorialDone = false;
   return patch;
 }

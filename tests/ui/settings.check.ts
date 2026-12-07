@@ -1208,7 +1208,7 @@ check('settings: the first-run answers change later in General: experience saves
     deepEqual(patches, [{ experience: 'experienced' }]);
     view.host.querySelector<HTMLButtonElement>('[data-opt="set-tour"] button')!.click();
     equal(tours, 1);
-    ok(en['first.start.sub'].includes('later'), 'the first run says its answer changes later');
+    ok(en['first.foot'].includes('Settings'), 'the first run says where its answers change');
   } finally { view.stop(); }
 });
 
