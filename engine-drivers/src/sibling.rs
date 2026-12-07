@@ -663,6 +663,34 @@ pub fn goal_pin(requests: &[&str]) -> Option<String> {
     ))
 }
 
+/// `text` cut to `max` characters keeping its start and its end, with `…` between: what a person added last matters as much
+/// as what they began with.
+pub fn head_tail(text: &str, max: usize) -> String {
+    let n = text.chars().count();
+    if n <= max {
+        return text.to_string();
+    }
+    let keep = max.saturating_sub(1);
+    let head = keep / 2;
+    format!("{}…{}", text.chars().take(head).collect::<String>(), text.chars().skip(n - (keep - head)).collect::<String>())
+}
+
+/// Said to the agent in the middle of its turn when the CLI compacts it: the request
+/// under way goes back word for word, because the summary keeps only what the model judged worth keeping and no message of
+/// the person is coming to bring it back. None when the person said nothing.
+pub fn recall(asked: &str) -> Option<String> {
+    let asked = asked.trim();
+    if asked.is_empty() {
+        return None;
+    }
+    let cut = head_tail(asked, MAX_PIN);
+    Some(format!(
+        "Your context was just compacted while you worked. The request you are working on, word for word:\n\n> {}\n\n\
+         This note is not a new request: go on with the work, keep the person told, and do not answer this note.",
+        cut.replace('\n', "\n> ")
+    ))
+}
+
 /// The answer to an archive.
 pub const ARCHIVED: &str = "This conversation is archived: it left the sidebar, and the person can bring it back. End your turn now.";
 
@@ -952,6 +980,28 @@ Then write the docs."
         // One request longer than all the room is cut, never dropped.
         let p = cleared_prompt(&[&"x".repeat(MAX_REQUESTS + 10)], "n");
         assert!(p.contains(&format!("{}…", "x".repeat(MAX_REQUESTS))));
+    }
+
+    #[test]
+    fn the_recall_gives_the_request_back_word_for_word_and_asks_for_no_answer() {
+        assert_eq!(recall("  "), None);
+        let r = recall(
+            "Make the invoice page match the mockup.
+Portuguese only.",
+        )
+        .unwrap();
+        assert!(
+            r.contains(
+                "> Make the invoice page match the mockup.
+> Portuguese only."
+            ),
+            "{r}"
+        );
+        assert!(r.contains("do not answer this note"));
+        let long = format!("FIRST {} LAST", "x".repeat(5000));
+        let cut = recall(&long).unwrap();
+        assert!(cut.len() < MAX_PIN + 400, "cut to the pin's size");
+        assert!(cut.contains("FIRST") && cut.contains("LAST"), "the newest words survive the cut");
     }
 
     #[test]
