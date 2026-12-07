@@ -436,15 +436,6 @@ fn names_while_streaming(ctx: &mut Ctx, vendor: &str, first_words: &str, name: &
             "the name appears before the first word",
         )?;
     }
-    if first_words.is_empty() {
-        for width in [1280, 720] {
-            super::shell::set_size(&mut app.page, width, 800)?;
-            app.page.wait_visible(&css("article.ai .live-line"))?;
-            ctx.shot(&mut app, &format!("instant-feedback-{width}"))?;
-        }
-        super::shell::set_size(&mut app.page, 1280, 800)?;
-    }
-    let page = &mut app.page;
     let during = page.eval(HEADER)?;
     // No model list means no Codex routing candidates, so the sole subscription's reason stays.
     let reason = page.text_of(if vendor == "claude" { "reason.autoImmediate" } else { "reason.autoOnly" })?;
@@ -458,9 +449,6 @@ fn names_while_streaming(ctx: &mut Ctx, vendor: &str, first_words: &str, name: &
     ctx.close(app.id)?;
     let mut app = ctx.launch(launch("chat"))?;
     let page = &mut app.page;
-    if first_words.is_empty() {
-        super::shell::set_size(page, 1280, 800)?;
-    }
     page.click(&css(".list .item").has_text(QUESTION))?;
     page.wait_visible(&css("article.ai .actions"))?;
     same(page.eval(HEADER)?, during, "the header after reopening the conversation")

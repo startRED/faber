@@ -768,8 +768,6 @@ check('thread: a reply Faber was closed under says so, offers Continue on the ne
         const button = [...host.querySelectorAll('button')].find((b) => b.textContent === t('answer.closedContinue'));
         ok(button, area + ': the newest such reply offers Continue');
         button!.click();
-        ok(button!.disabled, 'Continue disables before the engine answers');
-        equal(button!.textContent, t('feedback.continuing'));
       } finally { dispose(); host.remove(); }
     }
     deepEqual(asked, [['c', 'reply'], ['c', 'reply']], 'Continue names the conversation and the cut reply');

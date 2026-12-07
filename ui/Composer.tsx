@@ -55,8 +55,6 @@ interface Props {
   onStop: () => void;
   /** Stop was pressed and the engine has not answered yet. */
   stopping?: boolean;
-  sending?: boolean;
-  savingMode?: boolean;
   onWarm: () => void;
   /** The user stopped typing for a moment: Auto routes the draft before it is sent. */
   onPause: (text: string) => void;
@@ -129,11 +127,6 @@ export interface PagePick {
 const called = new WeakMap<object, string>();
 // The small text files a draft had when it was sent, kept by the draft itself: a message the engine rejects comes back with them.
 const sentWith = new WeakMap<object, Inlined[]>();
-
-/** A refused send can return after its original composer was unmounted. */
-export function keepRefusedDraft(key: string, draft: Draft, discarded: number): Promise<boolean> {
-  return appendAttachments(key, { ...draft, inlined: sentWith.get(draft) ?? [] }, discarded);
-}
 
 // Images go to the model as images, small text files inside the message, and anything else as a file the model opens.
 async function attach(list: Iterable<File>, draft: Draft): Promise<{ draft: Draft; inlined: Inlined[] }> {
@@ -354,7 +347,7 @@ export function Composer(props: Props) {
     });
   });
   const hasContent = () => draft().text.trim() !== '' || draft().images.length > 0 || draft().files.length > 0;
-  const canSend = () => attachmentsReady() && !props.locked && !props.sending && !recalling() && historyMode() !== 'search' && (hasContent() || voice.active()) && props.vendors.length > 0;
+  const canSend = () => attachmentsReady() && !props.locked && !recalling() && historyMode() !== 'search' && (hasContent() || voice.active()) && props.vendors.length > 0;
   useDraft(hasContent);
   createEffect(() => props.draftKey && keep(props.draftKey, historyMode() ? beforeHistory.text : draft().text));
   onCleanup(() => props.draftKey && release(props.draftKey));
@@ -688,8 +681,8 @@ export function Composer(props: Props) {
     setAttachmentReadError(undefined);
     const sending = draft();
     sentWith.set(sending, inlined());
-    batch(() => { setDraft(EMPTY); setInlined([]); });
     props.onSend(sending);
+    batch(() => { setDraft(EMPTY); setInlined([]); });
     warmed = false;
   };
   props.onReady?.((text, add) => {
@@ -1086,8 +1079,7 @@ export function Composer(props: Props) {
           warmed = false;
         }} />
         <Show when={props.mode && props.onMode}>
-          <PermissionChip mode={props.mode!} onMode={props.onMode!} onSettings={props.onSettings} disabled={props.savingMode} />
-          <Show when={props.savingMode}><span class="note" role="status">{t('feedback.saving')}</span></Show>
+          <PermissionChip mode={props.mode!} onMode={props.onMode!} onSettings={props.onSettings} />
         </Show>
         <Show when={props.keepGoing !== undefined && props.onKeepGoing}>
           <button

@@ -3360,10 +3360,6 @@ impl Core {
             self.flush_trailer(id, false);
         }
         let retry_line = self.turn(id).is_some_and(|m| m.overload_retry.take().is_some());
-        let opening_reply = self.convs.get_mut(id).and_then(|c| c.messages.last_mut()).filter(|m| m.opening_session).map(|m| {
-            m.opening_session = false;
-            m.id.clone()
-        });
         self.cancel_workers(id);
         self.settings_changes.remove(id);
         self.revoke_replacement(id);
@@ -3394,8 +3390,8 @@ impl Core {
             self.goal_stopped(id);
         }
         self.save(id);
-        if retry_line || opening_reply.is_some() {
-            let reply = opening_reply.or_else(|| self.live.get(id).and_then(|l| l.turn.clone()));
+        if retry_line {
+            let reply = self.live.get(id).and_then(|l| l.turn.clone());
             self.push(id, reply.as_deref(), true);
         }
         self.emit_queue(id);
@@ -3780,7 +3776,6 @@ impl Core {
                 if let Some(m) = self.turn(conv) {
                     m.model = Some(model);
                     m.asked_model = asked;
-                    m.opening_session = false;
                 }
                 // Not saved yet: the id becomes resumable with the first sign that a turn ran on it (above).
                 if let Some(l) = self.live.get_mut(conv) {
@@ -5554,7 +5549,6 @@ impl Core {
         }
         if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply_id)) {
             m.status = Some(Status::Error);
-            m.opening_session = false;
             m.error = Some(error.clone());
         }
         self.save(id);
@@ -5708,10 +5702,6 @@ impl Core {
         {
             live.session.close();
         }
-        if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply_id)) {
-            m.opening_session = true;
-        }
-        self.push(id, Some(reply_id), true);
         let kit_reset = match self.launch(id, pick) {
             Err(error) if error == mcp_servers::CHECK_PENDING => {
                 let (id, reply, pick) = (id.to_string(), reply_id.to_string(), pick.clone());
@@ -5796,7 +5786,6 @@ impl Core {
             && let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply_id))
         {
             m.model = Some(running);
-            m.opening_session = false;
         }
         let started = self.secs();
         if !self.live.contains_key(id) {

@@ -506,8 +506,6 @@ interface Shared {
   onPlanComparison?: (comparison: PlanComparison, opener: HTMLButtonElement) => void;
   /** A button of a closing box: its words go as the person's message. */
   onReply?: (text: string) => void;
-  /** A send of this conversation is in flight: the reply buttons wait. */
-  sending?: boolean;
   onWriteWaitMessage?: () => void;
   onActChange?: (target: NonNullable<import('./api.ts').FaberAct['change']>) => void;
   conversationNames?: Record<string, string>;
@@ -546,7 +544,6 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   // Streaming and not yet finished: the agent still writes or works. Once it said all it will say, the reply reads as done while the
   // CLI closes its turn (its Stop hooks, say), and more words after that would undo it.
   const working = () => streaming() && m().finishedAt === undefined;
-  const [continuing, setContinuing] = createSignal(false);
   const [closedRefused, setClosedRefused] = createSignal('');
   const learn = useLearn(() => props.conversationId, () => m().id);
   // "Do it this way next time" (R607): a project's newest finished answer, until it has its lesson.
@@ -747,8 +744,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
     return last?.kind === 'text' && typing();
   };
   const liveLine = () => {
-    if (!working() || choosing() || waiting().length || m().waitUntil || shownLive()) return '';
-    if (m().openingSession && !m().text && !m().thinking && !tools().length) return t('feedback.openingSession');
+    if (!working() || waiting().length || m().waitUntil || shownLive()) return '';
     const headline = thinking().findLast((part) => part.title)?.text;
     return nowLine()?.trim() || [t('activity.thinkingNow'), headline && middle(headline)].filter(Boolean).join(' ');
   };
@@ -857,7 +853,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
             </ul>
           </Show>
           <Show when={answered().length}>
-            <AnswersCard answers={answered()} sending={props.sending} onReply={props.onReply} />
+            <AnswersCard answers={answered()} onReply={props.onReply} />
           </Show>
         </div>
       </Show>
@@ -972,7 +968,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       </Show>
       <Show when={!working() && m().replyChecks?.length}><ReplyChecks results={m().replyChecks!} /></Show>
       <Asks conversationId={props.conversationId} turnId={m().id} permissions={waiting()} surface="ask" plan={props.last ? props.plan : undefined} />
-      <Show when={m().wrapUp}>{(box) => <WrapUpBox box={box()} written={m().text.trim() !== ''} open={closingOpen()} sending={props.sending} onReply={props.onReply} onWrite={props.onWriteWaitMessage} />}</Show>
+      <Show when={m().wrapUp}>{(box) => <WrapUpBox box={box()} written={m().text.trim() !== ''} open={closingOpen()} onReply={props.onReply} onWrite={props.onWriteWaitMessage} />}</Show>
       <Parkeds
         parked={m().parked ?? []}
         more={m().parkedMore}
@@ -1035,11 +1031,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       {/* A reply cut by closing keeps its recovery action (R477). */}
       <Show when={m().status === 'stopped' && m().closed}>
         <div class="faber-act"><div class="faber-act-line"><StateGlyph state="interrupted" small /><span>{t('answer.closed')}<Show when={props.area === 'project'}> {t('answer.closedFiles')}</Show></span>
-          <Show when={props.last}><button type="button" disabled={continuing()} aria-busy={continuing()} onClick={() => {
-            setClosedRefused('');
-            setContinuing(true);
-            void api.continueClosed(props.conversationId, m().id).catch((e: unknown) => setClosedRefused(failureText(e))).finally(() => setContinuing(false));
-          }}>{t(continuing() ? 'feedback.continuing' : 'answer.closedContinue')}</button></Show>
+          <Show when={props.last && !closedRefused()}><button type="button" onClick={() => api.continueClosed(props.conversationId, m().id).catch((e: unknown) => setClosedRefused(failureText(e)))}>{t('answer.closedContinue')}</button></Show>
         </div></div>
         <Show when={closedRefused()}>{(text) => <div class="note err" role="alert">{text()}</div>}</Show>
       </Show>
@@ -1536,9 +1528,6 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
           )}
         </Show>
         <DetailsLine conversationId={props.conversationId} messages={props.messages} busy={props.busy} background={props.background} />
-      </Show>
-      <Show when={props.messages.at(-1)?.status === 'streaming' && props.queued?.some((q) => !q.sending && !q.wake)}>
-        <p class="note" role="status">{t('feedback.queued')}</p>
       </Show>
       <Show when={props.conversationId} keyed>{(conversationId) =>
         <For each={queuedIds()}>{(id) => {

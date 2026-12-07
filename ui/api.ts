@@ -229,7 +229,6 @@ export interface Message {
   vendor?: Vendor;
   model?: string;
   reason?: string;
-  openingSession?: boolean;
   overloadRetry?: number;
   effort?: Effort;
   thinking?: string;

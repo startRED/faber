@@ -1076,15 +1076,7 @@ check('catalog: cards act in place and a selection installs, switches and remove
     deepEqual(view.calls.links, ['https://github.com/fixture/simple'], 'the card opens its source page without opening the detail');
     equal(view.root.querySelector('.catalog-detail'), null);
     const quick = view.root.querySelector<HTMLInputElement>('[data-catalog-card="ponytail"] ~ [role=switch]')!;
-    equal(quick.checked, false);
-    quick.focus();
-    quick.click();
-    equal(quick.getAttribute('aria-disabled'), 'true', 'the switch declines another press during its save');
-    equal(document.activeElement, quick, 'saving preserves focus');
-    quick.click();
-    equal(quick.checked, true, 'a second click does not undo the pending selection');
-    ok(view.root.querySelector('.catalog-notice[role=status]')?.textContent?.includes(t('catalog.working')));
-    await tick();
+    equal(quick.checked, false); await tap(quick);
     deepEqual(view.calls.enabled, [true]); equal(view.store[1].enabled, true, 'the card switch saves the same choice as the detail');
     equal(view.root.querySelector('[data-catalog-batch]'), null, 'no bar before anything is selected');
     await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-pick-shown]')!);

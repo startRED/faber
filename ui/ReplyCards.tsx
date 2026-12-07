@@ -29,7 +29,7 @@ export function ReplyChecks(props: { results: [string, boolean][] }) {
 export const closingBlocker = (box?: WrapUp) =>
   !box?.answered && !!(box?.ask || box?.outcome === 'blocked' || box?.outcome === 'needsYou');
 
-export function ReplyBlocker(props: { box: WrapUp; sending?: boolean; onReply?: (text: string) => void; onWrite?: () => void }) {
+export function ReplyBlocker(props: { box: WrapUp; onReply?: (text: string) => void; onWrite?: () => void }) {
   const actions = () => props.onReply ? props.box.actions ?? [] : [];
   const reason = () => props.box.summary?.couldNotReach || props.box.summary?.notDone;
   return (
@@ -40,7 +40,7 @@ export function ReplyBlocker(props: { box: WrapUp; sending?: boolean; onReply?: 
       </section>
       <div class="wrap-actions">
         <For each={actions()}>{(action, i) =>
-          <button type="button" class={i() === 0 ? 'btn primary' : 'btn secondary'} disabled={props.sending} onClick={() => props.onReply?.(action)}>{action}</button>
+          <button type="button" class={i() === 0 ? 'btn primary' : 'btn secondary'} onClick={() => props.onReply?.(action)}>{action}</button>
         }</For>
         <Show when={!actions().length && props.onWrite}>
           <button type="button" class="btn primary" onClick={() => props.onWrite?.()}>{t('reply.write')}</button>

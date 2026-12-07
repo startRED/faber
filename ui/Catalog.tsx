@@ -437,14 +437,13 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
             <Show when={fits(row, 'install')}><button class="btn secondary catalog-quick" aria-label={t('catalog.installName', { name: catalogName(row.id) })} onClick={() => void change(row.id, 'install').then((done) => done && focusCard(row.id))}><Icon name="download" small />{t('catalog.install')}</button></Show>
             <Show when={needsUv(row)}><button class="link catalog-quick" onClick={() => void api.openLink('https://docs.astral.sh/uv/getting-started/installation/').catch((e) => setError(failureText(e)))}>{t('catalog.getUv')}</button></Show>
             <Show when={hasCopy(row) && !!row.status && !removedCopy(row)}><button class="btn secondary catalog-quick" disabled={busy()} onClick={(e) => open(row.id, e.currentTarget)}>{t('catalog.replace')}</button></Show>
-            <Show when={row.installed && !row.status}><input type="checkbox" role="switch" class="sw2 catalog-quick" aria-label={t('catalog.switchName', { name: catalogName(row.id) })} checked={row.enabled !== false} aria-disabled={busy()} aria-busy={busy()} onClick={(e) => { if (busy()) e.preventDefault(); }} onChange={async (e) => { const box = e.currentTarget; if (!(await change(row.id, 'toggle', box.checked))) box.checked = row.enabled !== false; }} /></Show>
+            <Show when={row.installed && !row.status}><input type="checkbox" role="switch" class="sw2 catalog-quick" aria-label={t('catalog.switchName', { name: catalogName(row.id) })} checked={row.enabled !== false} onChange={async (e) => { const box = e.currentTarget; if (!(await change(row.id, 'toggle', box.checked))) box.checked = row.enabled !== false; }} /></Show>
           </div>;
   return (
     <section class="catalog" ref={(el) => (surface = el)} data-catalog data-picking={chosen().length ? '' : undefined} aria-label={t('area.catalog')}>
       {/* The list and a tool's page cross-fade: the one that leaves is an inert copy (animateList). */}
       <div class="catalog-content" ref={animateList}>
         <Show when={props.vendors.length === 0}><p class="hint">{t('catalog.noAi')}</p></Show>
-        <Show when={busy() && !selected()}><div class="catalog-notice" role="status">{t('catalog.working')}</div></Show>
         <Show when={error() && filter() !== 'pipelines' && !pipeline()}><div class="catalog-notice" role="alert"><span>{error()}</span><Show when={retry()}><button class="btn" disabled={busy()} onClick={() => retry()?.()}>{t('catalog.retry')}</button></Show></div></Show>
         <Show when={removed()}><div class="catalog-notice" role="status"><span>{t('catalog.removed', { name: catalogName(removed()!.id) })}</span><button class="btn" ref={(el) => (undo = el)} disabled={busy()} onClick={() => void change(removed()!.id, 'restore')}>{t('catalog.undo')}</button></div></Show>
         <Show when={item()} fallback={<Show when={pipeline()} fallback={<div class="catalog-list">
@@ -538,7 +537,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
                 </Show>
               </Show>
               <Show when={row().installed}>
-                <Toggle id="catalog-enabled" label={t('catalog.enabled')} hint={t(busy() ? 'catalog.working' : 'catalog.nextConversation')} checked={!row().status && row().enabled !== false} disabled={busy() || !!replacement() || !!row().status} onChange={(next) => change(row().id, 'toggle', next)} />
+                <Toggle id="catalog-enabled" label={t('catalog.enabled')} hint={t('catalog.nextConversation')} checked={!row().status && row().enabled !== false} disabled={busy() || !!replacement() || !!row().status} onChange={(next) => change(row().id, 'toggle', next)} />
                 <Show when={confirming()} fallback={<button class="btn danger" disabled={busy() || !!replacement()} onClick={() => setConfirming(true)}>{t('catalog.remove')}</button>}>
                   <div class="catalog-notice"><span>{t('catalog.confirmRemove', { name: catalogName(row().id) })}</span><button class="btn" disabled={busy()} onClick={() => setConfirming(false)}>{t('catalog.cancel')}</button><button class="btn danger" disabled={busy()} onClick={() => void change(row().id, 'remove')}>{t('catalog.remove')}</button></div>
                 </Show>

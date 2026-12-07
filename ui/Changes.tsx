@@ -202,7 +202,7 @@ const commentTo = (id: string) => (name: string, block: string) => {
 type SplitProps = { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; loadingMore?: boolean; onMore?: () => void; commit?: CommitSetup };
 
 /** The conversation's whole change, in the running column's existing side view. */
-export function Changes(props: SplitProps & { sending?: boolean; onReview?: (security: boolean) => void; onClose: () => void }) {
+export function Changes(props: SplitProps & { onReview?: (security: boolean) => void; onClose: () => void }) {
   return (
     <>
       <div class="rc-head side-head changes-head">
@@ -210,8 +210,8 @@ export function Changes(props: SplitProps & { sending?: boolean; onReview?: (sec
         <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
         <Show when={props.files.length && props.onReview}>
           <div class="changes-review">
-            <button class="btn primary" disabled={props.sending} onClick={() => props.onReview?.(false)}>{t('changes.review')}</button>
-            <button class="btn ghost" disabled={props.sending} onClick={() => props.onReview?.(true)}>{t('changes.reviewSecurity')}</button>
+            <button class="btn primary" onClick={() => props.onReview?.(false)}>{t('changes.review')}</button>
+            <button class="btn ghost" onClick={() => props.onReview?.(true)}>{t('changes.reviewSecurity')}</button>
           </div>
         </Show>
       </div>

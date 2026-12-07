@@ -84,14 +84,6 @@ async fn send_admission_idle_failure_restores_existing_turn_and_can_retry_once()
         assert_eq!(c.convs[&id].messages.iter().filter(|m| m.text == "try again").count(), 1);
     });
     assert_eq!(*observed.lock().unwrap(), 1);
-    let events = events.lock().unwrap();
-    let mut turn = events.iter().filter_map(|event| match event {
-        AppEvent::Message { conversation_id, message } if conversation_id == &id => Some(message),
-        _ => None,
-    });
-    assert!(turn.any(|message| message.role == Role::User && message.text == "try again"));
-    assert!(turn.any(|message| message.opening_session));
-    drop(events);
     app.shutdown();
 }
 
@@ -529,27 +521,5 @@ async fn only_a_send_from_the_screen_closes_the_persons_temporary_chat() {
         let _ = c.send(request(Some(&third), "from the person"), None);
         assert!(!c.convs.contains_key(&temporary), "the person's own send keeps one temporary chat at most");
     });
-    app.shutdown();
-}
-
-#[tokio::test]
-async fn send_admission_session_opening_ends_after_failure_or_stop() {
-    let dir = crate::workspace::TestRoot::new();
-    let (app, events) = engine(&dir);
-    for stop in [false, true] {
-        let id = seed(&app, Session::from_fn(|_| {}), &[("opening", &[])]);
-        app.with(|core| {
-            core.convs.get_mut(&id).unwrap().messages.last_mut().unwrap().opening_session = true;
-            if stop {
-                core.interrupt(&id, true);
-            } else {
-                core.fail_reply(&id, "opening", "error.conversationGone".into());
-            }
-            assert!(!core.convs[&id].messages.last().unwrap().opening_session);
-        });
-        assert!(events.lock().unwrap().iter().any(|event| matches!(event,
-            AppEvent::Message { conversation_id, message } if conversation_id == &id && message.id == "opening" && !message.opening_session
-        )));
-    }
     app.shutdown();
 }
