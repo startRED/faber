@@ -2056,7 +2056,8 @@ async fn research_plan_edit_approve_report(vendor: Vendor, area: Area) -> (suppo
         c.messages.last().is_some_and(|m| m.permissions.iter().flatten().any(|p| p.tool == "ExitPlanMode"))
     };
     let initial = until(&engine, &id, has_card).await;
-    assert_eq!(engine.settings().permissions, Some(Permissions::Plan));
+    assert_eq!(engine.access(&id), Permissions::Plan, "research plans in its own conversation (board F08)");
+    assert_eq!(engine.settings().permissions, Some(Permissions::Ask), "the default does not move");
     assert!(initial.messages[0].text.starts_with("/research "), "the person's command is kept unchanged");
     let reply = initial.messages.last().unwrap();
     let card = &reply.permissions.as_ref().unwrap()[0];
@@ -2072,7 +2073,7 @@ async fn research_plan_edit_approve_report(vendor: Vendor, area: Area) -> (suppo
     assert!(shown.contains("cold-weather battery tests"), "the edited plan reaches the same card");
     engine.approve_plan(&id, &reply.id, &card.request_id, Some(Permissions::Ask)).await.unwrap();
     let done = until(&engine, &id, |c| c.messages.len() == 6 && c.messages.last().is_some_and(|m| m.status == Some(Status::Done))).await;
-    assert_eq!(engine.settings().permissions, Some(Permissions::Ask));
+    assert_eq!(engine.access(&id), Permissions::Ask);
     let answer = done.messages.last().unwrap();
     assert!(answer.text.contains("[Test lab](https://example.org/tests)"));
     assert!(answer.text.contains("[Manufacturer](https://example.org/specs)"));
@@ -2206,6 +2207,7 @@ async fn research_retry_report_keeps_instructions(vendor: Vendor) {
     assert!(persona.contains("Sources list"), "Retry must keep the citation instruction for {vendor:?}");
     assert_eq!(retried.messages[4].wake, prompt.wake);
     assert_eq!(engine.settings().permissions, Some(Permissions::Ask), "Retry cannot loosen permissions");
+    assert_ne!(engine.access(&retried.id), Permissions::FullAccess, "nor the retried conversation's own level");
     assert!(retried.messages.last().unwrap().text.contains("[Test lab](https://example.org/tests)"));
     assert!(f.mismatches.lock().unwrap().is_empty(), "{:?}", f.mismatches.lock().unwrap());
     engine.shutdown();
@@ -5399,6 +5401,33 @@ async fn r140_a_turn_under_way_stops_when_the_mode_or_the_web_gets_stricter_and_
     }
 }
 
+/// Board F08: a conversation with its own level runs its CLI with that level while another runs the default for new
+/// conversations, which no conversation's level moves; a stored Accept edits still launches as Accept edits.
+#[tokio::test]
+async fn access_each_conversation_runs_its_own_level_and_the_others_the_default() {
+    let data = support::DataFolder::new();
+    let f = fake(fixture("claude", "chat"));
+    let (engine, mut rx) = engine(&data, Vendor::Claude, f.spawn.clone());
+    let runs = |at: usize, want: &str| {
+        let args = f.args.lock().unwrap();
+        assert!(args[at].windows(2).any(|a| a == ["--permission-mode", want]), "{want}: {:?}", args[at]);
+    };
+    let own = engine.send_with_access(ask(Area::Chat, SKY, choice("claude", Some("haiku"))), Some(Permissions::Ask)).unwrap();
+    finished(&mut rx, |_| {}).await;
+    runs(0, "default");
+    let other = engine.send(ask(Area::Chat, SKY, choice("claude", Some("haiku")))).unwrap();
+    finished(&mut rx, |_| {}).await;
+    runs(1, "bypassPermissions");
+    assert_eq!((engine.access(&own), engine.access(&other)), (Permissions::Ask, Permissions::FullAccess));
+    assert_eq!(engine.settings().permissions(), Permissions::FullAccess, "the default does not move");
+    engine.set_access(&other, Permissions::AcceptEdits).unwrap();
+    engine.send(SendRequest { conversation_id: Some(other.clone()), ..ask(Area::Chat, SKY, choice("claude", Some("haiku"))) }).unwrap();
+    finished(&mut rx, |_| {}).await;
+    runs(2, "acceptEdits");
+    assert_eq!(engine.access(&own), Permissions::Ask, "one conversation's level never reaches another");
+    engine.shutdown();
+}
+
 #[tokio::test]
 async fn r140_settings_that_cannot_be_read_ask_before_every_change_and_a_missing_file_keeps_full_access() {
     for (text, expected) in [
@@ -6811,7 +6840,8 @@ async fn r160_codex_plan_approval_resumes_under_the_selected_mode_and_starts_def
 
     engine.approve_plan(&id, &reply.id, &reply.permissions.as_ref().unwrap()[0].request_id, Some(Permissions::AcceptEdits)).await.unwrap();
     until(&engine, &id, |c| c.messages.iter().any(|m| m.text == "Started the approved work." && m.status != Some(Status::Streaming))).await;
-    assert_eq!(engine.state().settings.permissions, Some(Permissions::AcceptEdits));
+    assert_eq!(engine.access(&id), Permissions::AcceptEdits, "the approved level is the conversation's own (board F08)");
+    assert_eq!(engine.state().settings.permissions, Some(Permissions::Plan), "the default does not move");
     let messages = resumed.wire.messages();
     let resume = messages.iter().find(|m| m["method"] == "thread/resume").unwrap();
     assert!(resume["params"].get("sandbox").is_none());

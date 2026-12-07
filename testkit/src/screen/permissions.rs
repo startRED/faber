@@ -60,6 +60,14 @@ fn do_not_ask_text(ctx: &mut Ctx) -> Result {
     page.wait_visible(&css(".hint").has_text(&ask_body))?;
     ensure(page.count(&css(".hint").has_text(&dont_ask_body))? == 0, || "the old details are still on screen".into())?;
     pick_mode(page, 5)?;
+    // Making Full access the default asks once (board F08); nothing changes before the answer.
+    let asked = page.text_of("access.fullConfirm.default")?;
+    let confirm = css(".toast[role=alert]").has_text(&asked);
+    page.wait_visible(&confirm)?;
+    ensure(page.count(&css(".hint").has_text(&dont_ask_body))? == 0, || "Full access applied before the answer".into())?;
+    let yes = page.text_of("access.fullYes")?;
+    page.click(&confirm.clone().role("button", &yes).exact())?;
+    page.wait_gone(&confirm)?;
     page.wait_visible(&css(".hint").has_text(&dont_ask_body))?;
     ensure(page.count(&css(".hint").has_text(&ask_body))? == 0, || "the details of the other mode are still on screen".into())
 }

@@ -60,6 +60,8 @@ export const SHORTCUTS = {
   dictate: { group: 'message', label: 'keys.dictate', caps: ['ctrl', 'shift', 'Space'], ctrl: ' ', shift: true },
   search: { group: 'message', label: 'keys.search', caps: ['ctrl', 'R'], ctrl: 'r' },
   model: { group: 'message', label: 'composer.model', caps: ['ctrl', 'M'], ctrl: 'm' },
+  // The access chip beside it (board F08); with Shift, since Ctrl+A selects the text.
+  access: { group: 'message', label: 'access.title', caps: ['ctrl', 'shift', 'A'], ctrl: 'a', shift: true },
   // Faber's browser answers these itself while it has the focus (`siteKeyOf` on the screen, the shell's `site_key` on the
   // page, which is a native view the screen never hears keys from), so they carry no `ctrl`. Alt is printed Alt everywhere.
   siteNew: { group: 'browser', label: 'keys.siteNew', caps: ['ctrl', 'T'] },

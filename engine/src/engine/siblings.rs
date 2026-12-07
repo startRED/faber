@@ -659,7 +659,12 @@ impl Core {
         if let Some(work) = work.filter(|_| choice.vendor == "auto") {
             self.given.insert(id.clone(), work.asked());
         }
+        // An agent never starts a conversation looser than its own (board F08): a level of its own carries over, so a later
+        // default never reaches the child alone.
+        let own = self.convs.get(conv).is_some_and(|c| c.access.is_some());
+        let access = own.then(|| crate::model::Access::own(self.access(conv)));
         if let Some(c) = self.convs.get_mut(&id) {
+            c.access = access;
             c.started_by = Some(conv.to_string());
             c.delegated_skills = delegated;
             c.goal_fix = fix;
@@ -824,6 +829,14 @@ impl Core {
     }
 
     /// The project of the conversation that called, and the other conversation it names when that one is in the same project.
+    /// An agent never gets work done through a conversation that may do more than its own (board F08).
+    pub(super) fn not_looser(&self, conv: &str, id: &str) -> Result<(), &'static str> {
+        if self.access(id).strictness() < self.access(conv).strictness() {
+            return Err("that conversation has more access than this one, so only the person can send it work; ask the person instead");
+        }
+        Ok(())
+    }
+
     fn same_project(&mut self, conv: &str, id: &str) -> Result<String, &'static str> {
         let project = self.convs.get(conv).and_then(|c| c.project_id.clone()).ok_or("this conversation has no project")?;
         if id == conv {
@@ -1358,6 +1371,7 @@ Failure reason: {key}"
             return Err(GOAL_CAP);
         }
         self.same_project(conv, id)?;
+        self.not_looser(conv, id)?;
         let target = self.convs.get(id).ok_or("the conversation is gone")?;
         // A goal's fix works with what it started and with nothing else of the project: the day's money holds only what is counted.
         if self.convs.get(conv).is_some_and(|c| c.goal_fix.is_some())
@@ -1457,6 +1471,7 @@ impl Core {
     }
     pub(super) fn session_resume(&mut self, by: &str, id: &str, message: Option<&str>) -> Result<String, String> {
         self.own(by, id)?;
+        self.not_looser(by, id).map_err(str::to_string)?;
         if self.goal_out_of_money(by) {
             return Err(GOAL_CAP.into());
         }

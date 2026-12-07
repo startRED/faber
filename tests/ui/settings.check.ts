@@ -21,8 +21,9 @@ import { MovingTools } from '../../ui/MovingTools.tsx';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
 
 check('R107: Settings names Chat and Projects and discloses the shared default', () => {
-  ok(en['set.permissions'].includes('Chat'));
-  ok(en['set.permissions'].includes('Projects'));
+  ok(en['set.permissions'].includes('new conversations'), 'the row is the default each new conversation starts with');
+  ok(en['set.permissionsAskBody'].includes('Chat and Projects'));
+  ok(en['set.permissionsDontAskBody'].includes('Chat and Projects'));
   ok(en['set.chatFolderMore'].includes('first message'));
   ok(en['set.chatFolderMore'].includes('private folder'));
   ok(en['set.chatFolderMore'].includes('delete the conversation'));

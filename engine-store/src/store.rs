@@ -1486,6 +1486,7 @@ impl Store {
         for entry in files.filter(|e| e.path().extension().is_some_and(|x| x == "json")) {
             if let Some(mut c) = read::<Conversation>(&entry.path())
                 && c.allow_always.is_some()
+                && c.access.is_none()
                 && !loaded(&c.id)
             {
                 c.allow_always = None;

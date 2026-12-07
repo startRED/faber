@@ -119,6 +119,10 @@ pub fn check(
             Some(_) => return Err(BAD_ARGS),
         }
     }
+    // A conversation's own level is the person's alone, also the one a new conversation starts with (board F08).
+    if command == "send" && args.get("access").is_some_and(|access| !access.is_null()) {
+        return Err(PERSON_ONLY);
+    }
     let Caller::Agent { conversation } = caller else { return Ok(()) };
     match reach {
         Reach::Free => Ok(()),
@@ -142,7 +146,7 @@ pub fn check(
 /// The conversation a command names at `pointer`, walking object by object. A step that is present but not an object (a
 /// struct also decodes from an array, field by field, so the pointer would find nothing while the command still reads the
 /// value) or a name that is not text is refused; a name that is absent or null names no existing conversation.
-fn target_of<'a>(args: &'a Value, pointer: &str) -> Result<Option<&'a str>, &'static str> {
+pub(crate) fn target_of<'a>(args: &'a Value, pointer: &str) -> Result<Option<&'a str>, &'static str> {
     let mut at = args;
     for step in pointer.split('/').skip(1) {
         match at {

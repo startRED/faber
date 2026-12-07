@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
+mod access;
 mod answer;
 mod archive;
 mod aside;
@@ -186,6 +187,13 @@ pub enum AppEvent {
     /// A browse or live capture was kept; the open pane can refresh its picture history.
     SitePictures {
         conversation_id: String,
+    },
+    /// A conversation's own access level changed (board F08): the composer's chip shows it.
+    Access {
+        conversation_id: String,
+        level: Permissions,
+        /// False: it follows the default again, and `level` is the default.
+        own: bool,
     },
     /// How full a conversation's own agent's context is now (None: not known).
     Settings {
@@ -682,6 +690,8 @@ struct Core {
     boundary: HashMap<String, u32>,
     /// A new conversation still being typed: its CLI starts before the first message is sent.
     draft: Option<String>,
+    /// The level the screen picked for the new conversation being sent, taken by its first turn (`access.rs`).
+    new_access: Option<Permissions>,
     /// The conversation the screen showed last: it stays in memory (`evict.rs`).
     shown: Option<String>,
     /// What a conversation that left memory knew only there, given back when it is read again (`evict.rs`).
@@ -977,6 +987,7 @@ impl Engine {
                     links: None,
                     boundary: HashMap::new(),
                     draft: None,
+                    new_access: None,
                     shown: None,
                     evicted: HashMap::new(),
                     pending: HashMap::new(),
@@ -3130,7 +3141,7 @@ impl Core {
         if !c.allow_always.as_ref().is_some_and(|a| a.iter().any(|t| t == tool)) {
             return false;
         }
-        c.allow_always_epochs.get(tool) == self.store.settings().grants_epoch.as_ref()
+        c.allow_always_epochs.get(tool) == self.grants_epoch(conv).as_ref()
     }
 
     /// Keeps the merged settings, or fails with `error.settings.saveFailed` before anything live changes.
@@ -3212,10 +3223,14 @@ impl Core {
         }
         // A turn keeps the mode it started with until it ends, so moving to a stricter mode stops the turns under way (a turn
         // that began under a stricter mode keeps it; moving to a looser one does not touch it).
-        let stricter = to.strictness() > was.strictness() || settings.tuning().web.strictness() > before_tuning.web.strictness();
-        // A stricter mode never inherits what a looser one was told: every "Always allow" is forgotten.
+        // The default reaches only the conversations without a level of their own (board F08); web search reaches every one.
+        let web_stricter = settings.tuning().web.strictness() > before_tuning.web.strictness();
+        let stricter = to.strictness() > was.strictness() || web_stricter;
+        // A stricter mode never inherits what a looser one was told: every "Always allow" of the conversations that follow the
+        // default is forgotten. One with a level of its own keeps its grants, under its own epoch (board F08).
         if to.strictness() > was.strictness() {
-            let ids: Vec<String> = self.convs.iter().filter(|(_, c)| c.allow_always.is_some()).map(|(id, _)| id.clone()).collect();
+            let ids: Vec<String> =
+                self.convs.iter().filter(|(_, c)| c.allow_always.is_some() && c.access.is_none()).map(|(id, _)| id.clone()).collect();
             for id in ids {
                 if let Some(c) = self.convs.get_mut(&id) {
                     c.allow_always = None;
@@ -3226,32 +3241,12 @@ impl Core {
             self.store.clear_grants(&|id| self.convs.contains_key(id));
         }
         if stricter {
-            let active: Vec<String> = self
-                .live
-                .iter()
-                .filter(|(id, live)| {
-                    live.turn.as_ref().is_some_and(|turn| {
-                        self.convs
-                            .get(*id)
-                            .and_then(|c| c.messages.iter().find(|m| &m.id == turn))
-                            .is_some_and(|m| m.status == Some(Status::Streaming))
-                    })
-                })
-                .map(|(id, _)| id.clone())
-                .collect();
-            for id in active {
-                if let Some(live) = self.retire(&id) {
-                    live.session.interrupt();
-                    live.session.close();
-                    if let Some(message) =
-                        live.turn.as_ref().and_then(|turn| self.convs.get_mut(&id)?.messages.iter_mut().find(|m| &m.id == turn))
-                    {
-                        settle(message);
-                    }
-                    self.finish(&id, live.turn);
+            for id in self.streaming() {
+                if web_stricter || self.convs.get(&id).is_none_or(|c| c.access.is_none()) {
+                    self.stop_turn(&id);
                 }
             }
-            self.stop_helpers_for_settings(to, settings.tuning().web);
+            self.stop_helpers_for_access(settings.tuning().web);
         }
         // The blank conversation being typed was started with the old name; the next one starts with the new one.
         if settings.user_name != before.user_name {
@@ -4097,16 +4092,26 @@ impl Core {
                     }
                     // A plan's approval is always the person's, even in Full access or with a remembered grant.
                     let mut settings = self.store.settings();
-                    let current = self.live.get(conv).map_or(settings.permissions(), |l| l.permissions);
-                    let had_before = settings.before_plan.is_some();
-                    let before = settings.before_plan.take().filter(|m| !matches!(m, Permissions::Plan | Permissions::Isolated));
+                    let current = self.live.get(conv).map_or_else(|| self.access(conv), |l| l.permissions);
+                    // A conversation with its own level keeps its own history; the others keep the default's.
+                    let own = self.convs.get(conv).is_some_and(|c| c.access.is_some());
+                    let saved = if own {
+                        self.convs.get_mut(conv).and_then(|c| c.access.as_mut()?.before_plan.take())
+                    } else {
+                        settings.before_plan.take()
+                    };
+                    let before = saved.filter(|m| !matches!(m, Permissions::Plan | Permissions::Isolated));
                     let mode = if current == Permissions::Plan { before.unwrap_or(Permissions::Ask) } else { current };
                     // Consume the saved choice only once; agent-entered Plan always uses the session's current mode.
-                    if had_before {
-                        let _ = self.store.save_settings(&settings);
+                    if saved.is_some() {
+                        if own {
+                            self.save(conv);
+                        } else {
+                            let _ = self.store.save_settings(&settings);
+                        }
                     }
                     input["mode"] = serde_json::to_value(mode).unwrap_or_default();
-                    input["modeRevision"] = serde_json::to_value(&settings.permissions_revision).unwrap_or_default();
+                    input["modeRevision"] = serde_json::to_value(self.mode_revision(conv)).unwrap_or_default();
                     if input["plan"].as_str().is_some_and(|plan| {
                         !plan.is_empty() && self.convs.get(conv).and_then(|c| c.messages.last()).is_some_and(|m| m.text.contains(plan))
                     }) && let Some(fields) = input.as_object_mut()
@@ -4172,7 +4177,7 @@ impl Core {
                 if allowed {
                     return self.auto_answer(conv, vec![Permission { request_id, tool, input, asked_at: None, epoch: None }]);
                 }
-                let epoch = self.store.settings().grants_epoch;
+                let epoch = self.grants_epoch(conv);
                 let asked = question.then(|| request_id.clone());
                 if let Some(m) = self.turn(conv) {
                     m.permissions.get_or_insert_default().push(Permission { request_id, tool, input, asked_at: Some(now()), epoch });
@@ -5317,8 +5322,17 @@ impl Core {
         let auto = item.choice.vendor == "auto";
         // A turn Faber sends by itself (`by_itself.rs`) is never one the person picked: an AI billed per use is not spent on.
         let by_hand = !auto && item.wake.as_ref().is_none_or(|w| w.why == "wake.approvedPlan");
-        let route = if auto { self.next_route(id) } else { None };
-        let keep_antigravity = auto && self.auto_antigravity_ready();
+        // The level this turn runs (board F08): research moves it to Plan in the write below.
+        let level = if research::question(&item.text).is_some() { Permissions::Plan } else { self.access(id) };
+        let (fallback, route) = match auto.then(|| self.auto_picks(id, level, fallback.clone())) {
+            None => (fallback, None),
+            Some(Ok(picks)) => picks,
+            Some(Err(error)) => {
+                self.requeue(id, item);
+                return Err(error);
+            }
+        };
+        let keep_antigravity = auto && self.antigravity_ready_in(level);
         let point = self.rewind_steer(&item.id);
         let c = self.convs.get_mut(id).expect("checked above");
         let previous = (
@@ -5386,7 +5400,10 @@ impl Core {
         c.messages.push(question);
         c.messages.push(reply);
         c.updated_at = at;
+        let research = self.plan_research(id, &item.text);
+        let planned = research.is_some();
         if let Err(error) = self.try_save(id) {
+            self.undo_research(id, research);
             let c = self.convs.get_mut(id).expect("queued conversation exists");
             c.messages.truncate(previous.0);
             (c.choice, c.updated_at, c.stopped) = (previous.1, previous.2, previous.3);
@@ -5402,7 +5419,7 @@ impl Core {
         self.clear_older_plan_cards(id, &reply_id);
         self.list_changed();
         self.emit_message(id, &question_id);
-        if let Err(error) = self.prepare_research(&item.text) {
+        if let Err(error) = self.prepare_research(id, &item.text, planned) {
             self.halt(id, &reply_id, "reason.keepGoing.failed");
             self.fail_reply(id, &reply_id, error.clone());
             return Err(error);
@@ -5895,7 +5912,8 @@ impl Core {
         let pick = &resolved;
         let cli = self.opts.clis.get(&pick.vendor).cloned();
         let settings = self.store.settings();
-        let (permissions, tuning) = (settings.permissions(), settings.tuning());
+        // The conversation's own level, or the default for new conversations (board F08).
+        let (permissions, tuning) = (self.access(conv), settings.tuning());
         if pick.vendor == Vendor::Gemini && !permissions.supports_antigravity() {
             return Err("error.antigravity.permissions".into());
         }
@@ -6481,6 +6499,7 @@ impl Core {
             cost_base: BTreeMap::new(),
             allow_always: None,
             allow_always_epochs: BTreeMap::new(),
+            access: None,
             branch_of: None,
             started_by: None,
             delegated_skills: Vec::new(),
@@ -6597,8 +6616,14 @@ impl Core {
         };
         let at = now();
         let auto = req.choice.vendor == "auto";
-        let route = if auto { self.next_route(&id) } else { None };
-        let keep_antigravity = auto && self.auto_antigravity_ready();
+        // The level this turn runs (board F08): a new conversation's own, or research's Plan, both applied in the write below.
+        let level = match self.new_access.filter(|_| first) {
+            _ if research::question(&req.text).is_some() => Permissions::Plan,
+            Some(level) => level,
+            None => self.access(&id),
+        };
+        let (fallback, route) = if auto { self.auto_picks(&id, level, fallback)? } else { (fallback, None) };
+        let keep_antigravity = auto && self.antigravity_ready_in(level);
         let c = self.convs.get_mut(&id).ok_or("error.conversationGone")?;
         let previous = (c.messages.len(), c.title.clone(), c.choice.clone(), c.updated_at, c.stopped, c.copy.clone(), c.waiting_on.clone());
         let reopened = archive::reopen(c);
@@ -6666,6 +6691,10 @@ impl Core {
         }
         c.stopped = false;
         c.waiting_on = None;
+        let had_access = c.access.clone();
+        if first && let Some(level) = self.new_access {
+            c.access = Some(crate::model::Access::own(level));
+        }
         c.messages.push(question);
         c.messages.push(reply);
         c.updated_at = at;
@@ -6674,11 +6703,15 @@ impl Core {
         if let Some(plan) = self.copy_plan(&id) {
             self.name_copy(&id, &plan);
         }
+        let research = self.plan_research(&id, &req.text);
+        let planned = research.is_some();
         if let Err(error) = self.try_save(&id) {
+            self.undo_research(&id, research);
             let c = self.convs.get_mut(&id).expect("new turn's conversation exists");
             c.messages.truncate(previous.0);
             (c.title, c.choice, c.updated_at, c.stopped, c.copy) = (previous.1, previous.2, previous.3, previous.4, previous.5);
             c.waiting_on = previous.6;
+            c.access = had_access;
             archive::restore(c, reopened);
             if first {
                 self.draft = Some(id);
@@ -6694,7 +6727,7 @@ impl Core {
         self.list_changed();
         // An open conversation only grows through these events, so the question goes out as well as the answer.
         self.emit_message(&id, &question_id);
-        if let Err(error) = self.prepare_research(&req.text) {
+        if let Err(error) = self.prepare_research(&id, &req.text, planned) {
             // The intent is already durable: its reply fails, rather than asking the composer to resend it.
             self.given.remove(&id);
             self.halt(&id, &reply_id, "reason.keepGoing.failed");
@@ -6867,6 +6900,8 @@ impl Core {
         c.working_folder = source.working_folder.clone();
         // The offer was made on the way to these messages; a copy, retry or edit does not get a second one.
         c.bigger_offered = source.bigger_offered;
+        // A branch keeps the source's own level, never its grants (board F08).
+        c.access = source.access.as_ref().map(|a| crate::model::Access::own(a.level));
         c.messages = source.messages[..if here { at + 1 } else { at }]
             .iter()
             .cloned()
@@ -6975,6 +7010,12 @@ impl Core {
         }
         let Some(fallback) = self.fallback_model(&req.choice) else { return };
         let id = self.draft_for(&req);
+        let fallback = if req.choice.vendor == "auto" {
+            let Ok(fallback) = self.off_antigravity(self.access(&id), fallback) else { return };
+            fallback
+        } else {
+            fallback
+        };
         // A compaction runs without a turn; replacing its process would end it unheard.
         if self.live.get(&id).is_some_and(|l| l.turn.is_some()) || self.compacting(&id) || self.compacts.contains_key(&id) {
             return;
@@ -6983,7 +7024,9 @@ impl Core {
             // The route decides who answers a first message; until then only the router's own process gets ready.
             (true, Some(c)) if c.messages.is_empty() => return self.warm_router(),
             (true, Some(c)) => same_as_before(c, self.live.get(&id))
-                .filter(|p| self.opts.clis.contains_key(&p.vendor) && (p.vendor != Vendor::Gemini || self.auto_antigravity_ready()))
+                .filter(|p| {
+                    self.opts.clis.contains_key(&p.vendor) && (p.vendor != Vendor::Gemini || self.auto_antigravity_ready(Some(&id)))
+                })
                 .unwrap_or(fallback),
             _ => fallback,
         };
@@ -7008,7 +7051,8 @@ impl Core {
             self.kit_checks.remove(id);
             if let Some(cli) = self.opts.clis.get(&Vendor::Codex).cloned() {
                 let settings = self.store.settings();
-                let key = (Area::Chat, settings.user_hooks() && settings.permissions().guarded(), settings.permissions());
+                let access = self.access(id);
+                let key = (Area::Chat, settings.user_hooks() && access.guarded(), access);
                 if self.codex_prepared.get(id).is_none_or(|(old, _)| *old != key) {
                     self.release_codex_preparation(id);
                     self.tick += 1;

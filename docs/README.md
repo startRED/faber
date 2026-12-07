@@ -80,6 +80,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/audio-runtimes.md](design/audio-runtimes.md) | Pinned audio downloads, offline Python environments, GPU matching, licences and runtime recovery |
 | [design/settings.md](design/settings.md) | The Settings screen |
 | [design/permissions.md](design/permissions.md) | Permission choices and safeguards |
+| [design/access.md](design/access.md) | Each conversation's own access level: the chip, the default and how grants follow it |
 | [design/first-run.md](design/first-run.md) | The first run and the tutorial |
 | [design/project-skills.md](design/project-skills.md) | A project's own skills: what each AI's session gets, the trust record, the listing budget, what is not confirmed |
 | [design/tool-updates.md](design/tool-updates.md) | What a tool update broke: the line on its account card, the rows read from each tool's start report, when they run |

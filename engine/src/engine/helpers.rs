@@ -1138,11 +1138,12 @@ impl Core {
     }
 
     /// A helper may outlive its lead's reply. Retire sessions whose saved launch authority was narrowed.
-    pub(super) fn stop_helpers_for_settings(&mut self, permissions: Permissions, web: WebSearch) {
+    /// Each helper is held to its own conversation's level (board F08).
+    pub(super) fn stop_helpers_for_access(&mut self, web: WebSearch) {
         let stale: Vec<String> = self
             .helpers
             .iter()
-            .filter(|(_, h)| h.permissions.strictness() < permissions.strictness() || h.web.strictness() < web.strictness())
+            .filter(|(_, h)| h.permissions.strictness() < self.access(&h.conv).strictness() || h.web.strictness() < web.strictness())
             .map(|(call, _)| call.clone())
             .collect();
         for call in stale {

@@ -1603,6 +1603,10 @@ pub struct Conversation {
     /// stands only while the settings hold that same epoch.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub allow_always_epochs: BTreeMap<String, String>,
+    /// This conversation's own access level, set only by the person (board F08). None runs the default for new
+    /// conversations, `Settings::permissions`; a record saved before this field has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<Access>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_of: Option<BranchOf>,
     /// The conversation whose agent started this one with Faber's conversation tool (`crate::sibling`). Such a conversation
@@ -2222,6 +2226,33 @@ impl Dictation {
 /// The shells the terminal setting offers: `auto` is PowerShell 7 when installed, else Windows PowerShell, and the person's
 /// own shell elsewhere.
 pub const TERMINAL_SHELLS: [&str; 8] = ["auto", "pwsh", "powershell", "cmd", "bash", "zsh", "fish", "sh"];
+
+/// A conversation's own access level (board F08) and the tokens that work like the settings' own for it alone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Access {
+    pub level: Permissions,
+    /// Its own grants token, replaced when this conversation becomes stricter: its grants stand only under this one, never
+    /// the settings' (board F08). Always set: a level without one would accept a grant that carries none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<String>,
+    /// Replaced on every pick for this conversation: its plan card approves only under the revision it was shown with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    /// The level before the person chose Plan here, consumed by the next plan card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_plan: Option<Permissions>,
+    /// It followed the default before it moved to Plan: a plan approved at the default follows the default again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub was_default: bool,
+}
+
+impl Access {
+    /// A level of its own, with fresh tokens: no grant or plan card made before it counts under it.
+    pub fn own(level: Permissions) -> Self {
+        Access { level, epoch: Some(new_epoch()), revision: Some(new_epoch()), before_plan: None, was_default: false }
+    }
+}
 
 /// A fresh grants epoch: 244 random bits as hex.
 pub fn new_epoch() -> String {

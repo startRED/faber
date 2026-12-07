@@ -1193,6 +1193,9 @@ mod faber_tool {
             ("approve_credits", json!({"id": "c1", "turnId": "t1", "vendor": "claude"})),
             ("answer", json!({"id": "c1", "turnId": "t1", "requestId": "r1", "allow": true, "always": true})),
             ("save_settings", json!({"patch": {"permissions": "ask"}})),
+            // A conversation's own level, and the one a new conversation starts with, are the person's alone (board F08).
+            ("set_access", json!({"id": "c1", "level": "dontAsk"})),
+            ("set_access", json!({"id": "c1", "level": "ask"})),
             ("save_settings", json!({"patch": {"faberTrust": true}})),
             ("save_settings", json!({"patch": {"userHooks": true, "language": "de"}})),
             ("save_settings", json!({"patch": {"dictation": {"words": ["steer"], "model": "medium"}}})),
@@ -1205,6 +1208,9 @@ mod faber_tool {
         ] {
             assert_eq!(host.dispatch_as(&agent, command, args.clone()).await.unwrap_err().key, "error.reach.person", "{command} {args}");
         }
+        // An agent never sends through the table at all, so never with a level either.
+        let send = json!({"req": {"area": "chat", "text": "go", "choice": {"vendor": "auto"}}, "access": "dontAsk"});
+        assert!(host.dispatch_as(&agent, "send", send).await.is_err());
         assert!(lock(&host.asks).pending().is_empty());
         // The terminal is not the screen either: nothing of voice answers a person at a command line.
         for (command, args) in [
@@ -1215,6 +1221,11 @@ mod faber_tool {
             ("dictation_model_install", json!({"id": "base"})),
             ("dictation_model_remove", json!({"id": "base"})),
             ("save_settings", json!({"patch": {"dictation": {"language": "pt"}}})),
+            ("set_access", json!({"id": "c1", "level": "dontAsk"})),
+            (
+                "send",
+                json!({"req": {"conversationId": "c1", "area": "chat", "text": "go", "choice": {"vendor": "auto"}}, "access": "plan"}),
+            ),
         ] {
             assert_eq!(
                 host.dispatch_as(&Caller::Person, command, args.clone()).await.unwrap_err().key,
@@ -1272,6 +1283,49 @@ mod faber_tool {
         }
         set_mode(&host, Permissions::Ask);
         assert_eq!(host.dispatch_as(&agent, "show_panel", json!({"panel": "catalog"})).await.unwrap_err().key, "error.reach.ask");
+        host.engine.shutdown();
+    }
+
+    /// Reach follows the conversation's own level, not the default (board F08, R587): a conversation the person set to Ask keeps
+    /// the card while the default is Full access, and one set to Full access runs at once while the default asks.
+    #[tokio::test]
+    async fn reach_follows_the_conversation_s_own_level() {
+        use faber_engine::model::Permissions;
+        let (host, _dir) = host().await;
+        seed_replied(&host, "c1");
+        set_mode(&host, Permissions::FullAccess);
+        run_session(&host, "c1", Permissions::FullAccess);
+        let agent = Caller::Agent { conversation: Some("c1".into()) };
+        host.dispatch("set_access", json!({"id": "c1", "level": "ask"})).await.unwrap();
+        assert_eq!(host.dispatch_as(&agent, "show_panel", json!({"panel": "access"})).await.unwrap_err().key, "error.reach.ask");
+        set_mode(&host, Permissions::Ask);
+        host.dispatch("set_access", json!({"id": "c1", "level": "dontAsk"})).await.unwrap();
+        host.dispatch_as(&agent, "show_panel", json!({"panel": "access"})).await.unwrap();
+        assert_eq!(host.engine.settings().permissions(), Permissions::Ask, "the default did not move");
+        host.engine.shutdown();
+    }
+
+    /// Board F08: an agent in its own family still never drives a conversation with more access than its own; the looser
+    /// one may drive the stricter one.
+    #[tokio::test]
+    async fn an_agent_never_drives_a_looser_conversation_of_its_family() {
+        use faber_engine::model::Permissions;
+        let (host, _dir) = host().await;
+        seed_conversation(&host, "lead", None, None);
+        seed_conversation(&host, "child", Some("lead"), None);
+        set_mode(&host, Permissions::Ask);
+        host.dispatch("set_access", json!({"id": "lead", "level": "dontAsk"})).await.unwrap();
+        let child = Caller::Agent { conversation: Some("child".into()) };
+        let lead = Caller::Agent { conversation: Some("lead".into()) };
+        for (command, args) in [
+            ("clear_asides", json!({"id": "lead"})),
+            ("keep_going", json!({"id": "lead", "on": true})),
+            ("tell_helper", json!({"id": "lead", "callId": "x", "text": "go"})),
+        ] {
+            assert_eq!(host.dispatch_as(&child, command, args).await.unwrap_err().key, "error.reach.ask", "{command}");
+        }
+        host.dispatch_as(&lead, "clear_asides", json!({"id": "child"})).await.unwrap();
+        host.dispatch_as(&child, "clear_asides", json!({"id": "child"})).await.unwrap();
         host.engine.shutdown();
     }
 }

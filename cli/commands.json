@@ -667,6 +667,38 @@
     "reach": "person"
   },
   {
+    "name": "set_access",
+    "args": [
+      [
+        "id",
+        "String"
+      ],
+      [
+        "level",
+        "faber_engine::model::Permissions"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "level": {
+          "description": "faber_engine::model::Permissions JSON value",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "level"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "The person picked this conversation's access level (board F08): stricter stops its turn and revokes its grants."
+  },
+  {
     "name": "set_choice",
     "args": [
       [
@@ -1063,10 +1095,18 @@
       [
         "req",
         "SendRequest"
+      ],
+      [
+        "access",
+        "Option<faber_engine::model::Permissions>"
       ]
     ],
     "inputSchema": {
       "properties": {
+        "access": {
+          "description": "faber_engine::model::Permissions JSON value",
+          "type": "object"
+        },
         "req": {
           "description": "SendRequest JSON value",
           "type": "object"
@@ -1079,7 +1119,8 @@
     },
     "kind": "startsTurn",
     "reach": "own",
-    "conversation": "/req/conversationId"
+    "conversation": "/req/conversationId",
+    "about": "`access` is the level a new conversation starts with (board F08): only the screen sends one (`reach::check`)."
   },
   {
     "name": "cli_sessions",

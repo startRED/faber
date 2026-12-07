@@ -228,7 +228,7 @@ impl Core {
             Ok(card) => card,
             Err(text) => return refuse(self, false, text),
         };
-        let (turn, epoch) = (reply.id.clone(), self.store.settings().grants_epoch);
+        let (turn, epoch) = (reply.id.clone(), self.grants_epoch(conv));
         if let Some(c) = self.convs.get_mut(conv) {
             c.bigger_offered = true;
             if let Some(m) = c.messages.iter_mut().find(|m| m.id == turn) {
@@ -342,7 +342,7 @@ impl Core {
         }
         let store = self.catalog_store();
         let (plugin, runs_code) = (store.plugin_definition(&item.id).is_some(), store.requires_node(item));
-        let epoch = self.store.settings().grants_epoch;
+        let epoch = self.grants_epoch(conv);
         let turn_id = self.live.get(conv).and_then(|l| l.turn.clone());
         let mut input = toolbox::install_card(item, plugin, runs_code);
         if let Some(enabled) = enabled {
@@ -433,7 +433,7 @@ impl Core {
         }
         let tool = change_tool(enabled, remove);
         // Not in Plan, and not for a card made under a grants epoch that is gone: that answer lets only this install through.
-        let remember = allow && always && !plan && card.epoch == self.store.settings().grants_epoch;
+        let remember = allow && always && !plan && card.epoch == self.grants_epoch(conv);
         if remember && let Some(c) = self.convs.get_mut(conv) {
             let list = c.allow_always.get_or_insert_default();
             if !list.iter().any(|t| t == tool) {

@@ -314,6 +314,35 @@ async fn auto_routes_to_antigravity(only_antigravity: bool) {
     engine.shutdown();
 }
 
+/// Board F08: Auto's vendors follow the default, but a research turn runs in Plan, which Antigravity lacks: in a world whose
+/// default is Ask (Antigravity's own) it routes to another AI, never to Antigravity.
+#[tokio::test]
+async fn a_research_turn_in_a_default_ask_world_never_picks_antigravity() {
+    let dir = DataFolder::new();
+    let (spawn, _started) = support::pipes();
+    let engine = three_for_auto(&dir, spawn);
+    engine.save_settings(Settings { web_search: Some(faber_engine::model::WebSearch::Live), ..Settings::default() }).unwrap();
+    let id = send_auto(&engine, "/research Which batteries last longer?").unwrap();
+    support::until("the research turn is routed", || engine.open(&id).unwrap().messages.last().is_some_and(|m| m.vendor.is_some())).await;
+    let reply = engine.open(&id).unwrap().messages.last().cloned().unwrap();
+    assert_ne!(reply.vendor, Some(Vendor::Gemini), "{:?}", reply.reason);
+    assert_eq!(engine.access(&id), Permissions::Plan);
+    assert_eq!(engine.state().settings.permissions, Some(Permissions::Ask), "the default does not move");
+    engine.shutdown();
+}
+
+/// With Antigravity the only AI, a research turn has no AI for its Plan: the send says so, and nothing launches.
+#[tokio::test]
+async fn a_research_turn_with_only_antigravity_says_no_ai_can_run_at_its_level() {
+    let dir = DataFolder::new();
+    let (spawn, _started) = support::pipes();
+    let engine = three_for_auto(&dir, spawn);
+    engine.replace_clis([(Vendor::Gemini, Cli { command: "gemini".into(), prefix: vec![] })].into());
+    engine.save_settings(Settings { web_search: Some(faber_engine::model::WebSearch::Live), ..Settings::default() }).unwrap();
+    assert_eq!(send_auto(&engine, "/research Which batteries last longer?"), Err("error.access.noAi".into()));
+    engine.shutdown();
+}
+
 #[tokio::test]
 async fn auto_does_not_launch_antigravity_when_signed_out_or_out_of_quota() {
     for signed_out in [true, false] {

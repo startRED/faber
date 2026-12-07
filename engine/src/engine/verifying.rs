@@ -221,7 +221,7 @@ impl Core {
             return false;
         }
         let Some(reply_id) = turn_id else { return false };
-        let permissions = self.live.get(conv).map(|l| l.permissions).unwrap_or_else(|| self.store.settings().permissions());
+        let permissions = self.live.get(conv).map(|l| l.permissions).unwrap_or_else(|| self.access(conv));
         let (should_gate, root) = {
             let Some(c) = self.convs.get(conv) else { return false };
             if c.area != Area::Project

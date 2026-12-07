@@ -19,6 +19,7 @@ import {
   type Plan,
   type Project,
   type RunningItem,
+  type PermissionMode,
   type Settings as Saved,
   type Summary,
   type UpdateStatus,
@@ -819,6 +820,14 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (model.getAttribute('aria-expanded') === 'false') model.focus();
     return true;
   };
+  // The composer's access menu (Ctrl Shift A, board F08), opened by its own chip.
+  const openAccessMenu = () => {
+    const chip = [...document.querySelectorAll<HTMLButtonElement>('.composer .permission-chip .st-pick-btn')].find((button) => !button.disabled && button.checkVisibility());
+    if (!chip) return false;
+    if (chip.getAttribute('aria-expanded') !== 'true') chip.click();
+    chip.focus();
+    return true;
+  };
   /** The palette's shell actions follow their keys: they wait while Settings or the account cards replace the shell. */
   const paletteShell = () => !settingsOpen() && !setupOpen();
   const toggleSidebar = () => {
@@ -1319,6 +1328,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       }
       if (e.type === 'contextParts') heardParts(e.conversationId, e.parts);
       if (e.type === 'views') heardViews(e.conversationId, e.views);
+      if (e.type === 'access') setCurrent((c) => (c?.id === e.conversationId ? { ...c, access: e.own ? { level: e.level } : undefined } : c));
       if (e.type === 'plan') {
         if (opening.id === e.conversationId) planHeard.plan = { id: e.conversationId, plan: e.plan ?? undefined };
         setCurrent((c) => (c?.id === e.conversationId ? { ...c, plan: e.plan ?? undefined } : c));
@@ -1361,6 +1371,12 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       const inShell = !settingsOpen() && !setupOpen();
       if (pressed(e, 'model') && inShell && !catalogOpen() && !trapped() && !sideOverlay() && !e.defaultPrevented && !e.isComposing) {
         if (openModelMenu()) {
+          e.preventDefault();
+          return;
+        }
+      }
+      if (pressed(e, 'access') && inShell && !catalogOpen() && !trapped() && !sideOverlay() && !e.defaultPrevented && !e.isComposing) {
+        if (openAccessMenu()) {
           e.preventDefault();
           return;
         }
@@ -1639,6 +1655,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (echo) setPendingSends((sends) => new Map(sends).set(pendingKey, { draft: outgoing, known, echoed: true }));
     try {
       if (echo) setCurrent(echoed(open, outgoing.text, draft.images));
+      const draftKey = composerKey();
+      const access = !current()?.id && draftAccess()?.key === draftKey ? draftAccess()!.mode : undefined;
       const id = await api.send({
         conversationId: before?.id,
         area: at.area,
@@ -1647,7 +1665,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         images: draft.images,
         files: draft.files,
         choice: chosen,
-      });
+      }, access);
+      if (access && draftAccess()?.key === draftKey) setDraftAccess(undefined);
       const key = `faber.choice.${id}`;
       if (!privateChat) remember(key, place() === at ? picked() : recall<Choice>(key, chosen));
       accepted = true;
@@ -1735,18 +1754,26 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     }
   };
   // A stricter access or web-search choice stops the replies under way (the engine does it in the same save), so with any
-  // working it waits for one explicit answer instead of ending a long run without a word.
-  const [stopAsk, setStopAsk] = createSignal<{ answer: (yes: boolean) => void }>();
+  // working it waits for one explicit answer instead of ending a long run without a word. `live` counts what it would stop.
+  const [stopAsk, setStopAsk] = createSignal<{ live: () => number; answer: (yes: boolean) => void }>();
+  // Making Full access the default for new conversations asks once (board F08); a conversation's own chip asks in itself.
+  const [fullAsk, setFullAsk] = createSignal<(yes: boolean) => void>();
+  const defaultMode = (): PermissionMode => state().settings.permissions ?? 'dontAsk';
   const [savingSettings, setSavingSettings] = createSignal(0);
   // The save in flight shows "Saving" (not the wait for the stop question).
   const saving = (save: Promise<boolean>) => {
     setSavingSettings((count) => count + 1);
     return save.finally(() => setSavingSettings((count) => count - 1));
   };
-  const saveSettings = (patch: Saved): Promise<boolean> => {
+  const saveSettings = async (patch: Saved): Promise<boolean> => {
     stopAsk()?.answer(false);
+    fullAsk()?.(false);
+    if (patch.permissions === 'dontAsk' && defaultMode() !== 'dontAsk' && !(await new Promise<boolean>((done) => setFullAsk(() => (yes: boolean) => {
+      setFullAsk(undefined);
+      done(yes);
+    })))) return false;
     if (!liveTurns() || !stricterPick(patch, state().settings)) return saving(inTurn(() => persist(patch)));
-    return new Promise((done) => setStopAsk({ answer: (yes) => {
+    return new Promise((done) => setStopAsk({ live: liveTurns, answer: (yes) => {
       setStopAsk(undefined);
       // Judged again at the answer: what is saved now may already be as strict, and a reply may have ended meanwhile.
       done(yes && stricterPick(patch, state().settings) ? saving(inTurn(() => persist(patch))) : false);
@@ -1754,12 +1781,19 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   // Extension developer mode (R616) reaches the browser's bar and panel as saved; the panel's switch saves it like Settings.
   createEffect(() => setExtensionMode({ on: state().settings.extensionDevMode === true, save: (on) => saveSettings({ extensionDevMode: on }) }));
+  createEffect(() => {
+    const ask = fullAsk();
+    if (!ask) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') ask(false); };
+    window.addEventListener('keydown', key);
+    onCleanup(() => window.removeEventListener('keydown', key));
+  });
   // The question is for the moment it was asked: Escape or leaving Settings keeps things as they were, and with nothing left
   // to stop the choice simply applies.
   createEffect(() => {
     const ask = stopAsk();
     if (!ask) return;
-    if (!liveTurns()) return ask.answer(true);
+    if (!ask.live()) return ask.answer(true);
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') ask.answer(false); };
     window.addEventListener('keydown', key);
     onCleanup(() => window.removeEventListener('keydown', key));
@@ -1944,6 +1978,36 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   );
   const restartForUpdate = () => void api.updateRestart().catch((err) => setSaveError(failureText(err)));
   const composerKey = () => place().id ?? `new-${area()}-${projectId() ?? ''}`;
+  // Board F08: the access chip is this conversation's own level; a new conversation keeps its pick until its first send.
+  const [draftAccess, setDraftAccess] = createSignal<{ key: string; mode: PermissionMode }>();
+  const openConversation = () => (place().id && current()?.id === place().id ? current() : undefined);
+  const accessMode = (): PermissionMode => place().id
+    ? openConversation()?.access?.level ?? defaultMode()
+    : draftAccess()?.key === composerKey() ? draftAccess()!.mode : defaultMode();
+  const pickAccess = async (mode: PermissionMode): Promise<boolean> => {
+    if (!place().id) {
+      setDraftAccess({ key: composerKey(), mode });
+      return true;
+    }
+    const open = openConversation();
+    if (!open) return false;
+    // A stricter level stops this conversation's reply under way, so it asks first, as the default does.
+    if (composerRunning() && stricterPick({ permissions: mode }, { permissions: accessMode() })) {
+      stopAsk()?.answer(false);
+      const yes = await new Promise<boolean>((done) => setStopAsk({ live: () => (composerRunning() ? 1 : 0), answer: (yes) => {
+        setStopAsk(undefined);
+        done(yes);
+      } }));
+      if (!yes) return false;
+    }
+    return saving(api.setAccess(open.id, mode).then((level) => {
+      setCurrent((c) => (c?.id === open.id ? { ...c, access: { level } } : c));
+      return true;
+    }, (err) => {
+      setSaveError(failureText(err));
+      return false;
+    }));
+  };
   const title = () => state().conversations.find((c) => c.id === place().id)?.title ?? current()?.title;
   const composerAutoReply = createMemo(() => autoDecision(current()?.messages.findLast((message) => message.role === 'assistant')));
   const composerRunning = createMemo(() => current()?.messages.findLast((message) => message.role === 'assistant' && message.status === 'streaming'));
@@ -1961,10 +2025,10 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
           openAccounts: openSetup, checkAccounts: checkComposerAccounts,
         }}
         onChoice={pickChoice}
-        mode={state().settings.permissions ?? 'dontAsk'}
-        onMode={(permissions) => {
-          void saveSettings({ permissions });
-        }}
+        mode={accessMode()}
+        onMode={pickAccess}
+        defaultMode={defaultMode()}
+        accessNote={picked().vendor === 'gemini' && accessMode() !== 'ask' && accessMode() !== 'dontAsk' ? t('access.antigravity') : undefined}
         onSettings={() => openSettings('access')}
         busy={busy() && !loading()}
         helpers={helpersAtWork(current()?.messages)}
@@ -2311,9 +2375,18 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       <Show when={stopAsk()}>
         {(ask) => (
           <div class="toast" role="alert">
-            <span>{t('access.stopAsk', { n: liveTurns() })}</span>
+            <span>{t('access.stopAsk', { n: ask().live() })}</span>
             <button type="button" class="toast-retry" onClick={() => ask().answer(false)}>{t('access.stopKeep')}</button>
             <button type="button" class="toast-retry" onClick={() => ask().answer(true)}>{t('access.stopApply')}</button>
+          </div>
+        )}
+      </Show>
+      <Show when={fullAsk()}>
+        {(ask) => (
+          <div class="toast" role="alert">
+            <span>{t('access.fullConfirm.default')}</span>
+            <button type="button" class="toast-retry" onClick={() => ask()(false)}>{t('access.stopKeep')}</button>
+            <button type="button" class="toast-retry" onClick={() => ask()(true)}>{t('access.fullYes')}</button>
           </div>
         )}
       </Show>

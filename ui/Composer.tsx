@@ -3,7 +3,7 @@ import { microphone, type Capture } from './capture.ts';
 import { buildHints, createVoice, fileNames, insertSpoken, normalizeSpoken, type Recogniser } from './dictation.ts';
 import { engineRecogniser, MicButton, primeVoice, VoiceNotice, VoiceStrip, voiceDevice } from './Voice.tsx';
 import { batch, createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show } from 'solid-js';
-import { DEFAULT_EFFORT, type Choice, type Command, type Mention, PERMISSION_MODES, type PermissionMode, type Vendor } from './api.ts';
+import { accessChoices, DEFAULT_EFFORT, type Choice, type Command, type Mention, PERMISSION_MODES, type PermissionMode, type Vendor } from './api.ts';
 import { Ghost } from './Ghost.tsx';
 import { Icon } from './Glyphs.tsx';
 import { failureText, t } from './i18n.ts';
@@ -31,11 +31,15 @@ interface Props {
   choice: Choice;
   modelContext?: Parameters<typeof ModelMenu>[0]['conversation'];
   onChoice: (choice: Choice) => void;
-  /** The permission mode of Chat, and what picks another. Chat only: a project composer passes neither and shows no chip. */
+  /** This conversation's access level (board F08), and what picks another. A composer that passes neither shows no chip. */
   mode?: PermissionMode;
   onMode?: (mode: PermissionMode) => unknown;
-  /** Opens the Settings page of the permission mode, from the footer of the access menu. */
+  /** The default for new conversations, named in the footer of the access menu. */
+  defaultMode?: PermissionMode;
+  /** Changes that default, from the footer of the access menu ("Change default"). */
   onSettings?: () => void;
+  /** Why the chosen level does not run as named (Antigravity runs only Ask for everything and Full access). */
+  accessNote?: string;
   busy: boolean;
   /** Subagents and helpers at work in the reply under way: Stop asks first, since it ends them too. */
   helpers?: number;
@@ -183,22 +187,50 @@ export function StopAsk(props: { helpers: number; onStop: () => void; onKeep: ()
   );
 }
 
-/** The conversation's mode picker: every surface uses the same choices and their one-line meanings. */
-export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: PermissionMode) => unknown; modes?: readonly PermissionMode[]; caption?: string; disabled?: boolean; onSettings?: () => void }) {
+/** The mode picker. In the composer (with `onSettings`) it is this conversation's access (board F08): four levels, a stored
+ * Accept edits kept while chosen, Full access confirmed when turned on, and a footer naming the default for new
+ * conversations. Elsewhere (the plan card) it lists the modes it is given. */
+export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: PermissionMode) => unknown; modes?: readonly PermissionMode[]; caption?: string; disabled?: boolean; onSettings?: () => void; defaultMode?: PermissionMode; note?: string }) {
   const id = createUniqueId();
+  const access = () => !props.caption && !!props.onSettings;
+  const name = (m: PermissionMode) => t(access() ? `access.level.${m}` : `set.permissions.${m}`);
+  const line = (m: PermissionMode) => t(access() ? `access.level.${m}.line` : `set.permissions.${m}.line`);
+  const choices = () => props.modes ?? (access() ? accessChoices(props.mode) : PERMISSION_MODES);
+  // Full access asks once per change; the chip shows it while the question is open and goes back if the answer is no.
+  const [confirm, setConfirm] = createSignal<(yes: boolean) => void>();
+  const pick = (m: PermissionMode) => {
+    if (!access() || m !== 'dontAsk' || props.mode === 'dontAsk') return props.onMode(m);
+    return new Promise<unknown>((done) => setConfirm(() => (yes: boolean) => {
+      setConfirm(undefined);
+      done(yes ? props.onMode(m) : false);
+    }));
+  };
+  onCleanup(() => confirm()?.(false));
   return (
-    <div class="permission-chip" data-mode={props.mode} title={t(`set.permissions.${props.mode}.line`)}>
+    <div class="permission-chip" data-mode={props.mode} title={props.note ?? line(props.mode)}>
       <Show when={props.caption}><span>{props.caption}</span></Show>
-      <PickMenu id={id} label={props.caption ?? t('composer.mode')} value={props.mode}
-        options={(props.modes ?? (props.caption ? PERMISSION_MODES : ACCESS_ORDER)).map((m): [PermissionMode, string, string] => [m, t(`set.permissions.${m}`), t(`set.permissions.${m}.line`)])}
-        onPick={props.onMode} disabled={props.disabled} compact
-        header={props.caption || !props.onSettings ? undefined : t('access.title')}
-        footer={props.caption || !props.onSettings ? undefined : { text: t('access.applies'), action: t('settings.open'), onAction: props.onSettings }} />
+      <PickMenu id={id} label={props.caption ?? (access() ? t('access.title') : t('composer.mode'))} value={props.mode}
+        options={choices().map((m): [PermissionMode, string, string] => [m, name(m), line(m)])}
+        onPick={pick} disabled={props.disabled || !!confirm()} compact
+        header={access() ? t('access.title') : undefined}
+        footer={access() ? { text: t('access.default', { level: name(props.defaultMode ?? 'dontAsk') }), action: t('access.changeDefault'), onAction: props.onSettings! } : undefined} />
+      <Show when={confirm()}>
+        {(answer) => (
+          <div class="stop-ask access-confirm" role="alertdialog" aria-label={t('access.level.dontAsk')} aria-describedby={`${id}-confirm`} on:keydown={(e) => {
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            e.stopPropagation();
+            answer()(false);
+          }}>
+            <span id={`${id}-confirm`}>{t('access.fullConfirm.conversation', { level: name(props.defaultMode ?? 'dontAsk') })}</span>
+            <button type="button" class="send stop" onClick={() => answer()(true)}>{t('access.fullYes')}</button>
+            <button type="button" class="send" ref={(el) => queueMicrotask(() => el.focus())} onClick={() => answer()(false)}>{t('access.stopKeep')}</button>
+          </div>
+        )}
+      </Show>
     </div>
   );
 }
-
-const ACCESS_ORDER: PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'dontAsk'];
 
 export function Composer(props: Props) {
   const [draft, setDraft] = createSignal<Draft>({ ...EMPTY, text: props.draftKey ? kept(props.draftKey) : '' });
@@ -1086,7 +1118,7 @@ export function Composer(props: Props) {
           warmed = false;
         }} />
         <Show when={props.mode && props.onMode}>
-          <PermissionChip mode={props.mode!} onMode={props.onMode!} onSettings={props.onSettings} disabled={props.savingMode} />
+          <PermissionChip mode={props.mode!} onMode={props.onMode!} onSettings={props.onSettings} defaultMode={props.defaultMode} note={props.accessNote} disabled={props.savingMode} />
           <Show when={props.savingMode}><span class="note" role="status">{t('feedback.saving')}</span></Show>
         </Show>
         <Show when={props.keepGoing !== undefined && props.onKeepGoing}>

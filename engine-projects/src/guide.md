@@ -28,7 +28,7 @@ Open with Ctrl+, or the sidebar's "Settings" gear; Esc goes back. Groups: Prefer
 - "General": "Language", "Your name", "Do you already use AI?", "Tutorial" with "Watch again", "Chat working folder" (when opened from Chat), "Resume interrupted work when Faber opens", "Receive previews", and on Windows "Keep the computer awake while Faber works" and "Start Faber when I sign in".
 - "Appearance": "Look" has six looks, plus "Accent color", "Text size", "Motion", background, spacing, corners and fonts. Nothing applies until "Use this look"; "Back to default" restores it; "Look file" saves or opens a theme.
 - "AI and models": a row per AI with its state and quota; its button shows the plan and 5-hour and 7-day quota bars with reset times; "Manage accounts" connects or installs an AI. Also "Default model" for new conversations, "Reply style", "Stronger AI if stuck", and "Reasoning summary" (Codex only).
-- "Access and security": "Permissions for Chat and Projects" (same as "Permission mode"), "Web search", "Projects run my automatic actions" and "Full trust for Faber’s own setup" (off: catalog installs ask first; never sends, publishes, pays or deletes).
+- "Access and security": "Default access for new conversations", "Web search", "Projects run my automatic actions" and "Full trust for Faber’s own setup" (off: catalog installs ask first; never sends, publishes, pays or deletes).
 - "Browser": "Blocked sites" (never opened), "Developer mode" for extensions (off) and "Reload on save".
 - "Terminal": "Shell", "Text size", "Scrollback".
 - "Projects and Git": each project's "Checks" and "A separate copy for each conversation".
@@ -36,7 +36,7 @@ Open with Ctrl+, or the sidebar's "Settings" gear; Esc goes back. Groups: Prefer
 - "Voice": language, microphone, speech models, your words. Local.
 - "Privacy": "Let the AI see other windows" (off; only the person turns it on) and "Kept out of reach"; AI tool logins are never read.
 
-Permission modes: "Ask" (every change waits for OK), "Accept edits" (edits run, commands may ask), "Plan" (plans, changes wait), "Auto" (the AI's own reviewer approves safe actions), "Full access" (the default: no cards, the whole computer). A change applies from the next message. "Reply style" has four choices, one in your own words. "Web search" is "Off" or "Live" (Codex also has a cached copy).
+Permission modes: "Ask" (each change waits for OK), "Accept edits" (edits run, commands ask), "Plan" (plans, changes wait), "Auto" (the AI's reviewer approves safe actions), "Full access" (default: no cards, whole computer). Changes apply next message. "Reply style" has four choices, one in your own words. "Web search" is "Off" or "Live" (Codex also has a cached copy).
 
 ## Catalog
 Filters: "All", "Skills", "Tool servers", "Installed". Open a card and use "Install", "Remove" (with "Undo") and the "Available to agents" switch. The agent picks an installed skill when the task fits; nothing updates itself. Tool servers need Node.js and run only in "Full access".
@@ -45,7 +45,7 @@ Filters: "All", "Skills", "Tool servers", "Installed". Open a card and use "Inst
 Auto chooses among the three accounts by quota left and may move up once when a harder message follows an easy first one (a greeting). Out of included quota, a card offers the other subscription, waiting, or paid credits if the person agrees. Faber updates itself, then shows what's new.
 
 ## Keys
-Ctrl+N new conversation; Ctrl+K search and commands; Ctrl+F find; Ctrl+, Settings; Ctrl+. running list; Ctrl+; quick question; Ctrl+Shift+D changes; Ctrl+Shift+B Faber's browser; Ctrl+Shift+Space dictate (hold or tap); Ctrl+1, Ctrl+2, Ctrl+3 Chat, Projects, Catalog; Ctrl+M model menu; Alt+Up, Alt+Down other conversation; Ctrl+B focus mode (hides the side columns); Shift+F10 menu of what has focus; ? lists them outside a text box. Browser tabs: Ctrl+T new, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1–9 switch, Ctrl+L address. Ctrl is Strg in German and Command on a Mac.
+Ctrl+N new conversation; Ctrl+K search and commands; Ctrl+F find; Ctrl+, Settings; Ctrl+. running list; Ctrl+; quick question; Ctrl+Shift+D changes; Ctrl+Shift+B Faber's browser; Ctrl+Shift+Space dictate (hold or tap); Ctrl+1, Ctrl+2, Ctrl+3 Chat, Projects, Catalog; Ctrl+M model menu; Ctrl+Shift+A access; Alt+Up, Alt+Down other conversation; Ctrl+B focus mode (hides the side columns); Shift+F10 menu of what has focus; ? lists them outside a text box. Browser tabs: Ctrl+T new, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1–9 switch, Ctrl+L address. Ctrl is Strg in German and Command on a Mac.
 
 ## What Faber does not do
 No Faber account, cloud sync, admin feature, help page (ask here) or phone app. History stays on this PC; telemetry is off. Antigravity answers in Ask and Full access; Auto uses it with a confirmed subscription and quota left.
@@ -101,7 +101,7 @@ Watch again | Ver de novo | Ver de nuevo | Revoir | Noch einmal ansehen
 Keyboard shortcuts | Atalhos de teclado | Atajos de teclado | Raccourcis clavier | Tastenkürzel
 Shortcuts | Atalhos | Atajos | Raccourcis | Tastenkürzel
 Default model | Modelo padrão | Modelo predeterminado | Modèle par défaut | Standardmodell
-Permissions for Chat and Projects | Permissões no Chat e em Projetos | Permisos para Chat y Proyectos | Autorisations du Chat et des Projets | Berechtigungen für Chat und Projekte
+Default access for new conversations | Acesso padrão das novas conversas | Acceso por defecto de las conversaciones nuevas | Accès par défaut des nouvelles conversations | Standardzugriff für neue Unterhaltungen
 Web search | Busca na web | Búsqueda web | Recherche web | Websuche
 Reply style | Estilo das respostas | Estilo de respuesta | Style des réponses | Antwortstil
 Projects run my automatic actions | Os projetos rodam minhas ações automáticas | Los proyectos ejecutan mis acciones automáticas | Les projets exécutent mes actions automatiques | Projekte führen meine automatischen Aktionen aus

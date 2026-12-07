@@ -2,10 +2,9 @@
 
 How the Settings and composer permission choices behave.
 
-The composer lists Plan, Ask, Accept edits, Auto and Full access with icons, their existing descriptions and a check
-on the current choice. This is the same shared setting as before. The composer shows the pending choice while settings
-save and restores the saved choice if the engine refuses it. The default, provider-specific limits and approval rules
-still come from the engine; the plan approval card still offers only the modes allowed there.
+Access is per conversation (board F08, R617): the chip sets a conversation's own level and `Settings.permissions` is the
+default for new ones. How each reader takes the effective level, and how grants and stricter moves work, is in
+[access.md](access.md).
 
 Readable cards keep the original request in a disclosure. Commands preserve argument boundaries and network requests show their destination; edits show proposed changed lines from the shared change reader, including all lines for assistive technology. Connected tools show the server, tool and the first 1,000 characters of arguments, with a marker and full details when longer. Direction and control characters are shown as code points throughout the request. Codex reason and working folder are retained. Native controls keep keyboard order and readable content stays still.
 
@@ -93,8 +92,11 @@ that only mentions the name, as in a commit message, is refused too.
   a successful project command and denied computed-path reads/writes of both approval records through real aliases.
   No control, layout or motion changes.
 
-  Rules that hold in every mode: Plan never takes a remembered "Always allow" and remembers none. Moving to a stricter mode
-  stops a running turn and revokes every remembered grant. The revocation is a new random token, `grantsEpoch`, written in the
+  Rules that hold in every mode: Plan never takes a remembered "Always allow" and remembers none. Moving a conversation to a
+  stricter level stops that conversation's running turn and its helpers and revokes that conversation's grants, in the
+  same write as the level: the conversation's own token (`access.epoch`) is replaced, and a conversation with a level of
+  its own carries only its own tokens, so a grant made under the old one never counts again (board F08). Moving the default to a stricter mode stops
+  the running turns of the conversations that follow it and revokes their grants; one with its own level keeps both. The revocation is a new random token, `grantsEpoch`, written in the
   same settings save that changes the mode; each grant carries the token that was current when it was made (`allowAlwaysEpochs`),
   and it stands only while the settings hold that same token, on every check and after every restart. No clock is involved. A
   grant with no token (an older install) stands only while the settings have never held one. The conversation files are also

@@ -317,6 +317,7 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
             {([v, text, line], i) => (
               <div
                 class="st-menu-opt"
+                data-value={v}
                 id={`${props.id}-opt-${i()}`}
                 role="option"
                 aria-selected={v === chosen()}

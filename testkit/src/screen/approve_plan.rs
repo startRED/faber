@@ -82,8 +82,11 @@ fn run(ctx: &mut Ctx, codex: bool, stop: bool) -> Result {
         page.wait_visible(&css("article .plan-approval .md li").has_text("Inspect the parser."))?;
         page.wait_visible(&css("article .plan-approval .md li").has_text("Add the check."))?;
     }
-    let mode = page.labelled("composer.mode")?;
-    same(page.eval("document.querySelector('.composer .mode').textContent.trim()")?.as_str(), Some("Plan"), "still planning")?;
+    let mode = page.labelled("access.title")?;
+    // The composer names this conversation's own level (board F08); the plan card keeps the mode names.
+    let (planning, asking) = (page.text_of("access.level.plan")?, page.text_of("access.level.ask")?);
+    let composer_is = |label: &str| format!("document.querySelector('.composer .mode').textContent.trim() === {}", json!(label));
+    same(page.eval("document.querySelector('.composer .mode').textContent.trim()")?.as_str(), Some(planning.as_str()), "still planning")?;
     ensure(
         !page.eval("document.querySelector('article').textContent.includes('Started the approved work.')")?.as_bool().unwrap_or(true),
         || "work started before approval".into(),
@@ -102,7 +105,7 @@ fn run(ctx: &mut Ctx, codex: bool, stop: bool) -> Result {
     std::fs::copy(ctx.paths.fixtures.join(vendor).join("approve-plan-run.jsonl"), &recorded).map_err(|e| e.to_string())?;
     let approve = page.text_of("ask.plan.approve")?;
     page.click(&card.clone().role("button", &approve).exact())?;
-    page.wait_for("the composer mode to change", "document.querySelector('.composer .mode').textContent.trim() === 'Ask'")?;
+    page.wait_for("the composer mode to change", &composer_is(&asking))?;
     if stop {
         page.wait_gone(&card)?;
         let cancel = css(".composer button.stop");
@@ -137,5 +140,5 @@ fn run(ctx: &mut Ctx, codex: bool, stop: bool) -> Result {
     // The composer still offers the same value after a reload of the saved conversation.
     page.cdp.call("Page.reload", json!({}))?;
     page.wait_visible(&mode)?;
-    page.wait_for("the saved mode", "document.querySelector('.composer .mode').textContent.trim() === 'Ask'")
+    page.wait_for("the saved mode", &composer_is(&asking))
 }

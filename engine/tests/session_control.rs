@@ -452,3 +452,68 @@ async fn a_start_under_auto_takes_a_model_an_effort_or_the_stated_work() {
     assert_eq!(choice.effort.map(|e| e.name()), reply.acts[0].params.get("effort").map(String::as_str));
     engine.shutdown();
 }
+
+/// Board F08: what an agent starts is never looser than its conversation. A child takes the parent's own level whenever the
+/// parent has one, and a parent made stricter makes its looser children as strict.
+#[tokio::test]
+async fn a_child_follows_its_parent_s_own_level_and_a_stricter_parent_tightens_it() {
+    use faber_engine::model::Permissions;
+    let data = support::DataFolder::new();
+    let (spawn, _made) = support::pipes();
+    let opts = EngineOptions {
+        data_dir: data.path().into(),
+        #[cfg(windows)]
+        chat_dir: data.chat_path().into(),
+        clis: BTreeMap::from([(Vendor::Claude, Cli { command: "claude".into(), prefix: vec![] })]),
+        spawn,
+        windows: false,
+        claude_env_billed: false,
+        max_warm: 3,
+        idle: Duration::from_secs(120),
+        runtime: tokio::runtime::Handle::current(),
+        ask: None,
+    };
+    let engine = Engine::new(opts, Arc::new(|_| {})).unwrap();
+    engine.note_account_events(
+        Vendor::Claude,
+        vec![faber_engine::events::EngineEvent::Signals(faber_engine::signals::Signals {
+            billing: Some(faber_engine::budget::Billing::Subscription),
+            ..Default::default()
+        })],
+    );
+    let project = engine.add_project(&data.path().to_string_lossy()).unwrap();
+    let parent = engine
+        .send(SendRequest {
+            conversation_id: None,
+            area: Area::Project,
+            project_id: Some(project.id),
+            text: "Lead".into(),
+            images: vec![],
+            files: vec![],
+            choice: Choice { vendor: "claude".into(), model: Some("haiku".into()), effort: None },
+        })
+        .unwrap();
+    let new = || NewSession {
+        title: "Requested".into(),
+        brief: "Do it".into(),
+        ai: Ai::Same,
+        model: None,
+        effort: None,
+        work: None,
+        skills: vec![],
+        keep_going: false,
+        step: None,
+    };
+    let own = |id: &str| engine.open(id).unwrap().access.map(|a| a.level);
+    assert_eq!(engine.access(&parent), Permissions::FullAccess, "the default");
+    let first = engine.session_start(&parent, new()).unwrap();
+    assert_eq!(own(&first), None, "a parent on the default starts a child on the default");
+    engine.set_access(&parent, Permissions::Ask).unwrap();
+    assert_eq!(own(&first), Some(Permissions::Ask), "a stricter parent tightens its looser child");
+    engine.set_access(&parent, Permissions::FullAccess).unwrap();
+    assert_eq!(own(&first), Some(Permissions::Ask), "a looser parent never loosens a child");
+    let second = engine.session_start(&parent, new()).unwrap();
+    assert_eq!(own(&second), Some(Permissions::FullAccess), "the parent's own level carries over, even the default's");
+    assert!(engine.open(&second).unwrap().access.unwrap().epoch.is_some(), "with a grants token of its own");
+    engine.shutdown();
+}

@@ -68,7 +68,7 @@ impl Engine {
                 c.drain(conv);
                 return Ok(());
             }
-            if revision != Some(serde_json::json!(c.store.settings().permissions_revision)) {
+            if revision != Some(serde_json::json!(c.mode_revision(conv))) {
                 return Err("error.permission.planChanged".into());
             }
             c.check_plan_send(conv)?;
@@ -89,8 +89,13 @@ impl Engine {
                 m.permissions = None;
                 m.finished_at.get_or_insert_with(now);
             }
-            // The closing turn still reports its counters through the ordinary Done event.
-            if let Err(why) = c.save_settings(Settings { permissions: mode, ..Settings::default() }) {
+            // The closing turn still reports its counters through the ordinary Done event. The approved level is this
+            // conversation's own (board F08); the default for new conversations does not move.
+            // A conversation that followed the default before Plan follows it again when the plan is approved at the default.
+            let level = mode.unwrap_or(Permissions::Ask);
+            let back = c.convs.get(conv).and_then(|x| x.access.as_ref()).is_some_and(|a| a.was_default)
+                && level == c.store.settings().permissions();
+            if let Err(why) = c.set_level(conv, (!back).then_some(level)) {
                 if let Some(m) = c.convs.get_mut(conv).and_then(|c| c.messages.last_mut()) {
                     m.error = Some(why.clone());
                 }
@@ -258,7 +263,7 @@ impl Core {
             && tool != "AskUserQuestion"
             && tool != "ExitPlanMode"
             && live.permissions != Permissions::Plan
-            && epoch == self.store.settings().grants_epoch;
+            && epoch == self.grants_epoch(conv);
         let others = waiting
             .iter()
             .filter(|p| allow && always && p.tool == tool && p.request_id != request_id && self.plan_allows(conv, &p.tool, &p.input));
@@ -285,6 +290,7 @@ impl Core {
         results: &[(String, Option<Delivery>)],
     ) -> Result<(), String> {
         self.live.get(conv).filter(|l| l.sid == sid && l.turn.as_deref() == Some(turn_id)).ok_or(STALE)?;
+        let current = self.grants_epoch(conv);
         let c = self.convs.get_mut(conv).ok_or(STALE)?;
         let reply = c.messages.iter_mut().find(|m| m.id == turn_id).ok_or(STALE)?;
         let clicked = results.first().and_then(|r| r.1);
@@ -297,7 +303,7 @@ impl Core {
         }
         // The grants epoch changed while the card waited (a stricter mode, or settings that were unreadable): this answer lets the
         // one request through and remembers nothing.
-        let remember = remember.is_some_and(|epoch| epoch == self.store.settings().grants_epoch);
+        let remember = remember.is_some_and(|epoch| epoch == current);
         if remember && clicked == Some(Delivery::Delivered) {
             // The tool is allowed from now on, so a question that came in while the engine waited gets its answer too.
             if let Some(waiting) = reply.permissions.as_mut() {
@@ -308,7 +314,7 @@ impl Core {
                 list.push(tool.to_string());
             }
             // The epoch is renewed on every grant, so one made after a revocation counts again.
-            match self.store.settings().grants_epoch {
+            match current {
                 Some(epoch) => c.allow_always_epochs.insert(tool.to_string(), epoch),
                 None => c.allow_always_epochs.remove(tool),
             };
@@ -918,7 +924,8 @@ pub(super) mod tests {
         assert!(engine.open(&id).unwrap().stopped);
         events.lock().unwrap().clear();
         let approval = engine.approve_plan(&id, "plan-turn", "plan", Some(Permissions::Ask)).await;
-        assert_eq!(engine.settings().permissions, Some(Permissions::Ask));
+        assert_eq!(engine.access(&id), Permissions::Ask, "the approved level is the conversation's own");
+        assert_eq!(engine.settings().permissions, None, "the default does not move");
         assert!(waiting(&engine, &id, "plan-turn").is_empty());
         if closing {
             approval.unwrap();
@@ -1105,7 +1112,7 @@ pub(super) mod tests {
             c.convs.get_mut(&id).unwrap().choice = Some(Choice { vendor: "claude".into(), model: None, effort: None });
         });
         engine.answer(&id, "t1", "plan", true, false).await.unwrap();
-        assert_eq!(engine.settings().permissions, Some(Permissions::Ask), "a legacy card without prior mode never loosens Ask");
+        assert_eq!(engine.access(&id), Permissions::Ask, "a legacy card without prior mode never loosens Ask");
         engine.with(|c| c.handle(&id, 1, EngineEvent::Error { message: "error.cli.interruptTimeout".into(), fatal: true }));
         let conversation = engine.open(&id).unwrap();
         assert_eq!(conversation.messages[1].status, Some(Status::Done), "the accepted plan stays finished");

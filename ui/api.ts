@@ -570,6 +570,8 @@ export interface Conversation {
   copy?: WorkCopy;
   sessions: Partial<Record<Vendor, string>>;
   allowAlways?: string[];
+  /** This conversation's own access level (board F08); none runs the default for new conversations. */
+  access?: { level: PermissionMode };
   branchOf?: { conversationId: string; messageId: string };
   createdAt: number;
   updatedAt: number;
@@ -816,6 +818,10 @@ export type Experience = 'beginner' | 'experienced';
 export type PermissionMode = 'ask' | 'acceptEdits' | 'plan' | 'auto' | 'dontAsk';
 /** The modes in the order they are listed, strictest first; full access is the default. */
 export const PERMISSION_MODES: PermissionMode[] = ['ask', 'acceptEdits', 'plan', 'auto', 'dontAsk'];
+/** The four access levels a person picks (board F08), strictest first. Accept edits is no longer offered; a stored one is
+ * listed while it is the current choice, so nothing changes what the CLI may do until the person picks again. */
+export const ACCESS_LEVELS: PermissionMode[] = ['plan', 'ask', 'auto', 'dontAsk'];
+export const accessChoices = (current: PermissionMode): PermissionMode[] => (ACCESS_LEVELS.includes(current) ? ACCESS_LEVELS : [...ACCESS_LEVELS, current]);
 export type WebSearch = 'off' | 'cached' | 'live';
 const MODE_RANK: Record<PermissionMode, number> = { dontAsk: 0, auto: 1, acceptEdits: 2, ask: 3, plan: 4 };
 const WEB_RANK: Record<WebSearch, number> = { live: 0, cached: 1, off: 2 };
@@ -1287,6 +1293,7 @@ export type AppEvent =
   | { type: 'context'; conversationId: string; context?: ContextFill }
   | { type: 'contextParts'; conversationId: string; parts: ContextPart[] }
   | { type: 'plan'; conversationId: string; plan?: Plan }
+  | { type: 'access'; conversationId: string; level: PermissionMode; own: boolean }
   | { type: 'views'; conversationId: string; views: LivingView[] }
   | { type: 'sitePictures'; conversationId: string }
   | { type: 'halted'; conversationId: string; title: string; why: string; vendor?: Vendor }
@@ -1486,7 +1493,9 @@ export const api = {
   closeChat: (id: string) => invoke<void>('close_chat', { id }),
   startCard: (id: string) => invoke<string | null>('start_card', { id }),
   messagesBefore: (id: string, messageId: string) => invoke<Message[] | null>('messages_before', { id, messageId }),
-  send: (req: SendRequest) => invoke<string>('send', { req }),
+  /** `access` is the level a new conversation starts with (board F08). */
+  send: (req: SendRequest, access?: PermissionMode) => invoke<string>('send', { req, access: access ?? null }),
+  setAccess: (id: string, level: PermissionMode) => invoke<PermissionMode>('set_access', { id, level }),
   branch: (req: { conversationId: string; messageId: string; text: string; choice: Choice }) => invoke<string>('branch', { req }),
   cliSessions: (projectId: string) => invoke<CliSession[]>('cli_sessions', { projectId }),
   pickUp: (projectId: string, session: CliSession) => invoke<string>('pick_up', { projectId, session }),

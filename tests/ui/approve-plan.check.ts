@@ -143,13 +143,13 @@ check('approve-plan: a plan card leaves focus on the person typing in any editab
   }
 });
 
-check('approve-plan: every language explains the shared mode and quietly names Faber starting the plan', () => {
+check('approve-plan: every language says the choice is for this conversation only and quietly names Faber starting the plan', () => {
   const lines = {
-    en: ['This choice sets the permission mode for all conversations.', 'Faber started the approved plan'],
-    'pt-BR': ['Essa escolha define as permissões de todas as conversas.', 'O Faber iniciou o plano aprovado'],
-    es: ['Esta elección cambia los permisos de todas las conversaciones.', 'Faber inició el plan aprobado'],
-    fr: ['Ce choix définit les autorisations de toutes les conversations.', 'Faber a lancé le plan approuvé'],
-    de: ['Diese Auswahl legt die Berechtigungen für alle Unterhaltungen fest.', 'Faber hat den genehmigten Plan gestartet'],
+    en: ['This choice applies to this conversation only.', 'Faber started the approved plan'],
+    'pt-BR': ['Essa escolha vale só para esta conversa.', 'O Faber iniciou o plano aprovado'],
+    es: ['Esta elección vale solo para esta conversación.', 'Faber inició el plan aprobado'],
+    fr: ['Ce choix vaut seulement pour cette conversation.', 'Faber a lancé le plan approuvé'],
+    de: ['Diese Auswahl gilt nur für diese Unterhaltung.', 'Faber hat den genehmigten Plan gestartet'],
   };
   const root = document.createElement('div');
   document.body.append(root);

@@ -8,6 +8,7 @@ import { Sidebar } from '../../ui/Sidebar.tsx';
 import titleWords from '../../ui/locales/conversation-titles.json';
 import { autoDecision, modelOptions } from '../../ui/models.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
+import { pressed, SHORTCUTS, type ShortcutId } from '../../ui/keys.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
 
 check('composer: the short attachment panel keeps the draft clear and returns keyboard focus', async () => {
@@ -138,7 +139,7 @@ check('composer: attachment read errors include the file on error abort and sync
   } finally { FileReader.prototype.readAsDataURL = read; }
 });
 
-check('composer: access choices show what each allows, preserve the current mode and return focus without sending', async () => {
+check('composer: access for this conversation shows four levels, the current one, the default and returns focus without sending', async () => {
   try {
     for (const language of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
       useLanguage(language);
@@ -152,7 +153,7 @@ check('composer: access choices show what each allows, preserve the current mode
       let settings = 0;
       const dispose = render(() => createComponent(Composer, {
         vendors: ['codex'], options: [], choice: { vendor: 'auto' }, busy: false, placeholder: '',
-        get mode() { return mode(); }, onMode: setMode, onSettings: () => { settings++; },
+        get mode() { return mode(); }, onMode: setMode, defaultMode: 'ask', onSettings: () => { settings++; },
         onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => { sends++; },
       }), root);
       try {
@@ -162,15 +163,16 @@ check('composer: access choices show what each allows, preserve the current mode
         button.focus();
         button.click();
         await frames(2);
-        const modes = ['plan', 'ask', 'acceptEdits', 'auto', 'dontAsk'] as const;
+        const modes = ['plan', 'ask', 'auto', 'dontAsk'] as const;
         const options = [...root.querySelectorAll<HTMLElement>('.permission-chip [role="option"]')];
         const menu = root.querySelector<HTMLElement>('.permission-chip .st-menu')!;
         equal(menu.querySelector('.st-menu-head')?.textContent, t('access.title'), `${language}: the menu has its title`);
-        equal(menu.querySelector('.st-menu-foot span')?.textContent, t('access.applies'));
+        equal(menu.querySelector('.st-menu-foot span')?.textContent, t('access.default', { level: t('access.level.ask') }), `${language}: the footer names the default`);
+        equal(menu.querySelector('.st-menu-foot button')?.textContent, t('access.changeDefault'));
         ok(menu.getBoundingClientRect().left <= button.getBoundingClientRect().left + 1 || menu.getBoundingClientRect().right >= root.querySelector('.composer')!.getBoundingClientRect().right - 1, 'the menu starts at the chip, or ends at the composer when it would not fit');
-        deepEqual(options.map((o) => o.querySelector('b')!.textContent), modes.map((m) => t(`set.permissions.${m}`)));
-        deepEqual(options.map((o) => o.querySelector('small')!.textContent), modes.map((m) => t(`set.permissions.${m}.line`)));
-        equal(options.find((o) => o.getAttribute('aria-selected') === 'true')!.querySelector('b')!.textContent, t('set.permissions.plan'));
+        deepEqual(options.map((o) => o.querySelector('b')!.textContent), modes.map((m) => t(`access.level.${m}`)));
+        deepEqual(options.map((o) => o.querySelector('small')!.textContent), modes.map((m) => t(`access.level.${m}.line`)));
+        equal(options.find((o) => o.getAttribute('aria-selected') === 'true')!.querySelector('b')!.textContent, t('access.level.plan'));
         for (const option of options) {
           const line = option.querySelector('small')!;
           ok(line.getBoundingClientRect().height > 0 && getComputedStyle(line).visibility === 'visible', `${language}: the description is visible`);
@@ -190,8 +192,36 @@ check('composer: access choices show what each allows, preserve the current mode
         button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
         button.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
         button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        // Full access asks first, says it is for this conversation only and names the default the others keep.
+        await frames(2);
+        const confirm = root.querySelector<HTMLElement>('.access-confirm')!;
+        ok(confirm, `${language}: turning on Full access asks first`);
+        equal(confirm.querySelector('span')!.textContent, t('access.fullConfirm.conversation', { level: t('access.level.ask') }));
+        equal(mode(), 'plan', 'nothing changes before the answer');
+        equal(document.activeElement, confirm.querySelector('button:last-child'), 'the safe answer has the focus');
+        confirm.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await frames(1);
+        equal(root.querySelector('.access-confirm'), null, 'Escape keeps it as it was');
+        equal(mode(), 'plan');
+        button.click();
+        await frames(2);
+        root.querySelectorAll<HTMLElement>('[role="option"]')[3]!.click();
+        await frames(2);
+        root.querySelector<HTMLButtonElement>('.access-confirm .stop')!.click();
+        await frames(1);
+        equal(mode(), 'dontAsk', 'confirmed, Full access applies');
+        button.click();
+        await frames(2);
+        root.querySelectorAll<HTMLElement>('[role="option"]')[0]!.click();
+        equal(mode(), 'plan', 'a stricter level never asks to confirm here');
+        button.click();
+        await frames(2);
+        root.querySelectorAll<HTMLElement>('[role="option"]')[3]!.click();
+        await frames(2);
+        root.querySelector<HTMLButtonElement>('.access-confirm .stop')!.click();
+        await frames(1);
         equal(mode(), 'dontAsk');
-        equal(document.activeElement, button);
+        button.focus();
         equal(sends, 0, 'choosing access never sends a message');
         button.click();
         root.querySelectorAll<HTMLElement>('[role="option"]')[1]!.click();
@@ -199,12 +229,34 @@ check('composer: access choices show what each allows, preserve the current mode
         button.click();
         await frames(2);
         root.querySelector<HTMLButtonElement>('.st-menu-foot button')!.click();
-        equal(settings, 1, 'the footer opens the Settings page of the mode');
+        equal(settings, 1, 'Change default opens where the default is changed');
         equal(button.getAttribute('aria-expanded'), 'false');
         settings = 0;
       } finally { dispose(); root.remove(); }
     }
   } finally { useLanguage('en'); }
+});
+
+check('composer: a stored Accept edits stays listed while chosen, and Ctrl Shift A is the access menu key', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const picks: PermissionMode[] = [];
+  const dispose = render(() => createComponent(PermissionChip, { mode: 'acceptEdits', onMode: (m) => { picks.push(m); }, onSettings: () => {}, defaultMode: 'dontAsk' }), root);
+  try {
+    const button = root.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+    equal(button.textContent, t('access.level.acceptEdits'), 'the chip names the stored level as it runs');
+    button.click();
+    await frames(2);
+    const options = [...root.querySelectorAll<HTMLElement>('[role="option"]')];
+    deepEqual(options.map((o) => o.dataset.value), ['plan', 'ask', 'auto', 'dontAsk', 'acceptEdits']);
+    equal(options.find((o) => o.getAttribute('aria-selected') === 'true')!.dataset.value, 'acceptEdits');
+    deepEqual(picks, [], 'opening the menu changes nothing');
+    const press = (init: KeyboardEventInit) => pressed(new KeyboardEvent('keydown', init), 'access');
+    ok(press({ key: 'A', ctrlKey: true, shiftKey: true }), 'Ctrl Shift A');
+    ok(!press({ key: 'a', ctrlKey: true }), 'Ctrl A alone still selects text');
+    const key = new KeyboardEvent('keydown', { key: 'A', ctrlKey: true, shiftKey: true });
+    deepEqual((Object.keys(SHORTCUTS) as ShortcutId[]).filter((id) => id !== 'access' && pressed(key, id)), [], 'no other key takes it');
+  } finally { dispose(); root.remove(); }
 });
 
 check('composer: an access choice keeps its restricted choices, caption and disabled state', async () => {

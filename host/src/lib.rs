@@ -576,6 +576,14 @@ impl Host {
                 }
             }
         }
+        // An agent never drives a conversation with more access than its own, even in its family (board F08).
+        if let (Caller::Agent { conversation: Some(id) }, Some(reach::Reach::Own(pointer))) = (caller, Host::reach(command))
+            && matches!(Self::kind(command), Some(Kind::Write | Kind::StartsTurn))
+            && let Ok(Some(target)) = reach::target_of(&args, pointer)
+            && self.engine.not_looser(id, target).is_err()
+        {
+            return Err(Failure::key(reach::ASK_PERSON));
+        }
         if command == "asks" && *caller != Caller::Screen {
             let requests = match caller {
                 Caller::Agent { conversation: Some(id) } => lock(&self.asks).for_conversation(id),
@@ -602,10 +610,10 @@ impl Host {
         answer
     }
 
-    /// Whether the agent of `id`, an existing conversation, acts in Full access now: the mode the engine holds, stored and of
-    /// the session running in it, read at the call (R587).
+    /// Whether the agent of `id`, an existing conversation, acts in Full access now: the mode the engine holds, the
+    /// conversation's own level or the default (board F08) and of the session running in it, read at the call (R587).
     fn full_access(&self, id: &str) -> bool {
-        self.family_of(id).is_some() && reach::full_access(self.engine.settings().permissions(), self.live_mode(id))
+        self.family_of(id).is_some() && reach::full_access(self.engine.access(id), self.live_mode(id))
     }
 
     /// The mode of the session running in `id`, if one runs.

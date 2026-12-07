@@ -326,6 +326,10 @@ table! {
     Write Person fn approve_credits(h, id: String, turn_id: String, vendor: Vendor) -> () {
         h.engine.approve_credits(&id, &turn_id, vendor)
     }
+    /// The person picked this conversation's access level (board F08): stricter stops its turn and revokes its grants.
+    Write Person fn set_access(h, id: String, level: faber_engine::model::Permissions) -> faber_engine::model::Permissions {
+        h.engine.set_access(&id, level)
+    }
     /// The person changed the conversation's model chip: every later turn uses it, whoever starts it.
     Write Person fn set_choice(h, id: String, choice: faber_engine::router::Choice) -> () {
         h.engine.set_choice(&id, choice)
@@ -416,11 +420,12 @@ table! {
         lock(&READS).finish(&request_id);
         result?
     }
-    StartsTurn Own("/req/conversationId") fn send(h, req: SendRequest) -> String {
+    /// `access` is the level a new conversation starts with (board F08): only the screen sends one (`reach::check`).
+    StartsTurn Own("/req/conversationId") fn send(h, req: SendRequest, access: Option<faber_engine::model::Permissions>) -> String {
         // A project conversation's first message makes its copy after the message is recorded (R201), on the engine's own
         // blocking thread; this call waits only for the engine's lock, away from the async workers.
         let engine = h.engine.clone();
-        off("error.copy.failed", move || engine.send(req)).await?
+        off("error.copy.failed", move || engine.send_with_access(req, access)).await?
     }
     /// The sessions started in a terminal in a project's folder (parity F5).
     Read Free fn cli_sessions(h, project_id: String) -> Vec<faber_engine::model::CliSession> {

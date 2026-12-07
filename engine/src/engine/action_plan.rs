@@ -67,7 +67,7 @@ impl Core {
         let stale_hours = last_at.filter(|at| now_ms >= *at).map_or(0, |at| (now_ms - at) / 3_600_000);
         let own = last_assistant.and_then(|m| m.vendor).or_else(|| self.live.get(conv).map(|l| l.vendor));
         let failed_fixes = self.debug_failures.get(conv).copied().unwrap_or(0);
-        let manual_plan_mode = self.store.settings().permissions() == Permissions::Plan;
+        let manual_plan_mode = self.access(conv) == Permissions::Plan;
         let second_maker_available = self.second_maker_available(own);
         let mut situation = Situation::from_read(
             c.area,

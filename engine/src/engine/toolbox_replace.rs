@@ -110,7 +110,7 @@ impl Core {
                 tool: asked.tool().into(),
                 input: asked.input.clone(),
                 asked_at: Some(now()),
-                epoch: core.store.settings().grants_epoch,
+                epoch: core.grants_epoch(&conv),
             };
             if let Some(message) = core.turn(&conv) {
                 message.permissions.get_or_insert_default().push(card);
@@ -162,7 +162,7 @@ impl Core {
             return Some(Err(super::answer::STALE.into()));
         }
         if allow {
-            let remember = always && card.epoch == self.store.settings().grants_epoch;
+            let remember = always && card.epoch == self.grants_epoch(conv);
             if remember && let Some(c) = self.convs.get_mut(conv) {
                 let tool = asked.tool();
                 let grants = c.allow_always.get_or_insert_default();

@@ -71,14 +71,13 @@ Checks: `tests/ui/models.check.ts` (groups, folds, search, placement, keyboard, 
 `tests/ui/composer.check.ts` (the composer's single chip and unchanged warm/reset path).
 Screen scenarios choose models through this same chip and its menu buttons, including while account models load.
 
-The access chip keeps its place in the composer and uses Settings' `PickMenu`: each existing mode shows its name and
-plain description while choosing. The bounded, scrollable list opens beside the box and wraps long translations. Icons and a checked row distinguish
-the five existing modes.
-The menu has a title ("Access for all conversations", since the mode is one setting for Chat and Projects) over a divider, starts at the chip's left edge (kept inside the composer), and ends with one line saying where it applies and a "Settings" button that opens the Access page. The current mode is selected; arrows move, Enter or Space chooses, Escape dismisses without changing the mode and
-returns focus to the chip. A choice appears immediately and returns to the saved value on refusal. The existing save
-notice explains the failure. Captions, restricted mode lists and disabled controls remain supported. The list leaves the page after its existing exit; no background process or polling is added.
-`tests/ui/composer.check.ts` covers the descriptions in all five languages, wrapping, unchanged composer position,
-selection and Escape focus; the full Settings keyboard walk belongs to task 350's second slice.
+The access chip sits beside the model chip and is this conversation's own access (board F08, R617); its levels, menu and
+confirmations are in [access.md](access.md). A choice appears
+immediately and returns to the saved value on refusal; the existing save notice explains the failure. The list leaves the
+page after its existing exit; no background process, polling or stored screen key is added.
+`tests/ui/composer.check.ts` covers the four levels and their lines in all five languages, the default footer, the Full
+access confirmation, a stored Accept edits, Ctrl Shift A, wrapping, unchanged composer position, selection and Escape focus;
+`tests/ui/shown-true.check.ts` covers the stop question and that only this conversation's level is saved.
 
 The attachment picker copies its selected files and immediately clears the native input. Removing a file and choosing
 the same one again therefore follows the ordinary attachment path in both areas, with no new UI or persistence rule
@@ -133,10 +132,10 @@ no AI turn or steering begins before admission (`engine/src/engine/send_admissio
 writing fails; Send now, automatic draining and handover at the end of an agent step must save their current words
 before sending them. A failed step handover keeps the edited queue intact and retries storage at the next handover. Files copied before
 admission may remain in the attachment folder after a refusal; the guard does not delete files.
-Refusal also preserves an archived conversation's date and follow-up choice, and its draft route. Research changes the
-shared permission mode only after its intent is saved. If that later Settings write fails, the message stays sent with
-an ordinary failed reply; Keep going ends with its existing failure reason, leaving human queued messages untouched
-and scheduling no continuation. The composer stays empty for this accepted message (`tests/ui/save-error.check.ts`).
+Refusal also preserves an archived conversation's date and follow-up choice, and its draft route. Research moves only its own conversation to Plan, in the same write as the message that asks for it (board F08); the
+default for new conversations does not move. If a later check fails, such as web search being off when a queued research
+request starts, the message stays sent with an ordinary failed reply; Keep going ends with its existing failure reason,
+leaving human queued messages untouched and scheduling no continuation. The composer stays empty for this accepted message (`tests/ui/save-error.check.ts`).
 
 The native refused-send scenario in `testkit/src/screen/draft_attachments.rs` blocks only its conversation's atomic
 write with a fixture-owned empty temporary directory. It checks saved history, draft PNG/PDF bytes and native retry

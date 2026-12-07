@@ -597,6 +597,7 @@ fn seed(dir: &Path, long: bool) -> Conversation {
         cost_base: BTreeMap::new(),
         allow_always: None,
         allow_always_epochs: Default::default(),
+        access: None,
         branch_of: None,
         started_by: None,
         delegated_skills: Vec::new(),

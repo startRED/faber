@@ -405,49 +405,45 @@ async fn send_admission_research_refusal_does_not_change_mode_grants_or_other_se
     app.shutdown();
 }
 
+/// Board F08: research moves only its own conversation to Plan, in the same write as the message that asks for it, so no
+/// later write can fail between them; the default for new conversations does not move.
 #[tokio::test]
-async fn send_admission_research_settings_failure_keeps_the_durable_intent_accepted_once() {
+async fn send_admission_research_plans_its_conversation_in_the_same_write_as_its_message() {
     let dir = crate::workspace::TestRoot::new();
     let (app, _) = engine(&dir);
     let id = app.with(|c| {
         available(c);
-        c.opts.spawn = Arc::new(|_, _, _| panic!("a settings failure starts no CLI"));
+        c.opts.spawn = Arc::new(|_, _, _| Err(std::io::Error::other("no process in this test")));
         let id = c.blank(Area::Chat, None);
+        c.convs.get_mut(&id).unwrap().allow_always = Some(vec!["Read".into()]);
         c.save(&id);
         id
     });
     let blocker = dir.path().join("settings.json.tmp");
     std::fs::create_dir(&blocker).unwrap();
     app.with(|c| {
-        assert_eq!(
-            c.send(request(Some(&id), "/research compare the choices"), None),
-            Ok(id.clone()),
-            "the durable send is already accepted"
-        );
-        assert_eq!(c.convs[&id].messages.iter().filter(|m| m.role == Role::User).count(), 1);
-        let reply = c.convs[&id].messages.last().unwrap();
-        assert_eq!(reply.status, Some(Status::Error));
-        assert_eq!(reply.error.as_deref(), Some("error.settings.saveFailed"));
-        assert!(c.live.is_empty());
+        assert_eq!(c.send(request(Some(&id), "/research compare the choices"), None), Ok(id.clone()));
+        let access = c.convs[&id].access.clone().unwrap();
+        assert_eq!((access.level, access.before_plan), (Permissions::Plan, Some(Permissions::FullAccess)));
+        assert_eq!(c.convs[&id].allow_always, None, "Plan is stricter: the grants go in the same write");
+        assert_eq!(c.store.settings().permissions(), Permissions::FullAccess, "the default does not move");
     });
     let saved = Store::new(dir.path()).get(&id).unwrap();
     assert_eq!(saved.messages.iter().filter(|m| m.role == Role::User).count(), 1);
-    assert_eq!(saved.messages.last().unwrap().error.as_deref(), Some("error.settings.saveFailed"));
+    assert_eq!(saved.access.map(|a| a.level), Some(Permissions::Plan));
+    assert_eq!(saved.allow_always, None);
     std::fs::remove_dir(&blocker).unwrap();
     app.shutdown();
 }
 
+/// A queued research request whose check fails after its message is durable halts Keep going without a retry and keeps the
+/// person's queue.
 #[tokio::test(start_paused = true)]
-async fn send_admission_settings_failure_halts_keep_going_without_retrying_or_dropping_human_queue() {
-    settings_failure_halts_keep_going(false).await;
+async fn send_admission_queued_research_failure_halts_keep_going_without_retrying_or_dropping_human_queue() {
+    research_failure_halts_keep_going().await;
 }
 
-#[tokio::test(start_paused = true)]
-async fn send_admission_queued_settings_failure_halts_keep_going_without_retrying_or_dropping_human_queue() {
-    settings_failure_halts_keep_going(true).await;
-}
-
-async fn settings_failure_halts_keep_going(queued: bool) {
+async fn research_failure_halts_keep_going() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let dir = crate::workspace::TestRoot::new();
     let (app, _) = engine(&dir);
@@ -472,30 +468,23 @@ async fn settings_failure_halts_keep_going(queued: bool) {
             sending: false,
             wake: None,
         });
-        if queued {
-            let mut research = conv.queued[0].clone();
-            research.id = "research-waiting".into();
-            research.text = "/research compare the choices".into();
-            conv.queued.insert(0, research);
-        }
+        let mut research = conv.queued[0].clone();
+        research.id = "research-waiting".into();
+        research.text = "/research compare the choices".into();
+        conv.queued.insert(0, research);
         c.save(&id);
         id
     });
-    let blocker = dir.path().join("settings.json.tmp");
-    std::fs::create_dir(&blocker).unwrap();
     app.with(|c| {
-        if queued {
-            let _ = c.send_queued(&id, "research-waiting");
-        } else {
-            assert_eq!(c.send(request(Some(&id), "/research compare the choices"), None), Ok(id.clone()));
-        }
+        c.save_settings(Settings { web_search: Some(crate::model::WebSearch::Off), ..Settings::default() }).unwrap();
+        let _ = c.send_queued(&id, "research-waiting");
         let conv = &c.convs[&id];
         assert!(conv.keep_going.is_none(), "the mode failure schedules no continuation");
         assert_eq!(conv.queued.len(), 1);
         assert_eq!(conv.queued[0].id, "human-waiting");
         let reply = conv.messages.last().unwrap();
         assert_eq!(reply.status, Some(Status::Error));
-        assert_eq!(reply.error.as_deref(), Some("error.settings.saveFailed"));
+        assert_eq!(reply.error.as_deref(), Some("error.research.searchOff"));
         assert_eq!(reply.halt.as_deref(), Some("reason.keepGoing.failed"));
     });
     tokio::time::advance(Duration::from_secs(3600)).await;
@@ -505,8 +494,7 @@ async fn settings_failure_halts_keep_going(queued: bool) {
     assert!(saved.keep_going.is_none());
     assert_eq!(saved.queued[0].id, "human-waiting");
     assert_eq!(saved.messages.iter().filter(|m| m.role == Role::User).count(), 1);
-    assert_eq!(saved.messages.last().unwrap().error.as_deref(), Some("error.settings.saveFailed"));
-    std::fs::remove_dir(&blocker).unwrap();
+    assert_eq!(saved.messages.last().unwrap().error.as_deref(), Some("error.research.searchOff"));
     app.shutdown();
 }
 

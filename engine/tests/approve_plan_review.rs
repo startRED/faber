@@ -145,7 +145,7 @@ async fn full_access_relaunch(area: Area) {
     let card = &reply.permissions.as_ref().unwrap()[0];
     engine.approve_plan(&id, &reply.id, &card.request_id, Some(Permissions::FullAccess)).await.unwrap();
     let done = until(&engine, &id, |c| c.messages.len() == 4 && c.messages.last().unwrap().status == Some(Status::Done)).await;
-    assert_eq!(engine.state().settings.permissions, Some(Permissions::FullAccess));
+    assert_eq!(engine.access(&id), Permissions::FullAccess, "the approved level is the conversation's own (board F08)");
     assert_eq!(done.messages[1].status, Some(Status::Done), "approval finishes planning successfully");
     assert_eq!(done.messages[1].input_tokens, Some(100), "finishing Plan keeps its prompt count");
     assert_eq!(done.messages[1].output_tokens, Some(20), "finishing Plan keeps its answer count");
@@ -235,7 +235,7 @@ async fn r160_review_both_clis_start_the_same_quiet_approved_turn_in_every_non_p
             engine.approve_plan(&id, &reply.id, request_id, Some(mode)).await.unwrap();
             assert_eq!(engine.approve_plan(&id, &reply.id, request_id, Some(mode)).await.unwrap_err(), "error.permission.stale");
             let done = until(&engine, &id, |c| c.messages.len() == 4 && c.messages.last().unwrap().status == Some(Status::Done)).await;
-            assert_eq!(engine.state().settings.permissions, Some(mode), "{vendor:?} {mode:?}");
+            assert_eq!(engine.access(&id), mode, "{vendor:?} {mode:?}");
             assert_eq!(done.messages[1].status, Some(Status::Done), "planning ended successfully");
             assert_eq!(done.messages[2].text, "Go ahead with the plan.");
             assert_eq!(done.messages[2].wake.as_ref().unwrap().why, "wake.approvedPlan");
@@ -436,22 +436,22 @@ async fn r160_review_a_failed_codex_approval_keeps_the_original_mode_and_card() 
 }
 
 #[tokio::test]
-async fn r160_review_a_failed_settings_write_keeps_the_shared_mode_and_never_starts_work() {
+async fn r160_review_a_failed_level_write_keeps_the_mode_and_never_starts_work() {
     let dir = crate::support::DataFolder::new();
     let f = fake(fixture("codex", "approve-plan"));
     let engine = engine(&dir, Vendor::Codex, f.spawn.clone());
     let before = plan(&engine).await;
     let reply = before.messages.last().unwrap();
     let request_id = &reply.permissions.as_ref().unwrap()[0].request_id;
-    let settings = std::fs::read(dir.path().join("settings.json")).unwrap();
-    let temporary = dir.path().join("settings.json.tmp");
+    // The approved level is the conversation's own (board F08), written in its own record.
+    let temporary = dir.path().join("conversations").join(format!("{}.json.tmp", before.id));
     std::fs::create_dir(&temporary).unwrap();
     assert_eq!(
         engine.approve_plan(&before.id, &reply.id, request_id, Some(Permissions::FullAccess)).await.unwrap_err(),
         "error.settings.saveFailed"
     );
+    assert_eq!(engine.access(&before.id), Permissions::Plan);
     assert_eq!(engine.state().settings.permissions, Some(Permissions::Plan));
-    assert_eq!(std::fs::read(dir.path().join("settings.json")).unwrap(), settings);
     let failed = engine.open(&before.id).unwrap();
     assert!(failed.messages.last().unwrap().permissions.as_ref().is_none_or(Vec::is_empty), "the accepted card cannot be approved twice");
     assert_eq!(failed.messages.last().unwrap().error.as_deref(), Some("error.settings.saveFailed"));

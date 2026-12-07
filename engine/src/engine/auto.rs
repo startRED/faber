@@ -120,17 +120,43 @@ impl Engine {
 }
 
 impl Core {
-    /// Antigravity must be ready for an unattended turn before any Auto path can carry it forward.
-    pub(super) fn auto_antigravity_ready(&self) -> bool {
+    /// Antigravity must be ready for an unattended turn before any Auto path can carry it forward: in the conversation's
+    /// level when one is named, else in the default for new conversations.
+    pub(super) fn auto_antigravity_ready(&self, conv: Option<&str>) -> bool {
+        self.antigravity_ready_in(conv.map_or_else(|| self.store.settings().permissions(), |id| self.access(id)))
+    }
+
+    pub(super) fn antigravity_ready_in(&self, level: Permissions) -> bool {
         self.opts.clis.contains_key(&Vendor::Gemini)
-            && self.store.settings().permissions().supports_antigravity()
+            && level.supports_antigravity()
             && self.allows(Vendor::Gemini, None, Purpose::UserTurn { by_hand: false }, false).is_ok()
+    }
+
+    /// Auto's vendors and its router's cached guesses follow the default; a turn whose own level Antigravity lacks (board
+    /// F08: a conversation's level, research's Plan) moves to Auto's pick without it.
+    /// With Antigravity the only AI, such a turn has none to run on, and says so.
+    pub(super) fn off_antigravity(&self, level: Permissions, pick: Pick) -> Result<Pick, String> {
+        if pick.vendor != Vendor::Gemini || self.antigravity_ready_in(level) {
+            return Ok(pick);
+        }
+        let vendors: Vec<Vendor> = self.routing_vendors(None).into_iter().filter(|v| *v != Vendor::Gemini).collect();
+        pick_model(&Choice { vendor: "auto".into(), model: None, effort: None }, &vendors, self.codex_recommended.as_deref())
+            .ok_or_else(|| "error.access.noAi".into())
+    }
+
+    /// Auto's next route and fallback for a turn that runs at `level`, both off Antigravity when it lacks that level.
+    pub(super) fn auto_picks(&self, id: &str, level: Permissions, fallback: Pick) -> Result<(Pick, Option<Option<Pick>>), String> {
+        let route = match self.next_route(id) {
+            Some(Some(before)) => Some(Some(self.off_antigravity(level, before)?)),
+            other => other,
+        };
+        Ok((self.off_antigravity(level, fallback)?, route))
     }
 
     fn routing_vendors(&self, only: Option<Vendor>) -> Vec<Vendor> {
         self.vendors()
             .into_iter()
-            .filter(|v| only.is_none_or(|o| o == *v) && (*v != Vendor::Gemini || self.auto_antigravity_ready()))
+            .filter(|v| only.is_none_or(|o| o == *v) && (*v != Vendor::Gemini || self.auto_antigravity_ready(None)))
             .collect()
     }
 
@@ -156,7 +182,7 @@ impl Core {
             return Some(None);
         }
         let before = same_as_before(c, self.live.get(id))
-            .filter(|p| self.opts.clis.contains_key(&p.vendor) && (p.vendor != Vendor::Gemini || self.auto_antigravity_ready()))?;
+            .filter(|p| self.opts.clis.contains_key(&p.vendor) && (p.vendor != Vendor::Gemini || self.auto_antigravity_ready(Some(id))))?;
         (!before.reason.starts_with("reason.moved")).then_some(Some(before))
     }
 
@@ -883,6 +909,16 @@ impl Core {
             }
         } else if previous.is_none() && !from_router && !fallback.2 && self.route_profiles(only).len() > 1 {
             pick.reason = "reason.autoImmediate".into();
+        }
+        if pick.vendor == Vendor::Gemini && !self.auto_antigravity_ready(Some(id)) {
+            match self.off_antigravity(self.access(id), pick) {
+                Ok(other) => (routed, pick) = (None, other),
+                Err(error) => {
+                    self.fail_reply(id, reply_id, error);
+                    self.step_not_started(id);
+                    return;
+                }
+            }
         }
         let shown_pick = pick.resolved(self.codex_recommended.as_deref(), &self.codex_models);
         // Immediate and single-profile explanations must not erase the route's difficulty for later messages.

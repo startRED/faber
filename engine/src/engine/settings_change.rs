@@ -53,8 +53,8 @@ impl Core {
                 && l.turn.as_deref() == Some(&asked.turn)
                 && l.permissions == asked.mode
                 && !matches!(l.permissions, Permissions::Plan | Permissions::Isolated)
-        }) && settings.permissions_revision == asked.permissions_revision
-            && settings.grants_epoch == asked.epoch
+        }) && self.mode_revision(conv) == asked.permissions_revision
+            && self.grants_epoch(conv) == asked.epoch
             && settings.tuning().web == asked.from
             && self.web_revision == asked.revision
     }
@@ -72,8 +72,8 @@ impl Core {
             from: settings.tuning().web,
             to: request.web_search,
             revision: self.web_revision,
-            epoch: settings.grants_epoch.clone(),
-            permissions_revision: settings.permissions_revision.clone(),
+            epoch: self.grants_epoch(conv),
+            permissions_revision: self.mode_revision(conv),
             mode: live.permissions,
         };
         if !self.setting_live(conv, &asked) {

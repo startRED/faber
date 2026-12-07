@@ -12,7 +12,7 @@ const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // A project conversation with a reply at work, so an access change reaches it. Puts the page back when closed.
 async function mountWorking(edit?: (c: Conversation) => void, over: Partial<AppState> = {}, extra: object[] = []) {
-  const was = { open: api.open, state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts, changes: api.changes, saveSettings: api.saveSettings, setChoice: api.setChoice };
+  const was = { open: api.open, state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts, changes: api.changes, saveSettings: api.saveSettings, setChoice: api.setChoice, setAccess: api.setAccess };
   const place = localStorage.getItem('faber.place');
   const c = structuredClone(recorded.conversation) as Conversation;
   c.messages = [{ id: 'u1', role: 'user', text: 'Fix the page.', at: 1 }, { id: 'a1', role: 'assistant', text: 'Working on it.', at: 2, status: 'streaming', vendor: 'claude' }] as Message[];
@@ -28,6 +28,7 @@ async function mountWorking(edit?: (c: Conversation) => void, over: Partial<AppS
       appearance: { base: 'sala', ground: 'sala', accent: '#ffffff', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects: { ambient: false, texture: false, glow: false } } },
   ...over } as unknown as AppState;
   const saves: Saved[] = [];
+  const access: string[] = [];
   const choices: unknown[] = [];
   const changeReads = { n: 0 };
   api.open = async () => c; api.state = async () => initial;
@@ -36,6 +37,7 @@ async function mountWorking(edit?: (c: Conversation) => void, over: Partial<AppS
   api.changes = async () => { changeReads.n++; return { files: [], incomplete: false }; };
   api.saveSettings = async (patch) => { saves.push(patch); return { settings: { ...initial.settings, ...patch }, look: initial.look } as never; };
   api.setChoice = async (_id, choice) => { choices.push(choice); };
+  api.setAccess = async (_id, level) => { access.push(level); return level; };
   localStorage.setItem('faber.place', JSON.stringify({ area: 'project', projectId: 'p1', id: c.id }));
   store.offer(initial.running);
   const host = document.createElement('div');
@@ -44,7 +46,7 @@ async function mountWorking(edit?: (c: Conversation) => void, over: Partial<AppS
   const dispose = render(() => createComponent(App, { initial, inbox: { take: (listener?: (event: AppEvent) => void) => { if (listener) hear = listener; } } }), host);
   await settle();
   return {
-    host, c, saves, choices, changeReads, hear: (event: AppEvent) => hear(event),
+    host, c, saves, access, choices, changeReads, hear: (event: AppEvent) => hear(event),
     close: () => { dispose(); host.remove(); Object.assign(api, was); if (place === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', place); },
   };
 }
@@ -55,31 +57,34 @@ check('shown is true: a stricter access choice with a reply at work asks before 
     const pick = async (mode: 'ask' | 'dontAsk') => {
       view.host.querySelector<HTMLButtonElement>('.permission-chip button')!.click();
       await settle();
-      [...document.querySelectorAll<HTMLElement>('.permission-chip [role="option"]')].find((o) => o.querySelector('b')!.textContent === t(`set.permissions.${mode}`))!.click();
+      [...document.querySelectorAll<HTMLElement>('.permission-chip [role="option"]')].find((o) => o.querySelector('b')!.textContent === t(`access.level.${mode}`))!.click();
       await settle();
     };
     const toast = () => [...view.host.querySelectorAll<HTMLElement>('.toast')].find((el) => el.textContent!.includes(t('access.stopApply')));
     await pick('ask');
     ok(toast()?.textContent?.includes(t('access.stopAsk', { n: 1 })), 'the reply that would stop is counted in words');
-    deepEqual(view.saves, [], 'nothing is saved, so nothing stops, before the answer');
+    deepEqual(view.access, [], 'nothing is saved, so nothing stops, before the answer');
     [...toast()!.querySelectorAll('button')].find((b) => b.textContent === t('access.stopKeep'))!.click();
     await settle();
     equal(toast(), undefined, 'the question goes');
-    deepEqual(view.saves, [], 'keeping it as it was saves nothing');
+    deepEqual(view.access, [], 'keeping it as it was saves nothing');
     await pick('ask');
     [...toast()!.querySelectorAll('button')].find((b) => b.textContent === t('access.stopApply'))!.click();
     await settle();
-    deepEqual(view.saves, [{ permissions: 'ask' }], 'Stop and apply saves the stricter choice, which stops the reply');
+    deepEqual(view.access, ['ask'], 'Stop and apply saves the stricter level of this conversation, which stops its reply');
+    deepEqual(view.saves, [], 'the default for new conversations does not move (board F08)');
     await pick('dontAsk');
-    equal(toast(), undefined, 'a looser choice never asks');
-    deepEqual(view.saves, [{ permissions: 'ask' }, { permissions: 'dontAsk' }]);
+    equal(toast(), undefined, 'a looser choice never asks to stop');
+    view.host.querySelector<HTMLButtonElement>('.access-confirm .stop')!.click();
+    await settle();
+    deepEqual(view.access, ['ask', 'dontAsk'], 'Full access applies once confirmed');
     await pick('ask');
     ok(toast(), 'asked again');
-    view.saves.length = 0;
+    view.access.length = 0;
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await settle();
     equal(toast(), undefined, 'Escape answers keep');
-    deepEqual(view.saves, [], 'and saves nothing');
+    deepEqual(view.access, [], 'and saves nothing');
   } finally { view.close(); }
 });
 
@@ -125,7 +130,7 @@ check('shown is true: a saved model the account no longer offers shows Auto with
   } finally { view.close(); }
 });
 
-check('shown is true: the question counts a reply that waits too, and a saved model is not gone before its vendor lists models', async () => {
+check('shown is true: a stricter conversation level asks about its own reply only, and a saved model is not gone before its vendor lists models', async () => {
   const waiting = { conversationId: 'other', turnId: 'x', title: 'Other', area: 'project', projectId: 'p1', state: 'working', since: 2, permissions: [], waitUntil: Date.now() + 600_000 };
   const view = await mountWorking((c) => { c.choice = { vendor: 'codex', model: 'gpt-5-5' }; }, { vendors: ['claude', 'codex'] as never, models: [] as never }, [waiting]);
   try {
@@ -133,10 +138,10 @@ check('shown is true: the question counts a reply that waits too, and a saved mo
     deepEqual(view.choices, [], 'and the engine keeps the saved model');
     view.host.querySelector<HTMLButtonElement>('.permission-chip button')!.click();
     await settle();
-    [...document.querySelectorAll<HTMLElement>('.permission-chip [role="option"]')].find((o) => o.querySelector('b')!.textContent === t('set.permissions.ask'))!.click();
+    [...document.querySelectorAll<HTMLElement>('.permission-chip [role="option"]')].find((o) => o.querySelector('b')!.textContent === t('access.level.ask'))!.click();
     await settle();
     const toast = [...view.host.querySelectorAll<HTMLElement>('.toast')].find((el) => el.textContent!.includes(t('access.stopApply')));
-    ok(toast?.textContent?.includes(t('access.stopAsk', { n: 2 })), 'the waiting reply is counted too');
+    ok(toast?.textContent?.includes(t('access.stopAsk', { n: 1 })), 'a conversation\'s level stops only its own reply, not the other one waiting (board F08)');
   } finally { view.close(); }
 });
 
