@@ -18,7 +18,7 @@ import { vendorName } from './models.ts';
 import { forgetProject } from './projects.ts';
 import { type Place, isWaiting, stateWords, waitNeedsAttention, waitWords } from './running.ts';
 import { planWords } from './Plan.tsx';
-import { ageOf, floorOnly, freshness, groupChats, lineReading, matches, nest, otherReadings, pinned, type Quotas, showsChats, tailOf, weeklyAvailable } from './sidebar.ts';
+import { ageOf, floorOnly, type FoldItem, foldHelpers, freshness, groupChats, lineReading, matches, otherReadings, pinned, type Quotas, showsChats, tailOf, weeklyAvailable } from './sidebar.ts';
 
 /** What was typed in each open rename box, by what it renames: a row rebuilt while its box is open (its conversation changed,
  * say a reply ended) opens the box again with these words instead of losing them. */
@@ -154,7 +154,7 @@ interface Props {
 }
 
 /** The open projects and groups, stored with the widths in `faber.layout` (`open`), so a restart shows the list as it was left. */
-function openFolded(): string[] {
+export function openFolded(): string[] {
   try {
     const open = (JSON.parse(localStorage.getItem('faber.layout') ?? 'null') as { open?: unknown } | null)?.open;
     return Array.isArray(open) ? open.filter((id): id is string => typeof id === 'string') : [];
@@ -312,14 +312,27 @@ export function Sidebar(props: Props) {
         if (id && props.place.area === 'project' && props.place.projectId) toggle(props.place.projectId, true);
         const group = id && membership(id);
         if (group) toggle(group.id, true);
+        // A helper the person opened, or wrote in, stays on its own row after they leave it.
+        if (id && props.conversations.some((c) => c.id === id && c.startedBy)) toggle(`seen:${id}`, true);
       },
     ),
   );
   // An archived conversation leaves the list; a search still finds it.
   const listed = (c: Summary) => (!c.archived || searching()) && matches(c.title, query());
   const inProject = (p: Project) => props.conversations.filter((c) => c.area === 'project' && c.projectId === p.id && listed(c));
-  const projectPins = (p: Project) => searching() ? [] : pinned(inProject(p));
-  const projectRest = (p: Project) => inProject(p).filter((c) => searching() || c.pinnedAt === undefined);
+  // The project's conversations with helpers folded, split into the pinned starters (with their folds) and the rest. A search
+  // opens every fold, so a match inside one shows.
+  const projectItems = (p: Project) => {
+    const here = inProject(p);
+    const all = foldHelpers(searching() ? here : [...pinned(here), ...here.filter((c) => c.pinnedAt === undefined)], (id) => searching() || open().has(`helpers:${id}`), (c) => c.id === props.place.id || open().has(`seen:${c.id}`) || rowState(c) === 'waiting' || c.state === 'failed');
+    const split: { pins: typeof all; rest: typeof all } = { pins: [], rest: [] };
+    let pins = false;
+    for (const item of all) {
+      if ('row' in item && !item.child) pins = !searching() && item.row.pinnedAt !== undefined;
+      (pins ? split.pins : split.rest).push(item);
+    }
+    return split;
+  };
   // A project shows when its name or one of its conversations holds the search, and then opens on those conversations.
   const projects = () => props.projects.filter((p) => !searching() || matches(p.name, query()) || inProject(p).length > 0);
   const chats = createMemo(() => groupChats(props.conversations.filter((c) => c.area === 'chat' && (searching() || !membership(c.id)) && listed(c)), props.now, !searching()));
@@ -342,6 +355,21 @@ export function Sidebar(props: Props) {
   const ask = async (id: string) => {
     if ((await props.onRemove(id)) === 'unsaved') setLosing(id);
   };
+
+  // One quiet line for the helpers a conversation started; the choice is kept per parent in the same stored set as the projects.
+  const HelperFold = (f: { parent: string; kids: Summary[]; open: boolean }) => {
+    const busy = () => f.kids.filter((k) => rowState(k) === 'working').length;
+    return (
+      <button type="button" class="helper-fold" aria-expanded={f.open} data-helpers-of={f.parent} onClick={() => toggle(`helpers:${f.parent}`, !f.open)}
+        onContextMenu={(e) => openMenu(e, [{ id: 'helpers', key: 'h', label: t(f.open ? 'side.hideHelpers' : 'side.showHelpers'), run: () => toggle(`helpers:${f.parent}`, !f.open) }])}>
+        {t('side.helpers', { n: f.kids.length })}{busy() > 0 ? ` · ${t('side.helpersBusy', { w: busy() })}` : ''}
+      </button>
+    );
+  };
+
+  const FoldItem = (p: { item: FoldItem<Summary> }) => 'row' in p.item
+    ? <Row c={p.item.row} child={p.item.child} />
+    : <HelperFold parent={p.item.fold} kids={p.item.kids} open={p.item.open} />;
 
   const Row = (row: { c: Summary; child?: boolean }) => {
     let rowEl: HTMLDivElement | undefined;
@@ -449,7 +477,7 @@ export function Sidebar(props: Props) {
         }
       >
         <button class="item" classList={{ 'needs-you': rowState(row.c) === 'waiting' }} aria-current={row.c.id === props.place.id} title={row.c.plan ? `${row.c.title} · ${planWords(row.c.plan)}` : undefined} onClick={() => props.onOpen(row.c)}>
-          <span class="conversation-title" title={waitWords(row.c.waitingOn)}>{row.c.title}<Show when={waitWords(row.c.waitingOn)}>{(words) => <small class="conversation-wait" classList={{ 'wait-attention': !row.c.archived && waitNeedsAttention(row.c.waitingOn) }}>{words()}</small>}</Show></span>
+          <span class="conversation-title" title={waitWords(row.c.waitingOn)}>{row.c.title}<Show when={row.child && !row.c.archived && row.c.state === 'failed'}><small class="conversation-wait wait-attention">{t('run.doneFailed')}</small></Show><Show when={waitWords(row.c.waitingOn)}>{(words) => <small class="conversation-wait" classList={{ 'wait-attention': !row.c.archived && waitNeedsAttention(row.c.waitingOn) }}>{words()}</small>}</Show></span>
           <span class="row-status">
             <Show when={rowState(row.c)}>{(state) => <span class="state-mark" data-state={state()}>
               <Show when={state() === 'waiting'} fallback={<i class="activity-dot" aria-hidden="true" />}><Icon name="ask" small /></Show>
@@ -532,9 +560,9 @@ export function Sidebar(props: Props) {
       {/* Each keystroke of a search filters the list: rows change at once instead of sliding on every letter. */}
       <div class="side-scroll" data-motion={query() ? 'none' : undefined} onKeyDown={(e) => {
         if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-        const row = e.target instanceof HTMLButtonElement && e.target.matches('.item') ? e.target : undefined;
+        const row = e.target instanceof HTMLButtonElement && e.target.matches('.item, .helper-fold') ? e.target : undefined;
         if (!row) return;
-        const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button.item')]
+        const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button.item, button.helper-fold')]
           .filter((button) => !button.disabled && !button.closest('[inert], [aria-hidden="true"]') && button.getClientRects().length > 0);
         const index = rows.indexOf(row);
         if (index < 0) return;
@@ -651,15 +679,13 @@ export function Sidebar(props: Props) {
                       <div class="fold-inner">
                         <Show when={shown()}>
                           <div class="proj-chats" ref={animateList}>
-                            <Show when={projectPins(p).length > 0}>
+                            <Show when={projectItems(p).pins.length > 0}>
                               <ConversationGroup label={t('side.pinned')}>
-                                <For each={projectPins(p)}>{(c) => <Row c={c} />}</For>
+                                <For each={projectItems(p).pins}>{(item) => <FoldItem item={item} />}</For>
                               </ConversationGroup>
                             </Show>
-                            {/* A conversation an agent started sits under the one that started it. */}
-                            <For each={nest(projectRest(p))}>
-                              {(c) => <Row c={c} child={!!c.startedBy && projectRest(p).some((o) => o.id === c.startedBy)} />}
-                            </For>
+                            {/* Conversations an agent started fold into one line under the one that started them. */}
+                            <For each={projectItems(p).rest}>{(item) => <FoldItem item={item} />}</For>
                           </div>
                         </Show>
                       </div>

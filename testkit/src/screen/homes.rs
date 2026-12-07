@@ -141,8 +141,14 @@ fn looks(ctx: &mut Ctx) -> Result {
     let quiet = life(&mut app)?;
     ensure(still(&quiet), || format!("the Projects home moves with reduced motion: {quiet}"))?;
     ctx.shot(&mut app, "homes-project-reduced")?;
-    // Iridium's second conversation was started by its first one's agent, so it sits under it.
+    // Iridium's second conversation was started by its first one's agent and never opened, so it folds under it.
     app.page.click(&css(".prow .item").has_text("Iridium"))?;
+    let fold = css(".helper-fold[data-helpers-of=\"c0\"]");
+    app.page.wait_visible(&fold)?;
+    ensure(app.page.count(&css(".crow.child .item").has_text("Configure o projeto"))? == 0, || {
+        "an unopened helper shows before its fold opens".into()
+    })?;
+    app.page.click(&fold)?;
     app.page.wait_visible(&css(".crow.child .item").has_text("Configure o projeto"))?;
     ctx.shot(&mut app, "homes-nested")?;
     // Exact: the rows to pick up name their area, and a chat row says "Chat" too.

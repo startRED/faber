@@ -38,7 +38,7 @@ test('sidebar: row arrows preserve activation, skip hidden children and respect 
   const parent = { dataset: { projectId: 'p' }, querySelector: () => head };
   class Button {
     constructor(owner, hidden = false) { this.owner = owner; this.hidden = hidden; }
-    matches(selector) { return selector === '.item'; }
+    matches(selector) { return selector.split(',').map((s) => s.trim()).includes('.item'); }
     closest(selector) { return selector === '.proj' ? this.owner : this.hidden ? {} : null; }
     getClientRects() { return [{}]; }
     getAttribute() { return String(opened); }
