@@ -10,7 +10,7 @@ reaching their own Faber use the identity set by the fixture.
 ## Screen tests
 
 Faber's own test runner (`cargo t`, the `testkit/` crate) tests the screen in two ways, both against a hidden test build
-of the app. `FABER_HIDDEN=1` keeps the window offscreen with its own browser profile, so it never takes the user's screen ([in a browser](mirror.md)).
+of the app. `FABER_HIDDEN=1` keeps the window offscreen with its own browser profile, so it never takes the user's screen.
 
 - **Checks** (`tests/ui/*.check.ts`) test the screen's own logic. The test build opens `index.html?checks`, runs them when
   the shared bootstrap has finished, writes the result to the file named by `FABER_CHECKS_OUT` and exits. Mounting the
