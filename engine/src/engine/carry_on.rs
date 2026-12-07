@@ -64,7 +64,7 @@ pub(super) fn left_undone_with_limit(c: &Conversation, max_turns: usize) -> Opti
     wrap.outcome()?;
     let left = wrap.summary.as_ref().map(|s| s.not_done.trim()).filter(|s| !s.is_empty())?;
     // Since the person's last message: how many carry-on turns went out, and whether the newest changed anything.
-    let since: Vec<&Message> = c.messages.iter().rev().take_while(|m| m.role != Role::User || m.wake.is_some() || m.joins).collect();
+    let since: Vec<&Message> = c.messages.iter().rev().take_while(|m| m.role != Role::User || m.wake.is_some()).collect();
     let sent = since.iter().filter(|m| is_carry_on(m)).count();
     let answered_carry_on = c.messages.len() >= 2 && is_carry_on(&c.messages[c.messages.len() - 2]);
     let changed = reply.tools.iter().flatten().any(|t| !t.declined && t.ok != Some(false) && !crate::nudge::edited(t).is_empty());

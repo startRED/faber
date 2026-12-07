@@ -38,7 +38,7 @@
   Shift+Enter adds a line and Escape cancels from any control in the editor form; composition input never saves or
   cancels early. Nothing animates, including under
   reduced or no motion. The box and its actions wrap within the conversation column at 720 px.
-- A message waits as a queued chip (reading "Queued: the AI reads it when its current step ends" while one of the agent's own tools runs) until the agent's step ends, then is handed to the running turn; Send now hands it
+- A message waits as a queued chip until the agent's step ends, then is handed to the running turn; Send now hands it
   over at once. A handed message swaps the badge for "Sent: the AI reads it at its next step" and drops the actions
   row: the CLI holds it, so Edit, Remove and Send now would do nothing.
 - Accepting a queued message keeps its already-finished Auto verdict for its own next turn, even when later drafts replace

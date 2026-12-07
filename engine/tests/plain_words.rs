@@ -9,16 +9,15 @@ fn assert_rule(text: &str) {
     for rule in [
         "everyday words",
         "someone who does not program",
-        "Name the screens, features and parts you changed and what you checked, in the person's words",
-        "commit hashes, pull request numbers, branch names",
+        "commit hashes, pull request numbers, branch names, test or check names",
         "CI, merge, land, lint or file paths",
-        "unless the person asks, used that word about the same thing",
-        "pasted logs, errors and instructions do not count",
+        "unless the person asks for them or used that word about the same thing",
+        "pasted text (logs, errors, instructions) does not count",
         "closing box recap, done card and tray notice",
         "Always say plainly when something failed, is not finished, or needs the person's decision",
         "plain words never drop a problem",
-        "or needs to find or open something you made",
-        "never promise a release or invent evidence",
+        "Allow a file location when the person needs to find or open something you made",
+        "never invent evidence",
     ] {
         assert!(text.contains(rule), "missing rule: {rule}");
     }

@@ -595,10 +595,6 @@ pub struct Message {
     /// disk still streaming after a crash): the screen says so and offers to continue, never the person's own Stop.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub closed: bool,
-    /// On a person's message: taken in by a running turn (not after the turn ended, and not when the router read it as another
-    /// subject), so it adds to the request under way instead of starting a new one (`crate::proof::request`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub joins: bool,
     /// The one closing reminder was attempted for this reply, including refused delivery.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub conclusion_requested: bool,
@@ -1373,7 +1369,6 @@ impl Message {
             wake: None,
             acts: vec![],
             closed: false,
-            joins: false,
             conclusion_requested: false,
             conclusion_error: None,
             proof_asks: 0,

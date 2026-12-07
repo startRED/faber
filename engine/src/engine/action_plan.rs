@@ -69,7 +69,7 @@ impl Core {
         let failed_fixes = self.debug_failures.get(conv).copied().unwrap_or(0);
         let manual_plan_mode = self.store.settings().permissions() == Permissions::Plan;
         let second_maker_available = self.second_maker_available(own);
-        let mut situation = Situation::from_read(
+        let situation = Situation::from_read(
             c.area,
             raw_user_text,
             read,
@@ -80,7 +80,6 @@ impl Core {
             manual_plan_mode,
             second_maker_available,
         );
-        situation.work_open = work_open(c);
         ActionPlan::decide(&situation)
     }
 
@@ -134,7 +133,6 @@ impl Core {
                 l.session.retire();
             }
             let mut handoff_title = String::new();
-            let earlier = self.convs.get(conv).map(|c| earlier_work(c, reply_id)).unwrap_or_default();
             if let Some(c) = self.convs.get_mut(conv) {
                 c.fresh_after = Some(prior_id);
                 c.sessions.clear();
@@ -160,7 +158,7 @@ impl Core {
             } else {
                 format!("[Fresh session — new subject] Conversation: {handoff_title}")
             };
-            prefixes.push(format!("{handoff}{earlier}"));
+            prefixes.push(handoff);
         }
 
         if let Some(guidance) = plan.turn_guidance(read.as_ref().and_then(|r| r.contract.as_ref())) {
@@ -280,67 +278,6 @@ impl Core {
     }
 }
 
-/// Work of the subject the newest message leaves is under way: a plan written for that request with something not done, or its
-/// closing box (still unanswered) that left something. A plan or box from an earlier request, or one the person answered, is
-/// closed: it never keeps a conversation in one session for good.
-fn work_open(c: &Conversation) -> bool {
-    use crate::model::{PartState, StepState};
-    let Some(newest) = c.messages.iter().rposition(|m| m.role == Role::User && m.wake.is_none()) else { return false };
-    let before = &c.messages[..newest];
-    let from = crate::proof::start_in(before).unwrap_or(0);
-    let began = before.get(from).map_or(0, |m| m.at);
-    c.plan.as_ref().is_some_and(|p| {
-        p.at >= began
-            && (p.steps.iter().any(|s| s.state != StepState::Done) || p.parts.iter().any(|x| !x.removed && x.state != PartState::Done))
-    }) || before[from..]
-        .iter()
-        .rev()
-        .find(|m| m.role == Role::Assistant && m.status == Some(Status::Done))
-        .and_then(|m| m.wrap_up.as_ref())
-        .is_some_and(|w| {
-            w.answered.is_none()
-                && (w.outcome().is_some_and(|o| o != crate::model::Outcome::Done)
-                    || w.summary.as_ref().is_some_and(|s| !s.not_done.trim().is_empty()))
-        })
-}
-
-/// What the fresh session needs of the subject it leaves: the request as the person last put it (with what they added while
-/// it ran), what the last closing box said was left, the plan steps and the map's parts not done. Each part is cut, so the
-/// whole stays under a few hundred words.
-fn earlier_work(c: &Conversation, reply_id: &str) -> String {
-    use crate::model::{PartState, StepState};
-    let cut = |text: &str, n: usize| crate::sibling::head_tail(&text.split_whitespace().collect::<Vec<_>>().join(" "), n);
-    let Some(new_message) = c.messages.iter().position(|m| m.id == reply_id).and_then(|i| i.checked_sub(1)) else { return String::new() };
-    let before = &c.messages[..new_message];
-    let mut out = String::new();
-    let request = crate::proof::asked_in(before);
-    if !request.trim().is_empty() {
-        out.push_str(&format!("\nThe request before this one: {}", cut(&request, 600)));
-    }
-    if let Some(w) = before.iter().rev().find(|m| m.role == Role::Assistant).and_then(|m| m.wrap_up.as_ref()) {
-        let left = w.summary.as_ref().map_or("", |s| s.not_done.trim());
-        let said = if left.is_empty() { crate::conversation_state::first_sentence(&w.recap) } else { left.to_string() };
-        if !said.trim().is_empty() {
-            out.push_str(&format!("\nWhat was left: {}", cut(&said, 400)));
-        }
-    }
-    if let Some(p) = &c.plan {
-        let steps: Vec<&str> = p.steps.iter().filter(|s| s.state != StepState::Done).take(6).map(|s| s.text.as_str()).collect();
-        if !steps.is_empty() {
-            out.push_str(&format!("\nPlan steps not done: {}", cut(&steps.join("; "), 400)));
-        }
-        let parts: Vec<&str> =
-            p.parts.iter().filter(|x| !x.removed && x.state != PartState::Done).take(8).map(|x| x.name.as_str()).collect();
-        if !parts.is_empty() {
-            out.push_str(&format!("\nMap parts not done: {}", cut(&parts.join("; "), 400)));
-        }
-    }
-    if !out.is_empty() {
-        out.push_str("\nThe person still sees all of it; if the new message continues that work, carry it on.");
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,40 +290,6 @@ mod tests {
             c.title = "Barbershop Booking".into();
         }
         id
-    }
-
-    #[test]
-    fn work_under_way_keeps_the_session_and_a_rotation_carries_the_request_the_map_and_what_is_left() {
-        let mut c: Conversation = serde_json::from_value(serde_json::json!({
-            "id": "c", "title": "Shop", "area": "project", "createdAt": 0, "updatedAt": 0,
-            "messages": [
-                {"id": "u1", "role": "user", "text": "Build the booking page", "at": 1},
-                {"id": "a1", "role": "assistant", "text": "", "status": "done", "at": 2,
-                 "wrapUp": {"recap": "Part of it is in.", "outcome": "needsYou", "summary": {"did": "d", "result": "r", "notDone": "the payment step"}}},
-                {"id": "u2", "role": "user", "text": "now change the map colours", "at": 3},
-                {"id": "a2", "role": "assistant", "text": "", "at": 4}
-            ],
-            "plan": {"steps": [{"text": "Wire the payment step", "state": "active"}], "size": "small", "at": 2,
-                     "parts": [{"id": "p1", "area": "Booking", "name": "Pay online", "state": "now", "since": 2}]}
-        }))
-        .unwrap();
-        assert!(work_open(&c), "an open plan and a box that left something");
-        let text = earlier_work(&c, "a2");
-        for said in ["Build the booking page", "the payment step", "Wire the payment step", "Pay online"] {
-            assert!(text.contains(said), "{said}: {text}");
-        }
-        assert!(!text.contains("map colours"), "the new message is not part of the old subject");
-        let mut answered = c.clone();
-        answered.messages[1].wrap_up.as_mut().unwrap().answered = Some("the person answered".into());
-        answered.plan = None;
-        assert!(!work_open(&answered), "a box the person answered is closed");
-        let mut old = c.clone();
-        old.plan.as_mut().unwrap().at = 0;
-        old.messages[1].wrap_up = None;
-        assert!(!work_open(&old), "a plan written before the request it would belong to is abandoned, not open");
-        c.plan = None;
-        c.messages[1].wrap_up = None;
-        assert!(!work_open(&c), "nothing left, so a new subject may start fresh");
     }
 
     #[tokio::test]

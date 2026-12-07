@@ -101,7 +101,7 @@ pub(super) fn conclusion_line(c: &Conversation) -> Option<String> {
 
 /// One closing request for a missing conclusion, plus bounded repair wakes after a proof refusal (`proof::MAX_ASKS`).
 fn conclusion_wake_left(c: &Conversation) -> bool {
-    let replies = || c.messages.iter().rev().take_while(|m| m.role != Role::User || m.wake.is_some() || m.joins);
+    let replies = || c.messages.iter().rev().take_while(|m| m.role != Role::User || m.wake.is_some());
     let wakes = replies().filter(|m| m.wake.as_ref().is_some_and(|w| w.why == "wake.conclusion")).count();
     if wakes == 0 && !replies().any(|m| m.conclusion_requested) {
         return true;

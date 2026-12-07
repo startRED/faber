@@ -68,9 +68,9 @@ fn run_state_with_activity(c: &Conversation, active: bool) -> State {
 }
 
 /// The plan, when the agent wrote it for the request now under way: a checklist left over from an earlier request says
-/// nothing about this one. A request starts at the person's last message that began a turn; what they add while it runs and Faber's own wakes belong to it.
+/// nothing about this one. A request starts at the person's last message; Faber's own wakes belong to the same request.
 pub fn fresh_plan(c: &Conversation) -> Option<&Plan> {
-    let start = crate::proof::start(c).map_or(0, |i| c.messages[i].at);
+    let start = c.messages.iter().rev().find(|m| m.role == Role::User && m.wake.is_none()).map_or(0, |m| m.at);
     c.plan.as_ref().filter(|p| p.at >= start)
 }
 

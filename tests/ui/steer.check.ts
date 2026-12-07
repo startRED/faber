@@ -319,24 +319,3 @@ check('steer: a first message whose copy could not be made goes back in the box'
     if (storage === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', storage);
   }
 });
-
-check('steer: a message queued while a tool runs says it waits for the step to end, and not once none runs', async () => {
-  const root = document.createElement('div');
-  document.body.append(root);
-  const running = { id: 'run', name: 'Bash', input: { command: 'cargo build' } };
-  const [message, setMessage] = createSignal<Message>({ id: 'answer', at: 0, role: 'assistant', text: 'Building', status: 'streaming', vendor: 'claude', tools: [running] });
-  const queued: QueuedTurn[] = [{ id: 'mine', at: 1, text: 'stop and do Y instead', choice: { vendor: 'claude' } }];
-  const dispose = render(() => createComponent(Thread, {
-    conversationId: 'waits-for-step', get messages() { return [message()]; }, queued, busy: true, from: 0, options: [], onBranch: () => {},
-  }), root);
-  try {
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    equal(root.querySelector('.queue-badge')?.textContent, t('queue.waitsStep'), 'a running tool is named as the reason');
-    setMessage({ ...message(), tools: [{ ...running, ok: true }] });
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    equal(root.querySelector('.queue-badge')?.textContent, t('queue.label'), 'between steps it is plainly queued');
-  } finally {
-    dispose();
-    root.remove();
-  }
-});

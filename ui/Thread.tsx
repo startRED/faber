@@ -1252,7 +1252,7 @@ const empty = (m: Message) =>
 
 // A message written while an answer was running. The person can take it back until it is sent; one already handed to the
 // running answer (`sending`) cannot be and says so, with no buttons, and one that waits can be sent by hand.
-function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedTurn; busy: boolean; stepRunning?: boolean; onRecovered?: (id: string, text: string) => void; onError?: (err: unknown) => void }) {
+function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedTurn; busy: boolean; onRecovered?: (id: string, text: string) => void; onError?: (err: unknown) => void }) {
   const editKey = `queued-edit.${props.conversationId}.${props.q.id}`;
   const [editing, setEditing] = createSignal<string | undefined>(props.temporary ? undefined : kept(editKey) || undefined);
   const [saving, setSaving] = createSignal(false);
@@ -1308,7 +1308,7 @@ function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedT
     <div class="mine queued">
       <div class="you queued" classList={{ editing: editing() !== undefined }}>
         <Strip images={props.q.images} files={props.q.attachments} />
-        <span class="queue-badge">{props.q.sending ? t('queue.handed') : t(props.stepRunning ? 'queue.waitsStep' : 'queue.label')}</span>
+        <span class="queue-badge">{props.q.sending ? t('queue.handed') : t('queue.label')}</span>
         <Show
           when={editing() !== undefined}
           fallback={
@@ -1414,11 +1414,6 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
   const redoAt = createMemo(() => props.messages.some((m) => m.id === redo()?.messageId && m.role === 'user' && !m.wake) ? redo()?.messageId : lastMine());
   const showRestore = (message: Message, redo?: RewindRedoInfo) => { setRestore({ message, redo }); setOpen(true); };
   const queuedIds = createMemo(() => (props.queued ?? []).map((q) => q.id));
-  // The CLI reads a message at a step between tools, so while one of the agent's own tools runs it waits (`hand_over_queue`).
-  const stepRunning = createMemo(() => {
-    const last = props.messages.at(-1);
-    return last?.status === 'streaming' && !!last.tools?.some((x) => x.ok === undefined && !x.parent && !x.interrupted && !x.declined && !(x.input as { run_in_background?: boolean } | null)?.run_in_background);
-  });
   const prompt = (at: number) => (props.messages[at - 1]?.role === 'user' ? props.messages[at - 1] : undefined);
   const reviewOwners = createMemo(() => new Map(props.messages.filter((m) => m.role === 'user' && m.rewind).map((m) => [m.rewind!.id, m.id])));
   const reviewable = (at: number) => { const p = prompt(at); return !p?.rewind || reviewOwners().get(p.rewind.id) === p.id; };
@@ -1543,7 +1538,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
           const reconnect = () => childReport() && props.noConnectedAccounts ? props.onOpenWaitAccounts : undefined;
           const restoreKey = `queue-action:${conversationId}:${id}`;
           return <Show when={origin()} fallback={<Queued conversationId={conversationId} q={queued()}
-            temporary={props.temporary} busy={props.busy ?? false} stepRunning={stepRunning()} onRecovered={props.onQueuedRecovered} onError={props.onError} />}>
+            temporary={props.temporary} busy={props.busy ?? false} onRecovered={props.onQueuedRecovered} onError={props.onError} />}>
             {(wake) => <p class="woke" classList={{ 'wait-attention': !!reconnect() && !queued().sending }}><Icon name="loop" small />
               <span>{childReport() ? t(queued().sending ? 'queue.handed' : 'wake.childQueued') : fromEngine(wakeKey(wake()))}</span>
               <Show when={!queued().sending && !props.busy && props.messages.at(-1)?.status !== 'streaming'}>

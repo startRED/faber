@@ -6,7 +6,7 @@ Project conversations have one plain line under the thread opening Technical det
 results and followed-request records live there; failures, fixing, needed decisions and unfinished work stay in
 the plain thread line from the latest reply’s engine state; a personal Stop is neutral. The reply's steps retain their trace. Replies and closing recaps use
 everyday words without dropping a problem; technical words are allowed when asked for or used first by the person,
-and a useful file location is allowed when the person needs to find or open an artifact. Replies name the screens, features and parts that changed and what was checked, in the person's words, and on long work say in one sentence at each real milestone what is done, doing and next.
+and a useful file location is allowed when the person needs to find or open an artifact.
 
 - The steps' line counts extend into the project's "Changes" view in the running column: git supplies the conversation's
   whole change, including files changed by commands, so its totals can differ from the tool-input counts below.

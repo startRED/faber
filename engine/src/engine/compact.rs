@@ -74,15 +74,6 @@ fn boundary_due(m: Moment) -> bool {
     m.fill.used >= point
 }
 
-/// How many notes of this kind one request may get, and one waits at a time: a run that compacts again and again is not told
-/// its request each time.
-const MAX_RECALLS: usize = 3;
-
-fn recalls_left(c: &Conversation) -> bool {
-    let is = |w: &Option<Wake>| w.as_ref().is_some_and(|w| w.why == "wake.recalled");
-    !c.queued.iter().any(|q| is(&q.wake)) && crate::proof::request(c).iter().filter(|m| is(&m.wake)).count() < MAX_RECALLS
-}
-
 impl Core {
     /// The CLI reported how full the main agent's context is, or the window of its model (either may be missing).
     pub(super) fn note_context(&mut self, conv: &str, vendor: Vendor, used: Option<u64>, window: Option<u64>) {
@@ -110,16 +101,8 @@ impl Core {
     /// the new size as a context update of its own.
     pub(super) fn note_compacted(&mut self, conv: &str, vendor: Vendor, after: Option<u64>) {
         // The person's own words go back with the next message (E1), whoever compacted: the CLI by itself, the agent, Keep
-        // going or Compact now. A compaction inside a turn, at a step between tools, is answered at once: the request under way
-        // joins the running turn as a note (`wake.recalled`), as agent coordination does; otherwise at the next message.
-        let between_steps = self.live.get(conv).is_some_and(|l| l.turn.is_some() && l.open_tools.is_empty());
-        let recall = self
-            .convs
-            .get(conv)
-            .filter(|c| between_steps && !c.compacting && !self.compactions.contains_key(conv) && recalls_left(c))
-            .and_then(|c| sibling::recall(&crate::proof::asked(c)));
-        let recalled = recall.is_some_and(|text| self.send_by_itself(conv, text, Wake::of("wake.recalled")).is_ok());
-        if !recalled && self.convs.contains_key(conv) {
+        // going or Compact now. A compaction inside a turn is answered at the next one: Faber cannot speak inside a turn.
+        if self.convs.contains_key(conv) {
             self.repins.insert(conv.to_string());
         }
         // The summary replaces a first input that told the session of Faber's guide (Claude Code, a resumed Codex thread); a new

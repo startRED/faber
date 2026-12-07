@@ -64,9 +64,6 @@ pub struct Situation {
     pub risk: WorkRisk,
     pub new_subject: bool,
     pub cache_warm: bool,
-    /// Work of the earlier subject is still under way (an open plan or map, or a closing box that left something): a small
-    /// model's guess that the subject changed is then not enough to drop the session.
-    pub work_open: bool,
     pub has_done_when: bool,
     pub ambiguous: bool,
     pub bug_fix: bool,
@@ -89,7 +86,6 @@ impl Default for Situation {
             risk: WorkRisk::Low,
             new_subject: false,
             cache_warm: false,
-            work_open: false,
             has_done_when: false,
             ambiguous: false,
             bug_fix: false,
@@ -131,7 +127,6 @@ impl Situation {
             risk,
             new_subject,
             cache_warm,
-            work_open: false,
             has_done_when,
             ambiguous,
             bug_fix,
@@ -178,7 +173,7 @@ impl ActionPlan {
         // Automatic prompt-level techniques activate only when Faber's unified one-read assessed the request
         // (never mutating hand-picked/unrouted turns or manual Plan mode where the CLI already enforces planning).
         let auto_plan = project && s.has_read && !s.manual_plan_mode && matches!(s.size, WorkSize::Medium | WorkSize::Large);
-        let fresh_session = s.has_read && s.new_subject && !s.cache_warm && !s.work_open;
+        let fresh_session = s.has_read && s.new_subject && !s.cache_warm;
         let carry_on = project && s.has_read && (s.has_done_when || matches!(s.size, WorkSize::Medium | WorkSize::Large));
         let review_depth = if !project {
             ReviewDepth::None
@@ -402,8 +397,6 @@ mod tests {
         assert!(ActionPlan::decide(&cold).fresh_session);
         let warm = Situation { area: Area::Project, new_subject: true, cache_warm: true, ..Default::default() };
         assert!(!ActionPlan::decide(&warm).fresh_session, "warm cache stays alive");
-        let open = Situation { work_open: true, ..cold };
-        assert!(!ActionPlan::decide(&open).fresh_session, "work under way is never dropped on a guess");
     }
 
     #[test]

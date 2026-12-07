@@ -10,25 +10,6 @@ pub(super) const CONTINUE: &str = "Faber was closed while your last answer was r
 files and the work as they are now: some steps may have finished and others not. Then continue from where you stopped; do not \
 start over.";
 
-/// What the closed reply left running when Faber closed: the shell commands it started in the background are gone with the
-/// processes, so the agent is told which and starts them again only if it needs them. A call that was refused, failed or was
-/// cut before it reported never ran, or is not known to have, and is not named.
-fn vanished(reply: &Message) -> String {
-    let lost: Vec<String> = reply
-        .tools
-        .iter()
-        .flatten()
-        .filter(|t| t.parent.is_none() && !t.declined && !t.interrupted && t.ok != Some(false) && t.input["run_in_background"] == true)
-        .filter_map(|t| crate::nudge::command(t))
-        .map(|c| c.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(100).collect::<String>())
-        .take(5)
-        .collect();
-    if lost.is_empty() {
-        return String::new();
-    }
-    format!(" These background commands ended with Faber: {}. Start again only the ones you still need.", lost.join("; "))
-}
-
 /// The wait at start before a cut-off team leader goes on, so the accounts and quotas are read first.
 const LEADER_WAIT: f64 = 20.0;
 
@@ -62,7 +43,6 @@ impl Core {
         let conv = self.load(id).ok_or("error.conversationGone")?;
         // Only a turn that goes out now: one that would wait in the queue leaves this reply last, and a second click would
         // queue another.
-        let lost = conv.messages.last().map(vanished).unwrap_or_default();
         let waits = conv.stopped || conv.queued.iter().any(|q| !wait::needs_send(q)) || conv.compacting;
         if !conv.messages.last().is_some_and(|m| m.id == turn_id && m.closed)
             || waits
@@ -76,7 +56,7 @@ impl Core {
         if times.len() >= CONTINUES {
             return Err("error.closed.tooMany".into());
         }
-        self.send_by_itself(id, format!("{CONTINUE}{lost}"), crate::model::Wake::of("wake.closed"))?;
+        self.send_by_itself(id, CONTINUE.into(), crate::model::Wake::of("wake.closed"))?;
         self.closed_continues.entry(id.to_string()).or_default().push(at);
         self.turn_ended(id);
         Ok(())
@@ -189,26 +169,5 @@ mod tests {
         // The reply is no longer the last one: a second click sends nothing more.
         assert_eq!(engine.continue_closed(&id, "reply"), Err("error.closed.stale".into()));
         engine.shutdown();
-    }
-
-    #[test]
-    fn the_continue_turn_names_the_commands_the_close_ended() {
-        use serde_json::json;
-        let tool = |value| serde_json::from_value(value).unwrap();
-        let mut reply = Message::new("r".into(), Role::Assistant, String::new(), 1);
-        reply.tools = Some(vec![
-            tool(json!({"id": "a", "name": "Bash", "input": {"command": "npm run dev", "run_in_background": true}, "ok": true})),
-            tool(json!({"id": "b", "name": "Bash", "input": {"command": "cargo build --release"}})),
-            tool(json!({"id": "d", "name": "Bash", "input": {"command": "npm run watch", "run_in_background": true}, "declined": true})),
-            tool(json!({"id": "e", "name": "Bash", "input": {"command": "npm run cut", "run_in_background": true}, "interrupted": true})),
-            tool(json!({"id": "f", "name": "Bash", "input": {"command": "npm run failed", "run_in_background": true}, "ok": false})),
-            tool(json!({"id": "c", "name": "Bash", "input": {"command": "git status"}, "ok": true})),
-        ]);
-        let said = vanished(&reply);
-        assert!(said.contains("npm run dev.") && !said.contains("cargo build") && !said.contains("git status"), "{said}");
-        for never in ["npm run watch", "npm run cut", "npm run failed"] {
-            assert!(!said.contains(never), "{never} never ran, or is not known to have: {said}");
-        }
-        assert_eq!(vanished(&Message::new("s".into(), Role::Assistant, String::new(), 1)), "", "nothing was running, nothing is said");
     }
 }
