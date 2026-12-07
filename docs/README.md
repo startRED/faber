@@ -59,6 +59,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/layout.md](design/layout.md) | Window widths, titlebar, the homes, the running column |
 | [design/chat-groups.md](design/chat-groups.md) | Chat groups, shared instructions and knowledge files |
 | [design/sidebar.md](design/sidebar.md) | Sidebar area lists, pinning, export, archive and footer |
+| [design/instant-feedback.md](design/instant-feedback.md) | Immediate acknowledgement during sends, saves and navigation |
 | [design/composer.md](design/composer.md) | The shared message box: file mentions, commands, earlier messages and their search |
 | [design/voice.md](design/voice.md) | Voice input in the message box: capture, local speech model, command contract, worker protocol, settings |
 | [design/branch.md](design/branch.md) | "New conversation from here" and the arrows between the versions of a message |

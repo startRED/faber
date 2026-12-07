@@ -939,6 +939,7 @@ impl Core {
             return;
         };
         m.status = Some(Status::Stopped);
+        m.opening_session = false;
         m.wait_until = None;
         m.error = None;
         m.recovery = None;

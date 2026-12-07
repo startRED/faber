@@ -89,6 +89,7 @@ interface Props {
   /** The draft Settings had when it was left for the account cards. */
   kept?: Appearance;
   /** Resolves to false when the save was refused or failed. */
+  saving?: boolean;
   onSave: (patch: Saved) => Promise<boolean>;
   chatFolder?: string;
   chatFolderLocked?: boolean;
@@ -315,6 +316,7 @@ export function Settings(props: Props) {
             </div>
           )}
         </For>
+        <Show when={props.saving}><p class="s-version" role="status">{t('feedback.saving')}</p></Show>
         <Show when={props.version}>
           <p class="s-version">{t('notes.version', { version: props.version! })}</p>
         </Show>

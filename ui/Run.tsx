@@ -76,7 +76,7 @@ export function answeredIn(replies: Message[]): Answered[] {
 
 /** "Faber answered 3 questions for you": one quiet card, a row per question with the answer chosen. "Change" opens the whole
  * question with every choice under its row, and only "Change answer" sends the one picked, as the person's message. */
-export function AnswersCard(props: { answers: Answered[]; onReply?: (text: string) => void }) {
+export function AnswersCard(props: { answers: Answered[]; sending?: boolean; onReply?: (text: string) => void }) {
   const uid = createUniqueId();
   const [open, setOpen] = createSignal<number>();
   const [picked, setPicked] = createSignal<string>();
@@ -141,7 +141,7 @@ export function AnswersCard(props: { answers: Answered[]; onReply?: (text: strin
                   </For>
                 </fieldset>
                 <div class="answer-actions">
-                  <button type="button" class="btn send" disabled={!picked() || picked() === a().answer} onClick={(e) => send(e, a())}>
+                  <button type="button" class="btn send" disabled={props.sending || !picked() || picked() === a().answer} onClick={(e) => send(e, a())}>
                     {t('answers.send')}
                   </button>
                   <button type="button" class="btn ghost" onClick={close}>
