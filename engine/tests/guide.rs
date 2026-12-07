@@ -92,7 +92,7 @@ fn every_word_the_guide_quotes_is_a_screen_word_and_is_in_the_table_unless_all_l
 
 /// The settings of the map that a person changes in Settings, with the key of the label each shows in the screen. A new one
 /// stops here: name it in the guide and add it.
-const SETTINGS: [(&str, &str); 27] = [
+const SETTINGS: [(&str, &str); 28] = [
     ("appearance", "set.appearance"),
     ("language", "set.language"),
     ("userName", "set.name"),
@@ -120,6 +120,7 @@ const SETTINGS: [(&str, &str); 27] = [
     ("terminalShell", "terminal.set.shell"),
     ("terminalFontSize", "terminal.set.fontSize"),
     ("terminalScrollback", "terminal.set.scrollback"),
+    ("profile", "set.profile"),
 ];
 
 #[test]

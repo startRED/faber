@@ -1,6 +1,6 @@
 //! The app scenarios: what a person sees and does in a chat, in settings, and how much memory the app uses.
 
-use super::{Result, Scenario, ask, claude_chat, ensure, eventually, no_cli, pass_look, pause, same, start_settings, system_motion};
+use super::{Result, Scenario, ask, claude_chat, ensure, eventually, no_cli, pause, same, start_settings, system_motion};
 use crate::app::{Ctx, Opened};
 use crate::page::{Page, css, role};
 use crate::sandbox::{CliSlot, Launch};
@@ -919,8 +919,7 @@ fn recovers_old_appearance(ctx: &mut Ctx) -> Result {
     let launch = claude_chat(ctx);
     let mut app = ctx.launch(launch)?;
     let page = &mut app.page;
-    // The old value is unusable, so the screen has no look to show and asks for one, once (step 2 of the first run).
-    pass_look(page)?;
+    // The old value is unusable, so the screen starts in the default look and asks nothing: the first run is done.
     let title = page.named("heading", "empty.chatTitle")?;
     page.wait_visible(&title)?;
     same(page.eval("document.documentElement.dataset.base")?.as_str(), Some("sala"), "the look of an old appearance")?;

@@ -6,9 +6,9 @@ import { en } from '../../ui/locales/en.ts';
 import { es } from '../../ui/locales/es.ts';
 import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
-import { FirstReceipt, LookStep } from '../../ui/FirstRun.tsx';
+import { FirstReceipt, FirstStart } from '../../ui/FirstRun.tsx';
 import { noteSetupProgress, Setup } from '../../ui/Setup.tsx';
-import { continuePatch, firstRunStep, lookDue, setupCard, setupPatch, shouldOpenSetup, toggleSubscription, type Subscription } from '../../ui/setup.ts';
+import { firstPatch, setupCard, setupPatch, shouldOpenSetup, toggleSubscription, type Subscription } from '../../ui/setup.ts';
 import { check, deepEqual, doesNotMatch, equal, notEqual, ok } from './check.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
 
@@ -89,11 +89,11 @@ check('setup C4.5: the empty state tells people to connect without asking them t
 
 check('setup C4.6: all five languages fill every guide key and preserve English placeholders', () => {
   const mandatory = [
-    'setup.title', 'setup.body', 'setup.claude', 'setup.chatgpt', 'setup.none',
+    'setup.title', 'setup.body', 'setup.claude', 'setup.chatgpt',
     'setup.checking', 'setup.notInstalled', 'setup.install', 'setup.retry', 'reason.setup.connection', 'reason.setup.blocked', 'reason.setup.checksum', 'reason.setup.write', 'reason.setup.timeout', 'setup.officialPage', 'setup.installing',
     'setup.step.prerequisite', 'setup.step.download', 'setup.step.verify', 'setup.step.install', 'setup.step.done',
     'setup.signedOut', 'setup.signIn', 'setup.waiting', 'setup.checkAgain', 'setup.connected',
-    'setup.details', 'setup.skip', 'setup.close', 'set.subscriptions', 'set.openSetup',
+    'setup.details', 'setup.close', 'set.subscriptions', 'set.openSetup',
     'error.setup.download', 'error.setup.install',
     'error.setup.unsupported', 'error.setup.signIn', 'error.setup.check',
   ];
@@ -123,45 +123,21 @@ check('setup C4.6: all five languages fill every guide key and preserve English 
   }
 });
 
-check('setup first run: step 2 is due exactly when the saved appearance has no base', () => {
-  equal(lookDue(undefined), true);
-  equal(lookDue({}), true);
-  equal(lookDue({ appearance: { base: 'sala' } }), false);
-  equal(lookDue({ appearance: { base: 'oficina', textSize: 16 } }), false);
-  const saved = [{ id: 'saved-chat', title: 'A saved chat', area: 'chat', updatedAt: 1 }];
-  // A new user: step 1, then step 2.
-  equal(firstRunStep({}, []), 'accounts');
-  // An install saved by an older version, with conversations and a finished guide: step 2 once.
-  equal(firstRunStep({ setup: 'done' }, saved), 'look');
-  equal(firstRunStep({ setup: 'skipped' }, []), 'look');
-  // Step 1 is not due with saved conversations, but step 2 still is, and it is never due twice.
-  equal(firstRunStep({}, saved), 'look');
-  equal(firstRunStep({ setup: 'done', appearance: { base: 'sala' } }, saved), undefined);
-  equal(firstRunStep({ appearance: { base: 'sala' } }, saved), undefined);
-});
-
-check('setup first run: the optional name is saved only when something was typed', () => {
-  const look = { base: 'sala' } as const;
-  deepEqual(continuePatch(look, undefined, undefined, 'Erick'), { appearance: look, tutorialDone: false, userName: 'Erick' });
-  for (const empty of [undefined, '', '   ']) equal('userName' in continuePatch(look, undefined, undefined, empty), false, `"${empty}" is a skip`);
-});
-
-check('setup first run: Continue sends the choices in one patch, and leaves tutorialDone out when it is already true', () => {
-  const look = { base: 'oficina', textSize: 16 };
-  deepEqual(continuePatch(look, 'experienced', undefined), { appearance: look, experience: 'experienced', tutorialDone: false });
-  deepEqual(continuePatch(look, 'beginner', false), { appearance: look, experience: 'beginner', tutorialDone: false });
-  const kept = continuePatch(look, 'experienced', true);
-  deepEqual(kept, { appearance: look, experience: 'experienced' });
+check('first run: Continue saves the setup decision and the profile in one patch, and leaves tutorialDone out when it is already true', () => {
+  deepEqual(firstPatch('browser', undefined, 1), { setup: 'done', profile: 'browser', tutorialDone: false });
+  deepEqual(firstPatch('chat', false, 2), { setup: 'done', profile: 'chat', tutorialDone: false });
+  // With no AI connected it is the old Skip, so the sidebar reminds the person to connect another AI later.
+  deepEqual(firstPatch('browser', undefined, 0), { setup: 'skipped', profile: 'browser', tutorialDone: false });
+  const kept = firstPatch('tools', true, 1);
+  deepEqual(kept, { setup: 'done', profile: 'tools' });
   equal('tutorialDone' in kept, false);
-  // No answer to the question is no saved answer, and counts as a beginner.
-  deepEqual(continuePatch(look, undefined, undefined), { appearance: look, tutorialDone: false });
 });
 
-check('setup first run: the setup cards save the setup decision and never the appearance, experience or tutorial', () => {
+check('setup: the account cards save the setup decision and never the profile, experience or tutorial', () => {
   for (const result of ['done', 'skipped'] as const) {
     const patch = setupPatch(result);
     deepEqual(patch, { setup: result });
-    for (const field of ['appearance', 'experience', 'tutorialDone']) equal(field in patch, false, field);
+    for (const field of ['profile', 'appearance', 'experience', 'tutorialDone']) equal(field in patch, false, field);
   }
 });
 
@@ -205,17 +181,16 @@ check('setup: closing the cards while an AI installs and opening them again show
   }
 });
 
-check('setup first run: "None for now" sits beside the three AIs, and the line says which plan each one uses', () => {
+check('setup first run: inside Customize installation the three AIs are offered, each with the plan it uses', () => {
   const host = document.createElement('div');
   document.body.append(host);
-  const dispose = render(() => createComponent(Setup, { mode: 'firstRun', onFinish: () => {} }), host);
+  const dispose = render(() => createComponent(Setup, { mode: 'firstRun' }), host);
   try {
-    ok(host.querySelector('.picks') && host.querySelector('.first-foot kbd'), 'the account question provides choices and shows the Enter shortcut');
+    equal(host.querySelector('.fr-stage, .first-foot'), null, 'no dialog and no footer of its own: the first run holds it');
     const picks = [...host.querySelectorAll<HTMLButtonElement>('.pick')];
-    equal(picks.length, 4);
-    equal(picks[3]!.querySelector('.pick-name')!.textContent!.trim(), t('setup.none'));
+    equal(picks.length, 3, 'no "None for now": Continue without one already says it');
     const lines = [...host.querySelectorAll('.pick small')].map((line) => line.textContent ?? '');
-    ok(lines.length === 4 && lines.every(Boolean), 'each choice says one true line about itself');
+    ok(lines.length === 3 && lines.every(Boolean), 'each choice says one true line about itself');
     ok(lines[0]!.includes('Claude') && lines[0]!.includes('Pro') && lines[1]!.includes('ChatGPT'), `the lines name the plans: ${lines.join(' | ')}`);
     equal(picks[0]!.getAttribute('aria-label'), t('setup.claude'), 'the name of a choice stays its name, the line is its description');
   } finally {
@@ -320,91 +295,70 @@ check('setup: without agy, Antigravity is offered with Install, and a failed ins
   }
 });
 
-check('first run: the key to other windows is a switch that starts off, says what it sends and the risk, and is saved when turned on or off again', async () => {
-  const look = { base: 'sala' } as const;
-  equal('seeOtherWindows' in continuePatch(look, undefined, undefined), false, 'no answer saves nothing');
-  equal('seeOtherWindows' in continuePatch(look, undefined, undefined, '', false), false, 'left off saves nothing');
-  deepEqual(continuePatch(look, undefined, true, '', true), { appearance: look, seeOtherWindows: true });
-  deepEqual(continuePatch(look, undefined, true, '', false, true), { appearance: look, seeOtherWindows: false }, 'turning off a key saved on is saved');
-  ok(/goes to the AI of your subscription/.test(en['first.otherWindowsHint']) && /trick/.test(en['first.otherWindowsHint']), 'what it sends and the risk');
-  ok(/subscription/.test(en['set.otherWindowsMore']) && /trick an AI/.test(en['set.otherWindowsMore']) && /Full access it does not ask/.test(en['set.otherWindowsMore']));
+check('first run: one question, three radio cards with Chat and browser picked, arrows move, Enter continues, and the access is named', async () => {
+  const top = document.createElement('header');
+  top.className = 'top';
+  document.body.append(top);
   const host = document.createElement('div');
   document.body.append(host);
   try {
     for (const language of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
       useLanguage(language);
       const words = languages[language];
-      for (const key of ['set.otherWindows', 'first.otherWindowsHint', 'set.otherWindowsMore'] as const) {
+      for (const key of ['first.start.title', 'first.start.sub', 'first.profile.chat', 'first.profile.browser', 'first.profile.tools', 'first.profile.tools.line', 'first.customize'] as const) {
         if (language !== 'en') notEqual(text(words, key), en[key], `${language}: ${key} is written in the language`);
       }
-      const sent: boolean[] = [];
-      const back: boolean[] = [];
-      const stop = render(() => createComponent(LookStep, {
-        initial: look,
-        onBack: (_appearance, _experience, _name, on) => { back.push(on); },
-        onContinue: async (_appearance, _experience, _name, on) => { sent.push(on); return false; },
-        onError: () => {},
-      }), host);
+      const sent: string[] = [];
+      const stop = render(() => createComponent(FirstStart, { access: 'auto', onContinue: async (profile) => { sent.push(profile); return false; } }), host);
       try {
-        const go = host.querySelector<HTMLButtonElement>('.first-foot .btn.primary')!;
-        for (const n of [1, 2, 3, 4, 5, 6]) {
-          go.click();
-          equal(host.querySelector<HTMLElement>('.fr-question')?.dataset.question, String(n));
-        }
-        deepEqual(sent, [], 'answers stay in the draft while advancing');
-        const box = host.querySelector<HTMLInputElement>('#fr-other-windows')!;
-        ok(box, `${language}: the look step has the key`);
-        equal(box.getAttribute('role'), 'switch');
-        equal(box.checked, false, `${language}: the key starts off`);
-        equal(host.querySelector('label[for="fr-other-windows"]')?.textContent?.trim(), text(words, 'set.otherWindows'), `${language}: the same words as Settings`);
-        equal(document.getElementById(box.getAttribute('aria-describedby')!)?.textContent?.trim(), text(words, 'first.otherWindowsHint'));
-        go.click();
+        equal(top.querySelector('.top-label')?.textContent, text(words, 'first.label'), `${language}: the title bar names the screen`);
+        const stage = getComputedStyle(host.querySelector('.fr-stage')!);
+        equal(stage.borderRadius, '0px', 'the stage has no rounded frame');
+        equal(stage.boxShadow, 'none', 'and no frame shadow');
+        equal(host.querySelector('h1')?.textContent, text(words, 'first.start.title'));
+        const radios = [...host.querySelectorAll<HTMLButtonElement>('[role=radiogroup] [role=radio]')];
+        deepEqual(radios.map((r) => r.dataset.profile), ['chat', 'browser', 'tools'], `${language}: three profiles`);
+        ok(radios.every((r) => r.querySelector('.radio') && r.querySelector('.pick-name') && document.getElementById(r.getAttribute('aria-describedby')!)?.textContent), 'each card has a ring, a name and a line');
+        deepEqual(radios.map((r) => r.getAttribute('aria-checked')), ['false', 'true', 'false'], 'Chat and browser starts picked');
+        deepEqual(radios.map((r) => r.tabIndex), [-1, 0, -1], 'one stop for Tab, on the picked card');
+        ok(radios[1]!.textContent!.includes(text(words, 'first.profile.recommended')), 'it says it is recommended');
+        const foot = host.querySelector('.first-foot')!;
+        ok(foot.textContent!.includes(text(words, 'first.access').replace('{mode}', text(words, 'access.level.auto'))), `${language}: the foot names the default access by its level`);
+        ok(foot.querySelector('.btn.primary kbd'), 'Continue shows its Enter key');
+        // Arrows move the pick and the focus, and wrap.
+        radios[1]!.focus();
+        radios[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        equal(radios[2]!.getAttribute('aria-checked'), 'true');
+        equal(document.activeElement, radios[2]);
+        radios[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        equal(radios[0]!.getAttribute('aria-checked'), 'true', 'Down from the last card wraps to the first');
+        radios[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+        equal(radios[2]!.getAttribute('aria-checked'), 'true', 'Up from the first card wraps to the last');
+        radios[0]!.click();
+        equal(radios[0]!.getAttribute('aria-checked'), 'true', 'a click picks too');
+        radios[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         await new Promise((resolve) => setTimeout(resolve, 0));
-        box.click();
-        equal(box.checked, true);
-        go.click();
+        deepEqual(sent, ['chat'], `${language}: Enter on a card continues with it`);
+        // The account cards wait folded, and are not in the page until opened.
+        const more = foot.querySelector<HTMLButtonElement>('.first-more')!;
+        equal(more.textContent?.trim(), text(words, 'first.customize'));
+        equal(more.getAttribute('aria-expanded'), 'false');
+        equal(host.querySelector('.first-install'), null, 'nothing of the cards while folded');
+        more.click();
+        equal(more.getAttribute('aria-expanded'), 'true');
+        equal(host.querySelectorAll('.first-install .pick').length, 3, 'opened, the three AIs are offered');
+        host.querySelector<HTMLButtonElement>('.first-foot .btn.primary')!.click();
         await new Promise((resolve) => setTimeout(resolve, 0));
-        deepEqual(sent, [false, true], `${language}: Continue carries the switch`);
-        const row = host.querySelector('.first-key')!.getBoundingClientRect();
-        ok(row.width > 0 && row.right <= window.innerWidth + 1, `${language}: the key fits the step`);
-        const backButton = host.querySelector<HTMLButtonElement>('.first-foot .btn.ghost')!;
-        backButton.click();
-        go.click();
-        ok(host.querySelector<HTMLInputElement>('#fr-other-windows')?.checked, 'Back and forward keep the choice');
-        for (const _step of [6, 5, 4, 3, 2, 1, 0]) backButton.click();
-        deepEqual(back, [true], `${language}: going back to accounts keeps the choice`);
+        deepEqual(sent, ['chat', 'chat'], 'Continue sends the pick');
       } finally {
         stop();
       }
+      equal(top.querySelector('.top-label'), null, 'the label leaves with the screen');
     }
   } finally {
     host.remove();
-    useLanguage('en');
-  }
-});
-
-check('setup first run: no frame around the step, the title bar names the screen, and each choice is a card with a ring, its name and one line', () => {
-  useLanguage('en');
-  const top = document.createElement('header');
-  top.className = 'top';
-  document.body.append(top);
-  const host = document.createElement('div');
-  document.body.append(host);
-  const dispose = render(() => createComponent(Setup, { mode: 'firstRun', onFinish: () => {} }), host);
-  try {
-    equal(top.querySelector('.top-label')?.textContent, t('first.label'), 'the title bar says First run');
-    const stage = getComputedStyle(host.querySelector('.fr-stage')!);
-    equal(stage.borderRadius, '0px', 'the stage has no rounded frame');
-    equal(stage.boxShadow, 'none', 'and no frame shadow');
-    const picks = [...host.querySelectorAll<HTMLElement>('.picks .pick')];
-    ok(picks.every((pick) => pick.querySelector('.radio, .tick') && pick.querySelector('.pick-name') && pick.querySelector('small')!.textContent), 'each choice has a ring, a name and a line');
-    ok(picks.every((pick) => pick.getBoundingClientRect().height >= 70), 'a card is at least 70 px tall');
-    ok(host.querySelector('.first-foot')!.textContent!.includes(t('first.access', { mode: t('set.permissions.dontAsk') })), 'the foot names the default access');
-  } finally {
-    dispose();
-    equal(top.querySelector('.top-label'), null, 'the label leaves with the step');
-    host.remove();
     top.remove();
+    useLanguage('en');
   }
 });
 

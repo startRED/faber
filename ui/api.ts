@@ -814,6 +814,8 @@ export type ThemeFile = Appearance & { name: string };
 
 /** The answer to "Do you already use AI?". No answer counts as a beginner. */
 export type Experience = 'beginner' | 'experienced';
+/** What opens by itself beside the chat (the first run's question, board F01); none, as before it, opens nothing. */
+export type Profile = 'chat' | 'browser' | 'tools';
 /** How a CLI may act in Chat (R140). `dontAsk` is Full access and the default when nothing is saved. */
 export type PermissionMode = 'ask' | 'acceptEdits' | 'plan' | 'auto' | 'dontAsk';
 /** The modes in the order they are listed, strictest first; full access is the default. */
@@ -875,6 +877,7 @@ export interface Settings {
   programsOutOfReach?: string[];
   /** Voice input (ui/VoiceSettings.tsx); none follows the app's language and the model Faber picks for this PC. */
   dictation?: DictationPrefs;
+  profile?: Profile;
 }
 /** What the person set for voice input; the engine keeps only what it knows. */
 export interface DictationPrefs {

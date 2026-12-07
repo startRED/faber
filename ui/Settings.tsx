@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
-import { api, DEFAULT_EFFORT, type Effort, type Appearance, type Look, type ModelInfo, PERMISSION_MODES, type PermissionMode, type Project, type ReasoningSummary, type Settings as Saved, type Vendor, type VendorUsage, type ReplyStyle, type WebSearch } from './api.ts';
+import { api, DEFAULT_EFFORT, type Effort, type Appearance, type Look, type ModelInfo, PERMISSION_MODES, type PermissionMode, type Profile, type Project, type ReasoningSummary, type Settings as Saved, type Vendor, type VendorUsage, type ReplyStyle, type WebSearch } from './api.ts';
 import { AccountsSection, ForgetLearned } from './Accounts.tsx';
 import { AppearanceSection } from './Appearance.tsx';
 import { fitHint, Fold, Group, Opt, PickMenu, Segmented, Toggle } from './controls.tsx';
@@ -382,6 +382,15 @@ export function Settings(props: Props) {
                     ['experienced', t('first.xp.experienced')],
                   ]}
                   onPick={(experience) => save({ experience })}
+                />
+              </Opt>
+              {/* The first run's question (board F01): what opens by itself beside the chat. */}
+              <Opt id="set-profile" label={t('set.profile')} hint={t('set.profileHint')}>
+                <Select
+                  label={t('set.profile')}
+                  value={props.saved.profile ?? 'chat'}
+                  options={(['chat', 'browser', 'tools'] as const).map((p): [Profile, string] => [p, t(`first.profile.${p}`)])}
+                  onPick={(profile) => save({ profile })}
                 />
               </Opt>
               <Show when={props.onTour}>

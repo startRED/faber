@@ -547,8 +547,8 @@ fn short_menus(ctx: &mut Ctx, page: &mut Page, mode: &str, found: &mut Vec<Findi
 }
 
 fn motion(ctx: &mut Ctx) -> Result {
-    // No look chosen yet: the first run shows its look step, and the tutorial that follows has a card to watch.
-    ctx.write_settings(&json!({ "language": "en", "setup": "done" }))?;
+    // The first run is due, and the tutorial that follows it has a card to watch.
+    ctx.write_settings(&json!({ "language": "en" }))?;
     // The real fixture's deltas need a visible pace for the photographs, rather than all arriving in one browser frame.
     let mut launch = claude_chat(ctx);
     let source = std::fs::read_to_string(ctx.paths.fixtures.join("claude/chat.jsonl")).map_err(|e| e.to_string())?;
@@ -594,23 +594,9 @@ fn motion(ctx: &mut Ctx) -> Result {
     )?;
 
     // The tutorial card, coming in and moving to the next step.
-    let heading = page.named("heading", "first.look.title")?;
+    let heading = page.named("heading", "first.start.title")?;
     page.wait_visible(&heading)?;
-    let beginner = page.text_of("first.xp.beginner")?;
     let go = page.named("button", "first.continue")?;
-    // The look step asks one question at a time: the answer about AI is the fifth, and the last question's Continue ends it.
-    let question = |page: &mut Page, next: u8| -> Result {
-        page.click(&go)?;
-        page.wait_visible(&css(&format!(".fr-question[data-question='{next}']")))
-    };
-    for next in 1..=4 {
-        question(page, next)?;
-    }
-    let pick = css(".choice2 button").has_text(&beginner);
-    page.click(&pick)?;
-    for next in 5..=6 {
-        question(page, next)?;
-    }
     let config = Config { width: 1440, height: 900, look: "sala", language: "en", size: 15, motion: "full" }.label();
     let screen = screen_of(page)?;
     let w = watch(ctx, "tutorial appears", page, &["tutorial.card"], |p| {

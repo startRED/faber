@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js';
-import { type Area, errorText, type Message, type RunningItem, type RunningList, type RunStateName, type Summary } from './api.ts';
+import { type Area, errorText, type Message, type Profile, type RunningItem, type RunningList, type RunStateName, type Summary } from './api.ts';
 import { lang, t } from './i18n.ts';
 import { ageNow } from './foot.ts';
 import { en, type Key } from './locales/en.ts';
@@ -175,6 +175,10 @@ export function createAutoOpen(quiet = QUIET_MS) {
     typed(now: number) {
       typed = now;
     },
+    /** How long until the typing counts as stopped, 0 when it has. */
+    quietIn(now: number) {
+      return Math.max(0, typed + quiet - now);
+    },
     /** These questions were shown to the user (the column was open, or the user closed it): none of them opens it again. */
     seen(keys: string[]) {
       for (const key of keys) shown.add(key);
@@ -191,6 +195,27 @@ export function createAutoOpen(quiet = QUIET_MS) {
       return { open: true };
     },
   };
+}
+
+/** Whether the first run's profile (board F01) may open a pane by itself: `site` is Faber's browser on an app the agent
+ * started, `terminal` a project's Terminal tab. Never in Chat only (or no profile, as before F01), never over the Catalog or
+ * focus mode, never after the person closed the column in this conversation, never where the column would cover the stage
+ * (not docked), and never over a view already shown, except the browser over the Terminal. `wait` is how long the person is
+ * still typing or holding the pointer: a number says to ask again then. */
+export function paneMayOpen(s: {
+  profile?: Profile;
+  want: 'site' | 'terminal';
+  catalog: boolean;
+  focus: boolean;
+  closedHere: boolean;
+  docked: boolean;
+  shown: false | 'terminal' | 'other';
+  wait: number;
+}): 'now' | 'never' | number {
+  if (!s.profile || s.profile === 'chat' || (s.want === 'terminal' && s.profile !== 'tools')) return 'never';
+  if (s.catalog || s.focus || s.closedHere || !s.docked) return 'never';
+  if (s.shown === 'other' || (s.shown === 'terminal' && s.want === 'terminal')) return 'never';
+  return s.wait > 0 ? s.wait : 'now';
 }
 
 /** Where the user is: the area, the project of a project conversation, and the conversation. */

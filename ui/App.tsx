@@ -7,15 +7,14 @@ import {
   api,
   errorText,
   type AccountStatus,
-  type Appearance,
   type AppState,
   type Choice,
   type ChatGroup as Group,
   type CliSession,
   type AppEvent,
   type ContextFill,
+  type BackgroundCommand,
   type Conversation,
-  type Experience,
   type Plan,
   type Project,
   type RunningItem,
@@ -39,7 +38,7 @@ import { heardParts } from './context.ts';
 import { heardViews } from './LivingViews.tsx';
 import { Empty } from './Empty.tsx';
 import { Find } from './Find.tsx';
-import { FirstReceipt, LookStep, StorageQuestion } from './FirstRun.tsx';
+import { FirstReceipt, FirstStart, StorageQuestion } from './FirstRun.tsx';
 import { keepFocusIn } from './focus.ts';
 import { Icon } from './Glyphs.tsx';
 import { failureText, lang, t, templates, useLanguage } from './i18n.ts';
@@ -63,15 +62,15 @@ import { openedDetails, showDetails } from './Details.tsx';
 import { openedMap, showMap } from './ProjectMap.tsx';
 import { agentWide, dropHelperTarget, helperTarget, openedAgent, showAgent, startMessage, toggleAgentWide } from './AgentChat.tsx';
 import { openedVisual, showVisual } from './VisualAnswer.tsx';
-import { openedSite, showSite, siteWide, sitesOf, toggleSiteWide } from './Site.tsx';
+import { announcedApp, openedSite, showSite, siteWide, sitesOf, toggleSiteWide } from './Site.tsx';
 import { setExtensionMode } from './Extensions.tsx';
 import { openedFile, showFile } from './fileref.ts';
 import { answered, btw, heardAsides, openedAside, showAside } from './QuickQuestion.tsx';
 import { agentSteps, helperNumbers, helpersAtWork } from './worklog.ts';
-import { createAutoOpen, doneCards, isWaiting, openPlace, type Place, placeOfRunning, shownRunning, stopOffered, store, waitingKeys } from './running.ts';
+import { createAutoOpen, doneCards, isWaiting, openPlace, paneMayOpen, type Place, placeOfRunning, shownRunning, stopOffered, store, waitingKeys } from './running.ts';
 import { type Keep, type Section, SECTION_NAMES, Settings } from './Settings.tsx';
 import { Setup } from './Setup.tsx';
-import { continuePatch, type FirstStep, firstRunStep, lookDue, setupPatch, shouldOpenSetup } from './setup.ts';
+import { firstPatch, setupPatch, shouldOpenSetup } from './setup.ts';
 import { Catalog, showInCatalog } from './Catalog.tsx';
 import { openFolded, Sidebar } from './Sidebar.tsx';
 import { keepRows, neighbour, seedQuotas, withQuota } from './sidebar.ts';
@@ -297,11 +296,11 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // the account cards were open from it: closing them brings Settings back as it was.
   const [settingsAt, setSettingsAt] = createSignal<Section>();
   const [back, setBack] = createSignal<Keep>();
-  // The first run: step 1 (the accounts) or step 2 (the look) while one is due, else none. `setupOpen` is the same account
-  // cards opened later, from the no-AI state or from Settings: they never reopen the first run.
-  const [step, setStep] = createSignal<FirstStep | 'storage' | undefined>(
-    props.initial.storageChoice?.ask && shouldOpenSetup(props.initial.settings, props.initial.conversations)
-      ? 'storage' : firstRunStep(props.initial.settings, props.initial.conversations),
+  // The first run while it is due: the storage question when the default drive is short of space, then its one question.
+  // `setupOpen` is the account cards opened later, from the no-AI state or from Settings: they never reopen the first run.
+  const firstDue = shouldOpenSetup(props.initial.settings, props.initial.conversations);
+  const [step, setStep] = createSignal<'first' | 'storage' | undefined>(
+    firstDue ? (props.initial.storageChoice?.ask ? 'storage' : 'first') : undefined,
   );
   const [storageNotice, setStorageNotice] = createSignal(props.initial.storageChoice?.notice);
   const [setupOpen, setSetupOpen] = createSignal(false);
@@ -336,8 +335,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const [notes, setNotes] = createSignal<Note[]>([]);
   // The shell's view of the update: a download at open shows a calm line, a kept update a control that restarts at once.
   const [update, setUpdate] = createSignal<UpdateStatus>(props.update ?? { phase: 'none' });
-  // The choices of step 2 while the person is back at step 1, so going back and forward loses nothing.
-  const [kept, setKept] = createSignal<{ appearance: Appearance; experience?: Experience; name: string; otherWindows: boolean }>();
   const [from, setFrom] = createSignal(0);
   const [until, setUntil] = createSignal<number>();
   // True from the moment the user picks a conversation until its snapshot is in: the screen still shows the old
@@ -715,6 +712,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   let retry: ReturnType<typeof setTimeout> | undefined;
   // An input method is composing text: the column waits for it to end.
   let composing = false;
+  // Conversations where the person closed the column, and a view the profile opened by itself (see `openPanesByProfile`).
+  const closedHere = new Set<string>();
+  let quietView = false;
   const heldPointers = new Set<number>();
   let columnExit: Animation | undefined;
   let columnExitTimer: ReturnType<typeof setTimeout> | undefined;
@@ -771,6 +771,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   const closeColumn = () => {
     if (columnExit) return;
+    // Closed by the person in this conversation: the profile opens nothing more by itself here.
+    const id = current()?.id;
+    if (id) closedHere.add(id);
     const el = column;
     if (!columnOpen() || !el) return finishColumnClose();
     el.dataset.exiting = 'true';
@@ -932,6 +935,12 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (!open) return;
     // One of another conversation is never shown (`sideAgent`); it goes when the conversation on screen changes.
     if (current()?.id !== open.conversationId) return;
+    // The profile opened it by itself (`openSiteQuietly`): the column shows it without taking the focus or becoming a dialog.
+    if (quietView) {
+      quietView = false;
+      if (!columnOpen()) openColumn(false);
+      return;
+    }
     cancelColumnExit();
     if (!columnOpen() || focus()) return openColumn(true);
     // A column that opened by itself becomes the person's: over the stage it is now a modal dialog, like one they opened.
@@ -2119,14 +2128,18 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // A reply can open the existing Windows browser pane in either area.
   const canBrowse = () => isWindows && !!current() && current()!.id === place().id;
   let replyPage = 0;
+  // A page the person asked for is on its way: the profile's automatic opening waits for none of it and never replaces it.
+  let replyLoading = 0;
   const openReplyPage = async (id: string, url: string, title: string) => {
     const here = () => canBrowse() && current()?.id === id;
     if (!here()) return undefined;
     const request = ++replyPage;
     pauseReplyMedia();
     let opened: boolean;
+    replyLoading++;
     try { opened = await api.siteOpen(id, url); }
     catch (err) { if (!here() || replyPage !== request) return undefined; throw err; }
+    finally { replyLoading--; }
     if (!here() || replyPage !== request) return undefined;
     if (!opened) return false;
     showSite({ conversationId: id, url, title });
@@ -2194,6 +2207,106 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       settings: { shell: state().settings.terminalShell ?? 'auto', fontSize: state().settings.terminalFontSize ?? 13, scrollback: state().settings.terminalScrollback ?? 5000 },
       windows: isWindows,
     };
+  };
+  // The profile the first run asked for (board F01): Chat and browser opens Faber's browser on an app the agent started once
+  // the still-running command announces its address; Chat, browser and tools also opens a project's Terminal when its agent
+  // starts a command that keeps running. Only commands that start while their conversation is on screen count, each once.
+  // An automatic opening never takes the focus, pauses nothing, and keeps out of the person's way (`paneMayOpen`).
+  const panesSeen = new Set((props.initial.background?.items ?? []).flatMap((item) => [`${item.id}:site`, `${item.id}:terminal`]));
+  // The first address each command announced: its output keeps only the last lines, which a chatty server soon pushes out.
+  const appAt = new Map<string, string>();
+  let panesRetry: ReturnType<typeof setTimeout> | undefined;
+  // The command whose page loads by itself now: one automatic load at a time, the next address waits for its decision.
+  let loadingFor: string | undefined;
+  const panesLater = (then: () => void, wait: number) => {
+    clearTimeout(panesRetry);
+    panesRetry = setTimeout(then, wait + 20);
+  };
+  const shownChat = () => {
+    const c = current();
+    return c && c.id === place().id ? c : undefined;
+  };
+  const paneVerdict = (c: Conversation, want: 'site' | 'terminal') =>
+    (want === 'site' ? canBrowse() : c.area === 'project') ? paneMayOpen({
+      profile: state().settings.profile,
+      want,
+      catalog: catalogOpen(),
+      focus: focus(),
+      closedHere: closedHere.has(c.id),
+      docked: docked(),
+      shown: !colShown() ? false : backgroundOpen() === 'terminal' ? 'terminal' : 'other',
+      wait: heldPointers.size ? 300 : autoOpen.quietIn(Date.now()),
+    }) : 'never';
+  const openPanesByProfile = () => {
+    const c = shownChat();
+    const mine: BackgroundCommand[] = [];
+    // A separate pass first, so an early return below never leaves another conversation's command unseen.
+    for (const item of state().background?.items ?? []) {
+      if (!c || item.conversationId !== c.id) {
+        panesSeen.add(`${item.id}:site`);
+        panesSeen.add(`${item.id}:terminal`);
+      } else if (item.state === 'running') {
+        const url = announcedApp(item.output);
+        if (url && !appAt.has(item.id)) appAt.set(item.id, url);
+        mine.push(item);
+      }
+    }
+    if (!c || loadingFor) return;
+    clearTimeout(panesRetry);
+    for (const item of mine) {
+      const url = appAt.get(item.id);
+      const want = url ? 'site' : 'terminal';
+      const key = `${item.id}:${want}`;
+      if (panesSeen.has(key)) continue;
+      const verdict = paneVerdict(c, want);
+      if (typeof verdict === 'number') {
+        panesLater(openPanesByProfile, verdict);
+        return;
+      }
+      panesSeen.add(key);
+      if (verdict === 'never') continue;
+      if (url) void openSiteQuietly(c.id, item.id, url);
+      else openTerminalQuietly();
+      return;
+    }
+  };
+  createEffect(on([() => state().background?.items, () => current()?.id, () => place().id], () => openPanesByProfile(), { defer: true }));
+  onCleanup(() => clearTimeout(panesRetry));
+  // A page the person asked for wins: nothing opens by itself while one loads or after one is shown. The load takes seconds,
+  // so the rules are asked again once it ends, and nothing shows once its command stopped.
+  // shortcut: a page that may not show leaves its tab in front, restore it only once the host can tell whose load it was.
+  const openSiteQuietly = async (id: string, command: string, url: string) => {
+    if (replyLoading || sideSite()) return;
+    loadingFor = command;
+    const done = () => {
+      loadingFor = undefined;
+      openPanesByProfile();
+    };
+    if (!(await api.siteOpen(id, url).catch(() => false))) return done();
+    const decide = () => {
+      const c = shownChat();
+      const running = state().background?.items.some((item) => item.id === command && item.state === 'running');
+      const verdict = !running || !c || c.id !== id || replyLoading || sideSite() ? 'never' : paneVerdict(c, 'site');
+      if (typeof verdict === 'number') return panesLater(decide, verdict);
+      if (verdict === 'now') {
+        quietView = true;
+        showSite({ conversationId: id, url, title: t('site.app') });
+      }
+      done();
+    };
+    decide();
+  };
+  const openTerminalQuietly = () => {
+    showAgent(undefined);
+    showSite(undefined);
+    showVisual(undefined);
+    showAside(undefined);
+    showFile(undefined);
+    showDetails(undefined);
+    showMap(undefined);
+    setChangesOpen(undefined);
+    setBackgroundOpen('terminal');
+    openColumn(false);
   };
   // The pull request the project conversation on screen follows or followed last: its PR tab (board 5-17).
   const followed = () => {
@@ -2407,19 +2520,15 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       <Show
         when={!step() && !setupOpen()}
         fallback={
-          <Show when={step() !== 'storage'} fallback={<StorageQuestion onDone={() => {
-            setStep(firstRunStep(state().settings, state().conversations));
-          }} onError={(error) => setSaveError(failureText(error))} />}>
+          <Show when={step() !== 'storage'} fallback={<StorageQuestion onDone={() => setStep('first')} onError={(error) => setSaveError(failureText(error))} />}>
           <Show
-            when={step() === 'look'}
+            when={step() === 'first'}
             fallback={
               <Setup
-                mode={step() ? 'firstRun' : 'manage'}
+                mode="manage"
                 onFinish={(result) =>
                   void saveSettings(setupPatch(result)).then((saved) => {
                     if (!saved) return;
-                    // Step 1 hands over to step 2 once its choice is stored; the cards opened later only close.
-                    if (step()) setStep(lookDue(state().settings) ? 'look' : undefined);
                     closeSetup();
                     void refresh();
                   })
@@ -2427,23 +2536,18 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               />
             }
           >
-            <LookStep
-              initial={kept()?.appearance ?? state().settings.appearance}
-              experience={kept()?.experience ?? state().settings.experience}
-              userName={kept()?.name ?? state().settings.userName}
-              otherWindows={kept()?.otherWindows ?? state().settings.seeOtherWindows}
-              onBack={(appearance, experience, name, otherWindows) => {
-                setKept({ appearance, experience, name, otherWindows });
-                setStep('accounts');
-              }}
-              onError={(err) => setSaveError(failureText(err))}
-              onContinue={async (appearance, experience, name, otherWindows) => {
-                const saved = await saveSettings(continuePatch(appearance, experience, state().settings.tutorialDone, name, otherWindows, state().settings.seeOtherWindows));
+            <FirstStart
+              access={state().settings.permissions ?? 'dontAsk'}
+              onContinue={async (profile) => {
+                // An AI installed or signed in inside Customize installation counts, so the state is read again first.
+                await refresh().catch(() => undefined);
+                const saved = await saveSettings(firstPatch(profile, state().settings.tutorialDone, state().vendors.length));
                 if (saved) {
                   // The first conversation is a new one, whatever place was remembered from an older version.
                   setFirstReceipt(state().settings);
                   setStep(undefined);
                   void fresh({ area: 'chat' });
+                  void refresh();
                 }
                 return saved;
               }}

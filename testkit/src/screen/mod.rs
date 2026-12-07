@@ -402,8 +402,8 @@ pub fn no_cli() -> Launch {
     Launch::default()
 }
 
-/// The settings a scenario starts with: this language, and the first run already done: the accounts step, the look step
-/// (the default look, chosen) and the tutorial.
+/// The settings a scenario starts with: this language, and the first run already done, with the default look and the
+/// tutorial.
 pub fn start_settings(ctx: &Ctx, language: &str) -> Result {
     ctx.write_settings(&serde_json::json!({
         "language": language,
@@ -411,19 +411,6 @@ pub fn start_settings(ctx: &Ctx, language: &str) -> Result {
         "appearance": { "base": "sala" },
         "tutorialDone": true
     }))
-}
-
-/// Pass the first-run questions with their defaults.
-pub fn pass_look(page: &mut Page) -> Result {
-    let heading = page.named("heading", "first.look.title")?;
-    page.wait_visible(&heading)?;
-    let go = page.named("button", "first.continue")?;
-    for next in 1..=6 {
-        page.click(&go)?;
-        page.wait_visible(&css(&format!(".fr-question[data-question='{next}']")))?;
-    }
-    page.click(&go)?;
-    page.wait_gone(&css("[data-screen='first.look']"))
 }
 
 /// Ends the tutorial the way a person in a hurry does, with Esc, and waits for the screen to be usable again.

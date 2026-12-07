@@ -3200,6 +3200,7 @@ impl Core {
             extension_dev_mode: patch.extension_dev_mode.or(before.extension_dev_mode),
             extension_reload: patch.extension_reload.or(before.extension_reload),
             browser_extensions: before.browser_extensions,
+            profile: patch.profile.or(before.profile),
         };
         // A stricter mode revokes every remembered "Always allow" in the very save that changes the mode, by replacing the grants
         // epoch: a grant made under another one never counts again, even if a conversation file below fails to update.
