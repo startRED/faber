@@ -2,7 +2,7 @@
 //! reach: every setting, every screen file, every shell command and every key the screen keeps in the browser. A new one
 //! fails here until the map says what it is, where it lives and where a person changes it.
 
-use faber_engine::model::{Experience, Permissions, Settings, Setup};
+use faber_engine::model::{Experience, Permissions, Profile, Settings, Setup};
 use std::path::{Path, PathBuf};
 
 fn repo(path: &str) -> PathBuf {
@@ -53,6 +53,7 @@ fn settings_keys() -> Vec<String> {
         extension_dev_mode: Some(true),
         extension_reload: Some(true),
         browser_extensions: Some(Vec::new()),
+        profile: Some(Profile::Chat),
     };
     serde_json::to_value(every).unwrap().as_object().unwrap().keys().cloned().collect()
 }

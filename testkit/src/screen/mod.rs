@@ -190,7 +190,7 @@ pub const SOLO: &[(&str, &str)] = &[
     ("background commands: thirty-two capped outputs open in the column and one stops without a message", "processor, memory"),
     ("homes: idle life costs the processor little, and nothing while the window is hidden", "processor, window state"),
     ("homes: the Chat home and the Projects home look alive, and stand still with reduced motion", "animations running, window state"),
-    ("C5.4: the open guide and the look step, with no conversation, use at most 400 MB", "memory"),
+    ("C5.4: the first run with its account cards open, with no conversation, uses at most 400 MB", "memory"),
     ("projects: a warm CLI runs straight under the app, with no guard process, and its memory is measured", "memory"),
     ("review 2: rapid column toggles on a large thread stay below 400 MB without stage clones", "memory"),
     ("review 12: the running column slides while the stage takes its width in one step", "frame intervals"),
@@ -402,8 +402,8 @@ pub fn no_cli() -> Launch {
     Launch::default()
 }
 
-/// The settings a scenario starts with: this language, and the first run already done: the accounts step, the look step
-/// (the default look, chosen) and the tutorial.
+/// The settings a scenario starts with: this language, and the first run already done, with the default look and the
+/// tutorial.
 pub fn start_settings(ctx: &Ctx, language: &str) -> Result {
     ctx.write_settings(&serde_json::json!({
         "language": language,
@@ -411,19 +411,6 @@ pub fn start_settings(ctx: &Ctx, language: &str) -> Result {
         "appearance": { "base": "sala" },
         "tutorialDone": true
     }))
-}
-
-/// Pass the first-run questions with their defaults.
-pub fn pass_look(page: &mut Page) -> Result {
-    let heading = page.named("heading", "first.look.title")?;
-    page.wait_visible(&heading)?;
-    let go = page.named("button", "first.continue")?;
-    for next in 1..=6 {
-        page.click(&go)?;
-        page.wait_visible(&css(&format!(".fr-question[data-question='{next}']")))?;
-    }
-    page.click(&go)?;
-    page.wait_gone(&css("[data-screen='first.look']"))
 }
 
 /// Ends the tutorial the way a person in a hurry does, with Esc, and waits for the screen to be usable again.

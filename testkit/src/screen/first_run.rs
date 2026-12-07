@@ -1,11 +1,11 @@
-//! The first run, past its first step: the stepper, step 2 (the look and the question about AI), the tutorial that
-//! follows, and what stays out of the way once it is over. Step 1 itself (the accounts) is in `setup.rs`.
+//! The first run (board F01): its one screen and one question, the tutorial that follows, and what stays out of the way
+//! once it is over. The account cards inside its "Customize installation" are in `setup.rs`.
 //!
 //! Screenshots of the checkpoints go to `target/faber-test/shots/` (`b7-*.png`).
 
 use super::{Result, Scenario, claude_chat, ensure, eventually, no_cli, pause, same, skip_tour, system_motion};
 use crate::app::{Ctx, Opened};
-use crate::page::{Page, css};
+use crate::page::{Loc, Page, css};
 use crate::sandbox::{CliSlot, Launch};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -13,28 +13,20 @@ use std::time::Duration;
 pub fn scenarios() -> Vec<Scenario> {
     vec![
         Scenario { name: "settings redesign: the grouped pages, desktop and narrow appearance", run: settings_redesign },
-        Scenario { name: "first run, step 1: a stepper, a focused heading, and no way out but its buttons", run: step_one },
+        Scenario { name: "first run: one screen, one question, a focused heading, and no way out but its buttons", run: one_screen },
         Scenario {
-            name: "first run, step 2: three looks side by side preview at once, Back keeps the choices and Continue saves them",
-            run: step_two,
+            name: "first run, keyboard only: arrows pick a profile, Enter continues, and the receipt names what Faber decided",
+            run: keyboard_only,
         },
         Scenario {
             name: "first run, tutorial: a beginner gets three cards, focus stays on the card and finishing is saved",
             run: tutorial_beginner,
         },
         Scenario {
-            name: "first run, step 2: a refused save keeps the step open with the error, and starts no tutorial",
-            run: refused_save_keeps_step_two,
-        },
-        Scenario {
-            name: "first run: an old appearance with a saved conversation opens at step 2 once, with step 1 done",
-            run: old_appearance_opens_step_two_once,
+            name: "first run: a refused save keeps the question open with the error, and starts no tutorial",
+            run: refused_save_keeps_the_question,
         },
         Scenario { name: "first run, tutorial: someone experienced gets two cards, and Esc skips them", run: tutorial_experienced },
-        Scenario {
-            name: "first run, keyboard only: step 2, the beginner tutorial and an Esc skip, with focus back in the composer",
-            run: keyboard_only,
-        },
         Scenario { name: "first run, tutorial: waits for an AI, then comes once and never again", run: tutorial_waits_for_an_ai },
         Scenario { name: "first run, tutorial: the card stays inside the window from 720 to 1440 wide", run: tutorial_fits_the_window },
         Scenario {
@@ -42,16 +34,8 @@ pub fn scenarios() -> Vec<Scenario> {
             run: manage_mode_is_plain,
         },
         Scenario {
-            name: "first run, step 2: while the save is on its way Back and the choices are shut, and the tutorial follows it",
-            run: save_in_flight_shuts_the_step,
-        },
-        Scenario {
-            name: "first run, step 2: a preview still on its way when the step closed never lands on the next one",
-            run: stale_preview_never_lands,
-        },
-        Scenario {
-            name: "first run: Continue lands on a new conversation, not on the one remembered from an older version",
-            run: continue_lands_on_a_fresh_chat,
+            name: "first run: while the save is on its way the profiles and Continue are shut, and the tutorial follows it",
+            run: save_in_flight_shuts_the_question,
         },
         Scenario {
             name: "first run, tutorial: an installed CLI that is signed out starts none, and signing in does",
@@ -87,10 +71,8 @@ fn button_in_view(page: &mut Page) -> Result {
         size(page, width, height)?;
         let seen = page.eval("(() => { const r = document.querySelector('.first-foot .btn.primary').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; })()")?;
         same(seen, json!(true), &format!("the primary button inside a {width}x{height} window"))?;
-        if page.count(&css("[data-screen='first.accounts']"))? > 0 {
-            let choices = page.eval("(() => { const foot = document.querySelector('.first-foot').getBoundingClientRect(); const picks = [...document.querySelectorAll('.picks .pick')]; return picks.length === 4 && picks.every((pick) => { const r = pick.getBoundingClientRect(); return r.top >= 0 && r.bottom <= foot.top && r.left >= 0 && r.right <= innerWidth; }); })()")?;
-            same(choices, json!(true), &format!("all AI choices visible above the footer in a {width}x{height} window"))?;
-        }
+        let choices = page.eval("(() => { const foot = document.querySelector('.first-foot').getBoundingClientRect(); const picks = [...document.querySelectorAll('.profiles .pick')]; return picks.length === 3 && picks.every((pick) => { const r = pick.getBoundingClientRect(); return r.top >= 0 && r.bottom <= foot.top && r.left >= 0 && r.right <= innerWidth; }); })()")?;
+        same(choices, json!(true), &format!("the three profiles visible above the footer in a {width}x{height} window"))?;
     }
     size(page, 1440, 900)
 }
@@ -116,26 +98,6 @@ fn focus_on_next(page: &mut Page) -> Result {
     ensure(on == json!(true), || "focus should start on the card's Next button".to_string())
 }
 
-/// Presses Tab until the focused element satisfies `test`, an expression over `a`, the active element.
-fn tab_to(page: &mut Page, what: &str, test: &str) -> Result {
-    for _ in 0..80 {
-        if page.eval(&format!("(() => {{ const a = document.activeElement; return !!a && ({test}); }})()"))? == json!(true) {
-            return Ok(());
-        }
-        page.press("Tab")?;
-    }
-    Err(format!("Tab never reached {what}"))
-}
-
-fn root_var(page: &mut Page, name: &str) -> Result<String> {
-    let value = page.eval(&format!("getComputedStyle(document.documentElement).getPropertyValue('{name}').trim()"))?;
-    Ok(value.as_str().unwrap_or_default().to_string())
-}
-
-fn current_step(page: &mut Page) -> Result<String> {
-    page.inner_text(&css(".stepper li.cur"))
-}
-
 fn card_text(page: &mut Page) -> Result<String> {
     page.inner_text(&css(".coach"))
 }
@@ -145,36 +107,173 @@ fn focus_in_card(page: &mut Page) -> Result<bool> {
     Ok(page.eval("!!document.activeElement && !!document.activeElement.closest('.coach')")? == json!(true))
 }
 
-fn advance_to(page: &mut Page, target: u8) -> Result {
-    let go = page.named("button", "first.continue")?;
-    let current =
-        page.eval("Number(document.querySelector('.fr-question').dataset.question)")?.as_u64().ok_or("missing first-run question")?;
-    for next in current + 1..=u64::from(target) {
-        page.click(&go)?;
-        page.wait_visible(&css(&format!(".fr-question[data-question='{next}']")))?;
-    }
-    Ok(())
+/// The profile card `id` (chat, browser or tools).
+fn profile(id: &str) -> Loc {
+    css(&format!(".profiles [data-profile='{id}']"))
 }
 
-fn pass_look(page: &mut Page) -> Result {
-    advance_to(page, 6)?;
+/// Continue on the first run with the profile it starts with, and the tutorial's first card on screen at the end.
+fn continue_to_tutorial(app: &mut Opened) -> Result {
+    let heading = app.page.named("heading", "first.start.title")?;
+    app.page.wait_visible(&heading)?;
+    let go = app.page.named("button", "first.continue")?;
+    app.page.click(&go)?;
+    app.page.wait_gone(&css("[data-screen='first']"))?;
+    app.page.wait_visible(&css(".coach"))
+}
+
+fn one_screen(ctx: &mut Ctx) -> Result {
+    ctx.write_settings(&json!({ "language": "en" }))?;
+    let mut app = ctx.launch(no_cli())?;
+    size(&mut app.page, 1440, 900)?;
+    let page = &mut app.page;
+    let heading = page.named("heading", "first.start.title")?;
+    page.wait_visible(&heading)?;
+    same(page.count(&css(".stepper, .fr-top"))?, 0, "no steps: one screen")?;
+    same(page.inner_text(&css(".top-label"))?, page.text_of("first.label")?, "the title bar names the screen")?;
+    same(page.count(&css(".shell"))?, 0, "the first run has no sidebar or shell")?;
+    same(page.eval("document.activeElement && document.activeElement.id")?.as_str(), Some("fr-title"), "focus starts on the heading")?;
+    same(page.count(&css(".profiles [role=radio]"))?, 3, "the three profiles")?;
+    same(page.attr(&profile("browser"), "aria-checked")?.as_deref(), Some("true"), "Chat and browser starts picked")?;
+    let access = page.text_of("access.level.dontAsk")?;
+    ensure(page.inner_text(&css(".first-foot"))?.contains(&access), || format!("the foot names the default access, {access}"))?;
+    // The account cards are folded, and nothing of them is in the page until opened.
+    same(page.count(&css(".first-install"))?, 0, "the cards while folded")?;
+    button_in_view(page)?;
+    shot(ctx, &mut app, "b7-first")?;
+    let page = &mut app.page;
+    let more = page.named("button", "first.customize")?;
+    page.click(&more)?;
+    page.wait_visible(&css(".first-install .picks"))?;
+    same(page.count(&css(".first-install .pick"))?, 3, "the three AIs inside Customize installation")?;
+    shot(ctx, &mut app, "b7-first-customize")?;
+    let page = &mut app.page;
+    // Esc and the shell's shortcuts do nothing here: the buttons are the only way on.
+    for chord in ["Escape", "Control+n", "Control+,", "Control+."] {
+        page.press(chord)?;
+    }
+    page.wait_visible(&heading)?;
+    same(page.count(&css(".shell, .settings"))?, 0, "a shortcut must not open anything behind the first run")?;
+    // Tab never leaves the dialog.
+    for _ in 0..12 {
+        page.press("Tab")?;
+        same(page.eval("!!document.activeElement.closest('.fr-stage')")?, json!(true), "Tab stays in the first run")?;
+    }
+    same(settings(ctx).get("setup").cloned().unwrap_or(Value::Null), Value::Null, "nothing is saved before Continue")?;
+    ctx.close(app.id)
+}
+
+fn keyboard_only(ctx: &mut Ctx) -> Result {
+    ctx.write_settings(&json!({ "language": "en" }))?;
+    let launch = claude_chat(ctx);
+    let mut app = ctx.launch(launch)?;
+    let page = &mut app.page;
+    let heading = page.named("heading", "first.start.title")?;
+    page.wait_visible(&heading)?;
+    // Tab goes from the heading to the picked card; the arrows move the pick, and Enter continues with it.
+    page.press("Tab")?;
+    same(page.eval("document.activeElement.dataset.profile")?.as_str(), Some("browser"), "Tab lands on the picked card")?;
+    page.press("ArrowDown")?;
+    same(page.attr(&profile("tools"), "aria-checked")?.as_deref(), Some("true"), "Down picks the next card")?;
+    page.press("ArrowUp")?;
+    page.press("ArrowUp")?;
+    same(page.attr(&profile("chat"), "aria-checked")?.as_deref(), Some("true"), "Up twice picks Chat only")?;
+    same(page.eval("document.activeElement.dataset.profile")?.as_str(), Some("chat"), "focus follows the pick")?;
+    page.press("Enter")?;
+    page.wait_visible(&css(".coach"))?;
+    saved(ctx, "the first run to be saved", |s| s["setup"] == "done" && s["profile"] == "chat" && s["tutorialDone"] == false)?;
+    // The tutorial: Space presses Next, Tab stays on the card, the shortcuts of the shell do nothing, Esc skips.
+    let page = &mut app.page;
+    focus_on_next(page)?;
+    page.press("Space")?;
+    page.wait_for("the second card", "document.querySelector('.coach .coach-n')?.textContent === '2 of 3'")?;
+    focus_on_next(page)?;
+    page.press("Shift+Tab")?;
+    ensure(focus_in_card(page)?, || "Shift+Tab left the tutorial card".to_string())?;
+    page.press("Control+n")?;
+    page.press("Control+,")?;
+    same(page.count(&css(".settings"))?, 0, "Settings stays closed under the tutorial")?;
+    page.press("Escape")?;
+    page.wait_gone(&css(".tour"))?;
+    page.wait_for("focus back in the composer", "document.activeElement === document.querySelector('.composer textarea')")?;
+    saved(ctx, "the tutorial's end to be saved", |s| s["tutorialDone"] == true)?;
+    app.page.wait_visible(&css(".first-receipt"))?;
+    let receipt = app.page.inner_text(&css(".first-receipt"))?;
+    // The card says what Faber decided: the model, the access and the copy per task, each a way into its page of Settings.
+    ensure(["Model", "Auto", "Access", "Full access", "Separate copy per task"].iter().all(|word| receipt.contains(word)), || {
+        format!("receipt omits what Faber decided: {receipt}")
+    })?;
+    ensure(receipt.contains("Settings"), || format!("receipt has no way into Settings: {receipt}"))?;
+    app.page.wait_for("the tutorial card to leave", "!document.querySelector('.motion-exit')")?;
+    ctx.shot(&mut app, "first-run-receipt")?;
+    // The profile is in Settings, to change later.
+    let page = &mut app.page;
+    page.press("Control+,")?;
+    page.wait_visible(&css("[data-opt=set-profile]"))?;
+    same(page.eval("document.querySelector('[data-opt=set-profile] select').value")?.as_str(), Some("chat"), "Settings shows the profile")?;
+    ctx.close(app.id)
+}
+
+fn start_tutorial(ctx: &mut Ctx) -> Result<Opened> {
+    ctx.write_settings(&json!({ "language": "en" }))?;
+    let launch = claude_chat(ctx);
+    let mut app = ctx.launch(launch)?;
+    size(&mut app.page, 1440, 900)?;
+    continue_to_tutorial(&mut app)?;
+    Ok(app)
+}
+
+fn refused_save_keeps_the_question(ctx: &mut Ctx) -> Result {
+    ctx.write_settings(&json!({ "language": "en" }))?;
+    let launch = claude_chat(ctx);
+    let mut app = ctx.launch(launch)?;
+    let page = &mut app.page;
+    let heading = page.named("heading", "first.start.title")?;
+    page.wait_visible(&heading)?;
+    page.click(&profile("tools"))?;
+    // A folder where the temporary file goes makes every write of settings.json fail while the old file stays valid.
+    let blocker = ctx.sb.data.join("settings.json.tmp");
+    std::fs::create_dir(&blocker).map_err(|e| e.to_string())?;
     let go = page.named("button", "first.continue")?;
     page.click(&go)?;
-    page.wait_gone(&css("[data-screen='first.look']"))
+    let toast = css(".toast[role=alert]");
+    page.wait_visible(&toast)?;
+    let sentence = page.text_of("error.settings.saveFailed")?;
+    ensure(page.inner_text(&toast)?.contains(&sentence), || format!("the alert should say {sentence:?}"))?;
+    // The question stays open, can be used again, and nothing was saved or started.
+    page.wait_visible(&heading)?;
+    page.wait_enabled(&go)?;
+    same(page.attr(&profile("tools"), "aria-checked")?.as_deref(), Some("true"), "the pick stays")?;
+    pause(0.5);
+    same(page.count(&css(".coach"))?, 0, "no tutorial after a refused save")?;
+    let text = std::fs::read_to_string(ctx.sb.data.join("settings.json")).map_err(|e| e.to_string())?;
+    ensure(!text.contains("tutorialDone") && !text.contains("profile"), || format!("settings.json should be as it was: {text}"))?;
+    // Once the disk works again, the same Continue saves and the tutorial starts.
+    std::fs::remove_dir(&blocker).map_err(|e| e.to_string())?;
+    let page = &mut app.page;
+    page.click(&go)?;
+    page.wait_gone(&heading)?;
+    page.wait_visible(&css(".coach"))?;
+    saved(ctx, "the first run to be saved", |s| s["profile"] == "tools" && s["setup"] == "done" && s["tutorialDone"] == false)?;
+    ctx.close(app.id)
 }
 
-fn choose_experience(app: &mut Opened, key: &str) -> Result {
-    advance_to(&mut app.page, 4)?;
-    let text = app.page.text_of(key)?;
-    let pick = css(".choice2 button").has_text(&text);
-    app.page.click(&pick)?;
-    same(app.page.attr(&pick, "aria-pressed")?.as_deref(), Some("true"), "the answer to the question about AI")
-}
-
-/// Continue on step 2, with the tutorial's first card on screen at the end.
-fn continue_to_tutorial(app: &mut Opened) -> Result {
-    pass_look(&mut app.page)?;
-    app.page.wait_visible(&css(".coach"))
+fn save_in_flight_shuts_the_question(ctx: &mut Ctx) -> Result {
+    ctx.write_settings(&json!({ "language": "en" }))?;
+    let launch = claude_chat(ctx);
+    let mut app = ctx.launch(launch)?;
+    let page = &mut app.page;
+    let heading = page.named("heading", "first.start.title")?;
+    page.wait_visible(&heading)?;
+    hold(page, "save_settings", 2500, 1)?;
+    let go = page.named("button", "first.continue")?;
+    page.click(&go)?;
+    // The save is on its way: a pick made now would be lost to it, and a second Continue would save twice.
+    same(page.is_disabled(&go)?, true, "Continue while the save is on its way")?;
+    same(page.eval("document.querySelector('.profiles').inert")?, json!(true), "the profiles")?;
+    page.wait_gone(&heading)?;
+    page.wait_visible(&css(".coach"))?;
+    ctx.close(app.id)
 }
 
 fn settings_redesign(ctx: &mut Ctx) -> Result {
@@ -234,148 +333,8 @@ fn settings_redesign(ctx: &mut Ctx) -> Result {
     ctx.close(app.id)
 }
 
-fn step_one(ctx: &mut Ctx) -> Result {
-    ctx.write_settings(&json!({ "language": "en" }))?;
-    let mut app = ctx.launch(no_cli())?;
-    let page = &mut app.page;
-    let heading = page.named("heading", "setup.title")?;
-    page.wait_visible(&heading)?;
-    same(page.count(&css(".stepper li"))?, 3, "the steps")?;
-    same(current_step(page)?, page.text_of("first.step.accounts")?, "the step that is on")?;
-    same(page.count(&css(".shell"))?, 0, "the first run has no sidebar or shell")?;
-    same(page.eval("document.activeElement && document.activeElement.id")?.as_str(), Some("setup-heading"), "focus starts on the heading")?;
-    button_in_view(page)?;
-    shot(ctx, &mut app, "b7-step1")?;
-    let page = &mut app.page;
-    // Esc and the shell's shortcuts do nothing here: the buttons are the only way on.
-    for chord in ["Escape", "Control+n", "Control+,", "Control+."] {
-        page.press(chord)?;
-    }
-    page.wait_visible(&heading)?;
-    same(page.count(&css(".shell, .settings"))?, 0, "a shortcut must not open anything behind the first run")?;
-    // Tab never leaves the dialog.
-    for _ in 0..12 {
-        page.press("Tab")?;
-        same(page.eval("!!document.activeElement.closest('.fr-stage')")?, json!(true), "Tab stays in the first run")?;
-    }
-    ctx.close(app.id)
-}
-
-fn step_two(ctx: &mut Ctx) -> Result {
-    // Step 1 is done and no look is chosen yet: the window opens at step 2.
-    ctx.write_settings(&json!({ "language": "en", "setup": "done" }))?;
-    let launch = claude_chat(ctx);
-    let mut app = ctx.launch(launch)?;
-    size(&mut app.page, 1440, 900)?;
-    let page = &mut app.page;
-    let heading = page.named("heading", "first.look.title")?;
-    page.wait_visible(&heading)?;
-    same(current_step(page)?, page.text_of("first.step.look")?, "the step that is on")?;
-    same(page.count(&css(".stepper li.done svg"))?, 1, "step 1 is marked done")?;
-    same(page.count(&css(".tcard"))?, 3, "the three looks")?;
-    same(page.eval("document.activeElement && document.activeElement.id")?.as_str(), Some("fr-title"), "focus starts on the heading")?;
-    let cards: Vec<String> = ["sala", "oficina", "bancada"].iter().map(|id| format!("look.{id}.name")).collect();
-    let mut tcards = Vec::new();
-    for key in &cards {
-        let text = page.text_of(key)?;
-        tcards.push(css(".tcard").has_text(&text));
-    }
-    same(page.attr(&tcards[0], "aria-pressed")?.as_deref(), Some("true"), "the default look is chosen")?;
-    // Each card draws its own look with its own tokens, not the look of the page.
-    page.wait_for(
-        "each picture to be drawn with its own look",
-        "[...document.querySelectorAll('.tcard .mini')].map((m) => m.dataset.base).join() === 'sala,oficina,bancada'",
-    )?;
-    shot(ctx, &mut app, "b7-step2-sala")?;
-    let page = &mut app.page;
-    button_in_view(page)?;
-    shot(ctx, &mut app, "first-run-fit")?;
-    let page = &mut app.page;
-
-    // Esc does nothing on this step either.
-    page.press("Escape")?;
-    page.wait_visible(&heading)?;
-    // A choice shows on the whole screen at once, before anything is saved, and the text size outlives a change of theme.
-    advance_to(page, 1)?;
-    // The same slider as Settings > Appearance: moved to 16 px, as a person drags it.
-    page.eval("(() => { const r = document.getElementById('fr-size'); r.value = '16'; r.dispatchEvent(new Event('input', { bubbles: true })); })()")?;
-    page.wait_for("the large text", "parseFloat(getComputedStyle(document.body).fontSize) === 16")?;
-    let back = page.named("button", "first.back")?;
-    page.click(&back)?;
-    page.wait_visible(&heading)?;
-    let ground = root_var(page, "--bg")?;
-    page.click(&tcards[1])?;
-    page.wait_for("the Workshop look on the page", "document.documentElement.dataset.base === 'oficina'")?;
-    ensure(root_var(page, "--bg")? != ground, || format!("--bg did not change with the look: {ground}"))?;
-    page.wait_for("the large text to stay", "parseFloat(getComputedStyle(document.body).fontSize) === 16")?;
-    same(page.attr(&tcards[1], "aria-pressed")?.as_deref(), Some("true"), "the card chosen")?;
-    same(page.attr(&tcards[0], "aria-pressed")?.as_deref(), Some("false"), "the card left")?;
-    shot(ctx, &mut app, "b7-step2-oficina")?;
-    let page = &mut app.page;
-    page.click(&tcards[2])?;
-    page.wait_for("the Workbench look on the page", "document.documentElement.dataset.base === 'bancada'")?;
-    shot(ctx, &mut app, "b7-step2-bancada")?;
-    let page = &mut app.page;
-    same(settings(ctx).get("appearance").cloned().unwrap_or(Value::Null), Value::Null, "nothing is saved before Continue")?;
-
-    // Back goes to step 1 and forward again finds the choices as they were.
-    let back = page.named("button", "first.back")?;
-    page.click(&back)?;
-    let accounts = page.named("heading", "setup.title")?;
-    page.wait_visible(&accounts)?;
-    same(current_step(page)?, page.text_of("first.step.accounts")?, "the step that is on after Back")?;
-    let next = page.named("button", "first.continue")?;
-    page.click(&next)?;
-    page.wait_visible(&heading)?;
-    same(page.attr(&tcards[2], "aria-pressed")?.as_deref(), Some("true"), "Back and forward keep the look")?;
-
-    // The rest of the first settings, and the question that decides the tutorial.
-    page.click(&tcards[1])?;
-    page.wait_for("the Workshop preview", "document.documentElement.dataset.base === 'oficina'")?;
-    page.wait_for("the large text to stay", "parseFloat(getComputedStyle(document.body).fontSize) === 16")?;
-    advance_to(page, 2)?;
-    let compact = page.named("button", "set.densityCompact")?;
-    page.click(&compact)?;
-    page.wait_for("compact density", "parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dens')) === 0.8")?;
-    choose_experience(&mut app, "first.xp.beginner")?;
-    shot(ctx, &mut app, "b7-step2-settings")?;
-    continue_to_tutorial(&mut app)?;
-    saved(ctx, "step 2 to be saved", |s| {
-        s["appearance"]["base"] == "oficina"
-            && s["appearance"]["textSize"].as_f64() == Some(16.0)
-            && s["appearance"]["density"] == 0.8
-            && s["experience"] == "beginner"
-            && s["tutorialDone"] == false
-            && s["setup"] == "done"
-    })?;
-    skip_tour(&mut app.page)?;
-    app.page.wait_visible(&css(".first-receipt"))?;
-    let receipt = app.page.inner_text(&css(".first-receipt"))?;
-    // The card says what Faber decided: the model, the access and the copy per task, each a way into its page of Settings.
-    ensure(["Model", "Auto", "Access", "Full access", "Separate copy per task"].iter().all(|word| receipt.contains(word)), || {
-        format!("receipt omits what Faber decided: {receipt}")
-    })?;
-    ensure(receipt.contains("Settings"), || format!("receipt has no way into Settings: {receipt}"))?;
-    // The tutorial card leaves with a fade: the photo waits until it is gone and the receipt is still.
-    app.page.wait_for("the tutorial card to leave", "!document.querySelector('.motion-exit')")?;
-    ctx.shot(&mut app, "first-run-receipt")?;
-    ctx.close(app.id)
-}
-
-fn start_tutorial(ctx: &mut Ctx, experience: &str) -> Result<Opened> {
-    ctx.write_settings(&json!({ "language": "en", "setup": "done" }))?;
-    let launch = claude_chat(ctx);
-    let mut app = ctx.launch(launch)?;
-    size(&mut app.page, 1440, 900)?;
-    let heading = app.page.named("heading", "first.look.title")?;
-    app.page.wait_visible(&heading)?;
-    choose_experience(&mut app, experience)?;
-    continue_to_tutorial(&mut app)?;
-    Ok(app)
-}
-
 fn tutorial_beginner(ctx: &mut Ctx) -> Result {
-    let mut app = start_tutorial(ctx, "first.xp.beginner")?;
+    let mut app = start_tutorial(ctx)?;
     let page = &mut app.page;
     same(page.inner_text(&css(".coach .coach-n"))?, "1 of 3".to_string(), "the first card's place")?;
     let next = page.named("button", "tour.next")?;
@@ -419,7 +378,7 @@ fn tutorial_beginner(ctx: &mut Ctx) -> Result {
     same(page.eval("document.querySelector('.shell').inert")?, json!(false), "the shell is usable again")?;
     // Focus goes back to a field the person can type in.
     page.wait_for("focus back in the composer", "document.activeElement === document.querySelector('.composer textarea')")?;
-    saved(ctx, "tutorialDone to be saved", |s| s["tutorialDone"] == true && s["experience"] == "beginner")?;
+    saved(ctx, "tutorialDone to be saved", |s| s["tutorialDone"] == true && s["experience"].is_null())?;
     ctx.close(app.id)?;
 
     // The next launch has no tutorial, and no first-run step either.
@@ -433,7 +392,13 @@ fn tutorial_beginner(ctx: &mut Ctx) -> Result {
 }
 
 fn tutorial_experienced(ctx: &mut Ctx) -> Result {
-    let mut app = start_tutorial(ctx, "first.xp.experienced")?;
+    // The answer to "Do you already use AI?" now lives in Settings > General; a first run left to teach reads it.
+    ctx.write_settings(
+        &json!({ "language": "en", "setup": "done", "appearance": { "base": "sala" }, "experience": "experienced", "tutorialDone": false }),
+    )?;
+    let launch = claude_chat(ctx);
+    let mut app = ctx.launch(launch)?;
+    app.page.wait_visible(&css(".coach"))?;
     let page = &mut app.page;
     same(page.inner_text(&css(".coach .coach-n"))?, "1 of 2".to_string(), "the first card's place")?;
     let first = card_text(page)?;
@@ -545,13 +510,13 @@ fn manage_mode_is_plain(ctx: &mut Ctx) -> Result {
     let heading = page.named("heading", "setup.title")?;
     page.click(&connect)?;
     page.wait_visible(&heading)?;
-    same(page.count(&css(".stepper"))?, 0, "no stepper outside the first run")?;
+    same(page.count(&css(".top-label"))?, 0, "no first-run label outside the first run")?;
     // The window's own Close button has the same name, so the one asked for is looked for inside the dialog.
     let close = css(".fr-stage").role("button", &page.text_of("setup.close")?).exact();
     page.wait_visible(&close)?;
     shot(ctx, &mut app, "b7-manage")?;
     let page = &mut app.page;
-    // Esc closes it, and Close closes it too; neither hands over to step 2.
+    // Esc closes it, and Close closes it too; neither hands over to the first run.
     page.press("Escape")?;
     page.wait_gone(&heading)?;
     // Focus goes back to the button that opened the dialog, whichever way it closed.
@@ -564,197 +529,11 @@ fn manage_mode_is_plain(ctx: &mut Ctx) -> Result {
     page.wait_for("focus back on the Connect button after Close", on_connect)?;
     let title = page.named("heading", "empty.noAiTitle")?;
     page.wait_visible(&title)?;
-    same(page.count(&css(".fr-stage"))?, 0, "closing must not hand over to step 2")?;
+    same(page.count(&css(".fr-stage"))?, 0, "closing must not hand over to the first run")?;
     // Closing saves the setup choice and nothing else: the look, the answer and the tutorial's state are as they were.
     saved(ctx, "the setup choice to be saved", |s| {
         s["setup"] == "done" && s["appearance"] == kept && s["experience"] == "experienced" && s["tutorialDone"] == false
     })?;
-    ctx.close(app.id)
-}
-
-fn refused_save_keeps_step_two(ctx: &mut Ctx) -> Result {
-    ctx.write_settings(&json!({ "language": "en", "setup": "done" }))?;
-    let launch = claude_chat(ctx);
-    let mut app = ctx.launch(launch)?;
-    let page = &mut app.page;
-    let heading = page.named("heading", "first.look.title")?;
-    page.wait_visible(&heading)?;
-    choose_experience(&mut app, "first.xp.experienced")?;
-    let page = &mut app.page;
-    advance_to(page, 6)?;
-    let heading = page.named("heading", "set.otherWindows")?;
-    // A folder where the temporary file goes makes every write of settings.json fail while the old file stays valid.
-    let blocker = ctx.sb.data.join("settings.json.tmp");
-    std::fs::create_dir(&blocker).map_err(|e| e.to_string())?;
-    let go = page.named("button", "first.continue")?;
-    page.click(&go)?;
-    let toast = css(".toast[role=alert]");
-    page.wait_visible(&toast)?;
-    let sentence = page.text_of("error.settings.saveFailed")?;
-    ensure(page.inner_text(&toast)?.contains(&sentence), || format!("the alert should say {sentence:?}"))?;
-    // The step stays open, can be used again, and nothing was saved or started.
-    page.wait_visible(&heading)?;
-    page.wait_enabled(&go)?;
-    pause(0.5);
-    same(page.count(&css(".coach"))?, 0, "no tutorial after a refused save")?;
-    let text = std::fs::read_to_string(ctx.sb.data.join("settings.json")).map_err(|e| e.to_string())?;
-    ensure(!text.contains("tutorialDone") && !text.contains("experience"), || format!("settings.json should be as it was: {text}"))?;
-    // Once the disk works again, the same Continue saves and the tutorial starts.
-    std::fs::remove_dir(&blocker).map_err(|e| e.to_string())?;
-    let page = &mut app.page;
-    page.click(&go)?;
-    page.wait_gone(&heading)?;
-    page.wait_visible(&css(".coach"))?;
-    saved(ctx, "step 2 to be saved", |s| s["experience"] == "experienced" && s["tutorialDone"] == false)?;
-    ctx.close(app.id)
-}
-
-fn old_appearance_opens_step_two_once(ctx: &mut Ctx) -> Result {
-    // What an older version saved: the appearance cannot be read, so the screen has none. A saved conversation means step 1
-    // is not due, so the first run starts at step 2 with step 1 shown as done.
-    super::shell::seed(ctx, "old", "An old chat", None, 1_700_000_000)?;
-    ctx.write_settings(&json!({
-        "language": "en",
-        "appearance": { "mode": "dark", "accent": "mono", "ui": "geistmono", "read": "geist", "density": "comfortable", "corners": "round" }
-    }))?;
-    let launch = claude_chat(ctx);
-    let mut app = ctx.launch(launch)?;
-    let page = &mut app.page;
-    let heading = page.named("heading", "first.look.title")?;
-    page.wait_visible(&heading)?;
-    same(page.count(&css(".stepper li.done svg"))?, 1, "step 1 is shown as done")?;
-    pass_look(page)?;
-    skip_tour(page)?;
-    saved(ctx, "step 2 to be saved", |s| s["appearance"]["base"] == "sala" && s["tutorialDone"] == true)?;
-    ctx.close(app.id)?;
-    // The next launch goes straight to the new conversation.
-    let launch = claude_chat(ctx);
-    let mut app = ctx.launch(launch)?;
-    let title = app.page.named("heading", "empty.chatTitle")?;
-    app.page.wait_visible(&title)?;
-    pause(0.5);
-    same(app.page.count(&css(".fr-stage, .tour"))?, 0, "step 2 comes once")?;
-    ctx.close(app.id)
-}
-
-fn keyboard_only(ctx: &mut Ctx) -> Result {
-    ctx.write_settings(&json!({ "language": "en", "setup": "done" }))?;
-    let launch = claude_chat(ctx);
-    let mut app = ctx.launch(launch)?;
-    let page = &mut app.page;
-    let heading = page.named("heading", "first.look.title")?;
-    page.wait_visible(&heading)?;
-    // Step 2: the Workshop card with Space, the answer with Enter, Continue with Enter.
-    let workshop = json!(page.text_of("look.oficina.name")?);
-    tab_to(page, "the Workshop card", &format!("a.classList.contains('tcard') && a.textContent.includes({workshop})"))?;
-    page.press("Space")?;
-    page.wait_for("the Workshop look", "document.documentElement.dataset.base === 'oficina'")?;
-    for next in 1..=4 {
-        tab_to(page, "Continue", "a.classList.contains('big')")?;
-        page.press("Enter")?;
-        page.wait_visible(&css(&format!(".fr-question[data-question='{next}']")))?;
-    }
-    let never = json!(page.text_of("first.xp.beginner")?);
-    tab_to(page, "the answer Never", &format!("!!a.closest('.choice2') && a.textContent.includes({never})"))?;
-    page.press("Enter")?;
-    for next in 5..=6 {
-        tab_to(page, "Continue", "a.classList.contains('big')")?;
-        page.press("Enter")?;
-        page.wait_visible(&css(&format!(".fr-question[data-question='{next}']")))?;
-    }
-    page.press("Enter")?;
-    page.wait_visible(&css(".coach"))?;
-    // The tutorial: Space presses Next, Tab stays on the card, the shortcuts of the shell do nothing, Esc skips.
-    focus_on_next(page)?;
-    page.press("Space")?;
-    page.wait_for("the second card", "document.querySelector('.coach .coach-n')?.textContent === '2 of 3'")?;
-    focus_on_next(page)?;
-    page.press("Shift+Tab")?;
-    ensure(focus_in_card(page)?, || "Shift+Tab left the tutorial card".to_string())?;
-    page.press("Control+n")?;
-    page.press("Control+,")?;
-    same(page.count(&css(".settings"))?, 0, "Settings stays closed under the tutorial")?;
-    page.press("Escape")?;
-    page.wait_gone(&css(".tour"))?;
-    page.wait_for("focus back in the composer", "document.activeElement === document.querySelector('.composer textarea')")?;
-    saved(ctx, "the choices to be saved", |s| {
-        s["appearance"]["base"] == "oficina" && s["experience"] == "beginner" && s["tutorialDone"] == true
-    })?;
-    ctx.close(app.id)
-}
-
-fn save_in_flight_shuts_the_step(ctx: &mut Ctx) -> Result {
-    ctx.write_settings(&json!({ "language": "en", "setup": "done" }))?;
-    let launch = claude_chat(ctx);
-    let mut app = ctx.launch(launch)?;
-    let page = &mut app.page;
-    let heading = page.named("heading", "first.look.title")?;
-    page.wait_visible(&heading)?;
-    advance_to(page, 6)?;
-    let heading = page.named("heading", "set.otherWindows")?;
-    hold(page, "save_settings", 2500, 1)?;
-    let go = page.named("button", "first.continue")?;
-    page.click(&go)?;
-    // The save is on its way: Back would open step 1 under it, and a choice made now would be lost to it.
-    let back = page.named("button", "first.back")?;
-    same(page.is_disabled(&back)?, true, "Back while the save is on its way")?;
-    same(page.eval("document.querySelector('.first-ctl').inert")?, json!(true), "the choices")?;
-    page.wait_gone(&heading)?;
-    page.wait_visible(&css(".coach"))?;
-    ctx.close(app.id)
-}
-
-fn stale_preview_never_lands(ctx: &mut Ctx) -> Result {
-    ctx.write_settings(&json!({ "language": "en", "setup": "done" }))?;
-    let launch = claude_chat(ctx);
-    let mut app = ctx.launch(launch)?;
-    let page = &mut app.page;
-    let heading = page.named("heading", "first.look.title")?;
-    page.wait_visible(&heading)?;
-    // Workshop's preview takes 2.5 s; Back and forward again happen meanwhile, and Workbench is chosen on the new step.
-    hold(page, "preview_look", 2500, 1)?;
-    let workshop = css(".tcard").has_text(&page.text_of("look.oficina.name")?);
-    let workbench = css(".tcard").has_text(&page.text_of("look.bancada.name")?);
-    page.click(&workshop)?;
-    let back = page.named("button", "first.back")?;
-    page.click(&back)?;
-    let accounts = page.named("heading", "setup.title")?;
-    page.wait_visible(&accounts)?;
-    let forward = page.named("button", "first.continue")?;
-    page.click(&forward)?;
-    page.wait_visible(&heading)?;
-    page.click(&workbench)?;
-    page.wait_for("the Workbench look", "document.documentElement.dataset.base === 'bancada'")?;
-    // The answer of the old step arrives now, and must change nothing.
-    pause(3.2);
-    same(page.eval("document.documentElement.dataset.base")?.as_str(), Some("bancada"), "the look after the old preview answered")?;
-    ctx.close(app.id)
-}
-
-fn continue_lands_on_a_fresh_chat(ctx: &mut Ctx) -> Result {
-    // A person of an older version had opened a conversation, and the window remembers it.
-    super::shell::seed(ctx, "old", "An old chat", None, 1_790_000_000_000)?;
-    super::start_settings(ctx, "en")?;
-    let launch = claude_chat(ctx);
-    let mut app = ctx.launch(launch)?;
-    app.page.click(&css(".list .item").has_text("An old chat"))?;
-    app.page.wait_visible(&css("article").has_text("An old chat: the answer"))?;
-    ctx.close(app.id)?;
-    // The new version asks its first-run question once, because the saved appearance has no base.
-    let older = json!({
-        "language": "en",
-        "appearance": { "mode": "dark", "accent": "mono", "ui": "geistmono", "read": "geist", "density": "comfortable", "corners": "round" }
-    });
-    std::fs::write(ctx.sb.data.join("settings.json"), older.to_string()).map_err(|e| e.to_string())?;
-    let launch = claude_chat(ctx);
-    let mut app = ctx.launch(launch)?;
-    pass_look(&mut app.page)?;
-    let title = app.page.named("heading", "empty.chatTitle")?;
-    app.page.wait_visible(&title)?;
-    same(app.page.count(&css("article").has_text("An old chat: the answer"))?, 0, "the old conversation after Continue")?;
-    // The first conversation is where the tutorial teaches.
-    app.page.wait_visible(&css(".coach"))?;
-    skip_tour(&mut app.page)?;
     ctx.close(app.id)
 }
 

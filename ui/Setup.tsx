@@ -1,6 +1,6 @@
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { api, errorText, type Vendor } from './api.ts';
-import { advanceOnEnter, Stage, Title } from './FirstRun.tsx';
+import { Stage, Title } from './FirstRun.tsx';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
 import { fromEngine, t } from './i18n.ts';
@@ -16,10 +16,11 @@ import {
 } from './setup.ts';
 
 export interface SetupProps {
-  /** `firstRun` is step 1 of 3. `manage` is only the account cards with a Close button. */
+  /** `firstRun` is only the picks and cards, inside the first run's "Customize installation". `manage` is the account cards
+   * in their own dialog with a Close button. */
   mode: SetupMode;
-  /** Saves the setup decision. Resolving does not close anything: the screen decides what comes next. */
-  onFinish: (result: 'done' | 'skipped') => void;
+  /** Close in `manage`: saves the setup decision. Resolving does not close anything: the screen decides what comes next. */
+  onFinish?: (result: 'done' | 'skipped') => void;
 }
 
 // An install outlives this screen: the shell keeps running it after Close. What it reached lives here, for the whole app,
@@ -126,7 +127,9 @@ export function Setup(props: SetupProps) {
 
   // A card's buttons appear after a pick; on a short window they would sit under the sticky footer, so the step
   // scrolls just enough to show them.
+  // Inside the first run the cards sit under its footer, so they only need to be in view.
   const revealAboveFoot = (el: HTMLElement) => onMount(() => requestAnimationFrame(() => {
+    if (first()) return (el.closest('.setup-card') ?? el).scrollIntoView({ block: 'nearest' });
     const box = el.closest<HTMLElement>('.firstrun');
     const foot = box?.querySelector('.first-foot');
     if (!box || !foot) return;
@@ -135,22 +138,14 @@ export function Setup(props: SetupProps) {
   }));
 
   const first = () => props.mode === 'firstRun';
-  // "None for now" only means something in the first run; opened later, Close already says it.
   const all: [Subscription, string, string][] = [
     ['claude', t('setup.claude'), t('setup.line.claude')],
     ['codex', t('setup.chatgpt'), t('setup.line.codex')],
     ['gemini', t('setup.antigravity'), t('setup.antigravityPlan')],
-    ...(first() ? [['none', t('setup.none'), t('setup.line.none')] as [Subscription, string, string]] : []),
   ];
 
-  return (
-    <Stage step={first() ? 1 : undefined} labelledby="setup-heading">
-      <div class="fr-col" onKeyDown={(event) => {
-        if (first()) advanceOnEnter(event, () => props.onFinish('done'));
-      }}>
-        <Title id="setup-heading" text={t('setup.title')} />
-        <p class="sub">{t('setup.body')}</p>
-
+  const cards = (
+    <>
         <div class="picks" role="group" aria-label={t('setup.title')}>
           <For each={all}>
             {([option, label, line]) => (
@@ -162,9 +157,7 @@ export function Setup(props: SetupProps) {
                 </Show>
                 <span class="pick-txt">
                   <span class="pick-name">
-                    <Show when={option !== 'none'}>
-                      <VendorMark vendor={option as Vendor} />
-                    </Show>
+                    <VendorMark vendor={option as Vendor} />
                     {label}
                   </span>
                   <small id={`pick-line-${option}`}>{line}</small>
@@ -270,26 +263,21 @@ export function Setup(props: SetupProps) {
             }}
           </For>
         </div>
+    </>
+  );
+
+  if (first()) return <div class="first-install"><p class="hint">{t('setup.body')}</p>{cards}</div>;
+  return (
+    <Stage labelledby="setup-heading">
+      <div class="fr-col">
+        <Title id="setup-heading" text={t('setup.title')} />
+        <p class="sub">{t('setup.body')}</p>
+        {cards}
       </div>
       <div class="first-foot">
-        <Show
-          when={first()}
-          fallback={
-            <button type="button" class="btn primary big" onClick={() => props.onFinish('done')}>
-              {t('setup.close')}
-            </button>
-          }
-        >
-          {/* Faber's default access, as Settings reads it when none was saved. */}
-          <p>{t('first.access', { mode: t('set.permissions.dontAsk') })}</p>
-          <button type="button" class="btn ghost" onClick={() => props.onFinish('skipped')}>
-            {t('setup.skip')}
-          </button>
-          <button type="button" class="btn primary big" onClick={() => props.onFinish('done')}>
-            {t('first.continue')}
-            <kbd class="key-chip" aria-hidden="true">{t('key.enter')}</kbd>
-          </button>
-        </Show>
+        <button type="button" class="btn primary big" onClick={() => props.onFinish?.('done')}>
+          {t('setup.close')}
+        </button>
       </div>
     </Stage>
   );
