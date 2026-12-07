@@ -1402,6 +1402,12 @@ table! {
     Window Screen fn site_pick(h, id: String, on: bool) -> Value {
         h.pane()?.site_pick(id, on).await
     }
+    /// What went wrong on conversation `id`'s page, masked, oldest first. The Tauri shell answers it from its own pane; this
+    /// host has no page-error ring, so it answers none.
+    Window Screen fn site_errors(h, id: String) -> Value {
+        let _ = (h, id);
+        Ok(json!([]))
+    }
     /// Clears conversation `id`'s browsing data once the person said yes: tabs, closed tabs, sign-ins and the page's own data.
     Window Screen fn site_clear(h, id: String) -> () {
         h.pane()?.site_clear(id).await
