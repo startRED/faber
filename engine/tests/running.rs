@@ -273,6 +273,100 @@ async fn blocks_with_a_question_come_first_then_the_sidebar_order_with_chat_last
     engine.shutdown();
 }
 
+/// One Claude reply of `steps` steps (a `Read` and its result each), then a closing sentence and the result.
+fn long_reply(prompt: &str, steps: usize) -> Vec<support::Entry> {
+    use serde_json::json;
+    let out = |msg| support::Entry { input: false, msg };
+    let mut entries = vec![
+        support::Entry {
+            input: true,
+            msg: json!({ "type": "user", "message": { "role": "user", "content": prompt }, "parent_tool_use_id": null, "session_id": "" }),
+        },
+        out(json!({ "type": "system", "subtype": "init", "session_id": "long", "model": "claude-haiku-5-5" })),
+    ];
+    for i in 0..steps {
+        let id = format!("toolu_{i}");
+        let call = json!([{ "type": "tool_use", "id": id, "name": "Read", "input": { "file_path": format!("f{i}.txt") } }]);
+        entries.push(out(json!({ "type": "assistant", "message": { "role": "assistant", "content": call }, "parent_tool_use_id": null })));
+        let result = json!([{ "type": "tool_result", "tool_use_id": id, "content": format!("line {i}") }]);
+        entries.push(out(json!({ "type": "user", "message": { "role": "user", "content": result }, "parent_tool_use_id": null })));
+    }
+    entries.push(out(
+        json!({ "type": "assistant", "message": { "role": "assistant", "content": [{ "type": "text", "text": "Read them all." }] } }),
+    ));
+    entries.push(out(json!({ "type": "result", "subtype": "success", "is_error": false, "total_cost_usd": 0.0, "usage": {} })));
+    entries
+}
+
+/// A reply that runs for hours grows to thousands of steps while other conversations run. The running list is told only when
+/// it changes, however many updates the reply sends, and its project order is kept in memory: an update never reads
+/// projects.json again (it did on every one, up to 30 a second for each streaming reply).
+#[tokio::test]
+async fn a_reply_of_1500_steps_beside_three_others_never_rereads_the_project_order_and_tells_the_list_only_when_it_changes() {
+    const STEPS: usize = 1_500;
+    const LONG: &str = "Read every file in this folder, one at a time.";
+    let dir = crate::support::DataFolder::new();
+    let long = long_reply(LONG, STEPS);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    // The first three conversations never answer, so they stay at work; the fourth streams the long reply.
+    let spawn: Spawner = Arc::new(move |_bin, _args, _cwd| {
+        let entries = if counter.fetch_add(1, Ordering::SeqCst) < 3 { vec![] } else { long.clone() };
+        Ok(replay(entries, Mismatches::default()))
+    });
+    let (engine, mut rx) = engine(&dir, &[Vendor::Claude], spawn, None);
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let first = engine.add_project(&one.path().to_string_lossy()).unwrap();
+    let second = engine.add_project(&two.path().to_string_lossy()).unwrap();
+    let mut others = Vec::new();
+    for (area, project, text) in [
+        (Area::Project, Some(first.id.as_str()), "alpha"),
+        (Area::Project, Some(second.id.as_str()), "bravo"),
+        (Area::Chat, None, "charlie"),
+    ] {
+        let sent = others.len();
+        others.push(engine.send(request(area, project, text, "claude")).unwrap());
+        while calls.load(Ordering::SeqCst) <= sent {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+    lists_until(&mut rx, WAIT, |items| items.len() == 3).await;
+
+    // Swap the two projects behind Faber's back: a list that read projects.json again would put bravo before alpha.
+    let file = dir.path().join("projects.json");
+    let mut projects: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    projects.reverse();
+    std::fs::write(&file, serde_json::to_vec(&projects).unwrap()).unwrap();
+
+    let id = engine.send(request(Area::Chat, None, LONG, "claude")).unwrap();
+    let (mut updates, mut lists, mut listed) = (0, Vec::new(), false);
+    loop {
+        match tokio::time::timeout(Duration::from_secs(60), rx.recv()).await.expect("the long reply never ended").expect("engine gone") {
+            AppEvent::Message { conversation_id, message } if conversation_id == id && message.tools.is_some() => updates += 1,
+            AppEvent::Running { items, .. } => {
+                listed |= items.iter().any(|i| i.conversation_id == id);
+                let ended = listed && items.iter().all(|i| i.conversation_id != id);
+                lists.push(items);
+                if ended {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let reply = engine.open(&id).unwrap().messages.last().unwrap().clone();
+    engine.shutdown();
+    assert_eq!(reply.tools.map_or(0, |t| t.len()), STEPS, "every step reached the reply");
+    eprintln!("1,500 steps: {updates} updates of the reply, {} running lists", lists.len());
+    for items in &lists {
+        let rows: Vec<&str> = items.iter().map(|i| i.conversation_id.as_str()).collect();
+        let at = |id: &str| rows.iter().position(|r| *r == id);
+        assert!(at(&others[0]) < at(&others[1]), "the order came from projects.json again: {rows:?}");
+    }
+    // The long row appears, learns its model, and leaves: a handful of lists for the whole reply, never one per update.
+    assert!(lists.len() <= 6, "{} running lists for {updates} updates", lists.len());
+}
+
 #[tokio::test]
 async fn renaming_a_running_conversation_emits_a_list_with_the_new_title() {
     let dir = crate::support::DataFolder::new();

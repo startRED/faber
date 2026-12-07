@@ -5461,11 +5461,11 @@ impl Core {
         if items.is_empty() {
             return items;
         }
-        // ponytail: projects.json is read on every refresh while something runs; keep the order in memory if a profile shows it.
-        let projects = self.store.projects();
+        // Kept in memory: this runs on every update of a streaming reply.
+        let order = self.store.project_order();
         let block = |i: &RunningItem| match (i.area, &i.project_id) {
             (Area::Chat, _) => (usize::MAX, String::new()),
-            (Area::Project, Some(id)) => (projects.iter().position(|p| &p.id == id).unwrap_or(usize::MAX - 1), id.clone()),
+            (Area::Project, Some(id)) => (order.iter().position(|p| p == id).unwrap_or(usize::MAX - 1), id.clone()),
             (Area::Project, None) => (usize::MAX - 1, String::new()),
         };
         let asking: HashSet<(usize, String)> = items.iter().filter(|i| i.state == RunState::NeedsYou).map(block).collect();
@@ -7395,8 +7395,6 @@ fn running_item(
     let seen = reply.parked_seen == Some(true);
     let parked = reply.parked.clone().filter(|_| !seen).unwrap_or_default();
     let parked_more = reply.parked_more.filter(|_| !seen).unwrap_or(0);
-    let stuck: Vec<String> =
-        reply.tools.iter().flatten().filter(|t| t.sign.is_some_and(crate::stuck::Sign::stuck)).map(|t| t.id.clone()).collect();
     // The agent's own sign (a step with no news, a compaction that takes long, the same step again and again) needs the person
     // like a stuck subagent's, but only while its work goes on.
     let stall = reply.stall.filter(|_| reply.status == Some(Status::Streaming) || c.compacting);
@@ -7430,6 +7428,9 @@ fn running_item(
     {
         return None;
     }
+    // After the check above, so a loaded conversation that is not at work never has its steps walked on every update.
+    let stuck: Vec<String> =
+        reply.tools.iter().flatten().filter(|t| t.sign.is_some_and(crate::stuck::Sign::stuck)).map(|t| t.id.clone()).collect();
     let state = if permissions.is_empty()
         && parked.is_empty()
         && parked_more == 0

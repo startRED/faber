@@ -190,6 +190,8 @@ pub struct Store {
     group_move: Mutex<()>,
     // Entries, including deletion tombstones, stay for the session: their number is bounded by IDs touched in it.
     snapshot_writes: Mutex<HashMap<String, Arc<SnapshotWrites>>>,
+    /// The project ids in the sidebar's order (`project_order`), dropped by every `save_projects`.
+    project_order: Mutex<Option<Vec<String>>>,
 }
 
 // Constructed together from one conversation; publication needs only bytes and small index metadata.
@@ -482,6 +484,7 @@ impl Store {
             writes: std::sync::atomic::AtomicU64::new(0),
             group_move: Mutex::default(),
             snapshot_writes: Mutex::default(),
+            project_order: Mutex::default(),
         }
     }
 
@@ -1259,6 +1262,15 @@ impl Store {
         read(&self.projects).unwrap_or_default()
     }
 
+    /// The project ids in the sidebar's order, read once and kept until `save_projects` writes the list: the running list
+    /// sorts by it on every update of a streaming reply, up to 30 a second for each one.
+    /// shortcut: a program other than Faber that edits projects.json is seen at Faber's next save of it; key it by the file's
+    /// stamp (as `summaries` does) if that ever matters.
+    pub fn project_order(&self) -> Vec<String> {
+        let mut kept = self.project_order.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        kept.get_or_insert_with(|| self.projects().into_iter().map(|p| p.id).collect()).clone()
+    }
+
     /// The project list with the grants it carries. A missing file is no project; a damaged one is an error, so a lost
     /// grant is never mistaken for a list that never had one.
     pub fn projects_checked(&self) -> Result<Vec<Project>, Fault> {
@@ -1274,7 +1286,10 @@ impl Store {
                 }
             }
         }
-        self.write(&self.projects, &raw)?;
+        let written = self.write(&self.projects, &raw);
+        // Dropped after the write, so a read that raced it cannot keep the old order.
+        *self.project_order.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        written?;
         // A project that left the list takes its local method count with it (`method_log`).
         if let Some(dir) = self.projects.parent() {
             crate::method_log::forget(dir, &projects.iter().map(|p| p.id.as_str()).collect::<Vec<_>>());
