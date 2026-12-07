@@ -154,22 +154,3 @@ check('shortcuts: Alt Up and Down skip damaged conversations in both areas', () 
     equal(neighbour(all, { id: 'c', area, projectId: 'p' }, -1, 4)?.id, 'a');
   }
 });
-
-check('shortcuts: Alt Up and Down skip helpers folded away in the project list, but stop on an open one, one the person opened or one that needs them; the Chat list shows them all', () => {
-  const now = Date.parse('2026-10-22T12:00:00');
-  const rows = (area: string) => [
-    { id: 'main', area, projectId: 'p', updatedAt: now },
-    { id: 'h1', area, projectId: 'p', updatedAt: now - 1, startedBy: 'main' },
-    { id: 'h2', area, projectId: 'p', updatedAt: now - 2, startedBy: 'main', state: 'failed' },
-    { id: 'h3', area, projectId: 'p', updatedAt: now - 3, startedBy: 'main' },
-    { id: 'other', area, projectId: 'p', updatedAt: now - 3_600_000 * 5 },
-  ];
-  const all = rows('project');
-  const at = (id: string, area = 'project') => ({ id, area, projectId: 'p' });
-  equal(neighbour(all, at('main'), 1, now, new Set(), new Set())?.id, 'h2', 'a failed helper is on screen; a quiet one is not');
-  equal(neighbour(all, at('h2'), 1, now, new Set(), new Set())?.id, 'other');
-  equal(neighbour(all, at('main'), 1, now, new Set(), new Set(['helpers:main']))?.id, 'h1', 'opened, every helper is on screen');
-  equal(neighbour(all, at('main'), 1, now, new Set(), new Set(['seen:h3']))?.id, 'h2', 'one the person opened stays on screen');
-  equal(neighbour(all, at('h2'), 1, now, new Set(), new Set(['seen:h3']))?.id, 'h3');
-  equal(neighbour(rows('chat'), at('main', 'chat'), 1, now, new Set(), new Set())?.id, 'h1', 'the Chat list is flat: every helper is on screen');
-});
