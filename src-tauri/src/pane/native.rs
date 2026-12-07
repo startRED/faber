@@ -190,6 +190,45 @@ pub fn devtools(webview: &tauri::Webview, method: &str, params: String) -> onesh
     rx
 }
 
+/// Calls `on` with each of the DevTools `events` the pane's page sends (its name and parameters as JSON), after turning on the
+/// `domains` that send them, each with its parameters. On the window's thread; WebView2 drops the handlers with the view.
+#[cfg(windows)]
+pub fn page_events(
+    webview: &tauri::Webview,
+    events: &'static [&'static str],
+    domains: &'static [(&'static str, &'static str)],
+    on: impl Fn(&'static str, String) + Clone + Send + 'static,
+) {
+    use webview2_com::{DevToolsProtocolEventReceivedEventHandler, take_pwstr};
+    use windows_core::PWSTR;
+    let _ = webview.with_webview(move |platform| {
+        // SAFETY: Tauri runs this on the thread that owns the live controller; WebView2 keeps its own reference to each
+        // handler while the view lives, and the JSON string is released by `take_pwstr`.
+        let subscribed = (|| unsafe {
+            let core = platform.controller().CoreWebView2()?;
+            for &event in events {
+                let on = on.clone();
+                let handler = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let mut json = PWSTR::null();
+                    args.ParameterObjectAsJson(&mut json)?;
+                    on(event, take_pwstr(json));
+                    Ok(())
+                }));
+                core.GetDevToolsProtocolEventReceiver(&HSTRING::from(event))?.add_DevToolsProtocolEventReceived(&handler, &mut 0)?;
+            }
+            Ok::<_, windows_core::Error>(())
+        })();
+        if let Err(error) = subscribed {
+            eprintln!("page errors: {error}");
+        }
+    });
+    // Queued after the handlers, on the same thread: nothing the page sends is missed.
+    for (method, params) in domains {
+        drop(devtools(webview, method, (*params).to_string()));
+    }
+}
+
 /// Clears everything the pane's private profile holds (cookies, every site's storage, cache, history), the data any other
 /// private pane made meanwhile would share, and answers once WebView2 says it is gone.
 #[cfg(windows)]

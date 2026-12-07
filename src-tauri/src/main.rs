@@ -521,6 +521,29 @@ async fn site_history(app: AppHandle, id: String) -> [bool; 2] {
     [false, false]
 }
 
+/// Pick mode (task 205) on conversation `id`'s page in view: with `on`, waits a few seconds for the person's pick, its words
+/// masked by the host's rules; without, ends it.
+#[tauri::command]
+async fn site_pick(app: AppHandle, id: String, on: bool) -> serde_json::Value {
+    #[cfg(windows)]
+    if let Some(pane) = app.try_state::<Arc<pane::Pane>>().map(|p| p.inner().clone()) {
+        return pane.pick(&id, on).await;
+    }
+    let _ = (app, id, on);
+    serde_json::json!({ "ended": true })
+}
+
+/// What went wrong on conversation `id`'s page in the browser pane since it started (board F19), masked, oldest first.
+#[tauri::command]
+fn site_errors(app: AppHandle, id: String) -> serde_json::Value {
+    #[cfg(windows)]
+    if let Some(pane) = app.try_state::<Arc<pane::Pane>>() {
+        return serde_json::json!(pane.errors(&id));
+    }
+    let _ = (app, id);
+    serde_json::json!([])
+}
+
 /// Clears conversation `id`'s browsing data once the person said yes: tabs, closed tabs, sign-ins and the page's own data.
 #[tauri::command]
 async fn site_clear(app: AppHandle, id: String) {
@@ -995,6 +1018,8 @@ fn main() {
                 site_tab,
                 site_clear,
                 site_history,
+                site_pick,
+                site_errors,
                 cookie_profiles,
                 cookie_sites,
                 cookie_import,

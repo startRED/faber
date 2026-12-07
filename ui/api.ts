@@ -51,6 +51,14 @@ export type SitePick = {
   ended?: boolean;
 };
 
+/** One thing that went wrong on the page in Faber's browser (`host/src/pane/page_errors.rs`), masked: the page's message
+ * and the script's path and line, or a request's address and its status or failure. */
+export interface PageError {
+  text: string;
+  at: string;
+  network: boolean;
+}
+
 export type SiteTabStep = 'new' | 'reopen' | 'bring' | 'close' | 'closeOthers';
 
 export interface UpdateStatus {
@@ -1593,6 +1601,9 @@ export const api = {
   /** Pick mode on that conversation's page in view: with `on`, waits a few seconds for the person's pick (its words are
    * masked by the host, the picture is a JPEG); without, ends it. */
   sitePick: (id: string, on: boolean) => invoke<SitePick>('site_pick', { id, on }),
+  /** What went wrong on that conversation's page in the pane since it started, oldest first; `onSiteErrors` says it changed. */
+  siteErrors: (id: string) => invoke<PageError[]>('site_errors', { id }),
+  onSiteErrors: (listener: () => void) => listen<null>('faber:site-errors', () => listener()),
   onSiteTabs: (listener: (id: string) => void) => listen<string>('faber:site-tabs', (e) => listener(e.payload)),
   onSiteBusy: (listener: (busy: { conversation: string; tab: string; busy: boolean }) => void) =>
     listen<{ conversation: string; tab: string; busy: boolean }>('faber:site-busy', (e) => listener(e.payload)),

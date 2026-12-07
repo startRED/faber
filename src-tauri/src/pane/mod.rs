@@ -49,6 +49,10 @@ const LOAD: Duration = Duration::from_secs(30);
 const CALL: Duration = Duration::from_secs(10);
 /// Unused this long and not on screen, the pane closes and gives its memory back (the spike's rule 4).
 const IDLE: Duration = Duration::from_secs(5 * 60);
+/// The screen hears that the page's errors changed at most this often, however fast the page fails.
+const TELL_ERRORS: Duration = Duration::from_millis(500);
+/// The most lines of what the page did the agent hears with one answer.
+const MAX_SEEN: usize = 30;
 /// How long the agent's call waits for the person to hand the browser back.
 const WAIT_PERSON: Duration = Duration::from_secs(30);
 /// After a click, typing or going back, how long a new page has to start loading before the same page is read again.
@@ -201,6 +205,13 @@ struct State {
     brought: bool,
     /// The sites last listed for the person to pick from, which an import may only choose among.
     listing: Option<Listing>,
+    /// What went wrong on the page since it started (board F19), the last `MAX_ERRORS`: the screen lists them beside it.
+    errors: faber_host::pane::PageErrors,
+    /// The same, as lines for the agent's next answer, but only what happened while the pane was not the person's.
+    seen: Vec<String>,
+    /// When the screen last heard that the errors changed, and whether a later word is already on its way (`tell_errors`).
+    errors_told: Option<Instant>,
+    errors_waiting: bool,
 }
 
 /// Sign-ins the person brought over in one conversation: its pages get them, no other conversation's do (R195, R308).
@@ -416,6 +427,142 @@ impl Pane {
         crate::lock(&self.state).webview.clone()
     }
 
+    /// One DevTools event of pane `made`'s page (`native::page_events`), as JSON: an error is kept for the screen, and for the
+    /// agent's next answer unless the person has the pane (what happens then is theirs).
+    fn page_event(self: &Arc<Self>, made: u64, method: &str, params: &str) {
+        // Most events are a request that went well: judged on the raw text, never parsed.
+        match faber_host::pane::worth(method, params) {
+            faber_host::pane::Worth::Skip => return,
+            faber_host::pane::Worth::Answered(id) => {
+                let mut s = crate::lock(&self.state);
+                if s.made == made {
+                    s.errors.forget(&id);
+                }
+                return;
+            }
+            faber_host::pane::Worth::Read => {}
+        }
+        let Ok(params) = serde_json::from_str::<Value>(params) else { return };
+        let looking = *self.looking.borrow();
+        {
+            let mut s = crate::lock(&self.state);
+            if s.made != made || s.webview.is_none() {
+                return;
+            }
+            let Some(error) = s.errors.heard(method, &params) else { return };
+            if !looking {
+                if s.seen.len() >= MAX_SEEN {
+                    s.seen.remove(0);
+                }
+                s.seen.push(error.line());
+            }
+        }
+        self.tell_errors();
+    }
+
+    /// The page went with its errors: the screen hears it at once, as a closed pane has no later word to wait for.
+    fn errors_gone(&self) {
+        if self.behind.is_some() {
+            let _ = self.app.emit_to("main", "faber:site-errors", ());
+        }
+    }
+
+    /// A new document starts in pane `made`: its errors start over.
+    fn clear_errors(self: &Arc<Self>, made: u64) {
+        {
+            let mut s = crate::lock(&self.state);
+            if s.made != made || s.errors.is_empty() {
+                return;
+            }
+            s.errors.clear();
+        }
+        self.tell_errors();
+    }
+
+    /// Tells the screen the errors of the page it shows changed, at most once per `TELL_ERRORS`: the last change is always
+    /// told. Only the pane the person sees tells it.
+    fn tell_errors(self: &Arc<Self>) {
+        if self.behind.is_none() {
+            return;
+        }
+        let wait = {
+            let mut s = crate::lock(&self.state);
+            if s.errors_waiting {
+                return;
+            }
+            let wait = s.errors_told.map_or(Duration::ZERO, |told| TELL_ERRORS.saturating_sub(told.elapsed()));
+            if wait.is_zero() {
+                s.errors_told = Some(Instant::now());
+            }
+            s.errors_waiting = !wait.is_zero();
+            wait
+        };
+        if wait.is_zero() {
+            let _ = self.app.emit_to("main", "faber:site-errors", ());
+            return;
+        }
+        let pane = self.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(wait).await;
+            {
+                let mut s = crate::lock(&pane.state);
+                (s.errors_told, s.errors_waiting) = (Some(Instant::now()), false);
+            }
+            let _ = pane.app.emit_to("main", "faber:site-errors", ());
+        });
+    }
+
+    /// What went wrong on conversation `id`'s page in the pane, oldest first, masked; none when the pane holds another's.
+    pub fn errors(&self, id: &str) -> Vec<faber_host::pane::PageError> {
+        let s = crate::lock(&self.state);
+        if s.webview.is_none() || s.owner.as_deref() != Some(id) {
+            return Vec::new();
+        }
+        s.errors.list()
+    }
+
+    /// Pick mode (task 205) on conversation `id`'s page in front of the person, by the host's rules (`faber_host::pane`):
+    /// with `on`, waits a few seconds for a pick and answers `{ picked, picture }`, `{ waiting: true }` or `{ ended: true }`;
+    /// without, ends it.
+    pub async fn pick(self: &Arc<Self>, id: &str, on: bool) -> Value {
+        use faber_host::pane::{Picked, pick_expression, picked, same_document};
+        let ended = json!({ "ended": true });
+        let Some(before) = self.pick_view(id, on) else { return ended };
+        // A page that went to another document took the world, and the layer, with it.
+        let Ok(context) = self.world().await else { return ended };
+        let params =
+            json!({ "expression": pick_expression(on, &self.mark), "returnByValue": true, "awaitPromise": true, "contextId": context });
+        let Ok(answer) = self.call("Runtime.evaluate", params).await else { return ended };
+        let (words, href, clip) = match picked(on, &answer["result"]["value"]) {
+            Picked::Ended => return ended,
+            Picked::Waiting => return json!({ "waiting": true }),
+            Picked::Words { words, href, clip } => (words, href, clip),
+        };
+        self.touch();
+        // The picture is of this pick's view and document only: a tab, page or view that changed meanwhile gets none.
+        let same = |pane: &Self| pane.pick_view(id, true).is_some_and(|now| now == before && same_document(now.3.as_deref(), &href));
+        let mut picture = None;
+        if let Some(clip) = clip.filter(|_| same(self)) {
+            let shot = self.call("Page.captureScreenshot", json!({ "format": "jpeg", "quality": 70, "clip": clip })).await;
+            picture = shot.ok().and_then(|shot| shot["data"].as_str().map(str::to_string)).filter(|_| same(self));
+        }
+        json!({ "picked": words, "picture": picture })
+    }
+
+    /// Which page a pick is on: the pane, its tab, how many pages started in it and its address. None when it is not
+    /// conversation `id`'s page (in view, for `on`).
+    fn pick_view(&self, id: &str, on: bool) -> Option<(u64, Option<String>, u64, Option<String>)> {
+        let (webview, made, tab) = {
+            let s = crate::lock(&self.state);
+            if s.owner.as_deref() != Some(id) || (on && !s.shown) {
+                return None;
+            }
+            (s.webview.clone()?, s.made, s.tab.clone())
+        };
+        // Read outside the lock: a getter waits for the window's thread, which takes it.
+        Some((made, tab, self.loads.borrow().0, webview.url().ok().map(String::from)))
+    }
+
     /// Loads `url` in the pane for `conversation`, making the pane first if it is closed. Answers the count of started pages
     /// to wait past. A pane is made blank: before its first page it clears all the private data a closed one may still share
     /// (cookies, every site's storage; one conversation's sign-ins never reach the next one's, R308), waits until WebView2
@@ -452,14 +599,21 @@ impl Pane {
         // Only the pane the person sees tells the screen where its page is; the agent's pane behind is never on it.
         let front = self.behind.is_some();
         let navigation_app = self.app.clone();
+        let (navigating, navigating_mine) = (Arc::downgrade(self), mine.clone());
         let builder = WebviewBuilder::new(self.label, WebviewUrl::External(blank))
             .incognito(true)
             .on_navigation(move |url| {
-                allowed(url)
+                let go = allowed(url)
                     && navigation_app.try_state::<crate::Faber>().is_some_and(|faber| {
                         let blocked = faber.engine.settings().blocked_hosts.unwrap_or_default();
                         faber_engine::browser::check_blocked_url(url.as_str(), &blocked).is_ok()
-                    })
+                    });
+                // A new document starts: the errors listed were the page before's. Before its own first request, so a
+                // document that fails is listed.
+                if let Some(pane) = navigating.upgrade().filter(|_| go) {
+                    pane.clear_errors(navigating_mine.load(std::sync::atomic::Ordering::Relaxed));
+                }
+                go
             })
             .on_new_window(|_, _| NewWindowResponse::Deny)
             .on_download(|_, _| false)
@@ -530,6 +684,13 @@ impl Pane {
         crate::microphone::refuse(&webview);
         #[cfg(feature = "test-hooks")]
         native::test_process_failed(&webview, test_ending);
+        // What goes wrong on the page (board F19): read only while this view lives, dropped with it.
+        let (erring, erring_mine) = (Arc::downgrade(self), mine.clone());
+        native::page_events(&webview, &faber_host::pane::ERROR_EVENTS, &faber_host::pane::ERROR_DOMAINS, move |method, params| {
+            if let Some(pane) = erring.upgrade() {
+                pane.page_event(erring_mine.load(std::sync::atomic::Ordering::Relaxed), method, &params);
+            }
+        });
         // The browser's keys pressed on the page are the screen's: the page is a native view, so they never reach it there.
         if front {
             let app = self.app.clone();
@@ -667,6 +828,9 @@ impl Pane {
                     if left.is_zero() && !s.shown {
                         s.idle_watch = false;
                         s.visited.clear();
+                        let had = !s.errors.is_empty();
+                        s.errors.clear();
+                        s.seen.clear();
                         // The next pane is a new page: it gets its corners again, and its screen size drawn again.
                         (s.rounded, s.round_script) = (None, None);
                         (s.emulated, s.fitted) = (false, None);
@@ -676,16 +840,19 @@ impl Pane {
                         s.bound = None;
                         #[cfg(feature = "test-hooks")]
                         test_ending("closed when idle".into());
-                        Err(s.webview.take())
+                        Err((s.webview.take(), had))
                     } else {
                         Ok(left.max(Duration::from_secs(1)))
                     }
                 };
                 match wait {
                     Ok(wait) => tokio::time::sleep(wait).await,
-                    Err(webview) => {
+                    Err((webview, had)) => {
                         if let Some(webview) = webview {
                             let _ = webview.close();
+                        }
+                        if had {
+                            pane.errors_gone();
                         }
                         // The pane behind never outlives this one: a new pane clears the profile they share.
                         if let Some(behind) = &pane.behind {
@@ -702,22 +869,28 @@ impl Pane {
     pub fn close(&self) {
         #[cfg(feature = "test-hooks")]
         test_ending(format!("closed at {}", std::panic::Location::caller()));
-        let webview = {
+        let (webview, had) = {
             let mut s = crate::lock(&self.state);
             s.shown = false;
             s.reported = None;
             s.visited.clear();
+            let had = !s.errors.is_empty();
+            s.errors.clear();
+            s.seen.clear();
             (s.size, s.emulated, s.fitted) = (None, false, None);
             (s.rounded, s.round_script) = (None, None);
             s.brought = false;
             (s.keeps_for, s.tab) = (None, None);
             s.era += 1;
             s.bound = None;
-            s.webview.take()
+            (s.webview.take(), had)
         };
         self.looking.send_replace(false);
         if let Some(webview) = webview {
             let _ = webview.close();
+        }
+        if had {
+            self.errors_gone();
         }
         if let Some(behind) = &self.behind {
             behind.close();
@@ -1496,6 +1669,7 @@ impl Pane {
                     let mut s = crate::lock(&self.state);
                     if !mine {
                         s.visited.clear();
+                        s.seen.clear();
                     }
                     s.owner = Some(conversation.clone());
                     s.reported = None;
@@ -1571,8 +1745,9 @@ impl Pane {
         // Taken only by an answer that reaches the agent: a call that failed leaves them for the next.
         let used = std::mem::take(&mut s.handed_back);
         let visited = std::mem::take(&mut s.visited);
+        let seen = std::mem::take(&mut s.seen);
         if mine {
-            (page.person, page.visited) = (used, visited);
+            (page.person, page.visited, page.seen) = (used, visited, seen);
         }
         s.reported = Some(href);
         Ok(page)

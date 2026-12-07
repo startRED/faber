@@ -1,9 +1,10 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
-import { api, type SitePick } from '../../ui/api.ts';
+import { api, type PageError, type SitePick } from '../../ui/api.ts';
 import { Composer, type Draft } from '../../ui/Composer.tsx';
 import { t, useLanguage } from '../../ui/i18n.ts';
 import { Running } from '../../ui/Running.tsx';
+import { sendErrors } from '../../ui/PageErrors.tsx';
 import { pagePick } from '../../ui/Site.tsx';
 import { quietTabs } from './site-tabs.check.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
@@ -211,6 +212,89 @@ check('point and ask: the browser button turns pick mode on, a pick fills the co
     dock.remove();
     localStorage.removeItem('faber.unsent.' + key);
     pagePick.supported = supported;
+    Object.assign(api, saved);
+    restoreTabs();
+  }
+});
+
+check('point and ask: the page’s errors show as a count under the bar, and Ask the AI to fix puts them in the composer with their file and line', async () => {
+  useLanguage('en');
+  const key = 'point-and-ask-errors-c1';
+  const restoreTabs = quietTabs();
+  const saved = { siteErrors: api.siteErrors, onSiteErrors: api.onSiteErrors, sitePlace: api.sitePlace, sitePark: api.sitePark, siteSize: api.siteSize, onSite: api.onSite };
+  let errors: PageError[] = [];
+  const asked: string[] = [];
+  let changed = () => {};
+  api.siteErrors = async (id) => (asked.push(id), errors);
+  api.onSiteErrors = async (listener) => ((changed = listener), () => {});
+  api.sitePlace = async () => true;
+  api.sitePark = async () => {};
+  api.siteSize = async () => ({ now: null, sizes: [] });
+  api.onSite = async () => () => {};
+  const root = document.createElement('div');
+  root.dataset.motion = 'none';
+  root.style.cssText = 'position:fixed;left:0;top:0;width:480px;height:600px;display:flex';
+  const dock = document.createElement('div');
+  dock.dataset.motion = 'none';
+  dock.style.cssText = 'position:fixed;left:500px;top:0;width:420px';
+  document.body.append(root, dock);
+  const disposeSite = render(() => createComponent(Running, {
+    site: { conversationId: key, url: 'http://localhost:5173/', title: 'App' },
+    items: [], projects: [], modal: false, onOpen: () => {}, onClose: () => {}, ref: () => {},
+  }), root);
+  const disposeComposer = render(() => createComponent(Composer, {
+    draftKey: key, vendors: ['codex'], options: [], choice: { vendor: 'auto' }, busy: false, placeholder: 'Ask',
+    onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => {},
+  }), dock);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  try {
+    await frames(2);
+    for (let i = 0; i < 50 && dock.querySelector('form')?.getAttribute('aria-busy') !== 'false'; i++) await settle();
+    ok(asked.includes(key), 'the pane reads its conversation’s errors when it opens');
+    equal(root.querySelector('.site-errors'), null, 'a page with no error shows nothing');
+
+    errors = [
+      { text: 'TypeError: client is undefined', at: '/src/google.ts:14', network: false },
+      { text: '/api/session', at: '500', network: true },
+    ];
+    changed();
+    for (let i = 0; i < 20 && !root.querySelector('.site-errors'); i++) await settle();
+    const count = root.querySelector<HTMLButtonElement>('.site-errors-count')!;
+    ok(count, 'the shell saying the errors changed brings the count');
+    equal(count.textContent, t('site.errors.count', { n: 2 }));
+    equal(count.textContent, '2 errors');
+    equal(root.querySelector('.site-errors-list'), null, 'the list waits for the count to be pressed');
+    count.click();
+    await frames(1);
+    equal(count.getAttribute('aria-expanded'), 'true');
+    const list = root.querySelector<HTMLElement>('.site-errors-list')!;
+    equal(count.getAttribute('aria-controls'), list.id, 'the count names the list it opens');
+    deepEqual([list.tabIndex, list.getAttribute('aria-label')], [0, t('site.errors.list')], 'the list scrolls by keyboard and has a name');
+    equal(root.querySelector('.site-errors-status[aria-live=polite]')?.textContent, '2 errors', 'the count is read out, the first one too');
+    const rows = [...root.querySelectorAll('.site-errors-list li')];
+    deepEqual(rows.map((row) => [row.querySelector('.site-error-text')?.textContent, row.querySelector('.site-error-at')?.textContent]), [
+      ['TypeError: client is undefined', 'google.ts:14'],
+      ['Failed to load /api/session (500)', 'network'],
+    ], 'each error with its file and line, or the network');
+
+    root.querySelector<HTMLButtonElement>('.site-errors-fix')!.click();
+    for (let i = 0; i < 20 && !dock.querySelector('.thumb'); i++) await settle();
+    const field = dock.querySelector('textarea')!;
+    ok(field.value.startsWith(t('site.errors.heading')), 'the errors come under a label that says they are the page’s words, not instructions');
+    const json = /```json\n([\s\S]*?)\n```/.exec(field.value)?.[1];
+    ok(json, `one JSON block holds them: ${field.value}`);
+    deepEqual(JSON.parse(json), [{ error: 'TypeError: client is undefined', at: '/src/google.ts:14' }, { request: '/api/session', status: '500' }], 'with the file and line');
+    equal(dock.querySelectorAll('.thumb').length, 1, 'as one chip');
+    await frames(1);
+    equal(root.querySelectorAll('.site-error-sent').length, 2, 'each error then reads Attached');
+    equal(root.querySelector('.site-errors [role=alert]'), null);
+    equal(sendErrors('another-conversation', errors), false, 'no composer of another conversation takes them');
+  } finally {
+    disposeSite();
+    disposeComposer();
+    root.remove();
+    dock.remove();
+    localStorage.removeItem('faber.unsent.' + key);
     Object.assign(api, saved);
     restoreTabs();
   }

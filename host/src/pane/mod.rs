@@ -21,6 +21,7 @@ pub mod firefox;
 mod home;
 mod lifecycle;
 mod live_reload;
+mod page_errors;
 mod person;
 mod pick;
 mod rules;
@@ -30,6 +31,8 @@ mod tests;
 pub use agent::PaneBrowser;
 pub use driver::{Driver, PARKED, PARKED_SIZE, Place, View, ViewEvent};
 pub use home::{EngineHome, Home, PaneEvent};
+pub use page_errors::{ERROR_DOMAINS, ERROR_EVENTS, MAX_ERRORS, PageError, PageErrors, Worth, worth};
+pub use pick::{Picked, pick_expression, picked, same_document};
 pub use rules::{allowed, allowed_url};
 
 use faber_engine::screens::Viewport;

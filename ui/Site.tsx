@@ -3,6 +3,7 @@ import { api, errorText, type Message, type RunAppView, type SitePick, type Site
 import { PAGE_PICK, type PagePick } from './Composer.tsx';
 import { appliedLook } from './appearance.ts';
 import { Cookies, cookieProfiles } from './Cookies.tsx';
+import { PageErrors } from './PageErrors.tsx';
 import { type MenuItem, openMenu } from './contextmenu.ts';
 import { Icon } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
@@ -428,8 +429,8 @@ function paintedCover(box: HTMLElement, departing: boolean): boolean {
   }));
 }
 
-/** Whether this shell offers pick mode (`site_pick`); Tauri's own pane has no such command yet. */
-export const pagePick = { supported: false };
+/** Whether this shell offers pick mode (`site_pick`): Tauri's pane answers it on Windows, the only place Faber's browser opens. */
+export const pagePick = { supported: true };
 /** How long pick mode lasts without a pick, in ms (`act.js` holds the same limit in the page). */
 const PICK_LIMIT = 60_000;
 
@@ -1106,6 +1107,9 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
       </Show>
       <Show when={pickRefused()}>
         <p class="side-meta bad" role="alert">{t('site.pick.noComposer')}</p>
+      </Show>
+      <Show when={!blank()}>
+        <PageErrors conversation={conversation()} page={live()} />
       </Show>
       <Show when={!blank() && !picked() && sizes()?.now}>
         <div class="site-preview">

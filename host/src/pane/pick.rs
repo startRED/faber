@@ -33,56 +33,25 @@ impl Pane {
         let Some(before) = self.pick_view(&id, on) else { return Ok(ended) };
         // A page that went to another document took the world, and the layer, with it.
         let Ok(context) = self.world().await else { return Ok(ended) };
-        let request = json!({ "kind": if on { "pick" } else { "unpick" }, "wait": PICK_WAIT_MS, "mark": self.mark });
-        let expression = format!("({})({request})", act_function());
-        let params = json!({ "expression": expression, "returnByValue": true, "awaitPromise": true, "contextId": context });
+        let params =
+            json!({ "expression": pick_expression(on, &self.mark), "returnByValue": true, "awaitPromise": true, "contextId": context });
         let Ok(answer) = self.call("Runtime.evaluate", params).await else { return Ok(ended) };
-        let value = &answer["result"]["value"];
-        if !on || value["ended"].as_bool() == Some(true) || !value.is_object() {
-            return Ok(ended);
-        }
-        if value["waiting"].as_bool() == Some(true) {
-            return Ok(json!({ "waiting": true }));
-        }
-        let picked = &value["picked"];
-        if !picked.is_object() {
-            return Ok(ended);
-        }
-        self.touch();
-        // Masked whole, then cut: a key that starts before the cut is hidden whole, never left half readable.
-        let full = |key: &str| picked[key].as_str().unwrap_or_default().chars().filter(|c| !c.is_control()).collect::<String>();
-        let words = |key: &str, max: usize| -> (String, bool) {
-            let raw = full(key);
-            let masked = mask(&raw);
-            let changed = masked != raw;
-            (masked.chars().take(max).collect(), changed)
+        let (words, href, clip) = match picked(on, &answer["result"]["value"]) {
+            Picked::Ended => return Ok(ended),
+            Picked::Waiting => return Ok(json!({ "waiting": true })),
+            Picked::Words { words, href, clip } => (words, href, clip),
         };
-        let (role, _) = words("role", 40);
-        let (name, name_masked) = words("name", MAX_PICK_NAME);
-        let (text, text_masked) = words("text", MAX_PICK_TEXT);
-        let (selector, selector_masked) = words("selector", MAX_PICK_SELECTOR);
-        // A key in the page's words, or in a text field the picture would reach, would show in the picture: none then.
-        let near_masked = picked["near"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|v| mask(v) != v);
-        let quiet = picked["secret"].as_bool() != Some(false)
-            || value["turn"].as_str() == Some("a payment")
-            || name_masked
-            || text_masked
-            || selector_masked
-            || near_masked;
-        let href = full("href");
+        self.touch();
         // The picture is of this pick's view and document only: a tab, page or view that changed meanwhile gets none.
         let same = |pane: &Self| pane.pick_view(&id, true).is_some_and(|now| now == before && same_document(now.url.as_deref(), &href));
         let mut picture = None;
-        if !quiet && same(self) {
-            picture = self.pick_picture(picked).await;
+        if let Some(clip) = clip.filter(|_| same(self)) {
+            picture = self.capture(clip).await;
             if !same(self) {
                 picture = None;
             }
         }
-        Ok(json!({
-            "picked": { "role": role, "name": name, "text": text, "selector": selector, "page": page_words(&href) },
-            "picture": picture.map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes)),
-        }))
+        Ok(json!({ "picked": words, "picture": picture.map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes)) }))
     }
 
     /// What says which page a pick is on: the pane, its conversation and tab, the address the view last reported and how many
@@ -94,12 +63,62 @@ impl Pane {
         }
         Some(PickView { made: s.made, tab: s.tab.clone(), url: s.url.clone(), started: self.loads.borrow().0 })
     }
+}
 
-    /// A JPEG of the picked element's own box, cut from the page as the agent's picture of one control is (`shoot`), none when
-    /// it has no size.
-    async fn pick_picture(&self, picked: &Value) -> Option<Vec<u8>> {
-        self.capture(pick_clip(picked)?).await
+/// What a shell's pick mode runs in Faber's world of the page: `act.js` waiting up to [`PICK_WAIT_MS`] for a pick (`on`), or
+/// ending the mode.
+pub fn pick_expression(on: bool, mark: &str) -> String {
+    let request = json!({ "kind": if on { "pick" } else { "unpick" }, "wait": PICK_WAIT_MS, "mark": mark });
+    format!("({})({request})", act_function())
+}
+
+/// What the page answered to a pick, by the host's rules.
+#[derive(Debug, PartialEq)]
+pub enum Picked {
+    /// Esc, the page went, or the mode is off.
+    Ended,
+    /// Nothing picked yet: ask again.
+    Waiting,
+    /// The words the screen gets (masked, then cut), the document's own address, to check the view still shows it, and the
+    /// page area of its picture, none when a key or a secret field could show in it.
+    Words { words: Value, href: String, clip: Option<Value> },
+}
+
+/// Reads the page's answer `value` to [`pick_expression`].
+pub fn picked(on: bool, value: &Value) -> Picked {
+    if !on || value["ended"].as_bool() == Some(true) || !value.is_object() {
+        return Picked::Ended;
     }
+    if value["waiting"].as_bool() == Some(true) {
+        return Picked::Waiting;
+    }
+    let picked = &value["picked"];
+    if !picked.is_object() {
+        return Picked::Ended;
+    }
+    // Masked whole, then cut: a key that starts before the cut is hidden whole, never left half readable.
+    let full = |key: &str| picked[key].as_str().unwrap_or_default().chars().filter(|c| !c.is_control()).collect::<String>();
+    let words = |key: &str, max: usize| -> (String, bool) {
+        let raw = full(key);
+        let masked = mask(&raw);
+        let changed = masked != raw;
+        (masked.chars().take(max).collect(), changed)
+    };
+    let (role, _) = words("role", 40);
+    let (name, name_masked) = words("name", MAX_PICK_NAME);
+    let (text, text_masked) = words("text", MAX_PICK_TEXT);
+    let (selector, selector_masked) = words("selector", MAX_PICK_SELECTOR);
+    // A key in the page's words, or in a text field the picture would reach, would show in the picture: none then.
+    let near_masked = picked["near"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|v| mask(v) != v);
+    let quiet = picked["secret"].as_bool() != Some(false)
+        || value["turn"].as_str() == Some("a payment")
+        || name_masked
+        || text_masked
+        || selector_masked
+        || near_masked;
+    let href = full("href");
+    let words = json!({ "role": role, "name": name, "text": text, "selector": selector, "page": page_words(&href) });
+    Picked::Words { words, href, clip: if quiet { None } else { pick_clip(picked) } }
 }
 
 /// The page area a pick's picture covers: the part of the element's box on screen, in page coordinates.
@@ -131,7 +150,7 @@ struct PickView {
 }
 
 /// Whether the address the view reported and the document's own are the same page (a fragment aside).
-fn same_document(reported: Option<&str>, href: &str) -> bool {
+pub fn same_document(reported: Option<&str>, href: &str) -> bool {
     let page = |url: &str| url.split('#').next().unwrap_or_default().to_string();
     reported.is_some_and(|reported| page(reported) == page(href))
 }
