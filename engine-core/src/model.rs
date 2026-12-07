@@ -723,6 +723,9 @@ pub struct Follow {
     /// The checks that failed on the commit last read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failed: Vec<String>,
+    /// How many checks failed on that commit: `failed` names only the first few.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub failing: usize,
     /// The commit last read; a new one is the agent's fix.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<String>,

@@ -407,12 +407,37 @@ export interface Follow {
   url: string;
   state: FollowState;
   failed?: string[];
+  /** How many checks failed: `failed` names only the first few. */
+  failing?: number;
   head?: string;
   /** The checks failed while the quota was tight: the person was told instead of the agent. */
   held?: boolean;
   /** Why following ended early, as an engine key. */
   problem?: string;
   since: number;
+}
+/** The PR tab's pull request, as the person's gh read it. Every text is GitHub's: shown as plain text, never HTML. */
+export interface PrView {
+  number: number;
+  title: string;
+  state: 'open' | 'merged' | 'closed';
+  draft: boolean;
+  head: string;
+  headOid: string;
+  base: string;
+  commits: number;
+  files: number;
+  additions: number;
+  deletions: number;
+  checks: { name: string; state: 'passing' | 'failing' | 'pending'; seconds?: number; said?: string; link?: string }[];
+  /** How many checks failed, counted before the list is cut. */
+  failing: number;
+  comments: { author: string; at?: number; body: string; review: boolean }[];
+  body: string;
+  /** Why merging is off now; absent when the person may merge. */
+  blocked?: { why: 'ended' | 'draft' | 'pending' | 'noChecks' | 'conflict' | 'behind' | 'held' | 'unknown' | 'noMethod' | 'methodUnread' } | { why: 'failing'; checks: string[] };
+  /** How it will be merged, a way the repository allows; read only when nothing else holds it back. */
+  method?: 'merge' | 'squash' | 'rebase';
 }
 export interface QueuedTurn {
   id: string;
@@ -1539,6 +1564,10 @@ export const api = {
   asides: (id: string) => invoke<Aside[]>('asides', { id }),
   clearAsides: (id: string) => invoke<void>('clear_asides', { id }),
   unfollowPr: (id: string) => invoke<void>('unfollow_pr', { id }),
+  /** The followed pull request for the PR tab: as last read, or read now with the person's gh when `fresh`. */
+  prView: (id: string, fresh: boolean) => invoke<PrView>('pr_view', { id, fresh }),
+  /** Merges the followed pull request at the commit the person saw, the way they confirmed; refused with an `error.pr.*` key. */
+  prMerge: (id: string, head: string, method: string) => invoke<void>('pr_merge', { id, head, method }),
   removeProject: (id: string) => invoke<void>('remove_project', { id }),
   showProject: (id: string) => invoke<void>('show_project', { id }),
   addProject: () => invoke<Project | null>('add_project'),

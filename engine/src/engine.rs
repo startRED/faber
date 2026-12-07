@@ -92,6 +92,7 @@ pub use pictures::AnswerPage;
 mod rooms;
 pub use rooms::{ChangedBy, Room, RoomPicture};
 mod plan;
+mod pr_view;
 mod pr_watch;
 mod project_skills;
 mod quiet_child;
@@ -823,6 +824,8 @@ struct Core {
     follows: HashMap<String, pr_watch::Watch>,
     wait_timers: HashMap<String, wait::WaitTimer>,
     pr_reader: PrReader,
+    /// The person's gh for the PR tab, and the views it keeps (`pr_view.rs`).
+    pr_gh: pr_view::PrGh,
     rewind: rewind::State,
     unclean_exit: Option<crate::crash::UncleanExit>,
     project_states: Mutex<HashMap<String, FolderState>>,
@@ -908,6 +911,7 @@ impl Engine {
         let quotas = remembered(&ledger, unix_secs());
         crate::startup::mark("ledger");
         let runtime = opts.runtime.clone();
+        let pr_gh = pr_view::PrGh::new(&opts.data_dir);
         let pr_reader = gh_reader(&opts.data_dir);
         let rewind = rewind::State::new(&opts.data_dir);
         crate::startup::mark("rewind");
@@ -1056,6 +1060,7 @@ impl Engine {
                     follows: HashMap::new(),
                     wait_timers: HashMap::new(),
                     pr_reader,
+                    pr_gh,
                     browser: None,
                     table: None,
                     verifier: None,

@@ -220,7 +220,7 @@ impl Core {
     }
 
     /// Looks at the pull request again after `delay`; a newer timer replaces this one.
-    fn look_later(&mut self, conv: &str, delay: Duration) {
+    pub(super) fn look_later(&mut self, conv: &str, delay: Duration) {
         let ticker = self.next_sid;
         self.next_sid += 1;
         let (fails, pushed) = self.follows.get(conv).map_or((0, false), |w| (w.fails, w.pushed));

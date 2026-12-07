@@ -2727,6 +2727,76 @@
     "reach": "free"
   },
   {
+    "name": "pr_view",
+    "args": [
+      [
+        "id",
+        "String"
+      ],
+      [
+        "fresh",
+        "bool"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "fresh": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "fresh"
+      ],
+      "type": "object"
+    },
+    "kind": "read",
+    "reach": "person",
+    "about": "The PR tab (board 5-17): the pull request the conversation follows, as the person's own gh last read it, or read now when `fresh`. Person reach: it runs the person's gh under their login."
+  },
+  {
+    "name": "pr_merge",
+    "args": [
+      [
+        "id",
+        "String"
+      ],
+      [
+        "head",
+        "String"
+      ],
+      [
+        "method",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "head": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "head",
+        "method"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Merges the followed pull request the way the person confirmed (`method`: merge, squash or rebase, one the repository allows), only the commit they saw (`head`) and only with every check green and GitHub saying it merges; never deletes the branch or merges as an admin. Person reach: it publishes under the person's own login, so no agent finds or sends it."
+  },
+  {
     "name": "unfollow_pr",
     "args": [
       [

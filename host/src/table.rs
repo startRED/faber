@@ -738,6 +738,19 @@ table! {
     Read Free fn asides(h, id: String) -> Vec<faber_engine::engine::Aside> {
         Ok(h.engine.asides(&id))
     }
+    /// The PR tab (board 5-17): the pull request the conversation follows, as the person's own gh last read it, or read now
+    /// when `fresh`. Person reach: it runs the person's gh under their login.
+    Read Person fn pr_view(h, id: String, fresh: bool) -> faber_engine::project::remote::PrView [Failure] {
+        let engine = h.engine.clone();
+        off("error.pr.read", move || engine.pr_view(&id, fresh)).await?.map_err(Failure::key)
+    }
+    /// Merges the followed pull request the way the person confirmed (`method`: merge, squash or rebase, one the repository
+    /// allows), only the commit they saw (`head`) and only with every check green and GitHub saying it merges; never deletes
+    /// the branch or merges as an admin. Person reach: it publishes under the person's own login, so no agent finds or sends it.
+    Write Person fn pr_merge(h, id: String, head: String, method: String) -> () [Failure] {
+        let engine = h.engine.clone();
+        off("error.pr.mergeFailed", move || engine.pr_merge(&id, &head, &method)).await?.map_err(|refused| Failure::with(refused.key, refused.detail))
+    }
     /// The person stops following the pull request a project conversation follows (R200).
     Write Own("/id") fn unfollow_pr(h, id: String) -> () {
         h.engine.unfollow_pr(&id);

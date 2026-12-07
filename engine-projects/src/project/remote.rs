@@ -1,13 +1,15 @@
 //! Reading a pull request with the person's own gh, for the conversation that follows it (`crate::follow`).
 //!
 //! gh runs shell-free through [`Runner`], with the person's own login; Faber never reads a token or a credential file. It
-//! only reads: nothing here pushes, opens or merges anything. Errors are `reason.*` keys.
+//! only reads, except [`merge`], which only the person's own click reaches (`pr_merge`). Nothing here pushes or opens
+//! anything. Errors are `reason.*` keys.
 //!
 //! A repository is not trusted: its config can reroute a connection or run a command. So every call runs outside every
 //! repository, in a folder of Faber's own (see [`Runner::neutral`]), and names the repository it reads.
 
 use super::git::valid_oid;
 pub use crate::follow::{Ci, CiState, Failure, Look, PrState};
+use serde::Serialize;
 use serde_json::Value;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -26,6 +28,8 @@ pub struct Call {
 pub struct Reply {
     pub code: i32,
     pub stdout: String,
+    /// What the tool said on failure, kept only to show it (at most 8 KiB).
+    pub stderr: String,
 }
 
 /// A call that gave no answer.
@@ -82,7 +86,7 @@ fn gh(cwd: &Path, args: &[&str]) -> Call {
 }
 
 /// A call whose answer is needed now. A call that gave none is a remote that cannot be reached.
-fn ask(runner: &mut impl Runner, call: &Call) -> Result<Reply, RemoteError> {
+fn ask(runner: &mut (impl Runner + ?Sized), call: &Call) -> Result<Reply, RemoteError> {
     runner.run(call).map_err(|lost| match lost {
         Lost::Missing => RemoteError::GhMissing,
         Lost::Interrupted | Lost::Killed => RemoteError::Unreachable,
@@ -158,7 +162,11 @@ fn summarize(checks: &[Value], head: &str) -> Ci {
 
 // Following a pull request
 
+/// What following reads at each poll: small, so a poll stays cheap.
 const LOOK_FIELDS: &str = "number,url,isDraft,state,headRefName,headRefOid,baseRefName,isCrossRepository,statusCheckRollup,mergeable";
+/// What the PR tab shows, read only while the person has the tab open or merges.
+const VIEW_FIELDS: &str = "number,isDraft,state,headRefName,headRefOid,baseRefName,statusCheckRollup,mergeable,mergeStateStatus,\
+title,body,commits,changedFiles,additions,deletions,comments,reviews";
 
 /// One short printable line: what a check said about itself, never a block of its log.
 fn one_line(text: Option<&str>, cap: usize) -> Option<String> {
@@ -180,23 +188,281 @@ fn failure(check: &Value) -> Option<Failure> {
     Some(Failure { name: one_line(Some(&name), 80).unwrap_or_else(|| "check".into()), link: link.map(str::to_string), said })
 }
 
-/// Reads one pull request and its checks with gh, outside every repository.
-pub fn look(runner: &mut impl Runner, repo: &str, number: u64) -> Result<Look, RemoteError> {
+/// One `gh pr view` of `fields`, outside every repository.
+fn fetch(runner: &mut (impl Runner + ?Sized), repo: &str, number: u64, fields: &str) -> Result<(Value, Pr), RemoteError> {
     if !slug_ok(repo) || repo.len() > 201 || number == 0 {
         return Err(RemoteError::Target);
     }
     let cwd = runner.neutral();
     let n = number.to_string();
-    let reply = ask(runner, &gh(&cwd, &["pr", "view", &n, "--repo", repo, "--json", LOOK_FIELDS]))?;
+    let reply = ask(runner, &gh(&cwd, &["pr", "view", &n, "--repo", repo, "--json", fields]))?;
     let value = json(&reply)?;
     let pr = parse_pr(&value)?;
     if pr.number != number {
         return Err(RemoteError::Command);
     }
+    Ok((value, pr))
+}
+
+/// Reads one pull request and its checks with gh, outside every repository: what following it needs.
+pub fn look(runner: &mut impl Runner, repo: &str, number: u64) -> Result<Look, RemoteError> {
+    let (value, pr) = fetch(runner, repo, number, LOOK_FIELDS)?;
     let checks = value["statusCheckRollup"].as_array().map_or(&[][..], Vec::as_slice);
     let ci = summarize(checks, &pr.head);
     let failures = checks.iter().filter_map(failure).take(8).collect();
     Ok(Look { state: pr.state, head: pr.head, ci, conflict: value["mergeable"].as_str() == Some("CONFLICTING"), failures })
+}
+
+/// Reads one pull request as its PR tab shows it. When nothing else holds the merge back, it also asks gh which ways the
+/// repository allows merging (a second call), so the tab names the one a merge will use.
+pub fn read(runner: &mut (impl Runner + ?Sized), repo: &str, number: u64) -> Result<PrView, RemoteError> {
+    let (value, pr) = fetch(runner, repo, number, VIEW_FIELDS)?;
+    let mut view = view(&value, &pr, value["statusCheckRollup"].as_array().map_or(&[][..], Vec::as_slice));
+    if view.blocked.is_none() {
+        let cwd = runner.neutral();
+        let call = gh(&cwd, &["repo", "view", repo, "--json", "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"]);
+        // An older gh, a login that cannot read the settings or a network blip keeps the view: only the merge waits.
+        match ask(runner, &call).and_then(|reply| json(&reply)) {
+            Ok(allowed) => {
+                view.method = method_of(&allowed);
+                if view.method.is_none() {
+                    view.blocked = Some(Blocked::NoMethod);
+                }
+            }
+            Err(_) => view.blocked = Some(Blocked::MethodUnread),
+        }
+    }
+    Ok(view)
+}
+
+/// The way of merging the repository allows: a merge commit first, then a squash, then a rebase.
+fn method_of(value: &Value) -> Option<&'static str> {
+    [("mergeCommitAllowed", "merge"), ("squashMergeAllowed", "squash"), ("rebaseMergeAllowed", "rebase")]
+        .into_iter()
+        .find(|(key, _)| value[*key].as_bool() == Some(true))
+        .map(|(_, method)| method)
+}
+
+// The PR tab (board 5-17). Every text in it is GitHub's, so untrusted: plain text, capped, never HTML.
+
+/// A pull request as its tab shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrView {
+    pub number: u64,
+    pub title: String,
+    /// `open`, `merged` or `closed`.
+    pub state: &'static str,
+    pub draft: bool,
+    /// The branch and the commit it points at.
+    pub head: String,
+    pub head_oid: String,
+    /// The branch it goes into.
+    pub base: String,
+    pub commits: usize,
+    pub files: u64,
+    pub additions: u64,
+    pub deletions: u64,
+    pub checks: Vec<PrCheck>,
+    /// How many checks failed, counted before the list is cut.
+    pub failing: usize,
+    /// Comments and reviews with words, oldest first.
+    pub comments: Vec<PrComment>,
+    pub body: String,
+    /// Why the person may not merge now; nothing when they may.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<Blocked>,
+    /// How it will be merged (`merge`, `squash` or `rebase`), read only when nothing else holds it back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub method: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrCheck {
+    pub name: String,
+    /// `passing`, `failing` or `pending`.
+    pub state: &'static str,
+    /// How long it ran, once it ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u64>,
+    /// A failed check's own short words and its page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrComment {
+    pub author: String,
+    /// When it was written, in milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+    pub body: String,
+    /// A review's words rather than a comment.
+    pub review: bool,
+}
+
+/// Why "Merge" is off, in the order the person would fix it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "why")]
+pub enum Blocked {
+    /// Merged or closed already.
+    Ended,
+    Draft,
+    Failing {
+        checks: Vec<String>,
+    },
+    Pending,
+    /// No check has run on it yet (right after a push, before CI registers one): a commit never tested is never merged.
+    NoChecks,
+    Conflict,
+    /// Its branch is behind the base.
+    Behind,
+    /// GitHub's own rules hold it: a review or a branch rule.
+    Held,
+    /// GitHub has not said it can be merged.
+    Unknown,
+    /// The repository allows no way of merging.
+    NoMethod,
+    /// gh could not say how the repository merges.
+    MethodUnread,
+}
+
+const BODY_CAP: usize = 8000;
+const COMMENT_CAP: usize = 2000;
+const CHECKS_SHOWN: usize = 50;
+const COMMENTS_SHOWN: usize = 20;
+
+/// Text a person reads as written: line breaks kept, other control marks gone, at most `cap` characters.
+fn as_text(text: Option<&str>, cap: usize) -> String {
+    let kept: String = text.unwrap_or_default().chars().filter(|c| matches!(c, '\n' | '\t') || !c.is_control()).collect();
+    let kept = kept.trim();
+    if kept.chars().count() > cap { kept.chars().take(cap).collect::<String>() + "…" } else { kept.to_string() }
+}
+
+fn millis(value: &Value) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(value.as_str()?).ok().map(|t| t.timestamp_millis())
+}
+
+fn check_of(check: &Value) -> PrCheck {
+    let (state, name) = classify(check);
+    let failed = failure(check);
+    let seconds = match (millis(&check["startedAt"]), millis(&check["completedAt"])) {
+        (Some(start), Some(end)) if end >= start && state != CiState::Pending => Some(((end - start) / 1000) as u64),
+        _ => None,
+    };
+    PrCheck {
+        name: one_line(Some(&name), 80).unwrap_or_else(|| "check".into()),
+        state: match state {
+            CiState::Passing => "passing",
+            CiState::Failing => "failing",
+            CiState::Pending | CiState::None => "pending",
+        },
+        seconds,
+        said: failed.as_ref().and_then(|f| f.said.clone()),
+        link: failed.and_then(|f| f.link),
+    }
+}
+
+fn comment_of(value: &Value, review: bool) -> Option<PrComment> {
+    let body = as_text(value["body"].as_str(), COMMENT_CAP);
+    (!body.is_empty()).then(|| PrComment {
+        author: one_line(value["author"]["login"].as_str(), 60).unwrap_or_else(|| "?".into()),
+        at: millis(&value[if review { "submittedAt" } else { "createdAt" }]),
+        body,
+        review,
+    })
+}
+
+/// The merge gate: every check passed and GitHub says it merges cleanly. Read from all checks, before the list is cut.
+fn gate(value: &Value, pr: &Pr, checks: &[PrCheck]) -> Option<Blocked> {
+    let failing: Vec<String> = checks.iter().filter(|c| c.state == "failing").map(|c| c.name.clone()).collect();
+    let (mergeable, status) = (value["mergeable"].as_str(), value["mergeStateStatus"].as_str());
+    if pr.state != PrState::Open {
+        Some(Blocked::Ended)
+    } else if value["isDraft"].as_bool() == Some(true) || status == Some("DRAFT") {
+        Some(Blocked::Draft)
+    } else if !failing.is_empty() {
+        Some(Blocked::Failing { checks: failing })
+    } else if checks.iter().any(|c| c.state == "pending") {
+        Some(Blocked::Pending)
+    } else if checks.is_empty() {
+        Some(Blocked::NoChecks)
+    } else if mergeable == Some("CONFLICTING") || status == Some("DIRTY") {
+        Some(Blocked::Conflict)
+    } else {
+        match (mergeable, status) {
+            (Some("MERGEABLE"), Some("CLEAN" | "HAS_HOOKS")) => None,
+            (Some("MERGEABLE"), Some("BEHIND")) => Some(Blocked::Behind),
+            (Some("MERGEABLE"), Some("BLOCKED")) => Some(Blocked::Held),
+            _ => Some(Blocked::Unknown),
+        }
+    }
+}
+
+fn view(value: &Value, pr: &Pr, rollup: &[Value]) -> PrView {
+    let mut checks: Vec<PrCheck> = rollup.iter().map(check_of).collect();
+    let blocked = gate(value, pr, &checks);
+    let failing = checks.iter().filter(|c| c.state == "failing").count();
+    checks.truncate(CHECKS_SHOWN);
+    let listed = |key: &str| value[key].as_array().map_or(&[][..], Vec::as_slice);
+    let mut comments: Vec<PrComment> = listed("comments")
+        .iter()
+        .filter_map(|c| comment_of(c, false))
+        .chain(listed("reviews").iter().filter_map(|r| comment_of(r, true)))
+        .collect();
+    comments.sort_by_key(|c| c.at.unwrap_or(0));
+    comments.drain(..comments.len().saturating_sub(COMMENTS_SHOWN));
+    let branch = |key: &str| one_line(value[key].as_str(), 255).unwrap_or_default();
+    PrView {
+        number: pr.number,
+        title: one_line(value["title"].as_str(), 300).unwrap_or_default(),
+        state: match pr.state {
+            PrState::Open => "open",
+            PrState::Merged => "merged",
+            PrState::Closed => "closed",
+        },
+        draft: value["isDraft"].as_bool() == Some(true),
+        head: branch("headRefName"),
+        head_oid: pr.head.clone(),
+        base: branch("baseRefName"),
+        commits: listed("commits").len(),
+        files: value["changedFiles"].as_u64().unwrap_or(0),
+        additions: value["additions"].as_u64().unwrap_or(0),
+        deletions: value["deletions"].as_u64().unwrap_or(0),
+        checks,
+        failing,
+        comments,
+        body: as_text(value["body"].as_str(), BODY_CAP),
+        blocked,
+        method: None,
+    }
+}
+
+/// Merges one pull request through the person's own gh the way `method` says (`merge`, `squash` or `rebase`): only the
+/// commit they saw checked (`head`), never deleting its branch, never as an admin past the repository's rules. Only the
+/// person's own click reaches it. Errors are a key and, when gh said why, its own words.
+pub fn merge(runner: &mut (impl Runner + ?Sized), repo: &str, number: u64, head: &str, method: &str) -> Result<(), (&'static str, String)> {
+    let flag = match method {
+        "merge" => "--merge",
+        "squash" => "--squash",
+        "rebase" => "--rebase",
+        _ => return Err((RemoteError::Target.key(), String::new())),
+    };
+    if !slug_ok(repo) || repo.len() > 201 || number == 0 || !valid_oid(head) {
+        return Err((RemoteError::Target.key(), String::new()));
+    }
+    let cwd = runner.neutral();
+    let n = number.to_string();
+    let call = gh(&cwd, &["pr", "merge", &n, "--repo", repo, flag, "--match-head-commit", head]);
+    let reply = ask(runner, &call).map_err(|e| (e.key(), String::new()))?;
+    if reply.code == 0 {
+        return Ok(());
+    }
+    Err(("error.pr.mergeFailed", one_line(Some(&reply.stderr), 300).unwrap_or_default()))
 }
 
 // The real tools
@@ -303,7 +569,7 @@ impl Process {
     /// [`Self::command`], given the indexed config variables of the environment to clear.
     fn command_with(&self, call: &Call, indexed: impl IntoIterator<Item = String>) -> Command {
         let mut command = Command::new(&self.gh);
-        command.args(&call.args).current_dir(&call.cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+        command.args(&call.args).current_dir(&call.cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         for name in REPO_VARIABLES {
             command.env_remove(name);
         }
@@ -379,7 +645,9 @@ impl Runner for Process {
         // A repository planted in or above the neutral folder, or a link out of it, would answer reads with its own config.
         let neutral;
         let call = if call.cwd == self.neutral {
-            let Some(cwd) = private_path(&self.neutral) else { return Ok(Reply { code: REFUSED, stdout: String::new() }) };
+            let Some(cwd) = private_path(&self.neutral) else {
+                return Ok(Reply { code: REFUSED, stdout: String::new(), stderr: String::new() });
+            };
             neutral = Call { cwd, ..call.clone() };
             &neutral
         } else {
@@ -396,6 +664,13 @@ impl Runner for Process {
         std::thread::spawn(move || {
             let _ = tx.send(read_capped(&mut stdout, OUTPUT_CAP));
         });
+        // Drained beside stdout so gh never blocks on it; only its start is kept, to show why a call failed.
+        let (said_tx, said_rx) = std::sync::mpsc::channel();
+        if let Some(mut stderr) = child.stderr.take() {
+            std::thread::spawn(move || {
+                let _ = said_tx.send(read_capped(&mut stderr, 8192).0);
+            });
+        }
         let deadline = Instant::now() + TIMEOUT;
         let status = loop {
             match child.try_wait() {
@@ -419,7 +694,8 @@ impl Runner for Process {
         let (kept, over) = rx.recv_timeout(Duration::from_secs(5)).map_err(|_| Lost::Interrupted)?;
         // Output beyond the cap cannot be scanned or trusted: report it as a failure, never as a partial success.
         let code = reply_code(over, status.code());
-        Ok(Reply { code, stdout: String::from_utf8_lossy(&kept).into_owned() })
+        let said = said_rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+        Ok(Reply { code, stdout: String::from_utf8_lossy(&kept).into_owned(), stderr: String::from_utf8_lossy(&said).into_owned() })
     }
 }
 
@@ -428,12 +704,22 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    struct Gh(Vec<Call>, String);
+    /// Answers `pr view` with its text and `repo view` with the ways of merging the repository allows.
+    struct Gh(Vec<Call>, String, &'static str);
+
+    const EVERY_WAY: &str = r#"{"mergeCommitAllowed": true, "squashMergeAllowed": true, "rebaseMergeAllowed": true}"#;
+
+    impl Gh {
+        fn new(stdout: String) -> Gh {
+            Gh(vec![], stdout, EVERY_WAY)
+        }
+    }
 
     impl Runner for Gh {
         fn run(&mut self, call: &Call) -> Result<Reply, Lost> {
             self.0.push(call.clone());
-            Ok(Reply { code: 0, stdout: self.1.clone() })
+            let stdout = if call.args[0] == "repo" { self.2.to_string() } else { self.1.clone() };
+            Ok(Reply { code: 0, stdout, stderr: String::new() })
         }
         fn neutral(&self) -> std::path::PathBuf {
             "/faber/neutral".into()
@@ -451,10 +737,16 @@ mod tests {
                 { "__typename": "StatusContext", "context": "queue", "state": "FAILURE", "description": "rust failed\non\twindows",
                   "targetUrl": "javascript:alert(1)" },
                 { "__typename": "CheckRun", "name": "lint", "status": "IN_PROGRESS", "conclusion": null } ] });
-        let mut gh = Gh(vec![], view.to_string());
+        let mut gh = Gh::new(view.to_string());
         let look = super::look(&mut gh, "acme/app", 93).unwrap();
         assert_eq!(gh.0[0].cwd, std::path::PathBuf::from("/faber/neutral"), "never inside the person's repository");
         assert_eq!(gh.0[0].args[..5], ["pr", "view", "93", "--repo", "acme/app"]);
+        // A poll asks only for what following needs; the tab's comments, body and commits are read only by the tab.
+        assert_eq!(gh.0[0].args[6], LOOK_FIELDS);
+        assert!(["comments", "body", "reviews", "commits"].iter().all(|field| !LOOK_FIELDS.split(',').any(|f| f == *field)));
+        super::read(&mut gh, "acme/app", 93).unwrap();
+        assert_eq!(gh.0[1].args[6], VIEW_FIELDS);
+        assert_eq!(gh.0.len(), 2, "a pull request with a failed check needs no merge way");
         assert!(look.conflict && look.ci.state == CiState::Failing && look.state == PrState::Open);
         assert_eq!(look.failures[0].link.as_deref(), Some("https://github.com/acme/app/actions/runs/7/job/8"));
         assert_eq!(
@@ -462,6 +754,153 @@ mod tests {
             ("queue", Some("rust failed on windows"), &None)
         );
         assert!(super::look(&mut gh, "acme/app --web", 93).is_err(), "a repository is only owner/name");
+    }
+
+    fn view_of(extra: Value) -> PrView {
+        let mut value = serde_json::json!({ "number": 412, "state": "OPEN", "headRefOid": "b".repeat(40) });
+        value.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        super::read(&mut Gh::new(value.to_string()), "acme/app", 412).unwrap()
+    }
+
+    #[test]
+    fn the_pr_tab_reads_checks_comments_and_counts_as_plain_capped_text() {
+        let view = view_of(serde_json::json!({
+            "title": "Login with Google\u{7}", "headRefName": "faber/login-google", "baseRefName": "main",
+            "isDraft": false, "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+            "commits": [{}, {}], "changedFiles": 5, "additions": 120, "deletions": 34,
+            "body": "<script>alert(1)</script>\r\nSecond line",
+            "statusCheckRollup": [
+                { "__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "FAILURE", "title": "2 errors",
+                  "startedAt": "2026-12-01T10:00:00Z", "completedAt": "2026-12-01T10:00:42Z", "detailsUrl": "https://github.com/acme/app/runs/1" },
+                { "__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS",
+                  "startedAt": "2026-12-01T10:00:00Z", "completedAt": "2026-12-01T10:02:05Z" },
+                { "__typename": "CheckRun", "name": "e2e", "status": "IN_PROGRESS", "startedAt": "2026-12-01T10:00:00Z",
+                  "completedAt": "0001-01-01T00:00:00Z" } ],
+            "comments": [{ "author": { "login": "ana" }, "body": "Use the shared button.", "createdAt": "2026-12-01T10:05:00Z" },
+                { "author": { "login": "bot" }, "body": "   ", "createdAt": "2026-12-01T10:06:00Z" }],
+            "reviews": [{ "author": { "login": "rui" }, "body": "Looks fine", "state": "COMMENTED", "submittedAt": "2026-12-01T10:01:00Z" },
+                { "author": { "login": "rui" }, "body": "", "state": "APPROVED", "submittedAt": "2026-12-01T10:07:00Z" }] }));
+        assert_eq!((view.number, view.title.as_str(), view.state), (412, "Login with Google", "open"));
+        assert_eq!((view.head.as_str(), view.base.as_str(), view.commits, view.files), ("faber/login-google", "main", 2, 5));
+        assert_eq!((view.additions, view.deletions), (120, 34));
+        let checks: Vec<_> = view.checks.iter().map(|c| (c.name.as_str(), c.state, c.seconds)).collect();
+        assert_eq!(checks, [("lint", "failing", Some(42)), ("test", "passing", Some(125)), ("e2e", "pending", None)]);
+        assert_eq!(
+            (view.checks[0].said.as_deref(), view.checks[0].link.as_deref()),
+            (Some("2 errors"), Some("https://github.com/acme/app/runs/1"))
+        );
+        let comments: Vec<_> = view.comments.iter().map(|c| (c.author.as_str(), c.body.as_str(), c.review)).collect();
+        assert_eq!(comments, [("rui", "Looks fine", true), ("ana", "Use the shared button.", false)], "oldest first, empty ones left out");
+        assert_eq!(view.body, "<script>alert(1)</script>\nSecond line", "kept as text for the screen to show as text");
+        assert_eq!(view.blocked, Some(Blocked::Failing { checks: vec!["lint".into()] }));
+        assert_eq!((view.failing, view.method), (1, None));
+    }
+
+    #[test]
+    fn a_pr_with_fields_missing_or_a_huge_body_still_reads() {
+        let view = view_of(serde_json::json!({}));
+        assert_eq!((view.title.as_str(), view.head.as_str(), view.commits, view.files, view.body.as_str()), ("", "", 0, 0, ""));
+        assert!(view.checks.is_empty() && view.comments.is_empty());
+        assert_eq!(view.blocked, Some(Blocked::NoChecks), "no check has run on it");
+        let huge = "x".repeat(100_000);
+        let many: Vec<Value> = (0..40)
+            .map(|i| serde_json::json!({ "author": { "login": "a" }, "body": huge, "createdAt": format!("2026-12-01T10:{i:02}:00Z") }))
+            .collect();
+        let view = view_of(serde_json::json!({ "body": huge, "title": huge, "comments": many }));
+        assert_eq!(view.body.chars().count(), BODY_CAP + 1);
+        assert!(view.body.ends_with('…') && view.title.chars().count() == 301);
+        assert_eq!(view.comments.len(), COMMENTS_SHOWN, "only the newest");
+        assert!(view.comments.iter().all(|c| c.body.chars().count() == COMMENT_CAP + 1));
+        assert_eq!(view.comments.last().unwrap().at, millis(&"2026-12-01T10:39:00Z".into()));
+    }
+
+    #[test]
+    fn merge_opens_only_with_every_check_green_and_github_saying_it_merges() {
+        use serde_json::json;
+        let green = json!([{ "__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS" }]);
+        let clean = |extra: Value| {
+            let mut base = json!({ "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "statusCheckRollup": green });
+            base.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            view_of(base).blocked
+        };
+        let failing = json!([{ "__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "FAILURE" },
+            { "__typename": "StatusContext", "context": "queue", "state": "PENDING" }]);
+        let cases = [
+            (json!({}), None),
+            (json!({ "mergeStateStatus": "HAS_HOOKS" }), None),
+            (json!({ "statusCheckRollup": [] }), Some(Blocked::NoChecks)),
+            (json!({ "state": "MERGED" }), Some(Blocked::Ended)),
+            (json!({ "isDraft": true }), Some(Blocked::Draft)),
+            (json!({ "statusCheckRollup": failing }), Some(Blocked::Failing { checks: vec!["lint".into()] })),
+            (json!({ "statusCheckRollup": [{ "__typename": "CheckRun", "name": "e2e", "status": "QUEUED" }] }), Some(Blocked::Pending)),
+            (json!({ "mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY" }), Some(Blocked::Conflict)),
+            (json!({ "mergeStateStatus": "BEHIND" }), Some(Blocked::Behind)),
+            (json!({ "mergeStateStatus": "BLOCKED" }), Some(Blocked::Held)),
+            (json!({ "mergeable": "UNKNOWN" }), Some(Blocked::Unknown)),
+            (json!({ "mergeStateStatus": "UNSTABLE" }), Some(Blocked::Unknown)),
+        ];
+        for (extra, expected) in cases {
+            assert_eq!(clean(extra.clone()), expected, "{extra}");
+        }
+        assert_eq!(view_of(json!({ "statusCheckRollup": [] })).blocked, Some(Blocked::NoChecks), "no check ran: never merged untested");
+        let said = serde_json::to_value(Blocked::Failing { checks: vec!["lint".into()] }).unwrap();
+        assert_eq!(said, json!({ "why": "failing", "checks": ["lint"] }), "the screen reads the reason by name");
+    }
+
+    struct Refuses(Vec<Call>);
+    impl Runner for Refuses {
+        fn run(&mut self, call: &Call) -> Result<Reply, Lost> {
+            self.0.push(call.clone());
+            Ok(Reply {
+                code: 1,
+                stdout: String::new(),
+                stderr: "X Pull request acme/app#412 is not mergeable:\n  the base branch policy prohibits it\n".into(),
+            })
+        }
+        fn neutral(&self) -> PathBuf {
+            "/faber/neutral".into()
+        }
+    }
+
+    #[test]
+    fn the_merge_way_is_one_the_repository_allows_merge_then_squash_then_rebase() {
+        let green = serde_json::json!({ "number": 412, "state": "OPEN", "headRefOid": "b".repeat(40), "mergeable": "MERGEABLE",
+            "mergeStateStatus": "CLEAN", "statusCheckRollup": [{ "__typename": "CheckRun", "name": "t", "status": "COMPLETED", "conclusion": "SUCCESS" }] })
+        .to_string();
+        for (allowed, method, blocked) in [
+            (EVERY_WAY, Some("merge"), None),
+            (r#"{"mergeCommitAllowed": false, "squashMergeAllowed": true, "rebaseMergeAllowed": true}"#, Some("squash"), None),
+            (r#"{"mergeCommitAllowed": false, "squashMergeAllowed": false, "rebaseMergeAllowed": true}"#, Some("rebase"), None),
+            (r#"{"mergeCommitAllowed": false}"#, None, Some(Blocked::NoMethod)),
+            ("not json", None, Some(Blocked::MethodUnread)),
+        ] {
+            let mut gh = Gh(vec![], green.clone(), allowed);
+            let view = super::read(&mut gh, "acme/app", 412).unwrap();
+            assert_eq!((view.method, view.blocked), (method, blocked), "{allowed}");
+            assert_eq!(gh.0[1].args[..3], ["repo", "view", "acme/app"]);
+        }
+    }
+
+    #[test]
+    fn merge_is_the_way_chosen_of_the_commit_seen_and_says_why_gh_refused() {
+        let head = "c".repeat(40);
+        let mut gh = Gh::new(String::new());
+        super::merge(&mut gh, "acme/app", 412, &head, "merge").unwrap();
+        assert_eq!(gh.0[0].cwd, PathBuf::from("/faber/neutral"));
+        assert_eq!(gh.0[0].args, ["pr", "merge", "412", "--repo", "acme/app", "--merge", "--match-head-commit", head.as_str()]);
+        super::merge(&mut gh, "acme/app", 412, &head, "squash").unwrap();
+        assert_eq!(gh.0[1].args[5], "--squash");
+        let mut refuses = Refuses(vec![]);
+        assert_eq!(
+            super::merge(&mut refuses, "acme/app", 412, &head, "merge"),
+            Err(("error.pr.mergeFailed", "X Pull request acme/app#412 is not mergeable: the base branch policy prohibits it".into()))
+        );
+        for (repo, head, method) in
+            [("acme/app --admin", head.as_str(), "merge"), ("acme/app", "--delete-branch", "merge"), ("acme/app", head.as_str(), "admin")]
+        {
+            assert_eq!(super::merge(&mut refuses, repo, 412, head, method), Err(("reason.remote.target", String::new())));
+        }
+        assert_eq!(refuses.0.len(), 1, "nothing runs for a target that is not one pull request and one commit");
     }
 
     fn envs_of(call: &Call) -> BTreeMap<String, Option<String>> {
@@ -685,7 +1124,7 @@ mod tests {
         assert_eq!(process.neutral(), neutral);
         // gh does not exist, so a call that was not refused would come back as "missing" instead.
         let call = Call { cwd: neutral, args: vec!["pr".into(), "view".into()] };
-        assert_eq!(process.run(&call), Ok(Reply { code: 126, stdout: String::new() }));
+        assert_eq!(process.run(&call), Ok(Reply { code: 126, stdout: String::new(), stderr: String::new() }));
         let elsewhere = Call { cwd: top.path().to_path_buf(), args: vec!["pr".into(), "view".into()] };
         assert_eq!(process.run(&elsewhere), Err(Lost::Missing), "only the neutral folder is guarded");
     }

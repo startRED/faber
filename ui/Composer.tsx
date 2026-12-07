@@ -62,7 +62,8 @@ interface Props {
    * conversation use it). */
   onRestore?: (restore: (draft: Draft) => boolean) => void;
   onClearRestored?: (clear: (draft: Draft) => boolean) => void;
-  onReady?: (fill: (text: string) => void) => void;
+  /** `add` keeps what the person already wrote and puts the text after it, as a restored draft does. */
+  onReady?: (fill: (text: string, add?: boolean) => void) => void;
   /** Names this box's unsent text in storage; the text comes back after a restart. */
   draftKey?: string;
   /** `@` lists the working folder's entries that match what follows it (parity T4); absent where there is no folder yet. */
@@ -684,11 +685,17 @@ export function Composer(props: Props) {
     batch(() => { setDraft(EMPTY); setInlined([]); });
     warmed = false;
   };
-  props.onReady?.((text) => {
-    editDraft((d) => ({ ...d, text }));
+  props.onReady?.((text, add) => {
+    let end = text.length;
+    editDraft((d) => {
+      // A second click on the same request does not add it twice.
+      const next = !add || !d.text.trim() ? text : d.text.trimEnd().endsWith(text.trimEnd()) ? d.text : `${d.text}\n\n${text}`;
+      end = next.length;
+      return { ...d, text: next };
+    });
     warm();
     field?.focus();
-    field?.setSelectionRange(text.length, text.length);
+    field?.setSelectionRange(end, end);
   });
   props.onRestore?.((saved) => {
     if (!alive || !attachmentsReady() || props.locked) return false;

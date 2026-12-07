@@ -271,6 +271,7 @@ pub fn start(found: Found, now_ms: u64) -> Follow {
         url: found.url,
         state: FollowState::Pending,
         failed: vec![],
+        failing: 0,
         head: None,
         woke: None,
         held: false,
@@ -293,7 +294,7 @@ pub enum Next {
 
 /// Reads one look into the follow and says what follows. `changed` is whether anything a person sees moved.
 pub fn step(f: &mut Follow, look: &Look, now_ms: u64) -> (Next, bool) {
-    let before = (f.state, f.failed.clone(), f.head.clone());
+    let before = (f.state, f.failed.clone(), f.failing, f.head.clone());
     if f.head.as_deref() != Some(look.head.as_str()) {
         f.head = Some(look.head.clone());
         f.since = now_ms;
@@ -321,6 +322,7 @@ pub fn step(f: &mut Follow, look: &Look, now_ms: u64) -> (Next, bool) {
             CiState::Failing => {
                 f.state = FollowState::Failing;
                 f.failed = look.failures.iter().map(|x| x.name.clone()).collect();
+                f.failing = look.ci.failed.len().max(f.failed.len());
                 let lines: Vec<String> = look
                     .failures
                     .iter()
@@ -340,7 +342,7 @@ pub fn step(f: &mut Follow, look: &Look, now_ms: u64) -> (Next, bool) {
             }
             CiState::Passing => {
                 f.state = FollowState::Passing;
-                f.failed.clear();
+                (f.failed, f.failing) = (vec![], 0);
                 Next::Keep
             }
             CiState::None if now_ms.saturating_sub(f.since) >= NO_CHECKS_MS => {
@@ -350,7 +352,7 @@ pub fn step(f: &mut Follow, look: &Look, now_ms: u64) -> (Next, bool) {
             }
             CiState::Pending | CiState::None => {
                 f.state = FollowState::Pending;
-                f.failed.clear();
+                (f.failed, f.failing) = (vec![], 0);
                 Next::Keep
             }
         },
@@ -368,7 +370,7 @@ pub fn step(f: &mut Follow, look: &Look, now_ms: u64) -> (Next, bool) {
     } else {
         next
     };
-    let changed = before != (f.state, f.failed.clone(), f.head.clone());
+    let changed = before != (f.state, f.failed.clone(), f.failing, f.head.clone());
     (next, changed)
 }
 
@@ -442,6 +444,21 @@ mod tests {
 
     fn follow() -> Follow {
         start(Found { repo: "acme/app".into(), number: 93, url: URL.into() }, 0)
+    }
+
+    #[test]
+    fn the_failed_count_covers_every_failed_check_not_only_the_named_few() {
+        let mut f = follow();
+        let mut red = look(PrState::Open, CiState::Failing, "aaa");
+        red.ci.failed = (0..12).map(|i| format!("check {i}")).collect();
+        step(&mut f, &red, 1);
+        assert_eq!((f.failed.len(), f.failing), (1, 12));
+        // The same named few with more failed behind them is a change the badge shows.
+        red.ci.failed.push("check 12".into());
+        assert!(step(&mut f, &red, 2).1, "a new count alone is a change");
+        assert_eq!(f.failing, 13);
+        step(&mut f, &look(PrState::Open, CiState::Passing, "bbb"), 2);
+        assert_eq!((f.failed.len(), f.failing), (0, 0));
     }
 
     #[test]

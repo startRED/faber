@@ -66,6 +66,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/rewind.md](design/rewind.md) | The message menu's Go back, Redo and recovery confirmation, file preview and saved-message notice |
 | [design/visual-answers.md](design/visual-answers.md) | Reply pages, captured file versions, Mermaid, isolation and measured bounds |
 | [design/commit.md](design/commit.md) | Changes tab: tick files, compare "This request" with "Everything since", comment on a block, save a local commit |
+| [design/pr-tab.md](design/pr-tab.md) | PR tab: the followed pull request's checks, comments and description, a fix or reply as a request, and the person's gated merge |
 | [design/running.md](design/running.md) | The running column: rows, question cards, done cards, when it opens by itself |
 | [design/keep-going.md](design/keep-going.md) | Keep going: the chip, the quiet lines, the quota warning, the running row and the summary on coming back |
 | [design/search.md](design/search.md) | Sidebar message search, the command box (Ctrl+K) and find in a conversation (Ctrl+F) |

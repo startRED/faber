@@ -226,8 +226,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   onCleanup(clearSearch);
   const [changesOpen, setChangesOpen] = createSignal<string>();
-  // The column's slot for the AI's commands (true) or for the Terminal tab ('terminal'): one signal, so every place that clears the side views clears both.
-  const [backgroundOpen, setBackgroundOpen] = createSignal<boolean | 'terminal'>(false);
+  // The column's slot for the AI's commands (true), the Terminal tab ('terminal') or the PR tab ('pr'): one signal, so every place that clears the side views clears them all.
+  const [backgroundOpen, setBackgroundOpen] = createSignal<boolean | 'terminal' | 'pr'>(false);
   // A stable key avoids reading git on every streamed token; a turn ending reads the list again.
   const changesKey = createMemo(() => {
     const c = current();
@@ -384,7 +384,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     }
     held.delete(id);
   };
-  let fill: ((text: string) => void) | undefined;
+  let fill: ((text: string, add?: boolean) => void) | undefined;
   const [queuedNotice, setQueuedNotice] = createSignal<string>();
   const showRecoveredQueue = (id: string, text: string) => {
     setQueuedNotice(id);
@@ -923,6 +923,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (openedAside() && openedAside()!.conversationId !== id) showAside(undefined);
     if (changesOpen() !== id) setChangesOpen(undefined);
     if (backgroundOpen() === 'terminal' && current()?.area !== 'project') setBackgroundOpen(false);
+    if (backgroundOpen() === 'pr' && !followed()) setBackgroundOpen(false);
     if (openedFile()) showFile(undefined);
     // Only a view that is open goes: these signals notify on every write, and a write would cancel the column's exit.
     if (openedDetails() && openedDetails() !== id) showDetails(undefined);
@@ -2029,7 +2030,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (conversation?.id !== place().id || conversation?.area !== 'project') return undefined;
     return conversation.copy?.branch || conversation.workingFolder || conversation.copy?.path;
   };
-  const openCommandSlot = (slot: true | 'terminal') => {
+  const openCommandSlot = (slot: true | 'terminal' | 'pr') => {
     showAgent(undefined);
     showSite(undefined);
     showVisual(undefined);
@@ -2061,6 +2062,27 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       windows: isWindows,
     };
   };
+  // The pull request the project conversation on screen follows or followed last: its PR tab (board 5-17).
+  const followed = () => {
+    const c = current();
+    return c?.area === 'project' && c.id === place().id ? c.messages.findLast((m) => m.follow)?.follow : undefined;
+  };
+  const prView = () => {
+    const follow = followed();
+    const id = current()?.id;
+    if (!follow || !id || backgroundOpen() !== 'pr') return undefined;
+    return {
+      id,
+      follow,
+      onAsk: (text: string) => {
+        // The box sits behind a modal column: the column makes way first, so the box can take the request. What the person
+        // already wrote stays, with the request after it.
+        if (trapped()) closeColumn();
+        queueMicrotask(() => fill?.(text, true));
+      },
+      onChanges: hasChanges() ? toggleChanges : undefined,
+    };
+  };
   const runningColumn = () => (
     <Running
       items={items()}
@@ -2081,6 +2103,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       terminal={terminalView()}
       onTerminalTab={current()?.id === place().id && current()?.area === 'project' ? () => openCommandSlot('terminal') : undefined}
       terminalOpen={terminalIsOpen(current()?.id)}
+      pr={prView()}
+      onPrTab={followed() ? () => openCommandSlot('pr') : undefined}
+      prFailing={followed()?.state === 'failing' ? (followed()?.failing || followed()?.failed?.length || undefined) : undefined}
       modal={trapped()}
       onOpen={openRunning}
       onDetails={(item) => void openRunning(item)?.then(() => {

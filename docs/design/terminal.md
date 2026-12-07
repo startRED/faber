@@ -1,7 +1,7 @@
 # The Terminal tab
 
-A tab of a project conversation's work panel, between Changes and Running (the board of "Terminal no painel" has a PR tab
-between them; Faber has none yet). It is the person's own place to see what ran and, in the second half, to type.
+A tab of a project conversation's work panel, between Changes and Running (and after the [PR tab](pr-tab.md) when the
+conversation follows a pull request). It is the person's own place to see what ran and, in the second half, to type.
 See [running](running.md) for the tab row and [layout](layout.md) for widths. Boards: `5-16-terminal-no-painel`.
 
 ## Read-only half: "Runs"

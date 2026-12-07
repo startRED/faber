@@ -99,6 +99,8 @@ fn the_command_line_lists_every_command_anything_but_the_screen_may_send() {
         "commit_files",
         "commit_local",
         "commit_message",
+        "pr_view",
+        "pr_merge",
     ] {
         let app_command = Host::exported().find(|command| command.name == name).unwrap();
         assert_eq!(app_command.reach, "person", "{name} is reserved for the person");
@@ -902,8 +904,12 @@ mod faber_tool {
             for words in ["commit", "save a local commit", "write the commit message", "commit files"] {
                 assert!(!names(&agent_commands::find(words, scope)).iter().any(|name| name.starts_with("commit_")), "{words}");
             }
+            // Merging a pull request publishes under the person's login: an agent never finds or sends it.
+            for words in ["merge the pull request", "merge pr", "pull request view"] {
+                assert!(!names(&agent_commands::find(words, scope)).iter().any(|name| name.starts_with("pr_")), "{words}");
+            }
         }
-        for name in ["commit_files", "commit_local", "commit_message"] {
+        for name in ["commit_files", "commit_local", "commit_message", "pr_view", "pr_merge"] {
             let agent = Caller::Agent { conversation: Some("c1".into()) };
             assert_eq!(Host::reach(name), Some(Reach::Person));
             assert_eq!(reach::check(&agent, name, Reach::Person, &json!({}), |_| None), Err(reach::PERSON_ONLY));

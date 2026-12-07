@@ -478,6 +478,29 @@ svg.i.sm { width: 14px; height: 14px; }
 .term-ai-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .term-ai-head .command-stop { margin-left: auto; }
 .term-label-gap { margin-top: 12px; }
+/* The PR tab (board 5-17): the followed pull request, its checks and comments, and the person's merge. GitHub's words are plain text. */
+.rc-body.pr-view { display: grid; gap: 14px; align-content: start; padding-top: 12px; min-width: 0; }
+.pr-head, .pr-view section { display: grid; gap: 4px; min-width: 0; }
+.pr-title { margin: 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
+.pr-state { padding: 1px 8px; border-radius: var(--r-pill); background: var(--s2); color: var(--ink-2); font-size: var(--fs-xs); }
+.pr-state[data-state='open'] { color: var(--accent-text); }
+.pr-branches { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.pr-checks, .pr-comments { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.pr-check { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); }
+.pr-check[data-state='failing'] { background: var(--s1); }
+.pr-check .btn { margin-left: auto; height: var(--h-sm); flex: none; }
+.pr-check-text { min-width: 0; display: grid; gap: 1px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pr-check-text b { font-weight: 500; }
+.pr-comment { display: grid; gap: 4px; justify-items: start; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.pr-comment-head { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.pr-comment .btn { height: var(--h-sm); }
+.pr-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.pr-body { max-height: 40vh; overflow: auto; color: var(--ink-2); }
+.pr-files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pr-merge { margin-top: 0; }
+.pr-merge > .btn { justify-self: start; }
+.pr-confirm { display: grid; gap: 8px; }
+.pr-confirm p { margin: 0; }
 .term-open { width: 100%; justify-content: flex-start; }
 .term-dot { display: inline-block; width: 6px; height: 6px; margin-left: 4px; border-radius: var(--r-pill); background: var(--accent); }
 .term-shell { gap: 8px; }
