@@ -1714,6 +1714,8 @@ export const de: Messages = {
   'visual.failed': 'Diese Seite konnte nicht geöffnet werden.',
   'thread.toEnd': 'Zum Ende',
   'thread.toEndLabel': 'Zum Ende der Unterhaltung',
+  'thread.newBelow': { one: "{n} neue ↓", other: "{n} neue ↓" },
+  'thread.newLabel': { one: "Zur neuen Nachricht", other: "Zur ersten von {n} neuen Nachrichten" },
   'viewer.label': 'Bildbetrachter',
   'viewer.open': '{name} öffnen',
   'media.more': '{n} weitere ansehen',

@@ -1880,6 +1880,8 @@ export const es: Messages = {
   'visual.failed': 'No se pudo abrir esta página.',
   'thread.toEnd': 'Ir al final',
   'thread.toEndLabel': 'Ir al final de la conversación',
+  'thread.newBelow': { one: "{n} nuevo ↓", other: "{n} nuevos ↓" },
+  'thread.newLabel': { one: "Ir al mensaje nuevo", other: "Ir al primero de {n} mensajes nuevos" },
   'viewer.label': 'Visor de imágenes',
   'viewer.open': 'Abrir {name}',
   'media.more': 'Ver {n} más',

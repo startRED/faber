@@ -1878,6 +1878,8 @@ export const en = {
   'visual.failed': "This page could not open.",
   'thread.toEnd': 'Jump to latest',
   'thread.toEndLabel': 'Go to the end of the conversation',
+  'thread.newBelow': { one: "{n} new ↓", other: "{n} new ↓" },
+  'thread.newLabel': { one: "Go to the new message", other: "Go to the first of {n} new messages" },
   'viewer.label': 'Image viewer',
   'viewer.open': 'Open {name}',
   'media.more': 'View {n} more',

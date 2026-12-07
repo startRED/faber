@@ -1,4 +1,4 @@
-import { createComponent } from 'solid-js';
+import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import type { Message } from '../../ui/api.ts';
@@ -251,6 +251,53 @@ check('floating: "go to the end" shows when the thread is scrolled up, scrolls d
     el.dispatchEvent(new Event('scroll'));
     await settle();
     ok(button(), 'back when scrolled up again');
+  } finally {
+    dispose();
+    root.remove();
+  }
+});
+
+check('floating: messages that come while reading above are counted, and only the press goes to the first of them', async () => {
+  const root = surface(600);
+  root.innerHTML = '<div class="work" style="height:300px"><div class="thread" style="padding-top:18px"><div class="col"></div></div></div>';
+  const work = root.querySelector<HTMLElement>('.work')!;
+  const el = root.querySelector<HTMLElement>('.thread')!;
+  const col = root.querySelector<HTMLElement>('.col')!;
+  // Message indices count the earlier, unloaded ones: this window starts at 30.
+  const row = (index: number) => {
+    const node = document.createElement('div');
+    node.dataset.messageIndex = String(index);
+    node.style.height = '400px';
+    col.append(node);
+  };
+  for (let i = 30; i < 34; i++) row(i);
+  const [total, setTotal] = createSignal(34);
+  const went: (number | undefined)[] = [];
+  const dispose = render(() => createComponent(ToEnd, { thread: () => el, conversation: () => 'c', total, onGo: (first?: number) => went.push(first) }), work);
+  try {
+    el.scrollTop = 0;
+    el.dispatchEvent(new Event('scroll'));
+    await settle();
+    const button = () => work.querySelector<HTMLButtonElement>('.toend')!;
+    equal(button().textContent, t('thread.toEnd'), 'nothing new yet');
+    row(34);
+    setTotal(35);
+    await settle();
+    equal(button().textContent, t('thread.newBelow', { n: 1 }), 'one new message is counted');
+    equal(button().getAttribute('aria-label'), t('thread.newLabel', { n: 1 }));
+    row(35);
+    setTotal(36);
+    await settle();
+    equal(button().textContent, t('thread.newBelow', { n: 2 }));
+    equal(el.scrollTop, 0, 'the passage being read never moves before the press');
+    button().click();
+    equal(went.join(), '34', 'the press names the first new message');
+    const landed = col.querySelector<HTMLElement>('[data-message-index="34"]')!.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    ok(Math.abs(landed - 18) < 2, `the first new message lands at the top of the thread, not the end (${landed}px)`);
+    ok(el.scrollHeight - el.scrollTop - el.clientHeight > 4, 'it stops short of the end');
+    el.dispatchEvent(new Event('scroll'));
+    await settle();
+    equal(button().textContent, t('thread.toEnd'), 'once gone to, they are no longer new');
   } finally {
     dispose();
     root.remove();

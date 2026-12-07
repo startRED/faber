@@ -15,7 +15,9 @@ How conversation text reads and keeps its place, in Chat and Projects.
   in forced colors. At 540 px or less the header is 40 px, the transcript
   starts at 8 px and the opening paragraph uses 1.5 leading. Selecting words in an answer floats "Ask about this" over
   them (menu motion), and it puts them in the message box as a quote. Scrolled up, "Jump to latest" sits between the
-  scroll viewport and the composer, keeping media controls clear. It scrolls down smoothly.
+  scroll viewport and the composer, keeping media controls clear. It scrolls down smoothly. Messages that arrive while
+  the person reads above turn it into a count ("1 new ↓", "3 new ↓"); nothing scrolls until it is pressed, and the press
+  lands the first new message at the top of the thread instead of the end (`tests/ui/viewer.check.ts`, "counted").
 - A conversation initially loads its newest 40 messages and opens at the tail. Near the first drawn message, it
   requests the preceding 40 and inserts them in four-message batches across animation frames, with an instant viewport
   correction after each batch and any focused search marker restored. The final frame and resize corrections reapply

@@ -2664,10 +2664,14 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                         </Show>
                       </div>
                       <Show when={!newChat() && !needsProject()}>
-                        <ToEnd thread={() => thread} onGo={() => {
-                          stick = true;
+                        <ToEnd thread={() => thread} conversation={() => current()?.id} total={() => (current()?.earlier ?? 0) + (current()?.messages.length ?? 0)} onGo={(first) => {
+                          // Going to the first new message is still reading: the thread follows the tail again only at its end.
+                          stick = first === undefined;
                           keepReading(); saveReading();
-                          setFrom(Math.max(0, (current()?.messages.length ?? 0) - PAGE));
+                          const local = first === undefined ? 0 : first - (current()?.earlier ?? 0);
+                          // Already drawn: the window stays, so nothing above the reader is let go before the scroll.
+                          if (first !== undefined && until() === undefined && from() <= local) return;
+                          setFrom(Math.max(0, Math.min(first === undefined ? Infinity : local, (current()?.messages.length ?? 0) - PAGE)));
                           setUntil(undefined);
                         }} />
                       </Show>

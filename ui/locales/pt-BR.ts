@@ -1877,6 +1877,8 @@ export const ptBR: Messages = {
   'visual.failed': 'Não foi possível abrir esta página.',
   'thread.toEnd': 'Ir para o fim',
   'thread.toEndLabel': 'Ir para o fim da conversa',
+  'thread.newBelow': { one: "{n} nova ↓", other: "{n} novas ↓" },
+  'thread.newLabel': { one: "Ir para a mensagem nova", other: "Ir para a primeira de {n} mensagens novas" },
   'viewer.label': 'Visualizador de imagens',
   'viewer.open': 'Abrir {name}',
   'media.more': 'Ver mais {n}',

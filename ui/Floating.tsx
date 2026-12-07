@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
@@ -96,9 +96,18 @@ const AWAY = 240;
 
 /**
  * "Latest": a row below the thread viewport while the person has scrolled up, including while an answer streams below.
+ * Given the conversation and its message count (`total`, earlier unloaded ones included), it counts the messages that came
+ * while the person read above ("2 new ↓"), and a press goes to the first of them; nothing scrolls before the press.
  */
-export function ToEnd(props: { thread: () => HTMLElement | undefined; onGo?: () => void }) {
+export function ToEnd(props: { thread: () => HTMLElement | undefined; conversation?: () => string | undefined; total?: () => number; onGo?: (first?: number) => void }) {
   const [away, setAway] = createSignal(false);
+  // The count when the person left the end (or opened another conversation up there): what came after it is new to them.
+  const [seen, setSeen] = createSignal<number>();
+  createEffect(on([away, () => props.conversation?.()], ([up]) => setSeen(up ? props.total?.() : undefined)));
+  const fresh = () => {
+    const was = seen();
+    return was === undefined || !props.total ? 0 : Math.max(0, props.total() - was);
+  };
   onMount(() => {
     const el = props.thread();
     if (!el) return;
@@ -123,8 +132,17 @@ export function ToEnd(props: { thread: () => HTMLElement | undefined; onGo?: () 
   const go = () => {
     const el = props.thread();
     if (!el) return;
-    props.onGo?.();
-    el.scrollTo({ top: el.scrollHeight, behavior: level(el) === 'full' ? 'smooth' : 'auto' });
+    const first = fresh() ? seen() : undefined;
+    const behavior = level(el) === 'full' ? 'smooth' : 'auto';
+    props.onGo?.(first);
+    const row = first === undefined ? null : el.querySelector<HTMLElement>(`[data-message-index="${first}"]`);
+    if (row) {
+      // The first new message lands where a conversation's first message starts; those messages are seen now.
+      setSeen(props.total?.());
+      el.scrollTo({ top: el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).paddingTop), behavior });
+      return;
+    }
+    el.scrollTo({ top: el.scrollHeight, behavior });
     // An answer still streaming grows while the scroll runs: when it stops short, the rest is one jump. Only the scroll this press
     // started: a person who scrolls up a second later is never pulled back.
     const pressed = performance.now();
@@ -139,9 +157,11 @@ export function ToEnd(props: { thread: () => HTMLElement | undefined; onGo?: () 
   };
   return (
     <Show when={away()}>
-      <button type="button" class="toend" aria-label={t('thread.toEndLabel')} onClick={go}>
-        <Icon name="end" small />
-        <span>{t('thread.toEnd')}</span>
+      <button type="button" class="toend" aria-label={fresh() ? t('thread.newLabel', { n: fresh() }) : t('thread.toEndLabel')} onClick={go}>
+        <Show when={!fresh()} fallback={<span>{t('thread.newBelow', { n: fresh() })}</span>}>
+          <Icon name="end" small />
+          <span>{t('thread.toEnd')}</span>
+        </Show>
       </button>
     </Show>
   );

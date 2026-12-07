@@ -1714,6 +1714,8 @@ export const fr: Messages = {
   'visual.failed': 'Impossible d’ouvrir cette page.',
   'thread.toEnd': 'Aller à la fin',
   'thread.toEndLabel': 'Aller à la fin de la conversation',
+  'thread.newBelow': { one: "{n} nouveau ↓", other: "{n} nouveaux ↓" },
+  'thread.newLabel': { one: "Aller au nouveau message", other: "Aller au premier des {n} nouveaux messages" },
   'viewer.label': 'Visionneuse d’images',
   'viewer.open': 'Ouvrir {name}',
   'media.more': 'Voir {n} de plus',
