@@ -4190,15 +4190,11 @@ impl Core {
                     return self.auto_answer(conv, vec![Permission { request_id, tool, input, asked_at: None, epoch: None }]);
                 }
                 let epoch = self.grants_epoch(conv);
-                let asked = question.then(|| request_id.clone());
                 if let Some(m) = self.turn(conv) {
                     m.permissions.get_or_insert_default().push(Permission { request_id, tool, input, asked_at: Some(now()), epoch });
                 }
                 let _ = self.flush_transcript(conv);
                 self.weigh(conv);
-                if let (Some(request), Some(turn)) = (asked, turn_id.as_deref()) {
-                    self.watch_question(conv, turn, &request);
-                }
                 return self.push(conv, turn_id.as_deref(), true);
             }
             EngineEvent::CacheWarm { secs, started_ms } => {

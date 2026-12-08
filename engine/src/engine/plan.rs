@@ -202,7 +202,6 @@ impl Core {
             "questions": [{"question": "plan.contractQuestion", "header": "plan.label", "multiSelect": false,
                 "options": [{"label": "plan.stateContract", "description": "plan.contractDefault"}]}]
         });
-        let first = automatic.then(|| super::keep_going::first_choices(&card)).flatten();
         let turn = if let Some(m) = self.turn(conv) {
             let list = m.permissions.get_or_insert_default();
             list.retain(|p| p.request_id != request);
@@ -221,11 +220,9 @@ impl Core {
         if let Some(turn) = turn {
             self.weigh(conv);
             self.push(conv, Some(&turn), true);
-            // Marked only once the refusal is handed over: a full queue or a stale turn leaves the card, watched as in Ask.
-            if first.is_some_and(|(answers, chosen)| self.answer_unattended(conv, &turn, request, answers, chosen)) {
+            // Marked only once the refusal is handed over: a full queue or a stale turn leaves the card pending.
+            if automatic && self.return_plan_contract(conv, &turn, request, true) {
                 self.plan_returned.insert(conv.to_string(), turn.clone());
-            } else {
-                self.watch_question(conv, &turn, request);
             }
         }
         true

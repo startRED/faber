@@ -240,7 +240,6 @@ impl Core {
         self.bigger.insert(conv.to_string(), (call.clone(), sid));
         self.save(conv);
         self.weigh(conv);
-        self.watch_question(conv, &turn, &call);
         self.push(conv, Some(&turn), true);
     }
 

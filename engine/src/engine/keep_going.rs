@@ -4,14 +4,14 @@
 //! the tray tells the person (R92). Nothing else stops it. Quota never does: when the AI it runs on is out it moves to
 //! another one, picked by hand or not, and only when every AI is out it waits for the first reset (or looks again after a
 //! while when no reset is known), which the running list shows. An error passes after a longer rest each time, a turn that
-//! only waited rests before the next (until its background command ends, when it has one), and a question nobody answered
-//! gets its first choice. It survives a restart of Faber.
+//! only waited rests before the next (until its background command ends, when it has one), and a question stays
+//! pending until the person answers. It survives a restart of Faber.
 //! It reacts to the end of a turn, to quota readings and to its own timers, and never polls.
 
 use super::*;
 use crate::budget::{Reach, Why};
 pub(super) use crate::conversation_state::{asks, progress_line, unanswered_question};
-use crate::model::{AutoAnswer, Away, KeepCommandLimit, KeepGoing, KeepWait, Wake};
+use crate::model::{Away, KeepCommandLimit, KeepGoing, KeepWait, Wake};
 
 /// What the agent is told at each turn Faber sends. It is for the model, so it is English like every prompt of the engine;
 /// the person sees `wake.keepGoing` in their language instead. It names no project's own tools: the project's
@@ -51,8 +51,6 @@ const BACKOFF: [f64; 3] = [60.0, 300.0, 900.0];
 const BUSY_RETRY: f64 = 30.0;
 /// After Faber opens, the accounts need a moment to be read before the work goes on.
 const START_WAIT: f64 = 20.0;
-/// A question nobody answered in this time gets its first choice.
-const QUESTION_WAIT: f64 = 600.0;
 /// The person counts as away once it has run this long (milliseconds).
 const AWAY_MS: u64 = 30 * 60 * 1000;
 /// A turn shorter than this that changed no file did not work, it only waited or looked.
@@ -92,8 +90,6 @@ pub struct Ended {
     pub asked: bool,
     /// The reply ended with [`STOP`], or its closing box says the whole request is done.
     pub said_stop: bool,
-    /// The reply's closing box asks the person something, with buttons Faber can answer for them.
-    pub boxed: bool,
     /// The turn only waited: under a minute and nothing changed, with no tool at all, a command of its own still running in
     /// the background, or for the second time in a row.
     pub idle: bool,
@@ -132,10 +128,6 @@ pub fn next(kg: &KeepGoing, ended: Ended, room: Result<(), &'static str>) -> Nex
     }
     if kg.work >= MAX_TURNS {
         return Next::Halt("reason.keepGoing.cap");
-    }
-    // The closing box's question waits for the person like a question card, then gets its first button.
-    if ended.boxed {
-        return Next::Wait { secs: QUESTION_WAIT, why: "question" };
     }
     if let Err(why) = room {
         return Next::Halt(why);
@@ -231,26 +223,6 @@ fn empty_keep_going_reply(c: &Conversation, at: usize) -> bool {
         && m.wrap_up.is_none()
 }
 
-/// The first choice of every question of an `AskUserQuestion` call, the way the screen answers it (each question's text to the
-/// label picked), and what to write on the reply. None when a question has no choices: only the person can answer that one.
-pub(super) fn first_choices(input: &serde_json::Value) -> Option<(serde_json::Value, Vec<AutoAnswer>)> {
-    let mut answers = serde_json::Map::new();
-    let mut chosen = vec![];
-    for q in input.get("questions")?.as_array()? {
-        let question = q.get("question")?.as_str()?.to_string();
-        let labels: Vec<String> = q
-            .get("options")?
-            .as_array()?
-            .iter()
-            .filter_map(|o| o.get("label").and_then(|l| l.as_str()).or_else(|| o.as_str()).map(str::to_string))
-            .collect();
-        let (label, others) = labels.split_first()?;
-        answers.insert(question.clone(), serde_json::Value::String(label.clone()));
-        chosen.push(AutoAnswer { question, answer: label.clone(), others: others.to_vec() });
-    }
-    (!chosen.is_empty()).then_some((serde_json::Value::Object(answers), chosen))
-}
-
 impl Engine {
     /// Turns "keep going" on or off in a project conversation. Turned on while the last reply has ended (done, failed or
     /// stopped), the next turn starts now; turned off, nothing more is sent (a turn that runs goes on until it ends or the person stops it).
@@ -279,16 +251,6 @@ impl Core {
             .last()
             .filter(|m| m.role == Role::Assistant && m.status != Some(Status::Streaming) && !c.compacting)
             .map(|m| m.id.clone());
-        // A question that already waits is answered for the person if they do not come back in time.
-        let waiting: Vec<(String, String)> = c
-            .messages
-            .last()
-            .filter(|m| m.status == Some(Status::Streaming))
-            .map(|m| {
-                let cards = m.permissions.iter().flatten().filter(|p| p.tool == "AskUserQuestion");
-                cards.map(|p| (m.id.clone(), p.request_id.clone())).collect()
-            })
-            .unwrap_or_default();
         if on {
             self.command_waits.remove(id);
         }
@@ -296,9 +258,6 @@ impl Core {
         self.emit_queue(id);
         self.list_changed();
         self.refresh_running();
-        for (turn, request) in waiting.into_iter().filter(|_| on) {
-            self.watch_question(id, &turn, &request);
-        }
         if on
             && let Some(reply) = idle_reply
             && !self.live.get(id).is_some_and(|l| l.turn.is_some())
@@ -439,11 +398,10 @@ impl Core {
         }
         let ok = m.status == Some(Status::Done);
         let error = m.error.clone().unwrap_or_else(|| "error.turnFailed".into());
-        let asked = ok && unanswered_question(m);
+        let asked = ok && pending_question(m);
         let proof_refused = ok && m.conclusion_error.as_deref().is_some_and(|e| e.starts_with(crate::proof::REFUSED));
         let proof_failed = ok && m.wrap_up.as_ref().and_then(|w| w.proof.as_ref()).is_some_and(|p| p.labelled);
         let done_box = m.wrap_up.as_ref().is_some_and(|w| w.done);
-        let boxed = ok && m.wrap_up.as_ref().is_some_and(asks);
         let said_stop = ok && !proof_refused && (stripped || done_box);
         // A quick turn that changed no file only waited or looked ("still compiling"). Any tool call used to count as work,
         // so an agent that checked a build was sent its next turn at once: 880 such turns in four days of the owner's projects.
@@ -472,12 +430,14 @@ impl Core {
         }
         let before = kg.clone();
         self.note_away(conv, &halt_id);
-        let decision = if silent_twice {
+        let decision = if asked {
+            Next::Halt("reason.keepGoing.asked")
+        } else if silent_twice {
             Next::Halt("reason.keepGoing.silent")
         } else if proof_failed {
             Next::Halt("reason.keepGoing.checks")
         } else {
-            next(&before, Ended { asked, said_stop, boxed, idle, command }, self.room_next(conv))
+            next(&before, Ended { asked, said_stop, idle, command }, self.room_next(conv))
         };
         if let Some(kg) = self.convs.get_mut(conv).and_then(|c| c.keep_going.as_mut()) {
             kg.failed = 0;
@@ -501,6 +461,9 @@ impl Core {
     /// wakes drain after Error. With an empty queue Faber sends its own next turn.
     pub(super) fn keep_going_after(&mut self, conv: &str, reply_id: Option<String>) {
         let Some(reply_id) = reply_id else { return };
+        if self.halt_for_question(conv, &reply_id) {
+            return;
+        }
         let Some(c) = self.convs.get_mut(conv).filter(|c| c.keep_going.is_some() && c.waiting_on.is_none()) else { return };
         let busy = self.live.get(conv).is_some_and(|l| l.turn.is_some())
             || c.messages.last().is_some_and(|m| {
@@ -587,6 +550,9 @@ impl Core {
     /// Turned on after a reply that ended (done, failed or stopped), or a wait that ended: only a lack of room can hold it
     /// back, and a message the person left goes first. A rest that has not ended yet holds it.
     pub(super) fn go_on(&mut self, conv: &str, reply_id: &str) {
+        if self.halt_for_question(conv, reply_id) {
+            return;
+        }
         let Some(c) = self.convs.get(conv) else { return };
         if !c.queued.is_empty() && c.messages.last().is_some_and(|m| m.error.as_deref() == Some(silence::SHARED_DELIVERY_UNKNOWN)) {
             self.halt(conv, reply_id, silence::KEEP_GOING_DELIVERY_UNKNOWN);
@@ -596,14 +562,6 @@ impl Core {
             || c.keep_going.as_ref().is_some_and(|k| k.waiting.is_some())
             || c.messages.last().is_some_and(|m| m.permissions.iter().flatten().any(|p| p.tool == "ExitPlanMode"))
         {
-            return;
-        }
-        // A closing box that asks the person something gets its ten minutes first, however Faber came here (the end of the
-        // turn or Keep going turned on).
-        let boxed =
-            c.messages.iter().rev().find(|m| m.role == Role::Assistant).filter(|m| m.id == reply_id).and_then(|m| m.wrap_up.as_ref());
-        if boxed.is_some_and(asks) && c.keep_going.as_ref().is_some_and(|k| k.asked_on.as_deref() != Some(reply_id)) {
-            self.arm(conv, reply_id, QUESTION_WAIT * self.keep_pace, "question");
             return;
         }
         match self.room_next(conv) {
@@ -620,7 +578,18 @@ impl Core {
         }
     }
 
+    fn halt_for_question(&mut self, conv: &str, reply_id: &str) -> bool {
+        let pending = self.convs.get(conv).and_then(|c| c.messages.last()).is_some_and(|m| m.id == reply_id && pending_question(m));
+        if pending {
+            self.halt(conv, reply_id, "reason.keepGoing.asked");
+        }
+        pending
+    }
+
     pub(super) fn send_next(&mut self, conv: &str, reply_id: &str) {
+        if self.halt_for_question(conv, reply_id) {
+            return;
+        }
         // A large context is compacted first; its end comes back here (`compact.rs`).
         if self.compact_at_boundary(conv, reply_id) {
             return;
@@ -637,7 +606,7 @@ impl Core {
                     "Faber sends this, not the person: your previous done conclusion was rejected.\n{reason}\n\nRun any missing or failing check separately after your last edit until it exits 0. End with the <|faber-wrap-up|> JSON block."
                 )
             });
-        let (mut text, warning, wake) = if let Some(repair) = proof_repair {
+        let (text, warning, wake) = if let Some(repair) = proof_repair {
             (repair, None, Wake::of("wake.conclusion"))
         } else {
             let (warning, wake) = match self.dry_gate(conv) {
@@ -650,44 +619,14 @@ impl Core {
             };
             (CONTINUE.to_string(), warning, wake)
         };
-        let mut chosen = None;
-        if let Some(c) = self.convs.get_mut(conv) {
-            chosen = c
-                .messages
-                .iter_mut()
-                .rev()
-                .find(|m| m.role == Role::Assistant)
-                .filter(|m| m.id == reply_id)
-                .and_then(|m| m.wrap_up.as_mut())
-                .filter(|w| asks(w))
-                .and_then(|w| {
-                    w.answered = w.actions.first().cloned();
-                    w.answered.clone()
-                });
-            if let Some(kg) = c.keep_going.as_mut() {
-                kg.turns += 1;
-                kg.moves = 0;
-                kg.failed_on = None;
-                if let Some(answer) = &chosen {
-                    kg.answered += 1;
-                    text = format!("{}{text}", answered_for_you(answer));
-                }
-            }
+        if let Some(kg) = self.convs.get_mut(conv).and_then(|c| c.keep_going.as_mut()) {
+            kg.turns += 1;
+            kg.moves = 0;
+            kg.failed_on = None;
         }
         self.save(conv);
-        if chosen.is_some() {
-            // The box says which reply Faber chose, and its buttons go.
-            self.push(conv, Some(reply_id), true);
-        }
         let asked = warning.is_some();
-        if let Some(warning) = warning {
-            // A question Faber answered for the person still says so; the ask replaces only the nudge to go on.
-            text = match &chosen {
-                Some(answer) => format!("{}{warning}", answered_for_you(answer)),
-                None => warning,
-            };
-        }
-        if let Err(error) = self.send_by_itself(conv, text, wake) {
+        if let Err(error) = self.send_by_itself(conv, warning.unwrap_or(text), wake) {
             // An ask that never went out has not been made: the next end of a turn asks again.
             if asked {
                 self.unask_stuck(conv);
@@ -961,55 +900,10 @@ impl Core {
             return;
         }
         if let Some(kg) = c.keep_going.as_mut() {
-            if kg.waiting.take().is_some_and(|w| w.why == "question") {
-                kg.asked_on = Some(reply_id.into());
-            }
+            kg.waiting = None;
             kg.failed_on = None;
         }
         self.go_on(conv, reply_id);
-    }
-
-    /// A question the agent asked the person: if nobody answers in a while and "keep going" is on, the first choice is sent for
-    /// them (it is the one the agent put first, its recommendation). A permission card (Ask mode) is never answered this way.
-    pub(super) fn watch_question(&mut self, conv: &str, turn: &str, request: &str) {
-        if self.convs.get(conv).is_none_or(|c| c.keep_going.is_none()) {
-            return;
-        }
-        let wait = Duration::from_secs_f64(QUESTION_WAIT * self.keep_pace);
-        let (me, conv, turn, request) = (self.me.clone(), conv.to_string(), turn.to_string(), request.to_string());
-        self.opts.runtime.spawn(async move {
-            tokio::time::sleep(wait).await;
-            if let Some(core) = me.upgrade() {
-                core.lock().unwrap_or_else(|e| e.into_inner()).answer_for_away(&conv, &turn, &request);
-            }
-        });
-    }
-
-    fn answer_for_away(&mut self, conv: &str, turn: &str, request: &str) {
-        let Some(c) = self.convs.get(conv).filter(|c| c.keep_going.is_some()) else { return };
-        if !self.live.get(conv).is_some_and(|l| l.turn.as_deref() == Some(turn)) {
-            return;
-        }
-        let card = c
-            .messages
-            .iter()
-            .find(|m| m.id == turn)
-            .and_then(|m| m.permissions.iter().flatten().find(|p| p.request_id == request && p.tool == "AskUserQuestion"));
-        let Some((answers, chosen)) = card.and_then(|p| first_choices(&p.input)) else { return };
-        self.answer_unattended(conv, turn, request, answers, chosen);
-    }
-
-    /// The CLI has the answer Faber gave for the person: it is written on the reply, for the screen to tell them.
-    pub(super) fn note_answered_for_person(&mut self, conv: &str, turn: &str, chosen: Vec<AutoAnswer>) {
-        let Some(c) = self.convs.get_mut(conv) else { return };
-        if let Some(kg) = c.keep_going.as_mut() {
-            kg.answered += chosen.len() as u32;
-        }
-        if let Some(m) = c.messages.iter_mut().find(|m| m.id == turn) {
-            m.auto_answers.get_or_insert_default().extend(chosen);
-        }
-        self.save(conv);
-        self.push(conv, Some(turn), true);
     }
 
     /// It stops by itself: the reply says why, and the shell tells the person.
@@ -1044,12 +938,11 @@ impl Core {
     }
 }
 
-/// A saved wait's reason as the engine names it.
-/// What the agent reads first when Faber answered its closing box's question for the person: their first button.
-fn answered_for_you(answer: &str) -> String {
-    format!("The person did not answer your question in time, so Faber chose your recommended reply for them: \"{answer}\". ")
+fn pending_question(m: &Message) -> bool {
+    unanswered_question(m) || m.wrap_up.as_ref().is_some_and(asks)
 }
 
+/// A saved wait's reason as the engine names it.
 fn static_why(why: &str) -> &'static str {
     match why {
         "retry" => "retry",
@@ -1219,7 +1112,7 @@ mod tests {
         });
     }
 
-    const DONE: Ended = Ended { asked: false, said_stop: false, boxed: false, idle: false, command: false };
+    const DONE: Ended = Ended { asked: false, said_stop: false, idle: false, command: false };
 
     fn wait(secs: f64, why: &'static str) -> Next {
         Next::Wait { secs, why }
@@ -1276,20 +1169,6 @@ mod tests {
             Next::Halt("reason.keepGoing.done"),
             "the first stop ends it without another turn"
         );
-    }
-
-    #[test]
-    fn the_first_choice_of_each_question_answers_it_and_a_question_without_choices_stays() {
-        let input = serde_json::json!({ "questions": [
-            { "question": "Which database?", "options": [{ "label": "SQLite", "description": "x" }, { "label": "Postgres" }] },
-            { "question": "Which port?", "options": ["8080", "9090"] }] });
-        let (answers, chosen) = first_choices(&input).unwrap();
-        assert_eq!(answers, serde_json::json!({ "Which database?": "SQLite", "Which port?": "8080" }));
-        assert_eq!(chosen.len(), 2);
-        assert_eq!(chosen[0], AutoAnswer { question: "Which database?".into(), answer: "SQLite".into(), others: vec!["Postgres".into()] });
-        assert_eq!(chosen[1].others, vec!["9090".to_string()], "the other choices are kept for a change of mind");
-        assert_eq!(first_choices(&serde_json::json!({ "questions": [{ "question": "Name?", "options": [] }] })), None);
-        assert_eq!(first_choices(&serde_json::json!({})), None);
     }
 
     #[test]

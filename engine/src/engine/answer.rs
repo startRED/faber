@@ -237,7 +237,7 @@ impl Core {
             return Err(STALE.into());
         }
         // The card of `offer_bigger` is Faber's own: the CLI never asked it, so nothing goes to the CLI as a control response. The
-        // person's choice (or the first one, for Skip and for Keep going) goes back as the tool's result, and the answer counts as
+        // person's choice (or the request as asked, for an explicit Skip) goes back as the tool's result, and the answer counts as
         // delivered at once. Only the process that made the card gets it; any other is stale like an install card.
         let faber_card = tool == "AskUserQuestion" && clicked.input["bigger"] == true;
         if faber_card && !self.bigger.get(conv).is_some_and(|(call, sid)| call == request_id && *sid == live.sid) {
@@ -352,17 +352,12 @@ impl Core {
 }
 
 impl Core {
-    /// Answers a question the agent asked for the person, who is away ("keep going"): the same hand-over as their own answer,
-    /// and once the CLI has it the choice is written on the reply, so the screen can say what Faber chose. Nothing is remembered.
-    pub(super) fn answer_unattended(
-        &mut self,
-        conv: &str,
-        turn_id: &str,
-        request_id: &str,
-        answers: serde_json::Value,
-        chosen: Vec<AutoAnswer>,
-    ) -> bool {
-        let Ok(Handed { requests, tool, sid, .. }) = self.prepare_answer(conv, turn_id, request_id, true, false, Some(answers)) else {
+    /// Returns a missing plan contract to the agent in Full access. The delivery is recorded, with no remembered grant.
+    pub(super) fn return_plan_contract(&mut self, conv: &str, turn_id: &str, request_id: &str, retry: bool) -> bool {
+        let Ok(Handed { requests, tool, sid, .. }) = self.prepare_answer(conv, turn_id, request_id, true, false, None) else {
+            if retry {
+                self.retry_plan_return(conv, turn_id, request_id);
+            }
             return false;
         };
         let (me, conv, turn, request) = (self.me.clone(), conv.to_string(), turn_id.to_string(), request_id.to_string());
@@ -374,16 +369,42 @@ impl Core {
             }
             let Some(core) = me.upgrade() else { return };
             let mut core = core.lock().unwrap_or_else(|e| e.into_inner());
-            // The CLI took it: the choice is told even when the turn ended before this was settled.
-            let delivered = matches!(results.first(), Some((_, Some(Delivery::Delivered))));
-            if core.settle_answer(&conv, &turn, sid, &tool, None, &results).is_ok() || delivered {
-                core.note_answered_for_person(&conv, &turn, chosen);
-            } else {
-                // The CLI did not take it: the question is on the list again, and gets another try after the same wait.
-                core.watch_question(&conv, &turn, &request);
+            let settled = core.settle_answer(&conv, &turn, sid, &tool, None, &results);
+            // A missing acknowledgement can mean the action already reached the agent.
+            let failed = matches!(results.first(), Some((_, Some(Delivery::WriteFailed))));
+            if retry && failed && settled.is_err() && core.live.get(&conv).is_some_and(|l| l.sid == sid) {
+                core.retry_plan_return(&conv, &turn, &request);
             }
         });
         true
+    }
+
+    /// Retry only the engine's own plan-contract return, once, in the same Full access session.
+    fn retry_plan_return(&self, conv: &str, turn: &str, request: &str) {
+        let Some(sid) = self.live.get(conv).filter(|l| l.turn.as_deref() == Some(turn)).map(|l| l.sid) else { return };
+        let wait = Duration::from_secs_f64(600.0 * self.keep_pace);
+        let (me, conv, turn, request) = (self.me.clone(), conv.to_string(), turn.to_string(), request.to_string());
+        self.opts.runtime.spawn(async move {
+            tokio::time::sleep(wait).await;
+            let Some(core) = me.upgrade() else { return };
+            let mut core = core.lock().unwrap_or_else(|e| e.into_inner());
+            if !core
+                .live
+                .get(&conv)
+                .is_some_and(|l| l.sid == sid && l.turn.as_deref() == Some(&turn) && l.permissions == Permissions::FullAccess)
+            {
+                return;
+            }
+            let card = core.convs.get(&conv).and_then(|c| c.messages.last()).filter(|m| m.id == turn).and_then(|m| {
+                m.permissions
+                    .iter()
+                    .flatten()
+                    .find(|p| p.request_id == request && p.tool == "AskUserQuestion" && p.input["planBoundary"].is_object())
+            });
+            if card.is_some() && core.return_plan_contract(&conv, &turn, &request, false) {
+                core.plan_returned.insert(conv, turn);
+            }
+        });
     }
 
     /// Allows the questions without asking the user. The answers are watched without the lock: one the CLI did not
@@ -1308,7 +1329,7 @@ pub(super) mod tests {
         engine.keep_going(&id, true).unwrap();
         engine.with(|c| c.keep_going_after(&id, Some("t1".into())));
         let conv = engine.open(&id).unwrap();
-        assert!(conv.keep_going.unwrap().waiting.is_none(), "a plan never arms the closing question's automatic answer");
+        assert!(conv.keep_going.is_none(), "the pending question stops Keep going");
         assert_eq!(conv.messages.len(), 2, "no automatic turn starts behind the plan card");
         assert!(conv.messages.last().unwrap().wrap_up.as_ref().unwrap().answered.is_none());
         assert!(s.asked.lock().unwrap().is_empty());
@@ -1340,6 +1361,31 @@ pub(super) mod tests {
         let id = seed(&engine, s.session.clone(), &[("t1", &[("0", "Write")])]);
         assert_eq!(engine.answer(&id, "t1", "0", true, false).await, Err(STALE.to_string()));
         assert!(waiting(&engine, &id, "t1").is_empty(), "the CLI no longer waits for it");
+    }
+
+    #[tokio::test]
+    async fn a_failed_plan_contract_return_retries_without_answering_an_agent_question() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = engine(&dir);
+        engine.set_keep_going_pace(0.00001);
+        let s = stub(vec![Reply::Say(Delivery::WriteFailed), Reply::Say(Delivery::Delivered)]);
+        let id = seed(&engine, s.session.clone(), &[("t1", &[("plan", "AskUserQuestion"), ("agent", "AskUserQuestion")])]);
+        engine.with(|core| {
+            core.live.get_mut(&id).unwrap().permissions = Permissions::FullAccess;
+            core.turn(&id).unwrap().permissions.as_mut().unwrap()[0].input = serde_json::json!({
+                "planBoundary": {},
+                "questions": [{"question": "plan.contractQuestion", "options": ["plan.stateContract"]}]
+            });
+            assert!(core.return_plan_contract(&id, "t1", "plan", true));
+        });
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while waiting(&engine, &id, "t1") != ["agent"] {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(*s.asked.lock().unwrap(), ["plan", "plan"]);
     }
 
     #[tokio::test]

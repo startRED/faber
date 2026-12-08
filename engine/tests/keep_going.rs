@@ -1062,31 +1062,30 @@ async fn a_question_already_answered_does_not_stop_it() {
 }
 
 #[tokio::test]
-async fn a_question_nobody_answers_gets_its_first_choice_and_the_reply_says_so() {
+async fn a_live_question_stays_pending_and_is_reported_as_needing_the_person() {
     let (dir, project) = (support::DataFolder::new(), support::work_folder());
-    let (engine, mut rx, mut pipe, id) = started(&dir, project.path()).await;
+    let (engine, _rx, mut pipe, id) = started(&dir, project.path()).await;
     engine.keep_going(&id, true).unwrap();
     let question = json!({ "questions": [{ "question": "Which stack?", "header": "Stack", "multiSelect": false,
         "options": [{ "label": "Rust", "description": "recommended" }, { "label": "Go", "description": "" }] }] });
     pipe.say(json!({ "type": "control_request", "request_id": "asked",
         "request": { "subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": question } }))
         .await;
-    until(&engine, &id, |c| c.messages.last().is_some_and(|m| m.permissions.as_ref().is_some_and(|p| !p.is_empty()))).await;
-    // Ten minutes pass (here 600 ms) and nobody answers: the first choice goes to the agent.
-    support::until("the unanswered question never got its first choice", || !pipe.answers().is_empty()).await;
-    assert_eq!(pipe.answers(), vec![("asked".to_string(), "allow".to_string())]);
-    let sent = pipe.lines.lock().unwrap().iter().find(|m| m["type"] == "control_response").cloned().unwrap();
-    assert_eq!(sent["response"]["response"]["updatedInput"]["answers"], json!({ "Which stack?": "Rust" }));
-    let c = until(&engine, &id, |c| c.messages.last().is_some_and(|m| m.auto_answers.is_some())).await;
-    let chosen = c.messages.last().unwrap().auto_answers.clone().unwrap();
-    assert_eq!((chosen[0].question.as_str(), chosen[0].answer.as_str()), ("Which stack?", "Rust"));
-    assert_eq!(c.keep_going.unwrap().answered, 1);
-    assert!(halts(&mut rx).is_empty(), "the tray is not woken: Faber decided");
+    support::until("the question needs the person", || {
+        engine.state().running.items.iter().any(|item| item.conversation_id == id && item.state == faber_engine::model::RunState::NeedsYou)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert!(pipe.answers().is_empty());
+    let c = engine.open(&id).unwrap();
+    let reply = c.messages.last().unwrap();
+    assert!(reply.permissions.iter().flatten().any(|p| p.request_id == "asked"));
+    assert!(reply.auto_answers.is_none());
     engine.shutdown();
 }
 
 #[tokio::test]
-async fn a_bigger_offer_nobody_answers_gets_the_request_as_asked_and_the_reply_says_so() {
+async fn a_bigger_offer_already_open_stays_pending_when_keep_going_is_enabled() {
     let (dir, project) = (support::DataFolder::new(), support::work_folder());
     let (engine, mut rx, mut pipe, id) = started(&dir, project.path()).await;
     let offer = json!({ "question": "Keep the app free of crashes?", "asked": "Fix this crash", "bigger": "No more crashes" });
@@ -1095,25 +1094,13 @@ async fn a_bigger_offer_nobody_answers_gets_the_request_as_asked_and_the_reply_s
             "params": { "name": "offer_bigger", "arguments": offer, "_meta": { "claudecode/toolUseId": "toolu_b" } } } } }))
         .await;
     until(&engine, &id, |c| c.messages.last().is_some_and(|m| m.permissions.as_ref().is_some_and(|p| !p.is_empty()))).await;
-    // The person goes away with the card open: ten minutes pass (here 600 ms) and the first choice, the request as asked, is theirs.
     engine.keep_going(&id, true).unwrap();
-    let reply = loop {
-        if let Some(m) = pipe.lines.lock().unwrap().iter().find(|m| m["response"]["request_id"] == "rpc") {
-            break m.clone();
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    };
-    let result = &reply["response"]["response"]["mcp_response"]["result"];
-    assert_eq!(result["content"][0]["text"], "The person chose the request as asked. Do exactly that.");
-    assert_eq!(result["isError"], false);
-    let c = until(&engine, &id, |c| c.messages.last().is_some_and(|m| m.auto_answers.is_some())).await;
-    let chosen = c.messages.last().unwrap().auto_answers.clone().unwrap();
-    assert_eq!((chosen[0].question.as_str(), chosen[0].answer.as_str()), ("Keep the app free of crashes?", "Fix this crash"));
-    assert_eq!(chosen[0].others, vec!["No more crashes".to_string()]);
-    assert_eq!(c.keep_going.unwrap().answered, 1);
-    let heard = pipe.lines.lock().unwrap().iter().any(|m| m["response"]["request_id"] == "toolu_b");
-    assert!(!heard, "no control response went to the CLI for the card");
-    assert!(halts(&mut rx).is_empty(), "the tray is not woken: Faber decided");
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert!(pipe.answers().is_empty());
+    assert!(!pipe.lines.lock().unwrap().iter().any(|m| m["response"]["request_id"] == "rpc"));
+    let c = engine.open(&id).unwrap();
+    assert!(c.messages.last().unwrap().permissions.iter().flatten().any(|p| p.tool == "AskUserQuestion"));
+    assert!(halts(&mut rx).is_empty(), "the live question is shown by the running list");
     engine.shutdown();
 }
 
@@ -1618,32 +1605,28 @@ async fn keep_going_ends_when_the_closing_box_says_the_request_is_done() {
     engine.shutdown();
 }
 
-/// Task 017: under Keep going, a closing box with a question waits for the person; when nobody answers, Faber sends the
-/// recommended reply (the first button), says so to the agent, and the box shows which reply it chose.
+/// A closing question stays pending even after the former answer deadline.
 #[tokio::test]
-async fn keep_going_answers_a_closing_question_nobody_answered_with_its_first_reply() {
+async fn keep_going_leaves_a_closing_question_pending_and_notifies_the_person() {
     let (dir, project) = (support::DataFolder::new(), support::work_folder());
-    let (engine, _rx, mut pipe, id) = started(&dir, project.path()).await;
+    let (engine, mut rx, mut pipe, id) = started(&dir, project.path()).await;
     engine.keep_going(&id, true).unwrap();
-    let ask = json!({ "outcome": "needs_you", "did": "Fixed the login page.", "result": "The login page works.", "not_done": "The docs are not written.", "ask": "Write the docs now?", "actions": ["Yes, write them", "Skip"] });
+    let ask = json!({ "outcome": "needs_you", "did": "Prepared the update.", "result": "The update is ready.",
+        "ask": "Autoriza enviar o Meta-Harness?", "actions": ["Autorizar envio", "Manter local"] });
     calls(&mut pipe, "q1", "wrap_up", ask).await;
-    answers_at(&mut pipe, "Login fixed.", true, 0.1).await;
-    let c = until(&engine, &id, |c| c.keep_going.as_ref().is_some_and(|k| k.waiting.is_some())).await;
-    assert_eq!(c.keep_going.unwrap().waiting.map(|w| w.why), Some("question".to_string()));
-    until_turns(&pipe, 2).await;
-    let sent = &turns(&pipe)[1];
-    assert!(sent.contains("did not answer your question in time") && sent.contains("\"Yes, write them\""), "{sent}");
-    let c = until(&engine, &id, |c| c.messages.len() >= 4).await;
+    answers_at(&mut pipe, "Waiting for approval.", true, 0.1).await;
+    until(&engine, &id, idle).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let c = engine.open(&id).unwrap();
     let reply = c.messages.iter().rev().find(|m| m.wrap_up.is_some()).unwrap();
-    assert_eq!(reply.wrap_up.as_ref().unwrap().answered.as_deref(), Some("Yes, write them"));
-    assert_eq!(c.keep_going.unwrap().answered, 1);
+    assert_eq!(reply.wrap_up.as_ref().unwrap().answered, None);
+    assert_eq!(turns(&pipe).len(), 1);
+    assert_eq!(halts(&mut rx), vec!["reason.keepGoing.asked"]);
     engine.shutdown();
 }
 
-/// Task 017, review: Keep going turned on after a closing question already waits gives the person the same ten minutes
-/// before Faber answers it for them.
 #[tokio::test]
-async fn keep_going_turned_on_after_a_closing_question_still_waits_before_answering_it() {
+async fn enabling_keep_going_does_not_resume_a_pending_closing_question() {
     let (dir, project) = (support::DataFolder::new(), support::work_folder());
     let (engine, _rx, mut pipe, id) = started(&dir, project.path()).await;
     let ask = json!({ "outcome": "needs_you", "did": "Fixed the login page.", "result": "The login page works.", "ask": "Write the docs now?", "actions": ["Yes", "Skip"] });
@@ -1651,11 +1634,9 @@ async fn keep_going_turned_on_after_a_closing_question_still_waits_before_answer
     answers_at(&mut pipe, "Login fixed.", true, 0.1).await;
     until(&engine, &id, idle).await;
     engine.keep_going(&id, true).unwrap();
-    let c = until(&engine, &id, |c| c.keep_going.as_ref().is_some_and(|k| k.waiting.is_some())).await;
-    assert_eq!(c.keep_going.unwrap().waiting.map(|w| w.why), Some("question".to_string()));
-    assert_eq!(turns(&pipe).len(), 1, "nothing is sent while the person may still answer");
-    until_turns(&pipe, 2).await;
-    assert!(turns(&pipe)[1].contains("\"Yes\""), "{:?}", turns(&pipe));
+    let c = until(&engine, &id, |c| c.keep_going.is_none()).await;
+    assert_eq!(c.messages.last().unwrap().wrap_up.as_ref().unwrap().answered, None);
+    assert_eq!(turns(&pipe).len(), 1);
     engine.shutdown();
 }
 
