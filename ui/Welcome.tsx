@@ -1,9 +1,8 @@
-import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from 'solid-js';
+import { createMemo, createResource, createSignal, For, type JSX, Match, Show, Switch } from 'solid-js';
 import { api, type AppState, type CliSession, type Project, type RunningItem, type Summary } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 
 import { CrashNote, MissingFolder } from './RecoveryNotes.tsx';
-import { greetingParts } from './greeting.ts';
 import { lang, t } from './i18n.ts';
 import { vendorName } from './models.ts';
 import { animateList } from './motion.ts';
@@ -34,15 +33,16 @@ export function since(ms: number, now = Date.now()): string {
   const days = Math.round((startOfDay(now) - startOfDay(ms)) / DAY);
   if (days === 0) return mins < 60 ? t('home.age.min', { n: mins }) : t('home.age.hour', { n: Math.floor(mins / 60) });
   if (days === 1) return new Intl.RelativeTimeFormat(lang(), { numeric: 'auto' }).format(-1, 'day');
-  if (days < 7) return new Intl.DateTimeFormat(lang(), { weekday: 'long' }).format(ms);
+  // The board says the weekday short, as people do: "terça", not "terça-feira".
+  if (days < 7) return new Intl.DateTimeFormat(lang(), { weekday: 'long' }).format(ms).replace(/-feira$/, '');
   return new Intl.DateTimeFormat(lang(), { day: 'numeric', month: 'short' }).format(ms);
 }
 
 export function Welcome(props: {
-  /** How the person asked to be called, if they did. */
-  name?: string;
   recent: Summary[];
   running: RunningItem[];
+  /** The conversations waiting for the person (running.ts `needsYouSet`). */
+  needs?: ReadonlySet<string>;
   projects: Project[];
   /** The project this new task works in, if one is open. */
   project?: Project;
@@ -51,6 +51,8 @@ export function Welcome(props: {
   onProjects?: () => void;
   onShowProject?: () => void;
   onOpen: (conversation: Summary) => void;
+  /** Opens the conversation on what its task changed. */
+  onReview?: (conversation: Summary) => void;
   /** In a project with an AI connected: its terminal sessions, asked for only when the person opens the list. */
   terminal?: { list: (projectId: string) => Promise<CliSession[]>; onPick: (projectId: string, session: CliSession) => void };
   uncleanExit?: import('./api.ts').AppState['uncleanExit'];
@@ -60,45 +62,29 @@ export function Welcome(props: {
   onRemoveProject?: (id: string) => void;
   children: JSX.Element;
 }) {
-  const title = () => {
-    if (props.project) return [props.project.name];
-    return props.name ? greetingParts(t('empty.chatTitleNamed', { name: props.name }), props.name) : [t('empty.chatTitle')];
-  };
-  const heading = createMemo(() => title().join('\n'));
+  const title = () => props.project?.name ?? t('empty.chatTitle');
   const candidates = createMemo(() => props.recent.filter((c) => c.area === 'project' && (!props.project || c.projectId === props.project.id)));
-  const rows = createMemo(() => pickUp(candidates(), props.running, props.project ? 3 : 5));
+  const rows = createMemo(() => pickUp(candidates(), props.running, props.project ? 4 : 5, props.needs));
   const live = (id: string) => props.running.find((item) => item.conversationId === id);
-  const attention = createMemo(() => props.project && (
-    rows().find((c) => live(c.id)?.state === 'needsYou') ||
-    candidates().find((c) => !c.archived && !live(c.id) && c.state === 'waiting')
-  ));
   const where = (c: Summary) => props.projects.find((p) => p.id === c.projectId)?.name ?? t('area.projects');
   const presentProject = () => (props.project && props.project.state !== 'missing' && props.project.state !== 'disconnected' ? props.project : undefined);
+  /** The project's current task, as the board puts it on top: the one waiting for the person, else the latest. */
+  const task = createMemo(() => (presentProject() ? rows()[0] : undefined));
+  const [server] = createResource(() => task()?.id, (id) => api.runAppStatus(id).then((view) => (view.phase === 'running' ? view.url : undefined)).catch(() => undefined));
+  const [more, setMore] = createSignal(false);
   return (
     <div class="welcome-grid" classList={{ project: !!props.project }} ref={animateList}>
       <div class="w-main" ref={animateList}>
         <CrashNote exit={props.uncleanExit} onDismiss={props.onDismissUncleanExit} onOpenLogs={props.onOpenLogFolder} />
-        <Show when={heading()} keyed>
+        <Show when={title()} keyed>
           {(_heading) => (
             <div class="home-heading">
               <Show when={!props.project}><Mark size={30} /></Show>
-              <h1 class="display hello">{title()[0]}<Show when={title()[1]}>{' '}<em>{title()[1]}</em></Show></h1>
+              <h1 class="display hello">{title()}</h1>
             </div>
           )}
         </Show>
-        <Show when={attention()}>{(c) => (
-          <section class="home-attention" aria-label={t('run.needsYou')}>
-            <Icon name="ask" small />
-            <div><strong>{c().title}</strong><p>{t('run.needsYou')}</p></div>
-            <button type="button" class="btn primary" onClick={() => props.onOpen(c())}>{t('side.openConversation')}</button>
-          </section>
-        )}</Show>
-        <Show when={props.project}>
-          <h2 class="home-section">{t('projects.newTask')}</h2>
-          <Show when={presentProject()}>{(p) =>
-            <p class="lead">{t(p().separateCopies !== false && !props.gitReason ? 'projects.newTaskCopy' : 'projects.chat.lead')}</p>
-          }</Show>
-        </Show>
+        <Show when={task()}>{(c) => <TaskCard conversation={c()} item={live(c().id)} needs={props.needs?.has(c().id)} preview={server()} onOpen={props.onOpen} onReview={props.onReview} />}</Show>
         <MissingFolder project={props.project} onFind={props.onFindProjectFolder} onRemove={props.onRemoveProject} />
         <Show when={presentProject() && props.gitReason}>
           {(reason) => (
@@ -110,43 +96,108 @@ export function Welcome(props: {
             </div>
           )}
         </Show>
-        {props.children}
+        <div class="new-task">
+          <Show when={props.project}>
+            <h2 class="home-section">{t('projects.newTask')}</h2>
+            <Show when={presentProject()}>{(p) =>
+              <p class="lead">{t(p().separateCopies !== false && !props.gitReason ? 'projects.newTaskCopy' : 'projects.chat.lead')}</p>
+            }</Show>
+          </Show>
+          {props.children}
+        </div>
         <Show when={presentProject()}>{(project) => (
           <section class="resume original-project" aria-labelledby="original-title">
             <h2 id="original-title">{t('projects.original')}</h2>
-            <button type="button" class="btn ghost original-folder p-meta" title={project().path} onClick={props.onShowProject}>
+            <button type="button" class="original-folder p-meta" title={project().path} onClick={props.onShowProject}>
               <Icon name="folder" small />
               <span class="original-text">
                 <span class="original-path">{project().path}</span>
                 <span class="original-line">{t(project().separateCopies !== false && !props.gitReason ? 'projects.originalKept' : 'projects.originalDirect')}</span>
               </span>
-              <span>{t('menu.openFolder')}</span><Icon name="right" small />
+              <span class="task-link">{t('menu.openFolder')}<Icon name="right" small /></span>
             </button>
           </section>
         )}</Show>
-        <Show when={rows().some((c) => c.id !== attention()?.id) || !props.project}>
-          <section class="resume home-resume" aria-labelledby="resume-title" ref={animateList}>
-            <header>
-              <h2 id="resume-title">{t(props.project ? 's1.pickUp' : 's1.recentProjects')}</h2>
-              <Show when={!props.project && props.onProjects}>
-                <button type="button" class="btn" onClick={props.onProjects}><Icon name="folder" small />{t('s1.openProjects')}</button>
-              </Show>
-            </header>
-            <For each={rows().filter((c) => c.id !== attention()?.id)}>
-              {(c) => <ResumeRow conversation={c} item={live(c.id)} where={props.project ? undefined : where(c)} onOpen={props.onOpen} />}
-            </For>
-          </section>
-        </Show>
         <Show when={!props.project}>
-          <Suggestions onSuggest={props.onSuggest} />
+          <section class="resume home-resume" aria-labelledby="resume-title" ref={animateList}>
+            <Show when={rows().length}>
+              <header>
+                <h2 id="resume-title">{t('s1.recentProjects')}</h2>
+                <Show when={props.onProjects}>
+                  <button type="button" class="btn" onClick={props.onProjects}><Icon name="folder" small />{t('s1.openProjects')}</button>
+                </Show>
+              </header>
+              <For each={rows()}>
+                {(c) => <ResumeRow conversation={c} item={live(c.id)} needs={props.needs?.has(c.id)} where={where(c)} onOpen={props.onOpen} />}
+              </For>
+            </Show>
+          </section>
+          {/* The first run has nothing to pick up yet: three starts for the composer instead. */}
+          <Show when={!rows().length}><Suggestions onSuggest={props.onSuggest} /></Show>
         </Show>
-        <Show when={presentProject()}>{(project) => <><ProjectResults projectId={project().id} summaries={props.recent} /><ProjectGoals projectId={project().id} /><ProjectMemory projectId={project().id} /></>}</Show>
-        {/* Keyed by the project, so another project's home never shows this one's sessions. */}
-        <Show when={props.terminal && presentProject()?.id} keyed>
-          {(id) => <FromTerminal list={() => props.terminal!.list(id)} onPick={(s) => props.terminal!.onPick(id, s)} />}
-        </Show>
+        <Show when={presentProject()}>{(project) => (
+          <details class="home-more" onToggle={(e) => setMore(e.currentTarget.open)}>
+            <summary>{t('home.more')}</summary>
+            <Show when={more()}>
+              <Show when={rows().length > 1}>
+                <section class="resume home-resume" aria-labelledby="resume-title" ref={animateList}>
+                  <header><h2 id="resume-title">{t('s1.pickUp')}</h2></header>
+                  <For each={rows().slice(1)}>
+                    {(c) => <ResumeRow conversation={c} item={live(c.id)} needs={props.needs?.has(c.id)} onOpen={props.onOpen} />}
+                  </For>
+                </section>
+              </Show>
+              <ProjectResults projectId={project().id} summaries={props.recent} />
+              <ProjectGoals projectId={project().id} />
+              <ProjectMemory projectId={project().id} />
+              {/* Keyed by the project, so another project's home never shows this one's sessions. */}
+              <Show when={props.terminal && project().id} keyed>
+                {(id) => <FromTerminal list={() => props.terminal!.list(id)} onPick={(s) => props.terminal!.onPick(id, s)} />}
+              </Show>
+            </Show>
+          </details>
+        )}</Show>
       </div>
     </div>
+  );
+}
+
+/** The project's current task, as a card: what it is, where it stands, a way in, and the preview when its server runs. */
+function TaskCard(props: {
+  conversation: Summary;
+  item?: RunningItem;
+  needs?: boolean;
+  /** The address of the task's running server, if it has one. */
+  preview?: string;
+  onOpen: (conversation: Summary) => void;
+  onReview?: (conversation: Summary) => void;
+}) {
+  const waiting = () => props.needs || props.item?.state === 'needsYou' || (!props.item && props.conversation.state === 'waiting');
+  const working = () => !!props.item && !waiting();
+  const state = () => (waiting() ? t('home.task.needs') : working() ? t('home.task.running') : t('home.task.ready'));
+  return (
+    <section class="project-task" aria-label={t('home.task.label')}>
+      <div class="task-top">
+        <span class="task-mark" classList={{ needs: waiting() }}>
+          <Icon name={working() ? 'play' : 'pr'} />
+        </span>
+        <div class="task-text">
+          <strong>{props.conversation.title}</strong>
+          <span class="task-state" classList={{ needs: waiting() }}>{state()}</span>
+          <Show when={props.conversation.branch}>{(branch) => <code>{branch()}</code>}</Show>
+        </div>
+        <button type="button" class="btn primary" onClick={() => (props.conversation.branch && props.onReview ? props.onReview : props.onOpen)(props.conversation)}>
+          <Show when={props.conversation.branch} fallback={t('side.openConversation')}><Icon name="diff" />{t('home.task.review')}</Show>
+        </button>
+      </div>
+      <Show when={props.preview}>{(url) => (
+        <div class="task-server">
+          <span class="task-play"><Icon name="play" small /></span>
+          <span>{t('home.task.server')}</span>
+          <button type="button" class="task-link" onClick={() => void api.openLink(url())}><Icon name="globe" small />{t('home.task.preview')}<Icon name="right" small /></button>
+        </div>
+      )}</Show>
+    </section>
   );
 }
 
@@ -219,25 +270,28 @@ function Suggestions(props: { onSuggest: (text: string) => void }) {
 
 /** One conversation to pick up: its title, and under it where it is (unless the screen already says) and when, or what it
  * is doing now. Shared by the homes. */
-export function ResumeRow(props: { conversation: Summary; item?: RunningItem; where?: string; onOpen: (conversation: Summary) => void }) {
-  const state = () => props.item?.state === 'needsYou' ? 'waiting' : props.item ? 'working' : props.conversation.state;
+export function ResumeRow(props: { conversation: Summary; item?: RunningItem; /** Waiting for the person, as the one set says (running.ts `needsYouSet`). */ needs?: boolean; where?: string; onOpen: (conversation: Summary) => void }) {
+  const state = () => props.needs || props.item?.state === 'needsYou' ? 'waiting' : props.item ? 'working' : props.conversation.state;
   const stateText = () => {
     switch (state()) {
-      case 'working': return props.item && isWaiting(props.item) ? t('run.waitingCount', { n: 1 }) : t('side.running');
-      case 'concluded': return t('run.done');
-      case 'waiting': return t('run.needsYou');
+      case 'working': return props.item && isWaiting(props.item) ? t('run.waitingCount', { n: 1 }) : t('home.state.running');
+      case 'concluded': return t('home.state.done');
+      case 'waiting': return t('home.state.needs');
       default: return stateWords(state());
     }
   };
   return (
-    <button type="button" class="rrow home-resume-row" classList={{ ask: state() === 'waiting' }} onClick={() => props.onOpen(props.conversation)}>
+    <button type="button" class="rrow home-resume-row" classList={{ needs: state() === 'waiting' }} onClick={() => props.onOpen(props.conversation)}>
       <span class="resume-mark"><Show when={stateText()}>
-        <Show when={state() !== 'working'} fallback={<i class="activity-dot" aria-hidden="true" />}><StateGlyph state={stateKind(state()!)} small /></Show>
+        <Switch fallback={<StateGlyph state={stateKind(state()!)} small />}>
+          <Match when={state() === 'working'}><i class="activity-dot" aria-hidden="true" /></Match>
+          <Match when={state() === 'concluded'}><span class="st st-concluded" aria-hidden="true"><Icon name="check" small /></span></Match>
+        </Switch>
       </Show></span>
       <span class="t">{props.conversation.title}</span>
       <span class="s">
-        {props.where ? `${props.where} · ` : ''}{since(props.conversation.updatedAt)}
-        <Show when={stateText()}>{(words) => <span class="resume-state">· {words()}</span>}</Show>
+        <span>{props.where ? `${props.where} · ` : ''}{since(props.conversation.updatedAt)}</span>
+        <Show when={stateText()}>{(words) => <><span aria-hidden="true">·</span><span class="resume-state">{words()}</span></>}</Show>
       </span>
     </button>
   );

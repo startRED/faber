@@ -61,7 +61,7 @@
       "r-pill": "999px",
       "r-stage": "14px",
       "stage-inset": "8px",
-      "stage-shadow": "inset 0 1px 0 rgba(255,255,255,.05),0 0 0 1px var(--line),0 20px 50px -20px rgba(0,0,0,.9)",
+      "stage-shadow": "0 0 0 1px var(--line)",
       "card-bg": "var(--s2)",
       "card-shadow": "inset 0 1px 0 rgba(255,255,255,.045),0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.45)",
       "lift-shadow": "inset 0 1px 0 rgba(255,255,255,.055),0 0 0 1px var(--line-2),0 12px 28px -12px rgba(0,0,0,.75)",

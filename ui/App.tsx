@@ -28,7 +28,7 @@ import {
   stricterPick,
   STOPS,
 } from './api.ts';
-import { inOrder, refreshed, saveAndApply, watchSystem, windowHidden } from './appearance.ts';
+import { appliedLook, inOrder, refreshed, saveAndApply, watchSystem, windowHidden } from './appearance.ts';
 import { useClock } from './clock.ts';
 import { tickWhile } from './foot.ts';
 import { Composer, keepRefusedDraft, type Draft } from './Composer.tsx';
@@ -48,7 +48,7 @@ import { homeHints } from './idle.ts';
 import { createFileDrop } from './drop.ts';
 import { Grip } from './Grip.tsx';
 import { createWindowWidth, dockable, fit, isWide, type Kind, limitsOf, paneUsual, savedWidths, SIDE, STAGE_ROOMY, widthClass } from './layout.ts';
-import { Lockup } from './Mark.tsx';
+import { Mark } from './Mark.tsx';
 import { isFirstInstall, newestId, NOTES, type Note, whatsNew } from './notes.ts';
 import { autoDecision, availableChoice, modelOptions, noteReplied, vendorName } from './models.ts';
 import { animateDetails, animateList, keepForExit, leaveColumn, watchMotion } from './motion.ts';
@@ -67,7 +67,7 @@ import { setExtensionMode } from './Extensions.tsx';
 import { openedFile, showFile } from './fileref.ts';
 import { answered, btw, heardAsides, openedAside, showAside } from './QuickQuestion.tsx';
 import { agentSteps, helperNumbers, helpersAtWork } from './worklog.ts';
-import { createAutoOpen, doneCards, isWaiting, openPlace, paneMayOpen, type Place, placeOfRunning, shownRunning, stopOffered, store, waitingKeys } from './running.ts';
+import { createAutoOpen, doneCards, isWaiting, needsYouSet, openPlace, paneMayOpen, type Place, placeOfRunning, shownRunning, stopOffered, store, waitingKeys } from './running.ts';
 import { type Keep, type Section, SECTION_NAMES, Settings } from './Settings.tsx';
 import { Setup } from './Setup.tsx';
 import { firstPatch, setupPatch, shouldOpenSetup } from './setup.ts';
@@ -566,7 +566,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const workingCount = createMemo(() => items().filter((i) => i.state === 'working' && !isWaiting(i)).length);
   // Every live turn, waiting ones too: a stricter save stops them all.
   const liveTurns = () => items().length;
-  const needing = () => new Set([...items().filter((i) => i.state === 'needsYou').map((i) => i.conversationId), ...agentAsks().map((a) => a.conversation)]).size;
+  // The one set of conversations waiting for the person: the tray, the pills, the rows, the home lists and the palette all read it.
+  const needSet = createMemo(() => needsYouSet(state().conversations, items(), agentAsks().map((a) => a.conversation)));
+  const needing = () => needSet().size;
   const allWaitingKeys = () => [...waitingKeys(items()), ...agentAsks().map((a) => `agent-ask:${a.id}`)];
   // A run that ended while nobody looked stays a done card in the column and a dot on its sidebar row (task 016) until the person
   // sees the conversation: its thread loaded on the stage (not under Settings, the setup or the first run) of a window they can
@@ -1217,6 +1219,16 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     closeSettings();
     closeSide(false);
     void go(openPlace(place(), c));
+  };
+  // The palette's "…do projeto…" actions: the project's latest task, opened on what it changed or on its terminal. A project
+  // with no task yet opens its home, where the first one starts.
+  const openProjectTask = (projectId: string, pane: 'changes' | 'terminal') => {
+    const latest = state().conversations.filter((c) => c.projectId === projectId && !c.archived && !c.reason).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    closeSettings();
+    closeSide(false);
+    if (!latest) return void fresh({ area: 'project', projectId });
+    if (pane === 'changes') panes[latest.id] = 'changes';
+    void go(openPlace(place(), latest)).then(() => { if (pane === 'terminal') openTerminalTab(); });
   };
   // A row of the running column: the area, the project and the conversation change together, so the crumb, the sidebar,
   // the composer and the next send all point at the same place. A conversation that is gone does nothing.
@@ -2433,7 +2445,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       {/* The title bar is the window's title bar: empty space drags the window, double click maximizes. */}
       <header class="top" classList={{ mac }} data-tauri-drag-region>
         <span class="brand" data-tauri-drag-region>
-          <Lockup height={18} />
+          <Mark size={17} /><b>{t('brand.name')}</b>
         </span>
         <Show when={!step() && !setupOpen() && !settingsOpen() && !notesOpen()}>
           <button
@@ -2644,6 +2656,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                 onRestart={restartForUpdate}
                 runningCount={workingCount()}
                 attentionCount={needing()}
+                needs={needSet()}
                 onRunning={openRunningList}
                 onPalette={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: SHORTCUTS.palette.ctrl, ctrlKey: !mac, metaKey: mac, cancelable: true }))}
                 // A Skip on the account cards means "later": with one AI connected, the sidebar offers the other until the cards
@@ -2692,7 +2705,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               <button class="scrim" tabindex="-1" aria-label={t('side.hide')} onClick={() => closeSide()} />
             </Show>
             <main class="main" classList={{ covered: catalogOpen() }} inert={sideOverlay()}>
-              <div class="topbar" classList={{ bare: newChat() }} inert={trapped()}>
+              {/* A new conversation has no top bar, as the boards draw it: what it held (the running pills) is the tray at the foot of the sidebar. */}
+              <Show when={!newChat()}>
+              <div class="topbar" inert={trapped()}>
                 <Show when={workingContext()}>{(context) => <span class="working-context" title={context()}><Icon name={current()?.copy?.branch ? 'branch' : 'folder'} small /><span>{context()}</span><Show when={current()?.copy}><span class="working-copy">{t('top.separateCopy')}</span></Show></span>}</Show>
                 <div class="right">
                   <Show when={current()?.id === place().id ? current() && contextOf(current()!) : undefined}>{(fill) => (
@@ -2774,6 +2789,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                   </button>
                 </div>
               </div>
+              </Show>
               <div class="work" classList={{ under: colShown() && !docked() }} ref={(el) => { work = el; animateList(el); }}>
                 <Show when={closingPrivate()}><p class="note" role="status">{t('feedback.openingConversation')}</p></Show>
                 <Show when={temporary() && !state().vendors.length}>
@@ -2784,7 +2800,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                   when={needsProject()}
                   fallback={
                     <>
-                      <Show when={newChat()}>
+                      {/* Dark Room's homes are still, as the boards draw them (2-04, 2-05): no beam, no hole, no dust. The other looks keep the effects of their own. */}
+                      <Show when={newChat() && appliedLook()?.appearance.base !== 'sala'}>
                         {/* The effects of the look sit behind the greeting; dust keeps clear of the text and the composer. */}
                         <Ambient variant={area() === 'project' ? 'project' : 'chat'} vendors={state().vendors} avoid={() => [...work!.querySelectorAll('.hello, .lead, .composer, .try, .resume')]} />
                         {/* A project's new conversation is a work screen: no beam, and in Dark Room the black hole sits behind its column. */}
@@ -2887,14 +2904,15 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                         >
                           <Welcome
                             recent={state().conversations.filter((c) => !c.reason)}
-                            name={state().settings.userName}
                             running={items()}
+                            needs={needSet()}
                             projects={state().projects}
                             project={area() === 'project' ? project() : undefined}
                             onSuggest={(text) => fill?.(text)}
                             onProjects={() => switchArea('project')}
                             onShowProject={() => { const id = projectId(); if (id) void api.showProject(id).catch(fail); }}
                             onOpen={openSummary}
+                            onReview={(c) => { panes[c.id] = 'changes'; openSummary(c); }}
                             terminal={terminalHere() ? fromTerminal : undefined}
                             uncleanExit={state().uncleanExit}
                             gitReason={state().gitReason}
@@ -2960,6 +2978,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                     projects={state().projects}
                     recent={state().conversations.filter((c) => !c.reason)}
                     running={items()}
+                    needs={needSet()}
                     onOpen={openSummary}
                     onAdd={() => void addProject().catch(fail)}
                     onOpened={openProjects}
@@ -3008,13 +3027,15 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         onSettings={(at) => (settingsOpen() ? (closeSettings(), queueMicrotask(() => openSettings(at))) : openSettings(at))}
         onRunning={() => (closeSettings(), toggleColumn())}
         onAddProject={() => (closeSettings(), void addProject().catch(fail))}
-        needsYou={(c) => !c.archived && (agentAsks().some((a) => a.conversation === c.id) || (items().find((i) => i.conversationId === c.id)?.state ?? (c.state === 'waiting' ? 'needsYou' : '')) === 'needsYou')}
+        needsYou={(c) => !c.archived && needSet().has(c.id)}
         // The rows below exist only while the same key would act (see the key handler above).
         sidebarOpen={narrow() ? sideOverlay() : !focus() && !folded()}
         onSidebar={paletteShell() ? toggleSidebar : undefined}
         onBrowser={paletteShell() && !catalogOpen() && canBrowse() ? () => void toggleSite() : undefined}
         onChanges={paletteShell() && !catalogOpen() && current()?.id === place().id && hasChanges() ? toggleChanges : undefined}
         onTerminal={paletteShell() && !catalogOpen() && current()?.id === place().id && current()?.area === 'project' ? openTerminalTab : undefined}
+        onProjectChanges={(id) => openProjectTask(id, 'changes')}
+        onProjectTerminal={(id) => openProjectTask(id, 'terminal')}
         onModel={paletteShell() && !catalogOpen() && !trapped() && !sideOverlay() && modelChip() ? () => openModelMenu() : undefined}
       />
       <Shortcuts enabled={!step() && !setupOpen() && !tourOpen() && !notesOpen()} />

@@ -13,11 +13,6 @@ const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 /** A key press on the window; false means the page stopped the browser's own action. */
 const press = (init: KeyboardEventInit, to: EventTarget = window) => to.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
 const ctrlK = () => press({ key: 'k', ctrlKey: true });
-/** "More" is a row like the others: it opens the rest of the empty box and keeps the box. */
-const more = async () => {
-  [...document.querySelectorAll<HTMLElement>('.pal-row')].find((r) => r.querySelector('.pal-t')!.textContent === t('palette.more'))!.click();
-  await settle();
-};
 
 const names = ['Plan the trip', 'Café menu', 'Fix the login', 'Tax papers', 'Garden notes', 'Old idea'];
 const conversations: Summary[] = names.map((title, i) => ({
@@ -56,6 +51,9 @@ function mount(root: HTMLElement, calls: string[], enabled: () => boolean = () =
         get onBrowser() { return open() ? () => calls.push('browser') : undefined; },
         get onChanges() { return open() ? () => calls.push('changes') : undefined; },
         get onModel() { return open() ? () => calls.push('model') : undefined; },
+        // Without an open conversation the same two actions ask which project.
+        onProjectChanges: (id) => calls.push(`project changes ${id}`),
+        onProjectTerminal: (id) => calls.push(`project terminal ${id}`),
       });
     },
     root,
@@ -104,21 +102,34 @@ check('palette: Ctrl+K opens one box (actions, recent conversations, Settings pa
     equal(document.querySelector('.pal')?.getAttribute('role'), 'dialog');
     const empty = options();
     equal(empty[0], t('side.new'), 'the actions come first, a new conversation at the top');
-    equal(empty.indexOf(t('palette.more')), 6, 'six actions, then More');
-    equal(empty.includes(t('run.toggle')), false, 'the rest of what the shell does waits behind More');
-    const first = empty.indexOf(names[0]!);
-    deepEqual(empty.slice(first, first + 3), names.slice(0, 3), 'then the latest three conversations, newest first');
+    deepEqual(empty.slice(0, 4), [t('side.new'), t('palette.projectChanges'), t('palette.terminal'), t('side.hide')], 'the actions that work from anywhere: with no conversation open, changes and terminal ask for a project');
+    equal(empty.includes(t('run.toggle')), false, 'the rest of what the shell does waits behind ">"');
+    const first = empty.indexOf(names[1]!);
+    deepEqual(empty.slice(first, first + 3), [names[1], names[0], names[2]], 'then three conversations, the one waiting for the person first, the rest newest first');
     equal(empty.includes(names[3]!), false, 'and no older one');
-    equal(empty.length - first - 3, 3, 'then three pages of Settings');
+    deepEqual(empty.slice(first + 3), [t('set.kindTheme'), t('set.subscriptions')], 'then the two pages of Settings people look for');
     deepEqual([...document.querySelectorAll('.pal-head')].map((h) => h.textContent), [t('palette.actions'), t('palette.conversations'), t('set.label')]);
-    // Nothing is lost: More shows the rest in the same box, and typing finds it without More.
-    await more();
+    // Nothing is lost: ">" lists every command, and typing finds all the rest.
+    type('>');
     const all = options();
-    ok(all.includes(t('run.toggle')) && all.includes(t('palette.goArea', { area: t('area.catalog') })), 'More shows the rest of what the shell does');
-    equal(all.includes(t('palette.more')), false, 'and goes away');
-    deepEqual(all.slice(all.indexOf(names[0]!), all.indexOf(names[0]!) + 5), names.slice(0, 5), 'the latest five conversations, newest first');
-    for (const page of [t('set.general'), t('set.appearance'), t('set.subscriptions'), t('set.nav.access'), t('set.nav.browser'), t('set.projects'), t('set.nav.notifications'), t('set.privacy')]) ok(all.includes(page), `${page} is a row`);
-    equal(document.querySelector('.pal-scrim') !== null, true, 'More keeps the box open');
+    ok(all.includes(t('run.toggle')) && all.includes(t('palette.goArea', { area: t('area.catalog') })), '">" shows every command');
+    equal(all.includes(names[0]!), false, 'and only commands');
+    type('> catal');
+    deepEqual(options(), [t('palette.goArea', { area: t('area.catalog') })], 'a word after ">" ranks the commands');
+    type('');
+    equal(document.querySelector('.pal-scrim') !== null, true, 'the box stays open');
+    // One of the two "…do projeto…" actions asks which project, then does it there.
+    [...document.querySelectorAll<HTMLElement>('.pal-row')].find((r) => r.querySelector('.pal-t')!.textContent === t('palette.projectChanges'))!.click();
+    await settle();
+    deepEqual(options(), ['Garden app'], 'the box now lists the projects');
+    equal(document.querySelector('.pal-scrim') !== null, true, 'and stays open');
+    press({ key: 'Enter' }, box()!);
+    await settle(300);
+    deepEqual(calls, ['project changes p1'], 'the project is the one the action runs in');
+    calls.length = 0;
+    equal(document.querySelector('.pal-scrim'), null, 'the box closes');
+    ctrlK();
+    await settle();
     // Typing ranks over both areas, the projects and the actions.
     type('garden');
     deepEqual(options(), ['Garden app', 'Garden notes', 'Fix the login']);
@@ -199,21 +210,22 @@ check('palette: a row shows its key or where it lives, a waiting conversation is
     equal(getComputedStyle(sheet).backgroundColor, getComputedStyle(probe).backgroundColor, 'it sits on the first surface');
     probe.remove();
     equal(box()!.placeholder, t('palette.placeholder'));
-    equal(Math.round(row(t('side.new'))!.getBoundingClientRect().height), 36, 'a row is 36 px high');
+    equal(Math.round(row(t('side.new'))!.getBoundingClientRect().height), 34, 'a row is 34 px high, as the board draws it');
     equal(hint(t('side.new'))?.textContent, keysOf('new'), 'an action shows the key that runs it without the box');
     equal(hint(t('side.hide'))?.textContent, keysOf('focus'));
-    await more();
+    type('>');
     equal(hint(t('side.addProject')), null, 'an action without a key shows none');
-    equal(hint('Café menu')?.textContent, `${t('area.chat')} · ${t('run.needsYou')}`);
+    type('');
+    equal(hint('Café menu')?.textContent, t('home.state.needs'), 'a chat names no place, only that it waits');
     ok(hint('Café menu')!.classList.contains('need'), 'a conversation that waits for the person says so in amber');
     equal(hint('Fix the login')?.textContent, 'Garden app', 'a project conversation names its project');
     equal(hint('Fix the login')!.classList.contains('need'), false);
     for (const gone of [t('site.browser'), t('changes.title'), t('palette.model')]) equal(row(gone), undefined, `${gone} is not offered without a conversation that has it`);
     const foot = () => document.querySelector('.pal-foot')!.textContent!;
-    ok(foot().includes(t('palette.navigate')) && foot().endsWith(t('side.new')), 'the foot names the row Enter runs');
+    ok(foot().includes(t('palette.navigate')) && foot().includes(t('side.new')) && foot().endsWith(t('palette.modes')), 'the foot names the row Enter runs, and the one prefix');
     press({ key: 'ArrowDown' }, box()!);
-    ok(foot().endsWith(t('side.hide')), 'and follows the choice');
-    type('ctrl');
+    ok(foot().includes(t('palette.projectChanges')), 'and follows the choice');
+    type('?');
     equal(options().length, 0, 'the keys are not searched');
     equal(document.querySelector('.pal-foot'), null, 'with nothing found there is nothing for Enter to do');
     type(t('side.hide'));

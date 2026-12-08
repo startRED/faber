@@ -13,7 +13,7 @@ There are three themes. Sala escura is the default.
 
 | Theme (English name) | What it looks like |
 | :--- | :--- |
-| Sala escura (Dark Room) | Black and white with strong contrast and a projector light on the new conversation |
+| Sala escura (Dark Room) | Black and white with strong contrast, still homes |
 | Oficina (Workshop) | Warm graphite, book-serif headings, chalk-blue details and a slow loom effect |
 | Bancada (Workbench) | Dark olive, narrow headings, mint details and a flow line from idea to proof |
 
@@ -143,10 +143,11 @@ Every control, text size and timing comes from a short list of tokens in `ui/sty
 accident. `tests/ui/grammar.check.ts` reads the real stylesheet and fails on a break.
 
 - **Control heights:** `--h-sm` 28 px (chips, pills, the plus, the rename field, small icons), `--h-md` 32 px (buttons,
-  selects, fields, the segmented control, the send button, sidebar rows) and `--h-lg` 40 px (the big button, the new
-  conversation button, the bottom bars of overlays). No button, select, chip, input or segmented control has a height
-  of its own. A row that scales with density adds `2px * var(--dens)` to a token.
-- **Text sizes:** only the `--fs-*` tokens above; a size that is not a token is written in `em` of its parent.
+  selects, fields, the segmented control, the send button, sidebar rows), `--h-lg` 40 px (the big button, the bottom bars
+  of overlays), `--h-nav` 36 px (the sidebar's new conversation button) and `--h-xl` 44 px (the palette's search row). No
+  button, select, chip, input or segmented control has a height of its own. A row that scales with density adds `2px * var(--dens)` to a token.
+- **Text sizes:** only the `--fs-*` tokens above and the board's half steps (`--fs-cap`, `-label`, `-note`, `-body`,
+  `-title`, `-home`, `-home-project`), each a ratio of a token, so the theme and the text-size setting still move it. Any other size is `em` of its parent.
 - **Timing:** `--dur-fast`, `--dur-ui`, `--dur-exit` and the two travel durations come with the curves `--ease`,
   `--ease-io`, `--ease-in` and `--ease-spring`. A transition or animation never writes a literal duration or curve.
   Scenes that loop or play once on the home (the wake, the blinking caret, the weave and the drift of the effects) use
@@ -196,32 +197,31 @@ app, or another process's window covers its whole monitor (a borderless game). F
   window is hidden (`html.hidden-win` sets `animation-play-state: paused`); the effects also stop while another app has the
   focus (`html.away-win`), and they are gone with reduced or no motion.
 - Slow ambient loops step on a shared 1 s beat (`steps()`) instead of drawing 60 frames a second: idle CPU follows the
-  frames per second, not what changes in them. Dark Room's idle home costs about 10% of one core against 49% before.
+  frames per second, not what changes in them.
 - The Projects home is a place to work, like a terminal: it has no beam, dust or drifting light. Its loom runs slower
   and its flow line reads "Your goal". A look with no effect of its own gets a faint drifting light when the ambient
   switch is on.
 - The empty composer idles (`ui/Ghost.tsx`): a blinking typing bar and a hint that changes every 8 s. It renders
   nothing while the field has text or focus, with reduced or no motion, or while the window is hidden; the plain
   placeholder stays underneath for assistive technology.
-  - **Dark Room:** a static projector beam, a glow that breathes every 7 s and 72 dust grains (CSS shadows) that fade
-    out near any text block. A timer sets the opacity of the glow and the three dust layers ten times a second, which
+  - **Dark Room:** none on the homes (boards 2-04, 2-05); its projector beam, a glow that breathes every 7 s and 72 dust grains (CSS shadows) that fade
+    out near any text block are not mounted there. A timer sets the opacity of the glow and the three dust layers ten times a second, which
     the compositor alone applies; as CSS animations they made a 240 Hz screen composite the stage on every frame.
   - **Workshop:** a loom at the bottom right whose shuttle crosses every 9 s, and paper grain.
   - **Workbench:** a flow line at the top right reading "Your idea → Claude and Codex → Done, with proof". It names only
     the vendors that are connected.
-- The first screen of a project (where a new session starts) in Dark Room also shows a black hole drawn in monospace
-  characters on one canvas (ui/Hole.tsx, --amb-hole and --hole-colors): the whole shadow, centred in the room from 150 px right of the column with its arc clear of every edge (14% to 22% of the height), an amber disk sweeping in from the lower left that reaches 3.6 radii and fades from 2.6, so the scene keeps to the room beside the column instead of filling the stage,
-  with fibres that turn faster near the hole, the far side of the disk bent over the top as a cool arc, a photon ring, a
-  dim glow, a small planet below it and stars. It has no hard edge beside the column of words: behind the column and for 40 px right of its edge it keeps 6% of its light (so the end of the composer and of the rules sits on the faint part with a clear gap), comes up to full
-  at 300 px right of it and dims the hole a little more within 320 px, across the
-  whole height, so words that scroll in the column always sit on the same veil. The veil follows the edge of the words, not only the window: when the column's words change (a list opens, a longer name shows) it is laid again, once a frame at most and only when that edge moved. The project screens show no beam of light. With less than 400 px of room it does not show or run.
-  Ten times a second it works out again only the cells the hole can reach and repaints those that changed; stars
-  twinkle every 700 ms and now and then one shoots across. A click on an empty spot sends a ring of the accent for
-  1.3 s. It stops when the window is hidden or unfocused; reduced or no motion draws one still frame and no ripple.
-  It opens with an entrance of about 2.8 s, once per new session, only with full motion in a shown, focused window:
-  Curioso rises from behind his ledge and leans toward the hole, a spark leaves his eyes and flies a curve into the
-  shadow, and the scene lights up from there outward, each character scrambling in the accent for 240 ms before it
-  settles. Losing focus or hiding the window ends it at once.
+- A project's first screen can also show a black hole drawn in monospace characters on one canvas (`ui/Hole.tsx`, `--amb-hole`
+  and `--hole-colors`). Dark Room's homes are still, as boards 2-04 and 2-05 draw them, so it shows only for a look that
+  sets `--amb-hole` on another base. It sits in the room beside the column (centred from 150 px right of it, its arc clear
+  of every edge): an amber disk, fibres that turn faster near the hole, a photon ring, a dim glow, a small planet and
+  stars. A veil keeps 6% of its light behind the column and 40 px right of its edge, rising to full at 300 px, and follows
+  the edge of the words when they change (once a frame at most). With less than 400 px of room it does not show or run.
+  Ten times a second it repaints only the cells that changed; stars twinkle every 700 ms and now and then one shoots
+  across. A click on an empty spot sends a ring of the accent for 1.3 s. It stops when the window is hidden or
+  unfocused; reduced or no motion draws one still frame and no ripple. It opens once per new session, only with full
+  motion in a shown, focused window, with an entrance of about 2.8 s: Curioso rises from behind his ledge and leans
+  toward the hole, a spark leaves his eyes into the shadow, and the scene lights up from there outward, each character
+  scrambling in the accent for 240 ms before it settles. Losing focus or hiding the window ends it at once.
 - The texture switch controls grain and the dot grid. The glow switch controls the focus light and the amber light,
   which exist only in Dark Room and Cobalt; the other themes use borders.
 

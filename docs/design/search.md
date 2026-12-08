@@ -42,22 +42,27 @@ query replaces the waiter and cancels the running scan between files. No index f
 
 ## Search and commands, and find
 
-- **Ctrl+K** opens one box over everything, centred sideways and set in the upper third so it does not jump as the results
-  change. It is a 640 px sheet on `--s1` with the lift shadow and 8 px of padding. It fades in with `--dur-ui` without
+- **Ctrl+K** opens one box over everything, centred sideways and set 90 px under the title bar (135 px from the top of the
+  window) so it does not jump as the results change. It is a 640 px sheet, at most 567 px high, on `--s1` with the lift
+  shadow and 8 px of padding. It fades in with `--dur-ui` without
   changing size and leaves faster with `--dur-exit`; behind it the screen dims with a veil of its own colour, never a
   blur (only the sidebar scrim blurs). It is a modal dialog: focus goes to its box, Tab stays inside (`ui/focus.ts`), Esc
   or a click outside closes it and gives focus back, and the shortcuts of the screen underneath wait. The box is the
-  shared search field (`.field.search`), taller (`--h-lg` in a 48 px row), with no ring or fill of its own and the words
-  "Search everything"; a hairline separates it from the list.
-- Rows are 36 px with a 16 px icon and the name in the first ink; the chosen one sits on `--s2` with a 10 px radius and
-  changes at once, no travel. At the right an action prints its key from `ui/keys.ts` (the search does not read keys); a
+  shared search field (`.field.search`), taller (`--h-xl`, 44 px), with a 15 px icon, no ring or fill of its own and the
+  words "Search everything" in the second ink; a hairline separates it from the list.
+- Rows are 34 px (2 px apart) with a 15 px icon and the name in the first ink; the chosen one sits on `--s3` with an 8 px
+  radius, its name a little heavier, and changes at once, no travel. At the right an action prints its key from `ui/keys.ts` (the search does not read keys); a
   conversation names its project or area, and one that waits for the person adds "Needs you", in amber with the speech
-  bubble; a row without a key or a place shows nothing. Rows of one kind sit under one quiet heading: "Actions",
-  "Conversations", "Settings", "Projects". Empty, it lists the actions, the five latest conversations and every page of
-  Settings; typing ranks all of them and the projects together, eight rows at most, the kind of the best match first.
+  bubble; a row without a key or a place shows nothing. Rows of one kind sit under one quiet heading (26 px, or 34 px with
+  8 px of air above when it follows rows): "Actions", "Conversations", "Settings", "Projects". Empty, it lists what the
+  board lists: the actions that work from anywhere, the three conversations that wait for the person first, then the newest,
+  and the two pages of Settings people look for (the theme and the AI and models page). Typing ranks every action,
+  conversation, page of Settings and project together, eight rows at most, the kind of the best match first.
 - The actions are the ones the shell already has: new conversation, Faber's browser, the changes and the model menu of
   the open conversation (each only while its own key would act), hide or show the sidebar, go to Chat, Projects or
-  Catalog, Settings, the running column, add a project and the list of shortcuts. The box has no prefix modes: the
+  Catalog, Settings, the running column, add a project and the list of shortcuts. "View the project's changes…" and "Open
+  the project's terminal…" work from anywhere: with a project conversation on screen they act on it, elsewhere they ask
+  which project and open its latest task on the changes or on a terminal (a project with no task opens its home). The box has no prefix modes: the
   board's "> commands" and "@ files" hints are left out because nothing answers them.
 - A foot row repeats the keys: the arrows navigate, Enter runs the chosen row, whose name follows. With nothing found the
   foot leaves. It stays for its own exit, then leaves the page without a second list-exit copy over the conversation.

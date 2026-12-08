@@ -59,7 +59,7 @@ check('grammar: a row or a button does not brighten on hover, and only the scrim
 const HEIGHTS: [string, string][] = [
   ['.btn', '--h-md'], ['.btn.big', '--h-lg'], ['.ap-bar .btn', '--h-lg'], ['.iconbtn', '--h-md'], ['.chip', '--h-sm'], ['.chip.choose', '--h-sm'],
   ['.pill', '--h-sm'], ['.send', '--h-md'], ['.seg-ctl', '--h-md'], ['.field', '--h-md'], ['.field.sm', '--h-sm'], ['.field.hex', '--h-sm'],
-  ['.newchat', '--h-lg'], ['.run-btn', '--h-md'], ['.plus', '--h-sm'], ['.toast button', '--h-sm'], ['.dot', '--h-sm'], ['.lt', '--h-sm'],
+  ['.newchat', '--h-nav'], ['.run-btn', '--h-md'], ['.plus', '--h-sm'], ['.toast button', '--h-sm'], ['.dot', '--h-sm'], ['.lt', '--h-sm'],
   ['.item', '--h-sm'], ['.nav .item', '--h-md'], ['.area', '--h-md'],
 ];
 
@@ -119,13 +119,13 @@ check('grammar: the catalog switch stays centred on the quick action after its h
   });
 });
 
-check('grammar: the controls drawn on the page are 28, 32 or 40 px high, and the ones side by side line up', () => {
+check('grammar: the controls drawn on the page are 28, 32, 36 or 40 px high, and the ones side by side line up', () => {
   const sizes: [string, number][] = [
     ['<button class="btn">Go</button>', 32], ['<button class="btn big">Go</button>', 40], ['<button class="btn primary">Go</button>', 32],
     ['<button class="iconbtn">x</button>', 32], ['<span class="chip">Chip</span>', 28], ['<span class="chip choose"><select><option>One</option></select></span>', 28],
     ['<select class="pill"><option>One</option></select>', 28], ['<button class="send">Send</button>', 32],
     ['<div class="seg-ctl"><button>A</button><button aria-pressed="true">B</button></div>', 32], ['<input class="field">', 32],
-    ['<input class="field sm">', 28], ['<label class="field search"><input type="search"></label>', 32], ['<button class="newchat">New</button>', 40],
+    ['<input class="field sm">', 28], ['<label class="field search"><input type="search"></label>', 32], ['<button class="newchat">New</button>', 36],
     ['<div class="run-btn"><span class="seg">1</span></div>', 32], ['<button class="plus">+</button>', 28],
   ];
   for (const [html, height] of sizes) {

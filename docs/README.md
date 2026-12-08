@@ -90,6 +90,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/living-views.md](design/living-views.md) | The views the AI keeps current: their cards under the newest reply, the fixed header, fact chips, the hidden block |
 | [design/test-runs.md](design/test-runs.md) | What the AI reads after a test run, and which AI can get the short form of its own runs |
 | [dev/testing.md](dev/testing.md) | Tests: `cargo t`, screen tests, build folder and slots, what a run prints |
+| [dev/mirror.md](dev/mirror.md) | The real app in a browser: seeds, the loopback API and board comparison |
 | [dev/update-proof.md](dev/update-proof.md) | The real install on a throwaway Windows runner that updates itself and must come back, and its reopen scenarios |
 | [dev/eyes-proof.md](dev/eyes-proof.md) | Running the hidden desktop window capture and UI Automation experiment |
 | [dev/autonomy.md](dev/autonomy.md) | Delivered wait repairs, real and controlled proofs, installed-app status and remaining recovery work |

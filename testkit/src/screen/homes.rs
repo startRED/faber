@@ -109,6 +109,22 @@ fn still(state: &Value) -> bool {
     state["ghost"] == false && state["carets"] == 0 && state["running"] == 0 && state["timers"] == 0
 }
 
+/// Nothing runs but the composer's idle hints: no animation and no timer of an effect.
+fn calm(state: &Value) -> bool {
+    state["running"] == 0 && state["timers"] == 0
+}
+
+/// Dark Room's homes are still, as the boards draw them; the other looks keep the effects of their own. Oficina is the one the
+/// scenarios use when they need something to move.
+fn lively(app: &mut Opened) -> Result {
+    app.page.eval("window.__TAURI_INTERNALS__.invoke('save_settings', { patch: { appearance: { base: 'oficina' } } }).then(() => true)")?;
+    app.page.reload()?;
+    app.page.wait_visible(&css(".hello"))?;
+    super::app::focus(&mut app.page, true)?;
+    pause(1.5);
+    Ok(())
+}
+
 fn looks(ctx: &mut Ctx) -> Result {
     let mut app = start(ctx)?;
     big(&mut app)?;
@@ -120,21 +136,32 @@ fn looks(ctx: &mut Ctx) -> Result {
     let chat = life(&mut app)?;
     ensure(chat["hidden"] == false, || format!("the test window counts as hidden: {chat}"))?;
     ensure(chat["ghost"] == true && chat["hints"] == 3, || format!("the Chat home's composer idles: {chat}"))?;
-    ensure(chat["chatLight"] == true && chat["projectLight"] == false, || format!("the Chat home has the chat light: {chat}"))?;
-    ensure(moves(&chat), || format!("something moves on the Chat home: {chat}"))?;
+    ensure(chat["chatLight"] == false && chat["projectLight"] == false && calm(&chat), || {
+        format!("Dark Room's Chat home is still, with no light: {chat}")
+    })?;
     ctx.shot(&mut app, "homes-chat")?;
     open_project(&mut app)?;
     pause(1.5);
     let project = life(&mut app)?;
     ensure(project["ghost"] == true && project["hints"] == 3, || format!("the Projects home's composer idles: {project}"))?;
+    ensure(project["projectLight"] == false && project["chatLight"] == false && calm(&project), || {
+        format!("Dark Room's Projects home is still, with no light or hole: {project}")
+    })?;
+    ensure(app.page.count(&css(".welcome-grid .hello"))? == 1, || "the Projects home has the greeting of a home".into())?;
+    // One column: no suggestions, and the project's current task on top as one card (Demo has one conversation). Any further
+    // conversation waits inside the closed "More from this project" entry, so none is listed loose on the page.
+    ensure(app.page.count(&css(".welcome-grid .try"))? == 0, || "the Projects home shows the Chat suggestions".into())?;
+    let cards = app.page.count(&css(".welcome-grid .w-main .project-task"))?;
+    ensure(cards == 1, || format!("the Projects home shows {cards} task cards, expected exactly 1"))?;
+    let loose = app.page.count(&css(".welcome-grid .w-main .resume .rrow"))?;
+    ensure(loose == 0, || format!("the Projects home lists {loose} conversations loose under its composer, expected none"))?;
+    ctx.shot(&mut app, "homes-project")?;
+    // A look with effects of its own keeps them on both homes.
+    lively(&mut app)?;
+    let project = life(&mut app)?;
+    ensure(project["ghost"] == true && project["hints"] == 3, || format!("the Projects home's composer idles: {project}"))?;
     ensure(project["projectLight"] == true && project["chatLight"] == false, || format!("the Projects home has its own light: {project}"))?;
     ensure(moves(&project), || format!("something moves on the Projects home: {project}"))?;
-    ensure(app.page.count(&css(".welcome-grid .hello"))? == 1, || "the Projects home has the greeting of a home".into())?;
-    // One column: no suggestions, and under the composer only this project's own conversations (Demo has one).
-    ensure(app.page.count(&css(".welcome-grid .try"))? == 0, || "the Projects home shows the Chat suggestions".into())?;
-    let rows = app.page.count(&css(".welcome-grid .w-main .resume .rrow"))?;
-    ensure(rows == 1, || format!("the Projects home lists {rows} conversations to pick up under its composer, expected exactly 1"))?;
-    ctx.shot(&mut app, "homes-project")?;
     // With reduced motion both homes stand completely still and the fields show their plain placeholders.
     system_motion(&mut app.page, true)?;
     pause(0.6);
@@ -163,7 +190,7 @@ fn looks(ctx: &mut Ctx) -> Result {
     system_motion(&mut app.page, false)?;
     pause(0.6);
     let again = life(&mut app)?;
-    ensure(again["ghost"] == true && moves(&again), || format!("motion did not come back: {again}"))
+    ensure(again["ghost"] == true && again["chatLight"] == true && moves(&again), || format!("motion did not come back: {again}"))
 }
 
 /// The cost of standing still, in percent of one processor core, over `seconds` with nobody touching the window.
@@ -179,6 +206,8 @@ fn costs_nothing_while_hidden(ctx: &mut Ctx) -> Result {
     system_motion(&mut app.page, false)?;
     app.page.wait_visible(&css(".hello"))?;
     super::app::focus(&mut app.page, true)?;
+    // Dark Room's homes are still, so the cost of effects is measured in a look that has some.
+    lively(&mut app)?;
     pause(3.0);
     let chat = cpu(ctx, &app, 8.0)?;
     open_project(&mut app)?;
@@ -246,7 +275,7 @@ fn plain_rows_at_1280(ctx: &mut Ctx) -> Result {
         format!("the full path is on hover: {state}")
     })?;
     // Nothing of the project's settings is on its screen: no switches, no choices, no list of commands.
-    let crowd = "document.querySelectorAll('.welcome-grid :is(input[role=switch], .seg-ctl, .proof-list, details)').length";
+    let crowd = "document.querySelectorAll('.welcome-grid :is(input[role=switch], .seg-ctl, .proof-list, details:not(.home-more))').length";
     ensure(app.page.eval(crowd)?.as_u64() == Some(0), || "the project home shows settings".into())?;
     app.page.wait_visible(&css(".home-section").has_text("Nova tarefa"))?;
     app.page.wait_visible(&css(".original-project").has_text("Projeto original"))?;

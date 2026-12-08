@@ -13,6 +13,8 @@ export interface Entry<I = string> {
   quiet?: boolean;
   /** The conversation waits for the person: its hint is amber. */
   need?: boolean;
+  /** Picking it asks something more, so the box stays open. */
+  stay?: boolean;
   icon: I;
   run: () => void;
 }

@@ -631,6 +631,8 @@ export interface Summary {
   title: string;
   area: Area;
   projectId?: string;
+  /** The branch of the conversation's own working copy, when it has one. */
+  branch?: string;
   updatedAt: number;
   /** "Keep going" is on. */
   keepGoing?: boolean;

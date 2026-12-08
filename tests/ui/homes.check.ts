@@ -41,7 +41,8 @@ check('recovery rows: finished, waiting and interrupted conversations are named 
   const [state, setState] = createSignal<Summary['state']>('concluded');
   const conversation: Summary = { id: 'c', title: 'Recovery', area: 'chat', updatedAt: Date.now() };
   const root = document.createElement('div');
-  root.style.width = '440px';
+  // The row's hover band bleeds 8 px into the gutter on each side, as on the board: the column has that gutter.
+  root.style.cssText = 'width:440px;padding-inline:8px;box-sizing:content-box';
   root.dataset.motion = 'none';
   document.body.append(root);
   let opened = '';
@@ -50,7 +51,7 @@ check('recovery rows: finished, waiting and interrupted conversations are named 
     onOpen: (c) => { opened = c.id; },
   }), root);
   try {
-    for (const [value, key] of [['concluded', 'run.done'], ['waiting', 'run.needsYou'], ['interrupted', 'run.interrupted']] as const) {
+    for (const [value, key] of [['concluded', 'home.state.done'], ['waiting', 'home.state.needs'], ['interrupted', 'run.interrupted']] as const) {
       setState(value);
       ok(root.textContent?.includes(t(key)), `${value} shows its own state`);
       ok(root.querySelector(`.st-${value}`), `${value} has its state glyph`);
@@ -197,7 +198,7 @@ check('homes: the two helper entries of what is new each say only their own news
   ok(/project/.test(en['notes.19.new']) && /other AI/.test(en['notes.19.new']) && !/step/.test(en['notes.19.new']), 'the second is about asking the other AI');
 });
 
-check('homes: a recent row reads project, how long ago and state in regular weight, and what waits for the person is said in amber', () => {
+check('homes: a recent row reads project, how long ago and state, its title in medium weight as the board draws it, and what waits for the person is said in amber', () => {
   useLanguage('en');
   const at = new Date(2026, 11, 4, 15, 0).getTime();
   equal(since(at - 20_000, at), 'now');
@@ -215,8 +216,8 @@ check('homes: a recent row reads project, how long ago and state in regular weig
     const meta = host.querySelector<HTMLElement>('.s')!;
     ok(meta.textContent!.startsWith('bakery · 12 min'), `the row reads project and how long ago: ${meta.textContent}`);
     ok(!/today|hoje/.test(meta.textContent!), 'no clock time');
-    equal(getComputedStyle(host.querySelector('.rrow .t')!).fontWeight, '400', 'the title is in regular weight');
-    equal(host.querySelector('.resume-state')!.textContent, `· ${t('run.needsYou')}`);
+    equal(getComputedStyle(host.querySelector('.rrow .t')!).fontWeight, '500', 'the title is in medium weight (board 2-04: Archivo Medium 13.5)');
+    equal(host.querySelector('.resume-state')!.textContent, t('home.state.needs'), 'the board says it in lower case, after a dot of its own');
     const state = getComputedStyle(host.querySelector('.resume-state')!).color;
     const probe = document.createElement('i');
     probe.style.color = 'var(--amber-ink)';
