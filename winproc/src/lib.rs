@@ -22,10 +22,20 @@ pub fn background_thread() -> std::io::Result<()> {
     if error == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(error)) }
 }
 
+/// Only Windows has a background mode to step out of (macOS lends a waiting thread's priority to the lock holder).
+#[cfg(not(windows))]
+#[must_use = "the thread goes back to background mode when this is dropped"]
+pub struct Foreground;
+
+#[cfg(not(windows))]
+pub fn foreground() -> Foreground {
+    Foreground
+}
+
 #[cfg(windows)]
 pub use imp::{
-    background_thread, end_programs, full_screen_in_front, job_accounting, job_active_processes, job_cpu_cap, job_memory_cap,
-    job_peak_memory, job_terminate, process_ended, resume_process,
+    Foreground, background_thread, end_programs, foreground, full_screen_in_front, job_accounting, job_active_processes, job_cpu_cap,
+    job_memory_cap, job_peak_memory, job_terminate, process_ended, resume_process, thread_priority,
 };
 
 /// What a job object's processes used together since it was made (`job_accounting`).
@@ -547,15 +557,57 @@ mod imp {
 
     const STILL_ACTIVE: u32 = 259;
 
+    thread_local! {
+        /// Whether this thread is in background mode right now.
+        static IN_BACKGROUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    fn set_mode(mode: u32) -> io::Result<()> {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
+        // SAFETY: the pseudo handle names this thread, and the mode affects only this thread.
+        if unsafe { SetThreadPriority(GetCurrentThread(), mode as i32) } == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    }
+
     /// Puts the current dedicated worker at idle CPU and background I/O priority, for the rest of its lifetime.
     pub fn background_thread() -> io::Result<()> {
-        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
-        // SAFETY: the pseudo handle names this thread, and the mode affects only this thread until it exits.
-        if unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) } == 0 {
-            Err(io::Error::last_os_error())
-        } else {
-            Ok(())
+        use windows_sys::Win32::System::Threading::THREAD_MODE_BACKGROUND_BEGIN;
+        set_mode(THREAD_MODE_BACKGROUND_BEGIN as u32)?;
+        IN_BACKGROUND.with(|b| b.set(true));
+        Ok(())
+    }
+
+    /// Keeps this thread at its normal priority until dropped, then puts it back in background mode (see [`foreground`]).
+    #[must_use = "the thread goes back to background mode when this is dropped"]
+    pub struct Foreground(bool, std::marker::PhantomData<*mut ()>);
+
+    impl Drop for Foreground {
+        fn drop(&mut self) {
+            use windows_sys::Win32::System::Threading::THREAD_MODE_BACKGROUND_BEGIN;
+            if self.0 && set_mode(THREAD_MODE_BACKGROUND_BEGIN as u32).is_ok() {
+                IN_BACKGROUND.with(|b| b.set(true));
+            }
         }
+    }
+
+    /// Takes this thread out of background mode until the returned guard is dropped. A background worker holds the engine's
+    /// lock this way: at idle priority it can be left off the processor for seconds while it holds the lock, and every other
+    /// caller (the window among them) waits for it. On a thread that is not in background mode it does nothing.
+    pub fn foreground() -> Foreground {
+        use windows_sys::Win32::System::Threading::THREAD_MODE_BACKGROUND_END;
+        let lifted = IN_BACKGROUND.with(|b| b.get()) && set_mode(THREAD_MODE_BACKGROUND_END as u32).is_ok();
+        if lifted {
+            IN_BACKGROUND.with(|b| b.set(false));
+        }
+        Foreground(lifted, std::marker::PhantomData)
+    }
+
+    /// Reads the current thread's priority as reported by Windows.
+    pub fn thread_priority() -> io::Result<i32> {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadPriority};
+        const THREAD_PRIORITY_ERROR_RETURN: i32 = i32::MAX;
+        // SAFETY: the pseudo handle names this thread and the call only reads its priority.
+        let priority = unsafe { GetThreadPriority(GetCurrentThread()) };
+        if priority == THREAD_PRIORITY_ERROR_RETURN { Err(io::Error::last_os_error()) } else { Ok(priority) }
     }
 
     /// How many processes the job object `job` (a handle) still has running.
@@ -887,6 +939,33 @@ mod processes {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        fn priority() -> i32 {
+            crate::thread_priority().unwrap()
+        }
+
+        #[test]
+        fn a_background_worker_takes_its_lock_at_normal_priority_and_goes_back_to_background() {
+            use crate::imp::{background_thread, foreground};
+            // A thread of its own: background mode would otherwise stay on the test runner's worker.
+            std::thread::spawn(|| {
+                let normal = priority();
+                drop(foreground());
+                assert_eq!(priority(), normal, "a thread that is not in background mode is left alone");
+                background_thread().unwrap();
+                let background = priority();
+                assert!(background < normal, "background {background} is below normal {normal}");
+                {
+                    let _held = foreground();
+                    assert_eq!(priority(), normal, "while the guard lives it runs at normal priority");
+                    let _again = foreground();
+                    assert_eq!(priority(), normal, "a guard inside a guard changes nothing more");
+                }
+                assert_eq!(priority(), background, "and the mode is back after them");
+            })
+            .join()
+            .unwrap();
+        }
 
         #[test]
         fn the_list_holds_this_process_with_its_parent_name_creation_time_and_memory() {

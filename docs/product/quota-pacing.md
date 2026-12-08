@@ -102,8 +102,9 @@ reading starts a heavy Node process, about 12 CPU-seconds and 330 MB for a few s
 CPU-second), whatever caused the last one. The timer counts from the last reading too. A sleeping PC reads nothing.
 
 Reads are short-lived, hidden (no console window, no shell), one at a time per vendor (a marker lifted by a guard, whichever way
-the read ends), and a failure leaves the old reading in place. Windows creates them at idle priority
-(`IDLE_PRIORITY_CLASS` in the creation flags, so not one instruction runs at normal priority); elsewhere there is no safe way to
+the read ends), and a failure leaves the old reading in place. Windows creates them below normal priority
+(`BELOW_NORMAL_PRIORITY_CLASS` in the creation flags; never idle, which a PC with every core busy starves: a status check took
+over 45 s at idle and 1.6 s below normal, so every AI read as not connected and all conversations waited, 2026-12-06); elsewhere there is no safe way to
 lower the priority from Rust (it would need unsafe code, which Faber keeps to one Windows file), so they run at normal
 priority. `/usage` is accepted only after a clean exit, `is_error` false, and every metering field present and well typed
 (`num_turns`, the four token counts, the cost); a missing field is no reading, never zero, and any model work makes it `Spent`.

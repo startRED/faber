@@ -64,7 +64,7 @@ async fn run(vendor: Vendor, cli: &Cli, spawn: &Spawner, cwd: &Path, timeout: Du
 }
 
 /// Runs a status command or a reading as a background process: both are short and periodic, and neither may compete with a
-/// game or the person’s own work (idle priority on Windows; see `proc::spawn_background`).
+/// game or the person’s own work (below normal priority on Windows, never idle, which a busy PC starves; see `proc::spawn_background`).
 async fn run_args(cli: &Cli, args: Vec<String>, spawn: &Spawner, cwd: &Path, timeout: Duration) -> Option<Ran> {
     let args: Vec<String> = cli.prefix.iter().cloned().chain(args).collect();
     let p = crate::proc::spawn_background(spawn, &cli.command, &args, cwd).ok()?;

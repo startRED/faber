@@ -41,7 +41,15 @@ impl<T> Timed<T> {
     pub(super) fn lock(&self) -> Result<Guard<'_, T>, PoisonError<Guard<'_, T>>> {
         let at = Location::caller();
         let asked = Instant::now();
-        let wrap = |guard| Guard { guard: Some(guard), at, waited: asked.elapsed(), since: Instant::now(), owner: self };
+        let foreground = faber_winproc::foreground();
+        let wrap = |guard| Guard {
+            guard: Some(guard),
+            foreground: Some(foreground),
+            at,
+            waited: asked.elapsed(),
+            since: Instant::now(),
+            owner: self,
+        };
         match self.inner.lock() {
             Ok(guard) => Ok(wrap(guard)),
             Err(poisoned) => Err(PoisonError::new(wrap(poisoned.into_inner()))),
@@ -51,6 +59,7 @@ impl<T> Timed<T> {
 
 pub(super) struct Guard<'a, T> {
     guard: Option<MutexGuard<'a, T>>,
+    foreground: Option<faber_winproc::Foreground>,
     at: &'static Location<'static>,
     waited: Duration,
     since: Instant,
@@ -64,7 +73,14 @@ impl<'a, T> Guard<'a, T> {
         let guard = self.guard.take().expect("held until dropped");
         self.report(self.since.elapsed());
         let guard = changed.wait(guard).unwrap_or_else(PoisonError::into_inner);
-        Guard { guard: Some(guard), at: self.at, waited: Duration::ZERO, since: Instant::now(), owner: self.owner }
+        Guard {
+            guard: Some(guard),
+            foreground: self.foreground.take(),
+            at: self.at,
+            waited: Duration::ZERO,
+            since: Instant::now(),
+            owner: self.owner,
+        }
     }
 
     fn report(&self, held: Duration) {
@@ -97,6 +113,7 @@ impl<T> Drop for Guard<'_, T> {
         let held = self.since.elapsed();
         // Released first: the line is written by no one holding the lock.
         drop(guard);
+        drop(self.foreground.take());
         self.report(held);
     }
 }
@@ -119,6 +136,24 @@ fn write(path: &Path, line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_background_thread_holds_the_engine_lock_at_normal_priority() {
+        std::thread::spawn(|| {
+            let normal = faber_winproc::thread_priority().unwrap();
+            faber_winproc::background_thread().unwrap();
+            let background = faber_winproc::thread_priority().unwrap();
+            assert!(background < normal);
+            let lock = Timed::new((), None);
+            let held = lock.lock().unwrap();
+            assert_eq!(faber_winproc::thread_priority().unwrap(), normal);
+            drop(held);
+            assert_eq!(faber_winproc::thread_priority().unwrap(), background);
+        })
+        .join()
+        .unwrap();
+    }
 
     #[test]
     fn a_slow_hold_writes_a_line_naming_where_the_lock_was_taken() {

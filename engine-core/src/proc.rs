@@ -131,14 +131,14 @@ pub type Spawner = Arc<dyn Fn(&str, &[String], &Path) -> io::Result<Proc> + Send
 
 thread_local! {
     // ponytail: a thread-local read by the spawner, which assumes the Spawner starts the process synchronously on the calling thread
-    // (real_spawner and the shell’s wrapper do). An async or offloaded Spawner would silently lose idle priority; pass the
+    // (real_spawner and the shell’s wrapper do). An async or offloaded Spawner would silently lose its lowered priority; pass the
     // priority through the Spawner signature if that ever changes.
-    /// Set while a background reader is being started: the process is created at idle priority.
+    /// Set while a background reader is being started: the process is created below normal priority.
     static BACKGROUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Starts a short background reader (a quota reading) so that it never competes with a game or the person’s work. On
-/// Windows the process is created at idle priority, before it runs a single instruction. Elsewhere there is no safe way to
+/// Windows the process is created below normal priority, before it runs a single instruction. Elsewhere there is no safe way to
 /// lower the priority from Rust (it would need unsafe code, which Faber keeps to one Windows file), so it runs normally.
 pub fn spawn_background(spawn: &Spawner, bin: &str, args: &[String], cwd: &Path) -> io::Result<Proc> {
     struct Reset;
@@ -157,14 +157,14 @@ pub fn starting_in_background() -> bool {
     BACKGROUND.with(|b| b.get())
 }
 
-/// The Windows process creation flags: no console window, started suspended (to join its job first), and at idle priority for
+/// The Windows process creation flags: no console window, started suspended (to join its job first), and below normal priority for
 /// a background reader.
 #[cfg(windows)]
 fn creation_flags(background: bool) -> u32 {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const CREATE_SUSPENDED: u32 = 0x0000_0004;
-    const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040;
-    CREATE_NO_WINDOW | CREATE_SUSPENDED | if background { IDLE_PRIORITY_CLASS } else { 0 }
+    const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+    CREATE_NO_WINDOW | CREATE_SUSPENDED | if background { BELOW_NORMAL_PRIORITY_CLASS } else { 0 }
 }
 
 pub struct CommandOutput {
@@ -1586,11 +1586,13 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_background_reader_is_created_at_idle_priority_and_an_ordinary_process_is_not() {
+    fn a_background_reader_is_created_below_normal_priority_and_an_ordinary_process_is_not() {
+        // Idle priority is starved by a busy PC: with an installer on every core a status check took over 45 s at idle and
+        // 1.6 s below normal (2026-12-06), so Faber read every AI as not connected and kept all conversations waiting.
         const NO_WINDOW_SUSPENDED: u32 = 0x0800_0000 | 0x0000_0004;
-        const IDLE: u32 = 0x0000_0040;
+        const BELOW_NORMAL: u32 = 0x0000_4000;
         assert_eq!(creation_flags(false), NO_WINDOW_SUSPENDED);
-        assert_eq!(creation_flags(true), NO_WINDOW_SUSPENDED | IDLE);
+        assert_eq!(creation_flags(true), NO_WINDOW_SUSPENDED | BELOW_NORMAL);
     }
 
     #[test]
