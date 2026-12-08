@@ -113,7 +113,7 @@ impl<T> Drop for Guard<'_, T> {
         let held = self.since.elapsed();
         // Released first: the line is written by no one holding the lock.
         drop(guard);
-        drop(self.foreground.take());
+        self.foreground = None;
         self.report(held);
     }
 }
