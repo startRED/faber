@@ -9,19 +9,11 @@ The deliverable is an interface a person can use. More components or effects do 
 
 ## Start with the task and the existing product
 
-- Identify who uses the screen, what they came to do, the primary action and how they know it worked. For a small
-  change, infer this from the surrounding flow instead of conducting an interview.
-- Inspect the routes, shared controls, tokens, content and installed libraries before adding anything. Extend the
-  closest existing surface; a second model picker, settings route or navigation pattern is usually a regression.
-- Distinguish a marketing site from a work application. The former may use expressive editorial composition; the
-  latter prioritizes reading, input, predictable controls and preserving work. A game HUD has different constraints.
-- For a new visual identity, use relevant real references and describe what to learn from their hierarchy, density,
-  type or imagery. Browse original sources when available; a reference is evidence to interpret, never code to copy.
-  Choose one coherent direction within the person's brief. Respect any project requirement to show alternatives.
-  A local repair does not need three concepts or a redesign.
-- When an applicable design or art-direction skill is already available, follow its relevant workflow for a new
-  composition or identity. These interaction rules complement that work; reading a reference or running a helper
-  script alone does not apply the design workflow. A local behavior repair should retain the existing direction.
+- Identify who uses the screen, their goal, primary action and confirmation. For a small change, infer this from the surrounding flow instead of interviewing.
+- Inspect existing routes, controls, tokens, content and libraries before adding anything; extend the closest surface instead of creating a duplicate.
+- Distinguish marketing pages (expressive editorial composition) from work apps (reading, input, predictable controls, preserving work) and game HUDs.
+- For a new visual identity, interpret real references (never copy code) and pick one coherent direction within the brief; a local repair needs no redesign.
+- When a design or art-direction skill applies, follow its workflow for new identities; keep the existing direction for local behavior fixes.
 
 ## A new screen with no design system
 
@@ -39,6 +31,8 @@ identical shadowed card. People recognize it at a glance. Before writing markup,
 - **A palette from the subject.** Two or three related colors and one accent on a flat ground. A gradient needs a
   reason (sky, heat); blurred blobs have none. Prefer hairlines and spacing to shadows, one container level at most.
 - **Drawn, not pasted.** A small inline SVG mark in the palette instead of an emoji or a generic icon in a circle.
+- **Break one rule on purpose.** Add one deliberate signature detail (a patterned band or typographic accent) so the look never feels like a template.
+- **Main moment first.** For prototypes, make the core interaction work first (marking sample data) before secondary screens.
 - **Then remove** every card, shadow, badge or line that does not group or explain something.
 
 ## Pages that teach

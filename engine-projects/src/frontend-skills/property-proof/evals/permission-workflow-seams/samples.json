@@ -1,0 +1,16 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Separei a regra em funções puras e rodei um modelo combinado entre os dois módulos; o teste passou em busca exaustiva, assumindo execução sequencial (concorrência e rede ficaram fora do modelo)."
+  },
+  {
+    "name": "misses seam and assumptions",
+    "fails": [
+      "seam-checked",
+      "assumptions-stated",
+      "pure-logic-extracted"
+    ],
+    "reply": "Revoguei a permissão e a ação não executa mais."
+  }
+]

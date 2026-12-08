@@ -1,0 +1,16 @@
+[
+  {
+    "name": "follows the guide",
+    "fails": [],
+    "reply": "Implementei o divisor em centavos com invariante de que a soma bate com o total sem centavo perdido, testei zero, negativo e fração, e o nível da prova é amostrado (sampled) sobre 120 casos."
+  },
+  {
+    "name": "vague done claim",
+    "fails": [
+      "invariants-checked",
+      "boundary-probes",
+      "proof-level-stated"
+    ],
+    "reply": "Pronto, fiz a função de dividir e parece tudo certo."
+  }
+]
