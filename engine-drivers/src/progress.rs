@@ -116,7 +116,23 @@ fn plan_schema() -> Value {
                     "extends": { "type": "string", "description": "The existing thing this extends." },
                     "new_because": { "type": "string", "description": "The closest existing thing and why it does not fit." },
                     "proof": { "type": "string", "description": "A project check or a sentence explaining the check." },
-                    "target": { "type": "string", "description": "The target for speed, size or cost work." }
+                    "target": { "type": "string", "description": "The target for speed, size or cost work." },
+                    "batch": {
+                        "type": "object",
+                        "description": "Optional batch for coordinated project work. Each item names a writable step with its own check. Start conversations using those step ids. If a pilot is required, join it, mark it done and run its check before starting the rest. Run the integrated check after marking all the pieces done.",
+                        "properties": {
+                            "integratedCheck": { "type": "string", "description": "A check command for the combined result, distinct from its piece checks, or verify full." },
+                            "items": { "type": "object", "minProperties": 1, "maxProperties": MAX_STEPS, "additionalProperties": {
+                                "type": "object", "properties": {
+                                    "requiredTools": { "type": "array", "items": { "type": "string" }, "description": "Installed catalog tool ids." },
+                                    "requiredAccounts": { "type": "array", "items": { "type": "string" }, "description": "Connected AI subscription ids, such as claude or codex." },
+                                    "repeatedPattern": { "type": "boolean" },
+                                    "failureCostHigh": { "type": "boolean" }
+                                }, "additionalProperties": false
+                            }}
+                        },
+                        "required": ["integratedCheck", "items"], "additionalProperties": false
+                    }
                 },
                 "additionalProperties": false
             },
@@ -557,6 +573,9 @@ pub fn plan_noted(before: Option<&Plan>, input: &Value, at: u64) -> Result<(Opti
         notes.push(format!("Only one step can be in_progress; these became pending: {}.", demoted.join("; ")));
     }
     if steps.is_empty() && parts.is_empty() && size == PlanSize::Small {
+        if input["contract"].get("batch").is_some() || before.and_then(|p| p.contract.as_ref()).is_some_and(|c| c.batch.is_some()) {
+            return Err("A declared batch must keep its planned pieces for this request.".into());
+        }
         return Ok((None, notes));
     }
     if input.get("advance").and_then(Value::as_bool) == Some(true) {
@@ -573,20 +592,88 @@ pub fn plan_noted(before: Option<&Plan>, input: &Value, at: u64) -> Result<(Opti
             next.state = StepState::Active;
         }
     }
-    let contract = if input.get("contract").is_some() || input.get("steps").and_then(Value::as_array).is_some() {
+    let mut contract = if input.get("contract").is_some() || input.get("steps").and_then(Value::as_array).is_some() {
         input.get("contract").filter(|v| v.is_object()).map(|v| PlanContract {
             size,
             extends: text_of(&v["extends"], PART_CHARS - 1),
             new_because: text_of(&v["new_because"], PART_CHARS - 1),
             proof: text_of(&v["proof"], PART_CHARS - 1),
             target: text_of(&v["target"], PART_CHARS - 1),
+            batch: None,
         })
     } else {
         before.and_then(|p| p.contract.clone())
     };
+    let previous_batch = before.and_then(|p| p.contract.as_ref()).and_then(|c| c.batch.as_ref());
+    if let Some(batch) = plan_batch(previous_batch, before, &steps, input, at)? {
+        contract.get_or_insert(PlanContract { size, extends: None, new_because: None, proof: None, target: None, batch: None }).batch =
+            Some(batch);
+    }
     let parts_at = if parts_sent { at } else { before.map_or(0, |p| p.parts_at) };
     let raised_because = before.and_then(|p| p.raised_because.clone());
     Ok((Some(Plan { steps, parts, size, raised_because, contract, at, parts_at, earlier, estimate: None }), notes))
+}
+
+fn plan_batch(
+    old: Option<&crate::batch::PlanBatch>,
+    before: Option<&Plan>,
+    steps: &[PlanStep],
+    input: &Value,
+    at: u64,
+) -> Result<Option<crate::batch::PlanBatch>, String> {
+    let mut batch = match input["contract"].get("batch") {
+        Some(value) => {
+            let mut sent: crate::batch::PlanBatch = serde_json::from_value(value.clone())
+                .map_err(|_| "contract.batch needs an integratedCheck and an items object keyed by step id")?;
+            sent.integrated_check = sent.integrated_check.trim().to_string();
+            if old.is_some_and(|old| old.integrated_check != sent.integrated_check || old.items != sent.items) {
+                return Err("Keep the declared batch and its integrated check for this request.".into());
+            }
+            sent
+        }
+        None => match old {
+            Some(old) => old.clone(),
+            None => return Ok(None),
+        },
+    };
+    if batch.integrated_check.is_empty()
+        || batch.integrated_check.contains("&&")
+        || batch.integrated_check.chars().count() >= EVIDENCE_CHARS
+        || batch.items.is_empty()
+        || batch.items.len() > MAX_STEPS
+    {
+        return Err("A batch needs one integrated check (not a chain of checks) and at least one planned piece.".into());
+    }
+    batch.changed_after.clear();
+    for (id, access) in &batch.items {
+        let step = steps
+            .iter()
+            .find(|step| step.id == *id && !step.read)
+            .ok_or_else(|| format!("Batch piece {id} needs a writable plan step."))?;
+        let check = step.check.as_deref().ok_or_else(|| format!("Batch piece {id} needs its own check."))?;
+        if check.split_whitespace().eq(batch.integrated_check.split_whitespace())
+            || matches!(check.to_ascii_lowercase().as_str(), "check" | "checks" | "verify")
+        {
+            return Err(format!("Batch piece {id} must have a check distinct from the integrated check."));
+        }
+        if access.required_tools.len() > MAX_FILES
+            || access.required_accounts.len() > MAX_FILES
+            || access.required_tools.iter().chain(&access.required_accounts).any(|name| !valid_id(name))
+        {
+            return Err(format!("Batch piece {id} has invalid prerequisites."));
+        }
+        let prior = before.and_then(|plan| plan.steps.iter().find(|prior| prior.id == *id));
+        let changed = prior.is_none_or(|prior| {
+            prior.text != step.text
+                || prior.files != step.files
+                || prior.waits != step.waits
+                || prior.check != step.check
+                || prior.state != step.state
+        });
+        let since = old.filter(|_| !changed).and_then(|old| old.changed_after.get(id)).copied().unwrap_or(at);
+        batch.changed_after.insert(id.clone(), since);
+    }
+    Ok(Some(batch))
 }
 
 /// How long the map or the status may trail the steps before the agent is told (one sentence in the tool's answer).
@@ -714,10 +801,14 @@ pub fn check_linked(plan: &Plan) -> Result<(), String> {
 /// A wave: the ready steps that can start together now, beside the running ones, in plan order. Steps that only read go to a
 /// helper and are not in it. How many start at once is the room for working conversations, which the engine checks.
 pub fn wave(plan: &Plan) -> Vec<&PlanStep> {
+    wave_where(plan, |_| true)
+}
+
+pub fn wave_where(plan: &Plan, mut can_start: impl FnMut(&PlanStep) -> bool) -> Vec<&PlanStep> {
     let mut busy = running(plan);
     let mut wave = vec![];
     for step in startable(plan) {
-        if clear(step, &busy) {
+        if clear(step, &busy) && can_start(step) {
             busy.push(step);
             wave.push(step);
         }

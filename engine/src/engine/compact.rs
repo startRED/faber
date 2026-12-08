@@ -208,6 +208,9 @@ impl Core {
     /// at once since no turn runs. A conversation whose agent has no process
     /// (Claude Code closes an idle one) gets one with its last reply's choice, resuming its own session.
     pub(super) fn compact_now(&mut self, conv: &str) -> Result<(), String> {
+        if self.conversation_project_paused(conv) {
+            return Err("reason.project.paused".into());
+        }
         let c = self.convs.get(conv).ok_or("error.conversationGone")?;
         if c.compacting || self.compacts.contains_key(conv) {
             return Ok(());
@@ -285,7 +288,7 @@ impl Core {
     /// The point where the queue and Keep going would go on (`drain`): when a compaction was asked for and
     /// the agent's last turn ended well, it starts now. True while it starts or runs, so nothing else goes out meanwhile.
     pub(super) fn compact_due(&mut self, conv: &str) -> bool {
-        if self.rewind_blocked(conv) {
+        if self.rewind_blocked(conv) || self.conversation_project_paused(conv) {
             return false;
         }
         let Some(fresh) = self.compacts.get(conv).map(|p| p.fresh.clone()) else { return false };

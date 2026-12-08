@@ -192,6 +192,17 @@ function Body(props: { project: Project; onProof: (p: ProofView) => void }) {
       setEditing(false);
       keep(proofKey(), '');
     });
+  const [paused, setPaused] = createSignal(Boolean(props.project.paused));
+  createEffect(() => setPaused(Boolean(props.project.paused)));
+  const togglePause = async (on: boolean) => {
+    let saved = false;
+    await run(async () => {
+      const next = await api.projectPause(id(), on);
+      if (!gone) setPaused(Boolean(next.paused));
+      saved = true;
+    });
+    return saved;
+  };
   // Standing goals: the one switch that lets Faber start a fix by itself, with the day's limit always in view.
   const [goals, setGoals] = createSignal<GoalsView>();
   const [goalsError, setGoalsError] = createSignal<string>();
@@ -228,6 +239,15 @@ function Body(props: { project: Project; onProof: (p: ProofView) => void }) {
       <Show when={error()}>
         <p class="note err" role="alert">{fromEngine(error())}</p>
       </Show>
+      <ProjectRules project={props.project} />
+      <Toggle
+        id={row('pause')}
+        label={t('set.projects.pause')}
+        hint={t('set.projects.pauseDesc')}
+        checked={paused()}
+        disabled={busy()}
+        onChange={togglePause}
+      />
       <Toggle
         id={row('goals')}
         label={t('set.projects.goals')}
@@ -299,5 +319,58 @@ function Body(props: { project: Project; onProof: (p: ProofView) => void }) {
         </Show>
       </div>
     </div>
+  );
+}
+
+function ProjectRules(props: { project: Project }) {
+  const [rules, setRules] = createSignal('');
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal<string>();
+  const [saved, setSaved] = createSignal(false);
+  const [limits, setLimits] = createSignal(props.project.limits ?? {});
+  createEffect(() => setLimits(props.project.limits ?? {}));
+  const save = async (clear = false) => {
+    if (busy()) return;
+    setBusy(true);
+    setError(undefined);
+    setSaved(false);
+    try {
+      const updated = await api.projectLimits(props.project.id, clear ? {} : rules().trim());
+      setLimits(updated.limits ?? {});
+      setRules('');
+      setSaved(true);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const id = () => `pset-${props.project.id}-rules`;
+  return (
+    <More label={t('set.projects.rules')}>
+      <div class="st-extra">
+        <label for={id()}>{t('set.projects.rulesInput')}</label>
+        <p class="hint" id={`${id()}-hint`} style={{ 'white-space': 'pre-line' }}>{t('set.projects.rulesHint')}</p>
+        <textarea id={id()} aria-describedby={`${id()}-hint`} class="field proof-draft" rows={3} disabled={busy()}
+          value={rules()} onInput={(e) => { setRules(e.currentTarget.value); setSaved(false); }} />
+        <ul class="proof-list">
+          <Show when={limits().maxConcurrent}>{(n) => <li>{t('set.projects.rulesConcurrent', { n: n() })}</li>}</Show>
+          <Show when={limits().maxPendingReviews}>{(n) => <li>{t('set.projects.rulesReviews', { n: n() })}</li>}</Show>
+          <Show when={limits().proposeBeforeStart}><li>{t('set.projects.rulesProposal')}</li></Show>
+          <Show when={limits().requirePublishApproval}><li>{t('set.projects.rulesPublish')}</li></Show>
+        </ul>
+        <p class="hint">{t('set.projects.rulesCoverage')}</p>
+        <span class="pset-acts">
+          <button type="button" class="btn primary" disabled={busy() || !rules().trim()} onClick={() => void save()}>
+            {t('set.projects.rulesApply')}
+          </button>
+          <Show when={Object.keys(limits()).length}>
+            <button type="button" class="btn" disabled={busy()} onClick={() => void save(true)}>{t('set.projects.rulesClear')}</button>
+          </Show>
+        </span>
+        <Show when={saved()}><p class="hint" role="status">{t('set.projects.rulesSaved')}</p></Show>
+        <Show when={error()}><p class="note err" role="alert">{fromEngine(error())}</p></Show>
+      </div>
+    </More>
   );
 }

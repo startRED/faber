@@ -662,6 +662,10 @@ svg.i.sm { width: 14px; height: 14px; }
 .ri .name:hover { text-decoration: underline; text-decoration-color: var(--line-3); }
 .ri .run-kg { display: grid; gap: 2px; min-width: 0; margin: 0; color: var(--ink-3); font-size: var(--fs-xs); }
 .ri .run-kg .last { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-diagnosis { min-width: 0; color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.run-diagnosis summary { width: fit-content; min-height: 24px; }
+.run-diagnosis:not([open]) > div { display: none; }
+.run-diagnosis p { margin: 0 0 4px; }
 .ri.need { padding: 13px; gap: 8px; animation: arrive var(--dur-arrive) var(--ease) both; }
 .ri .ask { padding: 0; background: none; box-shadow: none; animation: none; }
 /* A run that ended while nobody looked: the row stays, calmer, and says how it ended (task 016). */
@@ -2943,3 +2947,10 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .answer-artifacts:has(> .answer-changes) > .files { flex: 0 1 220px; }
 .answer-changes .delta .add, .dock-panel .change-file .delta .add { color: var(--diff-add); }
 .numbered-patch .patch-line.add { background: color-mix(in srgb, var(--diff-add) 13%, transparent); }
+
+.request-work-form, .request-work-form label, .request-work-files { display: grid; gap: 8px; }
+.request-work-form { min-width: 0; }
+.request-work-form textarea { resize: vertical; }
+.request-work-files { margin: 0; padding-left: 1.25rem; }
+.request-work-files p { margin: 4px 0 0; }
+.request-work-files .btn { max-width: 100%; height: auto; min-height: var(--h-md); white-space: normal; overflow-wrap: anywhere; }

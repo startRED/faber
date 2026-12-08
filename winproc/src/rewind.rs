@@ -40,8 +40,8 @@ pub(crate) mod platform;
 #[path = "rewind/windows.rs"]
 pub(crate) mod platform;
 pub use platform::{
-    Root, allocated, cache_fingerprint, capture_metadata, file_identity, fingerprint, private_create, private_dir, private_write,
-    protection, resolved_path,
+    Root, allocated, cache_fingerprint, capture_metadata, changed_at, file_identity, fingerprint, private_create, private_dir,
+    private_write, protection, resolved_path,
 };
 
 fn relative(path: &Path) -> io::Result<()> {

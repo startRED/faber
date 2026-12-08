@@ -647,15 +647,14 @@ fn valid_protection(saved: &[u8]) -> bool {
     true
 }
 
-pub fn fingerprint(file: &File) -> io::Result<Vec<u8>> {
-    Ok(file_metadata(file)?.0)
+/// Latest filesystem change, including metadata changes that can restore the last-write time.
+pub fn changed_at(file: &File) -> io::Result<std::time::SystemTime> {
+    let ticks = basic_info(file)?.ChangeTime.checked_sub(116_444_736_000_000_000).ok_or(io::ErrorKind::InvalidData)?;
+    let ticks = u64::try_from(ticks).map_err(|_| io::ErrorKind::InvalidData)?;
+    Ok(std::time::UNIX_EPOCH + std::time::Duration::new(ticks / 10_000_000, (ticks % 10_000_000) as u32 * 100))
 }
 
-fn file_metadata(file: &File) -> io::Result<(Vec<u8>, u64)> {
-    let i = info(file)?;
-    if i.nNumberOfLinks != 1 {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
+fn basic_info(file: &File) -> io::Result<FILE_BASIC_INFO> {
     let mut basic = FILE_BASIC_INFO::default();
     // SAFETY: the output has the native size and the validated file handle remains held.
     win(unsafe {
@@ -666,6 +665,19 @@ fn file_metadata(file: &File) -> io::Result<(Vec<u8>, u64)> {
             std::mem::size_of::<FILE_BASIC_INFO>() as u32,
         )
     })?;
+    Ok(basic)
+}
+
+pub fn fingerprint(file: &File) -> io::Result<Vec<u8>> {
+    Ok(file_metadata(file)?.0)
+}
+
+fn file_metadata(file: &File) -> io::Result<(Vec<u8>, u64)> {
+    let i = info(file)?;
+    if i.nNumberOfLinks != 1 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let basic = basic_info(file)?;
     let mut fingerprint: Vec<_> = [
         i.dwVolumeSerialNumber,
         i.nFileIndexHigh,

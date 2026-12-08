@@ -599,6 +599,7 @@ fn seed(dir: &Path, long: bool) -> Conversation {
         allow_always_epochs: Default::default(),
         access: None,
         branch_of: None,
+        summary_origin: None,
         started_by: None,
         delegated_skills: Vec::new(),
         pending_parent_report: false,

@@ -392,8 +392,10 @@ async fn a_process_that_compacts_is_neither_closed_as_idle_nor_evicted_for_a_new
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!agent.closed.load(std::sync::atomic::Ordering::SeqCst), "a change of settings closed the process that was compacting");
     compacts(&mut agent, 900).await;
-    until_turns(&agent, 3).await;
-    let after = &turns(&agent)[2];
+    // The retired session finishes compacting before the changed settings take effect on a fresh session.
+    let resumed = next_pipe(&made).await;
+    until_turns(&resumed, 1).await;
+    let after = &turns(&resumed)[0];
     assert!(
         after.starts_with("Your context was just compacted.")
             && after.ends_with("---\n\nThe conversation was compacted. Continue: Go on with the footer."),

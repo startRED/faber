@@ -55,6 +55,21 @@ impl ReviewDepth {
     }
 }
 
+/// On-demand coordination strategy for one turn (R615): small and direct requests incur zero coordination overhead,
+/// follow-ups matching an active child route back to that child, and open medium/large work delegates independent
+/// pieces with a structured 5-part brief.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CoordinationMode {
+    /// Answer directly in place with zero coordination overhead.
+    #[default]
+    Direct,
+    /// Route the follow-up to an active child conversation already working in that area.
+    FollowUpChild,
+    /// Coordinate in place and delegate independent pieces with a concise 5-part brief.
+    DelegateWithBrief,
+}
+
 /// Everything the plan-of-action table inspects for one request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Situation {
@@ -62,6 +77,7 @@ pub struct Situation {
     pub work_kind: &'static str,
     pub size: WorkSize,
     pub risk: WorkRisk,
+    pub open_scope: bool,
     pub new_subject: bool,
     pub cache_warm: bool,
     /// Work of the earlier subject is still under way (an open plan or map, or a closing box that left something): a small
@@ -75,6 +91,8 @@ pub struct Situation {
     pub stale_hours: u64,
     pub manual_plan_mode: bool,
     pub second_maker_available: bool,
+    /// True when an active unarchived child conversation of this conversation already matches the request's area.
+    pub active_child_matches: bool,
     /// True when the unified one-read assessed this request; false when unrouted (e.g. hand-picked model),
     /// in which case review is never automatically skipped.
     pub has_read: bool,
@@ -87,6 +105,7 @@ impl Default for Situation {
             work_kind: "chat",
             size: WorkSize::Small,
             risk: WorkRisk::Low,
+            open_scope: false,
             new_subject: false,
             cache_warm: false,
             work_open: false,
@@ -98,6 +117,7 @@ impl Default for Situation {
             stale_hours: 0,
             manual_plan_mode: false,
             second_maker_available: false,
+            active_child_matches: false,
             has_read: true,
         }
     }
@@ -117,9 +137,38 @@ impl Situation {
         manual_plan_mode: bool,
         second_maker_available: bool,
     ) -> Self {
+        Self::from_read_with_child(
+            area,
+            text,
+            read,
+            cache_warm,
+            stale_hours,
+            failed_fixes,
+            confidence_pct,
+            manual_plan_mode,
+            second_maker_available,
+            false,
+        )
+    }
+
+    /// Build a situation including whether an active child conversation already covers this area (R615).
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_read_with_child(
+        area: Area,
+        text: &str,
+        read: Option<&OneRead>,
+        cache_warm: bool,
+        stale_hours: u64,
+        failed_fixes: u32,
+        confidence_pct: Option<u8>,
+        manual_plan_mode: bool,
+        second_maker_available: bool,
+        active_child_matches: bool,
+    ) -> Self {
         let work_kind = read.map_or("chat", |r| r.asked.kind);
         let size = read.map_or(WorkSize::Small, |r| r.size);
         let risk = read.map_or(WorkRisk::Low, |r| r.risk);
+        let open_scope = read.is_some_and(|r| r.asked.scope.starts_with("open"));
         let new_subject = read.is_some_and(|r| r.new_subject);
         let has_done_when = read.and_then(|r| r.contract.as_ref()).is_some_and(|c| !c.done_when.trim().is_empty());
         let ambiguous = read.is_some_and(|r| r.clarify != ClarifyDecision::Clear);
@@ -129,6 +178,7 @@ impl Situation {
             work_kind,
             size,
             risk,
+            open_scope,
             new_subject,
             cache_warm,
             work_open: false,
@@ -140,6 +190,7 @@ impl Situation {
             stale_hours,
             manual_plan_mode,
             second_maker_available,
+            active_child_matches,
             has_read: read.is_some(),
         }
     }
@@ -153,6 +204,9 @@ pub struct ActionPlan {
     pub clarify: bool,
     /// Outline a short plan before editing (medium/large project work, or manual Plan mode).
     pub auto_plan: bool,
+    /// On-demand coordination strategy (R615): Direct for small/simple work, FollowUpChild when a child owns the area,
+    /// DelegateWithBrief for large or open multi-part project work.
+    pub coordination: CoordinationMode,
     /// Start a fresh CLI session with a short handoff (new subject while prompt cache is cold).
     pub fresh_session: bool,
     /// Carry on automatically until the request's "done when" is verified (R603; Stop always stays).
@@ -178,6 +232,15 @@ impl ActionPlan {
         // Automatic prompt-level techniques activate only when Faber's unified one-read assessed the request
         // (never mutating hand-picked/unrouted turns or manual Plan mode where the CLI already enforces planning).
         let auto_plan = project && s.has_read && !s.manual_plan_mode && matches!(s.size, WorkSize::Medium | WorkSize::Large);
+        let coordination = if !project || !s.has_read || s.manual_plan_mode {
+            CoordinationMode::Direct
+        } else if s.active_child_matches && !s.new_subject {
+            CoordinationMode::FollowUpChild
+        } else if matches!(s.size, WorkSize::Large) || (matches!(s.size, WorkSize::Medium) && s.open_scope) {
+            CoordinationMode::DelegateWithBrief
+        } else {
+            CoordinationMode::Direct
+        };
         let fresh_session = s.has_read && s.new_subject && !s.cache_warm && !s.work_open;
         let carry_on = project && s.has_read && (s.has_done_when || matches!(s.size, WorkSize::Medium | WorkSize::Large));
         let review_depth = if !project {
@@ -196,6 +259,7 @@ impl ActionPlan {
         Self {
             clarify: s.ambiguous,
             auto_plan,
+            coordination,
             fresh_session,
             carry_on,
             review_depth,
@@ -221,10 +285,36 @@ impl ActionPlan {
     /// Compact, situation-specific guidance prepended to the turn only when a technique is active.
     /// Returns `None` for small, low-risk, fresh, non-bug requests so they carry zero extra prompt overhead.
     pub fn turn_guidance(&self, contract: Option<&RequestContract>) -> Option<String> {
+        self.turn_guidance_with_child(contract, None)
+    }
+
+    /// Like [`Self::turn_guidance`], optionally naming the matching active child conversation for `FollowUpChild`.
+    pub fn turn_guidance_with_child(&self, contract: Option<&RequestContract>, child: Option<(&str, &str)>) -> Option<String> {
         let mut lines = Vec::new();
         if self.auto_plan {
             lines
                 .push("Plan briefly (3-5 lines) before editing, keep it minimal and practical, and build only what was asked.".to_string());
+        }
+        match self.coordination {
+            CoordinationMode::Direct => {}
+            CoordinationMode::FollowUpChild => {
+                if let Some((id, title)) = child {
+                    lines.push(format!(
+                        "An active child conversation already owns this area ({title}, id {id}); route follow-ups to it instead of starting a duplicate."
+                    ));
+                } else {
+                    lines.push(
+                        "An active child conversation already owns this area; route follow-ups to it instead of starting a duplicate."
+                            .to_string(),
+                    );
+                }
+            }
+            CoordinationMode::DelegateWithBrief => {
+                lines.push(
+                    "Coordinate in place: answer quick questions directly, and when delegating independent pieces include a 5-part brief (deliverable, scope and non-goals, proof check, stop on missing access/data, approval boundary)."
+                        .to_string(),
+                );
+            }
         }
         if let Some(c) = contract
             && (!c.goal.is_empty() || !c.done_when.is_empty())
@@ -371,6 +461,7 @@ mod tests {
         let plan = ActionPlan::decide(&s);
         assert!(!plan.clarify);
         assert!(!plan.auto_plan);
+        assert_eq!(plan.coordination, CoordinationMode::Direct);
         assert!(!plan.fresh_session);
         assert!(!plan.carry_on);
         assert_eq!(plan.review_depth, ReviewDepth::None);
@@ -380,6 +471,25 @@ mod tests {
         assert!(!plan.verify_stale_problem);
         assert!(plan.brevity);
         assert_eq!(plan.turn_guidance(None), None, "zero prompt overhead on small low-risk non-bug request");
+    }
+
+    #[test]
+    fn coordination_routes_followups_to_matching_child_and_delegates_open_large_work_with_five_part_brief() {
+        let followup = Situation { area: Area::Project, size: WorkSize::Small, active_child_matches: true, ..Default::default() };
+        let fp = ActionPlan::decide(&followup);
+        assert_eq!(fp.coordination, CoordinationMode::FollowUpChild);
+        let note = fp.turn_guidance_with_child(None, Some(("c-7", "Payments API"))).unwrap();
+        assert!(note.contains("Payments API") && note.contains("c-7"));
+
+        // A new subject ignores the old matching child.
+        let switch = Situation { new_subject: true, ..followup };
+        assert_eq!(ActionPlan::decide(&switch).coordination, CoordinationMode::Direct);
+
+        // Large or open medium work uses the 5-part delegation brief.
+        let open_med = Situation { area: Area::Project, size: WorkSize::Medium, open_scope: true, ..Default::default() };
+        let mp = ActionPlan::decide(&open_med);
+        assert_eq!(mp.coordination, CoordinationMode::DelegateWithBrief);
+        assert!(mp.turn_guidance(None).unwrap().contains("5-part brief"));
     }
 
     #[test]

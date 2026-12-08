@@ -130,21 +130,18 @@ bug that comes back, a pause of days and a request to change how something looks
 
 ## Order
 
-1. **Measure.** The week test and the cost ledger per part ("every part pays its way", raised in [README.md](README.md)).
-   Without it, every technique is a guess.
-2. **Zero overhead on a small request.** One read instead of three calls, slim standing text
-   ([slim-standing-text.md](slim-standing-text.md), task 454), a short answer by default, no plan or review on a small
-   low-risk request. Target: a small request at or under the plain CLI in tokens and time. This is what closes the 29%.
-3. **The plan of action.** One data table of situation to techniques, in one place, not spread through the code: plan by
-   size, a new subject in a new session, carry on to the end by default, debugging with confidence and a second
-   opinion, Faber finding the checks, review by risk (`lane/adaptive-checks` has half of this).
-4. **Know the work.** Guides per kind of work with their tests (tasks 450, 451), the project map at the start, the
-   lesson loop (task 453), a global memory of preferences.
-5. **Off hours.** Script-gated watchers, quota that would expire, a notice when an update broke something
-   (built: [tool-updates.md](../design/tool-updates.md)).
-6. **Screen.** Take away what became automatic.
+Homologated v2 (R619), reviewed on 2026-12-06 with GPT-6.2 Astra and real-world Claude Projects beta findings:
 
-Tasks 450 to 455 fit this order unchanged; 455 has landed ([short-test-output.md](short-test-output.md)).
+1. **Reliable week-test scoreboard.** Wire live execution and require all 12 identical requests plus measured tokens,
+   auxiliary/review spend, cost and time across all 3 arms (`incomplete`/`inconclusive` never pass).
+2. **On-demand coordination with zero overhead on small requests.** Keep New conversation and direct chats intact; open
+   projects at zero AI turns; coordinate in-place with adaptive effort only when delegation pays.
+3. **Engine-enforced limits, whole-project pause and 1-to-1 approvals.** Enforce concurrency caps, propose-before-start,
+   human-review queue limits and durable whole-project pause across restarts, schedules, quota resets and PR events.
+4. **Verifiable batches and "Why stalled?".** Cheap pre-flight access checks, conditional pilot exemplars, integrated
+   proof across combined pieces, anti-bloat review and zero-token stall diagnostics in the running column.
+5. **Returning after 3 days.** Proof-linked deliverables (marking superseded drafts), repository-free document/media
+   projects end to end, and authorized summary continuation across projects (multi-repo deferred until needed).
 
 ## From the videos the owner researched
 
@@ -170,24 +167,15 @@ is one conversation that does the right thing. "Venture capital with tokens" fit
 
 ## What exists today
 
-Checked on `origin/phase-1-base` at `772c13d7c` (2026-12-03).
+Checked on `origin/dev` at `4a1a7e694` (2026-12-06).
 
-- The three reads of a first message: `engine/src/engine/auto.rs` (router), `engine/src/engine/clarify.rs` (ask judge),
-  `engine/src/engine/title.rs`.
-- Compaction: `engine/src/engine/compact.rs`; the goal pinned after it (`compact::Core::goal_pin` in
-  `engine/src/engine.rs`); by the agent (R221), by Faber under Keep going (R260), fresh context by the agent (R295).
-- Keep going: `engine/src/engine/keep_going.rs`, a chip in the composer (R199).
-- Plan: the `plan` value of the `permissions` setting; the agent's plan and estimate in `engine/src/engine/plan.rs`.
-- Reply style: `replyStyle`, default `default` (product map, "Every setting"); the persona in `engine-drivers/src/persona.rs`.
-- Project checks confirmed in Settings > Projects, not in the first run (product map, "First run").
-- Standing goals off until switched on; the loop notice; two reviewers scoring out of 25: `docs/product/why-faber.md`.
-- Catalog skills chosen by the AI from one index: `44f398895`. Short test output: `772c13d7c`.
-- Risk-sized review: `lane/adaptive-checks`, WIP `19654fc1c`, not shipped.
-- Project notes and memory search: `engine-store/src/project_memory.rs`, `engine-projects/src/memory_search.rs`; no
-  lesson loop and no global memory ([learn-by-itself.md](learn-by-itself.md#what-is-missing)).
-- Measurements: `docs/product/why-faber.md` ("The numbers"); `docs/dev/done-gate-eval.md` (18 against 17 of 20 at
-  `c41537465`); the contract suite's timing is the owner's receipt of 2026-12-03, outside the repository; the brevity
-  sentence is the "Answer concisely" line in [README.md](README.md).
+- Unified one-read, declarative `ActionPlan`, auto-plan, cold-cache fresh-session rotation, default carry-on, debug
+  confidence + cross-maker second opinion, risk-sized review, auto-discovered checks, deterministic project map,
+  verified lesson loop (R606–R607), global memory and expiring-quota off-hours watcher: shipped ([design](../design/meta-harness.md)).
+- Week-test suite, strict scoreboard and live runner (`scripts/bench/week-test.mjs`, `engine/examples/done_gate_turn.rs`):
+  building in R619 Slice 1.
+- On-demand coordination, engine-enforced caps/pause, batch pre-flight/integrated proof and 3-day return deliverables:
+  building in R619 Slices 2–5.
 
 ## What could make it wrong
 

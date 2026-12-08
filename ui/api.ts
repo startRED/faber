@@ -573,6 +573,7 @@ export interface Conversation {
   /** This conversation's own access level (board F08); none runs the default for new conversations. */
   access?: { level: PermissionMode };
   branchOf?: { conversationId: string; messageId: string };
+  summaryOrigin?: { conversationId: string; messageId: string };
   createdAt: number;
   updatedAt: number;
   queued?: QueuedTurn[];
@@ -680,6 +681,13 @@ export interface CliSession {
   updatedAt: number;
 }
 
+export interface ProjectLimits {
+  maxConcurrent?: number;
+  proposeBeforeStart?: boolean;
+  maxPendingReviews?: number;
+  requirePublishApproval?: boolean;
+}
+
 export interface Project {
   state?: 'present' | 'missing' | 'disconnected';
   id: string;
@@ -687,6 +695,10 @@ export interface Project {
   path: string;
   /** Each new conversation works in a separate copy (Settings > Projects). The engine always sends it, default filled. */
   separateCopies?: boolean;
+  /** Durably paused project (R615): interrupts running work and blocks autonomous wakes until resumed. */
+  paused?: boolean;
+  /** Engine-enforced project limits (R615). */
+  limits?: ProjectLimits;
 }
 
 export interface ChatGroup {
@@ -928,6 +940,12 @@ export interface RunningItem {
   stuck?: string[];
   /** The agent itself seems stuck: it needs the person like a stuck subagent. */
   stall?: Stall;
+  stallDiagnosis?: {
+    kind: 'pendingApproval' | 'parkedAction' | 'failedChecks' | 'stuckLoop' | 'quotaWait' | 'waitingOnChildren' | 'backgroundCommand' | 'projectPaused';
+    lastProgress: string;
+    missingOrBlocker: string;
+    unblockedBy: 'person' | 'engine' | 'quota' | 'childWork';
+  };
   waitUntil?: number;
   /** A followed pull request whose checks failed while the quota was tight: its number and commit. */
   held?: [number, string];
@@ -1526,6 +1544,9 @@ export const api = {
   /** Archives a conversation, or brings an archived one back. */
   archive: (id: string, on: boolean) => invoke<void>('archive', { id, on }),
   pin: (id: string, on: boolean) => invoke<void>('pin', { id, on }),
+  requestDeliveries: (id: string, request: string) => invoke<{ path: string; state: 'current' | 'changed' | 'unavailable' | 'superseded'; newerAt?: number | null; proof?: { kind: 'check' | 'inspection'; ended: number } | null }[]>('request_deliveries', { id, request }),
+  continueProjectSummary: (sourceId: string, sourceMessage: string, projectId: string, summary: string, choice: Choice) =>
+    invoke<string>('continue_project_summary', { sourceId, sourceMessage, projectId, summary, choice }),
   moveToProject: (id: string, projectId: string) => invoke<Conversation>('move_to_project', { id, projectId }),
   answer: (id: string, turnId: string, requestId: string, allow: boolean, always = false) =>
     invoke<void>('answer', { id, turnId, requestId, allow, always }),
@@ -1729,6 +1750,9 @@ export const api = {
   notesSeen: () => invoke<number | null>('notes_seen').then((id) => id ?? undefined),
   saveNotesSeen: (id: number) => invoke<void>('save_notes_seen', { id }),
   projectCopies: (projectId: string, on: boolean) => invoke<void>('project_copies', { projectId, on }),
+  projectPause: (projectId: string, paused: boolean) => invoke<Project>('project_pause', { projectId, paused }),
+  projectLimits: (projectId: string, limits: ProjectLimits | string) =>
+    invoke<Project>('project_limits', typeof limits === 'string' ? { projectId, rules: limits } : { projectId, limits }),
   projectProof: (projectId: string) => invoke<ProofView>('project_proof', { projectId }),
   runAppStart: (id: string) => invoke<RunAppView>('run_app_start', { id }),
   runAppConfirm: (id: string, seen: string) => invoke<RunAppView>('run_app_confirm', { id, seen }),

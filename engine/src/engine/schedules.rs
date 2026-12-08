@@ -36,14 +36,19 @@ impl Core {
         let mut changed = false;
         let mut launch = None;
         for project in &mut projects {
+            if project.paused {
+                continue;
+            }
             let Ok(mut book) = Book::read(project) else { continue };
             let before = book.clone();
+            let may_launch = self.admit_project_work(&project.id, crate::project_guard::WorkerKind::Schedule).is_ok();
             for entry in &mut book.entries {
                 self.settle_schedule(entry);
                 if let Some(due) = entry.due(now) {
                     if due.missed {
                         let _ = entry.record(new_id(), Some(due), now, String::new());
                     } else if launch.is_none()
+                        && may_launch
                         && let Some(plan) = self.plan_scheduled_turn(project, entry, now)
                     {
                         if entry.record(plan.receipt.clone(), Some(due), now, plan.conversation.clone()).is_some() {

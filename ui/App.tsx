@@ -65,6 +65,7 @@ import { openedVisual, showVisual } from './VisualAnswer.tsx';
 import { announcedApp, openedSite, showSite, siteWide, sitesOf, toggleSiteWide } from './Site.tsx';
 import { setExtensionMode } from './Extensions.tsx';
 import { openedFile, showFile } from './fileref.ts';
+import { RequestWork, type RequestWorkView } from './RequestWork.tsx';
 import { answered, btw, heardAsides, openedAside, showAside } from './QuickQuestion.tsx';
 import { agentSteps, helperNumbers, helpersAtWork } from './worklog.ts';
 import { createAutoOpen, doneCards, isWaiting, openPlace, paneMayOpen, type Place, placeOfRunning, shownRunning, stopOffered, store, waitingKeys } from './running.ts';
@@ -1733,6 +1734,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     }
   };
   // "Branch from here" on an answer: the new conversation opens with nothing sent, the composer's choice kept for it.
+  const [requestWork, setRequestWork] = createSignal<RequestWorkView>();
+  const summaryDestinations = () => state().projects.filter((p) => p.id !== current()?.projectId && !p.paused && p.state !== 'missing' && p.state !== 'disconnected');
   const branchHere = async (messageId: string) => {
     const c = current();
     if (!c) return;
@@ -2815,7 +2818,10 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                 when={current()?.messages.length || current()?.rewindNotice ? current() : undefined}
                                 fallback={<Show when={!loading()} fallback={<Show when={!visibleSend()}><div class="note" role="status">{t('feedback.openingConversation')}</div></Show>}><NoAiOrProject vendors={state().vendors.length} area={area()} project={project()} onConnect={openSetup} />{setupReceipt()}<Show when={area() === 'project' && project() && project()!.state !== 'missing' && project()!.state !== 'disconnected' ? project() : undefined}>{(project) => <><ProjectGoals projectId={project().id} /><ProjectMemory projectId={project().id} /></>}</Show></Show>}
                               >
-                                {(c) => (
+                                {(c) => (<>
+                                  <Show when={state().conversations.find((row) => row.id === c().summaryOrigin?.conversationId)}>
+                                    {(origin) => <button type="button" class="btn" onClick={() => openSummary(origin())}>{t('requestWork.origin')}</button>}
+                                  </Show>
                                   <Thread
                                     temporary={current()?.temporary}
                                     archived={archived()}
@@ -2856,6 +2862,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                     choice={picked()}
                                     onBranch={(messageId, text, chosen) => void branch(messageId, text, chosen ?? picked())}
                                     onBranchHere={(messageId) => void branchHere(messageId)}
+                                    onDeliveries={c().area === 'project' ? (request) => setRequestWork({ id: c().id, request }) : undefined}
+                                    onContinueSummary={c().area === 'project' && summaryDestinations().length ? (sourceMessage) => setRequestWork({ id: c().id, sourceMessage }) : undefined}
                                     versions={versions()}
                                     visuals={visualAnswers()}
                                     onVersion={(to, index, by) => {
@@ -2873,6 +2881,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                       else openSettings(target === 'checks' ? 'projects' : 'general');
                                     }}
                                   />
+                                </>
                                 )}
                               </Show>
                               {sendPreview()}
@@ -2995,6 +3004,19 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       </Show>
       <Show when={notesOpen()}>
         <WhatsNew version={state().version} notes={notes()} onClose={closeNotes} />
+      </Show>
+      <Show when={requestWork()} keyed>
+        {(view) => <RequestWork
+          view={view}
+          projects={summaryDestinations()}
+          choice={picked()}
+          onClose={() => setRequestWork(undefined)}
+          onFile={(path) => { if (current()?.id === view.id) showFile(path); }}
+          onContinue={(projectId, id) => {
+            setRequestWork(undefined);
+            void go({ area: 'project', projectId, id }).catch(fail);
+          }}
+        />}
       </Show>
       <Palette
         enabled={!step() && !setupOpen() && !tourOpen() && !notesOpen() && !shortcutsOpen()}

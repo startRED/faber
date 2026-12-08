@@ -83,7 +83,9 @@ mod native_fork;
 pub use crate::rewind::{NativeFork, NativePoint};
 mod action_plan;
 mod agy;
+mod deliveries;
 mod move_chat;
+pub use deliveries::Delivery;
 mod overload;
 mod parked;
 mod pick_up;
@@ -95,6 +97,7 @@ pub use rooms::{ChangedBy, Room, RoomPicture};
 mod plan;
 mod pr_view;
 mod pr_watch;
+mod project_guard;
 mod project_skills;
 mod quiet_child;
 mod quota_watch;
@@ -650,6 +653,8 @@ struct Core {
     setup_source: Option<String>,
     /// Tests: this computer is taken to have no Node, so a tool that needs it is refused before any card.
     node_missing: bool,
+    /// The exact child action each conversation is waiting for the person to approve.
+    child_proposals: HashMap<String, project_guard::ChildProposal>,
     /// The install card each conversation waits on: the call it answers and the process that made it (`engine/toolbox.rs`).
     installs: HashMap<String, toolbox::PendingChange>,
     settings_changes: HashMap<String, settings_change::PendingSetting>,
@@ -1077,6 +1082,7 @@ impl Engine {
                     verifier: None,
                     setup_source: None,
                     node_missing: false,
+                    child_proposals: HashMap::new(),
                     installs: HashMap::new(),
                     settings_changes: HashMap::new(),
                     web_revision: 0,
@@ -3414,6 +3420,7 @@ impl Core {
         // A card still waiting is spent by Stop: an Allow after it is stale and installs nothing.
         if by_person {
             self.installs.remove(id);
+            self.child_proposals.remove(id);
             self.bigger.remove(id);
         }
         let compacting = self.convs.get(id).is_some_and(|c| c.compacting);
@@ -4166,7 +4173,11 @@ impl Core {
                 if !question && self.hold_plan_boundary(conv, &request_id, &tool, &input) {
                     return;
                 }
-                if !question && full {
+                let publish_approval = self.publication_requires_approval(conv, &tool, &input);
+                if publish_approval {
+                    input["projectPublishApproval"] = true.into();
+                }
+                if !question && full && !publish_approval {
                     // Full access is full (R564): what bypass mode still holds back (protected paths, a delete it finds risky,
                     // the person's own ask rules) is answered yes at once, on every CLI. Refusing it left the work undone behind
                     // a note with nothing to allow (five times in the owner's projects up to 2026-11-04).
@@ -4174,7 +4185,7 @@ impl Core {
                 }
                 // Plan never takes a remembered grant: nothing may change under it without a card.
                 let plan = self.live.get(conv).is_some_and(|l| l.permissions == Permissions::Plan);
-                let allowed = !question && !plan && self.grant_stands(conv, &tool);
+                let allowed = !question && !plan && !publish_approval && self.grant_stands(conv, &tool);
                 if allowed {
                     return self.auto_answer(conv, vec![Permission { request_id, tool, input, asked_at: None, epoch: None }]);
                 }
@@ -4309,11 +4320,11 @@ impl Core {
                     m.cache_write_tokens = Some(m.cache_write_tokens.unwrap_or(0).saturating_add(cache_write_tokens));
                     m.cache_write_1h_tokens = Some(m.cache_write_1h_tokens.unwrap_or(0).saturating_add(cache_write_1h_tokens));
                     m.incomplete = (incomplete || m.incomplete.unwrap_or(false)).then_some(true);
-                    if vendor == Vendor::Codex && ok {
-                        if let Some(waiting) = m.permissions.as_mut() {
-                            waiting.retain(|p| p.tool == "ExitPlanMode");
-                        }
-                    } else {
+                    if ok && let Some(waiting) = m.permissions.as_mut() {
+                        waiting
+                            .retain(|p| p.tool == project_guard::CHILD_PROPOSAL || (vendor == Vendor::Codex && p.tool == "ExitPlanMode"));
+                    }
+                    if !ok || (vendor != Vendor::Codex && m.permissions.as_ref().is_some_and(Vec::is_empty)) {
                         m.permissions = None;
                     }
                     (m.nudge, m.self_check) = match nudge::of(m, area, &can_run, before) {
@@ -5117,6 +5128,9 @@ impl Core {
     }
 
     fn drain_queued(&mut self, conv: &str, next_queued: fn(&Conversation) -> Option<usize>) {
+        if self.conversation_project_paused(conv) {
+            return;
+        }
         // A compaction the agent asked for comes first; the queue goes out when it ended (`compact.rs`).
         if self.compact_due(conv) {
             return;
@@ -5194,6 +5208,9 @@ impl Core {
     }
 
     fn send_queued(&mut self, id: &str, turn_id: &str) -> Result<(), String> {
+        if self.conversation_project_paused(id) {
+            return Err("reason.project.paused".into());
+        }
         // While an answer runs, the message goes into its turn, ahead of the ones still waiting: the person chose it.
         let running = self.live.get(id).filter(|l| l.turn.is_some()).map(|l| l.vendor.name());
         if let Some(vendor) = running {
@@ -5311,9 +5328,11 @@ impl Core {
             self.requeue(id, item);
             return Err("error.update.activeOperations".into());
         }
-        let Some(fallback) = self.fallback_model(&item.choice) else {
+        let publish_protected = self.project_requires_publish_approval(id);
+        let Some(fallback) = self.fallback_model(&item.choice, publish_protected) else {
+            let error = self.no_auto_vendor_error(publish_protected && item.choice.vendor == "auto");
             self.requeue(id, item);
-            return Err("error.noSubscription".into());
+            return Err(error.into());
         };
         if !self.convs.contains_key(id) {
             return Err("error.conversationGone".into());
@@ -5333,7 +5352,7 @@ impl Core {
                 return Err(error);
             }
         };
-        let keep_antigravity = auto && self.antigravity_ready_in(level);
+        let keep_antigravity = auto && !publish_protected && self.antigravity_ready_in(level);
         let point = self.rewind_steer(&item.id);
         let c = self.convs.get_mut(id).expect("checked above");
         let previous = (
@@ -5514,6 +5533,12 @@ impl Core {
         }
         // Kept in memory: this runs on every update of a streaming reply.
         let order = self.store.project_order();
+        let projects = self.store.projects();
+        for item in &mut items {
+            if projects.iter().any(|p| p.paused && item.project_id.as_deref() == Some(p.id.as_str())) {
+                item.stall_diagnosis = crate::batch::diagnose_running(&self.convs[&item.conversation_id], item, true);
+            }
+        }
         let block = |i: &RunningItem| match (i.area, &i.project_id) {
             (Area::Chat, _) => (usize::MAX, String::new()),
             (Area::Project, Some(id)) => (order.iter().position(|p| p == id).unwrap_or(usize::MAX - 1), id.clone()),
@@ -5898,6 +5923,9 @@ impl Core {
     }
 
     fn launch_session(&mut self, conv: &str, pick: &Pick, mode: kits::SessionStart) -> Result<bool, String> {
+        if self.conversation_project_paused(conv) {
+            return Err("reason.project.paused".into());
+        }
         if mode == kits::SessionStart::Compact && self.convs.get(conv).is_some_and(|c| c.temporary) {
             // Temporary native sessions cannot be resumed into a new process for compaction.
             return Err("error.compact.busy".into());
@@ -5913,10 +5941,17 @@ impl Core {
         let pick = &resolved;
         let cli = self.opts.clis.get(&pick.vendor).cloned();
         let settings = self.store.settings();
-        // The conversation's own level, or the default for new conversations (board F08).
-        let (permissions, tuning) = (self.access(conv), settings.tuning());
-        if pick.vendor == Vendor::Gemini && !permissions.supports_antigravity() {
-            return Err("error.antigravity.permissions".into());
+        let publish_protected = self.project_requires_publish_approval(conv);
+        let permissions = project_guard::publication_mode(self.access(conv), publish_protected);
+        let tuning = settings.tuning();
+        if pick.vendor == Vendor::Gemini {
+            // ACP's default mode does not guarantee a permission request for every command.
+            if publish_protected {
+                return Err("error.antigravity.publishApproval".into());
+            }
+            if !permissions.supports_antigravity() {
+                return Err("error.antigravity.permissions".into());
+            }
         }
         let research = self.convs.get(conv).and_then(|c| research::phase(&c.messages, permissions));
         let flags = match &cli {
@@ -5961,7 +5996,8 @@ impl Core {
             None
         };
         if let Some(l) = self.live.get_mut(conv) {
-            if l.vendor == pick.vendor
+            if !l.retiring
+                && l.vendor == pick.vendor
                 && l.model == pick.model
                 && l.effort == pick.effort
                 && Some(&l.cli) == cli.as_ref()
@@ -6082,7 +6118,7 @@ impl Core {
             }
         });
         // The hooks switch matters only while asking; with full access the person's hooks always run, as in the CLI itself.
-        let user_hooks = settings.user_hooks() && permissions.guarded();
+        let user_hooks = settings.user_hooks() && permissions.guarded() && !publish_protected;
         let pending_fork = c.native_fork.as_ref().filter(|fork| fork.vendor == pick.vendor).map(|fork| fork.point.clone());
         let mut resume = c.resumable(pick.vendor).cloned().or_else(|| pending_fork.as_ref().map(|point| point.session.clone()));
         let previous_kit = match c.session_kits.get(&pick.vendor) {
@@ -6234,7 +6270,7 @@ impl Core {
         }
         let (model, effort) = (pick.model.clone(), Some(pick.effort.clone()));
         let helper = self.offers_helper(area, pick.vendor);
-        let subagents = self.subagent_models(conv, helper, pick.vendor, model.as_deref());
+        let subagents = (!publish_protected).then(|| self.subagent_models(conv, helper, pick.vendor, model.as_deref())).flatten();
         // Codex keeps dynamic tools with its thread; register project capabilities once and gate calls by the live mode.
         let tool_mode = if pick.vendor == Vendor::Codex && area == Area::Project { Permissions::FullAccess } else { permissions };
         let browse = self.offers_browser(area, tool_mode);
@@ -6244,7 +6280,7 @@ impl Core {
         let verify = self.offers_verify(area, tool_mode);
         let progress = area == Area::Project;
         let faber = self.offers_faber();
-        let launch_tuning = self.bench.launch_tuning(tuning.clone());
+        let launch_tuning = self.bench.launch_tuning(Tuning { publish_approval: publish_protected, ..tuning.clone() });
         let identity = crate::proc::ConversationIdentity::new(conv)?;
         self.rewind_session_started(conv, sid, cwd_used.clone());
         let session = match pick.vendor {
@@ -6502,6 +6538,7 @@ impl Core {
             allow_always_epochs: BTreeMap::new(),
             access: None,
             branch_of: None,
+            summary_origin: None,
             started_by: None,
             delegated_skills: Vec::new(),
             pending_parent_report: false,
@@ -6566,7 +6603,10 @@ impl Core {
         if req.area == Area::Project {
             self.check_project_folder(req.project_id.as_deref())?;
         }
-        let fallback = self.fallback_model(&req.choice).ok_or("error.noSubscription")?;
+        let publish_protected = self.publish_approval_for_project(req.project_id.as_deref());
+        let fallback = self
+            .fallback_model(&req.choice, publish_protected)
+            .ok_or_else(|| self.no_auto_vendor_error(publish_protected && req.choice.vendor == "auto"))?;
         let fallback = self.unjudged(req.area, &fallback);
         if existing.as_ref().is_some_and(|id| self.rewind_blocked(id)) {
             return Err("error.rewind.busy".into());
@@ -6624,7 +6664,7 @@ impl Core {
             None => self.access(&id),
         };
         let (fallback, route) = if auto { self.auto_picks(&id, level, fallback)? } else { (fallback, None) };
-        let keep_antigravity = auto && self.antigravity_ready_in(level);
+        let keep_antigravity = auto && !publish_protected && self.antigravity_ready_in(level);
         let c = self.convs.get_mut(&id).ok_or("error.conversationGone")?;
         let previous = (c.messages.len(), c.title.clone(), c.choice.clone(), c.updated_at, c.stopped, c.copy.clone(), c.waiting_on.clone());
         let reopened = archive::reopen(c);
@@ -6761,7 +6801,7 @@ impl Core {
             && self.judge_ask.is_none()
             && !self.bench.off(BenchPart::Router)
             && !self.given.contains_key(&id)
-            && self.route_profiles(route_only).len() > 1;
+            && self.turn_route_profiles(&id, route_only).len() > 1;
         let judge = if route.is_some() && !unified_router { self.ask_judge(&id, &req.text, from_person) } else { None };
         let req_text = req.text.clone();
         if let Some(before) = route {
@@ -7009,7 +7049,8 @@ impl Core {
         if self.installing || !self.project_warm_allowed(&req) {
             return;
         }
-        let Some(fallback) = self.fallback_model(&req.choice) else { return };
+        let publish_protected = self.publish_approval_for_project(req.project_id.as_deref());
+        let Some(fallback) = self.fallback_model(&req.choice, publish_protected) else { return };
         let id = self.draft_for(&req);
         let fallback = if req.choice.vendor == "auto" {
             let Ok(fallback) = self.off_antigravity(self.access(&id), fallback) else { return };
@@ -7026,7 +7067,8 @@ impl Core {
             (true, Some(c)) if c.messages.is_empty() => return self.warm_router(),
             (true, Some(c)) => same_as_before(c, self.live.get(&id))
                 .filter(|p| {
-                    self.opts.clis.contains_key(&p.vendor) && (p.vendor != Vendor::Gemini || self.auto_antigravity_ready(Some(&id)))
+                    self.opts.clis.contains_key(&p.vendor)
+                        && (p.vendor != Vendor::Gemini || (!publish_protected && self.auto_antigravity_ready(Some(&id))))
                 })
                 .unwrap_or(fallback),
             _ => fallback,
@@ -7173,6 +7215,7 @@ impl Core {
         self.note_turn(id, None, true);
         self.transfers.remove(id);
         self.installs.remove(id);
+        self.child_proposals.remove(id);
         self.bigger.remove(id);
         self.plan_returned.remove(id);
         self.stop_helpers(id, true);
@@ -7379,6 +7422,9 @@ impl Core {
         let Some(project) = self.store.projects().into_iter().find(|p| p.id == project_id) else {
             return Err("error.projectGone".into());
         };
+        if project.paused {
+            return Err("reason.project.paused".into());
+        }
         let state = crate::project::folder_state(Path::new(&project.path));
         let changed = {
             let mut map = self.project_states.lock().unwrap_or_else(|e| e.into_inner());
@@ -7538,7 +7584,7 @@ fn running_item(
         && c.waiting_on.is_none()
         && c.queued.is_empty()
         && checks != Some(ChecksState::Running);
-    Some(RunningItem {
+    let mut item = RunningItem {
         conversation_id: c.id.clone(),
         turn_id: reply.id.clone(),
         title: c.title.clone(),
@@ -7553,6 +7599,7 @@ fn running_item(
         parked_more,
         stuck,
         stall,
+        stall_diagnosis: None,
         wait_until: reply.wait_until.filter(|_| reply.status == Some(Status::Streaming)).or(kg_wait),
         held,
         keep_going: c.keep_going.is_some(),
@@ -7567,7 +7614,9 @@ fn running_item(
         settled,
         plan: c.plan.as_ref().map(Plan::count),
         now: reply.now.clone().filter(|_| reply.status == Some(Status::Streaming)),
-    })
+    };
+    item.stall_diagnosis = crate::batch::diagnose_running(c, &item, false);
+    Some(item)
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -7634,6 +7683,25 @@ fn start_conversation_claude_native(
 mod tool_in_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn running_item_diagnoses_the_current_reply_from_memory() {
+        let mut conversation: Conversation = serde_json::from_value(json!({
+            "id": "chat", "title": "", "area": "chat", "createdAt": 1, "updatedAt": 2, "messages": []
+        }))
+        .unwrap();
+        let mut reply = Message::new("reply".into(), Role::Assistant, "Wrote the change.".into(), 2);
+        reply.status = Some(Status::Streaming);
+        conversation.messages.push(reply);
+        assert!(running_item(&conversation, None, None, None).unwrap().stall_diagnosis.is_none());
+
+        conversation.messages[0].checks = Some(crate::model::Checks { state: ChecksState::NeedsYou, passed: 0, failed: vec![] });
+        let item = running_item(&conversation, None, None, None).unwrap();
+        assert_eq!(item.state, RunState::NeedsYou);
+        let diagnosis = item.stall_diagnosis.unwrap();
+        assert_eq!(diagnosis.kind, crate::batch::StallKind::FailedChecks);
+        assert_eq!(diagnosis.last_progress, "Wrote the change.");
+    }
 
     #[tokio::test]
     async fn proc_conversation_session_starts_its_spawner_with_its_identity() {

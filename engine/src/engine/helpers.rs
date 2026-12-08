@@ -11,7 +11,7 @@ const STOP_GRACE: Duration = Duration::from_secs(10);
 
 pub(super) struct Run {
     /// The conversation and the agent's process (its `sid`) that called the helper; the report goes back only to that process.
-    conv: String,
+    pub(super) conv: String,
     sid: u64,
     /// Tells this helper's events apart from a helper that replaced it under the same call id.
     pub(super) hsid: u64,
@@ -49,7 +49,7 @@ pub(super) struct Run {
     question: Option<String>,
     question_timed: bool,
     sent: usize,
-    reviewer: bool,
+    pub(super) reviewer: bool,
 }
 
 struct Ended {
@@ -217,14 +217,30 @@ impl Core {
             .into_iter()
             .filter(|p| p.vendor == l.vendor && Some(p.model) == l.model.as_deref())
             .max_by_key(|p| (p.iq, p.agent));
+        let publish_protected = self.project_requires_publish_approval(conv);
         let (sid, permissions, tuning, cwd) = (
             l.sid,
-            if review.is_some() || piece.read_only() { Permissions::Plan } else { l.permissions },
-            Tuning { web: l.tuning.web, summary: l.tuning.summary, language: l.tuning.language.clone(), ..Default::default() },
+            if review.is_some() || piece.read_only() {
+                Permissions::Plan
+            } else {
+                project_guard::publication_mode(l.permissions, publish_protected)
+            },
+            Tuning {
+                web: l.tuning.web,
+                summary: l.tuning.summary,
+                language: l.tuning.language.clone(),
+                publish_approval: publish_protected,
+                ..Default::default()
+            },
             l.cwd.clone(),
         );
         if self.convs.get(conv).map(|c| c.area) != Some(Area::Project) {
             return Err("helpers work only in projects");
+        }
+        if let Some(project_id) = self.convs.get(conv).and_then(|c| c.project_id.clone()) {
+            let kind =
+                if review.is_some() { crate::project_guard::WorkerKind::ReviewHelper } else { crate::project_guard::WorkerKind::Helper };
+            self.admit_project_work(&project_id, kind).map_err(crate::project_guard::GuardRefusal::message)?;
         }
         let check_name = format!("helper:{call}");
         if self.helpers.values().filter(|h| h.conv == conv).count()
@@ -351,7 +367,7 @@ impl Core {
             tools.guide = crate::guide::Guide::Off;
         }
         self.begin_unbounded(vendor).map_err(|_| "that AI cannot start right now")?;
-        let user_hooks = self.store.settings().user_hooks == Some(true) && permissions.guarded();
+        let user_hooks = self.store.settings().user_hooks == Some(true) && permissions.guarded() && !publish_protected;
         self.next_sid += 1;
         let hsid = self.next_sid;
         self.rewind_helper_started(call, hsid, conv, cwd.clone());

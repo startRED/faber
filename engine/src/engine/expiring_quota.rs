@@ -100,7 +100,9 @@ impl Core {
         // Zero disk I/O at rest: inspect cached `goals_all` before touching `projects.json` or any project folder.
         let watched: Vec<String> =
             self.goals_all().map(|all| all.iter().filter(|(_, g)| g.any_on()).map(|(pid, _)| pid.clone()).collect()).unwrap_or_default();
-        let Some(project_id) = watched.into_iter().find(|pid| self.project_quiet(pid, now)) else { return };
+        let Some(project_id) = watched.into_iter().find(|pid| !self.project_is_paused(pid) && self.project_quiet(pid, now)) else {
+            return;
+        };
 
         let Some((vendor, cand)) = self.expiring_quota_vendor(now) else { return };
         let Some((model, effort)) = self.expiring_quota_profile(vendor) else { return };
