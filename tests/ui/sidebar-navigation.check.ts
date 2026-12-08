@@ -5,9 +5,6 @@ import { Sidebar } from '../../ui/Sidebar.tsx';
 import { check, equal, frames, ok } from './check.ts';
 
 check('sidebar: arrows move through visible rows without opening or deleting them', async () => {
-  // Untouched, every project shows its conversations (the boards); this check walks folded ones, so it starts from a list left folded.
-  const layout = localStorage.getItem('faber.layout');
-  localStorage.setItem('faber.layout', JSON.stringify({ open: [] }));
   const root = document.createElement('div');
   root.style.cssText = 'position:fixed;inset:0;width:288px';
   root.dataset.motion = 'none';
@@ -101,8 +98,5 @@ check('sidebar: arrows move through visible rows without opening or deleting the
     setArea('chat');
     await frames();
     ok(!key(search, 'ArrowDown').defaultPrevented, 'an empty list keeps input keys native');
-  } finally {
-    dispose(); root.remove();
-    if (layout === null) localStorage.removeItem('faber.layout'); else localStorage.setItem('faber.layout', layout);
-  }
+  } finally { dispose(); root.remove(); }
 });

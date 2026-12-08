@@ -8,6 +8,6 @@ check('hints: a project’s new conversation suggests project work, never the Ch
   useLanguage('en');
   const project = homeHints('project');
   const chat = homeHints('chat');
-  deepEqual(project, ['What shall we do first?', 'Explain how this folder is organized', 'Find the failing test and fix it']);
+  deepEqual(project, ['Ask Faber to work here', 'Explain how this folder is organized', 'Find the failing test and fix it']);
   ok(project.every((hint) => !chat.includes(hint)), 'no hint of the other area');
 });

@@ -166,9 +166,8 @@ fn shows_the_name(ctx: &mut Ctx) -> Result {
     let launch = claude_chat(ctx);
     let mut app = ctx.launch(launch)?;
     let page = &mut app.page;
-    // The name left the sidebar footer and the home title (board 2-04: the same words for everyone); Settings, General, keeps it.
-    page.wait_visible(&css("h1.hello").has_text("What shall we build today?"))?;
-    same(page.count(&css("h1.hello").has_text("Erick"))?, 0, "the home title names the person")?;
+    // The name left the sidebar footer: the home greets the person by it, and Settings, General, keeps it.
+    page.wait_visible(&css("h1.hello").has_text("Erick"))?;
     same(page.count(&css(".side-foot .who"))?, 0, "the sidebar footer names the person")?;
     ctx.shot(&mut app, "sidebar-name")?;
     let page = &mut app.page;

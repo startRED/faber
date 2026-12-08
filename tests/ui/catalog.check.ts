@@ -1031,8 +1031,7 @@ check('catalog: the sidebar opens a browse-only tab and Chat unmounts it without
       ok(action, 'the running action is available'); await tap(action);
       await new Promise((done) => setTimeout(done, 260)); equal(host.querySelector('[data-catalog]'), null, 'the action returns to work');
       ok(host.querySelector('[data-screen="chat.new"] .composer textarea'), 'the last work area returns');
-      // A new conversation has no top bar (board 2-04), so the open column itself is the sign.
-      ok(host.querySelector('#running'), 'the running column opens even if it was already open behind Catalog');
+      equal(host.querySelector('.run-btn')?.getAttribute('aria-expanded'), 'true', 'the running column opens even if it was already open behind Catalog');
       ok(host.querySelector('#running')?.getBoundingClientRect().width, 'the column is visible');
     }
     equal(started, 0, 'navigation starts no tool');

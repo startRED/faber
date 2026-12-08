@@ -1846,9 +1846,6 @@ pub struct Summary {
     pub area: Area,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
-    /// The branch of the conversation's own working copy (`faber/login-google`): the project home names it on the task.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub branch: Option<String>,
     pub updated_at: u64,
     /// "Keep going" is on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

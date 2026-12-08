@@ -14,7 +14,6 @@ interface Props {
   projects: Project[];
   recent: Summary[];
   running: RunningItem[];
-  needs?: ReadonlySet<string>;
   onOpen: (conversation: Summary) => void;
   onAdd: () => void;
   /** Opens recent folders or a saved environment as projects. */
@@ -26,7 +25,7 @@ interface Props {
  * with its agent (the new-conversation screen of Chat, ui/Welcome.tsx), never a screen of its own. */
 export function Projects(props: Props) {
   let root: HTMLDivElement | undefined;
-  const conversations = createMemo(() => pickUp(props.recent.filter((c) => c.area === 'project'), props.running, 3, props.needs));
+  const conversations = createMemo(() => pickUp(props.recent.filter((c) => c.area === 'project'), props.running, 3));
   const projectName = (c: Summary) => props.projects.find((p) => p.id === c.projectId)?.name ?? t('area.projects');
   // What the dust keeps clear of: the text blocks, so it never lies behind words.
   const avoid = () => (root ? [...root.querySelectorAll('.p-resume')] : []);
@@ -56,7 +55,7 @@ export function Projects(props: Props) {
               <section class="p-resume" aria-labelledby="pickup-title" ref={animateList}>
                 <h3 id="pickup-title">{t('s1.pickUp')}</h3>
                 <For each={conversations()}>
-                  {(c) => <ResumeRow conversation={c} item={props.running.find((i) => i.conversationId === c.id)} needs={props.needs?.has(c.id)} where={projectName(c)} onOpen={props.onOpen} />}
+                  {(c) => <ResumeRow conversation={c} item={props.running.find((i) => i.conversationId === c.id)} where={projectName(c)} onOpen={props.onOpen} />}
                 </For>
               </section>
             </div>

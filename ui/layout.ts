@@ -50,9 +50,7 @@ export const SIDE: Limits & { fallback: number } = { min: 200, max: 420, fallbac
 export const RUN: Limits = { min: 300, max: 4000 };
 /** The widest the column opens by itself, before anyone drags it. */
 export const RUN_USUAL = 560;
-/** The stage keeps 440 px, plus the 9 px gap the boards draw between the sidebar and its card (8 px of inset and the 1 px outline)
- * and the 2 px of the window's outline around the shell. */
-export const STAGE_MIN = 451;
+export const STAGE_MIN = 440;
 /** The reading column's width, which the running column never takes. */
 export const READING = 760;
 

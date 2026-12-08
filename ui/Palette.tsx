@@ -33,12 +33,11 @@ const GROUPS: ReadonlyArray<readonly [Item['kind'], Key]> = [
   ['project', 'area.projects'],
 ];
 
-/** What the empty box lists (board 2-06): the actions that work from anywhere, the conversations that wait for the person
- * before the newest ones, and the two pages of Settings people look for. Every other action is one `>` away, and typing
- * finds everything at once. */
-const FIRST = { conversations: 3 };
-const PRIMARY = new Set(['new', 'browser', 'changes', 'terminal', 'changes-in', 'terminal-in', 'model', 'sidebar']);
-const FIRST_SETTINGS = new Set(['settings-theme', 'settings-accounts']);
+/** What the empty box lists first: the six most used actions, the newest conversations and a few pages of Settings; "More"
+ * shows the rest, and typing finds everything at once. */
+const FIRST = { actions: 6, conversations: 3, settings: 3 };
+/** How many conversations the empty box lists once "More" is open. */
+const RECENT = 5;
 
 interface Props {
   /** False while something covers the shell and must be answered first (the first run, the tutorial, an update). */
@@ -64,9 +63,6 @@ interface Props {
   onModel?: () => void;
   /** Present only in a project conversation on screen: opens its Terminal tab. */
   onTerminal?: () => void;
-  /** Anywhere else the same two actions ask which project first: its changes, its terminal. */
-  onProjectChanges?: (projectId: string) => void;
-  onProjectTerminal?: (projectId: string) => void;
 }
 
 /** Ctrl+K: one box that opens a conversation or a project and runs the actions the sidebar and the topbar already have. It is
@@ -76,8 +72,7 @@ export function Palette(props: Props) {
   const shown = keepForExit(open);
   const [query, setQuery] = createSignal('');
   const [active, setActive] = createSignal(0);
-  // Set once one of the two "…do projeto…" actions is picked: the box then lists the projects to point it at.
-  const [choosing, setChoosing] = createSignal<'changes' | 'terminal'>();
+  const [more, setMore] = createSignal(false);
   let opener: HTMLElement | undefined;
   let dialog: HTMLElement | undefined;
   let list: HTMLElement | undefined;
@@ -85,15 +80,12 @@ export function Palette(props: Props) {
   // Each action is one the shell already has, with the key that runs it without the box.
   const actions = (): Item[] => {
     const optional = (run: (() => void) | undefined, item: Omit<Item, 'kind' | 'run'>): Item[] => (run ? [{ ...item, kind: 'action', run }] : []);
-    // With a project conversation on screen the action acts on it; anywhere else it asks which project first.
-    const ask = (which: 'changes' | 'terminal', run: ((id: string) => void) | undefined, label: string, icon: Item['icon']): Item[] =>
-      run && props.projects.length ? [{ id: `${which}-in`, kind: 'action', label, icon, keys: t('palette.pickProject'), stay: true, run: () => (setChoosing(which), setQuery(''), setActive(0)) }] : [];
     return [
       { id: 'new', kind: 'action', label: t('side.new'), icon: 'edit', keys: keysOf('new'), run: props.onNew },
       ...optional(props.onBrowser, { id: 'browser', label: t('site.browser'), icon: 'globe', keys: keysOf('browser') }),
-      ...(props.onChanges ? optional(props.onChanges, { id: 'changes', label: t('changes.title'), icon: 'diff', keys: keysOf('changes') }) : ask('changes', props.onProjectChanges, t('palette.projectChanges'), 'diff')),
-      ...(props.onTerminal ? optional(props.onTerminal, { id: 'terminal', label: t('palette.terminal'), icon: 'terminal' }) : ask('terminal', props.onProjectTerminal, t('palette.terminal'), 'terminal')),
-      ...optional(props.onModel, { id: 'model', label: t('palette.model'), icon: 'spark', keys: keysOf('model') }),
+      ...optional(props.onChanges, { id: 'changes', label: t('changes.title'), icon: 'changes', keys: keysOf('changes') }),
+      ...optional(props.onTerminal, { id: 'terminal', label: t('palette.terminal'), icon: 'terminal' }),
+      ...optional(props.onModel, { id: 'model', label: t('palette.model'), icon: 'auto', keys: keysOf('model') }),
       ...optional(props.onSidebar, { id: 'sidebar', label: t(props.sidebarOpen === false ? 'side.show' : 'side.hide'), icon: 'panel', keys: keysOf('focus') }),
       { id: 'chat', kind: 'action', label: t('palette.goArea', { area: t('area.chat') }), icon: 'chat', keys: keysOf('chat'), run: () => props.onArea('chat') },
       { id: 'projects', kind: 'action', label: t('palette.goArea', { area: t('area.projects') }), icon: 'folder', keys: keysOf('projects'), run: () => props.onArea('project') },
@@ -125,7 +117,7 @@ export function Palette(props: Props) {
           id: c.id,
           kind: 'conversation',
           label: c.title,
-          hint: [c.area === 'chat' ? '' : (names.get(c.projectId ?? '') ?? t('area.projects')), c.archived ? t('archive.tag') : '', need ? t('home.state.needs') : ''].filter(Boolean).join(' · '),
+          hint: [c.area === 'chat' ? t('area.chat') : (names.get(c.projectId ?? '') ?? t('area.projects')), c.archived ? t('archive.tag') : '', need ? t('run.needsYou') : ''].filter(Boolean).join(' · '),
           need,
           icon: need ? 'ask' : 'chat',
           run: () => props.onOpen(c),
@@ -140,23 +132,12 @@ export function Palette(props: Props) {
     const all = conversations();
     const projects = (): Item[] => props.projects.map((p): Item => ({ id: p.id, kind: 'project', label: p.name, icon: 'folder', run: () => props.onProject(p.id) }));
     const list = actions();
-    const typed = query().trim();
-    // Pointed at one of the two "…do projeto…" actions: the projects to choose from, nothing else.
-    const which = choosing();
-    if (which) {
-      const pick = which === 'changes' ? props.onProjectChanges : props.onProjectTerminal;
-      const chosen = projects().map((p): Item => ({ ...p, run: () => pick?.(p.id) }));
-      return (typed ? rank(chosen, typed) : chosen).map((entry, i) => ({ entry, heading: i === 0 ? GROUPS.find(([k]) => k === 'project')![1] : undefined }));
-    }
-    // A leading ">" asks for the commands only, all of them.
-    const commands = typed.startsWith('>');
-    const words = commands ? typed.slice(1).trim() : typed;
-    const waiting = [...all.filter((c) => c.need), ...all.filter((c) => !c.need)];
-    const found = commands
-      ? (words ? rank(list, words) : list)
-      : words
-        ? rank([...list, ...settings(), ...projects(), ...all], words)
-        : [...list.filter((a) => PRIMARY.has(a.id)), ...waiting.slice(0, FIRST.conversations), ...settings().filter((s) => FIRST_SETTINGS.has(s.id))];
+    const first = more() || list.length <= FIRST.actions;
+    const found = query().trim()
+      ? rank([...list, ...settings(), ...projects(), ...all], query())
+      : first
+        ? [...list, ...all.slice(0, RECENT), ...settings()]
+        : [...list.slice(0, FIRST.actions), { id: 'more', kind: 'action', label: t('palette.more'), icon: 'more', run: () => setMore(true) } satisfies Item, ...all.slice(0, FIRST.conversations), ...settings().slice(0, FIRST.settings)];
     const kinds = [...new Set(found.map((entry) => entry.kind))];
     return kinds.flatMap((kind) =>
       found.filter((entry) => entry.kind === kind).map((entry, i) => ({ entry, heading: i === 0 ? GROUPS.find(([k]) => k === kind)![1] : undefined })),
@@ -168,8 +149,8 @@ export function Palette(props: Props) {
     if (back && opener?.isConnected) opener.focus({ preventScroll: true });
   };
   const pick = (entry: Item) => {
-    // An entry that asks something more (which project) keeps the box.
-    if (entry.stay) return entry.run();
+    // "More" opens the rest of the list and keeps the box.
+    if (entry.id === 'more') return setMore(true);
     // Focus goes back first, so an action that moves it (a new conversation takes the composer) has the last word.
     hide(true);
     entry.run();
@@ -178,7 +159,7 @@ export function Palette(props: Props) {
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     setQuery('');
     setActive(0);
-    setChoosing(undefined);
+    setMore(false);
     setOpen(true);
   };
   createEffect(() => {
@@ -280,9 +261,8 @@ export function Palette(props: Props) {
           <Show when={rows()[active()]}>
             {(row) => (
               <div class="pal-foot" aria-hidden="true">
-                <kbd>{cap('up')} {cap('down')}</kbd><span>{t('palette.navigate')}</span>
+                <kbd>{cap('up')}{cap('down')}</kbd><span>{t('palette.navigate')}</span>
                 <kbd>{cap('enter')}</kbd><span class="pal-t">{row().entry.label}</span>
-                <span class="pal-modes">{t('palette.modes')}</span>
               </div>
             )}
           </Show>

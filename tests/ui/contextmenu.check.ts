@@ -610,10 +610,7 @@ check('right-click: a project offers a new conversation, its folder and removal,
   }
 });
 
-check('sidebar: a folded project that needs the person says so in words beside the amber mark, never with a bare number', async () => {
-  // An open project shows its own amber rows; the words are for the one folded away.
-  const layout = localStorage.getItem('faber.layout');
-  localStorage.setItem('faber.layout', JSON.stringify({ open: [] }));
+check('sidebar: a project that needs the person says so in words beside the amber mark, never with a bare number', async () => {
   const root = stage();
   setArea('project');
   const dispose = sidebar(root, [], () => [{ ...working('p1'), state: 'needsYou' }]);
@@ -623,7 +620,6 @@ check('sidebar: a folded project that needs the person says so in words beside t
   } finally {
     dispose();
     root.remove();
-    if (layout === null) localStorage.removeItem('faber.layout'); else localStorage.setItem('faber.layout', layout);
   }
 });
 

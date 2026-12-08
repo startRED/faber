@@ -329,7 +329,6 @@ pub fn summary(c: &Conversation) -> Summary {
         title: c.title.clone(),
         area: c.area,
         project_id: c.project_id.clone(),
-        branch: c.copy.as_ref().map(|w| w.branch.clone()),
         updated_at: c.updated_at,
     }
 }
@@ -742,7 +741,6 @@ impl Store {
                             title: id.into(),
                             area: crate::model::Area::Chat,
                             project_id: None,
-                            branch: None,
                             updated_at: now_stamp
                                 .1
                                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())

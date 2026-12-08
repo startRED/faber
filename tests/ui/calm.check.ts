@@ -288,9 +288,7 @@ check('calm: the footer puts Catalog and Settings beside one thin line per AI; t
     const words = unread.root.querySelector<HTMLElement>('.vendor .unavailable')!.getBoundingClientRect();
     const actions = unread.root.querySelector<HTMLElement>('.foot-actions')!.getBoundingClientRect();
     ok(words.right > actions.left && actions.top >= words.bottom, `the sentence runs under nothing and the buttons sit below it: ${words.right} ${actions.left} ${actions.top} ${words.bottom}`);
-    // The tray keeps the board's 6 px of padding at the right of the row: the buttons end where its content ends.
-    const edge = row.right - parseFloat(getComputedStyle(unread.root.querySelector<HTMLElement>('.side-foot .foot-row')!).paddingRight);
-    ok(Math.abs(actions.right - edge) <= 1, `the buttons end at the right edge of the row's content: ${actions.right} ${edge}`);
+    ok(Math.abs(actions.right - row.right) <= 1, 'the buttons end at the right edge');
     ok(words.width >= row.width * 0.8, `the sentence has the footer's width, not a squeezed column: ${words.width} of ${row.width}`);
   } finally {
     unread.close();

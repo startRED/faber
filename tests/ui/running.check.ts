@@ -3,7 +3,8 @@ import { render } from 'solid-js/web';
 import { Running } from '../../ui/Running.tsx';
 import type { QuotaReading, RunningItem, Summary } from '../../ui/api.ts';
 import { widthClass } from '../../ui/layout.ts';
-import { answerOutcome, askKey, blocksOf, createAutoOpen, createRunningStore, doneCards, elapsed, needsYouSet, newest, openPlace, pickUp, placeOfRunning, QUIET_MS, waitingKeys, warmLeft } from '../../ui/running.ts';
+import { answerOutcome, askKey, blocksOf, createAutoOpen, createRunningStore, doneCards, elapsed, newest, openPlace, pickUp, placeOfRunning, QUIET_MS, waitingKeys, warmLeft } from '../../ui/running.ts';
+import { greetingParts } from '../../ui/greeting.ts';
 import { groupChats, lineReading, otherReadings, seedQuotas, showsChats, tailOf, tightest, withQuota } from '../../ui/sidebar.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
@@ -186,13 +187,11 @@ check('new conversation: a conversation that waits is offered however old it is'
   deepEqual(pickUp(all.slice(0, 2), waiting), [{ id: 'c0' }, { id: 'c1' }]);
 });
 
-check('needs you: one set says which conversations wait, however each came to wait', () => {
-  const c = (id: string, over: Partial<Summary> = {}): Summary => ({ id, title: id, area: 'chat', updatedAt: 1, ...over });
-  const all = [c('stopped', { state: 'waiting' }), c('live', { state: 'waiting' }), c('asked'), c('working', { state: 'waiting' }), c('away', { state: 'waiting', archived: true }), c('done', { state: 'concluded' })];
-  const items = [item({ conversationId: 'live', state: 'needsYou' }), item({ conversationId: 'working', state: 'working' })];
-  deepEqual([...needsYouSet(all, items, ['asked', 'helper'])].sort(), ['asked', 'helper', 'live', 'stopped'], 'a stopped run, a live question and a helper question count; work in progress, an archived and a finished one do not');
-  deepEqual([...needsYouSet(all, [])].sort(), ['live', 'stopped', 'working'], 'with nothing running a saved waiting state is what counts');
-  deepEqual(pickUp(all, items, 3, needsYouSet(all, items, ['asked'])).map((x) => x.id), ['stopped', 'live', 'asked'], 'the home list offers every waiting one first');
+check('new conversation: the greeting sets the name apart, and without one the last word', () => {
+  deepEqual(greetingParts('Por onde começamos, Erick?', 'Erick'), ['Por onde começamos,', 'Erick?']);
+  deepEqual(greetingParts('Par où commençons-nous, Léa ?', 'Léa'), ['Par où commençons-nous,', 'Léa ?']);
+  deepEqual(greetingParts('Por onde começamos?'), ['Por onde', 'começamos?']);
+  deepEqual(greetingParts('Hello'), ['Hello', '']);
 });
 
 check('cache warmth: shown while the lifetime lasts, hidden when unknown or cold', () => {

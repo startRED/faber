@@ -125,8 +125,7 @@ const SHELL: &str = r#"(() => {
     title: box('header.top'),
     side: box('.side'),
     topbar: box('.topbar'),
-    // The new conversation has no top bar (board 2-04): its way to the running column is the tray at the foot of the sidebar.
-    run: box('.run-btn') || box('.foot-status'),
+    run: box('.run-btn'),
     view: { w: innerWidth, h: innerHeight },
     main: box('.main'),
     col: box('.thread .col'),
@@ -135,7 +134,7 @@ const SHELL: &str = r#"(() => {
     composer: box('.dock .composer') || box('.composer'),
     reach: {
       composer: reach(document.querySelector('.dock .composer') ? '.dock .composer' : '.composer', true),
-      run: reach('.run-btn') || reach('.foot-status'),
+      run: reach('.run-btn'),
       close: reach('.runcol .dock-close'),
     },
     modal: (document.querySelector('.runcol') || {}).getAttribute ? document.querySelector('.runcol').getAttribute('aria-modal') : null,
@@ -152,8 +151,8 @@ fn shown(v: &Value, part: &str) -> bool {
 }
 
 /// The window width from which the column sits beside the stage: the usual 264 px sidebar, the column's 300 px minimum and the
-/// stage's 440 px with its 9 px gap to the sidebar and the 2 px of the window's outline (`dockable` in ui/layout.ts).
-const DOCKS_FROM: u32 = 1015;
+/// stage's 440 px (`dockable` in ui/layout.ts).
+const DOCKS_FROM: u32 = 1004;
 
 /// Closes the column the way the width allows: the button while the column sits beside the stage, its own close button
 /// while it is a modal dialog over the stage (the top bar is out of reach then).
@@ -170,10 +169,6 @@ fn close_column(page: &mut Page, width: u32) -> Result {
 
 fn run_button(page: &mut Page) -> Result {
     let button = css(".run-btn");
-    // The new conversation has no top bar (board 2-04): its column opens and closes with the shortcut, and by the tray in the sidebar.
-    if page.count(&button)? == 0 {
-        return page.press("Control+.");
-    }
     page.click(&button)
 }
 
@@ -184,30 +179,20 @@ fn check_shell(at: &str, seen: &Value, width: u32, modal: bool) -> Result {
     ensure(seen["page"] == true, || format!("{at}: the page scrolls sideways"))?;
     ensure(seen["past"].as_array().is_some_and(Vec::is_empty), || format!("{at}: these stick out past the right edge: {} ", seen["past"]))?;
     same(num(seen, &["title", "h"]), 44.0, &format!("{at}: the title bar"))?;
-    // Only the new conversation has no top bar, as the board draws it; every other screen has one at its height.
-    let greeting = seen["topbar"].is_null();
-    if greeting {
-        ensure(seen["col"].is_null(), || format!("{at}: a conversation without a top bar"))?;
+    let topbar_height = if seen["col"].is_null() {
+        52.0
+    } else if num(seen, &["view", "h"]) <= 540.0 {
+        40.0
     } else {
-        let topbar_height = if seen["col"].is_null() {
-            52.0
-        } else if num(seen, &["view", "h"]) <= 540.0 {
-            40.0
-        } else {
-            48.0
-        };
-        same(num(seen, &["topbar", "h"]), topbar_height, &format!("{at}: the top bar"))?;
-    }
+        48.0
+    };
+    same(num(seen, &["topbar", "h"]), topbar_height, &format!("{at}: the top bar"))?;
     if width >= 900 {
         same(num(seen, &["side", "w"]), 264.0, &format!("{at}: the sidebar"))?;
     } else {
         ensure(!shown(seen, "side"), || format!("{at}: the sidebar should be behind its button"))?;
     }
     for part in ["composer", "run"] {
-        // The tray that opens the column is in the sidebar, which sits behind its button under 900 px.
-        if part == "run" && greeting && width < 900 {
-            continue;
-        }
         ensure(!seen[part].is_null(), || format!("{at}: the {part} is missing"))?;
         let whole = num(seen, &[part, "x"]) >= -0.5
             && num(seen, &[part, "r"]) <= num(seen, &["view", "w"]) + 0.5
@@ -262,7 +247,7 @@ fn follows_the_width(ctx: &mut Ctx) -> Result {
             // frame on each side of the column, its own card beside the stage.
             same(
                 num(&open, &["docked", "w"]) + 16.0,
-                (f64::from(width) - 264.0 - 800.0).clamp(360.0, 560.0).min(f64::from(width) - 264.0 - 451.0),
+                (f64::from(width) - 264.0 - 800.0).clamp(360.0, 560.0).min(f64::from(width) - 264.0 - 440.0),
                 &format!("{at}: the docked column"),
             )?;
             ensure(num(&open, &["main", "w"]) >= 439.5, || format!("{at}: the stage is {} px", open["main"]["w"]))?;
