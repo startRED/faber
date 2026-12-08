@@ -12,7 +12,7 @@ const guides = loadGuides();
 const run = (over = {}) => ({ text: '', files: [], read: () => undefined, trace: '', tools: [], ...over });
 
 test('every first-party guide carries three to five cases whose graders pass their own tests', () => {
-  assert.deepEqual(guides.map((g) => g.name).sort(), ['frontend-craft', 'frontend-proof', 'media-craft', 'media-proof', 'project-notes', 'property-proof', 'roblox-game-dev', 'workflow-proof']);
+  assert.deepEqual(guides.map((g) => g.name).sort(), ['frontend-craft', 'frontend-proof', 'media-craft', 'media-proof', 'project-notes', 'roblox-game-dev', 'workflow-proof']);
   for (const g of guides) assert.deepEqual(validateGuide(g), [], g.name);
 });
 
@@ -35,7 +35,7 @@ test('a case is written the way a person who does not program writes, and lets t
   for (const g of guides) {
     for (const c of g.cases) {
       assert.ok(c.meta.allowed_tools.includes('Skill'), `${g.name}/${c.id}`);
-      assert.doesNotMatch(c.prompt, /\b(skill|SKILL\.md|guide|frontend-craft|frontend-proof|media-craft|media-proof|workflow-proof|property-proof|project-notes|roblox-game-dev)\b/i, `${g.name}/${c.id} names the guide`);
+      assert.doesNotMatch(c.prompt, /\b(skill|SKILL\.md|guide|frontend-craft|frontend-proof|media-craft|media-proof|workflow-proof|project-notes|roblox-game-dev)\b/i, `${g.name}/${c.id} names the guide`);
     }
   }
 });

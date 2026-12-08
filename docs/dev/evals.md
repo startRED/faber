@@ -31,7 +31,7 @@ with this evaluation's number, never a silent growth. A change to when a lead st
 
 ## Guides carry their tests
 
-Each first-party guide (`frontend-craft`, `frontend-proof`, `media-craft`, `media-proof`, `workflow-proof`, `property-proof`,
+Each first-party guide (`frontend-craft`, `frontend-proof`, `media-craft`, `media-proof`, `workflow-proof`,
 `roblox-game-dev`, `project-notes`) keeps three to five cases in an `evals/` folder beside its `SKILL.md` (task 451). A
 guide written for an older model turns into dead weight or a wrong instruction, and nobody re-reads guides; running the
 same case with and without the guide notices. Each case is a request written the way a person who does not program

@@ -27,7 +27,9 @@ the first that applies:
    `*` when missing). Never use the person's own browser profile. Keep the pages and scripts in `<look>` until the
    request is concluded, so a late fix is checked again with the same commands; delete `<look>/profile` when finished.
 
-Inspect both images through the bottom of the page. Check each requested element, clipping, text spilling out of buttons or labels, blurry images or canvases, overlaps, gaps, phone text under 14px (including drawings), and phone tap targets too small to press comfortably (aim for at least 44px on primary touch controls). Does the desktop layout use the available width? Fix visible defects and look again after every edit. Two rounds suffice unless a defect remains. If a capture looks wrong, verify the running layout.
+Inspect both images through the bottom of the page. Check each requested element, clipping, overlaps, gaps, and phone
+text under 14px, including drawings. Does the desktop layout use the available width? Fix visible defects and look again
+after every edit. Two rounds suffice unless a defect remains. If a capture looks wrong, verify the running layout.
 
 A picture does not prove behavior. To exercise a page's script with no window, make a temporary copy of the page
 that ends with a short script which clicks and types through the flow and writes what it observed into the page,

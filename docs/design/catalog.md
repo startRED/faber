@@ -2,7 +2,7 @@
 
 Stageshow's [optional demos](../product/frontend.md#evidence-and-limits) use More controls. The kit stays external.
 
-Faber's [frontend](../product/frontend.md), [media](../product/media.md), property and workflow proof skills ride its guide without cards or switches.
+Faber's [frontend](../product/frontend.md), [media](../product/media.md) and workflow proof skills ride its guide without cards or switches.
 [Roblox pipeline](../product/roblox.md) cards appear in searches and their own filter, and copy requests for Projects.
 
 The model chooses catalog skills from the session index (R601); servers join a kit when pinned, named or delegated.

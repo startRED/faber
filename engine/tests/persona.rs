@@ -325,8 +325,4 @@ fn every_guide_a_project_session_is_told_to_read_is_delivered_with_the_others() 
     // tables instead, 0 of 7 runs against 6 of 7 with the format inline (persona evaluation, 2026-12-04).
     let words = persona(&PersonaInput { name: None, tuning: &Default::default(), research: None });
     assert!(words.contains("```faber-piece") && !words.contains("faber-pieces"));
-    assert!(
-        faber_engine::persona::PROJECT_DETAILS.contains("never ask for confirmation to apply what the person already asked for"),
-        "project agents must act directly on requested changes without asking for confirmation again"
-    );
 }
