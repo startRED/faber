@@ -33,3 +33,8 @@ one header line and one footer line, each part reachable by keyboard with its ol
 footer. 720 px window and the longest language fit on one line or wrap at a part boundary. Every locale written by
 hand. Visual critique before and after on the hero and team scenes (R172). The DOM of a finished reply shrinks:
 state the node count before and after in the commit body.
+
+State (2026-12-09): the footer part is built. A finished project reply's foot line says its state, its work time, what it
+delivered (files, checks, commits) and its API-price cost, a failed check first, and the separate results line under it is
+gone; only the dry-run warning stays there. Open: the header line does not yet name the helper count; the screen check
+that fails today, the visual critique before and after, and the DOM node count are not measured yet (they need the app).

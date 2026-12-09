@@ -1,9 +1,10 @@
 import { createEffect, createSignal, onCleanup, type Accessor } from 'solid-js';
-import type { Message } from './api.ts';
+import type { Message, Results } from './api.ts';
 import { windowHidden } from './appearance.ts';
 import { t } from './i18n.ts';
 import type { RunningItem } from './api.ts';
 import { backgroundLine, elapsed, waitingOnWords } from './running.ts';
+import { footResults } from './results.ts';
 
 // The quiet line in the foot of a reply (docs/design/layout.md, "Answers"): that it finished, how long it worked, and, on the
 // newest reply only, how long ago it last changed; while it works, only a quiet stretch.
@@ -53,8 +54,9 @@ function stillGoing(row: RunningItem | undefined, at: number): string | undefine
 }
 
 /** The foot line of a reply, or '' when there is nothing to say (an error, a stop, or a reply from before Faber kept the times).
- * `row` is the conversation's running row, read only for the newest reply. */
-export function footText(m: Message, last: boolean, at: number, row?: RunningItem): string {
+ * `row` is the conversation's running row and `results` what the newest finished reply delivered and cost, both read only for
+ * the newest reply. Delivered words and the cost take the place of the age: the line says what the person needs and no more. */
+export function footText(m: Message, last: boolean, at: number, row?: RunningItem, results?: Results): string {
   if (m.status !== 'streaming' && m.status !== 'done') return '';
   if (m.movedAt === undefined && m.finishedAt === undefined) return '';
   const done = finished(m);
@@ -72,6 +74,8 @@ export function footText(m: Message, last: boolean, at: number, row?: RunningIte
     const e = elapsed(0, worked);
     parts.push(t('foot.work', { time: t(e.key, { n: e.n }) }));
   }
+  const delivered = last && results ? footResults(results) : [];
+  if (delivered.length) return [...parts, ...delivered].join(' · ');
   const from = last ? ageFrom(m) : undefined;
   if (from !== undefined && at - from < AGE_MAX_MS) {
     const e = elapsed(from, at);

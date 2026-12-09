@@ -37,3 +37,21 @@ export function cost(results: Results): string {
 }
 
 export const resultsLine = (results: Results) => t('results.line', { delivered: delivered(results), cost: cost(results) });
+
+/** The short words a finished reply's foot says about what it delivered and cost (docs/design/answer-line.md): a failed check
+ * comes first, the cost last. Nothing priced says nothing, so a "$0.00" never reads as free. */
+export function footResults(results: Results): string[] {
+  const d = results.delivered;
+  const parts: string[] = [];
+  if (d.checksFailed) parts.push(t('results.checksFailed', { n: d.checksFailed }));
+  if (d.files) parts.push(t('foot.files', { n: d.files }));
+  if (d.checksPassed) parts.push(t('results.checksPassed', { n: d.checksPassed }));
+  if (d.commits) parts.push(t('results.commits', { n: d.commits }));
+  if (d.prs) parts.push(t('results.prs', { n: d.prs }));
+  if (d.artifacts) parts.push(t('results.artifacts', { n: d.artifacts }));
+  if (d.answers) parts.push(t('results.answers', { n: d.answers }));
+  if (d.concluded) parts.push(t('results.concluded'));
+  const { unpriced, turns, usd } = results.cost;
+  if (unpriced < turns || usd > 0) parts.push(t(unpriced ? 'foot.costAtLeast' : 'foot.cost', { amount: money(usd) }));
+  return parts;
+}

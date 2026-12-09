@@ -1,8 +1,8 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import type { Message, RunningItem } from '../../ui/api.ts';
+import type { Message, Results, RunningItem } from '../../ui/api.ts';
 import { footText, setAgeNow } from '../../ui/foot.ts';
-import { t } from '../../ui/i18n.ts';
+import { money, t } from '../../ui/i18n.ts';
 import { isWaiting, shownRunning, stopOffered, waitingOnWords } from '../../ui/running.ts';
 import { Thread } from '../../ui/Thread.tsx';
 import { check, deepEqual, equal, ok } from './check.ts';
@@ -31,6 +31,24 @@ check('foot: an older reply keeps its state and work but shows no age; a short o
   equal(footText(finished, true, START + 26 * 3_600_000), `${t('foot.done')} · ${t('foot.work', { time: '12 min' })}`, 'past a day the sidebar tells the age');
   equal(footText(reply({ status: 'done' }), true, START + MIN), '', 'a reply from before the times were kept says nothing');
   equal(footText(reply({ status: 'error', movedAt: START }), true, START), '', 'an error has its own note');
+});
+
+check('foot: the newest finished reply says what it delivered and cost in its own line, a failed check first, and an older reply keeps its age', () => {
+  const finished = reply({ status: 'done', movedAt: START + 12 * MIN, finishedAt: START + 12 * MIN });
+  const results = (over: Partial<Results['delivered']> = {}, cost: Partial<Results['cost']> = {}): Results => ({
+    delivered: { files: 3, edits: 0, checksRun: 2, checksPassed: 2, checksFailed: 0, commits: 1, prs: 0, artifacts: 0, answers: 0, concluded: false, ...over },
+    cost: { turns: 4, workMs: 0, spanMs: 0, usd: 2.37, inputTokens: 0, outputTokens: 0, unpriced: 0, byVendor: {}, ...cost },
+    dry: { turns: 0, byItself: 0, workMs: 0, usd: 0 },
+  });
+  const line = (...parts: string[]) => [t('foot.done'), t('foot.work', { time: '12 min' }), ...parts].join(' · ');
+  equal(
+    footText(finished, true, START + 15 * MIN, undefined, results()),
+    line(t('foot.files', { n: 3 }), t('results.checksPassed', { n: 2 }), t('results.commits', { n: 1 }), t('foot.cost', { amount: money(2.37) })),
+    'the words and the cost in one line, the age left out',
+  );
+  equal(footText(finished, true, START + 15 * MIN, undefined, results({ checksFailed: 1 })).split(' · ')[2], t('results.checksFailed', { n: 1 }), 'a failed check leads the line');
+  equal(footText(finished, true, START + 15 * MIN, undefined, results({}, { unpriced: 4, usd: 0 })), line(t('foot.files', { n: 3 }), t('results.checksPassed', { n: 2 }), t('results.commits', { n: 1 })), 'nothing priced says no cost, never a free $0.00');
+  equal(footText(finished, false, START + 15 * MIN, undefined, results()), `${t('foot.done')} · ${t('foot.work', { time: '12 min' })}`, 'an older reply shows no words of its own');
 });
 
 check('foot: in a thread the newest reply says nothing while it works, then done the moment the agent finishes, and its age moves with the clock', () => {

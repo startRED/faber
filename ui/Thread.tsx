@@ -575,7 +575,11 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   // timer, only for the newest reply, only while its age can change and the window is shown; a memo, so it is made again only
   // when that flips, never on the 33 ms ticks of the stream. It reads the ticking clock, so past a day the timer stops.
   tickWhile(createMemo(() => agePending(m(), !!props.last, ageNow())));
-  const foot = () => footText(m(), !!props.last, ageNow(), props.last ? props.running?.find((r) => r.conversationId === props.conversationId) : undefined);
+  // What the newest finished reply delivered and cost: ResultsNote reads it and hands it here, and the foot says it in its own
+  // line. Kept per reply, so a previous reply's numbers never show under a new one while its own are still on the way.
+  const [delivered, setDelivered] = createSignal<{ messageId: string; value: import('./api.ts').Results }>();
+  const replyResults = () => { const d = delivered(); return d && d.messageId === m().id ? d.value : undefined; };
+  const foot = () => footText(m(), !!props.last, ageNow(), props.last ? props.running?.find((r) => r.conversationId === props.conversationId) : undefined, props.last ? replyResults() : undefined);
   const waiting = () => m().permissions ?? [];
   const closingOpen = () => !!props.last && m().id === props.messages?.at(-1)?.id && !working() && !waiting().length;
   const blockedClosing = () => closingOpen() && closingBlocker(m().wrapUp);
@@ -991,7 +995,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       </Show>
       {/* The agent's own work seems stuck (a step with no news, a long compaction, the same step again): said where the eye is, with Stop. */}
       <StallNote conversationId={props.conversationId} m={m()} />
-      <Show when={props.last && props.area === 'project'}><ResultsNote conversationId={props.conversationId} message={m()} /></Show>
+      <Show when={props.last && props.area === 'project'}><ResultsNote conversationId={props.conversationId} message={m()} onResults={setDelivered} /></Show>
       {/* Keep the map before the folded steps, and the other living views beside them. */}
       <Show when={props.last && props.plan?.parts?.length ? props.plan : undefined}>{(plan) => <>
         <Show when={!approval() || !plan().steps.length}><PlanNotice plan={plan()} /></Show>

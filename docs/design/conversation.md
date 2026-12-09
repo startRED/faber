@@ -37,7 +37,7 @@ Saved file comparisons follow [the answer review rules](answer-review.md).
   This changes no menu, model picker or file-restoration choice. A native fork never resumes the source session itself.
   A launch rejected before a process starts leaves Go back available, including after an AI tool update.
 
-The newest reply has a quiet, wrapping line of what the conversation delivered and its work time and API-price cost; a second, quieter line names a run of at least three turns with nothing delivered. The project home lists the same facts by conversation, most spent first, with the total above them. Neither needs motion or a card.
+The newest finished reply's foot line says in one line its state, its work time, what it delivered (files, checks, commits) and its API-price cost, a failed check first; the age is left out there. A second, quieter line under it names a run of at least three turns with nothing delivered. The project home lists the same facts by conversation, most spent first, with the total above them. Neither needs motion or a card.
 
 - Native visual pieces, HTML/SVG cards and their web-access rules are in [visual-answers.md](visual-answers.md).
 - The header is the vendor's mark, the model's name and its effort in the quiet header ink ("· high effort"; the owner,

@@ -1,11 +1,13 @@
-import { createResource, createSignal, For, onCleanup, Show } from 'solid-js';
-import { api, type Message, type Summary } from './api.ts';
+import { createEffect, createResource, createSignal, For, onCleanup, Show } from 'solid-js';
+import { api, type Message, type Results, type Summary } from './api.ts';
 import { Collapse } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { resultsLine } from './results.ts';
 import { t } from './i18n.ts';
 
-export function ResultsNote(props: { conversationId: string; message: Message }) {
+/** The newest finished reply's results. What it delivered and cost goes into that reply's foot line, handed up by `onResults`;
+ * the note under it keeps only the dry-run warning, the one thing the foot line does not say. */
+export function ResultsNote(props: { conversationId: string; message: Message; onResults?: (delivered: { messageId: string; value: Results }) => void }) {
   const [revision, setRevision] = createSignal(0);
   let alive = true;
   let unlisten: (() => void) | undefined;
@@ -16,10 +18,13 @@ export function ResultsNote(props: { conversationId: string; message: Message })
     () => props.message.status === 'streaming' ? false : `${props.conversationId}:${props.message.id}:${props.message.status}:${props.message.took ?? ''}:${props.message.costUsd ?? ''}:${revision()}`,
     async () => { const id = props.conversationId; return { id, value: await api.results(id).catch(() => null) }; },
   );
-  return <Show when={props.message.status !== 'streaming' && results()?.id === props.conversationId && results()?.value?.cost.turns ? results()?.value : null}>{(value) =>
+  createEffect(() => {
+    const r = results();
+    if (r?.id === props.conversationId && r.value?.cost.turns) props.onResults?.({ messageId: props.message.id, value: r.value });
+  });
+  return <Show when={props.message.status !== 'streaming' && results()?.id === props.conversationId && (results()?.value?.dry.turns ?? 0) >= 3 ? results()?.value : null}>{(value) =>
     <div class="note" data-results-note>
-      <div>{resultsLine(value())}</div>
-      <Show when={value().dry.turns >= 3}><div>{t('results.dry', { n: value().dry.turns })}</div></Show>
+      <div>{t('results.dry', { n: value().dry.turns })}</div>
     </div>
   }</Show>;
 }
