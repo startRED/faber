@@ -524,8 +524,10 @@ fn short_menus(ctx: &mut Ctx, page: &mut Page, mode: &str, found: &mut Vec<Findi
                 let screen = if selector == ".cmenu" { "chat.new" } else { "settings" };
                 judge_motion(ctx, found, screen, surface, step, mode, &w.samples[0])?;
             } else {
-                let animated = w.anims.iter().filter(|a| a.target.contains(selector)).count();
-                same(animated, 0, &format!("{mode} {surface} {step} animations"))?;
+                // Board 8-29, the field's menus: reduced motion keeps a fade of at most 120 ms and none keeps nothing (M6).
+                let own: Vec<_> = w.anims.iter().filter(|a| a.target.contains(selector)).cloned().collect();
+                let problems = sentinel::reduced_problems(mode, &own);
+                ensure(problems.is_empty(), || format!("{mode} {surface} {step}: {}", problems.join("; ")))?;
             }
             if step == "closes" {
                 page.wait_gone(&css(selector))?;
