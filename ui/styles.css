@@ -3142,11 +3142,11 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .reply-blocker .wrap-other { padding: 0; border: 0; background: none; font-size: var(--fs-note); color: var(--ink-2); }
 .reply-blocker .wrap-other:hover { color: var(--ink); }
 /* The app it runs and the files it changed, side by side in one card (board 4-11). */
-.answer-artifacts:has(> .files > .site):has(> .answer-changes) { flex-wrap: nowrap; gap: 0; height: 222px; align-items: stretch; border-radius: 12px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
-.answer-artifacts:has(> .answer-changes) > .files:has(> .site) { flex: none; width: 254px; border-inline-end: 1px solid var(--line-2); }
+.answer-artifacts:has(> .files > .site):has(> .answer-changes) { flex-wrap: wrap; gap: 0; min-height: 222px; align-items: stretch; border-radius: 12px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
+.answer-artifacts:has(> .answer-changes) > .files:has(> .site) { flex: 0 0 254px; max-width: 100%; height: 222px; border-inline-end: 1px solid var(--line-2); }
 .answer-artifacts:has(> .answer-changes) > .files > .site { height: 100%; display: flex; flex-direction: column; gap: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
 .answer-artifacts:has(> .answer-changes) > .files > .site img { flex: 1; min-height: 0; max-width: none; aspect-ratio: auto; }
-.answer-artifacts:has(> .answer-changes) > .answer-changes { min-width: 0; border: 0; border-radius: 0; background: none; }
+.answer-artifacts:has(> .answer-changes) > .answer-changes { flex: 1 1 260px; min-width: 0; border: 0; border-radius: 0; background: none; }
 .files > .site > div:last-child { flex: none; align-self: stretch; height: 36px; padding: 0 8px 0 12px; gap: 8px; }
 .files > .site > div:last-child > span { flex: 1; min-width: 0; justify-items: start; text-align: start; }
 .files > .site > div:last-child b { font-size: var(--fs-note); font-weight: 400; color: var(--ink-2); }

@@ -317,7 +317,7 @@ export const journeys = [
       if (!(await expect(ctx, await openConversation(ctx, 'Login com Google'), 'a conversation did not open'))) return;
       const at = await ctx.centerOf('.projects .item[aria-current=true]:has(.conversation-title)');
       if (at) await ctx.m.rightClick(at.x, at.y);
-      await ctx.sleep(400);
+      await ctx.sleep(1000);
       const renamed = await ctx.clickLabel(/Mudar o nome|Rename|Renombrar|Renommer|Umbenennen/i);
       if (await expect(ctx, renamed, 'the row menu has no rename')) {
         await ctx.sleep(300);
