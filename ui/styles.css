@@ -13,10 +13,10 @@
   --h-nav: 36px; --h-xl: 44px;
   /* The pixel of the window outline the boards count inside the layout; 0 for the looks whose stage is flush with the window. */
   --ring: min(1px, var(--stage-inset));
-  /* The boards' half steps between the text sizes (11, 11.5, 12.5, 13.5, 15 and 16 px; 30 and 37 px for the home titles), made
+  /* The boards' half steps between the text sizes (11, 11.5, 12.5, 13.5 and 16 px; 30 and 37 px for the home titles), made
      from the tokens by a ratio so they follow the theme and the text-size setting. */
   --fs-cap: calc(var(--fs-xs) * .91667); --fs-label: calc(var(--fs-xs) * .95833); --fs-note: calc(var(--fs-sm) * .96154);
-  --fs-body: calc(var(--fs-ui) * .96429); --fs-title: calc(var(--fs-lead) * .94118); --fs-group: calc(var(--fs-ui) * 1.07143);
+  --fs-body: calc(var(--fs-ui) * .96429); --fs-title: calc(var(--fs-lead) * .94118);
   --fs-home: calc(var(--fs-h2) * .88235); --fs-home-project: calc(var(--fs-h2) * 1.08824);
   /* One timing family. The theme sets --dur-fast, --dur-ui, --dur-move, --dur-arrive and --ease; these complete it. */
   --dur-exit: 80ms; --ease-in: cubic-bezier(.4, 0, 1, 1); --ease-spring: cubic-bezier(.16, 1, .3, 1);
@@ -1622,7 +1622,7 @@ textarea.field { height: auto; max-width: none; padding: 8px 10px; resize: verti
 /* The bar keeps its real width and is cut from its right edge: a new reading slides instead of jumping, no layout moves, and a theme's striped fill is not squeezed as a scale would. */
 .meter i { display: block; height: 100%; background: var(--bar-fill); transition: clip-path var(--dur-ui) var(--ease); }
 /* Accounts and limits: one card per AI, then privacy. */
-.acct-manage { display: flex; justify-content: flex-end; padding: 4px 0 12px; }
+.acct-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .acct-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; align-items: center; gap: 12px; padding: 10px 0; }
 .acct-head h3 { display: inline-flex; align-items: center; gap: 12px; margin: 0; font-size: var(--fs-sm); font-weight: 500; min-width: 0; }
 .acct-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
@@ -3083,84 +3083,3 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .request-work-files { margin: 0; padding-left: 1.25rem; }
 .request-work-files p { margin: 4px 0 0; }
 .request-work-files .btn { max-width: 100%; height: auto; min-height: var(--h-md); white-space: normal; overflow-wrap: anywhere; }
-
-/* Settings, boards 6-20 to 6-25 (spec/6-20.md): the list of sections, the 800 px page column and its rows. A list 272 wide
-   (10 px each side plus the 8 px gap to the stage), groups 18 apart, rows 34 tall; on the page 32 between groups, rows 48 tall,
-   60 with a line, the control's right edge on the column's. */
-.settings { grid-template-columns: clamp(172px, 19vw, 272px) minmax(0, 1fr); }
-.settings:has(> .s-nav[hidden]) { grid-template-columns: minmax(0, 1fr); }
-.settings:has(> .s-nav[hidden]) > .s-main { margin-inline-start: var(--stage-inset); }
-.settings > .s-nav { gap: 18px; padding: 12px 18px 12px 10px; }
-.settings > .s-nav[hidden] { display: none; }
-.settings .s-nav .s-back { flex: none; height: 34px; min-height: 34px; margin: 0; padding: 0 8px; gap: 8px; color: var(--ink); font-size: var(--fs-ui); font-weight: 500; }
-.settings .s-nav .s-back svg.i { width: 16px; height: 16px; color: var(--ink-2); }
-.s-search-box { position: relative; flex: none; margin-bottom: 1px; }
-.s-search-box > svg.i { position: absolute; inset-inline-start: 12px; top: 50%; width: 15px; height: 15px; translate: 0 -50%; color: var(--ink-3); pointer-events: none; }
-.settings .s-nav .s-search { width: 100%; max-width: none; height: var(--h-nav); margin: 0; padding: 0 12px 0 35px; border-radius: 8px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); font-size: var(--fs-sm); }
-.settings .s-nav-group { gap: 2px; margin: 0; }
-.settings .s-nav-group > p { display: flex; align-items: center; height: 26px; margin: 0; padding: 0 12px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: 500; }
-.settings .s-nav-group .item { height: auto; min-height: 34px; padding: 0 12px; gap: 10px; border-radius: 8px; color: var(--ink-2); font-size: var(--fs-ui); font-weight: 400; }
-.settings .s-nav-group .item svg.i { width: 15px; height: 15px; }
-.settings .s-nav-group .item[aria-current='true'] { background: var(--s3); color: var(--ink); font-weight: 580; }
-.settings .s-nav-group .item:hover:not([aria-current='true']) { background: var(--s2); color: var(--ink); }
-.settings .s-nav .item[aria-current='true']::before { content: none; }
-.settings > .s-main:not(.wide) { gap: 32px; padding: 25px 0 48px; scrollbar-gutter: stable both-edges; }
-.settings > .s-main::-webkit-scrollbar { width: 10px; }
-.settings > .s-main::-webkit-scrollbar-thumb { min-height: 40px; border-width: 8px 6px 8px 0; border-radius: 2px; background-color: var(--ink-3); }
-.settings > .s-main:not(.wide) > :not(.sr-only) { width: min(800px, calc(100% - 40px)); }
-.settings .s-title { line-height: 41px; }
-.settings .st-title { margin: 0; padding: 0; color: var(--ink); font-size: var(--fs-group); font-weight: 580; line-height: 20px; }
-.settings .st-opt, .settings .st-fold-head { grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; min-height: 48px; padding: 0; }
-.settings .st-opt:has(> .st-text .st-hint), .settings .st-fold-head:has(.st-hint) { min-height: 60px; padding-block: 6px; }
-.settings .st-card > * + .st-opt { min-height: 49px; }
-.settings .st-card > * + .st-opt:has(> .st-text .st-hint) { min-height: 61px; }
-.settings .st-text { gap: 2px; }
-.settings .st-name { min-height: 16px; color: var(--ink); font-size: var(--fs-sm); font-weight: 400; line-height: 16px; }
-.settings .st-hint { color: var(--ink-2); font-size: var(--fs-sm); line-height: 16px; }
-/* The long text behind "?" stays a keyboard stop, shown while its row is pointed at or the stop has focus: the boards show none. */
-.settings .st-q { margin-block: calc((16px - var(--h-sm)) / 2); box-shadow: none; background: radial-gradient(circle, transparent 7px, var(--line-3) 7px 8px, transparent 8px); font-size: var(--fs-cap); opacity: 0; transition: opacity var(--dur-fast); }
-.settings .st-opt:hover .st-q, .settings .st-q:focus-visible, .settings .st-q[aria-expanded='true'] { opacity: 1; }
-.settings .st-ctl { gap: 14px; }
-.settings .st-ctl :is(.field:not(.hex), select.pill, .st-pick-btn.pill) { width: 160px; max-width: 100%; height: var(--h-md); border-radius: 8px; background-color: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); font-size: var(--fs-sm); }
-.settings .st-ctl .field:not(.hex) { padding: 0 12px; }
-.settings .st-ctl :is(select.pill, .st-pick-btn.pill) { padding: 0 30px 0 10px; text-align: start; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238d8c86' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-position: calc(100% - 11px) 50%; background-size: 13px 13px; background-repeat: no-repeat; }
-.settings .st-ctl .st-pick-btn.pill > svg.i { display: none; }
-.settings .st-ctl .st-pick-btn.pill > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings .st-ctl .btn { height: var(--h-sm); padding: 0 12px; border-radius: 8px; font-size: var(--fs-body); font-weight: 500; }
-.settings .seg-ctl { height: var(--h-md); padding: 3px; gap: 2px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); }
-.settings .seg-ctl button { flex: none; padding: 0 12px; border-radius: 7px; color: var(--ink-3); font-size: var(--fs-note); font-weight: 500; }
-.settings .seg-ctl button[aria-pressed='true'] { background: var(--s3); color: var(--ink); box-shadow: none; }
-/* Switch (board 7-24): on is ink with a 14 px knob in the frame colour; off is a 1.5 px ink2 outline with a 10 px ink3 knob. */
-.sw2::before { inset: calc(50% - 10px) 0; background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-2); }
-.sw2::after { left: 4px; top: calc(50% - 5px); width: 10px; height: 10px; background: var(--ink-3); }
-.sw2:checked::after { left: 3px; top: calc(50% - 7px); width: 14px; height: 14px; transform: translateX(14px); background: var(--frame); }
-/* Board 6-22: an account row is 48 tall: the mark, the name over its state, the quota and a quiet "View account". */
-.settings .acct-head { min-height: 48px; padding: 0; gap: 14px; }
-.settings .acct-head h3 { gap: 10px; }
-.settings .acct-who { row-gap: 2px; }
-.settings .acct-who b { font-size: var(--fs-ui); font-weight: 400; line-height: 16px; }
-.settings :is(.acct-pill, .acct-plan) { color: var(--ink-2); font-size: var(--fs-sm); line-height: 16px; }
-.settings .acct-quota { font-size: var(--fs-sm); }
-.settings .acct-head .btn { height: var(--h-sm); padding: 0 12px; border-radius: 8px; font-size: var(--fs-body); font-weight: 500; }
-.settings .acct-head > .btn:last-child { grid-column: -2 / -1; }
-.settings .st-card.acct + .st-card.acct { box-shadow: inset 0 1px 0 var(--line); }
-/* Board 6-23: the table of each project's checks; a header row 36 tall and a 48 tall row per project. */
-.settings .pset-cols { height: 36px; padding: 0; color: var(--ink-2); font-size: var(--fs-sm); }
-.settings .pset-head { min-height: 48px; padding: 0; }
-.settings .pset-head .t { font-size: var(--fs-sm); }
-.settings .pset-head .s { font-size: var(--fs-sm); }
-.settings .pset-who { color: var(--ink-2); }
-.settings .pset-head .btn { height: var(--h-sm); padding: 0 12px; border-radius: 8px; color: var(--ink-2); font-size: var(--fs-body); font-weight: 500; }
-/* Boards 6-24 and 6-25: the voice and terminal menus are 200 px wide, so the longest choice keeps one line. */
-.settings :is([data-opt^="set-voice-"], [data-opt^="set-terminal-"]) > .st-ctl > select.pill { width: 200px; }
-/* Board 6-24: a voice model is a row like the others, and the note under the list has no rule of its own. */
-.settings .voice-model { min-height: 60px; padding: 6px 0; gap: 16px; }
-.settings .st-card > * + .voice-model { min-height: 61px; }
-.settings .voice-model-name { gap: 3px; }
-.settings .voice-model .btn { height: var(--h-sm); padding: 0 12px; border-radius: 8px; font-size: var(--fs-body); font-weight: 500; }
-.settings .st-card > .st-extra { padding-inline: 0; }
-.settings .st-card > .voice-note { border-top: 0; padding: 0 0 4px; }
-/* Settings at a narrow window: the list goes over the page as two columns of sections, the page keeps 12 px margins. */
-@media (max-width: 600px) {
-  .settings > .s-main:not(.wide) > :not(.sr-only) { width: calc(100% - 24px); }
-}

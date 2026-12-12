@@ -243,9 +243,6 @@ check('recents: a recent folder opens as a project in one click, a saved environ
     try {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true }));
       await settle();
-      // The Chat working folder and its recents are in Projects and Git (board 6-23).
-      [...screen.root.querySelectorAll<HTMLButtonElement>('.s-nav .item')].find((b) => b.textContent!.trim() === t('set.projects'))!.click();
-      await settle();
       const opener = screen.root.querySelector<HTMLButtonElement>('.recents .rec-main')!;
       ok(opener, 'Settings lists the recent folders');
       opener.focus();

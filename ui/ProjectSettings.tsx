@@ -45,9 +45,9 @@ export function ProofList(props: { proof: ProofView; setupOnly?: boolean }) {
   );
 }
 
-export function ProjectsSection(props: { projects: Project[]; review?: JSX.Element }) {
+export function ProjectsSection(props: { projects: Project[] }) {
   return (
-    <Show when={props.projects.length > 0} fallback={<>{props.review}<p class="hint">{t('set.projects.none')}</p></>}>
+    <Show when={props.projects.length > 0} fallback={<p class="hint">{t('set.projects.none')}</p>}>
       <section class="st-group" aria-labelledby="set-copies-title">
         <h3 class="st-title" id="set-copies-title">{t('set.group.copies')}</h3>
         <div class="st-card psets-copies">
@@ -56,7 +56,6 @@ export function ProjectsSection(props: { projects: Project[]; review?: JSX.Eleme
           </For>
         </div>
       </section>
-      {props.review}
       <section class="st-group" aria-labelledby="set-checks-title">
         <h3 class="st-title" id="set-checks-title">{t('set.group.projectChecks')}</h3>
         <div class="psets" ref={animateList}>

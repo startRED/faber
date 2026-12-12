@@ -64,7 +64,7 @@ check('auto learned: Accounts and limits has one Forget row for what Auto learne
   try {
     const rows = host.querySelectorAll('[data-opt="set-auto-learned"]');
     equal(rows.length, 1, 'one row, with the limits Auto follows');
-    equal(host.querySelector('[data-opt="set-auto-learned"]')!.closest('.st-group')!.querySelector('.st-title')!.textContent, 'When the model is Auto', 'its group is the one of board 6-22');
+    equal(host.querySelector('[data-opt="set-auto-learned"]')!.closest('.st-group')!.querySelector('.st-title')!.textContent, 'Auto');
     ok(rows[0]!.textContent!.includes(t('set.autoLearned')) && rows[0]!.textContent!.includes(t('set.autoLearned.line')));
     ok(!rows[0]!.querySelector('input'), 'a button, not a switch: learning is on, with a notice');
     const button = rows[0]!.querySelector<HTMLButtonElement>('button.btn')!;

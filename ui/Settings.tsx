@@ -28,19 +28,18 @@ const GROUPS = [
   ['set.nav.preferences', [
     ['general', 'set.general', 'gear'],
     ['appearance', 'set.appearance', 'palette'],
-    ['accounts', 'set.subscriptions', 'spark'],
+    ['accounts', 'set.subscriptions', 'sparkle'],
     ['access', 'set.nav.access', 'shield'],
   ]],
   ['set.nav.tools', [
     ['browser', 'set.nav.browser', 'globe'],
-    ['terminal', 'set.nav.terminal', 'terminal'],
-    ['projects', 'set.projects', 'branch'],
+    ['projects', 'set.projects', 'folder'],
     ['voice', 'set.voice', 'mic'],
+    ['terminal', 'set.nav.terminal', 'terminal'],
   ]],
   ['set.nav.app', [
     ['notifications', 'set.nav.notifications', 'bell'],
     ['privacy', 'set.privacy', 'lock'],
-    ['about', 'set.nav.about', 'box'],
   ]],
 ] as const;
 const SECTIONS = [...GROUPS[0][1], ...GROUPS[1][1], ...GROUPS[2][1]];
@@ -83,10 +82,8 @@ interface Props {
   running?: number;
   /** The time now in milliseconds, which the screen moves on every minute: an old reading stops counting. */
   now: number;
-  /** The version of Faber, shown in About. */
+  /** The version of Faber, shown once at the bottom of the list of sections. */
   version?: string;
-  /** The settings list is put away by the title bar's sidebar button. */
-  navHidden?: boolean;
   /** The section Settings opens at. */
   start?: Section;
   /** The draft Settings had when it was left for the account cards. */
@@ -100,6 +97,7 @@ interface Props {
   /** Shows an error the section could not handle itself, such as a recents list that could not be saved. */
   onError?: (error: unknown) => void;
   onClose: () => void;
+  onCatalog?: () => void;
   /** Opens the account cards; Settings comes back as it was, from `keep`. */
   onOpenSetup: (keep: Keep) => void;
   /** Closes Settings and plays the tutorial again on a new conversation. */
@@ -265,14 +263,12 @@ export function Settings(props: Props) {
   });
   return (
     <div class="settings" data-screen="settings" data-surface="settings" onClick={hooksClick}>
-      <nav class="s-nav nav" id="settings-nav" hidden={props.navHidden} aria-label={t('set.label')}>
+      <nav class="s-nav nav" aria-label={t('set.label')}>
         <button class="item s-back" ref={(el) => { back = el; fitHint(el); }} onClick={() => props.onClose()}>
           <Icon name="left" small />
           <span>{t('set.back')}</span>
           <kbd aria-hidden="true">{t('key.esc')}</kbd>
         </button>
-        <div class="s-search-box">
-        <Icon name="search" small />
         <input
           class="field s-search"
           type="search"
@@ -289,7 +285,6 @@ export function Settings(props: Props) {
             else if (e.key === 'Enter' && found()[0]) { e.preventDefault(); openRow(found()[0]!); }
           }}
         />
-        </div>
         <span class="sr-only" role="status" aria-live="polite">{announcement()}</span>
         <For each={GROUPS}>
           {([heading, items]) => (
@@ -312,10 +307,19 @@ export function Settings(props: Props) {
                   </>
                 )}
               </For>
+              <Show when={heading === 'set.nav.tools' && props.onCatalog}>
+                <button class="item" onClick={() => props.onCatalog?.()}>
+                  <Icon name="plug" small />
+                  <span>{t('area.catalog')}</span>
+                </button>
+              </Show>
             </div>
           )}
         </For>
         <Show when={props.saving}><p class="s-version" role="status">{t('feedback.saving')}</p></Show>
+        <Show when={props.version}>
+          <p class="s-version">{t('notes.version', { version: props.version! })}</p>
+        </Show>
       </nav>
       <div class="s-main" classList={{ wide: section() === 'appearance' && !searching(), 'can-scroll-down': canScrollDown() }} onScroll={updateFade} ref={(el) => { main = el; }}>
         <Show when={searching()}>
@@ -341,7 +345,7 @@ export function Settings(props: Props) {
         <Switch>
           <Match when={section() === 'general'}>
             <Group title={t('set.group.you')}>
-              <Opt id="set-language" label={t('set.language')} more={t('set.languageHint')}>
+              <Opt id="set-language" label={t('set.language')} hint={t('set.languageHint')}>
                 {/* An empty value means "follow the system"; names are shown in their own language. */}
                 <Select
                   label={t('set.language')}
@@ -350,7 +354,7 @@ export function Settings(props: Props) {
                   onPick={(language) => save({ language })}
                 />
               </Opt>
-              <Opt id="set-name" label={t('set.name')} more={t('set.nameHint')}>
+              <Opt id="set-name" label={t('set.name')} hint={t('set.nameHint')}>
                 {/* Saved when the field is left or Enter is pressed; the engine keeps it trimmed, and empty clears it. */}
                 <input
                   class="field"
@@ -358,6 +362,7 @@ export function Settings(props: Props) {
                   maxLength={40}
                   autocomplete="off"
                   aria-labelledby="set-name-name"
+                  aria-describedby="set-name-hint"
                   value={props.saved.userName ?? ''}
                   onChange={async (e) => {
                     const field = e.currentTarget;
@@ -365,47 +370,6 @@ export function Settings(props: Props) {
                   }}
                 />
               </Opt>
-              {/* The first run's question (board F01): what opens by itself beside the chat. The row says the profile in use. */}
-              <Opt id="set-profile" label={t('set.profile')} hint={t(`first.profile.${props.saved.profile ?? 'chat'}`)} more={t('set.profileHint')}>
-                <PickMenu
-                  id="set-profile-pick"
-                  label={t('set.profile')}
-                  face={t('set.profileChange')}
-                  value={props.saved.profile ?? 'chat'}
-                  options={(['chat', 'browser', 'tools'] as const).map((p): [Profile, string, string] => [p, t(`first.profile.${p}`), t(`first.profile.${p}.line`)])}
-                  onPick={(profile) => save({ profile })}
-                />
-              </Opt>
-            </Group>
-            <Group title={t('set.group.startup')}>
-              <Show when={isWindows()}>
-                <Toggle id="set-autostart" label={t('set.autostart')} checked={props.saved.autostart === true} onChange={(on) => save({ autostart: on })} />
-                <Toggle id="set-awake" label={t('set.keepAwake')} checked={props.saved.keepAwake === true} onChange={(on) => save({ keepAwake: on })} />
-              </Show>
-              <Toggle id="set-resume-interrupted" label={t('set.resumeInterrupted')} hint={t('set.resumeInterruptedHint')} more={t('set.resumeInterruptedMore')} checked={props.saved.resumeInterrupted === true} onChange={(on) => save({ resumeInterrupted: on })} />
-            </Group>
-            <Group title={t('set.group.upkeep')}>
-              <Opt id="set-update-check" label={t('set.updateCheck')} hint={lookup() ? t(LOOKUP[lookup()!]) : undefined}>
-                <button type="button" class="btn" disabled={lookup() === 'busy'} onClick={lookForUpdate}>
-                  {t('set.updateCheckNow')}
-                </button>
-              </Opt>
-              <Toggle id="set-previews" label={t('set.previews')} hint={t('set.previewsHint')} more={t('set.previewsMore')} checked={props.saved.previews === true} onChange={(on) => save({ previews: on })} />
-            </Group>
-            <Group title={t('set.group.storage')}>
-              <StorageLocation />
-            </Group>
-          </Match>
-          {/* About is not on the boards: it keeps what General had beyond them (the version, the tutorial, a report, the space used). */}
-          <Match when={section() === 'about'}>
-            <Group title={props.version ? t('notes.version', { version: props.version }) : t('brand.name')}>
-              <Show when={props.onTour}>
-                <Opt id="set-tour" label={t('set.tour')}>
-                  <button type="button" class="btn" onClick={() => props.onTour?.()}>
-                    {t('set.tourAgain')}
-                  </button>
-                </Opt>
-              </Show>
               {/* The first run's question, here to change (the owner, 2026-10-18): no answer counts as a beginner. */}
               <Opt id="set-xp" label={t('first.xp.title')} hint={t('set.xpHint')}>
                 <Segmented
@@ -420,8 +384,46 @@ export function Settings(props: Props) {
                   onPick={(experience) => save({ experience })}
                 />
               </Opt>
+              {/* The first run's question (board F01): what opens by itself beside the chat. */}
+              <Opt id="set-profile" label={t('set.profile')} hint={t('set.profileHint')}>
+                <Select
+                  label={t('set.profile')}
+                  value={props.saved.profile ?? 'chat'}
+                  options={(['chat', 'browser', 'tools'] as const).map((p): [Profile, string] => [p, t(`first.profile.${p}`)])}
+                  onPick={(profile) => save({ profile })}
+                />
+              </Opt>
+              <Show when={props.onTour}>
+                <Opt id="set-tour" label={t('set.tour')}>
+                  <button type="button" class="btn" onClick={() => props.onTour?.()}>
+                    {t('set.tourAgain')}
+                  </button>
+                </Opt>
+              </Show>
+              <GlobalMemoryFold />
+            </Group>
+            <Show when={props.onChatFolder}>
+              <Group title={t('set.group.ai')}><ChatFolder {...props} /></Group>
+            </Show>
+            <Group title={t('set.group.startup')}>
+              <Toggle id="set-resume-interrupted" label={t('set.resumeInterrupted')} hint={t('set.resumeInterruptedHint')} more={t('set.resumeInterruptedMore')} checked={props.saved.resumeInterrupted === true} onChange={(on) => save({ resumeInterrupted: on })} />
+              <Show when={isWindows()}>
+                <Toggle id="set-awake" label={t('set.keepAwake')} checked={props.saved.keepAwake === true} onChange={(on) => save({ keepAwake: on })} />
+                <Toggle id="set-autostart" label={t('set.autostart')} checked={props.saved.autostart === true} onChange={(on) => save({ autostart: on })} />
+              </Show>
+            </Group>
+            <Group title={t('set.group.upkeep')}>
+              <Opt id="set-update-check" label={t('set.updateCheck')} hint={lookup() ? t(LOOKUP[lookup()!]) : undefined}>
+                <button type="button" class="btn" disabled={lookup() === 'busy'} onClick={lookForUpdate}>
+                  {t('set.updateCheckNow')}
+                </button>
+              </Opt>
+              <Toggle id="set-previews" label={t('set.previews')} hint={t('set.previewsHint')} more={t('set.previewsMore')} checked={props.saved.previews === true} onChange={(on) => save({ previews: on })} />
               <Opt id="set-report" label={t('report.action')} hint={t('report.hint')}><ReportProblem /></Opt>
-              {/* The data folder holds both areas (Chat conversations too); closed, it measures nothing. */}
+            </Group>
+            {/* The data folder holds both areas (Chat conversations too), so its size sits in General; closed, it measures nothing. */}
+            <Group title={t('set.group.storage')}>
+              <StorageLocation />
               <Fold id="set-storage" title={t('set.storage')} hint={t('set.storage.line')}>
                 <StorageUse projects={props.projects ?? []} />
               </Fold>
@@ -442,6 +444,16 @@ export function Settings(props: Props) {
                 />
               </Opt>
               <Show when={props.running}><p class="hint st-note st-later">{t('access.laterWhenRunning')}</p></Show>
+              <Opt id="set-web" label={t('set.webSearch')} hint={t('set.webSearch.line')} more={t('set.webSearch.more')}>
+                <Segmented
+                  bare
+                  id="set-web-pick"
+                  label={t('set.webSearch')}
+                  value={props.saved.webSearch ?? 'live'}
+                  options={WEB.filter(([v]) => v !== 'cached' || props.vendors.includes('codex')).map(([v, key]): [WebSearch, string] => [v, t(key)])}
+                  onPick={(webSearch) => save({ webSearch })}
+                />
+              </Opt>
               {/* In Full access the person's hooks always run (the CLI's own way), so the switch shows that and cannot change it. */}
               <Toggle id="set-hooks" label={t('set.hooksBody')} hint={t(mode() === 'dontAsk' ? 'set.hooksLocked' : 'set.hooksHint')} more={[t('set.hooksMore'), t('set.hooksScope'), ...hookLines()]} checked={mode() === 'dontAsk' || props.saved.userHooks === true} disabled={mode() === 'dontAsk'} onChange={(on) => save({ userHooks: on })} />
               {/* Guardrail 3: when the agent changes Faber itself it asks; this skips that card and nothing else (never sending, publishing, paying or deleting). */}
@@ -458,11 +470,11 @@ export function Settings(props: Props) {
             <TerminalSection saved={props.saved} windows={isWindows()} onSave={save} />
           </Match>
           <Match when={section() === 'browser'}>
-            <Group title={t('set.advanced')}>
-              <ExtensionSettings saved={props.saved} onSave={save} onError={props.onError} />
-            </Group>
-            <Group title={t('set.group.security')}>
+            <Group title={t('set.group.browse')}>
               <BlockedSites saved={props.saved} onSave={save} onError={props.onError} />
+            </Group>
+            <Group title={t('site.extensions')}>
+              <ExtensionSettings saved={props.saved} onSave={save} onError={props.onError} />
             </Group>
           </Match>
           <Match when={section() === 'accounts'}>
@@ -486,25 +498,7 @@ export function Settings(props: Props) {
                   />
                 </Opt>
               </Show>
-            </Group>
-            <ForgetLearned />
-            <Group title={t('set.advanced')}>
               <Toggle id="set-stronger" label={t('set.strongerWhenStuck')} hint={t('set.strongerWhenStuckHint')} more={t('set.strongerWhenStuckMore')} checked={props.saved.strongerWhenStuck === true} onChange={(on) => save({ strongerWhenStuck: on })} />
-              <Show when={props.vendors.includes('codex')}>
-                <Fold id="set-codex" title={vendorName('codex')} hint={t('set.codexExtras.line')}>
-                  <p class="hint st-note">{t('set.codexExtras.more')}</p>
-                  <Opt id="set-summary" label={t('set.summary')}>
-                    <Select
-                      label={t('set.summary')}
-                      value={(props.saved.reasoningSummary ?? 'default') as ReasoningSummary}
-                      options={SUMMARY.map(([v, key]): [ReasoningSummary, string] => [v, t(key)])}
-                      onPick={(reasoningSummary) => save({ reasoningSummary })}
-                    />
-                  </Opt>
-                </Fold>
-              </Show>
-            </Group>
-            <Group title={t('set.group.replies')}>
               <Opt id="set-reply-style" label={t('set.replyStyle')} hint={t('set.replyStyle.line')} more={t('set.replyStyle.more')}>
                 <Select
                   label={t('set.replyStyle')}
@@ -532,24 +526,25 @@ export function Settings(props: Props) {
                   />
                 </div>
               </Show>
-              <Opt id="set-web" label={t('set.webSearch')} hint={t('set.webSearch.line')} more={t('set.webSearch.more')}>
-                <Segmented
-                  bare
-                  id="set-web-pick"
-                  label={t('set.webSearch')}
-                  value={props.saved.webSearch ?? 'live'}
-                  options={WEB.filter(([v]) => v !== 'cached' || props.vendors.includes('codex')).map(([v, key]): [WebSearch, string] => [v, t(key)])}
-                  onPick={(webSearch) => save({ webSearch })}
-                />
-              </Opt>
-              <GlobalMemoryFold />
+              <Show when={props.vendors.includes('codex')}>
+                <Fold id="set-codex" title={vendorName('codex')} hint={t('set.codexExtras.line')}>
+                  <p class="hint st-note">{t('set.codexExtras.more')}</p>
+                  <Opt id="set-summary" label={t('set.summary')}>
+                    <Select
+                      label={t('set.summary')}
+                      value={(props.saved.reasoningSummary ?? 'default') as ReasoningSummary}
+                      options={SUMMARY.map(([v, key]): [ReasoningSummary, string] => [v, t(key)])}
+                      onPick={(reasoningSummary) => save({ reasoningSummary })}
+                    />
+                  </Opt>
+                </Fold>
+              </Show>
             </Group>
+            <ForgetLearned />
           </Match>
           <Match when={section() === 'projects'}>
-            <ProjectsSection projects={props.projects ?? []} review={<Group title={t('set.group.review')}><Toggle id="set-picture-changes" label={t('beforeAfter.showChanges')} checked={showPictureChanges()} onChange={setShowPictureChanges} /></Group>} />
-            <Show when={props.onChatFolder}>
-              <Group title={t('set.group.ai')}><ChatFolder {...props} /></Group>
-            </Show>
+            <Group title={t('set.group.review')}><Toggle id="set-picture-changes" label={t('beforeAfter.showChanges')} checked={showPictureChanges()} onChange={setShowPictureChanges} /></Group>
+            <ProjectsSection projects={props.projects ?? []} />
           </Match>
           <Match when={section() === 'voice'}>
             <VoiceSettings saved={props.saved} onSave={save} onError={props.onError} />

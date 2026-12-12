@@ -105,9 +105,6 @@ fn chat_without_cards(ctx: &mut Ctx) -> Result {
     page.wait_for("the answered question to fold away and leave", "document.querySelectorAll('div.ask').length === 0")?;
     let settings = page.named("button", "settings.open")?.exact();
     page.click(&settings)?;
-    // The Chat working folder is in Projects and Git (board 6-23).
-    let projects = page.named("button", "set.projects")?.exact();
-    page.click(&projects)?;
     let folder = page.named("button", "set.chooseFolder")?;
     page.wait_visible(&folder)?;
     let locked = page.text_of("error.chatFolderLocked")?;
