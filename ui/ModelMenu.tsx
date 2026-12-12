@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show } from 'solid-js';
+import { rise } from './motion.ts';
 import { DEFAULT_EFFORT, type AccountStatus, type Choice, type Vendor } from './api.ts';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { t } from './i18n.ts';
@@ -43,6 +44,14 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
     const reply = autoReply();
     return reply ? [prettyModel(reply.model), reply.effort && t(`effort.${reply.effort}`)].filter(Boolean).join(' · ') : '';
   };
+  // The AI changed, by Auto or by the person: its new name comes up (board 8-29).
+  let shown = '';
+  createEffect(on(() => `${props.choice.vendor} ${autoModel() || label()}`, () => {
+    const name = [...trigger.querySelectorAll<HTMLElement>('.model-label')].at(-1);
+    const text = name?.textContent ?? '';
+    if (name && shown && text !== shown) rise(name);
+    shown = text;
+  }));
   // A running turn keeps the model it started on: a choice made meanwhile is said to wait for the next reply.
   const later = () => {
     const r = props.conversation?.running, c = props.choice;

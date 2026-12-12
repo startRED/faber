@@ -6,6 +6,7 @@ import { api } from './api.ts';
 import { fileRenderer, showFile } from './fileref.ts';
 import { iconMarkup } from './Glyphs.tsx';
 import { t } from './i18n.ts';
+import { appear } from './motion.ts';
 import { openViewer } from './Viewer.tsx';
 import { localMedia, ReplyGallery, ReplyMedia, ReplyMediaContext, type MediaRef, type MediaSession } from './Media.tsx';
 import { isWebPicture, ReplyWebMedia, ReplyWebPictures, replyAddress, webReply, type WebReply } from './ReplyWebMedia.tsx';
@@ -493,7 +494,10 @@ export function renderMarkdown(root: HTMLElement, text: string, references?: Lin
     fresh.push(...template.content.childNodes);
   }
   let offset = nodes.reduce((count, block) => count + block.length, 0);
+  const had = root.childNodes.length;
   updateNodes(root, fresh, offset);
+  // A block that arrives under text already shown only appears (board 8-29); the first draw of an answer is still.
+  if (had) for (const node of [...root.childNodes].slice(had)) if (node instanceof HTMLElement) appear(node);
   const drawn = [...root.childNodes];
   for (const size of sizes) {
     nodes.push(drawn.slice(offset, offset + size));

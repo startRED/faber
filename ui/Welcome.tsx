@@ -1,11 +1,11 @@
-import { createMemo, createResource, createSignal, For, type JSX, Match, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, type JSX, Match, Show, Switch } from 'solid-js';
 import { api, type AppState, type CliSession, type Project, type RunningItem, type Summary } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 
 import { CrashNote, MissingFolder } from './RecoveryNotes.tsx';
 import { lang, t } from './i18n.ts';
 import { vendorName } from './models.ts';
-import { animateList } from './motion.ts';
+import { animateList, holdFirstSend } from './motion.ts';
 import { Mark } from './Mark.tsx';
 import { ProjectGoals } from './ProjectGoals.tsx';
 import { ProjectResults } from './Results.tsx';
@@ -72,7 +72,7 @@ export function Welcome(props: {
   const [server] = createResource(() => task()?.id, (id) => api.runAppStatus(id).then((view) => (view.phase === 'running' ? view.url : undefined)).catch(() => undefined));
   const [more, setMore] = createSignal(false);
   return (
-    <div class="welcome-grid" classList={{ project: !!props.project }} data-sending={props.sending ? '' : undefined} ref={animateList}>
+    <div class="welcome-grid" classList={{ project: !!props.project }} data-sending={props.sending ? '' : undefined} ref={(el) => { animateList(el); createEffect(() => { if (props.sending) holdFirstSend(el); }); }}>
       <div class="w-main" ref={animateList}>
         <CrashNote exit={props.uncleanExit} onDismiss={props.onDismissUncleanExit} onOpenLogs={props.onOpenLogFolder} />
         <Show when={title()} keyed>

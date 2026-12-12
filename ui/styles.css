@@ -20,7 +20,7 @@
   --fs-home: calc(var(--fs-h2) * .88235); --fs-home-project: calc(var(--fs-h2) * 1.08824);
   /* One timing family. The theme sets --dur-fast, --dur-ui, --dur-move, --dur-arrive and --ease; these complete it. */
   --dur-exit: 80ms; --ease-in: cubic-bezier(.4, 0, 1, 1); --ease-spring: cubic-bezier(.16, 1, .3, 1);
-  --dur-feedback-max: 150ms; --dur-entry-max: 240ms; --dur-stagger-max: 60ms;
+  --dur-feedback-max: 150ms; --dur-entry-max: 240ms; --dur-stagger-max: 60ms; --dur-appear: 120ms;
   /* Scenes that loop or play once (the home's effects, the blinking caret, Curioso waking): not interface timing. */
   --dur-wake: 1100ms; --dur-blink: 1s; --dur-pulse: 3.2s; --dur-spin: 900ms; --dur-weave: 9s; --dur-weave-slow: 12s; --dur-drift: 32s;
   --motion-slide: 24px; --motion-rise: var(--arrive-y, 6px); --motion-scale: .97;
@@ -367,13 +367,9 @@ svg.i.sm { width: 14px; height: 14px; }
 .hold { width: 7px; height: 7px; border-radius: 1px; box-shadow: inset 0 0 0 1.5px var(--ink-2); animation: pulse var(--dur-pulse) var(--ease-io) infinite; }
 .run-btn:not(:has(.live, .hold)) { background: transparent; box-shadow: none; color: var(--ink-2); font-weight: 400; transition: color var(--dur-fast), box-shadow var(--dur-fast); }
 .run-btn:not(:has(.live, .hold)):is(:hover, :focus-visible, [aria-expanded='true']) { color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
-.live { position: relative; width: 7px; height: 7px; border-radius: 1px; background: var(--accent); }
-.live::after { content: ''; position: absolute; inset: -4px; border: 1.5px solid var(--accent); border-radius: 2px; opacity: 0; animation: var(--live-anim); }
-@keyframes ping { 0% { transform: scale(0.4); opacity: 0.8; } 100% { transform: scale(1.5); opacity: 0; } }
+.live { width: 7px; height: 7px; border-radius: 1px; background: var(--accent); animation: var(--live-anim); }
 @keyframes pulse { 50% { opacity: 0.35; } }
 @keyframes spin { to { transform: rotate(360deg); } }
-[data-base='oficina'] .live, [data-base='bancada'] .live { animation: var(--live-anim); }
-[data-base='oficina'] .live::after, [data-base='bancada'] .live::after { display: none; }
 .run-btn.need { box-shadow: inset 0 0 0 1px var(--amber-line), var(--amber-light); }
 .run-btn.need .ask { color: var(--amber-ink); background: var(--amber-soft); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 .run-btn.need .seg + .seg { border-left-color: var(--amber-line); }
@@ -1850,6 +1846,14 @@ button:active:not(:disabled, .item, .rrow, .message-hit, .catalog-card, .thumb-x
 :is(.ask, .toast, .ri.need, .coach, .agent-stuck, .dv-card, .notes, .notes-group h2, .notes-group li, .ask .note.err, .ask-more) { animation-duration: var(--dur-ui); }
 .tour-ring { transition-duration: var(--dur-ui); }
 [data-motion-list] > :is(.ask, .toast, .ri.need, .coach) { animation: none; }
+/* Board 8-29, the motion table: a sent message comes up from the field, a step appears and its mark confirms, Stop turns
+   back into Send, the changes card comes up, the model menu grows beside its chip. */
+@keyframes mark-in { from { opacity: 0; transform: scale(0.5); } }
+.steps.working .steps-list > .step { animation: fade-in var(--dur-appear) var(--ease) both; }
+.steps.working .step-icon > svg, .composer .send > svg { animation: mark-in var(--dur-feedback-max) var(--ease-spring) both; }
+.ai.newest .answer-changes { animation: arrive var(--dur-entry-max) var(--ease-spring) both; }
+.model-menu:popover-open { transform-origin: 0 0; animation: cmenu-in var(--dur-ui) var(--ease-spring) both; }
+.model-menu.conversation-model-menu:popover-open { transform-origin: 0 100%; }
 .motion-exit { animation: none !important; }
 html.resizing :is(.shell, .main, .side, .fold, .tour-ring) { transition: none !important; }
 @supports (appearance: base-select) {
@@ -1861,7 +1865,7 @@ html.resizing :is(.shell, .main, .side, .fold, .tour-ring) { transition: none !i
   select option:is(:hover, :focus-visible, :checked) { background: var(--s3); color: var(--ink); }
   @starting-style { select:open::picker(select) { opacity: 0; transform: translateY(var(--motion-rise)) scale(var(--motion-scale)); } }
 }
-:is([data-motion='reduced'], [data-motion='none']) :is(.cursor, .live, .live::after, .run-dot, .loom-row, .loom-shuttle, .flow-trace, .amb-drift, .run-btn .i, .hold, .peek svg) { animation: none !important; }
+:is([data-motion='reduced'], [data-motion='none']) :is(.cursor, .live, .run-dot, .loom-row, .loom-shuttle, .flow-trace, .amb-drift, .run-btn .i, .hold, .peek svg) { animation: none !important; }
 :is([data-motion='reduced'], [data-motion='none']) :is(.loom-shuttle, .flow-trace) { opacity: 0; }
 [data-motion='reduced'] { --arrive-y: 0px; }
 /* Reduced and none are instant, including native pickers and theme snapshots. */
@@ -1871,6 +1875,8 @@ html.resizing :is(.shell, .main, .side, .fold, .tour-ring) { transition: none !i
 :is([data-motion='reduced'], [data-motion='none']) *::before,
 :is([data-motion='reduced'], [data-motion='none']) *::after { animation: none !important; transition: none !important; }
 :is([data-motion='reduced'], [data-motion='none']) select::picker(select) { transition: none !important; transform: none !important; }
+/* Reduced keeps one thing: a menu of the field fades in, with no size change (board 8-29). */
+[data-motion='reduced'] :is(.cmenu, .ctx-panel, .quote, .model-menu:popover-open):not(.leaving) { animation: fade-in var(--dur-appear) linear both !important; }
 :is(html[data-motion='reduced'], html[data-motion='none'])::view-transition-old(root),
 :is(html[data-motion='reduced'], html[data-motion='none'])::view-transition-new(root) { animation: none !important; }
 /* A hidden or minimized window runs no animation at all, nor one behind a game: the root classes come from ui/appearance.ts and ui/quiet.ts. */
@@ -2880,7 +2886,6 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .foot-status:hover { background: var(--s2); }
 .side-foot :focus-visible { outline-offset: -2px; }
 .foot-status .live { background: currentColor; border-radius: 50%; }
-.foot-status .live::after { display: none; }
 .foot-row { flex-wrap: nowrap; align-items: center; gap: 10px; padding: 4px 6px 2px 10px; }
 .foot-row .usage { flex: 1; min-width: 0; padding: 0; display: grid; gap: 6px; }
 .foot-row .usage:has(.unread, .note, .more) { flex-basis: 100%; }
@@ -2989,7 +2994,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .topbar:not(.bare) .run-btn .seg.ask { gap: 5px; height: auto; margin-inline-start: 4px; padding: 0; border: 0; border-radius: 0; background: none; }
 .topbar:not(.bare) .run-btn.need { color: var(--amber-ink); }
 .topbar:not(.bare) .run-btn .seg:not(.ask) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
-.topbar:not(.bare) .run-btn .seg:not(.ask) :is(.live, .hold), .topbar:not(.bare) .run-btn .seg:not(.ask) .live::after { animation: none; }
+.topbar:not(.bare) .run-btn .seg:not(.ask) :is(.live, .hold) { animation: none; }
 .topbar .run-btn:not(.need):is(:hover, :active, [aria-pressed='true']), .topbar .stage-pane:is(:active, [aria-pressed='true']) { background: var(--s2); color: var(--ink); }
 @container (max-width: 510px) {
   .topbar .right, .topbar .panes { gap: 0; }

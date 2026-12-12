@@ -51,7 +51,7 @@ import { createWindowWidth, dockable, fit, isWide, type Kind, limitsOf, paneUsua
 import { Mark } from './Mark.tsx';
 import { isFirstInstall, newestId, NOTES, type Note, whatsNew } from './notes.ts';
 import { autoDecision, availableChoice, modelOptions, noteReplied, vendorName } from './models.ts';
-import { animateDetails, animateList, keepForExit, leaveColumn, watchMotion } from './motion.ts';
+import { animateDetails, animateList, keepForExit, leaveColumn, sentMessage, swapping, watchMotion } from './motion.ts';
 import { Palette } from './Palette.tsx';
 import { Shortcuts, shortcutsOpen } from './Shortcuts.tsx';
 import { Projects } from './Projects.tsx';
@@ -245,6 +245,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // When each unlisted model was last asked about: the host reads the list again only if its last reading is over ten minutes old.
   const askedModels = new Map<string, number>();
   const [editsSeen, setEditsSeen] = createSignal(0);
+  // A memo, so a message arriving in the open conversation is not taken for another view.
+  createEffect(on(createMemo(() => `${place().area} ${current()?.id}`), swapping, { defer: true }));
   let editTimer: ReturnType<typeof setTimeout> | undefined;
   // A timer started in one conversation never reads the list of another; edits not yet read arm a new one.
   createEffect(on(() => [current()?.id, editCount()] as const, ([id], before) => {
@@ -377,7 +379,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   const sendPreview = () => (
     <Show when={visibleSend()}>{(draft) => (
-      <div class="mine" data-send-preview>
+      <div class="mine" data-send-preview ref={(el) => sentMessage(el, true)}>
         <div class="you">
           <Show when={draft().text}><div class="sent-text">{draft().text}</div></Show>
           <For each={draft().images}>{(image) => <img class="thumb" alt={t('thumb.file')} src={`data:${image.mediaType};base64,${image.base64}`} />}</For>

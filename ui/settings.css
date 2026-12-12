@@ -98,6 +98,12 @@
 .first-receipt header > .i { width: 15px; height: 15px; color: var(--ink-2); }
 .first-receipt { transition: visibility 0s linear var(--dur-exit); }
 .first-receipt.away { visibility: hidden; transition: none; }
+/* Board 8-29, "Instalação pronta": the mark confirms, then each fact follows 60ms after the one before. */
+.first-receipt:not(.away) header > .i { animation: mark-in var(--dur-feedback-max) var(--ease-spring) both; }
+.first-receipt:not(.away) dl > div { animation: fade-in var(--dur-feedback-max) var(--ease) both; }
+.first-receipt:not(.away) dl > div:nth-child(2) { animation-delay: var(--dur-stagger-max); }
+.first-receipt:not(.away) dl > div:nth-child(3) { animation-delay: calc(2 * var(--dur-stagger-max)); }
+.first-receipt:not(.away) dl > div:nth-child(4) { animation-delay: calc(3 * var(--dur-stagger-max)); }
 .first-receipt h2 { margin: 0; font-size: var(--fs-group); font-weight: 580; line-height: 1.2; }
 .first-receipt header .btn { height: var(--h-sm); min-height: var(--h-sm); margin-inline-start: auto; font-size: var(--fs-body); }
 .first-connected { color: var(--ink-2); font-size: var(--fs-sm); }

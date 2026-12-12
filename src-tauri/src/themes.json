@@ -94,7 +94,7 @@
       "dur-move": "320ms",
       "dur-arrive": "400ms",
       "arrive-y": "6px",
-      "live-anim": "ping 1.8s cubic-bezier(.16,1,.3,1) infinite",
+      "live-anim": "pulse 3.2s ease-in-out infinite",
       "accent-soft": "color-mix(in srgb,var(--accent) 11%,transparent)",
       "accent-line": "color-mix(in srgb,var(--accent) 42%,transparent)",
       "amber-soft": "color-mix(in srgb,var(--amber) 12%,transparent)",

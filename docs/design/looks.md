@@ -98,10 +98,10 @@ Windows contrast themes use system colours and visible edges for cards, the comp
 - Chrome has one timing family (see "One grammar"): `--dur-fast` feedback, `--dur-ui` entrances and the theme
   cross-fade, `--dur-exit` exits, `--dur-move` and `--dur-arrive` for travel, with the curves `--ease` (a soft
   spring-like settle), `--ease-in` (exits) and `--ease-spring`. No chrome
-  animation, stagger included, exceeds 300 ms, except the side panel and running column (`--dur-move`, 320 ms). Travel is
+  animation, stagger included, exceeds 300 ms, except the side panel and running column (`--dur-move`, 320 ms) and the first send, where the field comes down from the home and the request goes up (`--dur-arrive`, 400 ms). A tab or a conversation that replaces another only fades in `--dur-fast`; a new block of a reply only appears (`--dur-appear`, 120 ms). Travel is
   24 px for the column, up to 6 px for content (12 for the sent bubble) and a 0.97 scale for cards and menus.
   Cards use a 2 px arrival blur; only the scrim has a backdrop blur.
-- New items rise up to 6 px over 200 to 240 ms; exits take 80 ms. Hover and colour feedback takes 60 to 70 ms; buttons respond in 60 to 240 ms. The "running" dot pulses every 1.6 to 2 s.
+- New items rise up to 6 px over 200 to 240 ms; exits take 80 ms. Hover and colour feedback takes 60 to 70 ms; buttons respond in 60 to 240 ms. The "running" dot pulses every 1.6 to 3.2 s.
   Workshop only fades and never moves anything vertically.
 - Frequency decides whether something moves at all. Anything the user does dozens of times a minute (a keystroke, a
   shortcut, a tab or row switch, a row hover) changes instantly or with a 150 ms fade of colour or opacity at most;

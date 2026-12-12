@@ -50,7 +50,7 @@ import { replyAddress, replyHostBlocked, type ReplyWebOptions } from './ReplyWeb
 import { canSpeak, speaking, stopSpeech, toggleSpeech } from './speech.ts';
 import { catalogName, bytes, compact, duration, failureText, fromEngine, lang, money, t } from './i18n.ts';
 import { prettyModel, vendorName, type Option } from './models.ts';
-import { animateList, keepForExit } from './motion.ts';
+import { animateList, keepForExit, sentMessage } from './motion.ts';
 import { rowKey } from './optimistic.ts';
 import { windowHidden } from './appearance.ts';
 import { elapsed, waitNeedsAttention, waitOnly, waitWords, warmLeft } from './running.ts';
@@ -118,6 +118,7 @@ function CopyButton(props: { text: () => string }) {
         <Icon name="copy" small />
         <Icon name="check" small />
       </span>
+      <span class="sr-only" role="status">{copied() ? t('answer.copied') : ''}</span>
     </button>
   );
 }
@@ -1253,6 +1254,7 @@ function Mine(props: {
       fallback={
         <div
           class="mine"
+          ref={(el) => sentMessage(el)}
           data-message-index={props.messageIndex}
           tabindex="0"
           onContextMenu={(e) => openMenu(e, [copyItem(props.m().text), { id: 'edit', label: t('mine.edit'), run: () => setEditing(props.m().text) }, ...(props.onRedo ? [{ id: 'rewind-redo', label: t(props.recovery ? 'rewind.recover' : 'rewind.redo'), run: props.onRedo }] : []), { id: 'rewind', label: t('rewind.title'), danger: true, run: props.onRewind }], e.currentTarget)}

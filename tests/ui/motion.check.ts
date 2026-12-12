@@ -1,7 +1,7 @@
 import { createComponent, createSignal, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
-import { animateDetails, animateList, leaveColumn } from '../../ui/motion.ts';
+import { animateDetails, animateList, leaveColumn, sentMessage } from '../../ui/motion.ts';
 import { check, equal, finished, frames, ok } from './check.ts';
 
 check('motion: the helper Latest action stays under the pointer when press feedback is neutral', () => {
@@ -100,6 +100,52 @@ check('motion: list exits honor the 80ms exit token and are shorter than their e
     const exitMs = Number(exit.effect!.getComputedTiming().duration);
     equal(exitMs, 80, `the 80ms exit token must not be raised by the entrance clamp (got ${exitMs}ms)`);
     ok(exitMs < entranceMs, `exit ${exitMs}ms is shorter than entrance ${entranceMs}ms`);
+  } finally {
+    dispose();
+    root.remove();
+  }
+});
+
+check('motion: a view that replaces another only fades in the fast token, and a sent message carries its rise across nodes', async () => {
+  const root = document.createElement('div');
+  root.dataset.motion = 'full';
+  root.style.cssText = 'position:fixed;left:10px;top:10px;width:240px';
+  for (const [key, value] of Object.entries(themes.css.base)) root.style.setProperty(`--${key}`, value);
+  root.innerHTML = '<div class="projects-root" style="height:40px"></div>';
+  document.body.append(root);
+  const dispose = render(() => { animateList(root); return [...root.children] as HTMLElement[]; }, root);
+  try {
+    for (const animation of root.getAnimations({ subtree: true })) animation.finish();
+    root.firstElementChild!.remove();
+    root.insertAdjacentHTML('beforeend', '<div class="thread" style="height:40px"><div class="col"></div></div>');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const swap = root.querySelector<HTMLElement>(':scope > .thread')!.getAnimations()[0];
+    ok(swap, 'the view arrives with an animation');
+    equal(Number(swap.effect!.getComputedTiming().duration), 70, 'a tab or a conversation takes the fast token');
+    equal((swap.effect as KeyframeEffect).getKeyframes()[0]!.transform, 'none', 'and does not travel');
+    // The preview, then the message that takes its place: one rise, not two.
+    const col = root.querySelector('.col')!;
+    const preview = document.createElement('div');
+    preview.className = 'mine';
+    col.append(preview);
+    sentMessage(preview, true);
+    await Promise.resolve();
+    ok(preview.getAnimations()[0], 'the preview comes up from the field');
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const message = document.createElement('div');
+    message.className = 'mine';
+    preview.replaceWith(message);
+    sentMessage(message);
+    await Promise.resolve();
+    const carried = message.getAnimations()[0];
+    ok(carried && Number(carried.currentTime) >= 30, 'the message carries the rise on from where the preview was');
+    equal(Number(carried.effect!.getComputedTiming().duration), 220);
+    const older = document.createElement('div');
+    older.className = 'mine';
+    col.prepend(older);
+    sentMessage(older);
+    await Promise.resolve();
+    equal(older.getAnimations().length, 0, 'only the last message of the person rises');
   } finally {
     dispose();
     root.remove();

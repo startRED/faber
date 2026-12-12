@@ -60,14 +60,23 @@ export function level(el: HTMLElement): string {
   return requested === 'full' && system.matches ? 'reduced' : requested;
 }
 
-const offsetOf = (el: HTMLElement) => el.matches('.side') ? 'translateX(calc(-1 * var(--motion-slide)))' : el.matches('.runcol') ? 'translateX(var(--motion-slide))' : el.matches('.shell, .settings, .scrim, .tour') ? 'none' : el.matches('.ask, .coach, .setup-card') ? 'translateY(var(--arrive-y)) scale(var(--motion-scale))' : el.matches('.mine') ? 'translateY(calc(2 * var(--arrive-y)))' : 'translateY(var(--arrive-y))';
+// Board 8-29, a tab or a conversation: the view that replaces another only fades, in the fast token.
+const SWAP = '.thread, .dock, .projects, .projects-root, .list, .chat-groups';
+// Board 8-29, first send: where the home's field and the request were when the person sent, for the field to come down from.
+let first: { field: DOMRect; mine?: DOMRect; at: number } | undefined;
+export function holdFirstSend(home: HTMLElement): void {
+  const field = home.querySelector('.composer')?.getBoundingClientRect();
+  if (field) first = { field, mine: home.querySelector('.mine')?.getBoundingClientRect(), at: performance.now() };
+}
 
-function play(el: HTMLElement, frames: Keyframe[], exit = false, delay = 0): Animation | undefined {
+const offsetOf = (el: HTMLElement) => el.matches('.side') ? 'translateX(calc(-1 * var(--motion-slide)))' : el.matches('.runcol') ? 'translateX(var(--motion-slide))' : el.matches('.shell, .settings, .scrim, .tour') || el.matches(SWAP) ? 'none' : el.matches('.attach-row > *') ? 'scale(.96)' : el.matches('.ask, .coach, .setup-card') ? 'translateY(var(--arrive-y)) scale(var(--motion-scale))' : el.matches('.mine') ? 'translateY(calc(2 * var(--arrive-y)))' : 'translateY(var(--arrive-y))';
+
+function play(el: HTMLElement, frames: Keyframe[], exit = false, delay = 0, ms?: number): Animation | undefined {
   const motion = level(el);
   if (motion !== 'full') return;
   // The side panel and the running column take the movement token (board: 320ms); everything else stays within 150 to 250ms.
   const panel = !exit && el.matches('.side, .runcol');
-  const duration = panel ? Math.min(320, Math.max(150, millis(el, '--dur-move', 320))) : Math.min(250, exit ? millis(el, '--dur-exit', 180) : Math.max(150, millis(el, '--dur-ui', 220)));
+  const duration = ms ?? (panel ? Math.min(320, Math.max(150, millis(el, '--dur-move', 320))) : 'opacity' in frames[0] && el.matches(SWAP) ? millis(el, '--dur-fast', 70) : Math.min(250, exit ? millis(el, '--dur-exit', 180) : Math.max(150, millis(el, '--dur-ui', 220))));
   if (el.matches('.ask, .coach, .setup-card')) frames = frames.map((frame, i) => ({ ...frame, filter: (exit ? i === 0 : i !== 0) ? 'blur(0px)' : 'blur(var(--motion-blur))' }));
   // Large moving stages raster slowly with blurred shadows and rounded clipping; restore them at rest.
   if (el.matches('.runcol')) frames = frames.map((frame) => ({ ...frame, boxShadow: 'none', borderRadius: '0px' }));
@@ -104,6 +113,49 @@ export function leaveColumn(el: HTMLElement): Animation | undefined {
  */
 export function reveal(el: HTMLElement, by: number): Animation | undefined {
   return play(el, [{ clipPath: `inset(${by}px -80px -80px -80px)` }, { clipPath: 'inset(0 -80px -80px -80px)' }]);
+}
+
+/** Board 8-29, another conversation: only the opacity changes (70ms), so what comes with it ends its own entrance before it is seen. */
+let swapAt = 0;
+let sentAt = -1e9;
+export function swapping(): void {
+  // The first send gives the conversation its place: its own move is not a swap.
+  if ((first && performance.now() - first.at < 3000) || performance.now() - sentAt < 1000) return;
+  swapAt = performance.now();
+  requestAnimationFrame(() => {
+    for (const animation of document.getAnimations()) {
+      const el = (animation.effect as KeyframeEffect | null)?.target;
+      if (el?.closest('.main') && !el.matches(SWAP) && animation.effect!.getComputedTiming().iterations !== Infinity) animation.finish();
+    }
+    const thread = document.querySelector<HTMLElement>('.main .thread');
+    if (thread && !thread.getAnimations().length) play(thread, [{ opacity: 0 }, { opacity: 1 }]);
+  });
+}
+
+/** Board 8-29, a reply arriving: a new block only appears, and moves nothing (120ms). Only in full motion. */
+export function appear(el: HTMLElement): void {
+  if (level(el) === 'full') el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: millis(el, '--dur-appear', 120), easing: 'ease-out' });
+}
+
+/** Board 8-29, Auto changes the AI: the new name comes up 8px (220ms). */
+export function rise(el: HTMLElement): void {
+  play(el, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translate(0)' }]);
+}
+
+/**
+ * Board 8-29, a sent message: the bubble comes up from the field (220ms). The preview, the message that takes its place
+ * and the engine's copy of it are three nodes: each carries the one move on from where the last one was.
+ */
+let lift: { frames: Keyframe[]; ms: number; at: number } | undefined;
+export function sentMessage(el: HTMLElement, preview = false): void {
+  if (preview) lift = { frames: [{ opacity: 0, transform: offsetOf(el) }, { opacity: 1, transform: 'translate(0)' }], ms: millis(document.documentElement, '--dur-ui', 220), at: performance.now() };
+  queueMicrotask(() => {
+    const all = el.parentElement?.querySelectorAll(':scope > .mine');
+    const passed = lift ? performance.now() - lift.at : Infinity;
+    if (!lift || passed >= lift.ms || all?.[all.length - 1] !== el) return;
+    const animation = play(el, lift.frames, false, 0, lift.ms);
+    if (animation) animation.currentTime = passed;
+  });
 }
 
 /** Stop in-flight travel too when the person changes their motion preference. */
@@ -233,6 +285,23 @@ export function animateList(root: HTMLElement, subtree = false): void {
         exits++;
       }
       let arrivals = 0;
+      // The first send (board 8-29): the field comes down from where it was in the home and the request goes up, 400ms.
+      const sent = first && performance.now() - first.at < 3000 && items.some((el) => el.matches('.dock') && !before.has(el)) ? first : undefined;
+      if (sent) {
+        first = undefined;
+        sentAt = performance.now();
+        const mine = root.querySelector<HTMLElement>('.col > .mine');
+        const from = sent.mine;
+        if (mine && from) {
+          for (const animation of mine.getAnimations()) animation.cancel();
+          const now = mine.getBoundingClientRect();
+          if (level(root) === 'reduced') mine.animate([{ opacity: 0 }, { opacity: 1 }], { duration: millis(mine, '--dur-appear', 120), easing: 'ease-out' });
+          else {
+            lift = { frames: [{ transform: `translate(${from.right - now.right}px, ${from.top - now.top}px)` }, { transform: 'translate(0)' }], ms: millis(mine, '--dur-arrive', 400), at: performance.now() };
+            play(mine, lift.frames, false, 0, lift.ms);
+          }
+        }
+      }
       for (const el of items) {
         if (el.dataset.exiting === 'true') continue;
         const previous = before.get(el);
@@ -241,7 +310,11 @@ export function animateList(root: HTMLElement, subtree = false): void {
         if (el === side || el.matches('.main')) continue;
         if (!rect.width || !rect.height || (el.matches('.runcol, .scrim') && level(root) !== 'full')) continue;
         let animation: Animation | undefined;
-        if (!previous) {
+        if ((sent || performance.now() - swapAt < 200) && el.matches('.thread')) continue;
+        const field = sent && el.matches('.dock') ? el.querySelector('.composer')?.getBoundingClientRect() : undefined;
+        if (field) {
+          animation = play(el, [{ transform: `translateY(${sent!.field.top - field.top}px)` }, { transform: 'translate(0)' }], false, 0, millis(el, '--dur-arrive', 400));
+        } else if (!previous) {
           const delay = root.matches('.rc-body, .s-main') ? arrivals++ * (parseFloat(getComputedStyle(root).getPropertyValue('--motion-stagger')) || 18) : 0;
           animation = play(el, [{ opacity: 0, transform: offsetOf(el) }, { opacity: 1, transform: 'translate(0)' }], false, delay);
         } else if (level(root) === 'full' && (Math.abs(previous.x - rect.x) > 0.5 || Math.abs(previous.y - rect.y) > 0.5)) {
