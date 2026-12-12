@@ -15,7 +15,7 @@ const VENDOR_NAME = { claude: 'Claude', codex: 'Codex' };
 const ANTIGRAVITY_MODELS = ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash'] as const;
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh'];
 // shortcut: Auto profile ids are mirrored here; share metadata when the account model list exposes profiles.
-const AUTO_MODELS = new Set(['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra']);
+const AUTO_MODELS = new Set(['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra']);
 
 // Claude Code has no model list, so its aliases are fixed; ChatGPT's list comes from the account.
 // Claude Code has no list that names versions, and an alias runs the newest model, so a family's version is the newest one
