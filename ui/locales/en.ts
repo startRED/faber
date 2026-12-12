@@ -3450,6 +3450,7 @@ export const en = {
   'notes.498.better': "The window now looks like the new design: one title bar, a tidier sidebar, a calmer home, a project page that starts with its current task, and a Ctrl K box that opens the project changes and terminal.",
   'notes.499.better': "The side panel now follows the new design: wide windows dock it beside the conversation with tabs for Running, Changes, Terminal, PR and Browser. Changes shows the files beside the diff, with the local commit and the send to GitHub at its foot; asking the AI for a review is in the diff's ⋯ menu.",
   'notes.500.better': "An open conversation now follows the new design: while the agent works its steps stay open, its subagents show as a table that says which are running and which are done, and the passing tests are counted. The quick question and the project map left the top bar: open them with Ctrl+; or from Ctrl K.",
+  'notes.502.better': "Motion follows the new design's timing: a question card arrives in 240 ms, menus open by growing and fading with no slide, the side panel takes 320 ms, and the disk on a new project's first screen finishes lighting up at 2.8 s, then rests while you type or after a minute without activity.",
   'update.checking': 'Looking for an update…',
   'set.updateCheck': "Updates",
   'set.updateCheckNow': "Check now",

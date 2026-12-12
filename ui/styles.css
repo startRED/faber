@@ -293,6 +293,8 @@ img, svg, a { -webkit-user-drag: none; }
 .welcome-grid .composer { z-index: 3; width: 100%; margin: 16px 0 0; }
 /* While a message goes out the page under it moves: a second click on Send lands on what moved there, so nothing but the message takes a click. */
 .welcome-grid[data-sending] .w-main > :not(.mine, .composer) { pointer-events: none; }
+/* First send (board 8-27): the greeting and the lists under it fade over 80 ms while the request and the composer stay. */
+.welcome-grid[data-sending] .w-main > :not(.new-task) { opacity: 0; transition: opacity var(--dur-exit) var(--ease); }
 .try { margin-top: 14px; }
 .try .chip { transition: color var(--dur-fast), box-shadow var(--dur-fast); }
 .try .chip:hover { color: var(--ink); box-shadow: inset 0 0 0 1px var(--control-line); }
@@ -678,7 +680,7 @@ svg.i.sm { width: 14px; height: 14px; }
 .run-diagnosis summary { width: fit-content; min-height: 24px; }
 .run-diagnosis:not([open]) > div { display: none; }
 .run-diagnosis p { margin: 0 0 4px; }
-.ri.need { padding: 13px; gap: 8px; animation: arrive var(--dur-arrive) var(--ease) both; }
+.ri.need { padding: 13px; gap: 8px; animation: arrive min(var(--dur-arrive), var(--dur-entry-max)) var(--ease) both; }
 .ri .ask { padding: 0; background: none; box-shadow: none; animation: none; }
 /* A run that ended while nobody looked: the row stays, calmer, and says how it ended (task 016). */
 .ri.done { background: none; box-shadow: inset 0 0 0 1px var(--line-2); animation: none; }
@@ -693,8 +695,8 @@ svg.i.sm { width: 14px; height: 14px; }
 @media (max-width: 899px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .main { margin-left: var(--stage-inset); }
-  .side { position: absolute; left: 0; top: 0; bottom: 0; z-index: 30; width: 264px; background: var(--frame); box-shadow: 18px 0 40px -20px rgba(0, 0, 0, 0.7); visibility: hidden; opacity: 0; transform: translateX(-100%); transition: transform var(--dur-exit) var(--ease-in), opacity var(--dur-exit) var(--ease-in), visibility 0s linear var(--dur-exit); }
-  .side.shown { visibility: visible; opacity: 1; transform: translateX(0); transition: transform var(--dur-ui) var(--ease), opacity var(--dur-ui) var(--ease), visibility 0s; }
+  .side { position: absolute; left: 0; top: 0; bottom: 0; z-index: 30; width: 264px; background: var(--frame); box-shadow: 18px 0 40px -20px rgba(0, 0, 0, 0.7); visibility: hidden; opacity: 0; transform: translateX(-100%); transition: transform var(--dur-move) var(--ease-in), opacity var(--dur-move) var(--ease-in), visibility 0s linear var(--dur-move); }
+  .side.shown { visibility: visible; opacity: 1; transform: translateX(0); transition: transform var(--dur-move) var(--ease), opacity var(--dur-move) var(--ease), visibility 0s; }
   .scrim { display: block; position: absolute; inset: 0; z-index: 25; background: rgba(0, 0, 0, 0.5); cursor: default; }
 }
 
@@ -702,17 +704,17 @@ svg.i.sm { width: 14px; height: 14px; }
    and --run-w), Ctrl+B steps both aside, and a file over the window says where it will go. Reduced and no motion are covered by the rules
    at the end that switch every transition and animation off. */
 @media (min-width: 900px) {
-  .side { position: relative; z-index: 4; width: var(--side-w); justify-self: start; transition: transform var(--dur-ui) var(--ease), opacity var(--dur-ui) var(--ease), visibility 0s; }
+  .side { position: relative; z-index: 4; width: var(--side-w); justify-self: start; transition: transform var(--dur-move) var(--ease), opacity var(--dur-move) var(--ease), visibility 0s; }
   /* Focus mode: the tracks close at once and the stage's own move (ui/motion.ts) carries it across; the sidebar keeps its width,
      fades and slides out underneath it. */
   .shell.focus { grid-template-columns: 0px minmax(0, 1fr) 0px; }
   .shell:is(.focus, .folded) > .main { margin-left: var(--stage-inset); }
-  .shell:is(.focus, .folded) > .side { opacity: 0; visibility: hidden; pointer-events: none; transform: translateX(calc(-1 * var(--motion-slide))); transition: transform var(--dur-exit) var(--ease-in), opacity var(--dur-exit) var(--ease-in), visibility 0s linear var(--dur-exit); }
+  .shell:is(.focus, .folded) > .side { opacity: 0; visibility: hidden; pointer-events: none; transform: translateX(calc(-1 * var(--motion-slide))); transition: transform var(--dur-move) var(--ease-in), opacity var(--dur-move) var(--ease-in), visibility 0s linear var(--dur-move); }
 }
 /* Peek: a stepped-aside sidebar floats over the stage as a layer (transform and opacity only; the stage keeps its width). The edge is its
    hot strip, only there while the sidebar is away. */
 .side-edge { position: absolute; left: 0; top: 0; bottom: 0; z-index: 7; width: 8px; }
-.shell:is(.focus, .folded).floated > .side { opacity: 1; visibility: visible; pointer-events: auto; transform: none; z-index: 8; width: var(--side-w); justify-self: start; margin: 0 0 var(--stage-inset) var(--stage-inset); background: var(--frame); border-radius: var(--r-stage); box-shadow: var(--lift-shadow); transition: transform var(--dur-ui) var(--ease), opacity var(--dur-ui) var(--ease), visibility 0s; }
+.shell:is(.focus, .folded).floated > .side { opacity: 1; visibility: visible; pointer-events: auto; transform: none; z-index: 8; width: var(--side-w); justify-self: start; margin: 0 0 var(--stage-inset) var(--stage-inset); background: var(--frame); border-radius: var(--r-stage); box-shadow: var(--lift-shadow); transition: transform var(--dur-move) var(--ease), opacity var(--dur-move) var(--ease), visibility 0s; }
 .grip { position: absolute; top: 0; bottom: 0; z-index: 5; width: 9px; cursor: col-resize; touch-action: none; outline: none; }
 .grip.side { right: -4px; }
 .grip.run { left: 0; }
@@ -957,7 +959,7 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 .agent-stuck .btn { height: var(--h-sm); }
 /* Amber in a conversation means the person is needed: a question waiting for them, and the subagent rows above (waiting
    for you, seems stuck). */
-.ask { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r-md); background: linear-gradient(180deg, var(--amber-soft), transparent 120%), var(--card-bg); box-shadow: inset 0 0 0 1px var(--amber-line), var(--amber-light); animation: arrive var(--dur-arrive) var(--ease) both; }
+.ask { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r-md); background: linear-gradient(180deg, var(--amber-soft), transparent 120%), var(--card-bg); box-shadow: inset 0 0 0 1px var(--amber-line), var(--amber-light); animation: arrive min(var(--dur-arrive), var(--dur-entry-max)) var(--ease) both; }
 .ask b { color: var(--amber-ink); font-weight: 580; font-size: var(--fs-sm); }
 .ask pre { margin: 0; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow-y: auto; }
 .ask:not(.question) > div:not(.md) { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -1117,7 +1119,7 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 .mine-bar .when { margin-right: 6px; }
 /* An icon that turns into another on a short event (copied, reading): the two sit on top of each other and cross-fade. */
 .swap { position: relative; display: grid; place-items: center; }
-.swap > .i { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease), transform var(--dur-ui) var(--ease-spring); }
+.swap > .i { grid-area: 1 / 1; transition: opacity var(--dur-feedback-max) var(--ease), transform var(--dur-feedback-max) var(--ease-spring); }
 .swap > .i:last-child { opacity: 0; transform: scale(0.5); }
 .swap.done > .i:first-child { opacity: 0; transform: scale(0.5); }
 .swap.done > .i:last-child { opacity: 1; transform: none; color: var(--accent-text); }
@@ -1952,7 +1954,7 @@ html.away-win :is(.amb, .amb *) { animation-play-state: paused !important; }
    covered by the rules above that switch every animation off. */
 .cmenu { position: fixed; z-index: 60; display: grid; gap: 1px; min-width: 184px; max-width: min(320px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; padding: 4px; border-radius: var(--r-md); background: var(--s2); color: var(--ink); box-shadow: var(--lift-shadow), inset 0 0 0 1px var(--line-2); outline: none; animation: cmenu-in var(--dur-ui) var(--ease-spring) both; }
 .cmenu.leaving { pointer-events: none; animation: cmenu-out var(--dur-exit) var(--ease-in) both; }
-@keyframes cmenu-in { from { opacity: 0; transform: translateY(var(--motion-rise)) scale(var(--motion-scale)); } }
+@keyframes cmenu-in { from { opacity: 0; transform: scale(var(--motion-scale)); } }
 @keyframes cmenu-out { to { opacity: 0; transform: scale(var(--motion-scale)); } }
 .cm-item { display: block; width: 100%; min-width: 0; padding: 8px 12px; border-radius: var(--r-xs); color: var(--ink-2); font-size: var(--fs-sm); text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .cm-item:is(:hover, :focus-visible):not(:disabled) { background: var(--s3); color: var(--ink); }

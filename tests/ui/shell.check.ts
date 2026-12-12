@@ -614,7 +614,7 @@ check('shell: focus mode moves with the motion level: the sidebar fades and slid
       const names = style.transitionProperty.split(', ');
       if (level === 'full' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         ok(names.includes('opacity') && names.includes('transform'), `the sidebar moves by opacity and transform, not layout: ${names}`);
-        ok(parseFloat(style.transitionDuration) > 0 && parseFloat(style.transitionDuration) <= 0.3, `in under 300 ms: ${style.transitionDuration}`);
+        ok(parseFloat(style.transitionDuration) > 0 && parseFloat(style.transitionDuration) <= 0.32, `in 320 ms or less, the board's panel token: ${style.transitionDuration}`);
         ok(!names.includes('all') && !names.includes('width'));
       } else equal(parseFloat(style.transitionDuration), 0, 'no transition');
     });

@@ -1,7 +1,7 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
-import { ARC, bornAt, type Cell, DISK, frame, Hole, hole, holeRuns, RIM, rippleTint, STAR, veil } from '../../ui/Hole.tsx';
+import { ARC, bornAt, type Cell, DISK, frame, Hole, hole, holeRuns, lightSpeed, RIM, rippleTint, STAR, veil } from '../../ui/Hole.tsx';
 import { check, equal, ok } from './check.ts';
 
 const [W, H] = [1600, 1000];
@@ -127,8 +127,9 @@ check('hole: only Dark Room shows it, and it has a colour for each of its ten to
     if (name !== 'sala') equal((vars as Record<string, string>)['amb-hole'], 'none', `${name} should not show the hole`);
 });
 
-check('hole: the entrance lights the scene from the shadow outward, after the spark, within three seconds', () => {
-  ok(bornAt(0, 1) >= 1300, 'nothing lights before the spark lands');
-  ok(bornAt(400, 1) < bornAt(900, 1), 'farther cells light later');
-  ok(bornAt(2200, 7) < 3000, 'a cell across a wide window lights within three seconds');
+check('hole: the entrance lights the scene from the shadow outward, after the spark, and is complete at the 2800 ms rest', () => {
+  const speed = lightSpeed(2200);
+  ok(bornAt(0, 1, speed) >= 1400, 'nothing lights before the spark lands at 1420 ms');
+  ok(bornAt(400, 1, speed) < bornAt(900, 1, speed), 'farther cells light later');
+  ok(bornAt(2200, 7, speed) + 240 <= 2800, 'the farthest cell has settled by the rest frame at 2800 ms');
 });

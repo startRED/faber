@@ -3570,6 +3570,7 @@ export const fr: Messages = {
   'notes.498.better': "La fenêtre suit maintenant le nouveau dessin : une seule barre de titre, une barre latérale mieux rangée, un accueil plus calme, une page de projet qui commence par sa tâche en cours et un Ctrl K qui ouvre les changements et le terminal du projet.",
   'notes.499.better': "Le panneau latéral suit maintenant le nouveau dessin : dans une fenêtre large, il se range à côté de la conversation, avec des onglets En cours, Modifications, Terminal, PR et Navigateur. Modifications montre les fichiers à côté du diff, avec le commit local et l'envoi vers GitHub en bas ; « Demander une revue à l'IA » se trouve dans le menu ⋯ du diff.",
   'notes.500.better': "La conversation ouverte suit maintenant le nouveau dessin : pendant que l’agent travaille, ses étapes restent ouvertes, ses sous-agents s’affichent dans un tableau qui dit lesquels tournent et lesquels sont prêts, et les tests réussis sont comptés. La question rapide et le plan du projet ont quitté la barre du haut : ouvrez-les avec Ctrl+; ou depuis Ctrl K.",
+  'notes.502.better': "Le mouvement suit les durées du nouveau design : la carte de question arrive en 240 ms, les menus s’ouvrent en grandissant et en apparaissant, sans glisser, le panneau latéral prend 320 ms, et le disque du premier écran d’un nouveau projet finit de s’allumer à 2,8 s, puis se repose pendant que vous écrivez ou après une minute sans activité.",
   'update.checking': 'Recherche d’une mise à jour…',
   'set.updateCheck': "Mises à jour",
   'set.updateCheckNow': "Rechercher",

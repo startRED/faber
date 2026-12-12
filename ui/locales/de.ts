@@ -3570,6 +3570,7 @@ export const de: Messages = {
   'notes.498.better': "Das Fenster folgt jetzt dem neuen Entwurf: eine einzige Titelleiste, eine aufgeräumtere Seitenleiste, ein ruhigerer Start, eine Projektseite, die mit der aktuellen Aufgabe beginnt, und ein Ctrl K, das die Änderungen und das Terminal des Projekts öffnet.",
   'notes.499.better': "Die Seitenleiste folgt jetzt dem neuen Entwurf: In breiten Fenstern sitzt sie neben dem Gespräch, mit Tabs für Aktiv, Änderungen, Terminal, PR und Browser. Änderungen zeigt die Dateien neben dem Diff, mit dem lokalen Commit und dem Senden an GitHub darunter; „KI um ein Review bitten“ steht im ⋯-Menü des Diffs.",
   'notes.500.better': "Das offene Gespräch folgt jetzt dem neuen Entwurf: Solange der Agent arbeitet, bleiben seine Schritte offen, seine Subagenten stehen in einer Tabelle, die zeigt, welche laufen und welche fertig sind, und bestandene Tests werden gezählt. Die kurze Frage und die Projektkarte sind nicht mehr in der oberen Leiste: Öffne sie mit Ctrl+; oder über Ctrl K.",
+  'notes.502.better': "Die Bewegung folgt den Zeiten des neuen Designs: Eine Fragekarte erscheint in 240 ms, Menüs öffnen sich durch Wachsen und Einblenden ohne Gleiten, die Seitenleiste braucht 320 ms, und die Scheibe auf dem ersten Bildschirm eines neuen Projekts leuchtet bis 2,8 s vollständig auf und ruht dann, während du tippst oder nach einer Minute ohne Aktivität.",
   'update.checking': 'Suche nach einem Update…',
   'set.updateCheck': "Updates",
   'set.updateCheckNow': "Jetzt suchen",

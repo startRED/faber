@@ -3557,6 +3557,7 @@ export const ptBR: Messages = {
   'notes.498.better': "A janela agora segue o novo desenho: uma barra de título só, a barra lateral mais organizada, uma tela inicial mais calma, a página do projeto começando pela tarefa atual e o Ctrl K abrindo as mudanças e o terminal do projeto.",
   'notes.499.better': "O painel lateral agora segue o novo desenho: em janelas largas ele fica ao lado da conversa, com abas para Rodando, Mudanças, Terminal, PR e Navegador. Mudanças mostra os arquivos ao lado do diff, com o commit local e o envio ao GitHub no rodapé; pedir revisão à IA fica no menu ⋯ do diff.",
   'notes.500.better': "A conversa aberta agora segue o novo desenho: enquanto o agente trabalha, os passos ficam abertos, os subagentes aparecem numa tabela que diz quais estão rodando e quais estão prontos, e os testes que passaram são contados. A pergunta rápida e o mapa do projeto saíram da barra do topo: abra com Ctrl+; ou pelo Ctrl K.",
+  'notes.502.better': "O movimento segue os tempos do novo design: o cartão de pergunta chega em 240 ms, os menus abrem crescendo e aparecendo, sem deslizar, o painel lateral leva 320 ms, e o disco da primeira tela de um projeto novo termina de acender em 2,8 s e depois descansa enquanto você digita ou após um minuto sem atividade.",
   'update.checking': 'Procurando atualização…',
   'set.updateCheck': "Atualizações",
   'set.updateCheckNow': "Procurar agora",

@@ -14,6 +14,9 @@ const CELL = 12;
 const TICK = 100;
 /** Stars change their light this often. */
 const TWINKLE = 700;
+/** Moves and keys that count as the person being there (the disk rests after IDLE_MS without one). */
+const ACTIVITY = ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const;
+const IDLE_MS = 60_000;
 // A ripple repaints at most 20 times a second, and only cells whose tint moved by a visible step.
 const RIPPLE_STEP = 50;
 const [RIPPLE_MS, RIPPLE_SPEED, RIPPLE_BAND] = [1300, 0.42, 28];
@@ -40,10 +43,12 @@ const [REACH, FADE] = [3.6, 2.6];
 /** The shadow's radius, as a share of the stage's height. */
 const [SMALL, LARGE] = [0.14, 0.22];
 
-// The entrance, in ms: Curioso rises and leans toward the hole (styles.css, "wake"), a spark leaves his eyes and lands in
-// the shadow, and the scene lights up from there outward at SPEED px/ms, each character scrambling in the accent before
-// it settles. It plays once, when a new session opens in a shown and focused window with full motion.
-const [SPARK_AT, SPARK_MS, SPEED, JITTER, SCRAMBLE, INTRO_STEP] = [700, 650, 1.4, 120, 240, 33];
+// The entrance, in ms (boards 8-25 and 8-29): Curioso rises and leans toward the hole (styles.css, "wake"), a spark leaves his
+// eyes at 760 ms and lands in the shadow at 1420 ms, then the scene lights up from there outward, each character scrambling in
+// the accent before it settles, and the disk is complete and still at REST_MS. It plays once, when a new session opens in a
+// shown and focused window with full motion.
+const [SPARK_AT, SPARK_MS, JITTER, SCRAMBLE, INTRO_STEP, REST_MS] = [760, 660, 120, 240, 33, 2800];
+const ARRIVE_MS = SPARK_AT + SPARK_MS;
 const NOISE = '#@%*+=-:/|\\';
 
 // Tones, in the order of --hole-colors: star, dust, five steps of disk from hot to ember, glow, arc, planet rim.
@@ -171,8 +176,10 @@ export function rippleTint(dist: number, age: number): number {
   return band <= 0 ? 0 : band * (1 - age / RIPPLE_MS) ** 1.5;
 }
 
-/** When the cell `dist` px from the shadow's centre lights up, in ms after the entrance starts. */
-export const bornAt = (dist: number, i: number) => SPARK_AT + SPARK_MS + dist / SPEED + hash(i + 51) * JITTER;
+/** The light's speed in px/ms, so that the farthest corner of a stage of `reach` px lights, and its scramble ends, at REST_MS. */
+export const lightSpeed = (reach: number) => reach / (REST_MS - ARRIVE_MS - SCRAMBLE - JITTER);
+/** When the cell `dist` px from the shadow's centre lights up at `speed` px/ms, in ms after the entrance starts. */
+export const bornAt = (dist: number, i: number, speed: number) => ARRIVE_MS + dist / speed + hash(i + 51) * JITTER;
 
 /** Whether the scene animates: the look has it, motion is full, and the window is shown and focused. */
 export const holeRuns = (s: { on: boolean; motion: string; hidden: boolean; focused: boolean }) => s.on && s.motion === 'full' && !s.hidden && s.focused;
@@ -212,6 +219,10 @@ export function Hole(props: { avoid: () => Element[] }) {
   const [on, setOn] = createSignal(false);
   const live = () => holeRuns({ on: on(), motion: motion(), hidden: windowHidden(), focused: windowFocused() });
   const clock = () => performance.now() / 1000;
+  // The disk rests while the person types in the new task and after a minute with no move or key (board 8-26).
+  let touched = performance.now();
+  const touch = () => { touched = performance.now(); };
+  const rests = () => performance.now() - touched > IDLE_MS || !!document.querySelector<HTMLTextAreaElement>('.welcome-grid .composer textarea')?.value;
 
   const pick = (i: number) => {
     const d = light[i]!;
@@ -339,7 +350,8 @@ export function Hole(props: { avoid: () => Element[] }) {
       setIntro(live());
     }
     born = intro() ? new Float32Array(n) : null;
-    for (let i = 0; born && i < n; i++) born[i] = bornAt(Math.hypot((i % cols) * CELL + CELL / 2 - place.cx, Math.floor(i / cols) * CELL + CELL / 2 - place.cy), i);
+    const speed = lightSpeed(Math.hypot(Math.max(place.cx, w - place.cx), Math.max(place.cy, h - place.cy)));
+    for (let i = 0; born && i < n; i++) born[i] = bornAt(Math.hypot((i % cols) * CELL + CELL / 2 - place.cx, Math.floor(i / cols) * CELL + CELL / 2 - place.cy), i, speed);
     clear = new Float32Array(n);
     calm = new Float32Array(n);
     for (let i = 0; i < n; i++) {
@@ -436,6 +448,7 @@ export function Hole(props: { avoid: () => Element[] }) {
   };
 
   const step = () => {
+    if (rests()) return;
     const now = performance.now();
     const t = now / 1000;
     if (random() < 0.012 && meteors.length < 2)
@@ -497,6 +510,7 @@ export function Hole(props: { avoid: () => Element[] }) {
   onMount(() => {
     const area = canvas.parentElement!.parentElement!;
     area.addEventListener('pointerdown', press);
+    for (const type of ACTIVITY) window.addEventListener(type, touch, { passive: true });
     const resize = new ResizeObserver(layout);
     resize.observe(canvas.parentElement!);
     void document.fonts.ready.then(layout);
@@ -518,6 +532,7 @@ export function Hole(props: { avoid: () => Element[] }) {
       words.disconnect();
       cancelAnimationFrame(moved);
       area.removeEventListener('pointerdown', press);
+      for (const type of ACTIVITY) window.removeEventListener(type, touch);
     });
   });
 

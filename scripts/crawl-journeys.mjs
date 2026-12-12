@@ -157,18 +157,20 @@ export const journeys = [
       await typeAndSend(ctx, token);
       await ctx.m.key('Enter');
       // At once, three other conversations in a row, quicker than a person but not by much.
-      const titles = await ctx.m.eval("[...document.querySelectorAll('.side .item .conversation-title')].map((e) => e.textContent.trim()).filter((t) => !t.startsWith('In one sentence')).slice(0, 3)");
-      if (titles.length < 3) return void (await ctx.add('note', 'fewer than three other conversations in the Chat area: nothing to switch between'));
-      for (const title of titles) {
-        const at = await ctx.m.eval(`(() => { const r = [...document.querySelectorAll('.side .item .conversation-title')].find((e) => e.textContent.trim() === ${JSON.stringify(title)});
+      // Rows are found by their id: a title can repeat, and its wait text changes while the answer runs.
+      const rows = await ctx.m.eval("[...document.querySelectorAll('.side [data-conversation-id]')].map((e) => ({ id: e.dataset.conversationId, title: e.querySelector('.conversation-title')?.textContent.trim() ?? '' })).filter((r) => r.title && !r.title.startsWith('In one sentence')).slice(0, 3)");
+      if (rows.length < 3) return void (await ctx.add('note', 'fewer than three other conversations in the Chat area: nothing to switch between'));
+      for (const row of rows) {
+        const at = await ctx.m.eval(`(() => { const r = [...document.querySelectorAll('.side [data-conversation-id]')].find((e) => e.dataset.conversationId === ${JSON.stringify(row.id)})?.querySelector('.item');
           if (!r) return null; const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
-        if (at) await ctx.m.click(at.x, at.y);
+        if (!(await expect(ctx, at, `the conversation "${row.title}" left the sidebar before it could be clicked`))) return;
+        await ctx.m.click(at.x, at.y);
         await ctx.sleep(120);
       }
       await ctx.sleep(3500);
       await look(ctx, 'switching conversations while one answers');
-      const current = await ctx.m.eval("document.querySelector('.side .item[aria-current=true] .conversation-title')?.textContent ?? ''");
-      await expect(ctx, current.trim() === titles.at(-1), `after switching three times the open conversation is "${current}", not the last one clicked ("${titles.at(-1)}")`);
+      const current = await ctx.m.eval("(() => { const r = document.querySelector('.side .item[aria-current=true]')?.closest('[data-conversation-id]'); return { id: r?.dataset.conversationId ?? '', title: r?.querySelector('.conversation-title')?.textContent.trim() ?? '' }; })()");
+      await expect(ctx, current.id === rows.at(-1).id, `after switching three times the open conversation is "${current.title}", not the last one clicked ("${rows.at(-1).title}")`);
       await expect(ctx, (await count(ctx, '.mine .you', token)) === 0, 'the message sent in one conversation shows in another');
       // Back to the first: its message and the answer are there.
       const back = await ctx.m.eval(`(() => { const r = [...document.querySelectorAll('.side .item .conversation-title')].find((e) => e.textContent.includes('In one sentence'));

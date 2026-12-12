@@ -16,6 +16,8 @@ check('motion: narrow sidebar stays visible until its exit finishes', async () =
   try {
     const page = frame.contentDocument!;
     const view = frame.contentWindow!;
+    // The panel's slide uses the theme's move token, which the page sets on its root, not in the stylesheet.
+    page.documentElement.style.setProperty('--dur-move', getComputedStyle(document.documentElement).getPropertyValue('--dur-move') || '320ms');
     const style = page.createElement('style');
     // Use the loaded product rules, including the checks page's system-motion override.
     style.textContent = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText)).join('\n');
