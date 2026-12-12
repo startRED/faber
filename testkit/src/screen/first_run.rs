@@ -211,7 +211,13 @@ fn keyboard_only(ctx: &mut Ctx) -> Result {
     let page = &mut app.page;
     page.press("Control+,")?;
     page.wait_visible(&css("[data-opt=set-profile]"))?;
-    same(page.eval("document.querySelector('[data-opt=set-profile] select').value")?.as_str(), Some("chat"), "Settings shows the profile")?;
+    // Board 6-20: the row says the profile in use, and its button changes it.
+    let chat = page.text_of("first.profile.chat")?;
+    same(
+        page.eval("document.querySelector('[data-opt=set-profile] .st-hint').textContent")?.as_str(),
+        Some(chat.as_str()),
+        "Settings shows the profile",
+    )?;
     ctx.close(app.id)
 }
 
@@ -299,12 +305,12 @@ fn settings_redesign(ctx: &mut Ctx) -> Result {
         same(app.page.count(&css(".s-main[data-motion-list]"))?, 0, "the settings page is not animated")?;
         shot(ctx, &mut app, name)?;
     }
-    // General scrolled to its end: the Storage group and the data folder row.
+    // General scrolled to its end: the Storage group and the data folder row (the disk space fold is in About).
     let general = app.page.named("button", "set.general")?.exact();
     app.page.click(&general)?;
     app.page.wait_visible(&css("[data-opt=set-language]"))?;
     app.page.eval("(() => { const s = document.querySelector('.s-main'); s.scrollTop = s.scrollHeight; })()")?;
-    app.page.wait_visible(&css("#set-storage"))?;
+    app.page.wait_visible(&css("[data-opt=set-storage-location]"))?;
     shot(ctx, &mut app, "settings-redesign-general-storage")?;
     // A default model with effort levels brings the default effort row, offering the levels the model menu offers.
     let models = app.page.named("button", "set.subscriptions")?.exact();

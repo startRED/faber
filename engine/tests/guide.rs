@@ -170,7 +170,18 @@ fn every_settings_row_and_section_of_the_product_map_is_in_the_guide() {
     let found: Vec<_> = sections.lines().filter_map(|l| l.strip_prefix("- **")?.split("**").next()).collect();
     assert_eq!(
         found,
-        ["General", "Access and security", "Notifications", "Projects", "Appearance", "AI and models", "Browser", "Voice", "Terminal"],
+        [
+            "General",
+            "About",
+            "Access and security",
+            "Notifications",
+            "Projects and Git",
+            "Appearance",
+            "AI and models",
+            "Browser",
+            "Voice",
+            "Terminal"
+        ],
         "Settings has new sections: update the guide"
     );
     for key in [

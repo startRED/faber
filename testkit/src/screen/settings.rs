@@ -120,10 +120,11 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
     })()"#,
     )?;
     // All native Tab stops are checked in DOM order; closed/disabled controls must never enter the walk.
-    // The nav's groups (Preferences, Tools, App) hold the sections; Catalog sits in Tools and leaves Settings, and Shortcuts opens a list over the page, so neither is walked.
-    let sections = [(1, 1), (1, 2), (1, 3), (1, 4), (2, 1), (2, 2), (3, 1), (3, 3)];
+    // The nav's groups (Preferences, Tools, App) hold the sections as on boards 6-20 to 6-25; Shortcuts opens a list over the
+    // page and Voice's downloads are their own check, so neither is walked. The search box is the nav's first div.
+    let sections = [(1, 1), (1, 2), (1, 3), (1, 4), (2, 1), (2, 2), (2, 3), (3, 1), (3, 3), (3, 4)];
     for (group, item) in sections {
-        let nav = css(&format!(".s-nav-group:nth-of-type({group}) button:nth-of-type({item})"));
+        let nav = css(&format!(".s-nav-group:nth-of-type({}) button:nth-of-type({item})", group + 1));
         page.press_on(&nav, "Enter")?;
         for expanded in [false, true] {
             if expanded {
@@ -131,7 +132,7 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
                 for index in 0..folds {
                     page.press_on(&css(&format!("[data-keyboard-fold='{index}']")), "Space")?;
                 }
-                if (group, item) == (2, 2) {
+                if (group, item) == (2, 3) {
                     page.wait_visible(&css("[data-testid=proof-edit]"))?;
                     page.wait_visible(&css("#pset-demo-goals-switch:not(:disabled)"))?;
                     page.press_on(&css("[data-testid=proof-edit]"), "Enter")?;
@@ -144,7 +145,8 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
                 controls.forEach((el, i) => el.dataset.keyboardStep = String(i));
                 return controls.length;
             })()"#)?.as_u64().ok_or("missing control count")?;
-            page.press_on(&css(".s-nav-group:nth-of-type(1) button:nth-of-type(1)"), "Shift+Tab")?;
+            // Shift+Tab from the search field lands on Back, the first stop of the walk.
+            page.press_on(&css(".s-nav .s-search"), "Shift+Tab")?;
             for index in 0..count {
                 let result = page.eval(&format!(r#"(() => {{
                     const el = document.activeElement;
@@ -159,7 +161,7 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
                     &format!("section {group}.{item}, expanded {expanded}, Tab stop {index}: order and visible ring"),
                 )?;
                 let switch = page.eval("document.activeElement.matches('input[role=switch]')")?.as_bool() == Some(true);
-                if switch && (group, item) != (2, 2) {
+                if switch && (group, item) != (2, 3) {
                     let checked = page.eval("document.activeElement.checked")?.as_bool().ok_or("switch has no checked state")?;
                     let id = page.eval("document.activeElement.id")?;
                     // These switches move before saving. Wait for the saved setting before pressing Space again.
@@ -329,7 +331,7 @@ fn walks_the_sections(ctx: &mut Ctx) -> Result {
     let names =
         page.eval("[...document.querySelectorAll('.acct[data-vendor=claude] .urow .uname')].map((e) => e.childNodes[0].textContent)")?;
     same(names.to_string(), r#"["5-hour limit","7-day limit"]"#.to_string(), "the windows")?;
-    same(page.count(&css("[data-restore=manage]"))?, 1, "Manage accounts once in the section")?;
+    same(page.count(&css(".acct[data-vendor=claude] [data-restore=manage-claude]"))?, 1, "Manage accounts once, inside the open account")?;
     ctx.shot(&mut app, "settings-accounts")?;
 
     // Privacy: three plain statements.
@@ -487,6 +489,8 @@ fn keeps_the_draft_across_accounts(ctx: &mut Ctx) -> Result {
     page.click(&morning)?;
     page.wait_for("the preview to wear Morning", &format!("{PREVIEW_BG} === '#f3f5f0'"))?;
     open_section(page, "set.subscriptions")?;
+    // Manage accounts sits inside the opened account (board 6-22 keeps the rows bare).
+    page.eval("document.querySelector('.acct[data-vendor=claude] .acct-head button[aria-expanded=false]').click()")?;
     let manage = page.named("button", "set.openSetup")?;
     page.click(&manage)?;
     let cards = page.named("heading", "setup.title")?;
@@ -498,8 +502,8 @@ fn keeps_the_draft_across_accounts(ctx: &mut Ctx) -> Result {
     // Settings is back on the section it left, with the look still a draft.
     let heading = page.named("heading", "set.subscriptions")?;
     page.wait_visible(&heading)?;
-    // Focus goes back to the button that opened the cards, so a keyboard user is where they were.
-    page.wait_for("focus on Manage accounts", "document.activeElement?.dataset.restore === 'manage'")?;
+    // Focus goes back to the account Manage accounts was opened from (its View account; the account is drawn closed again).
+    page.wait_for("focus on the account's View account", "document.activeElement?.dataset.restore === 'acct-claude'")?;
     same(page.eval(BASE)?.as_str(), Some("sala"), "the page after the cards")?;
     open_section(page, "set.appearance")?;
     let morning = page.named("button", "look.manha.name")?;

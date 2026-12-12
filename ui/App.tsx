@@ -322,7 +322,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         if (open || !key) return;
         opener = undefined;
         setTimeout(() => {
-          const control = document.querySelector<HTMLElement>(`[data-restore="${CSS.escape(key)}"]`);
+          // Manage accounts lives inside an opened account, which is drawn closed again: its account's own button takes the focus.
+          const control = document.querySelector<HTMLElement>(`[data-restore="${CSS.escape(key)}"]`)
+            ?? (key.startsWith('manage-') ? document.querySelector<HTMLElement>(`[data-restore="acct-${CSS.escape(key.slice(7))}"]`) : null);
           if (control) control.focus();
           else if (key === 'wait-recovery' || key.startsWith('queue-action:')) focusWaitDraft();
         });
@@ -836,6 +838,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   /** The palette's shell actions follow their keys: they wait while Settings or the account cards replace the shell. */
   const paletteShell = () => !settingsOpen() && !setupOpen();
+  // The list of Settings sections, put away by the title bar's sidebar button while Settings is open.
+  const [settingsNav, setSettingsNav] = createSignal(true);
   const toggleSidebar = () => {
     if (narrow()) return sideOverlay() ? closeSide() : openSide();
     if (folded()) return closeColumn();
@@ -2471,6 +2475,20 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
             <Icon name="panel" small />
           </button>
         </Show>
+        {/* In Settings the same button puts away the list of sections (boards 6-20 to 6-25). */}
+        <Show when={settingsOpen() && !setupOpen()}>
+          <button
+            type="button"
+            class="iconbtn side-toggle"
+            aria-label={t(settingsNav() ? 'side.hide' : 'side.show')}
+            aria-expanded={settingsNav()}
+            aria-controls="settings-nav"
+            title={t(settingsNav() ? 'side.hide' : 'side.show')}
+            onClick={() => setSettingsNav(!settingsNav())}
+          >
+            <Icon name="panel" small />
+          </button>
+        </Show>
         <Show when={!step() && !setupOpen() && !notesOpen()}>
           <div class="crumb" data-tauri-drag-region>
             <Switch>
@@ -2589,6 +2607,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               now={clock()}
               running={liveTurns()}
               version={state().version}
+              navHidden={!settingsNav()}
               start={back()?.section ?? settingsAt()}
               kept={back()?.draft}
               onSave={saveSettings}
@@ -2605,7 +2624,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               } : undefined}
               onError={(err) => setSaveError(failureText(err))}
               onClose={closeSettings}
-              onCatalog={() => { settingsOpener = undefined; closeSettings(); closeSide(false); setFocus(false); setCatalogOpen(true); }}
               onTour={() => {
                 // The tutorial plays again where it starts, a new conversation, once Settings has gone.
                 void saveSettings({ tutorialDone: false }).then((saved) => {
