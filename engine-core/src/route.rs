@@ -18,8 +18,7 @@ use serde::{Deserialize, Serialize};
 /// printed; `agent`, `secs` and `cost` scaled from GPT-6.1 Sol at the same effort by index, task time and output tokens,
 /// with `cost` anchored on the one printed per-task price (max: Sol US$1.01, Astra US$4.00). No Astra low: Sol medium
 /// beats it for less. GPT-6.1 Sol stays, and stays first (the model a start names before the account lists any), for
-/// accounts that do not list GPT-6.2. GPT-6.3 Astra (2026-12-11, launch day) is an estimate too: `iq` as printed for max
-/// (64.0); medium and high from OpenAI's sweep (medium matches 6.2 max); `secs` 20% under 6.2 (25% faster serving).
+/// accounts that do not list GPT-6.2.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Profile {
     pub vendor: Vendor,
@@ -36,7 +35,7 @@ const fn p(vendor: Vendor, model: &'static str, effort: &'static str, iq: u8, ag
 }
 
 // shortcut: compiled in until the live manifest lets measured models join without a release.
-pub const PROFILES: [Profile; 45] = [
+pub const PROFILES: [Profile; 42] = [
     p(Vendor::Claude, "claude-fable-5-2", "high", 62, 53, 1059.0, 9.078),
     p(Vendor::Claude, "claude-fable-5-2", "medium", 56, 47, 497.0, 3.803),
     p(Vendor::Claude, "claude-opus-5-5", "xhigh", 57, 50, 976.0, 6.047),
@@ -55,9 +54,6 @@ pub const PROFILES: [Profile; 45] = [
     p(Vendor::Codex, "gpt-6.1-sol", "high", 50, 43, 394.0, 0.591),
     p(Vendor::Codex, "gpt-6.1-sol", "medium", 46, 39, 229.0, 0.359),
     p(Vendor::Codex, "gpt-6.1-sol", "low", 35, 24, 106.0, 0.161),
-    p(Vendor::Codex, "gpt-6.3-astra", "xhigh", 64, 55, 284.0, 1.7),
-    p(Vendor::Codex, "gpt-6.3-astra", "high", 62, 54, 209.0, 1.05),
-    p(Vendor::Codex, "gpt-6.3-astra", "medium", 59, 51, 158.0, 0.55),
     p(Vendor::Codex, "gpt-6.2-astra", "xhigh", 62, 53, 355.0, 1.897),
     p(Vendor::Codex, "gpt-6.2-astra", "high", 60, 52, 261.0, 1.459),
     p(Vendor::Codex, "gpt-6.2-astra", "medium", 57, 48, 197.0, 0.9),

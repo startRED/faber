@@ -140,7 +140,6 @@ pub fn api_price(model: &str, input: u64, output: u64, read: u64, write: u64, wr
 pub fn api_price_for_prompt(model: &str, input: u64, output: u64, read: u64, write: u64, write_1h: u64, prompt: u64) -> Option<f64> {
     let (mut base, mut hit, mut creation, mut hour, mut answer) = match model {
         m if m.starts_with("gpt-6-astra") => (10.0, 1.0, 12.5, 12.5, 50.0),
-        m if m.starts_with("gpt-6.3-astra") => (8.0, 0.4, 10.0, 10.0, 40.0),
         m if m.starts_with("gpt-6.2-astra") => (8.0, 0.4, 10.0, 10.0, 40.0),
         m if m.starts_with("gpt-6.2-sol") => (2.0, 0.1, 2.5, 2.5, 10.0),
         m if m.starts_with("gpt-6.1-sol") => (2.0, 0.1, 2.5, 2.5, 10.0),

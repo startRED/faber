@@ -634,7 +634,7 @@ mod tests {
     #[test]
     fn the_strongest_pick_of_a_vendor_and_a_pick_the_table_does_not_know_have_no_rung() {
         assert_eq!(rung(Vendor::Claude, "claude-fable-5-2", "high"), None);
-        assert_eq!(rung(Vendor::Codex, "gpt-6.3-astra", "xhigh"), None);
+        assert_eq!(rung(Vendor::Codex, "gpt-6.2-astra", "xhigh"), None);
         assert_eq!(rung(Vendor::Claude, "claude-haiku-5-5", "max"), None);
         assert_eq!(rung(Vendor::Claude, "sonnet", "medium"), None);
         assert_eq!(next_rung(&Pick { model: None, ..pick(Vendor::Codex, "x", "medium") }, &PROFILES), None);
