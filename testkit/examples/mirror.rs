@@ -237,7 +237,7 @@ fn boards(ctx: &Ctx, lang: &str, running: bool) -> Result<PathBuf> {
     let min = 60_000;
     let done = |recap: &str| json!({ "recap": recap, "done": true });
     let asks = |recap: &str, ask: &str| json!({ "recap": recap, "ask": ask, "actions": [ask] });
-    let rows: [Row; 13] = [
+    let rows: [Row; 14] = [
         (
             LOGIN,
             "Login com Google",
@@ -249,6 +249,15 @@ fn boards(ctx: &Ctx, lang: &str, running: bool) -> Result<PathBuf> {
                 "actions": ["Preencher Client ID", "Onde encontro o Client ID?"], "outcome": "needsYou", "present": "sites",
                 "summary": { "did": "O botão do Google está na tela.", "result": "O botão do Google está na tela.",
                     "notDone": "Libera o teste real. Salva em `.env.local` como `GOOGLE_CLIENT_ID`." } }),
+        ),
+        (
+            "q-login",
+            "Login da padaria",
+            Some("padaria"),
+            1,
+            "Faz o login da padaria.",
+            "A cota do Claude volta sexta às 14h. O Codex continua o pedido.",
+            Value::Null,
         ),
         (
             "p-cart",
@@ -381,6 +390,11 @@ fn boards(ctx: &Ctx, lang: &str, running: bool) -> Result<PathBuf> {
         if id == "c-launch" {
             conversation["pinnedAt"] = json!(at);
         }
+        if id == "q-login" && running {
+            // Board 4-13 (`--recording mirror/padaria-login-ask.jsonl`): sent from the composer, so the fake Claude asks the question.
+            conversation["messages"] = json!([]);
+            conversation["choice"] = json!({ "vendor": "claude", "model": "opus", "effort": "high" });
+        }
         if id == LOGIN {
             conversation["messages"][0]["attachments"] = json!(["print-login.png"]);
             conversation["messages"][0]["rewind"] = serde_json::to_value(&point).map_err(|e| e.to_string())?;
@@ -391,7 +405,7 @@ fn boards(ctx: &Ctx, lang: &str, running: bool) -> Result<PathBuf> {
                 "url": "https://github.com/padaria/padaria/pull/412", "state": "pending", "since": at });
             conversation["copy"] = json!({ "path": login_copy.to_string_lossy(), "branch": "faber/login-google",
                 "root": padaria.to_string_lossy(), "base": "refs/heads/main" });
-            // Board 4-12 (`--recording`): the same task before its first message, sent from the composer, so the fake Claude's
+            // Board 4-12 (`--recording`) and board 4-14 (`--recording mirror/padaria-login-plan.jsonl`, a plan to approve): the same task before its first message, sent from the composer, so the fake Claude's
             // turn plays as the board's running reply. Its model is chosen (Auto's own pick would also go to the recording).
             if running {
                 conversation["messages"] = json!([]);

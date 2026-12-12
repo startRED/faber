@@ -25,6 +25,8 @@
   --dur-wake: 1100ms; --dur-blink: 1s; --dur-pulse: 3.2s; --dur-spin: 900ms; --dur-weave: 9s; --dur-weave-slow: 12s; --dur-drift: 32s;
   --motion-slide: 24px; --motion-rise: var(--arrive-y, 6px); --motion-scale: .97;
   --motion-blur: 2px; --motion-backdrop: 8px; --motion-stagger: 18ms;
+  /* The boards' soft fill (keys, quiet rows): the ink at 6% over whatever is below. */
+  --soft: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 /* The first frame (ui/index.html, R157): Dark Room's frame and ink, or the light theme's by the system's scheme; no motion. */
 #first { position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; background: #08080a; color: #f3f2ee; }
@@ -1514,13 +1516,13 @@ textarea.field { height: auto; max-width: none; padding: 8px 10px; resize: verti
 .composer .permission-chip .st-menu-head, .composer .permission-chip .st-menu-foot { position: static; }
 .st-menu-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: sticky; bottom: -8px; margin-top: 4px; padding: 8px 2px 8px 12px; border-top: 1px solid var(--line); background: var(--s2); color: var(--ink-2); font-size: var(--fs-sm); }
 .composer .permission-chip .st-menu-opt .i { grid-column: 3; color: var(--ink); }
-.composer .permission-chip .st-menu-opt::before, .composer .permission-chip .st-pick-btn::before { content: ''; display: block; width: 16px; height: 16px; background: var(--ink-2); mask: var(--access-icon) center / contain no-repeat; }
+.composer .permission-chip .st-menu-opt::before, :is(.composer, .plan-approval) .permission-chip .st-pick-btn::before { content: ''; display: block; width: 16px; height: 16px; background: var(--ink-2); mask: var(--access-icon) center / contain no-repeat; }
 .composer .permission-chip .st-menu-opt::before { grid-column: 1; grid-row: 1 / span 2; align-self: start; margin-top: 2px; }
-.composer .permission-chip :is(.st-menu-opt[data-value='plan'], [data-mode='plan'] .st-pick-btn) { --access-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z'/%3E%3Ccircle cx='12' cy='12' r='2.5'/%3E%3C/svg%3E"); }
-.composer .permission-chip :is(.st-menu-opt[data-value='ask'], [data-mode='ask'] .st-pick-btn) { --access-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M4 6l8-3 8 3v6c0 4-3 7-8 9-5-2-8-5-8-9Z'/%3E%3C/svg%3E"); }
-.composer .permission-chip :is(.st-menu-opt[data-value='acceptEdits'], [data-mode='acceptEdits'] .st-pick-btn) { --access-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='m4 16 12-12 4 4L8 20H4Z'/%3E%3C/svg%3E"); }
-.composer .permission-chip :is(.st-menu-opt[data-value='auto'], [data-mode='auto'] .st-pick-btn) { --access-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='m4 16 12-12 4 4L8 20H4Z'/%3E%3C/svg%3E"); }
-.composer .permission-chip :is(.st-menu-opt[data-value='dontAsk'], [data-mode='dontAsk'] .st-pick-btn) { --access-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='m13 2-9 12h7l-1 8 9-12h-7Z'/%3E%3C/svg%3E"); }
+:is(.composer, .plan-approval) .permission-chip :is(.st-menu-opt[data-value='plan'], [data-mode='plan'] .st-pick-btn) { --access-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z'/%3E%3Ccircle cx='12' cy='12' r='2.5'/%3E%3C/svg%3E"); }
+:is(.composer, .plan-approval) .permission-chip :is(.st-menu-opt[data-value='ask'], [data-mode='ask'] .st-pick-btn) { --access-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M4 6l8-3 8 3v6c0 4-3 7-8 9-5-2-8-5-8-9Z'/%3E%3C/svg%3E"); }
+:is(.composer, .plan-approval) .permission-chip :is(.st-menu-opt[data-value='acceptEdits'], [data-mode='acceptEdits'] .st-pick-btn) { --access-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='m4 16 12-12 4 4L8 20H4Z'/%3E%3C/svg%3E"); }
+:is(.composer, .plan-approval) .permission-chip :is(.st-menu-opt[data-value='auto'], [data-mode='auto'] .st-pick-btn) { --access-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='m4 16 12-12 4 4L8 20H4Z'/%3E%3C/svg%3E"); }
+:is(.composer, .plan-approval) .permission-chip :is(.st-menu-opt[data-value='dontAsk'], [data-mode='dontAsk'] .st-pick-btn) { --access-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='m13 2-9 12h7l-1 8 9-12h-7Z'/%3E%3C/svg%3E"); }
 @media (min-height: 740px) {
   .welcome-grid .composer .permission-chip .st-menu { inset-block: calc(100% + 8px) auto; max-height: min(440px, 50vh); }
 }
@@ -2038,7 +2040,6 @@ html:is(.hidden-win, .quiet-win) .ask.question { transition: none; }
 .q-main { display: grid; gap: 10px; min-width: 0; }
 .q-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 @container (min-width: 640px) {
-  .q-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .q-main.with-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .q-main.with-preview .q-options { grid-template-columns: minmax(0, 1fr); }
 }
@@ -2828,7 +2829,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .side .areas .area[aria-pressed='true'] { background: var(--s3); color: var(--ink); box-shadow: none; }
 .side .areas .area:hover:not([aria-pressed='true']) { background: transparent; color: var(--ink-2); }
 .side-search { display: flex; align-items: center; }
-.side-search .palette-trigger { display: flex; align-items: center; flex: 1; width: 100%; height: 34px; min-width: 0; padding: 0 12px; gap: 8px; border-radius: 8px; font-size: var(--fs-sm); text-align: start; color: var(--ink-3); background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); }
+.side-search .palette-trigger { display: flex; align-items: center; flex: 1; width: 100%; max-width: none; height: 34px; min-width: 0; padding: 0 12px; gap: 8px; border-radius: 8px; font-size: var(--fs-sm); text-align: start; color: var(--ink-3); background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); }
 .palette-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-search .palette-trigger kbd, .side-start .newchat kbd { font: 400 var(--fs-cap) var(--font-ui); padding: 2px 6px; border-radius: 5px; background: var(--soft); border: 0; box-shadow: inset 0 0 0 1px var(--line-2); }
 .side :is(.palette-trigger, .newchat):hover { background: var(--s3); color: var(--ink); }
@@ -3048,20 +3049,47 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .ask:is(.permission-card, .plan-approval) > b { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: var(--fs-ui); }
 .ask:is(.permission-card, .plan-approval) > b > svg { color: var(--amber-ink); }
 .ask.plan-approval > b { font-size: var(--fs-lead); }
-.ask.plan-approval { box-shadow: inset 0 0 0 1px var(--line-2); }
-.plan-approval .md ol > li::before { width: auto; box-shadow: none; place-items: start; color: var(--ink-3); }
+/* Board 4-14: the plan leads its card; the run choice and the two answers share the last row. */
+.ask.plan-approval { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 0; padding: 19px 19px 17px; border-radius: 14px; background: var(--s2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.ask.plan-approval > :not(.plan-mode, .plan-actions) { grid-column: 1 / -1; }
+.ask.plan-approval:has(> .md) > b { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+.plan-approval .md { font-size: var(--fs-ui); line-height: 20px; }
+.plan-approval .md > :last-child { margin-bottom: 0; }
+.plan-approval .md :is(h1, h2, h3), .col .ai .plan-approval .md:not(.md ~ .md) > div:first-child > :is(h1, h2, h3):first-child { margin: 0 0 2px; font: 600 var(--fs-lead) / 1.2 var(--font-ui); font-stretch: var(--ui-stretch); letter-spacing: 0; }
+.plan-approval .md :is(h1, h2, h3) + p { color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.2; }
+.plan-approval .md ol { gap: 7px; margin-top: -4px; }
+.col .ai .plan-approval .md > div > ol > li + li { margin-block-start: 7px; }
+.col .ai .plan-approval .md > div > :last-child { margin-block-end: 0; }
+.plan-approval .md ol > li { padding-inline-start: 26px; }
+.plan-approval .md a.file-ref:not(:hover) { text-decoration: none; }
+.plan-approval .md a.file-ref code { padding: 0; background: none; color: var(--ink-2); font-size: var(--fs-sm); }
+.plan-approval .md ol > li::before { top: 0; width: auto; height: 20px; box-shadow: none; place-items: center start; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 580; }
 .ask.permission-card { grid-template-columns: minmax(0, 1fr); }
 .permission-card > svg:first-child { grid-area: 1 / 1; color: var(--amber-ink); margin-block-start: 2px; }
 .permission-card:has(> svg:first-child) > b { grid-area: 1 / 1; padding-inline-start: 20px; }
-.ask .q-text { color: var(--ink); font-size: var(--fs-lead); }
+/* Board 4-13: one decision at a time, on a quiet card; only the mark is amber. */
+.ask.question { border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line-2); }
+.ask .q-body { padding: 16px 17px; }
+.ask .q-text { color: var(--ink); padding-block-start: 2px; font-size: var(--fs-lead); font-weight: 580; line-height: 1.1; }
 .ri .ask .q-text { font-size: var(--fs-ui); }
-.q-hint { margin: -6px 0 0; color: var(--ink-2); font-size: var(--fs-xs); }
-.ask .q-text > svg { display: inline-block; vertical-align: text-bottom; margin-inline-end: 6px; color: var(--amber-ink); }
-.ask .q-opt { background: var(--s2); }
+.q-hint { margin: -8px 0 0; color: var(--ink-2); font-size: var(--fs-note); line-height: 1.28; }
+.ask .q-text > svg { display: inline-block; width: 16px; height: 16px; vertical-align: -2px; margin-inline-end: 9px; color: var(--amber-ink); }
+.ask .q-opt { gap: 13px; min-height: 38px; padding: 9px 10px; border-radius: 8px; background: var(--soft); box-shadow: none; font-size: var(--fs-ui); line-height: 20px; }
+.ask .q-opt:hover { background: var(--s3); }
+.ask .q-opt.on { box-shadow: inset 0 0 0 1.5px var(--amber); }
+.ask .q-mark { width: auto; min-width: 20px; height: 18px; margin-block-start: 1px; padding: 0 6px; border-radius: 5px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-3); font-size: var(--fs-cap); }
+.ask .q-opt small { color: var(--ink-2); font-size: var(--fs-sm); line-height: 1.35; }
 .ask :is(.plan-mode, .plan-actions, .permission-actions) { align-items: center; }
 .ask :is(.plan-actions, .permission-actions) { justify-content: flex-end; }
 .ask .permission-actions > .primary, .ask .plan-actions > .primary { order: 1; }
-.ask .plan-mode { border-top: 1px solid var(--line); padding-top: 8px; }
+.ask :is(.plan-mode, .plan-actions) { margin-top: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+.ask.plan-approval > div.plan-mode { display: grid; justify-items: start; gap: 2px; }
+.plan-approval .permission-chip > span { color: var(--ink-2); font-size: var(--fs-body); }
+.plan-approval .plan-actions .btn { padding-inline: 13px; font-size: var(--fs-body); line-height: 20px; }
+.ask .plan-mode > .note { margin: 0; color: var(--ink); font-size: var(--fs-ui); font-weight: 500; line-height: 18px; }
+.ask.plan-approval > div.plan-actions { align-self: stretch; flex-wrap: nowrap; padding-inline-start: 8px; }
+.ri .ask.plan-approval { grid-template-columns: minmax(0, 1fr); padding: 0; }
+.ri .ask.plan-approval .plan-actions { border-top: 0; margin-top: 0; padding: 0; }
 .ask :is(.plan-actions, .permission-actions) .btn:not(.primary), .ask .q-foot .btn:not(.primary) { background: transparent; }
 .answer-changes { border: 1px solid var(--line-2); }
 .answer-changes > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
@@ -3104,8 +3132,12 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .work:has(> .thread > .col) { --thread-start: 68px; }
 .thread > .col { gap: 20px; }
 .col .ai { gap: 20px; }
+.col > .mine + .ai { margin-block-start: 0; }
+/* A line of notice sits 20 px from its neighbours, and the screen reader's tally takes no row. */
+.col .ai > .pace { margin: -2px 0; line-height: 1.4; }
+.col .ai > .tally-live { position: absolute; }
 .col > .mine { position: relative; }
-.col > .mine .you { width: min(520px, 88%); display: grid; gap: 10px; padding: 12px 16px; border-radius: 16px 16px 4px 16px; background: var(--s2); box-shadow: none; font-size: calc(var(--fs-ui) * 1.07143); line-height: 22px; }
+.col > .mine .you { width: min(520px, 88%); display: grid; gap: 10px; padding: 12px 16px; border: 0; border-radius: 16px 16px 4px 16px; background: var(--s2); box-shadow: none; font-size: calc(var(--fs-ui) * 1.07143); line-height: 22px; }
 .col > .mine .you .thumbs:has(+ .sent-text) { margin-block-end: 0; }
 .col > .mine .you .thumb-slot { display: flex; }
 .col > .mine .you .thumb.file { height: 26px; padding: 0 10px; border-radius: 999px; background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
@@ -3170,7 +3202,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 
 /* A reply at work, as board 4-12 draws it: its steps open under "Passos da tarefa", one row per step with its icon in a 22 px
    box, and the subagents as one more step with a table under it. */
-.work:has(> .thread > .col > .ai.newest:last-child .steps.working) { --thread-start: 28px; }
+.work:has(> .thread > .col > .ai.newest:last-child .steps.working), .work:has(> .thread > .col > .ai.newest > .ask) { --thread-start: 28px; }
 .col .ai .steps.working { gap: 14px; }
 .col .ai .steps.working > .steps-head { gap: 12px; min-height: 20px; margin: 0; padding: 0; border: 0; background: none; }
 .col .ai .steps-head .steps-title { font-size: var(--fs-ui); font-weight: 580; color: var(--ink); }

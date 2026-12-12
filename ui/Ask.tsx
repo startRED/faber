@@ -412,8 +412,8 @@ export function PlanCard(props: { conversationId: string; turnId: string; permis
           <PlanList plan={props.plan!} />
         </Show>
         <div class="plan-mode">
-          <PermissionChip mode={mode()} onMode={setMode} modes={modes} caption={t('ask.plan.mode')} disabled={sending() || changed()} />
           <p class="note">{t('ask.plan.shared')}</p>
+          <PermissionChip mode={mode()} onMode={setMode} modes={modes} caption={t('ask.plan.mode')} disabled={sending() || changed()} />
         </div>
         <div class="plan-actions">
           <button class="btn primary" ref={(el) => {
