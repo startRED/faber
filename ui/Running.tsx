@@ -74,7 +74,7 @@ export function Running(props: {
   /** A file a reply named (parity P2), shown the same way. */
   file?: { conversationId: string; at: string };
   /** The conversation's changes, opened from the topbar. */
-  changes?: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; failed?: boolean; loadingMore?: boolean; onMore?: () => void; sending?: boolean; onReview?: (security: boolean) => void; commit?: CommitSetup };
+  changes?: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; failed?: boolean; loadingMore?: boolean; onMore?: () => void; sending?: boolean; onReview?: (security: boolean) => void; onSend?: () => void; commit?: CommitSetup };
   details?: Omit<ComponentProps<typeof DetailsPane>, 'onBack' | 'onClose'>;
   /** The project map of the conversation on screen (task 206). */
   map?: Omit<ComponentProps<typeof ProjectMapPane>, 'onBack' | 'onClose'>;
@@ -176,7 +176,7 @@ export function Running(props: {
     props.map ? t('map.title') : props.details ? t('details.title') : props.agent ? props.agent.step.title || t('agent.untitled') :
       props.visual ? t('pane.visual') : props.aside ? t('aside.title') : props.file ? t('pane.file') : props.commands ? t('commands.title') : undefined;
   const activeTab = () => transient() ? 'current' : props.site ? 'browser' : props.changes ? 'changes' : props.pr ? 'pr' : props.terminal ? 'terminal' : 'running';
-  const tabs = ['browser', 'changes', 'pr', 'terminal', 'running', 'current'] as const;
+  const tabs = ['browser', 'changes', 'terminal', 'pr', 'running', 'current'] as const;
   const label = (tab: typeof tabs[number]) =>
     tab === 'browser' ? t('pane.browser') : tab === 'changes' ? t('changes.title') : tab === 'pr' ? t('pr.tab') : tab === 'terminal' ? t('terminal.title') : tab === 'running' ? t('pane.running') : transient();
   const available = (tab: typeof tabs[number]) =>
@@ -209,7 +209,7 @@ export function Running(props: {
               aria-selected={activeTab() === tab} aria-controls="dock-panel" tabindex={activeTab() === tab ? 0 : -1}
               classList={{ need: tab === 'running' && props.needsAttention }}
               title={label(tab)} onClick={(e) => { e.currentTarget.focus(); selectTab(tab); }}>
-              <Icon name={tab === 'browser' ? 'globe' : tab === 'changes' ? 'changes' : tab === 'pr' ? 'branch' : tab === 'terminal' ? 'terminal' : tab === 'running' ? 'list' : 'panel'} small />
+              <Icon name={tab === 'browser' ? 'globe' : tab === 'changes' ? 'changes' : tab === 'pr' ? 'pr' : tab === 'terminal' ? 'terminal' : tab === 'running' ? 'list' : 'panel'} small />
               <span class="dock-tab-label">{label(tab)}</span>
               <Show when={tab === 'terminal' && props.terminalOpen}><i class="term-dot" aria-hidden="true" /><span class="sr-only">{t('terminal.tabOpen')}</span></Show>
               <Show when={tab === 'running' ? props.runningCount : tab === 'changes' ? props.changeCount : tab === 'pr' ? props.prFailing : undefined}>{(count) => <span class="pane-count">{count()}</span>}</Show>
@@ -413,7 +413,7 @@ export function Running(props: {
           </Show>}>
             {(pr) => <PrTab id={pr().id} follow={pr().follow} onAsk={pr().onAsk} onChanges={pr().onChanges} />}
           </Show>}>
-            {(changes) => <Changes id={changes().id} files={changes().files} loading={changes().loading} incomplete={changes().incomplete} failed={changes().failed} loadingMore={changes().loadingMore} onMore={changes().onMore} sending={changes().sending} onReview={changes().onReview} commit={changes().commit} onClose={props.onClose} />}
+            {(changes) => <Changes id={changes().id} files={changes().files} loading={changes().loading} incomplete={changes().incomplete} failed={changes().failed} loadingMore={changes().loadingMore} onMore={changes().onMore} sending={changes().sending} onReview={changes().onReview} onSend={changes().onSend} commit={changes().commit} onClose={props.onClose} />}
           </Show>}>
             {(file) => <FilePane conversationId={file().conversationId} at={file().at} onBack={() => props.onBack?.()} onClose={props.onClose} />}
           </Show>}>

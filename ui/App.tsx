@@ -680,6 +680,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     : sideAside() ? 'aside'
     : sideFile() ? 'file'
     : sideChanges() ? 'changes'
+    : backgroundOpen() === 'terminal' ? 'terminal' : backgroundOpen() === 'pr' ? 'pr'
     : 'list';
   // A wide view that would leave the stage under STAGE_ROOMY folds the sidebar away while it is open. Nothing is stored.
   const folded = () => {
@@ -722,11 +723,14 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   let quietView = false;
   const heldPointers = new Set<number>();
   let columnExit: Animation | undefined;
+  // Reactive twin of columnExit: the topbar browser button stays up while the column is leaving, so a reopen can reach it.
+  const [leaving, setLeaving] = createSignal(false);
   let columnExitTimer: ReturnType<typeof setTimeout> | undefined;
   const cancelColumnExit = () => {
     clearTimeout(columnExitTimer);
     const exit = columnExit;
     columnExit = undefined;
+    setLeaving(false);
     exit?.cancel();
     if (column) {
       delete column.dataset.exiting;
@@ -787,9 +791,11 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     const exit = leaveColumn(el);
     // Release the modal trap before returning focus; retain the actual pane until it has left.
     setByUser(false);
-    runButton?.focus();
-    if (!exit) return finishColumnClose();
+    // Docked, the topbar buttons are hidden until the column goes: bring them back first, so focus lands on a shown button.
+    if (!exit) { finishColumnClose(); runButton?.focus(); return; }
     columnExit = exit;
+    setLeaving(true);
+    runButton?.focus();
     el.inert = true;
     el.setAttribute('aria-hidden', 'true');
     const finish = () => {
@@ -799,6 +805,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       exit.cancel();
       el.dataset.exited = 'true';
       finishColumnClose();
+      // Only after the column is gone: cleared first, the topbar buttons would hide for a moment and drop a focus placed on them.
+      setLeaving(false);
     };
     void exit.finished.then(finish, finish);
     // A hidden window may hold its animation timeline; it must still release its native page.
@@ -989,7 +997,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       (modal) =>
         queueMicrotask(() => {
           if (modal && !column?.contains(document.activeElement)) column?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus();
-          else if (!modal && columnOpen() && (!document.activeElement || document.activeElement === document.body)) runButton?.focus();
+          // Docked, the run button gives way to the column's own tabs (board 5-15): focus goes to the selected one.
+          else if (!modal && columnOpen() && (!document.activeElement || document.activeElement === document.body)) (runButton?.isConnected ? runButton : column?.querySelector<HTMLElement>('[role=tab][aria-selected=true]'))?.focus();
         }),
       { defer: true },
     ),
@@ -2413,7 +2422,12 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       aside={sideAside() && { conversation: current(), options: options() }}
       file={sideFile()}
       changes={sideChanges() ? { id: sideChanges()!, files: changeList()?.files ?? [], incomplete: changeList()?.incomplete ?? false, failed: changeList()?.failed, loading: changes.loading, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges(), sending: pendingSends().has(composerKey()),
-        commit: current()?.copy ? { base: current()!.copy!.base, branch: current()!.copy!.branch, message: current()!.messages.findLast((m) => m.role === 'assistant')?.id, onSaved: () => void readChanges() } : undefined, onReview: canReview() ? (security) => {
+        commit: current()?.copy ? { repo: state().projects.find((p) => p.id === current()?.projectId)?.name, base: current()!.copy!.base, branch: current()!.copy!.branch, message: current()!.messages.findLast((m) => m.role === 'assistant')?.id, onSaved: () => void readChanges() } : undefined, onSend: current()?.copy ? () => {
+        // The review step of the commit box: the conversation's AI prepares the pull request and waits for the person to say go.
+        closeColumn();
+        const copy = current()!.copy!;
+        void send({ text: t('commit.sendRequest', { base: (copy.base ?? 'main').replace(/^refs\/(?:heads|remotes)\//, ''), branch: copy.branch ?? '' }), images: [], files: [] });
+      } : undefined, onReview: canReview() ? (security) => {
         if (!canReview()) return;
         const text = t(security ? 'changes.reviewSecurityRequest' : 'changes.reviewRequest');
         // The column goes, so the findings stream in the conversation the topbar's button opened it over.
@@ -2764,19 +2778,21 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                           <Icon name="layers" />
                         </button>
                       </Show>
+                      {/* Open beside the stage, the column's own tabs carry the browser and the changes (board 5-15). */}
                       <Show when={canBrowse()}>
-                        <button class="btn ghost stage-pane pane-site" aria-pressed={!!sideSite() && colShown()} aria-label={t('site.browser')} title={`${t('site.browser')} (${keysOf('browser')})`} onClick={() => void toggleSite()}>
+                        <button class="btn ghost stage-pane pane-site" hidden={colShown() && docked() && !leaving()} aria-pressed={!!sideSite() && colShown()} aria-label={t('site.browser')} title={`${t('site.browser')} (${keysOf('browser')})`} onClick={() => void toggleSite()}>
                           <Icon name="globe" small /><span class="pane-label">{t('pane.browser')}</span>
                         </button>
                       </Show>
                       <Show when={hasChanges()}>
-                        <button class="btn ghost stage-pane pane-changes" aria-pressed={!!sideChanges() && colShown()} aria-label={t('changes.title')} title={`${t('changes.title')} (${keysOf('changes')})`} onClick={toggleChanges}>
+                        <button class="btn ghost stage-pane pane-changes" hidden={colShown() && docked() && !leaving()} aria-pressed={!!sideChanges() && colShown()} aria-label={t('changes.title')} title={`${t('changes.title')} (${keysOf('changes')})`} onClick={toggleChanges}>
                           <Icon name="changes" small /><span class="pane-label">{t('changes.title')}</span>
                           <Show when={knownChangeCount()}>{(count) => <span class="pane-count">{count()}</span>}</Show>
                         </button>
                       </Show>
                     </div>
                   </Show>
+                  <Show when={!(colShown() && docked()) || leaving()}>
                   <button
                     class="run-btn"
                     classList={{ need: needing() > 0 }}
@@ -2810,6 +2826,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                       </Show>
                     </Show>
                   </button>
+                  </Show>
                 </div>
               </div>
               </Show>

@@ -313,7 +313,8 @@ fn ask_first(ctx: &mut Ctx) -> Result {
     page.wait_visible(&css("article .ask").has_text("gift-cards.tsx"))?;
     // The Running column opens by itself a moment after the last key.
     page.wait_visible(&css(".runcol .ask").has_text("gift-cards.tsx"))?;
-    page.wait_visible(&css(".run-btn.need"))?;
+    // Docked, the column's Running tab carries the amber the run button had (board 5-15).
+    page.wait_visible(&css("#dock-tab-running.need"))?;
     photograph(ctx, &mut app, "ask")?;
     ctx.close(app.id)
 }

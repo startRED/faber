@@ -110,13 +110,23 @@ fn run(ctx: &mut Ctx, codex: bool, stop: bool) -> Result {
         page.wait_gone(&card)?;
         let cancel = css(".composer button.stop");
         page.wait_visible(&cancel)?;
-        page.wait_visible(&css(".run-btn").has_text("1 running"))?;
+        // The run button says it, or, with the column docked beside the stage, the Running tab counts it (board 5-15).
+        page.wait_for(
+            "one run counted",
+            "document.querySelector('.run-btn')?.textContent.includes('1 running') || document.querySelector('#dock-tab-running .pane-count')?.textContent.trim() === '1'",
+        )?;
         page.click(&cancel)?;
         std::fs::write(ctx.sb.state.join("release"), "").map_err(|e| e.to_string())?;
         page.wait_visible(&css("article .cost").has_text("0.03"))?;
         page.wait_gone(&cancel)?;
         let idle = page.text_of("run.none")?;
-        page.wait_visible(&css(".run-btn").has_text(&idle))?;
+        page.wait_for(
+            "no run counted",
+            &format!(
+                "document.querySelector('.run-btn')?.textContent.includes({}) || (!!document.querySelector('#dock-tab-running') && !document.querySelector('#dock-tab-running .pane-count'))",
+                json!(idle)
+            ),
+        )?;
         // A person's prompt is a .mine div; only an agent's reply is an article.
         same(page.count(&css(".mine:not(.queued)"))?, 1, "only the person's original prompt remains")?;
         same(page.count(&css("article.ai"))?, 1, "Stop does not send work after the held plan result arrives")?;

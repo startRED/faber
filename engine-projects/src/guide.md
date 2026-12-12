@@ -86,7 +86,7 @@ Keep going | Continuar sozinho | Seguir solo | Continuer seul | Selbst weitermac
 A separate copy for each conversation | Uma cópia separada para cada conversa | Una copia aparte para cada conversación | Une copie à part pour chaque conversation | Eine eigene Kopie für jedes Gespräch
 Checks | Verificações | Comprobaciones | Vérifications | Prüfungen
 Helpers | Ajudantes | Ayudantes | Aides | Helfer
-Changes | Alterações | Cambios | Modifications | Änderungen
+Changes | Mudanças | Cambios | Modifications | Änderungen
 Faber's browser | Navegador do Faber | Navegador de Faber | Navigateur de Faber | Browser von Faber
 Running now | Rodando agora | En marcha ahora | En cours | Läuft gerade
 Stop server | Parar servidor | Detener servidor | Arrêter le serveur | Server beenden

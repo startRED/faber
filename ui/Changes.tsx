@@ -13,6 +13,8 @@ type PatchLine = { text: string; kind: string; before?: number; after?: number; 
 export interface CommitSetup {
   /** The branch the copy was made from, named in the "everything since" label. */
   base?: string;
+  /** The project's folder name, named on the GitHub side of the commit box. */
+  repo?: string;
   /** The last reply's id, whose changes "this request" shows. */
   message?: string;
   /** The conversation's own branch, named once a commit is saved. */
@@ -212,34 +214,25 @@ function MoreFiles(props: { incomplete?: boolean; failed?: boolean; loadingMore?
 }
 
 /** The conversation's whole change, in the running column's existing side view. */
-export function Changes(props: SplitProps & { sending?: boolean; onReview?: (security: boolean) => void; onClose: () => void }) {
+export function Changes(props: SplitProps & { sending?: boolean; onReview?: (security: boolean) => void; onSend?: () => void; onClose: () => void }) {
+  // The board has no title row: the dock's tab names the view. The title stays for a screen reader.
   return (
-    <>
-      <div class="rc-head side-head changes-head">
-        <h2 id="running-title" class="display">{t('changes.title')}</h2>
-        <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
-        <Show when={props.files.length && props.onReview}>
-          <div class="changes-review">
-            <button class="btn primary" disabled={props.sending} onClick={() => props.onReview?.(false)}>{t('changes.review')}</button>
-            <button class="btn ghost" disabled={props.sending} onClick={() => props.onReview?.(true)}>{t('changes.reviewSecurity')}</button>
-          </div>
-        </Show>
-      </div>
-      <div class="rc-body side-body changes-view">
-        <ChangesSplit {...props} />
-      </div>
-    </>
+    <div class="rc-body side-body changes-view">
+      <h2 id="running-title" class="sr-only">{t('changes.title')}</h2>
+      <ChangesSplit {...props} />
+    </div>
   );
 }
 
 /** The board's split view: the files on the left with a filter and a tick box each, the selected file's diff on the right, and the
  * commit below. Only that one diff is mounted. "This request" and "everything since" change what is shown, never what is saved. */
-function ChangesSplit(props: SplitProps) {
+function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (security: boolean) => void; onSend?: () => void }) {
   const [mode, setMode] = createSignal<'request' | 'all'>('all');
   const group = createUniqueId();
   const [query, setQuery] = createSignal('');
   const [picked, setPicked] = createSignal<string>();
   const [note, setNote] = createSignal('');
+  const [menu, setMenu] = createSignal(false);
   const request = () => mode() === 'request' && !!props.commit?.message;
   // The last reply's own changes, read only while "this request" is the view.
   const [asked] = createResource(() => (request() ? ([props.id, props.commit!.message!] as const) : undefined), ([id, message]) =>
@@ -278,17 +271,15 @@ function ChangesSplit(props: SplitProps) {
     <Show when={saved()}><p class="commit-saved" role="status">{saved()}</p></Show>
     <Show when={!props.loading} fallback={<p class="side-meta" role="status">{t('changes.loading')}</p>}>
       <Show when={props.files.length} fallback={!props.incomplete && <p class="side-meta">{t('changes.empty')}</p>}>
-        <Show when={props.commit?.message}>
-          <fieldset class="change-compare">
-            <legend class="sr-only">{t('changes.compare')}</legend>
-            <label><input type="radio" name={group} checked={mode() === 'request'} onChange={() => setMode('request')} /> {t('changes.thisRequest')}</label>
-            <label><input type="radio" name={group} checked={mode() === 'all'} onChange={() => setMode('all')} /> {t('changes.sinceBase', { base: base() })}</label>
-            <span class="side-meta">{t('changes.compareNote')}</span>
-          </fieldset>
-        </Show>
         <div class="changes-split" ref={wide}><div class="changes-split-in">
           <div class="change-side">
             <input class="field change-filter" type="search" placeholder={t('changes.filter')} aria-label={t('changes.filter')} value={query()} onInput={(event) => setQuery(event.currentTarget.value)} />
+            <Show when={props.commit}>
+              <div class="change-included">
+                <p><span>{t('changes.included', { n: included().length })}</span>{' '}<Delta change={totals()} /></p>
+                <p class="side-meta">{t('changes.compareNote')}</p>
+              </div>
+            </Show>
             <Show when={request() && asked.loading}><p class="side-meta" role="status">{t('changes.loading')}</p></Show>
             <Show when={request() && asked()?.error}>{(why) => <p class="side-meta" role="status">{why()}</p>}</Show>
             <Show when={shown().length} fallback={!asked.loading && !asked()?.error && <p class="side-meta" role="status">{t(query().trim() ? 'changes.noMatch' : 'changes.empty')}</p>}>
@@ -308,18 +299,43 @@ function ChangesSplit(props: SplitProps) {
               </ul>
             </Show>
           </div>
-          {/* Drawn again when the file or the comparison changes: the diff never keeps lines of another. */}
-          <Show when={[mode(), selected()] as const} keyed>{([, path]) => path && (
-            <div class="change-view" role="region" aria-label={path}>
-              <p class="change-view-path"><Breakable text={path} /></p>
-              <Show when={current()}>{(file) => <Show when={!file().tooLarge} fallback={<p class="side-meta">{t('changes.tooLarge')}</p>}>
-                <Show when={request()} fallback={<Patch id={props.id} file={file()} comment={comment} />}><RequestPatch id={props.id} message={props.commit!.message!} file={file()} comment={comment} /></Show>
-              </Show>}</Show>
-              <p class="side-meta" role="status">{note()}</p>
+          {/* The header (the comparison and the menu) stays while the diff below it is drawn again for each file or comparison, even
+              while "this request" is read and no file is selected: the diff never keeps lines of another, and a focused comparison
+              button stays the same element. */}
+          <div class="change-pane">
+            <div class="change-view-head">
+              <Icon name="down" small />
+              <p class="change-view-path"><Breakable text={selected() ?? ''} /></p>
+              <Show when={props.commit?.message}>
+                <fieldset class="change-compare">
+                  <legend class="sr-only">{t('changes.compare')}</legend>
+                  <label><input type="radio" name={group} checked={mode() === 'request'} onChange={() => setMode('request')} /><span>{t('changes.thisRequest')}</span></label>
+                  <label><input type="radio" name={group} checked={mode() === 'all'} onChange={() => setMode('all')} /><span>{t('changes.sinceBase', { base: base() })}</span></label>
+                </fieldset>
+              </Show>
+              <Show when={props.onReview}>
+                <div class="change-more">
+                  <button type="button" class="iconbtn" aria-haspopup="menu" aria-expanded={menu()} aria-label={t('changes.moreActions')} title={t('changes.moreActions')} onClick={() => setMenu(!menu())}><Icon name="more" small /></button>
+                  <Show when={menu()}>
+                    <div class="change-menu" role="menu">
+                      <button type="button" role="menuitem" disabled={props.sending} onClick={() => { setMenu(false); props.onReview?.(false); }}>{t('changes.review')}</button>
+                      <button type="button" role="menuitem" disabled={props.sending} onClick={() => { setMenu(false); props.onReview?.(true); }}>{t('changes.reviewSecurity')}</button>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
             </div>
-          )}</Show>
+            <Show when={[mode(), selected()] as const} keyed>{([, path]) => path && (
+              <div class="change-view" role="region" aria-label={path}>
+                <Show when={current()}>{(file) => <Show when={!file().tooLarge} fallback={<p class="side-meta">{t('changes.tooLarge')}</p>}>
+                  <Show when={request()} fallback={<Patch id={props.id} file={file()} comment={comment} />}><RequestPatch id={props.id} message={props.commit!.message!} file={file()} comment={comment} /></Show>
+                </Show>}</Show>
+                <p class="side-meta" role="status">{note()}</p>
+              </div>
+            )}</Show>
+          </div>
         </div></div>
-        <Show when={props.commit}>{(commit) => <CommitBox id={props.id} paths={included()} totals={totals()} anyOpen={!!takePaths()?.length} readError={takeable()?.error} branch={commit().branch} onOpen={() => setSaved('')} onSaved={(line) => { setSaved(line); setLeft(new Set<string>()); commit().onSaved(); }} />}</Show>
+        <Show when={props.commit}>{(commit) => <CommitBox id={props.id} paths={included()} totals={totals()} anyOpen={!!takePaths()?.length} readError={takeable()?.error} branch={commit().branch} repo={commit().repo} base={base()} onSend={props.onSend} onOpen={() => setSaved('')} onSaved={(line) => { setSaved(line); setLeft(new Set<string>()); commit().onSaved(); }} />}</Show>
       </Show>
       <MoreFiles {...props} />
     </Show>

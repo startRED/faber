@@ -1365,18 +1365,22 @@ check('page in the browser: the pane opens again on the page it last showed, aft
         await settle();
         const button = host.querySelector<HTMLButtonElement>('.pane-site');
         ok(button, 'the topbar has the browser button');
+        // Docked, the topbar button is hidden and the dock close button closes the browser.
+        // The topbar button is re-created when the column shows or hides; while docked the dock tab opens the browser.
+        const topbar = () => (host.querySelector<HTMLElement>('.pane-site') ?? host.querySelector<HTMLElement>('#dock-tab-browser'))!;
+        const closeButton = () => (host.querySelector<HTMLElement>('.dock-close') ?? topbar()) as HTMLElement;
         for (const time of ['opened', 'opened again after closing']) {
-          button.click();
+          topbar().click();
           await settle();
           equal(opened.at(-1), want, `${run}, ${time}: the kept front tab loads, not the agent’s last page`);
-          equal(host.querySelector<HTMLInputElement>('.site-address')?.value, want);
+          equal(host.querySelector<HTMLInputElement>('.site-address')?.value, want, `${run}, ${time}: the address field shows the page`);
           if (full) await frames();
           const pane = host.querySelector<HTMLElement>('.runcol')!;
           if (full) ok(!host.querySelector('.shell')?.classList.contains('glide'), 'opening a pane never reuses a previous view-width glide');
           const page = host.querySelector('.site-view');
           const x = pane.getBoundingClientRect().left;
           const exitLevel = level(pane);
-          button.click();
+          closeButton().click();
           if (full) {
             equal(host.querySelector('.site-view'), page, 'the real page remains mounted during its exit');
             ok(pane.inert, 'a departing pane no longer accepts input');
@@ -1394,25 +1398,26 @@ check('page in the browser: the pane opens again on the page it last showed, aft
             equal(getComputedStyle(pane).opacity, '1', 'closing does not fade the browser');
             exit.play();
             if (time === 'opened') {
-              button.click();
+              topbar().click();
               equal(host.querySelector('.site-view'), page, 'reopening cancels the exit without replacing the page');
-              ok(!pane.inert, 'a reopened pane accepts input again');
+              ok(!host.querySelector<HTMLElement>('.runcol')!.inert, 'a reopened pane accepts input again');
               await settle(350);
               equal(host.querySelector('.site-view'), page, 'the cancelled exit cannot close the reopened page later');
-              button.click();
+              closeButton().click();
             } else {
               pane.getAnimations().forEach((animation) => animation.pause());
-              button.focus();
-              equal(document.activeElement, button, `a newer focus choice is possible (${document.activeElement?.outerHTML.slice(0, 160)})`);
+              const closer = topbar(); // outside the leaving column, which is inert and takes no focus
+              closer.focus();
+              equal(document.activeElement, closer, `a newer focus choice is possible (${document.activeElement?.outerHTML.slice(0, 160)})`);
             }
-            await settle(250);
+            await settle(400); // the exit is over (its duration plus the 80 ms timer) before the next open
             await frames();
           } else await settle();
           equal(host.querySelector('.site-address'), null, 'closing releases the page even when its animation timeline is held');
-          if (full && time !== 'opened') equal(document.activeElement, button, 'finishing the exit preserves a newer focus choice');
+          if (full && time !== 'opened') equal(document.activeElement, topbar(), `finishing the exit preserves a newer focus choice (${document.activeElement?.tagName})`);
         }
         if (full) {
-          button.click();
+          topbar().click();
           await settle();
           host.querySelector<HTMLButtonElement>('.pane-aside')!.click();
           await settle(500);

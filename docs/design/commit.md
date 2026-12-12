@@ -3,24 +3,24 @@
 The local half of board `5-19`, in the Changes tab of a project conversation with a separate copy (see [running](running.md)).
 
 - Each file Git can commit has a real check box
-  named with its path (all start included); a file already saved in a commit has none. Above the list a radio group,
+  named with its path (all start included); a file already saved in a commit has none. Beside the diff's name a segmented control,
   "This request" | "Everything since <base>" (the copy's real base name, `main` when unknown), only changes what the diff
-  shows, and says so; ticks never move with it. "This request" reads the last reply's saved changes
+  shows; the list says so under its count; ticks never move with it. The AI review sits in the diff's more menu ("Ask the AI to review",
+  "Ask the AI for a security review"), never beside the list. "This request" reads the last reply's saved changes
   (`answer_changes`, `answer_change_patch`, a page of lines at a time); "Everything since" is the view above. In a diff
   each block's bar says its lines ("Lines 41–43", the function Git prints) and offers "Comment on this block", which puts the block
   (file, lines, its diff, at most 200 lines) in the message field the way a part picked in the browser comes in, and says
-  when no message field took it. The footer counts the included files with their totals. "Write the commit" opens the
-  box and only then asks the cheapest allowed model once (counted as a title in the ledger) for a draft from the
+  when no message field took it. The footer counts the included files with their totals. The box shows with the list and asks the cheapest allowed model once when it shows (counted as a title in the ledger) for a draft from the
   chosen files' counts, a 6 KiB piece of their diff and the repository's last subjects, in their language; it is a
   draft the person edits (the "written by the AI" tag goes with the first edit), "Write again" asks again, and with no
-  AI the box is empty and says so. "Save local commit" (or Ctrl+Enter in the title or the details) stages exactly the
+  AI the box is empty and says so. "Save local commit" stages exactly the
   ticked files and commits them on the conversation's own branch with the person's git identity, the repository's own
   hooks and a 3 minute limit; it never uses `--no-verify` or `--amend` and never pushes ("Only on this computer."). A
   failed hook, a missing identity, a changed list or a running reply are said in the person's words and the box keeps
   its text. After a save the list is read again, saved files lose their boxes, and the conversation's work log gets one
   quiet line. The commands are `commit_files`, `commit_message` and `commit_local`, reach `person`: an agent neither finds
   nor sends them, and the engine checks every path against the changed list it computes itself (`engine-projects/src/changes/commit.rs`).
-  Out of this: undoing one block, and the GitHub half of the board (push, pull request).
+  "Review the send to GitHub" (Ctrl+Enter in the title or the details too) asks the conversation's AI to prepare the pull request for the branch and to wait for the person's go-ahead; the commit box itself never pushes. Out of this: undoing one block.
 
 How a save stays safe:
 

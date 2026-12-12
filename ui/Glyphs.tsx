@@ -49,6 +49,8 @@ const PATHS = {
   retry: ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5'],
   terminal: ['M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z', 'm7 9 3 3-3 3', 'M13 15h4'],
   menu: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
+  // A local commit: one dot on a line (the board's gitCommit).
+  commit: ['M3 12h6', 'M15 12h6', 'M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0'],
   more: ['M4 12a1 1 0 1 0 2 0 1 1 0 0 0-2 0', 'M11 12a1 1 0 1 0 2 0 1 1 0 0 0-2 0', 'M18 12a1 1 0 1 0 2 0 1 1 0 0 0-2 0'],
   sliders: ['M20 7h-9', 'M14 17H5', 'M17 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z', 'M7 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z'],
   // The sections of Settings, the lock of the colours that cannot change, and the two ends of a theme file.

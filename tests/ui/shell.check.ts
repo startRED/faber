@@ -7,7 +7,7 @@ import { showSite } from '../../ui/Site.tsx';
 import { App } from '../../ui/App.tsx';
 import { LANGUAGES, t, useLanguage, type Lang } from '../../ui/i18n.ts';
 import { store } from '../../ui/running.ts';
-import { ASIDE_USUAL, autoRun, dockable, fit, KINDS, limitsOf, paneUsual, RUN, savedWidths, SIDE, STAGE_MIN } from '../../ui/layout.ts';
+import { ASIDE_USUAL, autoRun, dockable, fit, KINDS, limitsOf, PANE_SHARE, paneUsual, RUN, savedWidths, SIDE, STAGE_MIN } from '../../ui/layout.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
 // Arranging the shell by hand: the edges of the sidebar and the running column, focus mode (Ctrl+B) and a file over the window.
@@ -39,7 +39,7 @@ check('layout: a dragged width keeps the stage 440 px wide, and what storage hol
 });
 
 check('layout: every kind of view has its own usual width, and the column docks by room', () => {
-  equal(paneUsual('browser', 1920, 288), Math.round(0.6 * (1920 - 288)), 'a page opens at 60% of the work area');
+  equal(paneUsual('browser', 1920, 288), Math.round(PANE_SHARE * (1920 - 288)), 'a page opens at its share of the work area (board 5-15: 64%)');
   for (const kind of ['changes', 'visual', 'file'] as const) equal(paneUsual(kind, 1600, 288), paneUsual('browser', 1600, 288), kind + ' opens as wide as a page');
   equal(paneUsual('aside', 1920, 288), ASIDE_USUAL);
   equal(ASIDE_USUAL, 420);
@@ -726,17 +726,19 @@ async function withBrowser(run: () => Promise<void>) {
 }
 const openBrowser = () => showSite({ conversationId: talk.id, url: '', title: '' });
 
-check('shell: the browser opens at 60% of the work area and the running list at its own width, and a drag on one leaves the other alone', async () => {
+check('shell: the browser opens at its share of the work area and the running list at its own width, and a drag on one leaves the other alone', async () => {
   useLanguage('en');
   await withBrowser(() =>
     atWidth(1920, () =>
       shell(['claude'], 'none', async (root) => {
         const frame = root.querySelector<HTMLElement>('.shell')!;
         const grip = () => root.querySelector<HTMLElement>('.runcol .grip.run')!;
+        // The browser's usual width: its share of the work area beside the sidebar (board 5-15 draws the column at 918 of 1,422 px).
+        const usual = Math.round(PANE_SHARE * (1920 - 264));
         openBrowser();
         await settle(80);
-        equal(grip().getAttribute('aria-valuenow'), String(Math.round(0.6 * (1920 - 264))), 'the browser opens at about 60%');
-        equal(frame.style.getPropertyValue('--run-w'), '994px');
+        equal(grip().getAttribute('aria-valuenow'), String(usual), 'the browser opens at its share');
+        equal(frame.style.getPropertyValue('--run-w'), `${usual}px`);
         ok(!frame.classList.contains('folded'), 'a 1,920 px window keeps the sidebar beside it');
         showSite(undefined);
         await settle(80);
@@ -750,11 +752,11 @@ check('shell: the browser opens at 60% of the work area and the running list at 
         equal(stored.panes.browser, undefined);
         openBrowser();
         await settle(80);
-        equal(grip().getAttribute('aria-valuenow'), '994', 'the browser is untouched');
+        equal(grip().getAttribute('aria-valuenow'), String(usual), 'the browser is untouched');
         // ... and a drag on the browser is the browser's only.
         grip().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
         stored = JSON.parse(localStorage.getItem('faber.layout')!);
-        equal(stored.panes.browser, 978);
+        equal(stored.panes.browser, usual - 16);
         equal(stored.panes.list, 544);
         showSite(undefined);
         await settle(80);
@@ -764,7 +766,7 @@ check('shell: the browser opens at 60% of the work area and the running list at 
         await settle(80);
         grip().dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
         await settle(450);
-        equal(grip().getAttribute('aria-valuenow'), '994');
+        equal(grip().getAttribute('aria-valuenow'), String(usual));
         stored = JSON.parse(localStorage.getItem('faber.layout')!);
         equal(stored.panes.browser, undefined);
         equal(stored.panes.list, 544);
@@ -810,7 +812,7 @@ check('shell: a wide view that would squeeze the stage folds the sidebar away un
         ok(frame.classList.contains('folded'), 'the sidebar folds away');
         ok(side.inert && side.getAttribute('aria-hidden') === 'true', 'and cannot be reached while it is');
         equal(firstTrack(frame), 0, 'and takes no room');
-        equal(root.querySelector<HTMLElement>('.runcol .grip.run')!.getAttribute('aria-valuenow'), String(Math.round(0.6 * 1440)), '60% of the whole window now');
+        equal(root.querySelector<HTMLElement>('.runcol .grip.run')!.getAttribute('aria-valuenow'), String(Math.round(PANE_SHARE * 1440)), 'its share of the whole window now');
         equal(localStorage.getItem('faber.layout'), null, 'the fold is not stored');
         showSite(undefined);
         await settle(100);

@@ -82,8 +82,10 @@ fn peak_memory(ctx: &mut Ctx) -> Result {
       const root = document.querySelector('.main');
       window.__reviewNodes = { live: root.querySelectorAll('*').length, peak: 0, done: false };
       let turns = 0;
+      // Docked, the run button gives way to the column's tabs and its close button (board 5-15).
+      const toggle = () => document.querySelector('.run-btn') ?? document.querySelector('.dock-close');
       const timer = setInterval(() => {
-        document.querySelector('.run-btn').click();
+        toggle().click();
         if (++turns === 60) { clearInterval(timer); setTimeout(() => window.__reviewNodes.done = true, 300); }
       }, 50);
       const sample = () => {
@@ -136,9 +138,7 @@ fn focus_ring(ctx: &mut Ctx) -> Result {
 
 fn natural_motion(ctx: &mut Ctx) -> Result {
     let mut app = large_thread(ctx, false)?;
-    app.page.eval(
-        "document.querySelector('.run-btn').getAttribute('aria-expanded') === 'true' && document.querySelector('.run-btn').click()",
-    )?;
+    app.page.eval("document.querySelector('.runcol') && document.querySelector('.dock-close').click()")?;
     pause(0.4);
     // docs/design/looks.md: the running column slides over its direction's timing token; the stage takes its new width in
     // one step, so the answer is laid out once instead of on every frame, and its text is never stretched.
@@ -146,7 +146,7 @@ fn natural_motion(ctx: &mut Ctx) -> Result {
         let samples = app.page.eval(r#"new Promise((resolve, reject) => {
           const thread = document.querySelector('.thread');
           const main = document.querySelector('.main');
-          const opening = document.querySelector('.run-btn').getAttribute('aria-expanded') !== 'true';
+          const opening = !document.querySelector('.runcol');
           const token = getComputedStyle(main).getPropertyValue(opening ? '--dur-move' : '--dur-exit').trim();
           const configured = parseFloat(token) * (token.endsWith('ms') ? 1 : token.endsWith('s') ? 1000 : 1);
           if (!(configured > 0)) throw new Error('the column timing token must be positive');
@@ -169,7 +169,8 @@ fn natural_motion(ctx: &mut Ctx) -> Result {
               duration = slide?.effect.getComputedTiming().duration;
             }
           };
-          sample(performance.now()); document.querySelector('.run-btn').click();
+          // Docked, the run button gives way to the column's tabs and its close button (board 5-15).
+          sample(performance.now()); document.querySelector(opening ? '.run-btn' : '.dock-close').click();
           const started = performance.now();
           const frame = now => { try { sample(now); if (now - started < 400) requestAnimationFrame(frame); else resolve({samples, expected, duration, opening}); } catch (error) { reject(error); } };
           requestAnimationFrame(frame);

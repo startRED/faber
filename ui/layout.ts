@@ -33,8 +33,8 @@ export function createWidth(): Accessor<Width> {
 // window that shrinks after a drag is right before any script runs.
 export type Edge = 'side' | 'run';
 /** What the right column shows. Each kind has its own usual width and its own stored drag (docs/design/layout.md). */
-export type Kind = 'list' | 'browser' | 'changes' | 'visual' | 'file' | 'aside';
-export const KINDS: readonly Kind[] = ['list', 'browser', 'changes', 'visual', 'file', 'aside'];
+export type Kind = 'list' | 'browser' | 'changes' | 'terminal' | 'pr' | 'visual' | 'file' | 'aside';
+export const KINDS: readonly Kind[] = ['list', 'browser', 'changes', 'terminal', 'pr', 'visual', 'file', 'aside'];
 export interface Widths {
   side: number;
   /** A kind is absent until the person drags the column while it shows that kind: then it follows the window (`paneUsual`). */
@@ -71,7 +71,7 @@ export const fit = (px: number, { min, max }: Limits) => Math.round(Math.max(min
 export const autoRun = (win: number, side: number) => fit(win - side - READING - 40, { min: 360, max: RUN_USUAL });
 
 /** The share of the work area that a page, a diff, a visual answer or a file opens at. */
-export const PANE_SHARE = 0.6;
+export const PANE_SHARE = 0.64;
 /** A quick question reads well at this width. */
 export const ASIDE_USUAL = 420;
 /** The stage keeps at least this much when a wide view opens; under it the sidebar folds away until the view closes. */

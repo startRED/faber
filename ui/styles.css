@@ -582,7 +582,7 @@ svg.i.sm { width: 14px; height: 14px; }
 .commit-box .field { max-width: none; }
 .commit-error { margin: 0; color: var(--danger); }
 .commit-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.change-view { min-width: 0; }
+.change-pane, .change-view { min-width: 0; }
 .change-patch.windowed { overflow-anchor: none; }
 .change-patch.windowed .patch-line { height: 1.5em; line-height: 1.5em; }
 .change-view-path { margin: 0 0 8px; color: var(--ink); font: var(--fs-xs) var(--font-mono); overflow-wrap: anywhere; }
@@ -3083,6 +3083,83 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .request-work-files { margin: 0; padding-left: 1.25rem; }
 .request-work-files p { margin: 4px 0 0; }
 .request-work-files .btn { max-width: 100%; height: auto; min-height: var(--h-md); white-space: normal; overflow-wrap: anywhere; }
+
+/* Mudanças in the dock (board 5-19): the file list beside the diff, the diff header with its comparison and its more menu,
+   and the commit footer with the local commit and the send to GitHub, as drawn. */
+.dock-panel .changes-split[data-wide] .changes-split-in { grid-template-columns: 345px minmax(0, 1fr); gap: 0; }
+.dock-panel .change-side { gap: 8px; padding: 8px; border-right: 1px solid var(--line); }
+.dock-panel .change-included { display: grid; gap: 2px; padding: 2px 4px 4px; }
+.dock-panel .change-included p { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.dock-panel .change-included p:first-child { color: var(--ink); font-weight: 500; }
+.dock-panel .change-included .delta { font-weight: 400; }
+.dock-panel .change-row { padding: 8px; border-radius: 6px; }
+.dock-panel .change-list li[aria-current] { background: var(--s3); }
+.dock-panel .change-pane { display: grid; align-content: start; min-width: 0; }
+.dock-panel .change-view-head { display: flex; align-items: center; gap: 10px; min-height: var(--h-lg); padding: 0 12px; border-bottom: 1px solid var(--line); }
+.dock-panel .change-view-head > svg { color: var(--ink-3); flex: none; }
+.dock-panel .change-view-head .change-view-path { flex: 1; min-width: 0; margin: 0; color: var(--ink); font: 500 var(--fs-ui) var(--font-data); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-panel .change-compare { display: inline-flex; flex: none; gap: 2px; margin: 0; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--s1); }
+.dock-panel .change-compare legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.dock-panel .change-compare label { position: relative; display: inline-flex; align-items: center; height: var(--h-sm); padding: 0 12px; border-radius: 7px; color: var(--ink-3); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; }
+.dock-panel .change-compare label input { position: absolute; inset: 0; margin: 0; opacity: 0; }
+.dock-panel .change-compare label:has(input:checked) { background: var(--s3); color: var(--ink); }
+.dock-panel .change-compare label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dock-panel .change-more { position: relative; flex: none; }
+.dock-panel .change-menu { position: absolute; inset-inline-end: 0; top: calc(100% + 6px); z-index: 5; display: grid; min-width: 260px; gap: 2px; padding: 6px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--s2); box-shadow: var(--lift-shadow); }
+.dock-panel .change-menu button { height: var(--h-md); padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; font-size: var(--fs-ui); text-align: start; }
+.dock-panel .change-menu button:hover:not(:disabled), .dock-panel .change-menu button:focus-visible { background: var(--s3); }
+.dock-panel .change-menu button:disabled { color: var(--ink-3); }
+.dock-panel .change-view > .side-meta, .dock-panel .change-view > .change-patch { margin-inline: 12px; }
+.dock-panel .change-patch { font-size: var(--fs-sm); }
+.dock-panel .numbered-patch .patch-line { line-height: 1.8; }
+.dock-panel .commit-foot { flex: none; margin: 0; padding: 12px 14px; border-top: 1px solid var(--line); background: var(--s1); }
+.dock-panel .commit-head h3 { font-size: var(--fs-ui); font-weight: 500; color: var(--ink); }
+.dock-panel .commit-ai { padding: 0; border-radius: 0; background: none; color: var(--ink-2); font-size: var(--fs-sm); }
+.dock-panel .commit-message { display: grid; gap: 5px; padding: 11px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg); }
+.dock-panel .commit-subject, .dock-panel .commit-body { width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; outline: none; }
+.dock-panel .commit-subject { font-size: var(--fs-body); font-weight: 500; }
+.dock-panel .commit-body { color: var(--ink-2); font-size: var(--fs-body); resize: none; }
+.dock-panel .commit-actions { align-items: flex-end; padding-top: 12px; border-top: 1px solid var(--line-2); }
+.dock-panel .commit-local, .dock-panel .commit-github { display: grid; gap: 7px; min-width: 0; }
+.dock-panel .commit-github { justify-items: end; text-align: end; }
+.dock-panel .commit-local h4, .dock-panel .commit-github h4 { margin: 0; color: var(--ink); font-size: var(--fs-ui); font-weight: 500; }
+.dock-panel .commit-local .side-meta, .dock-panel .commit-github .side-meta { margin: 0; font-size: var(--fs-body); color: var(--ink-2); }
+.dock-panel .commit-github code { font: inherit; font-family: var(--font-data); }
+.dock-panel .commit-actions .btn { height: var(--h-md); padding: 0 12px; border-radius: 8px; font-size: var(--fs-body); }
+.dock-panel .commit-local .btn { justify-self: start; border: 1px solid var(--line-3); background: none; color: var(--ink); }
+.dock-panel .commit-github .btn { justify-self: end; gap: 7px; }
+.dock-panel .commit-github kbd { margin-inline-start: 6px; padding: 2px 6px; border-radius: 5px; background: color-mix(in srgb, var(--bg) 10%, transparent); font: var(--fs-cap) var(--font-data); }
+
+/* Mudanças fills the dock: the list and the diff scroll side by side, the commit footer stays at the foot (board 5-19). */
+.dock-panel .rc-body.changes-view { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
+.dock-panel .changes-split { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.dock-panel .changes-split-in { flex: 1 1 auto; min-height: 0; }
+.dock-panel .changes-split[data-wide] .changes-split-in { height: 100%; }
+.dock-panel .change-side { min-height: 0; overflow: auto; align-content: start; }
+.dock-panel .change-list { max-height: none; }
+.dock-panel .change-pane { min-height: 0; overflow: auto; }
+
+/* The Terminal tab in the dock (board 5-16): the runs in a 220 px column on the left, the chosen run's header and output on the
+   right. */
+.dock-panel .rc-body.terminal-view { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0; height: 100%; padding: 0; }
+.dock-panel .term-list { align-content: start; height: 100%; padding: 8px; border-right: 1px solid var(--line); }
+.dock-panel .term-label { height: var(--h-sm); margin: 0; padding: 0 10px; display: flex; align-items: center; color: var(--ink-3); font-size: var(--fs-label); font-weight: 500; }
+.dock-panel .term-label-gap { margin-top: 6px; }
+.dock-panel .term-run { min-height: var(--h-xl); padding: 0 10px; border-radius: 8px; }
+.dock-panel .term-run.on { background: var(--s3); }
+.dock-panel .term-run-text b { font-size: var(--fs-ui); font-weight: 500; }
+.dock-panel .term-run-text .side-meta { font-size: var(--fs-sm); }
+.dock-panel .term-detail { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; gap: 0; min-height: 0; }
+.dock-panel .term-head { min-height: var(--h-xl); padding: 0 10px 0 14px; flex-wrap: nowrap; align-items: center; border-bottom: 1px solid var(--line); }
+.dock-panel .term-head-text { gap: 3px; }
+.dock-panel .term-head-text code { font-size: var(--fs-ui); font-weight: 500; color: var(--ink); }
+.dock-panel .term-head-text .side-meta { font-size: var(--fs-sm); color: var(--ink-2); }
+.dock-panel .term-head .btn { height: var(--h-sm); }
+.dock-panel .term-output { max-height: none; height: 100%; margin: 0; padding: 14px 16px; border: 0; border-radius: 0; background: var(--bg); font-size: var(--fs-ui); line-height: 1.4; color: var(--ink-2); }
+.dock-panel .term-open { height: var(--h-sm); justify-content: center; border: 1px solid var(--line-3); background: none; border-radius: 8px; }
+
+/* A stage button the dock stands in for is kept mounted (so focus stays on it) and hidden while the dock shows (board 5-15). */
+.topbar .stage-pane[hidden] { display: none; }
 
 /* Settings, boards 6-20 to 6-25 (spec/6-20.md): the list of sections, the 800 px page column and its rows. A list 272 wide
    (10 px each side plus the 8 px gap to the stage), groups 18 apart, rows 34 tall; on the page 32 between groups, rows 48 tall,

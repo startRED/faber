@@ -93,9 +93,9 @@ fn interrupt_width(ctx: &mut Ctx) -> Result {
           };
           let postClickFrame=0,finished=false;
           const click=event=>{
-            const subject=event.target?.closest?.('.pane-aside,.pane-site,.site-head button');
+            const subject=event.target?.closest?.('.pane-aside,.pane-site,#dock-tab-browser,.site-head button');
             record('click',{trusted:event.isTrusted,subject:subject?.className ?? null});
-            if(!subject?.matches('.pane-site'))return;
+            if(!subject?.matches('.pane-site,#dock-tab-browser'))return;
             cancelAnimationFrame(postClickFrame);
             postClickFrame=requestAnimationFrame(()=>{
               if(finished)return;
@@ -210,7 +210,8 @@ fn interrupt_width(ctx: &mut Ctx) -> Result {
             if width < 900 {
                 page.press("Control+Shift+B")?;
             } else {
-                page.click(&css(".pane-site"))?;
+                // Docked beside the stage, the column's Browser tab stands for the topbar button (board 5-15).
+                page.click(&css(".pane-site:not([hidden]), #dock-tab-browser"))?;
             }
             // A screen that draws no frame after the click can run no transition: say that, instead of waiting 15 s for one.
             let framed = page.eval("new Promise(resolve=>{const late=setTimeout(()=>resolve(false),2000);requestAnimationFrame(()=>{clearTimeout(late);resolve(true);});})")?;

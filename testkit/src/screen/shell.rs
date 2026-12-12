@@ -384,7 +384,8 @@ fn opens_by_itself(ctx: &mut Ctx) -> Result {
     ensure(seen["modal"].is_null(), || "a column that opens by itself is not a dialog".to_string())?;
     ensure(seen["focusIn"] == false, || "a column that opens by itself does not take focus".to_string())?;
     page.wait_visible(&css(".runcol .ask").has_text("a.txt"))?;
-    page.wait_visible(&css(".run-btn.need"))?;
+    // Docked, the run button gives way to the column's tabs (board 5-15): the Running tab is the amber one.
+    page.wait_visible(&css("#dock-tab-running.need"))?;
     // The row that waits names its vendor, like every other row.
     page.wait_visible(&css(".runcol .ri.need .vm").has_text("Claude"))?;
     let diagnosis = css(".runcol .run-diagnosis");
@@ -413,9 +414,6 @@ fn opens_by_itself(ctx: &mut Ctx) -> Result {
     page.click(&summary)?;
     page.wait_gone(&reason_line)?;
     page.cdp.call("Emulation.clearDeviceMetricsOverride", json!({}))?;
-    let words = page.text_with("run.needs", &json!({ "n": 1 }), None)?;
-    let button = page.inner_text(&css(".run-btn"))?;
-    ensure(button.contains(&words), || format!("the amber button should say {words:?}: {button:?}"))?;
     // A question with a long path stays inside the reading column and the stage, beside the docked column.
     let inside = page.eval("(() => { const stage = document.querySelector('.main').getBoundingClientRect().right; return [...document.querySelectorAll('article .ask, article .step-line, article .steps-head')].every((e) => e.getBoundingClientRect().right <= stage + 0.5); })()")?;
     same(inside.as_bool(), Some(true), "the card and the step rows stay inside the stage")?;
@@ -428,6 +426,9 @@ fn opens_by_itself(ctx: &mut Ctx) -> Result {
     pause(2.0);
     ensure(!page.is_visible(&column)?, || "the column opened again for the same question".to_string())?;
     ensure(page.is_visible(&css(".run-btn.need"))?, || "the button should stay amber while a question waits".to_string())?;
+    let words = page.text_with("run.needs", &json!({ "n": 1 }), None)?;
+    let button = page.inner_text(&css(".run-btn"))?;
+    ensure(button.contains(&words), || format!("the amber button should say {words:?}: {button:?}"))?;
     // The button brings it back, and the card there answers the question; the card in the thread goes with it.
     run_button(page)?;
     page.wait_visible(&column)?;
@@ -456,7 +457,8 @@ fn opens_at_load(ctx: &mut Ctx) -> Result {
     ask_two_writes(page)?;
     page.wait_visible(&css(".runcol .ask").has_text("a.txt"))?;
     page.reload()?;
-    page.wait_visible(&css(".run-btn.need"))?;
+    // Amber at once: the run button, or the Running tab once the column has docked beside the stage (board 5-15).
+    page.wait_visible(&css(".run-btn.need, #dock-tab-running.need"))?;
     page.wait_visible(&css(".runcol .ask").has_text("a.txt"))?;
     // Closed by the user, it stays closed for the same question.
     let close = page.named("button", "run.close")?;
@@ -797,11 +799,15 @@ fn keeps_focus_in_dialogs(ctx: &mut Ctx) -> Result {
     page.wait_for("focus to move into the column", "!!document.activeElement.closest('.runcol')")?;
     same(page.attr(&css(".runcol"), "aria-modal")?, Some("true".to_string()), "the column opened from the keyboard is modal")?;
     tab_stays_in(page, "column", "1000, the running column")?;
-    // The window widens: the column sits beside the stage and is no longer a dialog, and focus is on the run button
-    // (the top bar works again). Narrowing makes it a dialog again and focus goes in.
+    // The window widens: the column docks beside the stage and is no longer a dialog. Docked, its tabs stand where the run
+    // button was (board 5-15), so focus is on the selected tab. Narrowing makes it a dialog again and focus goes in.
     set_size(page, 1440, 900)?;
     page.wait_visible(&css(".shell > .runcol"))?;
-    page.wait_for("focus to go to the run button", "document.activeElement.classList.contains('run-btn')")?;
+    same(page.attr(&css(".runcol"), "aria-modal")?, None, "the docked column is no dialog")?;
+    page.wait_for(
+        "focus to go to the docked column's selected tab",
+        "document.activeElement.matches('.shell > .runcol [role=tab][aria-selected=true]')",
+    )?;
     set_size(page, 1000, 700)?;
     page.wait_visible(&css(".work > .runcol"))?;
     page.wait_for("focus to go into the column", "!!document.activeElement.closest('.runcol')")?;

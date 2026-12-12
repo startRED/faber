@@ -1078,7 +1078,9 @@ fn text(ctx: &mut Ctx) -> Result {
         pause(0.5);
         scan(&mut app.page, &format!("{config}, running column"), &mut found)?;
         let page = &mut app.page;
-        click(page, ".run-btn")?;
+        // Docked, the run button gives way to the column's tabs (board 5-15): the shortcut closes it at every width.
+        toggle_running(page)?;
+        page.wait_gone(&css(".runcol"))?;
         page.press("Control+,")?;
         let general = page.named("heading", "set.general")?;
         page.wait_visible(&general)?;

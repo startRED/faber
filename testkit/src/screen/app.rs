@@ -1381,12 +1381,12 @@ fn commit_from_changes(ctx: &mut Ctx) -> Result {
     // c.txt (the last row) stays out of the commit.
     app.page.click(&css(".change-list li:nth-child(3) input.change-tick"))?;
     let two = app.page.text_with("changes.included", &json!({ "n": 2 }), None)?;
-    same(app.page.inner_text(&css(".commit-included"))?.contains(&two), true, "the footer counts the two ticked files")?;
-    let open = app.page.named("button", "commit.open")?;
-    app.page.click(&open)?;
-    let subject = css(".commit-box input.field");
+    same(app.page.inner_text(&css(".change-included"))?.contains(&two), true, "the list counts the two ticked files")?;
+    // Board 5-19: the box is always open; Ctrl+Enter is the GitHub send, so the local commit is its own button.
+    let save = app.page.named("button", "commit.save")?;
+    let subject = css(".commit-box input.commit-subject");
     app.page.fill(&subject, "fix: save two files")?;
-    app.page.press_on(&subject, "Control+Enter")?;
+    app.page.click(&save)?;
     app.page.wait_visible(&css(".commit-saved"))?;
     same(
         super::projects::git(&program, &copy, &["log", "-1", "--format=%s"])?,
@@ -1405,9 +1405,8 @@ fn commit_from_changes(ctx: &mut Ctx) -> Result {
     // The committed files leave the choice; the one left can be saved too, but the repository's own hook refuses first.
     app.page.wait_count(&ticks, 1)?;
     std::fs::write(repo.join(".git/hooks/pre-commit"), "#!/bin/sh\necho 'lint says no' >&2\nexit 1\n").map_err(|e| e.to_string())?;
-    app.page.click(&open)?;
     app.page.fill(&subject, "fix: the last file")?;
-    app.page.press_on(&subject, "Control+Enter")?;
+    app.page.click(&save)?;
     app.page.wait_visible(&css(".commit-error"))?;
     same(app.page.inner_text(&css(".commit-error"))?.contains("lint says no"), true, "the hook's own words reach the person")?;
     same(
@@ -1416,7 +1415,7 @@ fn commit_from_changes(ctx: &mut Ctx) -> Result {
         "a refused hook makes no commit",
     )?;
     std::fs::remove_file(repo.join(".git/hooks/pre-commit")).map_err(|e| e.to_string())?;
-    app.page.press_on(&subject, "Control+Enter")?;
+    app.page.click(&save)?;
     app.page.wait_visible(&css(".commit-saved"))?;
     app.page.wait_count(&ticks, 0)?;
     same(super::projects::git(&program, &copy, &["status", "--porcelain"])?, String::new(), "everything is saved")?;
@@ -2085,8 +2084,10 @@ fn reviews_change(ctx: &mut Ctx) -> Result {
         ("changes.reviewSecurity", "The changed path accepts untrusted input.", "for bugs and security issues."),
     ] {
         page.click(&css(".topbar .pane-changes"))?;
-        page.wait_count(&css(".changes-review button"), 2)?;
-        let review = page.named("button", key)?.exact();
+        // Board 5-19: the review actions live in the diff header's "more" menu.
+        page.click(&css(".change-more .iconbtn"))?;
+        page.wait_count(&css(".change-menu [role=menuitem]"), 2)?;
+        let review = page.named("menuitem", key)?.exact();
         page.click(&review)?;
         page.wait_gone(&css(".changes-view"))?;
         page.wait_for(

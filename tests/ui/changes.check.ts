@@ -9,6 +9,13 @@ import { t, useLanguage } from '../../ui/i18n.ts';
 import recorded from '../fixtures/conversation-changes.json';
 import { check, deepEqual, equal, ok } from './check.ts';
 
+/** Opens the diff header's more menu and returns its review buttons (board 5-19: no review sits in the header). */
+const reviewButtons = async (host: HTMLElement) => {
+  host.querySelector<HTMLButtonElement>('.change-more > button')?.click();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  return [...host.querySelectorAll<HTMLButtonElement>('.change-menu button')];
+};
+
 const look = {
   vars: {}, scheme: 'dark', motion: 'none', checks: [], notices: [], effects: { ambient: false, texture: false, glow: false },
   appearance: { base: 'sala', ground: 'sala', accent: '#ffffff', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects: { ambient: false, texture: false, glow: false } },
@@ -49,12 +56,12 @@ check('review change: both requests use the conversation send path while idle or
         host.querySelector<HTMLButtonElement>('.run-btn')!.click();
         await settle();
         for (const security of [false, true]) {
-          host.querySelector<HTMLButtonElement>('.pane-changes')!.click();
+          (host.querySelector<HTMLButtonElement>('.pane-changes') ?? host.querySelector<HTMLButtonElement>('#dock-tab-changes'))!.click();
           await settle();
-          const buttons = host.querySelectorAll<HTMLButtonElement>('.changes-review button');
-          equal(buttons.length, 2, 'the changes head offers both reviews');
-          equal(buttons[0]!.textContent, 'Review');
-          equal(buttons[1]!.textContent, 'Review with security');
+          const buttons = await reviewButtons(host);
+          equal(buttons.length, 2, 'the diff menu offers both reviews');
+          equal(buttons[0]!.textContent, t('changes.review'));
+          equal(buttons[1]!.textContent, t('changes.reviewSecurity'));
           buttons[security ? 1 : 0]!.click();
           await settle();
           ok(sent, 'a review calls the same api.send as the composer');
@@ -74,7 +81,7 @@ check('review change: both requests use the conversation send path while idle or
         hear({ type: 'message', conversationId: c.id, message: { id: 'chat-answer', role: 'assistant', text: 'Done.', at: Date.now(), status: 'done' } });
         await settle();
         equal(host.querySelector('.pane-changes'), null);
-        equal(host.querySelector('.changes-review'), null);
+        equal(host.querySelector('.change-more'), null);
       } finally { dispose(); host.remove(); }
     }
   } finally {
@@ -123,9 +130,9 @@ check('review change: switching conversations hides both review buttons before t
     await settle();
     host.querySelector<HTMLButtonElement>('.run-btn')!.click();
     await settle();
-    host.querySelector<HTMLButtonElement>('.pane-changes')!.click();
+    (host.querySelector<HTMLButtonElement>('.pane-changes') ?? host.querySelector<HTMLButtonElement>('#dock-tab-changes'))!.click();
     await settle();
-    const buttons = [...host.querySelectorAll<HTMLButtonElement>('.changes-review button')];
+    const buttons = await reviewButtons(host);
     equal(buttons.length, 2, 'both reviews are available for the loaded conversation');
     const row = [...host.querySelectorAll<HTMLButtonElement>('.side .item')].find((button) => button.textContent?.includes(next.title));
     ok(row, 'the second conversation is selectable in the sidebar at desktop width');
@@ -137,10 +144,10 @@ check('review change: switching conversations hides both review buttons before t
     for (const button of buttons) button.click();
     await settle();
     deepEqual(sent, [], 'no review reaches either conversation during the switch');
-    equal(host.querySelector('.changes-review'), null, 'no review buttons remain while the conversation loads');
+    equal(host.querySelector('.change-more'), null, 'no review buttons remain while the conversation loads');
     finishOpen(next);
     await settle();
-    equal(host.querySelector('.changes-review'), null, 'the old changes view cannot review the newly opened conversation');
+    equal(host.querySelector('.change-more'), null, 'the old changes view cannot review the newly opened conversation');
     deepEqual(sent, []);
   } finally {
     finishOpen(next);
@@ -163,13 +170,13 @@ check('review change: no changed files means no review buttons, including an inc
     onReview: () => { sent = true; }, onBack: () => {}, onClose: () => {},
   }), host);
   try {
-    equal(host.querySelector('.changes-review'), null);
+    equal(host.querySelector('.change-more'), null);
     setIncomplete(true);
-    equal(host.querySelector('.changes-review'), null);
+    equal(host.querySelector('.change-more'), null);
     setFiles(recorded.changes as FileChange[]);
-    equal(host.querySelectorAll('.changes-review button').length, 2, 'the guard is exercised with a real callback');
+    equal((await reviewButtons(host)).length, 2, 'the guard is exercised with a real callback');
     setFiles([]);
-    equal(host.querySelector('.changes-review'), null, 'the buttons disappear if changes go away');
+    equal(host.querySelector('.change-more'), null, 'the menu disappears if changes go away');
     equal(sent, false);
   } finally { dispose(); host.remove(); }
 });

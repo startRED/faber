@@ -97,6 +97,56 @@ fn repo(git_cli: &str, at: &Path, files: &[(&str, &str)]) -> Result {
     Ok(())
 }
 
+/// The files of the project as `main` has them before "Login com Google" (board 5-19): the screen's lines 1 to 63 are
+/// the ones the board's diff shows, with the button at 41 to 43, and the locale and check files it counts.
+struct LoginBase {
+    login: String,
+    en: String,
+    pt: String,
+    check: String,
+}
+
+fn login_base() -> LoginBase {
+    let mut lines: Vec<String> = (1..=36).map(|i| format!("// login screen, part {i}")).collect();
+    lines.push("export function Login() {".into());
+    lines.push("  const { t } = useI18n();".into());
+    lines.push("  return (".into());
+    lines.push("    <Card>".into());
+    lines.push("      <Button onClick={signIn}>".into());
+    lines.push("        {t('login.enter')}".into());
+    lines.push("      </Button>".into());
+    lines.extend((44..=60).map(|i| format!("      <span>note {i}</span>")));
+    lines.extend(["    </Card>", "  );", "}"].map(String::from));
+    let text = |n: usize, tag: &str| (1..=n).map(|i| format!("// {tag} {i}\n")).collect::<String>();
+    LoginBase { login: lines.join("\n") + "\n", en: text(20, "en"), pt: text(20, "pt"), check: text(22, "check") }
+}
+
+/// The uncommitted state of the copy: Login.tsx with the button swapped and the e-mail login added (+4 −2 in the drawn hunks),
+/// a new auth file, nine lines added to each locale and the check file rewritten to 13 lines.
+fn login_changes(base: &LoginBase) -> Vec<(&'static str, String)> {
+    let mut lines: Vec<String> = base.login.lines().map(String::from).collect();
+    // Lines 41 to 43 (the old button) become the Google button; the e-mail login follows the card's last row.
+    lines.splice(
+        40..42,
+        [
+            "      <Button className=\"cta\" onClick={signInWithGoogle}>".to_string(),
+            "        <GoogleMark />".to_string(),
+            "        {t('login.google')}".to_string(),
+        ],
+    );
+    let card = lines.iter().position(|l| l == "    </Card>").unwrap_or(lines.len());
+    lines.insert(card, "      <EmailLogin />".into());
+    let grow = |text: &str| text.to_string() + &(1..=9).map(|i| format!("// added {i}\n")).collect::<String>();
+    let auth: String = (1..=41).map(|i| format!("// google sign-in, part {i}\n")).collect();
+    vec![
+        ("ui/Login.tsx", lines.join("\n") + "\n"),
+        ("ui/auth/google.ts", auth),
+        ("ui/locales/en.ts", grow(&base.en)),
+        ("ui/locales/pt-BR.ts", grow(&base.pt)),
+        ("tests/ui/login.check.ts", (1..=13).map(|i| format!("// new check {i}\n")).collect()),
+    ]
+}
+
 fn write_json(path: &Path, value: &impl serde::Serialize) -> Result {
     std::fs::write(path, serde_json::to_vec(value).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -111,13 +161,17 @@ fn boards(ctx: &Ctx, lang: &str) -> Result<PathBuf> {
     )?;
     let git_cli = git_program()?;
     let padaria = ctx.sb.sandbox.join("padaria");
+    let base = login_base();
     repo(
         &git_cli,
         &padaria,
         &[
             ("package.json", "{ \"name\": \"padaria\", \"private\": true }\n"),
-            ("ui/Login.tsx", "export function Login() {\n  return null;\n}\n"),
+            ("ui/Login.tsx", base.login.as_str()),
             ("ui/Cart.tsx", "export function Cart() {\n  return null;\n}\n"),
+            ("ui/locales/en.ts", base.en.as_str()),
+            ("ui/locales/pt-BR.ts", base.pt.as_str()),
+            ("tests/ui/login.check.ts", base.check.as_str()),
         ],
     )?;
     // "2 arquivos com mudanças locais" in the original project.
@@ -128,6 +182,12 @@ fn boards(ctx: &Ctx, lang: &str) -> Result<PathBuf> {
     std::fs::create_dir_all(&copies).map_err(|e| e.to_string())?;
     let login_copy = copies.join("p-login");
     git(&git_cli, &padaria, &["worktree", "add", "-b", "faber/login-google", &login_copy.to_string_lossy(), "main"])?;
+    // The five uncommitted files of board 5-19 ("Incluídos no commit · 5 arquivos"), written into the copy.
+    for (name, body) in login_changes(&base) {
+        let path = login_copy.join(name);
+        std::fs::create_dir_all(path.parent().ok_or("no parent")?).map_err(|e| e.to_string())?;
+        std::fs::write(&path, body).map_err(|e| e.to_string())?;
+    }
     let loja = ctx.sb.sandbox.join("loja-da-ana");
     repo(&git_cli, &loja, &[("package.json", "{ \"name\": \"loja-da-ana\", \"private\": true }\n")])?;
     let projects = [
