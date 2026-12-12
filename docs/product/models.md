@@ -33,7 +33,7 @@ name. Auto aims to pick a model that does the task well, without waste and quick
 - Antigravity uses weighted US$ per Intelligence Index task at standard API rates; Gemini 4 Argon left on 2026-11-30.
   [Benchmark details](cache-router.md#antigravity-benchmark-profiles).
 - Profiles use 2026-11-10 Artificial Analysis runs republished by [Slopalytics](https://slopalytics.com/). Fields are
-  intelligence, coding, seconds and US$ per task. GPT-6.2 is estimated. Auto excludes max, Fable xhigh and Luna xhigh.
+  intelligence, coding, seconds and US$ per task. GPT-6.2 and GPT-6.3 are estimated. Auto excludes max, Fable xhigh and Luna xhigh.
   Fable low is removed: its maker starts at medium/high and measured Opus high ahead for less per solved task.
   Luna high is added (21/13, 336 s, US$0.073), the Luna-only fallback. The router stays at medium.
   The table later moves to the live manifest and Faber's scoreboard.
