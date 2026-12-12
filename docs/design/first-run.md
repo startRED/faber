@@ -52,9 +52,10 @@ How the first run's one screen and the tutorial look and behave. The Settings sc
   Its entrance starts after the anchor has been measured, beside the element it explains; hidden initial coordinates
   never make the first card fly across the window (`tests/ui/motion.check.ts`).
   A ring and a pointer mark the real element the card is about (`data-tour`). When that element is missing or hidden, such
-  as the Projects button below 900 px, the card is centred. The cards for the running button are pinned: that button is in
-  the corner and is what they are about, so when the greeting is in the way they still sit under it with their pointer, at
-  every width from 720 px, instead of floating in the middle (`placeStep` in `ui/tour.ts`).
+  as the Projects button below 900 px, the card is centred. The cards for the running list point at its tray, the "Running"
+  button at the foot of the sidebar (`data-tour="run"`: a new chat has no top bar, board 2-04). They are pinned: they sit
+  above the tray or beside it with their pointer on it, and below 900 px, where the sidebar is behind its button, they are
+  centred (`placeStep` in `ui/tour.ts`).
 - The tutorial is modal: the shell is inert, focus starts on Next and stays on the card, and Esc skips. Finishing or
   skipping saves `tutorialDone: true` and gives focus back to where it was, or to the composer. It never reopens. If the
   save fails it still ends for that window and may show once more at the next launch.

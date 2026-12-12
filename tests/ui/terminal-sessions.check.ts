@@ -32,6 +32,9 @@ function home(terminal?: { list: (projectId: string) => Promise<CliSession[]>; o
       }),
     root,
   );
+  // The project's extras wait inside its "More" fold (board 2-05): open it the way the toggle event does.
+  const more = root.querySelector<HTMLDetailsElement>('details.home-more');
+  if (more) { more.open = true; more.dispatchEvent(new Event('toggle')); }
   return { root, done: () => (dispose(), root.remove()) };
 }
 

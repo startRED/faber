@@ -32,12 +32,29 @@ pub fn scenarios() -> Vec<Scenario> {
 
 fn composer_menus(ctx: &mut Ctx) -> Result {
     start_settings(ctx, "pt-BR")?;
+    // A project with one conversation: the home's recent list shows, and its "Open Projects" button is what the access menu
+    // must not cover (board 1-03 has no list on a first home, so this scenario needs a project conversation).
+    let folder = ctx.sb.data.join("demo");
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let projects = serde_json::json!([{ "id": "demo", "name": "Demo", "path": folder.to_string_lossy() }]);
+    std::fs::write(ctx.sb.data.join("projects.json"), projects.to_string()).map_err(|e| e.to_string())?;
+    let conversations = ctx.sb.data.join("conversations");
+    std::fs::create_dir_all(&conversations).map_err(|e| e.to_string())?;
+    let id = "5f1c0000-0000-4000-8000-0000000000d1";
+    let body = serde_json::json!({ "id": id, "title": "Project work", "area": "project", "projectId": "demo", "sessions": {}, "createdAt": 1, "updatedAt": 1, "messages": [] });
+    std::fs::write(conversations.join(format!("{id}.json")), body.to_string()).map_err(|e| e.to_string())?;
     let mut app = ctx.launch(claude_chat(ctx))?;
     composer_size(&mut app.page, 1440, 900)?;
     let chip = css(".composer .model-chip");
     let field = css(".composer textarea");
     app.page.wait_enabled(&chip)?;
     ctx.shot(&mut app, "composer-home-1440")?;
+    // The home composer shows the board's placeholder only: no rotating hint or typing bar.
+    same(
+        app.page.eval("!!document.querySelector('.composer .idle-box')")?.as_bool(),
+        Some(false),
+        "the home composer has no rotating hint",
+    )?;
 
     app.page.press_on(&field, "Control+m")?;
     app.page.wait_visible(&css(".model-auto-note"))?;
@@ -50,11 +67,11 @@ fn composer_menus(ctx: &mut Ctx) -> Result {
     app.page.press("Escape")?;
     app.page.click(&css(".composer .permission-chip button"))?;
     wait_access(&mut app.page)?;
-    // The recent list under the field once drew its button over the open menu.
+    // The open menu is drawn over the home content beneath it: the point inside its top-left corner belongs to the menu.
     let on_top = app.page.eval(
-        "(() => { const m = document.querySelector('.composer .permission-chip .st-menu').getBoundingClientRect(); const b = document.querySelector('.home-resume > header .btn')?.getBoundingClientRect(); if (!b || b.top > m.bottom || b.bottom < m.top || b.left > m.right) return 'apart'; return !!document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2).closest('.st-menu'); })()",
+        "(() => { const m = document.querySelector('.composer .permission-chip .st-menu').getBoundingClientRect(); return !!document.elementFromPoint(m.left + 24, m.top + 24)?.closest('.st-menu'); })()",
     )?;
-    same(on_top.as_bool(), Some(true), "the access menu covers the recent list's button")?;
+    same(on_top.as_bool(), Some(true), "the access menu is drawn over the home content beneath it")?;
     ctx.shot(&mut app, "composer-access-1440")?;
     app.page.press("Escape")?;
 
@@ -71,7 +88,7 @@ fn composer_menus(ctx: &mut Ctx) -> Result {
     app.page.press("Escape")?;
     super::select_model(&mut app.page, "Claude Haiku")?;
     ctx.shot(&mut app, "composer-reply-1440")?;
-    let id = app.page.eval("window.__TAURI_INTERNALS__.invoke('state').then(s => s.conversations[0].id)")?;
+    let id = app.page.eval("window.__TAURI_INTERNALS__.invoke('state').then(s => s.conversations.find((c) => c.area === 'chat').id)")?;
     let id = id.as_str().ok_or("the chat has no saved id")?;
     let folder = ctx.sb.data.with_file_name("data-chat-work").join(id);
     std::fs::write(folder.join("recipe.md"), "Recipe").map_err(|err| err.to_string())?;

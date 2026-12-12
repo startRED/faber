@@ -1,8 +1,9 @@
 import { createComponent, createSignal } from 'solid-js';
 import { delegateEvents, render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
-import { type Choice, type Message, type Summary, type PermissionMode, type Vendor } from '../../ui/api.ts';
+import { type Choice, type Command, type Message, type Summary, type PermissionMode, type Vendor } from '../../ui/api.ts';
 import { Composer, type Draft, PermissionChip, StopAsk } from '../../ui/Composer.tsx';
+import { PALETTE_COMMANDS } from '../../ui/Palette.tsx';
 import { readAs } from '../../ui/attachments.ts';
 import { Sidebar } from '../../ui/Sidebar.tsx';
 import titleWords from '../../ui/locales/conversation-titles.json';
@@ -184,7 +185,8 @@ check('composer: access for this conversation shows four levels, the current one
         await frames(2);
         const last = options.at(-1)!.getBoundingClientRect();
         const bounds = menu.getBoundingClientRect();
-        ok(menu.scrollTop > 0 && last.top >= bounds.top && last.bottom <= bounds.bottom + 1, 'the active choice scrolls fully into a short menu');
+        const geo = JSON.stringify({ scrollTop: menu.scrollTop, scrollHeight: menu.scrollHeight, clientHeight: menu.clientHeight, maxHeight: menu.style.maxHeight, menuTop: bounds.top, menuBottom: bounds.bottom, lastTop: last.top, lastBottom: last.bottom, rows: options.map((o) => Math.round(o.getBoundingClientRect().height)), head: menu.querySelector('.st-menu-head') && getComputedStyle(menu.querySelector('.st-menu-head')!).position, foot: menu.querySelector('.st-menu-foot') && getComputedStyle(menu.querySelector('.st-menu-foot')!).position, viewport: innerHeight });
+        ok(menu.scrollTop > 0 && last.top >= bounds.top && last.bottom <= bounds.bottom + 1, `the active choice scrolls fully into a short menu ${geo}`);
         button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         equal(button.getAttribute('aria-expanded'), 'false');
         equal(mode(), 'plan', 'Escape keeps the current choice');
@@ -203,6 +205,7 @@ check('composer: access for this conversation shows four levels, the current one
         await frames(1);
         equal(root.querySelector('.access-confirm'), null, 'Escape keeps it as it was');
         equal(mode(), 'plan');
+        equal(document.activeElement, button, 'Escape on the confirmation returns focus to the access chip');
         button.click();
         await frames(2);
         root.querySelectorAll<HTMLElement>('[role="option"]')[3]!.click();
@@ -256,6 +259,97 @@ check('composer: a stored Accept edits stays listed while chosen, and Ctrl Shift
     ok(!press({ key: 'a', ctrlKey: true }), 'Ctrl A alone still selects text');
     const key = new KeyboardEvent('keydown', { key: 'A', ctrlKey: true, shiftKey: true });
     deepEqual((Object.keys(SHORTCUTS) as ShortcutId[]).filter((id) => id !== 'access' && pressed(key, id)), [], 'no other key takes it');
+  } finally { dispose(); root.remove(); }
+});
+
+check('composer: the Full access question gives focus back to the access chip however it ends', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const picks: PermissionMode[] = [];
+  const dispose = render(() => createComponent(PermissionChip, { mode: 'ask', onMode: (m) => { picks.push(m); }, onSettings: () => {}, defaultMode: 'ask' }), root);
+  try {
+    const chip = root.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+    for (const how of ['Escape', 'keep', 'yes'] as const) {
+      chip.click();
+      await frames(2);
+      root.querySelector<HTMLElement>('[role="option"][data-value="dontAsk"]')!.click();
+      await frames(2);
+      const question = root.querySelector<HTMLElement>('.access-confirm');
+      ok(question, `Full access asks first (${how})`);
+      ok(question.contains(document.activeElement), 'the question takes the focus');
+      if (how === 'Escape') question.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      else question.querySelector<HTMLButtonElement>(how === 'yes' ? 'button.stop' : 'button:not(.stop)')!.click();
+      await frames(2);
+      ok(!root.querySelector('.access-confirm'), `the question is gone (${how})`);
+      ok(document.activeElement === chip, `focus is back on the access chip, not on the page (${how})`);
+    }
+    deepEqual(picks, ['dontAsk'], 'only a yes changes the level');
+  } finally { dispose(); root.remove(); }
+});
+
+check('composer: choosing an access level while it saves puts focus back on the access chip when the save ends', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const [saving, setSaving] = createSignal(false);
+  const dispose = render(() => createComponent(PermissionChip, {
+    mode: 'ask', defaultMode: 'ask', onSettings: () => {},
+    // The save disables the chip until it answers, like the conversation's own setting does.
+    onMode: () => { setSaving(true); return new Promise<void>((done) => setTimeout(() => { setSaving(false); done(); }, 40)); },
+    get disabled() { return saving(); },
+  }), root);
+  try {
+    const chip = root.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+    chip.click();
+    await frames(2);
+    // A click on an option (not a control) leaves the focus on the page before the menu hands it back.
+    (document.activeElement as HTMLElement | null)?.blur();
+    root.querySelector<HTMLElement>('[role="option"]:not([data-value="ask"]):not([data-value="dontAsk"])')!.click();
+    await frames(2);
+    ok(chip.disabled, 'the chip waits for the save');
+    await new Promise((done) => setTimeout(done, 120));
+    await frames(2);
+    ok(!chip.disabled, 'and is ready again');
+    ok(document.activeElement === chip, 'focus is on the access chip, not on the page');
+    // Someone who moved on meanwhile is left where they are.
+    const elsewhere = document.createElement('input');
+    root.append(elsewhere);
+    chip.click();
+    await frames(2);
+    root.querySelector<HTMLElement>('[role="option"]:not([data-value="ask"]):not([data-value="dontAsk"])')!.click();
+    await frames(2);
+    elsewhere.focus();
+    await new Promise((done) => setTimeout(done, 120));
+    await frames(2);
+    ok(document.activeElement === elsewhere, 'focus the person moved to is kept');
+  } finally { dispose(); root.remove(); }
+});
+
+check('composer: the access menu closes when focus moves to another control, and a click on one of its options still lands', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const picks: PermissionMode[] = [];
+  const dispose = render(() => createComponent(PermissionChip, { mode: 'ask', defaultMode: 'ask', onSettings: () => {}, onMode: (m) => { picks.push(m); } }), root);
+  const elsewhere = document.createElement('input');
+  root.append(elsewhere);
+  try {
+    const chip = root.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+    chip.focus();
+    chip.click();
+    await frames(2);
+    equal(chip.getAttribute('aria-expanded'), 'true', 'the menu is open');
+    elsewhere.focus();
+    // The checks page may not hold the system's focus, and then the browser sends no focus events: send the one that a real move sends.
+    chip.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: elsewhere }));
+    await frames(2);
+    equal(chip.getAttribute('aria-expanded'), 'false', 'focus went to the box and took the menu with it');
+    chip.focus();
+    chip.click();
+    await frames(2);
+    // A click on an option leaves focus on nothing before it lands: the menu has to be there for it.
+    (document.activeElement as HTMLElement).blur();
+    root.querySelector<HTMLElement>('[role="option"]:not([data-value="ask"]):not([data-value="dontAsk"])')!.click();
+    await frames(2);
+    equal(picks.length, 1, 'the click on an option chose it');
   } finally { dispose(); root.remove(); }
 });
 
@@ -1209,4 +1303,47 @@ check('composer: attachment limits reject large and concurrent batches before re
     equal(sent?.text, 'Keep these words');
     equal(sent?.files.length, 3);
   } finally { FileReader.prototype.readAsDataURL = read; dispose(); root.remove(); }
+});
+
+check('composer: the command list footer opens the palette in command mode, by click and by keyboard', async () => {
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const root = document.createElement('div');
+  root.className = 'welcome-grid';
+  root.style.cssText = 'position:fixed;left:0;top:0;width:640px';
+  for (const [key, value] of Object.entries(themes.css.base)) root.style.setProperty(`--${key}`, value);
+  document.body.append(root);
+  let opened = 0;
+  const onOpen = () => { opened++; };
+  document.addEventListener(PALETTE_COMMANDS, onOpen);
+  const command = { vendor: 'claude', name: 'planejar', note: '' } as Command;
+  const dispose = render(() => createComponent(Composer, {
+    vendors: ['claude'], options: [], choice: { vendor: 'auto' }, busy: false, placeholder: 'Placeholder',
+    onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => {},
+    onCommands: () => Promise.resolve([command]),
+  }), root);
+  try {
+    await pause(30);
+    const field = root.querySelector('textarea')!;
+    const type = async (text: string) => {
+      field.value = text;
+      field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      await pause(300);
+    };
+    await type('/');
+    const foot = root.querySelector<HTMLButtonElement>('#mention-all');
+    ok(foot, 'the command list ends with its footer row');
+    equal(foot!.textContent?.trim(), t('composer.allCommands'), 'the footer names all commands');
+    foot!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    equal(opened, 1, 'a click on the footer opens the palette in command mode');
+    await type('/');
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    equal(root.querySelector('#mention-all')?.classList.contains('on'), true, 'the arrow key reaches the footer row');
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    equal(opened, 2, 'Enter on the footer opens the palette in command mode');
+    equal(root.querySelector('#mention-all'), null, 'the list closes behind it');
+  } finally {
+    document.removeEventListener(PALETTE_COMMANDS, onOpen);
+    dispose();
+    root.remove();
+  }
 });

@@ -24,10 +24,10 @@ pub(super) const CREATIVE_WORKLOG: [&str; 3] = [
 ];
 
 /// The six looks, as the screen lists them, with the effects each draws on the new conversation: the projector beam with
-/// its dust, the loom and the flow line. The loom needs a stage wider than 920 px and the flow line one wider than
-/// 1140 px, so that neither lies over the greeting; the stage is the window less the 288 px sidebar.
+/// its dust (not on Dark Room's homes, board 2-04), the loom and the flow line. The loom needs a stage wider than 920 px and
+/// the flow line one wider than 1140 px, so that neither lies over the greeting; the stage is the window less the 288 px sidebar.
 const LOOKS: [(&str, bool, bool, bool); 6] = [
-    ("sala", true, false, false),
+    ("sala", false, false, false),
     ("oficina", false, true, false),
     ("bancada", false, false, true),
     ("manha", false, false, false),
@@ -58,7 +58,7 @@ const S1: &str = r#"(() => {
     .map((e) => String(e.className || e.tagName));
   const hello = document.querySelector('.hello');
   const heading = !hello || parseFloat(getComputedStyle(hello).fontSize) <= innerWidth * 0.09 + 0.5;
-  return { page: document.documentElement.scrollWidth <= innerWidth, past, collide, heading, beam: drawn('.amb-beam'), dust: document.querySelectorAll('.amb-beam .dust i').length > 0, loom: drawn('.amb-loom'), flow: drawn('.amb-flow') };
+  return { page: document.documentElement.scrollWidth <= innerWidth, past, collide, heading, beam: drawn('.amb-beam'), dust: drawn('.amb-beam') && document.querySelectorAll('.amb-beam .dust i').length > 0, loom: drawn('.amb-loom'), flow: drawn('.amb-flow') };
 })()"#;
 
 /// The families the six looks draw with between them.
@@ -166,8 +166,9 @@ fn shows_the_name(ctx: &mut Ctx) -> Result {
     let launch = claude_chat(ctx);
     let mut app = ctx.launch(launch)?;
     let page = &mut app.page;
-    // The name left the sidebar footer: the home greets the person by it, and Settings, General, keeps it.
-    page.wait_visible(&css("h1.hello").has_text("Erick"))?;
+    // The name left the sidebar footer and the home title (board 2-04: the same words for everyone); Settings, General, keeps it.
+    page.wait_visible(&css("h1.hello").has_text("What shall we build today?"))?;
+    same(page.count(&css("h1.hello").has_text("Erick"))?, 0, "the home title names the person")?;
     same(page.count(&css(".side-foot .who"))?, 0, "the sidebar footer names the person")?;
     ctx.shot(&mut app, "sidebar-name")?;
     let page = &mut app.page;
@@ -220,14 +221,14 @@ fn shows_the_brand(ctx: &mut Ctx) -> Result {
     let page = &mut app.page;
     let title = page.named("heading", "empty.chatTitle")?;
     page.wait_visible(&title)?;
-    // The title bar: the drawing of the lockup, named Faber, 18 px tall, in the ink colour of the look.
-    let lockup = format!(
-        "(() => {{ const colour = {COLOUR_OF}; const s = document.querySelector('header.top .brand svg'); return {{ name: s.getAttribute('aria-label'), h: s.getBoundingClientRect().height, fill: getComputedStyle(s.querySelector('path')).fill, ink: colour('--ink') }}; }})()"
+    // The title bar: Curioso at 17 px in the ink colour of the look, and the word "Faber" beside him in the page's text (board 2-04).
+    let brand = format!(
+        "(() => {{ const colour = {COLOUR_OF}; const s = document.querySelector('header.top .brand svg'); return {{ word: document.querySelector('header.top .brand b').textContent, h: s.getBoundingClientRect().height, fill: getComputedStyle(s.querySelector('path')).fill, ink: colour('--ink') }}; }})()"
     );
-    let found = page.eval(&lockup)?;
-    same(found["name"].as_str(), Some("Faber"), "the lockup is named")?;
-    same(found["h"].as_f64(), Some(18.0), "the lockup's height")?;
-    same(found["fill"].as_str(), found["ink"].as_str(), "the lockup is drawn in ink")?;
+    let found = page.eval(&brand)?;
+    same(found["word"].as_str(), Some("Faber"), "the word beside Curioso in the title bar")?;
+    same(found["h"].as_f64(), Some(17.0), "Curioso's height in the title bar")?;
+    same(found["fill"].as_str(), found["ink"].as_str(), "Curioso is drawn in ink")?;
     // The new conversation has no Curioso.
     same(page.eval(&peeks())?["found"].as_array().map(Vec::len), Some(0), "drawings of Curioso on the new conversation")?;
     // The two empty states of the Projects area each have one, 64 px, in the third ink.
@@ -659,7 +660,7 @@ fn fits_every_look(ctx: &mut Ctx) -> Result {
             let (loom_room, flow_room) = (width >= 1200, width >= 1400);
             same(
                 (seen["beam"].as_bool(), seen["dust"].as_bool()),
-                (Some(beam), Some(true)),
+                (Some(beam), Some(beam)),
                 &format!("{at}: the projector beam and its dust"),
             )?;
             same(seen["loom"].as_bool(), Some(loom && loom_room), &format!("{at}: the loom"))?;
@@ -669,12 +670,12 @@ fn fits_every_look(ctx: &mut Ctx) -> Result {
             })?;
             ensure(seen["heading"] == true, || format!("{at}: the heading is wider than 9vw in its font size"))?;
             if width == 1100 {
-                // A suggestion fills the composer and sends nothing.
-                app.page.click(&css(".try button:nth-of-type(1)"))?;
+                // A draft typed in the composer stays there and sends nothing.
+                app.page.fill(&css(".composer textarea"), "A draft")?;
                 same(
                     app.page.eval("document.querySelector('.composer textarea').value.length > 0")?.as_bool(),
                     Some(true),
-                    &format!("{at}: the suggestion in the composer"),
+                    &format!("{at}: the draft in the composer"),
                 )?;
                 same(app.page.count(&css("article"))?, 0, &format!("{at}: nothing was sent"))?;
             }
@@ -985,10 +986,19 @@ fn idle_memory_with(ctx: &mut Ctx, reduce: bool) -> Result {
     )?;
     let title = app.page.named("heading", "empty.chatTitle")?;
     app.page.wait_visible(&title)?;
-    ensure(app.page.count(&css(".amb-beam .dust"))? == 1, || "the new conversation should show the dust".to_string())?;
-    // The memory below is only worth something while the dust really twinkles, and it stops with the window or its focus.
-    let states = "document.querySelector('.amb-beam .dust').dataset.live";
-    let grain = "document.querySelector('.amb-beam .dust i').style.opacity";
+    // Dark Room's new conversation is still, as the boards draw it (2-04): no beam and no dust. Workshop keeps its loom on the
+    // new conversation, so the moving part this scenario measures is the loom.
+    same(app.page.count(&css(".amb-beam .dust"))?, 0, "the Dark Room new conversation shows no dust")?;
+    open_appearance(&mut app.page)?;
+    pick_look(&mut app.page, "oficina")?;
+    back_to_chat(&mut app.page)?;
+    app.page
+        .cdp
+        .call("Emulation.setDeviceMetricsOverride", json!({ "width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": false }))?;
+    app.page.wait_for("the loom to be drawn", "getComputedStyle(document.querySelector('.amb-loom')).display !== 'none'")?;
+    // The memory below is only worth something while the loom really moves, and it stops with the window or its focus.
+    let states = "getComputedStyle(document.querySelector('.loom-shuttle')).animationPlayState";
+    let place = "document.querySelector('.loom-shuttle').getBoundingClientRect().x";
     let hide = |page: &mut Page, on: bool| {
         page.eval(&format!(
             "(() => {{ Object.defineProperty(document, 'hidden', {{ configurable: true, get: () => {on} }}); document.dispatchEvent(new Event('visibilitychange')); }})()"
@@ -998,50 +1008,51 @@ fn idle_memory_with(ctx: &mut Ctx, reduce: bool) -> Result {
     // The native test window stays hidden and never takes the focus; this scenario sets both explicitly.
     hide(&mut app.page, false)?;
     focus(&mut app.page, true)?;
-    let moving = app.page.eval(states)?;
     if reduce {
-        // Reduced motion keeps the dust on the page, still: no grain moves.
-        same(moving.as_str(), Some("off"), "the dust stands still under reduced motion")?;
+        // Reduced motion keeps the loom on the page, still: its shuttle has no animation at all.
+        same(
+            app.page.eval("getComputedStyle(document.querySelector('.loom-shuttle')).animationName")?.as_str(),
+            Some("none"),
+            "the loom stands still under reduced motion",
+        )?;
         pause(10.0);
         let (mb, _) = ctx.memory_mb(app.id)?;
-        ctx.notes.push(format!("idle on the new conversation with the dust (reduced motion): {mb:.0} MB"));
+        ctx.notes.push(format!("idle on the new conversation with the loom (reduced motion): {mb:.0} MB"));
         return ensure(mb <= BUDGET_MB, || format!("{mb:.0} MB is over the {BUDGET_MB} MB budget"));
     }
-    same(moving.as_str(), Some("on"), "the dust twinkles in a visible, focused window")?;
-    let first = app.page.eval(grain)?;
+    same(app.page.eval(states)?.as_str(), Some("running"), "the loom crosses in a visible, focused window")?;
+    let first = app.page.eval(place)?;
     pause(0.5);
-    let then = app.page.eval(grain)?;
-    ensure(then.as_str().is_some_and(|v| !v.is_empty()) && first != then, || {
-        format!("the dust should change its light over half a second, stayed at {then}")
-    })?;
+    let then = app.page.eval(place)?;
+    ensure(first != then, || format!("the loom should move over half a second, stayed at {then}"))?;
     hide(&mut app.page, true)?;
     let stopped = app.page.eval(states)?;
     hide(&mut app.page, false)?;
-    same(stopped.as_str(), Some("off"), "the dust stops while the window is hidden")?;
+    same(stopped.as_str(), Some("paused"), "the loom stops while the window is hidden")?;
     focus(&mut app.page, false)?;
     let blurred = app.page.eval(states)?;
     focus(&mut app.page, true)?;
-    same(blurred.as_str(), Some("off"), "the dust stops while another app has the focus")?;
-    beam_cost(ctx, &mut app)?;
+    same(blurred.as_str(), Some("paused"), "the loom stops while another app has the focus")?;
+    loom_cost(ctx, &mut app)?;
     pause(10.0);
     let motion = app.page.eval("document.documentElement.dataset.motion")?;
     let (mb, _) = ctx.memory_mb(app.id)?;
-    ctx.notes.push(format!("idle on the new conversation with the dust ({} motion): {mb:.0} MB", motion.as_str().unwrap_or("?")));
+    ctx.notes.push(format!("idle on the new conversation with the loom ({} motion): {mb:.0} MB", motion.as_str().unwrap_or("?")));
     ensure(mb <= BUDGET_MB, || format!("{mb:.0} MB is over the {BUDGET_MB} MB budget"))
 }
 
-/// The Dark Room beam, its glow and its dust breathe only in a focused window. The hidden test window must never take
-/// focus from the person at the PC, so the page is told whether it has focus, and the processor time of the whole tree is
-/// read over a few seconds in a focused window and in an unfocused one.
-fn beam_cost(ctx: &mut Ctx, app: &mut Opened) -> Result {
+/// The loom moves only in a focused window. The hidden test window must never take focus from the person at the PC, so the
+/// page is told whether it has focus, and the processor time of the whole tree is read over a few seconds in a focused
+/// window and in an unfocused one.
+fn loom_cost(ctx: &mut Ctx, app: &mut Opened) -> Result {
     let mut window = |focused: bool| -> std::result::Result<f64, String> {
         focus(&mut app.page, focused)?;
         let before = ctx.cpu_ms(app.id)?;
         pause(6.0);
         Ok((ctx.cpu_ms(app.id)? - before) / 60.0)
     };
-    let (beam, beam_away) = (window(true)?, window(false)?);
-    ctx.notes.push(format!("Dark Room beam, glow and dust, processor of one core: focused {beam:.1}%, unfocused {beam_away:.1}%"));
+    let (loom, loom_away) = (window(true)?, window(false)?);
+    ctx.notes.push(format!("Workshop loom, processor of one core: focused {loom:.1}%, unfocused {loom_away:.1}%"));
     Ok(())
 }
 
@@ -1073,7 +1084,30 @@ fn black_hole_in_a_project(ctx: &mut Ctx) -> Result {
     app.page.wait_visible(&demo)?;
     app.page.click(&demo)?;
     app.page.wait_visible(&css(".welcome-grid.project h1.hello").has_text("Demo"))?;
+    // Dark Room's first screen of a project is still, as board 2-05 draws it: no black hole.
+    same(app.page.count(&css("canvas.amb-hole"))?, 0, "Dark Room's project session shows no black hole")?;
+    // The scene is a look's effect that a look turns on: Workshop, with its token switched on here, runs the same scene.
+    open_appearance(&mut app.page)?;
+    pick_look(&mut app.page, "oficina")?;
+    let back = app.page.named("button", "set.back")?;
+    app.page.click(&back)?;
+    app.page.wait_visible(&css(".welcome-grid.project h1.hello").has_text("Demo"))?;
+    // The settings screen may have moved the focus: the test window is still hidden and unfocused, and says so again here.
+    hide(&mut app.page, false)?;
+    focus(&mut app.page, true)?;
+    // The board's project column is centred, and the words it holds (a long project path) reach far to the right: the room
+    // beside them reaches the hole's 400 px only in a wide window, so the scene is run in one (on the board's own screens
+    // it does not show, as board 2-05 has it).
+    app.page
+        .cdp
+        .call("Emulation.setDeviceMetricsOverride", json!({ "width": 2600, "height": 1200, "deviceScaleFactor": 1, "mobile": false }))?;
+    pause(0.6);
+    // The layer keeps a pixel of width taken off until the hole has measured itself (the resize moves it to read the token).
+    app.page.eval(
+        "(() => { document.documentElement.style.setProperty('--amb-hole', 'block'); document.querySelector('.ambient:has(.amb-hole)').style.right = '1px'; return true; })()",
+    )?;
     app.page.wait_for("the black hole to run in a shown, focused window", &format!("{live} === 'on'"))?;
+    app.page.eval("document.querySelector('.ambient:has(.amb-hole)').style.right = ''; true")?;
     // The entrance plays once: the spark flies, the scene lights up from the hole, and then it ends.
     let intro = "document.querySelector('canvas.amb-hole')?.dataset.intro";
     same(app.page.eval(intro)?.as_str(), Some("on"), "a new session opens with the entrance")?;

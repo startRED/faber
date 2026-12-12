@@ -20,6 +20,7 @@ import {
   type RunningItem,
   type PermissionMode,
   type Settings as Saved,
+  type ChangeList,
   type Summary,
   type UpdateStatus,
   type Vendor,
@@ -28,7 +29,7 @@ import {
   stricterPick,
   STOPS,
 } from './api.ts';
-import { inOrder, refreshed, saveAndApply, watchSystem, windowHidden } from './appearance.ts';
+import { appliedLook, inOrder, refreshed, saveAndApply, watchSystem, windowHidden } from './appearance.ts';
 import { useClock } from './clock.ts';
 import { tickWhile } from './foot.ts';
 import { Composer, keepRefusedDraft, type Draft } from './Composer.tsx';
@@ -44,11 +45,10 @@ import { Icon } from './Glyphs.tsx';
 import { failureText, lang, t, templates, useLanguage } from './i18n.ts';
 import { terminalIsOpen } from './terminal-state.ts';
 import { keysOf, pressed, pressedAny, SHORTCUTS } from './keys.ts';
-import { homeHints } from './idle.ts';
 import { createFileDrop } from './drop.ts';
 import { Grip } from './Grip.tsx';
 import { createWindowWidth, dockable, fit, isWide, type Kind, limitsOf, paneUsual, savedWidths, SIDE, STAGE_ROOMY, widthClass } from './layout.ts';
-import { Lockup } from './Mark.tsx';
+import { Mark } from './Mark.tsx';
 import { isFirstInstall, newestId, NOTES, type Note, whatsNew } from './notes.ts';
 import { autoDecision, availableChoice, modelOptions, noteReplied, vendorName } from './models.ts';
 import { animateDetails, animateList, keepForExit, leaveColumn, watchMotion } from './motion.ts';
@@ -68,7 +68,7 @@ import { openedFile, showFile } from './fileref.ts';
 import { RequestWork, type RequestWorkView } from './RequestWork.tsx';
 import { answered, btw, heardAsides, openedAside, showAside } from './QuickQuestion.tsx';
 import { agentSteps, helperNumbers, helpersAtWork } from './worklog.ts';
-import { createAutoOpen, doneCards, isWaiting, openPlace, paneMayOpen, type Place, placeOfRunning, shownRunning, stopOffered, store, waitingKeys } from './running.ts';
+import { createAutoOpen, doneCards, isWaiting, needsYouSet, openPlace, paneMayOpen, type Place, placeOfRunning, shownRunning, stopOffered, store, waitingKeys } from './running.ts';
 import { type Keep, type Section, SECTION_NAMES, Settings } from './Settings.tsx';
 import { Setup } from './Setup.tsx';
 import { firstPatch, setupPatch, shouldOpenSetup } from './setup.ts';
@@ -255,7 +255,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const changesSource = () => { const key = changesKey(); return key && `${key}\0${editsSeen()}`; };
   const [changes, { mutate: setChanges, refetch: readChanges }] = createResource(changesSource, (source) => {
     const key = source.split('\0').slice(0, 3).join('\0');
-    return api.changes(key.split('\0')[0]!).catch(() => ({ files: [], incomplete: true, next: '' })).then((list) => ({ key, ...list }));
+    return api.changes(key.split('\0')[0]!).catch((): ChangeList => ({ files: [], incomplete: true, failed: true, next: '' })).then((list) => ({ key, ...list }));
   });
   const [loadingMoreChanges, setLoadingMoreChanges] = createSignal(false);
   const changeList = () => {
@@ -567,7 +567,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const workingCount = createMemo(() => items().filter((i) => i.state === 'working' && !isWaiting(i)).length);
   // Every live turn, waiting ones too: a stricter save stops them all.
   const liveTurns = () => items().length;
-  const needing = () => new Set([...items().filter((i) => i.state === 'needsYou').map((i) => i.conversationId), ...agentAsks().map((a) => a.conversation)]).size;
+  // The one set of conversations waiting for the person: the tray, the pills, the rows, the home lists and the palette all read it.
+  const needSet = createMemo(() => needsYouSet(state().conversations, items(), agentAsks().map((a) => a.conversation)));
+  const needing = () => needSet().size;
   const allWaitingKeys = () => [...waitingKeys(items()), ...agentAsks().map((a) => `agent-ask:${a.id}`)];
   // A run that ended while nobody looked stays a done card in the column and a dot on its sidebar row (task 016) until the person
   // sees the conversation: its thread loaded on the stage (not under Settings, the setup or the first run) of a window they can
@@ -1218,6 +1220,16 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     closeSettings();
     closeSide(false);
     void go(openPlace(place(), c));
+  };
+  // The palette's "…do projeto…" actions: the project's latest task, opened on what it changed or on its terminal. A project
+  // with no task yet opens its home, where the first one starts.
+  const openProjectTask = (projectId: string, pane: 'changes' | 'terminal') => {
+    const latest = state().conversations.filter((c) => c.projectId === projectId && !c.archived && !c.reason).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    closeSettings();
+    closeSide(false);
+    if (!latest) return void fresh({ area: 'project', projectId });
+    if (pane === 'changes') panes[latest.id] = 'changes';
+    void go(openPlace(place(), latest)).then(() => { if (pane === 'terminal') openTerminalTab(); });
   };
   // A row of the running column: the area, the project and the conversation change together, so the crumb, the sidebar,
   // the composer and the next send all point at the same place. A conversation that is gone does nothing.
@@ -1923,14 +1935,18 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     const id = place().id;
     if (id) void mutate.run(archivedPatch(id, false), () => api.archive(id, false)).catch((err) => setSaveError(failureText(err)));
   };
+  // A conversation of a project that is gone from Faber (its folder was removed) still opens, to be read: its words, and a line where the composer was.
+  const orphan = () => area() === 'project' && !!place().id && !project();
   // With no AI, Projects says what Chat says ("No AI connected") instead of offering a folder nothing could work in.
-  const needsProject = () => area() === 'project' && !project() && state().vendors.length > 0;
+  const needsProject = () => area() === 'project' && !project() && !orphan() && state().vendors.length > 0;
   // The new conversation of a chat with a connected AI is the one place the effects of a look appear.
   const newChat = () => !loading() && !groupPage() && (area() === 'chat' || !!project()) && state().vendors.length > 0 && !current()?.messages.length && !current()?.rewindNotice;
   const showDock = () => !newChat() && !needsProject() && state().vendors.length > 0;
   // A new conversation the user is in, not a remembered one that is still on its way: the tutorial would open over it and
   // vanish when its messages arrive.
   const startsFresh = () => newChat() && !loading() && !place().id;
+  // Opening an orphaned conversation puts focus on its words: there is no box to take it, and the page is not a place for it.
+  createEffect(on(() => orphan() && !loading() && !!current()?.messages.length && current()?.id, (id) => { if (id) queueMicrotask(() => thread?.focus({ preventScroll: true })); }));
   // An installed CLI is not a connected account: the tutorial waits for the CLI itself to say it is signed in. It asks
   // again when the installed ones change and when the account cards or a first-run step close.
   const [composerAccounts, setComposerAccounts] = createSignal<Partial<Record<Vendor, AccountStatus>>>({});
@@ -1985,7 +2001,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   const setupReceipt = () => (
     <Show when={area() === 'chat' && firstReceipt()}>
-      <FirstReceipt saved={firstReceipt()!} vendors={state().vendors} away={tourOpen()} onSettings={(section) => openSettings(section)} />
+      <FirstReceipt saved={firstReceipt()!} vendors={state().vendors} away={tourOpen()} onSettings={(section) => openSettings(section)} onSeeOtherWindows={(on) => void saveSettings({ seeOtherWindows: on })} />
     </Show>
   );
   const restartForUpdate = () => void api.updateRestart().catch((err) => setSaveError(failureText(err)));
@@ -2048,7 +2064,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         sending={pendingSends().has(composerKey())}
         savingMode={savingSettings() > 0}
         placeholder={newChat() ? t(area() === 'project' ? 'composer.projectPlaceholder' : 'composer.chatPlaceholder') : t('composer.replyPlaceholder')}
-        hints={newChat() ? homeHints(area() === 'project' ? 'project' : 'chat') : undefined}
         about={helperTarget()?.conversationId === current()?.id ? helperTarget()?.name : undefined}
         onDropAbout={dropHelperTarget}
         onSend={(d) => { setFirstReceipt(undefined); void send(d); }}
@@ -2376,7 +2391,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       details={sideDetails() ? { conversationId: sideDetails()!.id, messages: sideDetails()!.messages, copy: current()?.id === place().id ? sideDetails()!.copy : undefined,
         plan: sideDetails()!.plan?.parts?.length ? sideDetails()!.plan : undefined, conversationNames: conversationNames(), onOpenConversation: openPlanConversation,
         background: state().background?.items ?? [], changes: { id: sideDetails()!.id, files: changeList()?.files ?? [], loading: changes.loading,
-          incomplete: changeList()?.incomplete, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges() } } : undefined}
+          incomplete: changeList()?.incomplete, failed: changeList()?.failed, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges() } } : undefined}
       map={sideMap() ? {
         conversationId: sideMap()!.id, messages: sideMap()!.messages, folders: [sideMap()!.copy?.path, sideMap()!.workingFolder],
         // Back to the answer that last changed a room: the thread opens at it, the map stays beside it.
@@ -2393,7 +2408,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       visual={sideVisual()}
       aside={sideAside() && { conversation: current(), options: options() }}
       file={sideFile()}
-      changes={sideChanges() ? { id: sideChanges()!, files: changeList()?.files ?? [], incomplete: changeList()?.incomplete ?? false, loading: changes.loading, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges(), sending: pendingSends().has(composerKey()),
+      changes={sideChanges() ? { id: sideChanges()!, files: changeList()?.files ?? [], incomplete: changeList()?.incomplete ?? false, failed: changeList()?.failed, loading: changes.loading, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges(), sending: pendingSends().has(composerKey()),
         commit: current()?.copy ? { base: current()!.copy!.base, branch: current()!.copy!.branch, message: current()!.messages.findLast((m) => m.role === 'assistant')?.id, onSaved: () => void readChanges() } : undefined, onReview: canReview() ? (security) => {
         if (!canReview()) return;
         const text = t(security ? 'changes.reviewSecurityRequest' : 'changes.reviewRequest');
@@ -2436,7 +2451,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       {/* The title bar is the window's title bar: empty space drags the window, double click maximizes. */}
       <header class="top" classList={{ mac }} data-tauri-drag-region>
         <span class="brand" data-tauri-drag-region>
-          <Lockup height={18} />
+          <Mark size={17} /><b>{t('brand.name')}</b>
         </span>
         <Show when={!step() && !setupOpen() && !settingsOpen() && !notesOpen()}>
           <button
@@ -2647,6 +2662,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                 onRestart={restartForUpdate}
                 runningCount={workingCount()}
                 attentionCount={needing()}
+                needs={needSet()}
                 onRunning={openRunningList}
                 onPalette={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: SHORTCUTS.palette.ctrl, ctrlKey: !mac, metaKey: mac, cancelable: true }))}
                 // A Skip on the account cards means "later": with one AI connected, the sidebar offers the other until the cards
@@ -2695,8 +2711,10 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               <button class="scrim" tabindex="-1" aria-label={t('side.hide')} onClick={() => closeSide()} />
             </Show>
             <main class="main" classList={{ covered: catalogOpen() }} inert={sideOverlay()}>
-              <div class="topbar" classList={{ bare: newChat() }} inert={trapped()}>
-                <Show when={workingContext()}>{(context) => <span class="working-context" title={context()}><Icon name={current()?.copy?.branch ? 'branch' : 'folder'} small /><span>{context()}</span><Show when={current()?.copy}><span class="working-copy">{t('top.separateCopy')}</span></Show></span>}</Show>
+              {/* A new conversation has no top bar, as the boards draw it: what it held (the running pills) is the tray at the foot of the sidebar. */}
+              <Show when={!newChat()}>
+              <div class="topbar" inert={trapped()}>
+                <Show when={workingContext()}>{(context) => <span class="working-context"><Icon name={current()?.copy?.branch ? 'branch' : 'folder'} small /><span title={context()}>{context()}</span><Show when={current()?.copy}><span class="working-copy" role="img" aria-label={t('top.separateCopy')} title={t('top.separateCopy')}><Icon name="copy" small /><span class="working-copy-label">{t('top.separateCopy')}</span></span></Show></span>}</Show>
                 <div class="right">
                   <Show when={current()?.id === place().id ? current() && contextOf(current()!) : undefined}>{(fill) => (
                       <ContextMeter
@@ -2743,7 +2761,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                   </Show>
                   <button
                     class="run-btn"
-                    data-tour="run"
                     classList={{ need: needing() > 0 }}
                     ref={(el) => (runButton = el)}
                     aria-expanded={colShown()}
@@ -2777,6 +2794,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                   </button>
                 </div>
               </div>
+              </Show>
               <div class="work" classList={{ under: colShown() && !docked() }} ref={(el) => { work = el; animateList(el); }}>
                 <Show when={closingPrivate()}><p class="note" role="status">{t('feedback.openingConversation')}</p></Show>
                 <Show when={temporary() && !state().vendors.length}>
@@ -2787,7 +2805,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                   when={needsProject()}
                   fallback={
                     <>
-                      <Show when={newChat()}>
+                      {/* Dark Room's homes are still, as the boards draw them (2-04, 2-05): no beam, no hole, no dust. The other looks keep the effects of their own. */}
+                      <Show when={newChat() && appliedLook()?.appearance.base !== 'sala'}>
                         {/* The effects of the look sit behind the greeting; dust keeps clear of the text and the composer. */}
                         <Ambient variant={area() === 'project' ? 'project' : 'chat'} vendors={state().vendors} avoid={() => [...work!.querySelectorAll('.hello, .lead, .composer, .try, .resume')]} />
                         {/* A project's new conversation is a work screen: no beam, and in Dark Room the black hole sits behind its column. */}
@@ -2803,7 +2822,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                           el.addEventListener('scrollend', saveReading);
                           onCleanup(() => { tailWatch().unobserve(el); el.removeEventListener('scrollend', saveReading); });
                         });
-                      }} onScroll={(e) => onScroll(e.currentTarget)} onClick={openedHere} inert={trapped() || (colShown() && wide())}>
+                      }} onScroll={(e) => onScroll(e.currentTarget)} onClick={openedHere} inert={trapped() || (colShown() && wide())}
+                        role={orphan() ? 'region' : undefined} aria-label={orphan() ? title() : undefined} tabindex={orphan() ? -1 : undefined}>
                         <Show
                           when={newChat()}
                           fallback={
@@ -2896,14 +2916,14 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                         >
                           <Welcome
                             recent={state().conversations.filter((c) => !c.reason)}
-                            name={state().settings.userName}
                             running={items()}
+                            needs={needSet()}
                             projects={state().projects}
                             project={area() === 'project' ? project() : undefined}
-                            onSuggest={(text) => fill?.(text)}
                             onProjects={() => switchArea('project')}
                             onShowProject={() => { const id = projectId(); if (id) void api.showProject(id).catch(fail); }}
                             onOpen={openSummary}
+                            onReview={(c) => { panes[c.id] = 'changes'; openSummary(c); }}
                             terminal={terminalHere() ? fromTerminal : undefined}
                             uncleanExit={state().uncleanExit}
                             gitReason={state().gitReason}
@@ -2911,6 +2931,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                             onOpenLogFolder={openLogFolder}
                             onFindProjectFolder={(id) => void findProjectFolder(id)}
                             onRemoveProject={(id) => void removeProjectFromFaber(id)}
+                            sending={!!visibleSend()}
                           >
                             {sendPreview()}
                             {composer()}
@@ -2947,13 +2968,17 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                             onYes={() => setKeepGoing(true)}
                             onNo={() => setAskKeepGoing(false)}
                           />
-                          <Show when={archived() && !busy()} fallback={composer()}>
-                            <div class="archived-bar" role="status">
-                              <span>{t('archive.line')}</span>
-                              <button type="button" class="btn" onClick={unarchive}>
-                                {t('menu.unarchive')}
-                              </button>
-                            </div>
+                          <Show when={orphan()} fallback={
+                            <Show when={archived() && !busy()} fallback={composer()}>
+                              <div class="archived-bar" role="status">
+                                <span>{t('archive.line')}</span>
+                                <button type="button" class="btn" onClick={unarchive}>
+                                  {t('menu.unarchive')}
+                                </button>
+                              </div>
+                            </Show>
+                          }>
+                            <div class="archived-bar" role="status"><span>{t('thread.folderGone')}</span></div>
                           </Show>
                         </div>
                       </Show>
@@ -2969,6 +2994,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                     projects={state().projects}
                     recent={state().conversations.filter((c) => !c.reason)}
                     running={items()}
+                    needs={needSet()}
                     onOpen={openSummary}
                     onAdd={() => void addProject().catch(fail)}
                     onOpened={openProjects}
@@ -3030,13 +3056,15 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         onSettings={(at) => (settingsOpen() ? (closeSettings(), queueMicrotask(() => openSettings(at))) : openSettings(at))}
         onRunning={() => (closeSettings(), toggleColumn())}
         onAddProject={() => (closeSettings(), void addProject().catch(fail))}
-        needsYou={(c) => !c.archived && (agentAsks().some((a) => a.conversation === c.id) || (items().find((i) => i.conversationId === c.id)?.state ?? (c.state === 'waiting' ? 'needsYou' : '')) === 'needsYou')}
+        needsYou={(c) => !c.archived && needSet().has(c.id)}
         // The rows below exist only while the same key would act (see the key handler above).
         sidebarOpen={narrow() ? sideOverlay() : !focus() && !folded()}
         onSidebar={paletteShell() ? toggleSidebar : undefined}
         onBrowser={paletteShell() && !catalogOpen() && canBrowse() ? () => void toggleSite() : undefined}
         onChanges={paletteShell() && !catalogOpen() && current()?.id === place().id && hasChanges() ? toggleChanges : undefined}
         onTerminal={paletteShell() && !catalogOpen() && current()?.id === place().id && current()?.area === 'project' ? openTerminalTab : undefined}
+        onProjectChanges={(id) => openProjectTask(id, 'changes')}
+        onProjectTerminal={(id) => openProjectTask(id, 'terminal')}
         onModel={paletteShell() && !catalogOpen() && !trapped() && !sideOverlay() && modelChip() ? () => openModelMenu() : undefined}
       />
       <Shortcuts enabled={!step() && !setupOpen() && !tourOpen() && !notesOpen()} />

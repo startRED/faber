@@ -546,6 +546,11 @@ fn short_menus(ctx: &mut Ctx, page: &mut Page, mode: &str, found: &mut Vec<Findi
     Ok(())
 }
 
+/// Opens or closes the running column from the keyboard: a new conversation has no top bar, so no run button either.
+fn toggle_running(page: &mut Page) -> Result {
+    page.press("Control+.")
+}
+
 fn motion(ctx: &mut Ctx) -> Result {
     // The first run is due, and the tutorial that follows it has a card to watch.
     ctx.write_settings(&json!({ "language": "en" }))?;
@@ -621,7 +626,7 @@ fn motion(ctx: &mut Ctx) -> Result {
         let config = Config { width, height, look: "sala", language: "en", size: 15, motion: "full" }.label();
         let screen = screen_of(page)?;
         for step in ["opens", "closes"] {
-            let w = watch(ctx, &format!("running {step} {width}"), page, &["running"], |p| click(p, ".run-btn"))?;
+            let w = watch(ctx, &format!("running {step} {width}"), page, &["running"], toggle_running)?;
             let surface = if look == "wide" { "running (docked)" } else { "running (over the stage)" };
             let rows = &w.samples[0];
             judge_motion(ctx, &mut found, &screen, "running", &format!("{step}, {surface}"), &config, rows)?;
@@ -683,7 +688,7 @@ fn motion(ctx: &mut Ctx) -> Result {
     short_menus(ctx, page, "reduced", &mut found)?;
     let reduced = Config { width: 1440, height: 900, look: "sala", language: "en", size: 15, motion: "reduced" }.label();
     for step in ["opens", "closes"] {
-        let w = watch(ctx, &format!("reduced {step}"), page, &["running"], |p| click(p, ".run-btn"))?;
+        let w = watch(ctx, &format!("reduced {step}"), page, &["running"], toggle_running)?;
         for problem in sentinel::reduced_problems("reduced", &w.anims) {
             found.push(Finding::new("M6", "chat.new", "running", ".running", &reduced, format!("{step}: {problem}")));
         }
@@ -693,17 +698,17 @@ fn motion(ctx: &mut Ctx) -> Result {
     // The planted twins, in the live page. An animation that travels for 400 ms under reduced motion must be a movement;
     // a column that has no motion at all must be a teleport.
     let w = watch(ctx, "planted reduced", page, &["running"], |p| {
-        click(p, ".run-btn")?;
-        p.eval("document.querySelector('.run-btn').animate([{ transform: 'translateX(40px)' }, { transform: 'none' }], { duration: 400 }); true").map(drop)
+        toggle_running(p)?;
+        p.eval("document.querySelector('.runcol').animate([{ transform: 'translateX(40px)' }, { transform: 'none' }], { duration: 400 }); true").map(drop)
     })?;
     caught("a 400 ms slide under reduced motion (M6)", !sentinel::reduced_problems("reduced", &w.anims).is_empty())?;
-    click(page, ".run-btn")?;
+    toggle_running(page)?;
     pause(0.6);
     // Motion that moves nothing watched never holds the wait. The home screen's 1.1 s entrance, still playing behind
     // Settings at a quarter speed, made "appearance opens" give up at 4 s in 14 of 40 CI runs (7 to 10/11/2026). A 3 s
     // animation outside the column runs 12 s here: waiting for it would fail this watch.
     let w = watch(ctx, "planted elsewhere", page, &["running"], |p| {
-        click(p, ".run-btn")?;
+        toggle_running(p)?;
         p.eval("(() => { const el = document.createElement('div'); el.className = 'planted-elsewhere'; document.body.append(el); el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 3000 }); return true; })()").map(drop)
     })?;
     caught(
@@ -711,7 +716,7 @@ fn motion(ctx: &mut Ctx) -> Result {
         w.elsewhere.iter().any(|e| e.starts_with("div.planted-elsewhere")),
     )?;
     page.eval("document.querySelector('.planted-elsewhere')?.remove(); true")?;
-    click(page, ".run-btn")?;
+    toggle_running(page)?;
     pause(0.6);
     system_motion(page, false)?;
     pause(0.3);
@@ -719,7 +724,7 @@ fn motion(ctx: &mut Ctx) -> Result {
         "Element.prototype.animate = function () { return { finished: Promise.resolve(), cancel() {}, playState: 'finished' }; }; true",
     )?;
     let mut planted = Vec::new();
-    let w = watch(ctx, "planted teleport", page, &["running"], |p| click(p, ".run-btn"))?;
+    let w = watch(ctx, "planted teleport", page, &["running"], toggle_running)?;
     judge_motion(ctx, &mut planted, "chat.new", "running", "opens with no animation", "planted", &w.samples[0])?;
     caught("a column with no motion (M1)", planted.iter().any(|f| f.kind == "M1"))?;
 
@@ -732,7 +737,7 @@ fn motion(ctx: &mut Ctx) -> Result {
     pause(0.4);
     short_menus(ctx, page, "none", &mut found)?;
     for step in ["opens", "closes"] {
-        let w = watch(ctx, &format!("none {step}"), page, &["running"], |p| click(p, ".run-btn"))?;
+        let w = watch(ctx, &format!("none {step}"), page, &["running"], toggle_running)?;
         for problem in sentinel::reduced_problems("none", &w.anims) {
             found.push(Finding::new("M6", "chat.new", "running", ".running", &none.label(), format!("{step}: {problem}")));
         }

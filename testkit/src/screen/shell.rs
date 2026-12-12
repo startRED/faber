@@ -125,7 +125,9 @@ const SHELL: &str = r#"(() => {
     title: box('header.top'),
     side: box('.side'),
     topbar: box('.topbar'),
-    run: box('.run-btn'),
+    // The new conversation has no top bar (board 2-04): its way to the running column is the tray at the foot of the sidebar.
+    // The footer is the way to the column on a new chat (board 1-03: its running rows show only when something runs).
+    run: box('.run-btn') || box('.side-foot'),
     view: { w: innerWidth, h: innerHeight },
     main: box('.main'),
     col: box('.thread .col'),
@@ -134,7 +136,7 @@ const SHELL: &str = r#"(() => {
     composer: box('.dock .composer') || box('.composer'),
     reach: {
       composer: reach(document.querySelector('.dock .composer') ? '.dock .composer' : '.composer', true),
-      run: reach('.run-btn'),
+      run: reach('.run-btn') || reach('.side-foot'),
       close: reach('.runcol .dock-close'),
     },
     modal: (document.querySelector('.runcol') || {}).getAttribute ? document.querySelector('.runcol').getAttribute('aria-modal') : null,
@@ -151,8 +153,8 @@ fn shown(v: &Value, part: &str) -> bool {
 }
 
 /// The window width from which the column sits beside the stage: the usual 264 px sidebar, the column's 300 px minimum and the
-/// stage's 440 px (`dockable` in ui/layout.ts).
-const DOCKS_FROM: u32 = 1004;
+/// stage's 440 px with its 9 px gap to the sidebar and the 2 px of the window's outline (`dockable` in ui/layout.ts).
+const DOCKS_FROM: u32 = 1015;
 
 /// Closes the column the way the width allows: the button while the column sits beside the stage, its own close button
 /// while it is a modal dialog over the stage (the top bar is out of reach then).
@@ -169,6 +171,10 @@ fn close_column(page: &mut Page, width: u32) -> Result {
 
 fn run_button(page: &mut Page) -> Result {
     let button = css(".run-btn");
+    // The new conversation has no top bar (board 2-04): its column opens and closes with the shortcut, and by the tray in the sidebar.
+    if page.count(&button)? == 0 {
+        return page.press("Control+.");
+    }
     page.click(&button)
 }
 
@@ -179,20 +185,30 @@ fn check_shell(at: &str, seen: &Value, width: u32, modal: bool) -> Result {
     ensure(seen["page"] == true, || format!("{at}: the page scrolls sideways"))?;
     ensure(seen["past"].as_array().is_some_and(Vec::is_empty), || format!("{at}: these stick out past the right edge: {} ", seen["past"]))?;
     same(num(seen, &["title", "h"]), 44.0, &format!("{at}: the title bar"))?;
-    let topbar_height = if seen["col"].is_null() {
-        52.0
-    } else if num(seen, &["view", "h"]) <= 540.0 {
-        40.0
+    // Only the new conversation has no top bar, as the board draws it; every other screen has one at its height.
+    let greeting = seen["topbar"].is_null();
+    if greeting {
+        ensure(seen["col"].is_null(), || format!("{at}: a conversation without a top bar"))?;
     } else {
-        48.0
-    };
-    same(num(seen, &["topbar", "h"]), topbar_height, &format!("{at}: the top bar"))?;
+        let topbar_height = if seen["col"].is_null() {
+            52.0
+        } else if num(seen, &["view", "h"]) <= 540.0 {
+            40.0
+        } else {
+            48.0
+        };
+        same(num(seen, &["topbar", "h"]), topbar_height, &format!("{at}: the top bar"))?;
+    }
     if width >= 900 {
         same(num(seen, &["side", "w"]), 264.0, &format!("{at}: the sidebar"))?;
     } else {
         ensure(!shown(seen, "side"), || format!("{at}: the sidebar should be behind its button"))?;
     }
     for part in ["composer", "run"] {
+        // The tray that opens the column is in the sidebar, which sits behind its button under 900 px.
+        if part == "run" && greeting && width < 900 {
+            continue;
+        }
         ensure(!seen[part].is_null(), || format!("{at}: the {part} is missing"))?;
         let whole = num(seen, &[part, "x"]) >= -0.5
             && num(seen, &[part, "r"]) <= num(seen, &["view", "w"]) + 0.5
@@ -247,7 +263,7 @@ fn follows_the_width(ctx: &mut Ctx) -> Result {
             // frame on each side of the column, its own card beside the stage.
             same(
                 num(&open, &["docked", "w"]) + 16.0,
-                (f64::from(width) - 264.0 - 800.0).clamp(360.0, 560.0).min(f64::from(width) - 264.0 - 440.0),
+                (f64::from(width) - 264.0 - 800.0).clamp(360.0, 560.0).min(f64::from(width) - 264.0 - 451.0),
                 &format!("{at}: the docked column"),
             )?;
             ensure(num(&open, &["main", "w"]) >= 439.5, || format!("{at}: the stage is {} px", open["main"]["w"]))?;
@@ -560,31 +576,14 @@ fn greets_and_suggests(ctx: &mut Ctx) -> Result {
         ensure(found["past"] == false && found["page"] == true, || format!("{width}: the greeting sticks out: {found}"))?;
     }
     page.cdp.call("Emulation.clearDeviceMetricsOverride", json!({}))?;
-    // Three suggestions; one fills the composer and sends nothing.
-    same(page.count(&css(".try button"))?, 3, "suggestions")?;
-    // One column: no line under the greeting, and the suggestions are short chips in one row under the composer.
-    let chips = page.eval(
-        "(() => { const c = document.querySelector('.welcome-grid .composer').getBoundingClientRect(); const tops = [...document.querySelectorAll('.try button')].map((b) => Math.round(b.getBoundingClientRect().top)); return { row: new Set(tops).size === 1, under: tops[0] >= c.bottom, lead: document.querySelectorAll('.welcome-grid .lead').length }; })()",
-    )?;
-    ensure(chips["row"] == true && chips["under"] == true, || format!("the suggestions are not one row under the composer: {chips}"))?;
-    same(chips["lead"].as_u64(), Some(0), "lines under the Chat greeting")?;
-    // A hover changes only the chip's colour, never its box.
-    let first = css(".try button").has_text(&page.text_of("suggest.1")?);
-    let size = "(() => { const r = document.querySelector('.try button').getBoundingClientRect(); return [r.width, r.height]; })()";
-    let before = page.eval(size)?;
-    page.hover(&first)?;
-    pause(0.4);
-    same(page.eval(size)?, before, "the chip's box on hover")?;
-    ensure(page.count(&css(".resume .rrow"))? == 0, || "there is nothing to pick up yet".to_string())?;
-    let wanted = page.text_of("suggest.2")?;
-    page.click(&css(".try button").has_text(&wanted))?;
-    let composer = page.labelled("composer.message")?;
-    let value = page.eval_on(&composer, "return { value: el.value, focused: document.activeElement === el };")?;
-    same(value["value"].as_str(), Some(wanted.as_str()), "the composer holds the suggestion")?;
-    same(value["focused"].as_bool(), Some(true), "the composer has focus")?;
+    // The first home has no suggestions and no list until there is a project conversation to pick up (board 1-03).
+    same(page.count(&css(".try"))?, 0, "suggestions on the first home")?;
+    same(page.count(&css(".resume .rrow"))?, 0, "a list on the first home")?;
+    // A draft typed in the composer stays there and sends nothing.
+    page.fill(&css(".composer textarea"), "A draft")?;
     pause(0.4);
     let articles = page.named("article", "answer.label")?;
-    same(page.count(&articles)?, 0, "the suggestion was sent")?;
+    same(page.count(&articles)?, 0, "the draft was sent")?;
     ctx.shot(&mut app, "greeting")?;
     // Recent project work has its own entry, and a Chat conversation remains in Chat history.
     let page = &mut app.page;
@@ -597,10 +596,6 @@ fn greets_and_suggests(ctx: &mut Ctx) -> Result {
     page.wait_visible(&title)?;
     let row = css(".side .crow .item").has_text(QUESTION);
     page.wait_visible(&row)?;
-    let placed = page.eval(
-        "(() => { const r = document.querySelector('.welcome-grid .w-main .resume'); const t = document.querySelector('.try'); return !!r && r.getBoundingClientRect().bottom <= t.getBoundingClientRect().top; })()",
-    )?;
-    same(placed.as_bool(), Some(true), "project recents come before the suggestions")?;
     ctx.shot(&mut app, "greeting-pick-up")?;
     let page = &mut app.page;
     page.click(&row)?;

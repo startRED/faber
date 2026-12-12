@@ -632,6 +632,8 @@ export interface Summary {
   title: string;
   area: Area;
   projectId?: string;
+  /** The branch of the conversation's own working copy, when it has one. */
+  branch?: string;
   updatedAt: number;
   /** "Keep going" is on. */
   keepGoing?: boolean;
@@ -1181,6 +1183,8 @@ export interface FileChange {
 export interface ChangeList {
   files: FileChange[];
   incomplete: boolean;
+  /** The list could not be read at all (a folder that moved, git that did not answer): not "more files to come". */
+  failed?: boolean;
   next?: string;
 }
 /** One file, read only when opened; oversized patches keep their counts in FileChange. */

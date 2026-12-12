@@ -195,7 +195,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
                   close();
                 } else { setQuery(''); setGroup(vendor); }
               }}>
-              <VendorMark vendor={vendor} /><span>{vendorName(vendor)}<Show when={unavailable(vendor)}>{(status) => <small>{t(status())}</small>}</Show></span>
+              <VendorMark vendor={vendor} /><span>{vendorName(vendor)}<Show when={unavailable(vendor)}>{(status) => <small>{t(status() === 'setup.notInstalled' ? 'model.notInstalled' : status())}</small>}</Show></span>
             </button>}</For>
           </div>
           <section class="model-content" aria-label={group() === 'auto' ? t('composer.model') : vendorName(group() as Vendor)}>

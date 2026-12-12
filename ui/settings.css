@@ -97,6 +97,10 @@
 .first-receipt dl { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 8px 0 0; }
 .first-receipt dt { color: var(--ink-2); font-size: var(--fs-sm); }
 .first-receipt dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.first-other { display: flex; align-items: center; gap: 16px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.first-other > div { flex: 1; min-width: 0; }
+.first-other span { font-size: var(--fs-read); }
+.first-other p { margin: 2px 0 0; color: var(--ink-2); font-size: var(--fs-sm); }
 @media (max-height: 600px) {
   .first-install .picks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fr-stage:not(.plain) .pick { min-width: 0; }

@@ -1937,6 +1937,21 @@ check('settings: Your AIs are compact rows (name, state, quota, one action); the
   } finally { view.stop(); }
 }));
 
+check('settings: each account button names itself for the focus that comes back when the account cards close', async () => {
+  useLanguage('en');
+  const view = mount(() => createComponent(Settings, {
+    look: look(), saved: {}, vendors: ['claude', 'codex', 'gemini'], start: 'accounts', now: Date.now(), quotas: {},
+    onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
+  }));
+  try {
+    await tick();
+    await tick();
+    const buttons = [...view.host.querySelectorAll<HTMLButtonElement>('.acct-head button')];
+    equal(buttons.length, 3, 'one button in the head of each AI');
+    deepEqual(buttons.map((b) => b.dataset.restore), ['acct-claude', 'acct-codex', 'acct-gemini'], 'the shell is drawn again when the cards close, so focus finds its button by this name');
+  } finally { view.stop(); }
+});
+
 check('settings: General keeps its rows under You, Startup, Maintenance and Storage, the data folder is a row, and Shortcuts is in the navigation, not a row', async () => {
   useLanguage('en');
   const view = mount(() => createComponent(Settings, {

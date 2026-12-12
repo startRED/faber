@@ -199,11 +199,12 @@ fn keyboard_only(ctx: &mut Ctx) -> Result {
     saved(ctx, "the tutorial's end to be saved", |s| s["tutorialDone"] == true)?;
     app.page.wait_visible(&css(".first-receipt"))?;
     let receipt = app.page.inner_text(&css(".first-receipt"))?;
-    // The card says what Faber decided: the model, the access and the copy per task, each a way into its page of Settings.
-    ensure(["Model", "Auto", "Access", "Full access", "Separate copy per task"].iter().all(|word| receipt.contains(word)), || {
-        format!("receipt omits what Faber decided: {receipt}")
-    })?;
-    ensure(receipt.contains("Settings"), || format!("receipt has no way into Settings: {receipt}"))?;
+    // The card says what Faber decided: the profile, the model, the access and the copy per task, each a way into its page of Settings.
+    ensure(
+        ["Profile", "Model", "Auto", "Access", "Full access", "Separate copy per task"].iter().all(|word| receipt.contains(word)),
+        || format!("receipt omits what Faber decided: {receipt}"),
+    )?;
+    ensure(receipt.contains("Adjust profile"), || format!("receipt has no way into the profile in Settings: {receipt}"))?;
     app.page.wait_for("the tutorial card to leave", "!document.querySelector('.motion-exit')")?;
     ctx.shot(&mut app, "first-run-receipt")?;
     // The profile is in Settings, to change later.
@@ -479,10 +480,15 @@ fn tutorial_fits_the_window(ctx: &mut Ctx) -> Result {
                 app.page.wait_for(&format!("the Projects card centred, with no pointer, at {width} px"), centred)?;
             }
             if step == 2 {
-                // The running button is in the corner, so the card sits under it with its pointer on it at every width, even
-                // where the greeting is in the way: it never floats in the middle.
-                let under = "(() => { const c = document.querySelector('.coach'); const b = document.querySelector('[data-tour=run]').getBoundingClientRect();                        const r = c.getBoundingClientRect(); const x = r.x + parseFloat(c.style.getPropertyValue('--pointer'));                        return c.getAttribute('data-side') === 'top' && r.y >= b.bottom && x >= b.left - 1 && x <= b.right + 1; })()";
-                app.page.wait_for(&format!("the Follow along card under the running button at {width} px"), under)?;
+                // The running list's tray is at the foot of the sidebar, which sits behind its button below 900 px. Where the tray
+                // shows, the card sits above it or beside it with its pointer on it; where it does not, the card is centred.
+                let centred = "(() => { const c = document.querySelector('.coach'); const r = c.getBoundingClientRect();                        return c.getAttribute('data-side') === null && document.querySelectorAll('.tour-ring').length === 0                          && Math.abs(r.x + r.width / 2 - innerWidth / 2) <= 1.5 && Math.abs(r.y + r.height / 2 - innerHeight / 2) <= 1.5; })()";
+                let beside = "(() => { const c = document.querySelector('.coach'); const b = document.querySelector('[data-tour=run]').getBoundingClientRect();                        const r = c.getBoundingClientRect(); const side = c.getAttribute('data-side');                        if (side === 'bottom') return r.bottom <= b.top + 0.5 && r.x <= b.right && r.right >= b.left;                        if (side === 'left') return r.left >= b.right - 0.5 && r.y <= b.bottom && r.bottom >= b.top; return false; })()";
+                if width < 900 {
+                    app.page.wait_for(&format!("the Follow along card centred at {width} px"), centred)?;
+                } else {
+                    app.page.wait_for(&format!("the Follow along card beside the running tray at {width} px"), beside)?;
+                }
             }
             if step == 1 && (width == 1100 || width == 720) {
                 shot(ctx, &mut app, &format!("b7-tour-2-at-{width}"))?;

@@ -61,7 +61,6 @@ import './living-views.check.ts';
 import './commands.check.ts';
 import './terminal.check.ts';
 import './idle.check.ts';
-import './hints.check.ts';
 import './i18n.check.ts';
 import './inbox.check.ts';
 import './keepgoing.check.ts';

@@ -70,11 +70,11 @@ function RenameBox(props: { id?: string; title: string; onDone: (title?: string)
   );
 }
 
-function ConversationGroup(props: { label: string; pinned?: boolean; children: JSX.Element }) {
+function ConversationGroup(props: { label: string; pinned?: boolean; dim?: boolean; children: JSX.Element }) {
   const heading = createUniqueId();
   return (
-    <section aria-labelledby={heading} ref={animateList}>
-      <h2 class="group-h" id={heading}>{props.pinned && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 3h6l-1 6 4 5H6l4-5-1-6ZM12 14v7" /></svg>}{props.label}</h2>
+    <section aria-labelledby={heading} classList={{ dim: props.dim }} ref={animateList}>
+      <h2 class="group-h" id={heading}>{props.pinned && <Icon name="pin" small />}{props.label}</h2>
       {props.children}
     </section>
   );
@@ -114,6 +114,8 @@ interface Props {
   onRestart?: () => void;
   runningCount?: number;
   attentionCount?: number;
+  /** The conversations waiting for the person, one set for every place that says so (running.ts `needsYouSet`). */
+  needs?: ReadonlySet<string>;
   onRunning?: (attention: boolean) => void;
   onPalette?: () => void;
   place: Place;
@@ -160,6 +162,14 @@ export function openFolded(): string[] {
     return Array.isArray(open) ? open.filter((id): id is string => typeof id === 'string') : [];
   } catch {
     return [];
+  }
+}
+/** Whether the person has ever folded or opened anything: until then every project shows its conversations, as the boards draw it. */
+function leftAsFound(): boolean {
+  try {
+    return !Array.isArray((JSON.parse(localStorage.getItem('faber.layout') ?? 'null') as { open?: unknown } | null)?.open);
+  } catch {
+    return true;
   }
 }
 function keepOpen(open: ReadonlySet<string>): void {
@@ -255,7 +265,7 @@ export function Sidebar(props: Props) {
   const rowState = (c: Summary): 'waiting' | 'working' | undefined => {
     if (c.archived) return undefined;
     const item = runs().get(c.id);
-    if (item?.state === 'needsYou' || (!item && c.state === 'waiting')) return 'waiting';
+    if (props.needs ? props.needs.has(c.id) : item?.state === 'needsYou' || (!item && c.state === 'waiting')) return 'waiting';
     if (item ? !isWaiting(item) : c.state === 'working') return 'working';
     return undefined;
   };
@@ -292,7 +302,7 @@ export function Sidebar(props: Props) {
     onCleanup(() => { cancelled = true; clearTimeout(timer); });
   });
   // The projects whose conversations show. The project the user is in starts open.
-  const [open, setOpenNow] = createSignal<ReadonlySet<string>>(new Set([...openFolded(), ...(props.place.projectId ? [props.place.projectId] : [])]));
+  const [open, setOpenNow] = createSignal<ReadonlySet<string>>(new Set([...(leftAsFound() ? props.projects.map((p) => p.id) : openFolded()), ...(props.place.projectId ? [props.place.projectId] : [])]));
   const setOpen = (change: (held: ReadonlySet<string>) => ReadonlySet<string>) => {
     setOpenNow(change(open()));
     keepOpen(open());
@@ -519,7 +529,7 @@ export function Sidebar(props: Props) {
           <kbd>{keysOf('new')}</kbd>
         </button>
         <Show when={inChat() && !props.catalogOpen && props.onTemporary}>
-          <button class="iconbtn" aria-label={t('side.newMenu')} aria-haspopup="menu" onClick={(e) => openMenu(e, [
+          <button class="iconbtn reveal" aria-label={t('side.newMenu')} aria-haspopup="menu" onClick={(e) => openMenu(e, [
             { id: 'new-chat', label: t('side.new'), run: props.onNew },
             { id: 'temporary-chat', label: t('chat.temporary'), run: () => props.onTemporary?.() },
           ], e.currentTarget)}><Icon name="down" /></button>
@@ -546,7 +556,7 @@ export function Sidebar(props: Props) {
           <button type="button" class="field palette-trigger" ref={fitHint} aria-haspopup="dialog" onClick={props.onPalette}>
             <Icon name="search" small /><span>{t('side.commandSearch')}</span><kbd>{keysOf('palette')}</kbd>
           </button>
-          <button type="button" class="iconbtn" ref={(el) => (filterButton = el)} aria-label={t('side.messageSearch')} title={t('side.messageSearch')} aria-expanded={filterOpen()} onClick={toggleFilter}><Icon name="down" small /></button>
+          <button type="button" class="iconbtn reveal" ref={(el) => (filterButton = el)} aria-label={t('side.messageSearch')} title={t('side.messageSearch')} aria-expanded={filterOpen()} onClick={toggleFilter}><Icon name="down" small /></button>
         </div>
       </Show>
       <Show when={!props.onPalette || filterOpen()}>
@@ -588,12 +598,14 @@ export function Sidebar(props: Props) {
       }} onMouseLeave={() => (setConfirming(undefined), setLosing(undefined))} ref={(el) => { list = el; animateList(el, true); }}>
         <Show when={!inChat()}>
         <section class="projects" aria-labelledby="side-projects" ref={(el) => animateList(el, true)}>
-          <div class="group-h">
-            <span id="side-projects">{t('side.projects')}</span>
-            <button class="plus" aria-label={t('side.addProject')} title={t('side.addProject')} onClick={() => props.onAddProject()}>
-              <Icon name="plus" small />
-            </button>
-          </div>
+          <Show when={props.projects.length === 0} fallback={<h2 class="sr" id="side-projects">{t('side.projects')}</h2>}>
+            <Show when={groups().length > 0 || chats().length > 0}>            <div class="group-h">
+              <span id="side-projects">{t('side.projects')}</span>
+              <button class="plus" aria-label={t('side.addProject')} title={t('side.addProject')} onClick={() => props.onAddProject()}>
+                <Icon name="plus" small />
+              </button>
+            </div></Show>
+          </Show>
           <Show
             when={props.projects.length > 0}
             fallback={
@@ -647,11 +659,11 @@ export function Sidebar(props: Props) {
                       >
                         <Icon name="folder" small /><span class="t">{p.name}</span>
                         <span class="project-count num" aria-label={t('side.conversationCount', { n: count() })}>{count()}</span>
-                        <Show when={tail().running && tail().needs === 0}>
+                        <Show when={!expanded(p) && tail().running && tail().needs === 0}>
                           <StateGlyph state="working" small label={t('side.running')} />
                         </Show>
                         {/* Amber always comes with its words, as on the run button and in the running column. */}
-                        <Show when={tail().needs > 0}>
+                        <Show when={!expanded(p) && tail().needs > 0}>
                           <span class="tail amber-tag">
                             <Icon name="ask" small />
                             {t('run.needs', { n: tail().needs })}
@@ -721,7 +733,7 @@ export function Sidebar(props: Props) {
                   <button class="plus" aria-label={t('group.newIn', { name: g.name })} title={t('group.newIn', { name: g.name })} onClick={() => { toggle(g.id, true); props.onNewGroupChat?.(g.id); }}><Icon name="plus" small /></button>
                 </div>
                 <div class="fold" classList={{ open: expanded() }} inert={!expanded()}><div class="fold-inner"><Show when={shown()}><div class="proj-chats" ref={animateList}>
-                  <For each={sections().map((section) => section.group)}>{(group) => <ConversationGroup label={t(`side.${group}` as Key)} pinned={group === 'pinned'}><For each={sections().find((section) => section.group === group)?.chats ?? []}>{(c) => <Row c={c} />}</For></ConversationGroup>}</For>
+                  <For each={sections().map((section) => section.group)}>{(group) => <ConversationGroup label={t(`side.${group}` as Key)} pinned={group === 'pinned'} dim={group !== 'pinned' && group !== 'today'}><For each={sections().find((section) => section.group === group)?.chats ?? []}>{(c) => <Row c={c} />}</For></ConversationGroup>}</For>
                 </div></Show></div></div>
               </div>;
             }}</For>
@@ -730,7 +742,7 @@ export function Sidebar(props: Props) {
             {/* The groups are keyed by their name and the rows by their conversation, so a refresh builds again only what changed. */}
             <For each={chats().map((g) => g.group)}>
               {(group) => (
-                <ConversationGroup label={t(`side.${group}` as Key)} pinned={group === 'pinned'}>
+                <ConversationGroup label={t(`side.${group}` as Key)} pinned={group === 'pinned'} dim={group !== 'pinned' && group !== 'today'}>
                   <For each={chats().find((g) => g.group === group)?.chats ?? []}>{(c) => <Row c={c} />}</For>
                 </ConversationGroup>
               )}
@@ -764,17 +776,22 @@ export function Sidebar(props: Props) {
         </Show>
       </div>
       </Show>
-      <div class="side-foot">
+      <div class="side-foot" data-tour="run">
         <Show when={props.onRunning}>
+          <Show when={(props.runningCount ?? 0) > 0}>
           <button type="button" class="foot-status" aria-controls="running" onClick={() => props.onRunning?.(false)}>
             <span class="live" aria-hidden="true" /><span>{t('side.running')}</span><span class="num">{props.runningCount ?? 0}</span><Icon name="right" small />
           </button>
-          <button type="button" class="foot-status" classList={{ 'needs-you': !!props.attentionCount }} aria-controls="running" onClick={() => props.onRunning?.(true)}>
+          </Show>
+          <Show when={(props.attentionCount ?? 0) > 0}>
+          <button type="button" class="foot-status needs-you" aria-controls="running" onClick={() => props.onRunning?.(true)}>
             <Icon name="ask" small /><span>{t('run.needsYou')}</span><span class="num">{props.attentionCount ?? 0}</span><Icon name="right" small />
           </button>
+          </Show>
         </Show>
         <div class="foot-row">
         <div class="usage" role="group" aria-label={t('quota.label')}>
+          <Show when={props.vendors.length > 0}><span class="usage-h">{t('quota.heading')}</span></Show>
           <For each={props.vendors}>
             {(v) => {
               const q = () => lineReading(props.quotas, v, props.now);
@@ -833,7 +850,7 @@ export function Sidebar(props: Props) {
         </div>
           <div class="foot-actions">
             <Show when={props.onCatalog}>
-              <button type="button" class="iconbtn" data-catalog-tab aria-pressed={!!props.catalogOpen} aria-label={t('area.catalog')} title={t('area.catalog')} onClick={props.onCatalog}><Icon name="plug" small /></button>
+              <button type="button" class="iconbtn reveal" data-catalog-tab aria-pressed={!!props.catalogOpen} aria-label={t('area.catalog')} title={t('area.catalog')} onClick={props.onCatalog}><Icon name="plug" small /></button>
             </Show>
             <button type="button" class="iconbtn" data-restore="settings" aria-label={t('settings.open')} title={`${t('settings.open')} (${keysOf('settings')}) · ${t('side.version', { version: props.version })}`} onClick={(e) => props.onSettings(undefined, e.currentTarget)}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">

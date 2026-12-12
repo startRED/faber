@@ -94,6 +94,9 @@ check('project memory: the project page lists each source and line, edits and de
     project: { id: 'memory-project', name: 'Memory project', path: 'E:/memory-project' },
     projects: [], recent: [], running: [], onOpen: () => {}, onSuggest: () => {}, children: undefined,
   }), root);
+  // The project's extras wait inside its "More" fold (board 2-05): open it the way the toggle event does.
+  const more = root.querySelector<HTMLDetailsElement>('details.home-more')!;
+  more.open = true; more.dispatchEvent(new Event('toggle')); await settle();
   try {
     equal(reads, 0, 'a closed fold reads nothing');
     equal(root.querySelector('.project-memory:not(.project-goals) .project-summary')?.textContent, t('memory.summary'));

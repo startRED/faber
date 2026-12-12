@@ -49,12 +49,12 @@ fn local_git(ctx: &mut Ctx) -> Result {
     Ok(())
 }
 
-pub(super) fn git(program: &str, root: &Path, args: &[&str]) -> Result<String> {
+pub fn git(program: &str, root: &Path, args: &[&str]) -> Result<String> {
     let output = git_output(program, root, args)?;
     ensure(output.status.success(), || format!("fixture git {args:?}: {}", String::from_utf8_lossy(&output.stderr)))?;
     Ok(String::from_utf8_lossy(&output.stdout).trim().into())
 }
-fn git_output(program: &str, root: &Path, args: &[&str]) -> Result<std::process::Output> {
+pub fn git_output(program: &str, root: &Path, args: &[&str]) -> Result<std::process::Output> {
     let mut command = Command::new(program);
     command
         .current_dir(root)

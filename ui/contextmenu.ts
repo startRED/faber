@@ -34,11 +34,21 @@ export interface OpenMenu {
 const [menu, setMenu] = createSignal<OpenMenu>();
 export { menu };
 
-/** Closes the menu; `refocus` gives focus back to where it was. */
+/** Closes the menu; `refocus` gives focus back to where it was, or, when the chosen item takes that element away (archive,
+ * delete), to the first control of the nearest place that is left, so the focus never falls to the page. */
 export function closeMenu(refocus = false): void {
   const open = menu();
   setMenu(undefined);
-  if (refocus && open?.focus?.isConnected) open.focus.focus({ preventScroll: true });
+  const from = open?.focus;
+  if (!refocus || !from) return;
+  if (from.isConnected) from.focus({ preventScroll: true });
+  const around: Element[] = [];
+  for (let up = from.parentElement; up && around.length < 4; up = up.parentElement) around.push(up);
+  // The item runs after this call: look again once it has had its way.
+  requestAnimationFrame(() => {
+    if (from.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+    around.find((el) => el.isConnected)?.querySelector<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), [tabindex="0"]')?.focus({ preventScroll: true });
+  });
 }
 
 /** Opens a menu at the pointer (or at the focused element when the keyboard asked). Call it from a `contextmenu` handler. */

@@ -285,7 +285,6 @@ check('projects recovery_320: a moved or missing project folder offers Find the 
         get project() {
           return active();
         },
-        onSuggest: () => {},
         onOpen: () => {},
         get children() {
           return null;

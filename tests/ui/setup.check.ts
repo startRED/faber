@@ -367,14 +367,15 @@ check('first run: the receipt says what Faber decided (the AIs, the model, the a
   const opened: string[] = [];
   const host = document.createElement('div');
   document.body.append(host);
-  const dispose = render(() => createComponent(FirstReceipt, { saved: {}, vendors: ['claude', 'codex'], onSettings: (section: string) => opened.push(section) }), host);
+  const dispose = render(() => createComponent(FirstReceipt, { saved: {}, vendors: ['claude', 'codex'], onSettings: (section: string) => opened.push(section), onSeeOtherWindows: () => {} }), host);
   try {
     const rows = [...host.querySelectorAll('dl > div')].map((row) => [row.querySelector('dt')!.textContent, row.querySelector('dd')!.textContent]);
-    deepEqual(rows, [[t('composer.model'), t('model.auto')], [t('first.receipt.access'), t('set.permissions.dontAsk')], [t('area.projects'), t('first.copies')]]);
+    // The board's receipt: the profile, the model, the access and the copy per task, then the other-windows switch.
+    deepEqual(rows, [[t('first.receipt.profile'), t('first.profile.browser')], [t('composer.model'), t('model.auto')], [t('first.receipt.access'), t('set.permissions.dontAsk')], [t('area.projects'), t('first.copies')]]);
     ok(host.querySelector('.first-connected')!.textContent!.includes('Claude') && host.querySelector('.first-connected')!.textContent!.includes('Codex'), 'the AIs it found');
     for (const button of host.querySelectorAll<HTMLButtonElement>('.first-adjust')) button.click();
     host.querySelector<HTMLButtonElement>('header .btn')!.click();
-    deepEqual(opened, ['accounts', 'access', 'projects', 'appearance'], 'each row opens its own page, the button keeps Appearance');
+    deepEqual(opened, ['accounts', 'accounts', 'access', 'projects', 'accounts'], 'each row opens its own page, the button opens the profile in Accounts');
   } finally { dispose(); host.remove(); }
 });
 
@@ -383,7 +384,7 @@ check('first run: while the tutorial card is over the screen the receipt keeps i
   const host = document.createElement('div');
   document.body.append(host);
   const [away, setAway] = createSignal(true);
-  const dispose = render(() => createComponent(FirstReceipt, { saved: {}, vendors: ['claude'], get away() { return away(); }, onSettings: () => {} }), host);
+  const dispose = render(() => createComponent(FirstReceipt, { saved: {}, vendors: ['claude'], get away() { return away(); }, onSettings: () => {}, onSeeOtherWindows: () => {} }), host);
   try {
     const card = host.querySelector<HTMLElement>('.first-receipt')!;
     equal(getComputedStyle(card).visibility, 'hidden');

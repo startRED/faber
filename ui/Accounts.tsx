@@ -174,9 +174,9 @@ function Card(props: { vendor: Vendor; check: CheckResult | 'failed' | undefined
         </Show>
         <Show
           when={line() === 'connected' || !!u()}
-          fallback={<button type="button" class="btn" onClick={() => props.onManage()}>{typeof props.check === 'object' && !props.check.installed ? t('set.acct.install') : t('set.acct.setup')}</button>}
+          fallback={<button type="button" class="btn" data-restore={`acct-${v()}`} onClick={() => props.onManage()}>{typeof props.check === 'object' && !props.check.installed ? t('set.acct.install') : t('set.acct.setup')}</button>}
         >
-          <button type="button" class="btn" aria-expanded={open()} aria-controls={`acct-${v()}-body`} onClick={() => setOpen(!open())}>{t('set.acct.view')}</button>
+          <button type="button" class="btn" data-restore={`acct-${v()}`} aria-expanded={open()} aria-controls={`acct-${v()}-body`} onClick={() => setOpen(!open())}>{t('set.acct.view')}</button>
         </Show>
       </header>
       <Show when={typeof props.check === 'object' && props.check.broken?.length ? props.check.broken : undefined}>

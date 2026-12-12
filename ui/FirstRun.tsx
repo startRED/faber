@@ -84,13 +84,14 @@ export function Title(props: { id: string; text: string }) {
 /** What Faber decided for the person, as the boards show it: the AIs it found and the three defaults it starts with, each a way
  * into the page of Settings where it is changed. Nothing here is a choice made on the way: those were saved by the steps. */
 /** `away`: the tutorial's card is over the screen. It keeps the receipt's place and hides it, so the two never print over each other. */
-export function FirstReceipt(props: { saved: Settings; vendors?: Vendor[]; away?: boolean; onSettings: (section: Section) => void }) {
+export function FirstReceipt(props: { saved: Settings; vendors?: Vendor[]; away?: boolean; onSettings: (section: Section) => void; onSeeOtherWindows: (on: boolean) => void }) {
   const connected = () => new Intl.ListFormat(lang(), { type: 'conjunction' }).format((props.vendors ?? []).map((v) => (v === 'gemini' ? t('setup.antigravity') : vendorName(v))));
   const model = () => {
     const choice = props.saved.defaultModel;
     return !choice || choice.vendor === 'auto' ? t('model.auto') : [vendorName(choice.vendor), choice.model].filter(Boolean).join(' ');
   };
   const rows = (): [string, string, Section][] => [
+    [t('first.receipt.profile'), t(`first.profile.${props.saved.profile ?? 'browser'}` as Key), 'accounts'],
     [t('composer.model'), model(), 'accounts'],
     [t('first.receipt.access'), t(`set.permissions.${props.saved.permissions ?? 'dontAsk'}` as Key), 'access'],
     [t('area.projects'), t('first.copies'), 'projects'],
@@ -103,7 +104,7 @@ export function FirstReceipt(props: { saved: Settings; vendors?: Vendor[]; away?
         <Show when={connected()}>
           <span class="first-connected">{t('first.connected', { names: connected() })}</span>
         </Show>
-        <button type="button" class="btn ghost" data-restore="first-receipt-settings" onClick={() => props.onSettings('appearance')}>{t('set.label')}</button>
+        <button type="button" class="btn ghost" data-restore="first-receipt-settings" onClick={() => props.onSettings('accounts')}>{t('first.adjustProfile')}</button>
       </header>
       <dl>
         <For each={rows()}>
@@ -115,6 +116,21 @@ export function FirstReceipt(props: { saved: Settings; vendors?: Vendor[]; away?
           )}
         </For>
       </dl>
+      <div class="first-other">
+        <div>
+          <span id="first-other-title">{t('set.otherWindows')}</span>
+          <p id="first-other-hint">{t(props.saved.seeOtherWindows === true ? 'first.otherWindows.on' : 'first.otherWindows.off')}</p>
+        </div>
+        <input
+          type="checkbox"
+          role="switch"
+          class="sw2"
+          aria-labelledby="first-other-title"
+          aria-describedby="first-other-hint"
+          checked={props.saved.seeOtherWindows === true}
+          onChange={(e) => props.onSeeOtherWindows(e.currentTarget.checked)}
+        />
+      </div>
     </section>
   );
 }

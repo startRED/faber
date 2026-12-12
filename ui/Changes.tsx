@@ -199,7 +199,17 @@ const commentTo = (id: string) => (name: string, block: string) => {
   return !!detail.taken;
 };
 
-type SplitProps = { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; loadingMore?: boolean; onMore?: () => void; commit?: CommitSetup };
+type SplitProps = { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; failed?: boolean; loadingMore?: boolean; onMore?: () => void; commit?: CommitSetup };
+
+/** What follows a list that is not all there: more files to ask for, or, when nothing could be read, the reason and a way to ask again. */
+function MoreFiles(props: { incomplete?: boolean; failed?: boolean; loadingMore?: boolean; onMore?: () => void }) {
+  return (
+    <Show when={props.incomplete}>
+      <p class="side-meta" role="status">{t(props.failed ? 'error.commit.read' : 'changes.incomplete')}</p>
+      <button class="btn ghost changes-more" disabled={props.loadingMore} onClick={props.onMore}>{t(props.loadingMore ? 'changes.loading' : props.failed ? 'changes.retry' : 'changes.more')}</button>
+    </Show>
+  );
+}
 
 /** The conversation's whole change, in the running column's existing side view. */
 export function Changes(props: SplitProps & { sending?: boolean; onReview?: (security: boolean) => void; onClose: () => void }) {
@@ -311,14 +321,14 @@ function ChangesSplit(props: SplitProps) {
         </div></div>
         <Show when={props.commit}>{(commit) => <CommitBox id={props.id} paths={included()} totals={totals()} anyOpen={!!takePaths()?.length} readError={takeable()?.error} branch={commit().branch} onOpen={() => setSaved('')} onSaved={(line) => { setSaved(line); setLeft(new Set<string>()); commit().onSaved(); }} />}</Show>
       </Show>
-      <Show when={props.incomplete}><p class="side-meta" role="status">{t('changes.incomplete')}</p><button class="btn ghost changes-more" disabled={props.loadingMore} onClick={props.onMore}>{t(props.loadingMore ? 'changes.loading' : 'changes.more')}</button></Show>
+      <MoreFiles {...props} />
     </Show>
     </>
   );
 }
 
 /** Technical details' accordion of files; only the mounted view owns a patch. */
-export function ChangesFiles(props: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; loadingMore?: boolean; onMore?: () => void }) {
+export function ChangesFiles(props: { id: string; files: FileChange[]; loading: boolean; incomplete?: boolean; failed?: boolean; loadingMore?: boolean; onMore?: () => void }) {
   return (<>
         <Show when={!props.loading} fallback={<p class="side-meta" role="status">{t('changes.loading')}</p>}>
           <Show when={props.files.length} fallback={!props.incomplete && <p class="side-meta">{t('changes.empty')}</p>}>
@@ -326,7 +336,7 @@ export function ChangesFiles(props: { id: string; files: FileChange[]; loading: 
               {(file) => <Show when={!file.tooLarge} fallback={<p class="side-meta">{t('changes.tooLarge')}</p>}><Patch id={props.id} file={file} comment={commentTo(props.id)} /></Show>}
             </ChangesPreview>
           </Show>
-          <Show when={props.incomplete}><p class="side-meta" role="status">{t('changes.incomplete')}</p><button class="btn ghost changes-more" disabled={props.loadingMore} onClick={props.onMore}>{t(props.loadingMore ? 'changes.loading' : 'changes.more')}</button></Show>
+          <MoreFiles {...props} />
         </Show>
   </>);
 }

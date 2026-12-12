@@ -151,11 +151,23 @@ export const stopOffered = (engineBusy: boolean, items: RunningItem[], conversat
 
 /** The conversations the new-conversation screen offers to pick up: those that wait for the user first, then the latest, at
  * most `limit`. `recent` is every conversation, newest first: it is ordered whole, so a waiting one is found however old it is. */
-export function pickUp<T extends { id: string; archived?: boolean }>(all: T[], items: RunningItem[], limit = 4): T[] {
+export function pickUp<T extends { id: string; archived?: boolean }>(all: T[], items: RunningItem[], limit = 4, waiting?: ReadonlySet<string>): T[] {
   // An archived conversation is put away: it is picked up only from search.
   const recent = all.filter((c) => !c.archived);
-  const needs = (c: T) => items.some((i) => i.conversationId === c.id && i.state === 'needsYou');
+  const needs = (c: T) => waiting?.has(c.id) ?? items.some((i) => i.conversationId === c.id && i.state === 'needsYou');
   return [...recent.filter(needs), ...recent.filter((c) => !needs(c))].slice(0, limit);
+}
+
+/** The one rule for "needs you": the conversations that wait for the person. A reply at work is not waiting for them, whatever
+ * its saved state says; one with no reply at work is waiting when its run stopped on a question (`state: 'waiting'`), and a
+ * question from a helper agent counts for the conversation it was asked in. The sidebar rows and tray, the pills, the home
+ * lists and the palette all read this set, so no two of them can say a different number. */
+export function needsYouSet(conversations: Summary[], items: RunningItem[], asked: readonly string[] = []): Set<string> {
+  const ids = new Set(asked);
+  for (const item of items) if (item.state === 'needsYou') ids.add(item.conversationId);
+  const live = new Set(items.map((i) => i.conversationId));
+  for (const c of conversations) if (!c.archived && !live.has(c.id) && c.state === 'waiting') ids.add(c.id);
+  return ids;
 }
 
 /** A question is named by its conversation, its turn and its request together: a request id alone repeats (Codex counts

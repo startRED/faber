@@ -201,7 +201,7 @@ export function Fold(props: { id: string; title: string; hint?: string; children
 
 /** A select whose open menu shows each choice with its own line. Focus stays on the button (a select-only combobox); the
  * arrows move, Enter or Space picks, and Esc closes the menu without leaving Settings. */
-export function PickMenu<T extends string>(props: { id: string; label: string; value: T; options: [T, string, string][]; onPick: (v: T) => unknown; disabled?: boolean; compact?: boolean; header?: string; footer?: { text: string; action: string; onAction: () => void } }) {
+export function PickMenu<T extends string>(props: { id: string; label: string; value: T; options: [T, string, string, string?][]; onPick: (v: T) => unknown; disabled?: boolean; compact?: boolean; header?: JSX.Element; footer?: { text: string; action: string; onAction: () => void } }) {
   const [chosen, save] = leading(() => props.value, (v) => props.onPick(v));
   const [open, setOpen] = createSignal(false);
   const [active, setActive] = createSignal(0);
@@ -219,9 +219,13 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
     setActive(at());
     setOpen(true);
   };
+  // A pick that starts a save disables the button before focus can go back to it (a click on an option leaves focus on the page):
+  // the focus is owed, and goes to the button when it is enabled again, unless the person has moved on by then.
+  let owed = false;
   const hide = () => {
     setOpen(false);
-    button?.focus();
+    if (button?.disabled) owed = true;
+    else button?.focus();
   };
   const pick = (index: number) => {
     if (props.disabled) return;
@@ -232,14 +236,21 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
   const move = (step: number) => setActive((i) => Math.min(props.options.length - 1, Math.max(0, i + step)));
   createEffect(() => { if (props.disabled) setOpen(false); });
   createEffect(() => {
+    if (props.disabled || !owed) return;
+    owed = false;
+    queueMicrotask(() => { if (!document.activeElement || document.activeElement === document.body) button?.focus(); });
+  });
+  createEffect(() => {
     const index = active();
     if (!open()) return;
     queueMicrotask(() => {
       const option = list?.children[index] as HTMLElement | undefined;
       if (!open() || !menu?.isConnected || !option) return;
       // A menu's title and footer stay in place over the list: the chosen row must clear both.
-      const head = menu.querySelector<HTMLElement>('.st-menu-head')?.offsetHeight ?? 0;
-      const foot = menu.querySelector<HTMLElement>('.st-menu-foot')?.offsetHeight ?? 0;
+      // Only chrome that sticks covers the list: a header or footer that scrolls away takes no room from the rows.
+      const stuck = (sel: string) => { const el = menu!.querySelector<HTMLElement>(sel); return el && getComputedStyle(el).position === 'sticky' ? el.offsetHeight : 0; };
+      const head = stuck('.st-menu-head');
+      const foot = stuck('.st-menu-foot');
       // A menu too short for every row shrinks until its scroll ends on a row's edge, and scrolls to rows' edges, so no row
       // sits half cut under the title.
       const edges = [...list!.children].map((row) => (row as HTMLElement).offsetTop - head);
@@ -251,6 +262,8 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
       const need = Math.min(option.offsetTop - head, Math.max(menu.scrollTop, option.offsetTop + option.offsetHeight + foot - menu.clientHeight));
       const edge = edges.find((top) => top >= need);
       menu.scrollTop = need <= 0 ? 0 : Math.min(edge ?? need, option.offsetTop - head);
+      // The row's edge is a fraction of a pixel where the scroll stops whole pixels: a row never starts above the menu's own top.
+      if (option.getBoundingClientRect().top < menu.getBoundingClientRect().top) menu.scrollTop -= 1;
     });
   });
   onMount(() => {
@@ -290,7 +303,9 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
     else pick(active());
   };
   return (
-    <div class="st-pick" ref={(el) => (root = el)} on:keydown={onKey}>
+    // Focus that goes to another control (a key typed into the message box, say) takes the menu with it: Esc would no longer reach it.
+    // Focus that goes to nothing is a click on an option, which still has to land.
+    <div class="st-pick" ref={(el) => (root = el)} on:keydown={onKey} on:focusout={(e) => { const to = e.relatedTarget as Node | null; if (open() && to && !root?.contains(to)) setOpen(false); }}>
       <button
         type="button"
         class={props.compact ? 'chip choose mode st-pick-btn' : 'pill st-pick-btn'}
@@ -314,9 +329,10 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
           <Show when={props.header}><div class="st-menu-head">{props.header}</div></Show>
           <div class="st-list" ref={(el) => (list = el)} id={`${props.id}-list`} role="listbox" aria-label={props.label}>
           <For each={props.options}>
-            {([v, text, line], i) => (
+            {([v, text, line, detail], i) => (
               <div
                 class="st-menu-opt"
+                title={detail}
                 data-value={v}
                 id={`${props.id}-opt-${i()}`}
                 role="option"

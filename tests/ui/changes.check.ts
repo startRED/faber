@@ -3,7 +3,7 @@ import { render } from 'solid-js/web';
 import { App } from '../../ui/App.tsx';
 import { applyLook } from '../../ui/appearance.ts';
 import { api, type AppEvent, type AppState, type Conversation, type FileChange } from '../../ui/api.ts';
-import { Changes } from '../../ui/Changes.tsx';
+import { Changes, ChangesFiles } from '../../ui/Changes.tsx';
 import { store } from '../../ui/running.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
 import recorded from '../fixtures/conversation-changes.json';
@@ -554,5 +554,28 @@ check('conversation changes: a long diff mounts only the lines near the view and
     ok(lines()[0]!.textContent!.startsWith(t('file.lines', { from: 1, to: 3989 })), 'and back at the top the first line returns');
   } finally {
     dispose(); host.remove(); api.changePatch = before;
+  }
+});
+
+check('changes: a list that could not be read says so and offers to read it again, and only a partial list offers more files', async () => {
+  useLanguage('en');
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  for (const where of ['column', 'details'] as const) {
+    for (const failed of [true, false]) {
+      let asked = 0;
+      const host = document.createElement('div');
+      document.body.append(host);
+      const props = { id: 'c1', files: [] as FileChange[], loading: false, incomplete: true, failed, onMore: () => { asked++; } };
+      const dispose = render(() => (where === 'column' ? createComponent(Changes, { ...props, onClose: () => {} }) : createComponent(ChangesFiles, props)), host);
+      try {
+        await settle();
+        const note = host.querySelector('.side-meta[role="status"]');
+        equal(note?.textContent, t(failed ? 'error.commit.read' : 'changes.incomplete'), `${where}, ${failed ? 'failed' : 'partial'}: the line says what happened`);
+        const button = host.querySelector<HTMLButtonElement>('.changes-more')!;
+        equal(button.textContent, t(failed ? 'changes.retry' : 'changes.more'), `${where}, ${failed ? 'failed' : 'partial'}: the button says what it does`);
+        button.click();
+        equal(asked, 1, `${where}: the button asks again`);
+      } finally { dispose(); host.remove(); }
+    }
   }
 });

@@ -6,6 +6,7 @@ import { agentWide, showAgent } from '../../ui/AgentChat.tsx';
 import { showSite } from '../../ui/Site.tsx';
 import { App } from '../../ui/App.tsx';
 import { LANGUAGES, t, useLanguage, type Lang } from '../../ui/i18n.ts';
+import { store } from '../../ui/running.ts';
 import { ASIDE_USUAL, autoRun, dockable, fit, KINDS, limitsOf, paneUsual, RUN, savedWidths, SIDE, STAGE_MIN } from '../../ui/layout.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
@@ -20,7 +21,8 @@ check('layout: a dragged width keeps the stage 440 px wide, and what storage hol
   // The docked column gives up room before the stage does; over the stage it may take all of its range.
   equal(limitsOf('run', 1280, 248, true).max, 1280 - 248 - STAGE_MIN, 'a docked column may take everything but the stage minimum');
   equal(limitsOf('run', 1920, 288, true).max, 1920 - 288 - STAGE_MIN, 'far past the usual 560 px on a wide window');
-  equal(limitsOf('run', 1100, 360, true).max, 1100 - 360 - STAGE_MIN);
+  equal(limitsOf('run', 1100, 340, true).max, 1100 - 340 - STAGE_MIN);
+  equal(limitsOf('run', 1100, 360, true).max, RUN.min, 'where the stage would take more than the room, the column keeps its own minimum');
   equal(limitsOf('run', 1000, 360, true).max, RUN.min, 'never under its own minimum');
   equal(limitsOf('run', 1000, 360, false).max, 1000, 'over the stage it may take the whole window, no more');
   equal(fit(5000, SIDE), 420);
@@ -45,7 +47,7 @@ check('layout: every kind of view has its own usual width, and the column docks 
   equal(paneUsual('list', 1920, 288), autoRun(1920, 288));
   ok(paneUsual('browser', 1920, 288) > paneUsual('list', 1920, 288) + 300, 'the browser and the running list no longer share a width');
   ok(!dockable(1000, 288) && dockable(1100, 288), 'the column docks whenever the stage keeps 440 px beside it');
-  ok(dockable(1004, 288) && !dockable(1003, 288), 'the dock uses the new default as the sidebar cap');
+  ok(dockable(1015, 288) && !dockable(1014, 288), 'the dock uses the new default as the sidebar cap');
   ok(!dockable(899, 200), 'under 900 px the sidebar is an overlay and the column covers the stage');
   ok(dockable(1050, 420), 'a wide stored sidebar gives way instead of keeping the column from docking');
 });
@@ -70,15 +72,15 @@ const talk: Conversation = {
 
 /** The whole shell, mounted in a box that fills the window. `motion` is the level the page runs at; `stored` is the layout
  * that an earlier run of the window left in storage. */
-async function shell(vendors: AppState['vendors'], motion: 'full' | 'none', run: (root: HTMLElement) => Promise<void> | void, stored?: unknown, convo: Conversation = talk, projects: AppState['projects'] = [], language: Lang = 'en') {
+async function shell(vendors: AppState['vendors'], motion: 'full' | 'none', run: (root: HTMLElement) => Promise<void> | void, stored?: unknown, convo: Conversation = talk, projects: AppState['projects'] = [], language: Lang = 'en', others: AppState['conversations'] = [], live: AppState['running']['items'] = []) {
   const originalOpen = api.open;
   const originalClock = api.setClock;
   const place = localStorage.getItem('faber.place');
   const layout = localStorage.getItem('faber.layout');
   const effects = { ambient: false, texture: false, glow: false };
   const initial: AppState = {
-    vendors, models: [], quotas: [], projects, version: '0.0.0', running: { revision: 0, items: [] },
-    conversations: [{ id: convo.id, title: convo.title, area: convo.area, updatedAt: 1 }],
+    vendors, models: [], quotas: [], projects, version: '0.0.0', running: { revision: 0, items: live },
+    conversations: [{ id: convo.id, title: convo.title, area: convo.area, projectId: convo.projectId, updatedAt: 1 }, ...others],
     settings: { setup: 'done', tutorialDone: true, language, appearance: { base: 'sala' } },
     look: {
       vars: themes.css.base, scheme: 'dark', motion, effects, checks: [], notices: [],
@@ -87,7 +89,9 @@ async function shell(vendors: AppState['vendors'], motion: 'full' | 'none', run:
   };
   api.open = async () => convo;
   api.setClock = async () => {};
-  localStorage.setItem('faber.place', JSON.stringify({ area: 'chat', id: convo.id }));
+  // The running list is the app's one store, offered by the boot in the real app.
+  if (live.length) store.offer({ revision: store.list().revision + 1, items: live });
+  localStorage.setItem('faber.place', JSON.stringify(convo.area === 'project' ? { area: 'project', projectId: convo.projectId, id: convo.id } : { area: 'chat', id: convo.id }));
   if (stored === undefined) localStorage.removeItem('faber.layout');
   else localStorage.setItem('faber.layout', JSON.stringify(stored));
   const root = document.createElement('div');
@@ -109,6 +113,7 @@ async function shell(vendors: AppState['vendors'], motion: 'full' | 'none', run:
     if (background) background.inert = backgroundInert;
     api.open = originalOpen;
     api.setClock = originalClock;
+    if (live.length) store.offer({ revision: store.list().revision + 1, items: [] });
     for (const [key, value] of [['faber.place', place], ['faber.layout', layout]] as const) {
       if (value === null) localStorage.removeItem(key);
       else localStorage.setItem(key, value);
@@ -352,15 +357,19 @@ check('shell: empty Projects keeps one explanation on its home and exposes Add a
   }
 });
 
-check('shell: empty Chat names its list Chat history and keeps its creation button visible', async () => {
+check('shell: empty Chat names its list Chat history and shows its creation button when pointed at or focused (board 2-04)', async () => {
   await shell(['claude'], 'none', async (root) => {
     const section = root.querySelector<HTMLElement>('.chat-groups')!;
     const label = section.querySelector<HTMLElement>('#side-chat-groups')!;
     const add = section.querySelector<HTMLButtonElement>('[data-action=new-group]')!;
     ok(!section.classList.contains('empty'), 'the sidebar is not an empty-state container');
     ok(!label.classList.contains('sr') && label.textContent === t('side.chatHistory'), 'the list heading stays visible');
-    equal(getComputedStyle(add).opacity, '1');
-    ok(section.getBoundingClientRect().height >= add.getBoundingClientRect().height);
+    equal(getComputedStyle(add).opacity, '0', 'at rest the list heading is as quiet as on the board');
+    add.focus();
+    equal(getComputedStyle(add).opacity, '1', 'the keyboard brings the button out, so it is never out of reach');
+    // The board's heading is 16 px high and the 28 px button floats over its right end, on the heading's own line.
+    const middle = (el: Element) => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
+    ok(Math.abs(middle(add) - middle(label)) <= 4, 'the button sits on the heading line');
   });
 });
 
@@ -466,11 +475,82 @@ check('shell: the titlebar holds the breadcrumb and the sidebar opens search and
     await settle();
     equal(document.activeElement, search, 'the palette returns focus to the search button');
 
-    const run = root.querySelector<HTMLButtonElement>('.foot-status')!;
-    run.click();
+    // Nothing runs, so the footer has no running row (board 1-03): the column opens with its shortcut, Ctrl+., as the palette does.
+    equal(root.querySelectorAll('.foot-status').length, 0, 'no running row at zero');
+    key('.', { ctrlKey: true });
     await settle();
-    ok(root.querySelector('.runcol'), 'the footer opens the existing running column');
+    ok(root.querySelector('.runcol'), 'the shortcut opens the existing running column');
   }));
+});
+
+check('shell: a conversation with a very long name leaves the buttons of the window in the window', async () => {
+  useLanguage('en');
+  const long: Conversation = { ...talk, title: `Ω${'W'.repeat(300)} ${'supercalifragilistic'.repeat(8)}` };
+  await shell(['claude'], 'none', async (root) => {
+    const top = root.querySelector<HTMLElement>('.top')!;
+    const frame = root.getBoundingClientRect();
+    const bar = top.getBoundingClientRect();
+    ok(bar.right <= frame.right + 0.5 && bar.width >= frame.width - 2, 'the title bar fits the window (inside its 1px frame), not as wide as the name');
+    const last = [...root.querySelectorAll<HTMLElement>('.top .caption button')].pop()!;
+    ok(last.getBoundingClientRect().right <= frame.right + 0.5, 'the last button of the window is inside the window');
+    const name = root.querySelector<HTMLElement>('.crumb b:last-child')!;
+    ok(name.scrollWidth > name.clientWidth, 'the name is cut with an ellipsis, not shown whole');
+    ok(document.scrollingElement!.scrollWidth <= innerWidth, 'the page has no sideways room');
+  }, undefined, long);
+});
+
+check('shell: a conversation whose project is gone opens to be read, with one line where the composer was and focus on its words', async () => {
+  const gone: Conversation = { ...talk, id: 'gone-chat', title: 'Old plan', area: 'project', projectId: 'removed' };
+  for (const { code } of LANGUAGES) {
+    useLanguage(code);
+    await shell(['claude'], 'none', async (root) => {
+      const frame = root.querySelector<HTMLElement>('.shell')!;
+      equal(frame.dataset.screen, 'project.thread', `${code}: the conversation opens, not the page that asks for a project`);
+      ok(root.querySelector('.thread')!.textContent!.includes('Hello'), `${code}: its words are there`);
+      equal(root.querySelector('.composer'), null, `${code}: there is no box to write in`);
+      const line = root.querySelector('.dock .archived-bar');
+      equal(line?.textContent, t('thread.folderGone'), `${code}: one line says why`);
+      equal(line?.querySelector('button'), null, `${code}: with nothing to press`);
+      equal(document.activeElement, root.querySelector('.thread'), `${code}: focus is on the words`);
+      ok(root.querySelector('.thread')!.getAttribute('aria-label') === 'Old plan', `${code}: and the words have a name`);
+    }, undefined, gone, [], code);
+  }
+  useLanguage('en');
+});
+
+check('shell: the separate-copy tag shows its words when they fit and only its icon, named and with a tooltip, when they do not', async () => {
+  useLanguage('en');
+  const copy: Conversation = { ...talk, id: 'copy-chat', title: 'In a copy', area: 'project', projectId: 'p', copy: { path: 'X:/copy', branch: 'faber/login-with-google' } };
+  const projects = [{ id: 'p', name: 'bakery', path: 'X:/bakery' }];
+  await shell(['claude'], 'none', async (root) => {
+    const tag = root.querySelector<HTMLElement>('.working-copy')!;
+    const label = tag.querySelector<HTMLElement>('.working-copy-label')!;
+    ok(tag, 'a conversation in a separate copy has the tag');
+    equal(tag.getAttribute('aria-label'), t('top.separateCopy'), 'the tag is named with its whole words');
+    equal(tag.getAttribute('title'), t('top.separateCopy'), 'and says them as a tooltip');
+    ok(getComputedStyle(label).display !== 'none' && label.getBoundingClientRect().width > 0, 'with room, the words show');
+    ok(label.scrollWidth <= label.clientWidth + 1, 'whole, not cut');
+    // The window shrinks to a width where the line has no room for the words.
+    root.style.right = 'auto';
+    root.style.width = '480px';
+    await settle(60);
+    equal(getComputedStyle(label).display, 'none', 'without room, only the icon is left');
+    ok(tag.querySelector('svg')!.getBoundingClientRect().width > 0, 'and the icon shows');
+    equal(tag.getAttribute('aria-label'), t('top.separateCopy'), 'still named');
+  }, undefined, copy, projects);
+});
+
+check('shell: in a narrow title bar the name of the conversation is cut first and the project keeps its name', () => {
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:0;top:0;width:420px;display:flex';
+  host.innerHTML = `<div class="crumb"><span>Projects</span><span class="sep">/</span><span class="crumb-project">bakery</span><span class="sep">/</span><b>${'W'.repeat(300)}</b></div>`;
+  document.body.append(host);
+  try {
+    const project = host.querySelector<HTMLElement>('.crumb-project')!;
+    const name = host.querySelector<HTMLElement>('.crumb b')!;
+    ok(name.scrollWidth > name.clientWidth, 'the long name is cut');
+    equal(project.clientWidth, project.scrollWidth, 'the project shows its whole name');
+  } finally { host.remove(); }
 });
 
 check('shell: Ctrl+B steps the sidebar and the column aside and brings them back, and a button says how', async () => {
@@ -923,4 +1003,22 @@ check('shell: a key hint beside a label hides while the whole label does not fit
     await frames(3);
     ok(!button.classList.contains('tight'), 'room again: the hint is back');
   } finally { cleanup(); box.remove(); }
+});
+
+check('shell: the tray, the pills, the sidebar rows and the palette count the same conversations as needing the person', async () => {
+  useLanguage('en');
+  // One conversation waiting with nothing running (its run stopped on a question), one waiting through a live run, one at work
+  // and one only done: the number in the tray is the number of rows marked, whatever way each one came to wait.
+  const quiet = (id: string, title: string, state?: 'waiting' | 'concluded'): AppState['conversations'][number] => ({ id, title, area: 'chat', updatedAt: 5, ...(state ? { state } : {}) });
+  const live = (conversationId: string, state: 'needsYou' | 'working') => ({ conversationId, turnId: 't', title: conversationId, area: 'chat' as const, state, since: 0, permissions: [] });
+  await shell(['claude'], 'none', async (root) => {
+    const marked = root.querySelectorAll('.side .item.needs-you').length;
+    equal(marked, 2, 'the stopped one and the live one are marked, the one at work and the finished one are not');
+    equal(root.querySelector('.foot-status.needs-you .num')?.textContent, String(marked), 'the tray says as many as the rows marked');
+    equal(root.querySelectorAll('.run-btn .seg.ask').length, 1, 'the pill speaks too');
+    ok(root.querySelector('.run-btn .seg.ask')?.textContent?.includes(String(marked)), 'and says the same number');
+    root.querySelector<HTMLButtonElement>('.palette-trigger')!.click();
+    await settle(60);
+    equal(root.querySelectorAll('.pal-hint.need').length, marked, 'the palette marks the same conversations in amber');
+  }, undefined, talk, [], 'en', [quiet('stopped', 'Stopped on a question', 'waiting'), quiet('asked', 'Asked live'), quiet('busy', 'At work'), quiet('done', 'Finished', 'concluded')], [live('asked', 'needsYou'), live('busy', 'working')]);
 });

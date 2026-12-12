@@ -3,7 +3,7 @@ import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import { Empty } from '../../ui/Empty.tsx';
 import type { Summary } from '../../ui/api.ts';
-import { ResumeRow, since } from '../../ui/Welcome.tsx';
+import { ResumeRow, since, Welcome } from '../../ui/Welcome.tsx';
 import { lang, t, useLanguage } from '../../ui/i18n.ts';
 import { de } from '../../ui/locales/de.ts';
 import { en } from '../../ui/locales/en.ts';
@@ -12,7 +12,7 @@ import { es } from '../../ui/locales/es.ts';
 import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
 import { type Box, placeCard, placeStep, tourFor } from '../../ui/tour.ts';
-import { check, equal, ok } from './check.ts';
+import { check, equal, frames, ok } from './check.ts';
 
 // Delivery 3a of the calm screens (docs/superpowers/specs/2026-10-16-calm-screens-design.md): one empty state, a tutorial
 // card that points at its target at every width, and two what's-new entries that each say only their own news.
@@ -41,7 +41,8 @@ check('recovery rows: finished, waiting and interrupted conversations are named 
   const [state, setState] = createSignal<Summary['state']>('concluded');
   const conversation: Summary = { id: 'c', title: 'Recovery', area: 'chat', updatedAt: Date.now() };
   const root = document.createElement('div');
-  root.style.width = '440px';
+  // The row's hover band bleeds 8 px into the gutter on each side, as on the board: the column has that gutter.
+  root.style.cssText = 'width:440px;padding-inline:8px;box-sizing:content-box';
   root.dataset.motion = 'none';
   document.body.append(root);
   let opened = '';
@@ -50,7 +51,7 @@ check('recovery rows: finished, waiting and interrupted conversations are named 
     onOpen: (c) => { opened = c.id; },
   }), root);
   try {
-    for (const [value, key] of [['concluded', 'run.done'], ['waiting', 'run.needsYou'], ['interrupted', 'run.interrupted']] as const) {
+    for (const [value, key] of [['concluded', 'home.state.done'], ['waiting', 'home.state.needs'], ['interrupted', 'run.interrupted']] as const) {
       setState(value);
       ok(root.textContent?.includes(t(key)), `${value} shows its own state`);
       ok(root.querySelector(`.st-${value}`), `${value} has its state glyph`);
@@ -132,44 +133,44 @@ check('homes: no empty-state line names a path through Settings, in any language
   }
 });
 
-// The window is 720 px wide or more. The running button sits at the right of the top bar; the greeting sits under it and at
-// the narrowest width reaches the same corner, so no side of the button was clear of it.
+// The running list's tray is the footer at the foot of the sidebar (the Running and Needs you rows show only when they count) (board 2-04: a new chat has no top bar). The sidebar
+// shows from 900 px; below that it is behind its button, so there is no tray and the card is centred.
 const card = { w: 340, h: 190 };
+const tray: Box = { x: 12, y: 600, w: 240, h: 200 };
 
-check('homes: the third tutorial card sits under the running button, with its pointer on it, at every width from 720 px', () => {
+check('homes: the third tutorial card points at the running tray from 900 px, above it or beside it with its pointer on it', () => {
   const follow = tourFor('beginner')[2]!;
   equal(follow.id, 'follow');
-  for (const width of [720, 800, 899, 1100, 1440]) {
-    const view = { w: width, h: 480 };
-    const run: Box = { x: width - 150, y: 8, w: 118, h: 32 };
-    // The greeting reaches under the button's corner, where the card would be.
+  for (const width of [900, 1100, 1440]) {
+    const view = { w: width, h: 800 };
+    // The greeting sits over the middle of the stage, clear of the tray.
     const greeting: Box = { x: (width - 660) / 2 + 40, y: 90, w: Math.min(560, width * 0.8), h: 150 };
-    const plain = placeCard(run, card, view, follow.sides, [greeting]);
-    const at = placeStep(follow, run, card, view, [greeting]);
-    ok(at.side === 'top', `${width}: the pointer is on the card's top edge (got ${at.side}${plain.side === undefined ? ', it floated before' : ''})`);
-    ok(at.y >= run.y + run.h, `${width}: the card starts under the button`);
+    const at = placeStep(follow, tray, card, view, [greeting]);
+    ok(at.side === 'bottom' || at.side === 'left', `${width}: the pointer is on the card's bottom or left edge (got ${at.side})`);
+    if (at.side === 'bottom') {
+      ok(at.y + card.h <= tray.y, `${width}: the card sits above the tray`);
+      const pointer = at.x + (at.pointer ?? 0);
+      ok(pointer >= tray.x && pointer <= tray.x + tray.w, `${width}: the pointer lands on the tray (${pointer})`);
+    } else {
+      ok(at.x >= tray.x + tray.w, `${width}: the card sits beside the tray`);
+      const pointer = at.y + (at.pointer ?? 0);
+      ok(pointer >= tray.y && pointer <= tray.y + tray.h, `${width}: the pointer lands on the tray (${pointer})`);
+    }
     ok(at.x >= 12 && at.x + card.w <= width - 12, `${width}: the card is inside the window`);
-    const pointer = at.x + (at.pointer ?? 0);
-    ok(pointer >= run.x && pointer <= run.x + run.w, `${width}: the pointer lands on the button (${pointer})`);
   }
-  // The one-column Chat home at 1100 x 700: the greeting is clear of the room left of the button but not of the room under
-  // it. The card still goes under, never beside.
-  const run: Box = { x: 930, y: 40, w: 130, h: 44 };
-  const greeting: Box = { x: 330, y: 240, w: 600, h: 70 };
-  const at = placeStep(follow, run, card, { w: 1100, h: 700 }, [greeting]);
-  equal(at.side, 'top', 'with the room beside the button clear, the card still sits under it');
+  // Below 900 px the tray is behind the sidebar's button: no anchor, so the card is centred and points at nothing.
+  equal(placeStep(follow, undefined, card, { w: 720, h: 480 }, []).side, undefined, '720 px: centred, no pointer');
 });
 
 check('homes: the experienced running card points the same way, and an unpinned card still floats rather than cover the greeting', () => {
   const running = tourFor('experienced')[1]!;
-  const view = { w: 720, h: 480 };
-  const run: Box = { x: 570, y: 8, w: 118, h: 32 };
+  const view = { w: 1100, h: 800 };
   const greeting: Box = { x: 70, y: 90, w: 560, h: 150 };
-  equal(placeStep(running, run, card, view, [greeting]).side, 'top');
+  equal(placeStep(running, tray, card, view, [greeting]).side, 'bottom');
   const chat = tourFor('beginner')[0]!;
   const composer: Box = { x: 30, y: 300, w: 660, h: 130 };
-  equal(placeStep(chat, composer, card, view, [{ x: 30, y: 100, w: 660, h: 400 }]).side, undefined, 'the composer card keeps the old rule');
-  equal(placeStep(running, undefined, card, view, []).side, undefined, 'no target on screen: centred, no pointer');
+  equal(placeStep(chat, composer, { w: 340, h: 190 }, { w: 720, h: 480 }, [{ x: 30, y: 100, w: 660, h: 400 }]).side, undefined, 'the composer card keeps the old rule');
+  equal(placeStep(running, undefined, card, { w: 720, h: 480 }, []).side, undefined, 'no target on screen: centred, no pointer');
 });
 
 check('homes: the Follow along card says it once and briefly, in every language', () => {
@@ -197,7 +198,7 @@ check('homes: the two helper entries of what is new each say only their own news
   ok(/project/.test(en['notes.19.new']) && /other AI/.test(en['notes.19.new']) && !/step/.test(en['notes.19.new']), 'the second is about asking the other AI');
 });
 
-check('homes: a recent row reads project, how long ago and state in regular weight, and what waits for the person is said in amber', () => {
+check('homes: a recent row reads project, how long ago and state, its title in medium weight as the board draws it, and what waits for the person is said in amber', () => {
   useLanguage('en');
   const at = new Date(2026, 11, 4, 15, 0).getTime();
   equal(since(at - 20_000, at), 'now');
@@ -215,12 +216,41 @@ check('homes: a recent row reads project, how long ago and state in regular weig
     const meta = host.querySelector<HTMLElement>('.s')!;
     ok(meta.textContent!.startsWith('bakery · 12 min'), `the row reads project and how long ago: ${meta.textContent}`);
     ok(!/today|hoje/.test(meta.textContent!), 'no clock time');
-    equal(getComputedStyle(host.querySelector('.rrow .t')!).fontWeight, '400', 'the title is in regular weight');
-    equal(host.querySelector('.resume-state')!.textContent, `· ${t('run.needsYou')}`);
+    equal(getComputedStyle(host.querySelector('.rrow .t')!).fontWeight, '500', 'the title is in medium weight (board 2-04: Archivo Medium 13.5)');
+    equal(host.querySelector('.resume-state')!.textContent, t('home.state.needs'), 'the board says it in lower case, after a dot of its own');
     const state = getComputedStyle(host.querySelector('.resume-state')!).color;
     const probe = document.createElement('i');
     probe.style.color = 'var(--amber-ink)';
     host.append(probe);
     equal(state, getComputedStyle(probe).color, 'a conversation that waits says so in amber');
   } finally { dispose(); host.remove(); }
+});
+
+check('the chat home takes no click on what moves while a message goes out, so a second click on Send cannot land on it', async () => {
+  useLanguage('en');
+  const [sending, setSending] = createSignal(false);
+  const root = document.createElement('div');
+  root.style.cssText = 'position:fixed;left:0;top:0;width:780px';
+  root.dataset.motion = 'none';
+  for (const [name, value] of Object.entries(themes.css.base)) root.style.setProperty(`--${name}`, value);
+  document.body.append(root);
+  const conversation: Summary = { id: 'p1', title: 'Login with Google', area: 'project', projectId: 'a', updatedAt: Date.now() };
+  const dispose = render(() => createComponent(Welcome, {
+    recent: [conversation], running: [], projects: [{ id: 'a', name: 'bakery', path: 'X:/bakery' }],
+    onSuggest: () => {}, onOpen: () => {}, onProjects: () => {},
+    get sending() { return sending(); }, children: Object.assign(document.createElement('form'), { className: 'composer' }),
+  }), root);
+  try {
+    await frames(2);
+    const button = [...root.querySelectorAll<HTMLButtonElement>('.home-resume .btn')].find((b) => b.textContent!.includes(t('s1.openProjects')))!;
+    ok(button, 'the way to Projects is on the home');
+    const at = () => { const r = button.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button'); };
+    equal(at(), button, 'at rest the button takes the click');
+    setSending(true);
+    await frames(2);
+    equal(at(), null, 'while a message goes out nothing under it takes the click');
+    setSending(false);
+    await frames(2);
+    equal(at(), button, 'and it takes it again when the message is out');
+  } finally { dispose(); root.remove(); }
 });

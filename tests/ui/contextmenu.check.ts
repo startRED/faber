@@ -3,13 +3,13 @@ import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import { api, type Area, type Message, type Project, type RunningItem, type Summary } from '../../ui/api.ts';
 import { ContextMenuHost } from '../../ui/ContextMenu.tsx';
-import { installContextMenu } from '../../ui/contextmenu.ts';
+import { installContextMenu, openMenu } from '../../ui/contextmenu.ts';
 import { pickUp } from '../../ui/running.ts';
 import { type FoldItem, foldHelpers, nest } from '../../ui/sidebar.ts';
 import { Sidebar } from '../../ui/Sidebar.tsx';
-import { t } from '../../ui/i18n.ts';
+import { LANGUAGES, t, useLanguage } from '../../ui/i18n.ts';
 import { Thread } from '../../ui/Thread.tsx';
-import { check, deepEqual, equal, ok } from './check.ts';
+import { check, deepEqual, equal, frames, ok } from './check.ts';
 
 const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Longer than the time in which a second click still belongs to the gesture that armed an item. */
@@ -610,7 +610,10 @@ check('right-click: a project offers a new conversation, its folder and removal,
   }
 });
 
-check('sidebar: a project that needs the person says so in words beside the amber mark, never with a bare number', async () => {
+check('sidebar: a folded project that needs the person says so in words beside the amber mark, never with a bare number', async () => {
+  // An open project shows its own amber rows; the words are for the one folded away.
+  const layout = localStorage.getItem('faber.layout');
+  localStorage.setItem('faber.layout', JSON.stringify({ open: [] }));
   const root = stage();
   setArea('project');
   const dispose = sidebar(root, [], () => [{ ...working('p1'), state: 'needsYou' }]);
@@ -620,6 +623,7 @@ check('sidebar: a project that needs the person says so in words beside the ambe
   } finally {
     dispose();
     root.remove();
+    if (layout === null) localStorage.removeItem('faber.layout'); else localStorage.setItem('faber.layout', layout);
   }
 });
 
@@ -1015,6 +1019,56 @@ check('right-click: holding Enter on Delete arms it but the key repeat never con
     await settle();
     deepEqual(calls, ['remove c1']);
   } finally {
+    dispose();
+    root.remove();
+  }
+});
+
+check('right-click: an item that takes its own row away leaves focus in the list, not on the page', async () => {
+  const root = stage();
+  const dispose = render(() => createComponent(ContextMenuHost, {}), root);
+  const list = document.createElement('div');
+  list.innerHTML = '<div class="r"><button>One</button></div><div class="r"><button>Two</button></div><div class="r"><button>Three</button></div>';
+  root.append(list);
+  const [one, two] = [...list.querySelectorAll<HTMLButtonElement>('button')];
+  try {
+    one!.focus();
+    openMenu(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 40 }), [{ id: 'gone', label: 'Remove', run: () => one!.parentElement!.remove() }], one!);
+    await settle();
+    entry('Remove').click();
+    await frames(3);
+    ok(!one!.isConnected, 'the row is gone');
+    equal(document.activeElement, two, 'focus went to the first control that is left in the list');
+    // A menu opened with nothing focused takes nothing: the page keeps its focus where it was.
+    (document.activeElement as HTMLElement).blur();
+    openMenu(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 40 }), [{ id: 'noop', label: 'Nothing', run: () => {} }], document.body);
+    await settle();
+    entry('Nothing').click();
+    await frames(3);
+    equal(document.activeElement, document.body, 'and a menu from the page itself gives it back to the page');
+  } finally {
+    dispose();
+    root.remove();
+  }
+});
+
+check('right-click: the delete question of a row has its own room, so it never lies over the title, in every language', async () => {
+  const root = stage();
+  const dispose = sidebar(root, []);
+  try {
+    const x = root.querySelector<HTMLButtonElement>('.crow .x')!;
+    const item = root.querySelector<HTMLElement>('.crow .item')!;
+    x.focus();
+    x.click();
+    await settle();
+    for (const { code } of LANGUAGES) {
+      useLanguage(code);
+      await settle();
+      equal(x.textContent, t('side.confirmDelete'), `${code}: the row asks`);
+      ok(parseFloat(getComputedStyle(item).paddingRight) >= x.getBoundingClientRect().width, `${code}: the title ends before the question (${x.getBoundingClientRect().width}px wide)`);
+    }
+  } finally {
+    useLanguage('en');
     dispose();
     root.remove();
   }

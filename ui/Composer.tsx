@@ -4,7 +4,6 @@ import { buildHints, createVoice, fileNames, insertSpoken, normalizeSpoken, type
 import { engineRecogniser, MicButton, primeVoice, VoiceNotice, VoiceStrip, voiceDevice } from './Voice.tsx';
 import { batch, createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { accessChoices, DEFAULT_EFFORT, type Choice, type Command, type Mention, PERMISSION_MODES, type PermissionMode, type Vendor } from './api.ts';
-import { Ghost } from './Ghost.tsx';
 import { Icon } from './Glyphs.tsx';
 import { failureText, t } from './i18n.ts';
 import { type Option, vendorName } from './models.ts';
@@ -14,6 +13,7 @@ import { animateList, keepForExit } from './motion.ts';
 import { Thumb } from './Thumbs.tsx';
 import { appendAttachments, attachmentDiscardVersion, attachmentSaveFailed, hasKeptAttachments, keep, keepAttachments, kept, keptAttachments, release, retainAttachments, setDirty, useDraft, watchAttachments, type DraftAttachments } from './unsent.ts';
 import { pressed } from './keys.ts';
+import { PALETTE_COMMANDS } from './Palette.tsx';
 import { PickMenu } from './controls.tsx';
 
 export interface Draft {
@@ -49,9 +49,6 @@ interface Props {
   /** A conversation is still opening: nothing can be sent or warmed until it is in. */
   locked?: boolean;
   placeholder: string;
-  /** Hints that take the place of the placeholder while the empty field idles (ui/Ghost.tsx); the placeholder stays for
-   * reduced motion and for readers of the screen. */
-  hints?: string[];
   onSend: (draft: Draft) => void;
   /** The helper the message will be about (task 130), named above the empty field; the screen adds its words on send. */
   about?: string;
@@ -198,19 +195,28 @@ export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: Per
   const choices = () => props.modes ?? (access() ? accessChoices(props.mode) : PERMISSION_MODES);
   // Full access asks once per change; the chip shows it while the question is open and goes back if the answer is no.
   const [confirm, setConfirm] = createSignal<(yes: boolean) => void>();
+  let chip: HTMLDivElement | undefined;
   const pick = (m: PermissionMode) => {
     if (!access() || m !== 'dontAsk' || props.mode === 'dontAsk') return props.onMode(m);
     return new Promise<unknown>((done) => setConfirm(() => (yes: boolean) => {
+      // The question held the focus: when it goes, however it goes, the focus goes back to the chip and not to the page.
+      const held = !!chip?.querySelector('.access-confirm')?.contains(document.activeElement);
       setConfirm(undefined);
+      if (held) queueMicrotask(() => chip?.querySelector<HTMLElement>('[role="combobox"]')?.focus());
       done(yes ? props.onMode(m) : false);
     }));
   };
   onCleanup(() => confirm()?.(false));
+  // The confirmation leaves with its answer: focus goes to the chip it came from, not to the page.
+  const backToChip = (from: HTMLElement) => {
+    const chip = from.closest('.permission-chip')?.querySelector<HTMLElement>('.st-pick-btn');
+    queueMicrotask(() => chip?.focus());
+  };
   return (
-    <div class="permission-chip" data-mode={props.mode} title={props.note ?? line(props.mode)}>
+    <div class="permission-chip" ref={(el) => (chip = el)} data-mode={props.mode} title={props.note ?? line(props.mode)}>
       <Show when={props.caption}><span>{props.caption}</span></Show>
       <PickMenu id={id} label={props.caption ?? (access() ? t('access.title') : t('composer.mode'))} value={props.mode}
-        options={choices().map((m): [PermissionMode, string, string] => [m, name(m), line(m)])}
+        options={choices().map((m): [PermissionMode, string, string, string?] => [m, name(m), line(m), access() && (m === 'auto' || m === 'dontAsk') ? t(`access.level.${m}.detail`) : undefined])}
         onPick={pick} disabled={props.disabled || !!confirm()} compact
         header={access() ? t('access.title') : undefined}
         footer={access() ? { text: t('access.default', { level: name(props.defaultMode ?? 'dontAsk') }), action: t('access.changeDefault'), onAction: props.onSettings! } : undefined} />
@@ -220,11 +226,12 @@ export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: Per
             if (e.key !== 'Escape') return;
             e.preventDefault();
             e.stopPropagation();
+            backToChip(e.currentTarget);
             answer()(false);
           }}>
             <span id={`${id}-confirm`}>{t('access.fullConfirm.conversation', { level: name(props.defaultMode ?? 'dontAsk') })}</span>
-            <button type="button" class="send stop" onClick={() => answer()(true)}>{t('access.fullYes')}</button>
-            <button type="button" class="send" ref={(el) => queueMicrotask(() => el.focus())} onClick={() => answer()(false)}>{t('access.stopKeep')}</button>
+            <button type="button" class="send stop" onClick={(e) => { backToChip(e.currentTarget); answer()(true); }}>{t('access.fullYes')}</button>
+            <button type="button" class="send" ref={(el) => queueMicrotask(() => el.focus())} onClick={(e) => { backToChip(e.currentTarget); answer()(false); }}>{t('access.stopKeep')}</button>
           </div>
         )}
       </Show>
@@ -856,6 +863,11 @@ export function Composer(props: Props) {
     setInlined([]);
   });
 
+  // "Ver todos os comandos": the palette opens in command mode, the list closes behind it.
+  const openAllCommands = () => {
+    closeMentions();
+    document.dispatchEvent(new CustomEvent(PALETTE_COMMANDS));
+  };
   // Stop with helpers at work says what it ends and offers to let them work; it closes by itself once they are done.
   const [stopping, setStopping] = createSignal(false);
   let stopButton: HTMLButtonElement | undefined;
@@ -1007,18 +1019,20 @@ export function Composer(props: Props) {
             return;
           }
           const list = mentions();
+          // The command list's footer row is one more stop after its last command.
+          const total = list.length + (kind() === 'command' ? 1 : 0);
           if (mention && (list.length || pending() || mention.kind === 'history' || e.key === 'Escape')) {
             const moves: Record<string, number> = { ArrowDown: 1, ArrowUp: -1 };
             if (e.key in moves && list.length) {
               e.preventDefault();
-              setActive((i) => (i + moves[e.key]! + list.length) % list.length);
+              setActive((i) => (i + moves[e.key]! + total) % total);
               return;
             }
             // While the answer for what was just typed is on its way, Enter neither sends nor puts in an older entry; with
             // no list on screen yet, only Enter waits.
             if ((e.key === 'Enter' || (e.key === 'Tab' && list.length)) && !e.shiftKey) {
               e.preventDefault();
-              if (list.length) pickMention(list[active()]!);
+              if (list.length) active() === list.length && total > list.length ? openAllCommands() : pickMention(list[active()]!);
               return;
             }
             if (e.key === 'Escape') {
@@ -1100,10 +1114,14 @@ export function Composer(props: Props) {
               </li>
             )}
           </For>
+          <Show when={kind() === 'command'}>
+            <li class="mention-foot" role="presentation">
+              <button type="button" id="mention-all" class="mention-all" classList={{ on: active() === mentions().length }} onMouseDown={(e) => { if (e.button !== 0) return; e.preventDefault(); openAllCommands(); }} onMouseMove={() => setActive(mentions().length)}>
+                <Icon name="list" small /><span>{t('composer.allCommands')}</span><Icon name="right" small />
+              </button>
+            </li>
+          </Show>
         </ul>
-      </Show>
-      <Show when={props.hints && !hasContent()}>
-        <Ghost hints={props.hints!} focused={focused()} />
       </Show>
       <div class="cbar">
         <button type="button" class="iconbtn" onMouseDown={keepEditingFocus} aria-label={t('composer.attach')} title={t('composer.attach')} onClick={() => fileInput?.click()}>
