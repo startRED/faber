@@ -14,8 +14,9 @@ test('options: defaults, the CLI forms and every bad value refused', () => {
   assert.deepEqual([o.seed, o.port, o.lang, o.size, o.build], ['empty', 5000, 'en', { w: 720, h: 480 }, false]);
   assert.deepEqual(parseArgs(['shot', 'a.png']).files, ['a.png']);
   assert.equal(parseArgs(['compare', 'b.png', 'o.png', '--port', '4321']).cmd, 'compare');
+  assert.equal(parseArgs(['--recording', 'mirror/run.jsonl']).recording, 'mirror/run.jsonl');
   for (const bad of [['--seed', 'real'], ['--port', '80'], ['--port', 'x'], ['--size', '1440'], ['--lang', 'pt;rm'], ['--wat'], ['shot'],
-    ['compare', 'b.png'], ['--seed'], ['extra.png']]) {
+    ['compare', 'b.png'], ['--seed'], ['extra.png'], ['--recording', '../secret.jsonl'], ['--recording', 'claude/a.json']]) {
     assert.throws(() => parseArgs(bad), undefined, bad.join(' '));
   }
 });

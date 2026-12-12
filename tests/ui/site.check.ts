@@ -100,7 +100,7 @@ check('page in the browser: the reply shows a card for it, and its button opens 
     equal(card.closest('.files')!.getAttribute('aria-label'), 'Pages opened');
     equal(card.querySelector('b')!.textContent, 'The guide');
     equal(card.querySelector('small')!.textContent, 'docs.example.org');
-    card.querySelector<HTMLButtonElement>('.btn')!.click();
+    card.querySelector<HTMLButtonElement>(`button[aria-label="${t('site.show')}"]`)!.click();
     await Promise.resolve();
     await Promise.resolve();
     deepEqual(opened, ['c1 https://docs.example.org/guide'], 'the page is the conversation’s');
@@ -1419,7 +1419,7 @@ check('page in the browser: the pane opens again on the page it last showed, aft
         if (full) {
           topbar().click();
           await settle();
-          host.querySelector<HTMLButtonElement>('.pane-aside')!.click();
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: ';', ctrlKey: true, bubbles: true, cancelable: true }));
           await settle(500);
           const shell = host.querySelector<HTMLElement>('.shell')!;
           ok(!shell.classList.contains('glide'), 'the earlier view switch has settled');

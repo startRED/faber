@@ -1139,7 +1139,8 @@ export function Composer(props: Props) {
           <PermissionChip mode={props.mode!} onMode={props.onMode!} onSettings={props.onSettings} defaultMode={props.defaultMode} note={props.accessNote} disabled={props.savingMode} />
           <Show when={props.savingMode}><span class="note" role="status">{t('feedback.saving')}</span></Show>
         </Show>
-        <Show when={props.keepGoing !== undefined && props.onKeepGoing}>
+        {/* The boards' composer (4-11) has no keep-going chip: it is turned on from the command palette and shows here while on. */}
+        <Show when={props.keepGoing && props.onKeepGoing}>
           <button
             type="button"
             class="chip choose keep"

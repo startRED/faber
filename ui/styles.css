@@ -3083,6 +3083,131 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .request-work-files { margin: 0; padding-left: 1.25rem; }
 .request-work-files p { margin: 4px 0 0; }
 .request-work-files .btn { max-width: 100%; height: auto; min-height: var(--h-md); white-space: normal; overflow-wrap: anywhere; }
+/* An open conversation, as boards 4-11 and 4-12 draw it. */
+.main:has(.thread > .col) > .topbar:not(.bare) { gap: 8px; padding: 0 10px 0 18px; }
+.topbar .working-context { gap: 8px; font-size: var(--fs-note); color: var(--ink-2); }
+.topbar .working-context > svg { width: 14px; height: 14px; color: var(--ink-3); }
+.topbar .working-context > .working-copy { margin-inline-start: -2px; font-size: var(--fs-note); }
+.topbar .right, .topbar .panes { gap: 8px; }
+.topbar .right .ctx { gap: 6px; height: var(--h-sm); margin-inline-end: 6px; padding: 0; font-size: var(--fs-xs); color: var(--ink-3); }
+.topbar .ctx-track { width: 32px; height: 4px; border-radius: 999px; background: var(--line-2); overflow: hidden; }
+.topbar .ctx-track > span { display: block; height: 100%; background: var(--ink-2); }
+.topbar :is(.stage-pane, .run-btn) { gap: 7px; height: var(--h-sm); padding: 0 12px; border-radius: 8px; font-size: var(--fs-body); font-weight: 500; color: var(--ink-2); }
+.topbar:not(.bare) .run-btn { gap: 7px; padding-inline: 12px; border-radius: 8px; }
+.topbar :is(.stage-pane, .run-btn) svg { width: 14px; height: 14px; color: var(--ink-2); }
+.topbar .stage-run-label { gap: 7px; }
+/* What waits on the person is the sidebar tray's amber now; the button still says it to a screen reader. */
+.topbar:not(.bare) .run-btn.need { color: var(--ink-2); }
+.topbar:not(.bare) .run-btn .seg.ask { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.work:has(> .thread > .col) { --thread-start: 68px; }
+.thread > .col { gap: 20px; }
+.col .ai { gap: 20px; }
+.col > .mine { position: relative; }
+.col > .mine .you { width: min(520px, 88%); display: grid; gap: 10px; padding: 12px 16px; border-radius: 16px 16px 4px 16px; background: var(--s2); box-shadow: none; font-size: calc(var(--fs-ui) * 1.07143); line-height: 22px; }
+.col > .mine .you .thumbs:has(+ .sent-text) { margin-block-end: 0; }
+.col > .mine .you .thumb-slot { display: flex; }
+.col > .mine .you .thumb.file { height: 26px; padding: 0 10px; border-radius: 999px; background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
+.col > .mine .you .thumb-card .fi { width: 14px; height: 14px; }
+.col > .mine .you .thumb-card .fi svg { width: 14px; height: 14px; }
+.col > .mine .you .thumb-text b { font-size: var(--fs-note); font-weight: 500; color: var(--ink-2); }
+.col > .mine .you .thumb-text small { display: none; }
+/* The time, copy and edit of the message wait beside its bubble, so the reply starts one gap under it. */
+.col > .mine > .mine-bar { position: absolute; inset-inline-end: calc(min(520px, 88%) + 8px); bottom: 0; margin: 0; }
+.col .ai .model { gap: 8px; min-height: var(--h-sm); font-size: var(--fs-body); }
+.col .ai .model b { font-weight: 580; }
+.col .ai .model .vm .mk { width: 10px; height: 10px; }
+.col .ai .model > :is(.effort, em) { font-size: var(--fs-note); color: var(--ink-3); font-style: normal; }
+.col .ai .answer-header-actions { gap: 8px; }
+.col .ai .answer-header-actions .iconbtn { width: var(--h-sm); height: var(--h-sm); color: var(--ink); }
+.col .ai .answer-header-actions .iconbtn svg { width: 14px; height: 14px; }
+.col .ai > .md { font-size: var(--fs-read); line-height: 25px; }
+.col .ai .steps { margin: 0; }
+.col .ai .steps > .steps-head { gap: 10px; min-height: 34px; margin: 0; padding: 0; border: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.col .ai .steps-head > .step-icon, .col .ai .steps-head > .step-icon svg { width: 15px; height: 15px; color: var(--ink-2); }
+.col .ai .steps-head .work-passed { font-weight: 500; color: var(--ink); }
+.col .ai .steps-head .work-took { color: var(--ink-2); }
+.col .ai .steps-disclosure { gap: 10px; font-size: var(--fs-note); color: var(--ink-2); }
+.col .ai .steps-disclosure svg { width: 14px; height: 14px; color: var(--ink-3); }
+/* The closing card: what is left for the person, with the one filled button of the reply (board 4-11). */
+.col .ai .wrap-up.with-blocker { margin: 0; }
+.reply-blocker { flex-wrap: nowrap; align-items: center; gap: 10px; padding: 12px 12px 12px 14px; border-radius: 12px; background: var(--amber-soft); box-shadow: inset 0 0 0 1px var(--amber-line); }
+.reply-blocker > svg { flex: none; width: 14px; height: 14px; color: var(--amber); }
+.reply-blocker .blocker-copy { gap: 5px; }
+.reply-blocker :is(.q, .note) { line-height: 16px; }
+.reply-blocker .q b { font-size: var(--fs-ui); font-weight: 580; color: var(--amber-ink); }
+.reply-blocker .note { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+.reply-blocker .note code { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.reply-blocker .wrap-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; flex: none; }
+.reply-blocker .wrap-actions .btn.primary { height: var(--h-md); font-size: var(--fs-body); font-weight: 580; }
+.reply-blocker .wrap-other { padding: 0; border: 0; background: none; font-size: var(--fs-note); color: var(--ink-2); }
+.reply-blocker .wrap-other:hover { color: var(--ink); }
+/* The app it runs and the files it changed, side by side in one card (board 4-11). */
+.answer-artifacts:has(> .files > .site):has(> .answer-changes) { flex-wrap: nowrap; gap: 0; height: 222px; align-items: stretch; border-radius: 12px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
+.answer-artifacts:has(> .answer-changes) > .files:has(> .site) { flex: none; width: 254px; border-inline-end: 1px solid var(--line-2); }
+.answer-artifacts:has(> .answer-changes) > .files > .site { height: 100%; display: flex; flex-direction: column; gap: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.answer-artifacts:has(> .answer-changes) > .files > .site img { flex: 1; min-height: 0; max-width: none; aspect-ratio: auto; }
+.answer-artifacts:has(> .answer-changes) > .answer-changes { min-width: 0; border: 0; border-radius: 0; background: none; }
+.files > .site > div:last-child { flex: none; align-self: stretch; height: 36px; padding: 0 8px 0 12px; gap: 8px; }
+.files > .site > div:last-child > span { flex: 1; min-width: 0; justify-items: start; text-align: start; }
+.files > .site > div:last-child b { font-size: var(--fs-note); font-weight: 400; color: var(--ink-2); }
+.files > .site .iconbtn { width: var(--h-sm); height: var(--h-sm); color: var(--ink-2); }
+.answer-changes > summary { display: block; padding: 0; }
+.answer-changes > summary::after { display: none; }
+.answer-change-title { align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-bottom: 1px solid var(--line); font-size: var(--fs-ui); font-weight: 580; }
+.answer-change-title .delta { font: 400 var(--fs-note) var(--font-mono); }
+.answer-change-preview { gap: 0; }
+.answer-change-row { align-items: center; justify-content: start; gap: 10px; height: 32px; padding: 0 12px; font: 400 var(--fs-note) var(--font-mono); color: var(--ink-2); }
+.answer-change-row > svg { flex: none; width: 13px; height: 13px; color: var(--ink-3); }
+.answer-change-row > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.answer-change-status { font: 400 var(--fs-xs) var(--font-ui); color: var(--ink-3); }
+.answer-change-row .delta { font-size: var(--fs-xs); }
+.answer-change-more { display: flex; align-items: center; gap: 4px; height: 30px; padding: 0 12px 0 35px; font-size: var(--fs-xs); color: var(--ink-2); }
+.answer-change-more svg { width: 12px; height: 12px; color: var(--ink-3); }
+.answer-change-link { display: flex; align-items: center; justify-content: end; gap: 6px; height: 40px; padding: 0 16px; font-size: var(--fs-sm); color: var(--ink-2); }
+.answer-change-link svg { width: 12px; height: 12px; }
+
+/* A reply at work, as board 4-12 draws it: its steps open under "Passos da tarefa", one row per step with its icon in a 22 px
+   box, and the subagents as one more step with a table under it. */
+.work:has(> .thread > .col > .ai.newest:last-child .steps.working) { --thread-start: 28px; }
+.col .ai .steps.working { gap: 14px; }
+.col .ai .steps.working > .steps-head { gap: 12px; min-height: 20px; margin: 0; padding: 0; border: 0; background: none; }
+.col .ai .steps-head .steps-title { font-size: var(--fs-ui); font-weight: 580; color: var(--ink); }
+.steps-tally { display: inline-flex; align-items: center; gap: 12px; font-size: var(--fs-body); color: var(--ink-2); }
+.steps-tally > svg { width: 13px; height: 13px; color: var(--diff-add); }
+.steps-now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+.col .ai .steps.working .steps-list { width: 100%; gap: 0; padding: 0; border: 0; }
+.col .ai .steps.working .steps-list .step-line,
+.col .ai > .agents-step { gap: 12px; min-height: 31px; margin: 0; padding: 0 0 0 0; border: 0; background: none; font-size: var(--fs-body); }
+.col .ai .steps.working .step-line > .step-icon,
+.col .ai > .agents-step > .step-icon { display: grid; place-items: center; flex: none; width: 22px; height: 22px; color: var(--ink-3); }
+.col .ai .steps.working .step-line > .step-icon svg,
+.col .ai > .agents-step > .step-icon svg { width: 14px; height: 14px; }
+.col .ai .steps.working .step:not(.thought) .step-line b,
+.col .ai > .agents-step > b { font-weight: 500; color: var(--ink); }
+.col .ai .steps.working .step-line i { font-size: var(--fs-note); color: var(--ink-3); }
+.col .ai > .agents-step { display: flex; align-items: center; margin: -20px 0 0; color: var(--ink); }
+.col .ai > .agents-head { display: flex; align-items: center; justify-content: space-between; height: 36px; margin: -20px 0 0 34px; padding: 0 8px 0 12px;
+  border: 1px solid var(--line); border-bottom-color: var(--line); border-radius: 10px 10px 0 0; background: var(--s1); font-size: var(--fs-note); font-weight: 500; color: var(--ink); }
+.agents-activity { gap: 7px; height: var(--h-sm); padding: 0 12px; border-radius: 8px; font-size: var(--fs-body); font-weight: 500; color: var(--ink-2); }
+.agents-activity svg { width: 14px; height: 14px; color: var(--ink-2); }
+.col .ai > .agents-head ~ .agents { margin: -21px 0 0 34px; gap: 0; }
+.col .ai > .agents-head ~ .agents .agent { gap: 10px; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-top: 0; border-radius: 0; background: var(--s1); }
+.col .ai > .agents-head ~ .agents:not(:has(+ .agents)) .agent { border-radius: 0 0 10px 10px; }
+.col .ai > .agents-head ~ .agents .agent-mark { width: 9px; height: 9px; }
+.col .ai > .agents-head ~ .agents .agent-mark svg { width: 9px; height: 9px; }
+.col .ai > .agents-head ~ .agents .agent-name { flex: none; width: 214px; gap: 2px; }
+.col .ai > .agents-head ~ .agents .agent-name b { font-size: var(--fs-body); font-weight: 500; line-height: 16px; }
+.col .ai > .agents-head ~ .agents .agent-ai { font-size: var(--fs-note); line-height: 14px; color: var(--ink-2); }
+.col .ai > .agents-head ~ .agents .agent-now { flex: 1 1 0; font-size: var(--fs-body); color: var(--ink-2); }
+.col .ai > .agents-head ~ .agents .agent-meta { display: inline-flex; align-items: center; justify-content: end; gap: 6px; flex: none; width: 84px; font-size: var(--fs-note); color: var(--ink-2); }
+.col .ai > .agents-head ~ .agents .agent-meta > svg { width: 13px; height: 13px; color: var(--diff-add); }
+.col .ai > .agents-head ~ .agents .agent::after { display: none; }
+/* Stop fills while the reply works (board 4-12). */
+.composer .send.stop:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
+.col .ai .model:has(+ .steps.working) { margin-bottom: -2px; }
+.col .ai .steps.working { gap: 14px; }
+/* A model chosen while a reply works says, on its own line under the controls, that it starts with the next reply (board 4-12). */
+.composer .cbar > .model-next { order: 99; flex-basis: 100%; margin-top: -2px; padding-inline-start: 47px; font-size: var(--fs-note); line-height: 16px; }
 
 /* Mudanças in the dock (board 5-19): the file list beside the diff, the diff header with its comparison and its more menu,
    and the commit footer with the local commit and the send to GitHub, as drawn. */

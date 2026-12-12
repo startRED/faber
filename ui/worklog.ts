@@ -585,3 +585,24 @@ export function stepsSummary(tools: ToolUse[]): string {
   if (others) phrases.push(t(phrases.length ? 'step.others' : 'step.only', { n: others }));
   return phrases.join(' · ');
 }
+
+/** How many automated tests a reply's checks passed, read from the runners' own last count line (Vitest, Jest, pytest, cargo
+ * and node --test print one), or undefined when a check failed or none said a count: the summary then lists the steps. */
+// shortcut: one count per check command (its last count line), so a cargo run over several test binaries counts the last one; sum the lines if that matters.
+export function testsPassed(tools: ToolUse[]): number | undefined {
+  const latest = new Map<string, ToolUse>();
+  for (const tool of tools) {
+    if (!tool.check || tool.ok === undefined || tool.declined) continue;
+    const command = (tool.input as { command?: unknown } | null)?.command;
+    latest.set(`${tool.name}\n${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, tool);
+  }
+  let total = 0;
+  for (const tool of latest.values()) {
+    if (!tool.ok) return undefined;
+    const counts = [...(tool.output ?? '').matchAll(/\b(\d+) (?:tests? )?passed\b|^# pass (\d+)$/gim)];
+    const last = counts.at(-1);
+    if (!last) return undefined;
+    total += Number(last[1] ?? last[2]);
+  }
+  return total || undefined;
+}

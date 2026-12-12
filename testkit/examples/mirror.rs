@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 type Result<T = ()> = std::result::Result<T, String>;
 /// A seeded conversation: id, title, project, minutes ago, request, answer, wrap-up.
 type Row<'a> = (&'a str, &'a str, Option<&'a str>, u64, &'a str, &'a str, Value);
+/// The "Login com Google" conversation: a UUID, as every real one is, since saved points (its changes card) only keep those.
+const LOGIN: &str = "0f5e2a1c-6b1d-4c3e-9a51-7d2c4b8e1a01";
 
 fn main() -> Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -41,11 +43,15 @@ fn main() -> Result {
             ctx.write_settings(&json!({ "language": lang }))?;
             None
         }
-        "boards" => Some(boards(&ctx, lang)?),
+        "boards" => Some(boards(&ctx, lang, option("--recording").is_some())?),
         "data" => Some(staged(&ctx, Path::new(option("--data").ok_or("--seed data needs --data <folder>")?))?),
         other => return Err(format!("unknown seed {other}")),
     };
     let mut launch = claude_chat(&ctx);
+    // A recording under tests/fixtures (mirror.mjs checks its name): what the fake Claude answers each message with.
+    if let Some(recording) = option("--recording") {
+        launch.recording = Some(ctx.paths.fixtures.join(recording));
+    }
     launch.git_bin = git_bin;
     let mut app = ctx.launch(launch)?;
     println!("READY");
@@ -71,6 +77,20 @@ fn main() -> Result {
     ctx.finish()?;
     println!("CLEAN");
     Ok(())
+}
+
+/// Lists the login copy's files to the rewind scan, as `git ls-files` would, without starting git.
+struct Listing;
+impl faber_engine::project::git::Executor for Listing {
+    fn execute(
+        &mut self,
+        call: &faber_engine::project::git::Invocation,
+    ) -> std::result::Result<faber_engine::project::git::Output, faber_engine::project::git::GitError> {
+        let files = ["ui/Login.tsx", "ui/auth/google.ts", "ui/locales/en.ts", "ui/session.ts", "ui/tests/login.check.ts"];
+        let ignored = call.args.iter().any(|arg| arg == "--ignored");
+        let stdout = if ignored { vec![] } else { files.iter().flat_map(|f| [f.as_bytes(), b"\0"].concat()).collect() };
+        Ok(faber_engine::project::git::Output { success: true, stdout })
+    }
 }
 
 fn git_program() -> Result<String> {
@@ -154,7 +174,8 @@ fn write_json(path: &Path, value: &impl serde::Serialize) -> Result {
 /// The fictional state of the Faber 2.0 boards (F:/wt/figma-map-tools/redesign): two projects with real repositories and
 /// the conversations the boards' sidebars show. Kept as close as stored data allows: live runs and the quota bars need
 /// a CLI turn, so they are not seeded.
-fn boards(ctx: &Ctx, lang: &str) -> Result<PathBuf> {
+/// `running`: the login task waits for its first message, for the fake Claude turn of board 4-12.
+fn boards(ctx: &Ctx, lang: &str, running: bool) -> Result<PathBuf> {
     // The boards' composers say "Edita sozinho": the level new conversations start at.
     ctx.write_settings(
         &json!({ "language": lang, "setup": "done", "appearance": { "base": "sala" }, "tutorialDone": true, "permissions": "auto" }),
@@ -180,14 +201,28 @@ fn boards(ctx: &Ctx, lang: &str) -> Result<PathBuf> {
     // The task "Login com Google" works in its own copy on faber/login-google, as Faber's copies do.
     let copies = ctx.sb.data.join("copies");
     std::fs::create_dir_all(&copies).map_err(|e| e.to_string())?;
-    let login_copy = copies.join("p-login");
+    // Named by the conversation, as Faber names its copies: a copy no conversation owns is put away at start.
+    let login_copy = copies.join(LOGIN);
     git(&git_cli, &padaria, &["worktree", "add", "-b", "faber/login-google", &login_copy.to_string_lossy(), "main"])?;
+    // The reply's saved point (what "5 arquivos mudaram" under it reads): the copy before the work, sealed after it, as the
+    // engine records a turn.
+    let saved_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_millis() as u64;
+    let mut history = faber_engine::rewind::History::open(&ctx.sb.data, saved_at)?;
+    let asked: faber_engine::model::Conversation = serde_json::from_value(json!({ "id": LOGIN, "title": "Login com Google",
+        "area": "project", "createdAt": 1, "updatedAt": 1,
+        "messages": [{ "id": format!("{LOGIN}-q"), "role": "user", "text": "Faz o login com Google igual ao print.", "at": 1 }] }))
+    .map_err(|e| e.to_string())?;
+    let mut point = history.capture(&mut Listing, &login_copy, &asked, &format!("{LOGIN}-q"), &format!("{LOGIN}-a"), saved_at, false)?;
     // The five uncommitted files of board 5-19 ("Incluídos no commit · 5 arquivos"), written into the copy.
     for (name, body) in login_changes(&base) {
         let path = login_copy.join(name);
         std::fs::create_dir_all(path.parent().ok_or("no parent")?).map_err(|e| e.to_string())?;
         std::fs::write(&path, body).map_err(|e| e.to_string())?;
     }
+    let sealing = history.scan_seal(&mut Listing, &login_copy)?;
+    history.seal(sealing, saved_at + 1)?;
+    drop(history);
+    point.sealed = true;
     let loja = ctx.sb.sandbox.join("loja-da-ana");
     repo(&git_cli, &loja, &[("package.json", "{ \"name\": \"loja-da-ana\", \"private\": true }\n")])?;
     let projects = [
@@ -204,19 +239,22 @@ fn boards(ctx: &Ctx, lang: &str) -> Result<PathBuf> {
     let asks = |recap: &str, ask: &str| json!({ "recap": recap, "ask": ask, "actions": [ask] });
     let rows: [Row; 13] = [
         (
-            "p-login",
+            LOGIN,
             "Login com Google",
             Some("padaria"),
-            12,
+            1,
             "Faz o login com Google igual ao print.",
-            "O botão do Google está na tela. O teste de login real espera o Client ID.\n\nAbri o PR #412 na branch `faber/login-google`.",
-            asks("O login do Google precisa do seu Client ID.", "Preencher Client ID"),
+            "O botão do Google está na tela. O teste de login real espera o Client ID.",
+            json!({ "recap": "O botão do Google está na tela.", "ask": "O login do Google precisa do seu Client ID",
+                "actions": ["Preencher Client ID", "Onde encontro o Client ID?"], "outcome": "needsYou", "present": "sites",
+                "summary": { "did": "O botão do Google está na tela.", "result": "O botão do Google está na tela.",
+                    "notDone": "Libera o teste real. Salva em `.env.local` como `GOOGLE_CLIENT_ID`." } }),
         ),
         (
             "p-cart",
             "Corrigir teste do carrinho",
             Some("padaria"),
-            1,
+            2,
             "O teste do carrinho quebrou, corrige?",
             "Achei o problema: o total arredondava antes do desconto. Corrigi e o teste passa.",
             done("Teste do carrinho corrigido."),
@@ -304,6 +342,34 @@ fn boards(ctx: &Ctx, lang: &str) -> Result<PathBuf> {
         if !wrap_up.is_null() {
             reply["wrapUp"] = wrap_up;
         }
+        if id == LOGIN {
+            // The board's header: "Opus 5.5 · Alto · escolhido pelo Auto".
+            reply["model"] = json!("claude-opus-5-5");
+            reply["effort"] = json!("high");
+            reply["reason"] = json!("reason.autoDefault");
+            // The work under it: what it read and edited, the tests that passed in 3 min, and the page it opened (the preview).
+            let words = answer.encode_utf16().count();
+            let step = |id: &str, name: &str, input: Value, output: &str| json!({ "id": id, "name": name, "input": input, "output": output, "ok": true, "at": words });
+            let mut check =
+                step("t-test", "Bash", json!({ "command": "npm test" }), " Test Files  3 passed (3)\n      Tests  12 passed (12)");
+            check["check"] = json!(true);
+            reply["tools"] = json!([
+                step("t-read", "Read", json!({ "file_path": "ui/Login.tsx" }), ""),
+                step("t-edit", "Edit", json!({ "file_path": "ui/Login.tsx" }), ""),
+                check,
+                step(
+                    "t-page",
+                    "Browser",
+                    json!({ "url": "http://localhost:5173/login" }),
+                    "Opened http://localhost:5173/login in Faber's browser\nTitle: Entrar na Padaria"
+                ),
+            ]);
+            reply["took"] = json!(3 * min);
+            let pictures = ctx.sb.data.join("attachments").join(id);
+            std::fs::create_dir_all(&pictures).map_err(|e| e.to_string())?;
+            let name = faber_engine::browser::picture_name("t-page").ok_or("no picture name")?;
+            std::fs::copy(ctx.paths.fixtures.join("mirror/padaria-login.jpg"), pictures.join(name)).map_err(|e| e.to_string())?;
+        }
         let mut conversation = json!({
             "id": id, "title": title, "area": if project.is_some() { "project" } else { "chat" }, "sessions": {},
             "createdAt": at - 5 * min, "updatedAt": at,
@@ -315,9 +381,22 @@ fn boards(ctx: &Ctx, lang: &str) -> Result<PathBuf> {
         if id == "c-launch" {
             conversation["pinnedAt"] = json!(at);
         }
-        if id == "p-login" {
+        if id == LOGIN {
+            conversation["messages"][0]["attachments"] = json!(["print-login.png"]);
+            conversation["messages"][0]["rewind"] = serde_json::to_value(&point).map_err(|e| e.to_string())?;
+            conversation["context"] = json!({ "used": 84_000, "window": 200_000 });
+            // The boards' composer on this conversation reads "Acesso total".
+            conversation["access"] = json!({ "level": "dontAsk" });
+            conversation["messages"][1]["follow"] = json!({ "repo": "padaria/padaria", "number": 412,
+                "url": "https://github.com/padaria/padaria/pull/412", "state": "pending", "since": at });
             conversation["copy"] = json!({ "path": login_copy.to_string_lossy(), "branch": "faber/login-google",
                 "root": padaria.to_string_lossy(), "base": "refs/heads/main" });
+            // Board 4-12 (`--recording`): the same task before its first message, sent from the composer, so the fake Claude's
+            // turn plays as the board's running reply. Its model is chosen (Auto's own pick would also go to the recording).
+            if running {
+                conversation["messages"] = json!([]);
+                conversation["choice"] = json!({ "vendor": "claude", "model": "opus", "effort": "high" });
+            }
         }
         write_json(&folder.join(format!("{id}.json")), &conversation)?;
     }

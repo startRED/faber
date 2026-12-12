@@ -439,6 +439,14 @@ pub fn has_version_after(text: &str, prefix: &str) -> bool {
     })
 }
 
+/// Technical details of a project conversation, from the newest answer's More menu: the plain line under the thread
+/// gives way while a reply works and under a closing card (boards 4-11, 4-12).
+pub fn open_details(page: &mut Page) -> Result {
+    page.click(&css("article.ai.newest .answer-more"))?;
+    let item = page.text_of("details.title")?;
+    page.click(&css(".cmenu [role=menuitem]").has_text(&item))
+}
+
 pub fn select_model(page: &mut Page, model: &str) -> Result {
     page.click(&css(".composer .model-chip"))?;
     page.fill(&css(".model-menu .model-search"), model)?;

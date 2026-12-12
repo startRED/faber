@@ -440,7 +440,10 @@ check('thread: ten tool steps fold while all words stay visible', async () => {
   }), root);
   try {
     const head = root.querySelector<HTMLButtonElement>('.steps-head')!;
-    equal(head.getAttribute('aria-expanded'), 'false');
+    equal(head.getAttribute('aria-expanded'), 'true', 'at work the steps are open');
+    equal(root.querySelectorAll('.steps-list .step').length, 10);
+    head.click();
+    equal(head.getAttribute('aria-expanded'), 'false', 'a click folds them');
     ok(head.textContent!.includes('check 9'), 'the running command remains visible');
     const words = () => [...root.querySelectorAll('.ai > .md')].map((part) => part.textContent).join('');
     ok(words().includes('Checking the files') && words().includes('The requested change is complete.') && words().includes('All checks passed.'), 'all words remain visible');
@@ -474,7 +477,7 @@ check('thread: with Auto the model name shows as soon as it is chosen, while the
     equal(live()?.textContent, `${t('act.faber')} · ${t('act.choosing')}`, 'while Auto chooses, a live row says so at once');
     equal(live()!.getAttribute('role'), 'status', 'and screen readers hear it');
     equal(header().querySelector('em'), null, 'the header does not say it a second time');
-    equal(header().children.length, 1, 'the header is the mark with its name');
+    equal(header().querySelectorAll(':scope > :not(.answer-header-actions)').length, 1, 'the header is the mark with its name, beside Copy and More');
     const choosing = header().getBoundingClientRect().height;
     setMessage({
       ...message(), vendor: 'claude', model: 'claude-haiku-5-5', effort: 'medium',
@@ -583,7 +586,7 @@ check('thread: a Codex work log reads cleanly: titles on their own lines, tidy c
     get messages() { return [message()]; }, from: 0, conversationId: 'worklog', options: [], onBranch: () => {},
   }), root);
   try {
-    root.querySelector<HTMLButtonElement>('.steps-head')!.click();
+    // At work the steps are open.
     root.querySelector<HTMLButtonElement>('.thought .step-line')!.click();
     const shown = () => root.textContent ?? '';
     ok(!shown().includes('**') && !shown().includes('commandExecution'));
@@ -612,11 +615,11 @@ check('thread: running steps stay visible alone and in a fold', () => {
     ok(root.querySelector('.step-line')!.textContent!.includes('cargo build'));
     setMessage({ ...message(), tools: [{ ...running('a', 'cargo build'), ok: true }, running('b', 'cargo test')] });
     const head = root.querySelector<HTMLButtonElement>('.steps-head')!;
-    ok(head.textContent!.includes('cargo test'));
-    head.click();
-    equal(root.querySelectorAll('.steps-list .step').length, 2);
+    equal(root.querySelectorAll('.steps-list .step').length, 2, 'at work the steps are open');
     ok(root.querySelector('.steps-list .step[data-state="running"]')!.textContent!.includes('cargo test'));
     ok(root.querySelector('.steps-list .step[data-state="running"] .step-icon .st-working svg'));
+    head.click();
+    ok(head.textContent!.includes('cargo test'), 'folded, the head names the running step');
     equal(root.querySelector('.activity-latest'), null);
   } finally { dispose(); root.remove(); }
 });

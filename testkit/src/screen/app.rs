@@ -1209,7 +1209,7 @@ fn copy_per_conversation(ctx: &mut Ctx) -> Result {
         ask(page, question)?;
         // The topbar keeps the title only; the copy's branch and folder are in Technical details.
         ensure(page.count(&css(".crumb").has_text("faber/"))? == 0, || "the crumb names no branch".to_string())?;
-        page.click(&css(".det-line button"))?;
+        super::open_details(page)?;
         let row = css("[data-testid=details-copy]");
         page.wait_visible(&row)?;
         let text = page.inner_text(&row)?;
@@ -2133,7 +2133,7 @@ fn recap_on_demand(ctx: &mut Ctx) -> Result {
     page.wait_visible(&css("article.ai .actions"))?;
     let thread = "JSON.stringify([...document.querySelectorAll('article')].map(e => e.textContent))";
     let before = page.eval(thread)?;
-    page.click(&css(".topbar .pane-aside"))?;
+    page.press("Control+;")?;
     page.wait_visible(&css("#aside-box"))?;
     for entry in ["button", "menu", "send"].iter() {
         match *entry {
@@ -2182,7 +2182,7 @@ fn recap_on_demand(ctx: &mut Ctx) -> Result {
     let page = &mut app.page;
     let close = page.named("button", "run.close")?.exact();
     page.click(&close)?;
-    page.click(&css(".topbar .pane-aside"))?;
+    page.press("Control+;")?;
     page.wait_count(&css(".aside[data-state=done]"), 1)?;
     // The column slides in; each picture is taken once it has settled.
     page.wait_for("the side chat to settle", SETTLED)?;
@@ -2201,7 +2201,7 @@ fn recap_on_demand(ctx: &mut Ctx) -> Result {
     let page = &mut app.page;
     page.click(&css(".list .item").has_text("Parser recap"))?;
     page.wait_visible(&css("article.ai .actions"))?;
-    page.click(&css(".topbar .pane-aside"))?;
+    page.press("Control+;")?;
     page.wait_count(&css(".aside[data-state=done]"), 1)?;
     same(page.eval(thread)?, before, "the main thread after a restart")?;
     page.wait_for("the side chat to settle", SETTLED)?;
@@ -2340,7 +2340,9 @@ fn streaming_pane_reading(ctx: &mut Ctx) -> Result {
     // The streaming thread follows the tail, so a saved screen coordinate can miss this moving setup button.
     // Open the disclosure through its own click handler before exercising the person's wheel and pane controls.
     app.page.wait_visible(&css("article.ai .steps-head"))?;
-    app.page.eval_on(&css("article.ai .steps-head"), "if (el.getAttribute('aria-expanded') === 'false') el.click(); return {};")?;
+    // Open at work only while short (board 4-12), they fold past 20 steps: the person opens them for good.
+    app.page
+        .eval_on(&css("article.ai .steps-head"), "if (el.getAttribute('aria-expanded') === 'true') el.click(); el.click(); return {};")?;
     app.page.wait_for(
         "live tool output to fill the thread",
         "document.querySelectorAll('article.ai .steps .step:not(.thought)').length >= 25",
@@ -2357,9 +2359,9 @@ fn streaming_pane_reading(ctx: &mut Ctx) -> Result {
     for reduced in [false, true] {
         super::system_motion(&mut app.page, reduced)?;
         for _ in 0..3 {
-            app.page.click(&css(".pane-aside"))?;
+            app.page.press("Control+;")?;
             app.page.wait_visible(&css(".runcol"))?;
-            app.page.click(&css(".pane-aside"))?;
+            app.page.press("Control+;")?;
             app.page.wait_for("the side chat to finish leaving", "!document.querySelector('.runcol')")?;
             let state = app.page.eval("(() => {const t=document.querySelector('.thread'),q=document.querySelector('.you');return {same:q===window.__streamQuestion,offset:q.getBoundingClientRect().top-t.getBoundingClientRect().top,top:t.scrollTop,draft:document.querySelector('.composer textarea').value,tools:document.querySelectorAll('article.ai .steps .step:not(.thought)').length,finished:!!document.querySelector('article.ai .actions')};})()")?;
             ensure(state["same"] == true && state["top"].as_f64().is_some_and(|n| n < 2.0), || {

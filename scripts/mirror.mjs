@@ -3,6 +3,7 @@
 // desktop no monitor shows, a temporary data folder, the fake CLI instead of every AI) and serves it on loopback only.
 //
 //   node scripts/mirror.mjs [--seed boards|empty|copy] [--port 4320] [--lang pt-BR] [--size 1440x900|1920x1080] [--no-build]
+//                           [--recording mirror/run.jsonl]  (what the fake Claude answers a message with; default claude/chat.jsonl)
 //   node scripts/mirror.mjs shot <file.png> [--port 4320]              (the running mirror's screen, as a PNG)
 //   node scripts/mirror.mjs compare <board.png> <out.png> [--port 4320] (board | app | differences, side by side)
 //
@@ -42,12 +43,14 @@ export function parseArgs(argv) {
       if (!m) throw new Error('--size is WIDTHxHEIGHT, such as 1440x900');
       opts.size = { w: Number(m[1]), h: Number(m[2]) };
     } else if (arg === '--no-build') opts.build = false;
+    else if (arg === '--recording') opts.recording = value();
     else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}`);
     else opts.files.push(arg);
   }
   if (!SEEDS.includes(opts.seed)) throw new Error(`--seed is one of ${SEEDS.join(', ')}`);
   if (!Number.isInteger(opts.port) || opts.port < 1024 || opts.port > 65535) throw new Error('--port is a number from 1024 to 65535');
   if (!/^[a-z]{2}(-[A-Z]{2})?$/.test(opts.lang)) throw new Error('--lang is a language code such as pt-BR');
+  if (opts.recording !== undefined && !/^(claude|mirror)\/[a-z0-9-]+\.jsonl$/.test(opts.recording)) throw new Error('--recording is a fake Claude turn under tests/fixtures, such as mirror/run.jsonl');
   const want = { serve: 0, shot: 1, compare: 2 }[opts.cmd];
   if (opts.files.length !== want) throw new Error(`${opts.cmd} takes ${want} file${want === 1 ? '' : 's'}`);
   return opts;
@@ -232,7 +235,7 @@ async function serve(opts) {
   let stage;
   let stopping = false;
   const start = async (build) => {
-    const flags = ['--lang', opts.lang, ...(build ? ['--build'] : [])];
+    const flags = ['--lang', opts.lang, ...(build ? ['--build'] : []), ...(opts.recording ? ['--recording', opts.recording] : [])];
     if (opts.seed === 'copy') {
       const real = join(process.env.APPDATA ?? '', 'Faber');
       stage = mkdtempSync(join(tmpdir(), 'faber-mirror-copy-'));

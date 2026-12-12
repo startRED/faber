@@ -87,7 +87,8 @@ export function detailsOf(messages: Message[], cache = new Map<string, ToolIndex
 }
 
 /** Every project conversation has an entry, even before its first saved change. */
-export function DetailsLine(props: { conversationId: string; messages: Message[]; busy?: boolean; background?: BackgroundCommand[] }) {
+/** `quiet`: the reply at work shows its own steps (board 4-12), so the line speaks only of a problem. */
+export function DetailsLine(props: { conversationId: string; messages: Message[]; busy?: boolean; background?: BackgroundCommand[]; quiet?: boolean }) {
   const cache = createBackgroundCache();
   const active = createMemo(() => backgroundOf(props.messages, props.background ?? [], props.conversationId, cache).filter((row) => workStatus(row).running).length);
   const state = createMemo(() => {
@@ -110,9 +111,11 @@ export function DetailsLine(props: { conversationId: string; messages: Message[]
     if (!need && !busy && active()) return { saved, n: active(), key: 'background.count' as const, need };
     return { saved, n: saved, key, need };
   });
-  return <p class="det-line" classList={{ need: state().need }} data-state={state().key}><span>{t(state().key, { n: state().n })}</span>{' · '}
-    <button type="button" aria-controls="running" onClick={() => showDetails(props.conversationId)}>{t('details.open')}</button>
-  </p>;
+  return <Show when={!props.quiet || state().need}>
+    <p class="det-line" classList={{ need: state().need }} data-state={state().key}><span>{t(state().key, { n: state().n })}</span>{' · '}
+      <button type="button" aria-controls="running" onClick={() => showDetails(props.conversationId)}>{t('details.open')}</button>
+    </p>
+  </Show>;
 }
 
 function Facts(props: { tools: DetailTool[]; follows?: Follow[]; conversationId?: string }) {

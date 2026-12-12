@@ -970,7 +970,7 @@ check('shell: the views of the running column cross-fade instead of swapping', a
     const column = root.querySelector<HTMLElement>('.runcol .dock-panel')!;
     ok(column.hasAttribute('data-motion-list'), 'the column watches its own views');
     const before = [...column.children];
-    root.querySelector<HTMLButtonElement>('.pane-aside')!.click();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ';', ctrlKey: true, bubbles: true, cancelable: true }));
     await frames(1);
     const arriving = [...column.children].filter((el) => !before.includes(el));
     ok(arriving.length && arriving.every((el) => el.getAnimations().length > 0), 'the new view fades in');

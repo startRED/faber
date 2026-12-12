@@ -189,12 +189,12 @@ check('temporary chat: starts from the menu, keeps private drafts out of storage
     root.querySelector<HTMLButtonElement>('[aria-label="' + t('queue.editLabel') + '"]')!.click();
     await frames();
     input(root.querySelector<HTMLTextAreaElement>('.mine.queued textarea')!, 'PRIVATE-QUEUE-PROOF');
-    root.querySelector<HTMLButtonElement>('[aria-label="' + t('aside.title') + '"]')!.click();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ';', ctrlKey: true, bubbles: true, cancelable: true }));
     await frames(3);
     const aside = root.querySelector<HTMLTextAreaElement>('#aside-box');
     ok(aside, 'the quick question stays available in temporary Chat');
     input(aside!, 'PRIVATE-ASIDE-PROOF');
-    root.querySelector<HTMLButtonElement>('[aria-label="' + t('aside.title') + '"]')!.click();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ';', ctrlKey: true, bubbles: true, cancelable: true }));
     input(root.querySelector('.composer textarea')!, 'PRIVATE-UNSENT-PROOF');
     await frames();
     ok(!JSON.stringify(Object.entries(localStorage)).includes('PRIVATE-'), 'sent edits and queued edits never persist either');

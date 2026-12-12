@@ -29,18 +29,25 @@ export function ReplyChecks(props: { results: [string, boolean][] }) {
 export const closingBlocker = (box?: WrapUp) =>
   !box?.answered && !!(box?.ask || box?.outcome === 'blocked' || box?.outcome === 'needsYou');
 
+/** Plain words with `code` runs, as the agent wrote a file or a setting's name: the runs in the code face, nothing else parsed. */
+function Words(props: { text: string }) {
+  return <For each={props.text.split('`')}>{(run, i) => (i() % 2 ? <code>{run}</code> : run)}</For>;
+}
+
 export function ReplyBlocker(props: { box: WrapUp; sending?: boolean; onReply?: (text: string) => void; onWrite?: () => void }) {
   const actions = () => props.onReply ? props.box.actions ?? [] : [];
   const reason = () => props.box.summary?.couldNotReach || props.box.summary?.notDone;
   return (
     <div class="ask wrap-ask reply-blocker" role="group" aria-label={t('reply.blocker')}>
+      <Icon name="ask" small />
       <section class="blocker-copy">
         <p class="q"><b>{props.box.ask || reason() || props.box.summary?.result || props.box.recap}</b></p>
-        <Show when={props.box.ask && reason()}>{(text) => <p class="note">{text()}</p>}</Show>
+        <Show when={props.box.ask && reason()}>{(text) => <p class="note"><Words text={text()} /></p>}</Show>
       </section>
       <div class="wrap-actions">
+        {/* One filled button, the recommendation; the other replies are quiet links under it (board 4-11). */}
         <For each={actions()}>{(action, i) =>
-          <button type="button" class={i() === 0 ? 'btn primary' : 'btn secondary'} disabled={props.sending} onClick={() => props.onReply?.(action)}>{action}</button>
+          <button type="button" class={i() === 0 ? 'btn primary' : 'link wrap-other'} disabled={props.sending} onClick={() => props.onReply?.(action)}>{action}</button>
         }</For>
         <Show when={!actions().length && props.onWrite}>
           <button type="button" class="btn primary" onClick={() => props.onWrite?.()}>{t('reply.write')}</button>

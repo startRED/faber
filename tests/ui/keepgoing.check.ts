@@ -11,7 +11,7 @@ import { check, deepEqual, equal, ok } from './check.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-check('keep going: the project composer offers it as a chip that says whether it is on', async () => {
+check('keep going: the project composer shows the chip only while it is on, and a click turns it off (board 4-11)', async () => {
   const root = document.createElement('div');
   document.body.append(root);
   const [on, setOn] = createSignal<boolean | undefined>(false);
@@ -25,15 +25,17 @@ check('keep going: the project composer offers it as a chip that says whether it
   try {
     await settle();
     const chip = () => root.querySelector<HTMLButtonElement>('button.keep');
-    ok(chip(), 'the chip is there in a conversation under way');
-    equal(chip()!.getAttribute('aria-pressed'), 'false');
-    equal(chip()!.textContent?.trim(), t('composer.keepGoing'));
-    chip()!.click();
+    equal(chip(), null, "off, the composer is the board's: the command palette turns it on");
+    setOn(true);
     await settle();
-    deepEqual(asked, [true], 'a click turns it on');
-    equal(chip()!.getAttribute('aria-pressed'), 'true', 'on, it says so');
+    equal(chip()!.getAttribute('aria-pressed'), 'true', 'on, the chip says so');
+    equal(chip()!.textContent?.trim(), t('composer.keepGoing'));
     equal(chip()!.title, t('composer.keepGoing.onLater'), 'and, while a reply runs, when it starts');
     ok(root.querySelector('button.stop'), 'the same Stop ends a turn that runs on its own');
+    chip()!.click();
+    await settle();
+    deepEqual(asked, [false], 'a click turns it off');
+    equal(chip(), null, 'and the chip goes');
     setOn(undefined);
     await settle();
     equal(chip(), null, 'not offered where keep going does not apply (Chat, a new conversation)');

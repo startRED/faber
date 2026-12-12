@@ -174,6 +174,12 @@ check('details: failures, pending work and decisions stay visible in plain words
     for (const [extra, key] of cases) {
       setList([{ ...messages[0]!, tools: [], ...extra }]);
       await settle();
+      if (extra.wrapUp?.ask) {
+        // The closing card asks it in plain words (board 4-11); no line under it says it a second time.
+        ok(view.host.querySelector('.reply-blocker')!.textContent!.includes(extra.wrapUp.ask), 'the closing card says what waits on the person');
+        equal(view.host.querySelector('.det-line'), null);
+        continue;
+      }
       const line = view.host.querySelector<HTMLElement>('.det-line')!;
       ok(line.textContent!.includes(t(key)), key);
       ok(line.classList.contains('need'), 'problems use the amber state');

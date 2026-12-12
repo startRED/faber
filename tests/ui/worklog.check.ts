@@ -9,7 +9,7 @@ import { api, type AppEvent, type AppState, type Conversation, type Message, typ
 import { store } from '../../ui/running.ts';
 import { applyLook } from '../../ui/appearance.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
-import { changeOf, groupLabel, groupSteps, sourcesOf, stepLine, stepsSummary, toolLine, toolRow } from '../../ui/worklog.ts';
+import { changeOf, groupLabel, groupSteps, sourcesOf, stepLine, stepsSummary, testsPassed, toolLine, toolRow } from '../../ui/worklog.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 import { sala } from './appearance.check.ts';
 
@@ -273,17 +273,37 @@ check('worklog: a fold summarizes steps, opens them, and stays open while they g
   const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'grouped', options: [], onBranch: () => {} }), root);
   try {
     const head = root.querySelector<HTMLButtonElement>('.steps-head')!;
-    ok(head.textContent!.includes('Read 2 files'));
-    equal(head.getAttribute('aria-expanded'), 'false');
-    head.click();
+    // At work the steps are open (board 4-12); folded, the head summarizes them and names the one running.
+    equal(head.getAttribute('aria-expanded'), 'true');
     equal(root.querySelectorAll('.steps-list .step').length, 2);
     setMessage({ ...message(), tools: [...message().tools!, read('c')] });
     equal(head.getAttribute('aria-expanded'), 'true');
-    ok(head.textContent!.includes('Reading · c.ts'));
     equal(root.querySelectorAll('.steps-list .step').length, 3);
+    head.click();
+    ok(head.textContent!.includes('Reading · c.ts'));
     setMessage({ ...message(), tools: [read('a', true), read('b', false), read('c', true)] });
     ok(head.textContent!.includes('1 failed'));
+    setMessage({ ...message(), status: 'done' });
+    ok(head.textContent!.includes('Read 3 files'), 'an ended reply summarizes its steps');
+    head.click();
     equal(root.querySelectorAll('.step[data-state="failed"]').length, 1);
+  } finally { dispose(); root.remove(); }
+});
+
+check('worklog: a long run of steps folds while the reply works, so hundreds of live rows never stay on screen', () => {
+  useLanguage('en');
+  const root = document.createElement('div'); document.body.append(root);
+  const reads = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `r${i}`, name: 'Read', input: { file_path: `${i}.ts` }, ok: true }));
+  const [message, setMessage] = createSignal<Message>({ id: 'long', role: 'assistant', at: 0, status: 'streaming', text: '', tools: reads(20) });
+  const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'long', options: [], onBranch: () => {} }), root);
+  try {
+    const head = root.querySelector<HTMLButtonElement>('.steps-head')!;
+    equal(head.getAttribute('aria-expanded'), 'true', 'twenty steps stay open');
+    setMessage({ ...message(), tools: reads(21) });
+    equal(head.getAttribute('aria-expanded'), 'false', 'the twenty-first folds them');
+    equal(root.querySelector('.steps-list'), null);
+    head.click();
+    equal(root.querySelectorAll('.steps-list .step').length, 21, 'the person can still open them');
   } finally { dispose(); root.remove(); }
 });
 
@@ -319,7 +339,7 @@ check('worklog: a subagent that ended says how long it took, and a quick or unfi
   const [message, setMessage] = createSignal<Message>({ id: 'took', role: 'assistant', at: 0, status: 'streaming', text: '', tools: [agent({})] });
   const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'took', options: [], onBranch: () => {} }), root);
   try {
-    const meta = () => root.querySelector('.agents .agent-meta')!.textContent;
+    const meta = () => root.querySelector('.agents .agent')!.getAttribute('title');
     equal(meta(), 'Explore · working · 0 steps', 'a running subagent has no time');
     setMessage({ ...message(), tools: [agent({ ok: true, ended: 1_000_000 + 150_000 })] });
     equal(meta(), 'Explore · finished · 0 steps · 2 min');
@@ -518,4 +538,65 @@ check('worklog: automatic decisions show the actor mark and keep their words', (
     ok(lines[1]?.querySelector('.mk.codex'), 'the router alone: its own mark');
     ok(lines[0]?.textContent && lines[1]?.textContent);
   } finally { dispose(); root.remove(); }
+});
+
+// Boards 4-11 and 4-12: the work summary counts the tests that passed, from the newest run of each check command.
+check('worklog: the tests that passed are counted from the latest run of each check', () => {
+  const run = (id: string, command: string, output: string, ok = true): ToolUse => ({ id, name: 'Bash', input: { command }, check: true, ok, output });
+  equal(testsPassed([run('a', 'npm test', ' Test Files  3 passed (3)\n      Tests  12 passed (12)')]), 12, 'vitest says the tests, after the files');
+  equal(testsPassed([run('a', 'npm test', 'Tests  3 passed'), run('b', 'npm test', 'Tests  5 passed')]), 5, 'a check run again counts once, as its newest run');
+  equal(testsPassed([run('a', 'npm test', 'Tests  3 passed'), run('b', 'cargo test', 'test result: ok. 4 passed; 0 failed')]), 7, 'two checks add up');
+  equal(testsPassed([run('a', 'node --test', '# pass 6')]), 6, "node's test runner");
+  equal(testsPassed([run('a', 'npm test', 'Tests  3 passed', false)]), undefined, 'a failed check is never a pass count');
+  equal(testsPassed([run('a', 'npm run lint', 'all clean')]), undefined, 'a check with no count says nothing');
+  equal(testsPassed([{ id: 'x', name: 'Bash', input: { command: 'ls' }, ok: true, output: '2 passed' }]), undefined, 'a command that is no check never counts');
+});
+
+// Board 4-12: a reply at work keeps its steps open under "Task steps" with the tests that passed, and its helpers read as a
+// table: who runs each, what it does now or found, and where it stands; copy and more stay in the header.
+check('worklog: a reply at work shows its steps open and its helpers as a table', () => {
+  useLanguage('en');
+  const root = document.createElement('div');
+  document.body.append(root);
+  const agent = (id: string, title: string): ToolUse => ({ id, name: 'Agent', input: { description: title, subagent_type: 'general-purpose' } });
+  const [message, setMessage] = createSignal<Message>({
+    id: 'run', role: 'assistant', at: 0, status: 'streaming', text: '', vendor: 'claude',
+    tools: [
+      { id: 'r', name: 'Read', input: { file_path: 'ui/Login.tsx' }, ok: true },
+      { id: 't', name: 'Bash', input: { command: 'npm test' }, check: true, ok: true, output: 'Tests  8 passed (8)' },
+      agent('a1', 'Review the OAuth flow'),
+      { ...agent('a2', 'Write the screen tests'), ok: true, output: '4 new tests passed', facts: { checks: 1, failed: 0 } },
+      { id: 'a1-now', name: 'Read', input: { file_path: 'ui/auth/google.ts' }, parent: 'a1' },
+    ],
+  });
+  const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'run', options: [], onBranch: () => {} }), root);
+  try {
+    const head = () => root.querySelector<HTMLButtonElement>('.steps-head')!;
+    equal(head().getAttribute('aria-expanded'), 'true', 'the steps of a reply at work are open');
+    ok(root.querySelector('.steps-list'), 'and listed');
+    equal(head().querySelector('.steps-title')?.textContent, t('steps.title'));
+    equal(head().querySelector('.steps-tally')?.textContent, t('steps.passed', { n: 8 }));
+    equal(root.querySelector('.steps-disclosure'), null, 'no collapse word while it works');
+    ok(root.querySelector('.answer-header-actions .answer-more'), 'more stays in the header while it works');
+    ok(root.querySelector('.agents-step'), 'the helpers are one more step');
+    equal(root.querySelector('.agents-head > span')?.textContent, `${t('agents.running', { n: 1 })} · ${t('agents.ready', { n: 1 })}`);
+    ok(root.querySelector('.agents-activity'), 'their activity is one click away');
+    const rows = [...root.querySelectorAll('.agents .agent')];
+    equal(rows.length, 2);
+    equal(rows[0]!.querySelector('.agent-ai')?.textContent, 'Claude', 'a subagent is run by the reply’s own AI');
+    ok(rows[0]!.querySelector('.agent-now')?.textContent?.includes('google.ts'), 'a working one says what it does now');
+    equal(rows[0]!.querySelector('.agent-meta')?.textContent, t('agent.row.running'));
+    equal(rows[1]!.querySelector('.agent-meta')?.textContent, t('agent.row.ready'));
+    ok(rows[1]!.getAttribute('title')?.includes(t('agent.checked')), 'ready only once its checks passed; its kind and word move to the row title');
+    setMessage({ ...message(), status: 'done' });
+    equal(head().getAttribute('aria-expanded'), 'false', 'an ended reply folds its steps');
+    ok(root.querySelector('.steps-disclosure'), 'and offers to open them');
+    head().click();
+    ok(root.querySelector('.steps-list'), 'a click opens them');
+    head().click();
+    equal(root.querySelector('.steps-list'), null, 'and closes them');
+  } finally {
+    dispose();
+    root.remove();
+  }
 });

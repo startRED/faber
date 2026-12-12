@@ -619,6 +619,7 @@ fn key_info(key: &str) -> Result<(String, String, u32, Option<&'static str>), St
         "ArrowRight" => fixed("ArrowRight", "ArrowRight", 39, None),
         "." => fixed(".", "Period", 190, Some(".")),
         "," => fixed(",", "Comma", 188, Some(",")),
+        ";" => fixed(";", "Semicolon", 186, Some(";")),
         k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphabetic() => {
             let upper = k.to_ascii_uppercase();
             Ok((k.to_string(), format!("Key{upper}"), u32::from(upper.as_bytes()[0]), None))

@@ -144,16 +144,12 @@ fn interrupt_width(ctx: &mut Ctx) -> Result {
             if attempt > 1 {
                 page.eval("new Promise(resolve=>setTimeout(resolve,300))")?;
             }
-            if width < 900 {
-                // The overlay makes its header inert; use the person's actual pane-switching shortcuts.
-                for kind in ["keyDown", "keyUp"] {
-                    page.cdp.call(
-                        "Input.dispatchKeyEvent",
-                        json!({"type":kind,"key":";","code":"Semicolon","windowsVirtualKeyCode":186,"modifiers":2}),
-                    )?;
-                }
-            } else {
-                page.click(&css(".pane-aside"))?;
+            // The side conversation has no topbar button (board 4-11); the person's shortcut opens it at every width.
+            for kind in ["keyDown", "keyUp"] {
+                page.cdp.call(
+                    "Input.dispatchKeyEvent",
+                    json!({"type":kind,"key":";","code":"Semicolon","windowsVirtualKeyCode":186,"modifiers":2}),
+                )?;
             }
             // Close through the real control in the observed frame; protocol round trips can outlast the 220 ms transition.
             // Pointer closing is covered separately; this programmatic interruption leaves the product's clock unchanged.

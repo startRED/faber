@@ -286,7 +286,8 @@ check('subagent step: a running helper is its own row in the reply, apart from t
     equal(row().dataset.state, 'running');
     ok(row().querySelector('.st-working'), 'a running helper shows the working ring');
     equal(row().querySelector('b')!.textContent, 'Find file defining load_config');
-    equal(row().querySelector('.agent-meta')!.textContent, 'Explore · working · 1 step');
+    equal(row().querySelector('.agent-meta')!.textContent, t('agent.row.running'), 'the table says where it stands');
+    equal(row().title, 'Explore · working · 1 step', 'its kind and steps are in the row title');
     ok(row().querySelector('.agent-now')?.textContent?.includes('load_config'), 'the main thread shows the helper current task');
     await frames();
     const workingHeight = row().getBoundingClientRect().height;
@@ -320,7 +321,7 @@ check('subagent step: a running helper is its own row in the reply, apart from t
     setMessage({ ...message(), tools: [OWN, { ...AGENT, ok: true, output: FRAMED }, { ...GREP, ok: true }] });
     equal(row(), before);
     equal(row().dataset.state, 'done');
-    equal(row().querySelector('.agent-now'), null, 'completed work never keeps a stale current task');
+    equal(row().querySelector('.agent-now')!.textContent, 'The definition is in one file:', 'completed work shows what it found, never a stale current task');
     equal(row().getAttribute('aria-current'), 'true');
     showAgent(undefined);
     equal(row().getAttribute('aria-current'), null);
@@ -330,7 +331,8 @@ check('subagent step: a running helper is its own row in the reply, apart from t
     // A refusal is not a failure, and a helper sent to the background keeps working after the reply ends.
     setMessage({ ...message(), tools: [{ ...AGENT, ok: false, declined: true, output: 'The user declined.' }] });
     equal(row().dataset.state, 'declined');
-    equal(row().querySelector('.agent-meta')!.textContent, 'Explore · declined · 0 steps');
+    equal(row().title, 'Explore · declined · 0 steps');
+    equal(row().querySelector('.agent-meta')!.textContent, t('agent.declined'));
     setMessage({ ...message(), tools: [{ ...AGENT, input: { ...(AGENT.input as object), run_in_background: true } }] });
     equal(row().dataset.state, 'background');
     ok(row().querySelector('.st-working'), 'a background helper still shows the working ring');
@@ -436,7 +438,8 @@ check('helper names: a Portuguese screen names helpers in Portuguese, says pront
     deepEqual(rows.map((row) => row.querySelector('b')!.textContent), ['Ajudante 1', 'Conferir a gravação', 'Ajudante 3']);
     equal(root.querySelectorAll('.agents-head').length, 1, 'a run of helpers says its counts once, above the first row');
     ok(/d/.test(root.querySelector('.agents-head')!.textContent!), 'and the counts are numbers');
-    equal(rows[0]!.querySelector('.agent-meta')!.textContent, 'Explore · pronto e conferido · 0 etapas', 'its checks passed');
+    equal(rows[0]!.title, 'Explore · pronto e conferido · 0 etapas', 'its checks passed');
+    equal(rows[0]!.querySelector('.agent-meta')!.textContent, 'pronto');
     ok(rows[1]!.querySelector('.agent-meta')!.textContent!.includes('terminou'), 'it only ended: no check proves it is ready');
     const talk = root.querySelector<HTMLButtonElement>('.agent-stuck button:last-child')!;
     equal(talk.textContent, 'Falar com a IA principal sobre este ajudante');
@@ -484,12 +487,13 @@ check('subagent step: waiting for you, and a stuck subagent is amber with Look a
   try {
     const row = () => root.querySelector<HTMLButtonElement>('.agents .agent')!;
     equal(row().dataset.state, 'waiting');
-    equal(row().querySelector('.agent-meta')!.textContent, 'Explore · waiting for you · 1 step');
+    equal(row().title, 'Explore · waiting for you · 1 step');
+    equal(row().querySelector('.agent-meta')!.textContent, t('agent.waiting'));
     ok(row().querySelector('.agent-now')?.textContent?.includes('load_config'), 'a waiting helper names the observed action that needs attention');
     equal(root.querySelector('.agent-stuck'), null, 'waiting for the person is never stuck');
     setMessage({ ...message(), tools: [{ ...AGENT, sign: 'failing' }, { ...GREP, ok: false }] });
     equal(row().dataset.state, 'stuck');
-    equal(row().querySelector('.agent-meta')!.textContent, 'Explore · seems stuck · 1 step');
+    equal(row().title, 'Explore · seems stuck · 1 step');
     ok(row().querySelector('.agent-now')?.textContent?.startsWith(t('agent.failed')), 'the stuck row keeps the failed action and its result visible');
     ok(row().querySelector('.agent-now')?.textContent?.includes('load_config'));
     const line = root.querySelector('.agent-stuck')!;

@@ -82,7 +82,7 @@ check('plumbing: once its words stop, a reply still at work shows its step under
   const view = mount(() => [mine, m()]);
   const caret = () => view.root.querySelector('.ai .md .cursor');
   const after = () => view.root.querySelector<HTMLElement>('.ai .activity-latest')?.textContent;
-  const step = () => view.root.querySelector<HTMLElement>('.ai .steps-head, .ai .step-line')?.textContent;
+  const step = () => view.root.querySelector<HTMLElement>('.ai .steps')?.textContent;
   try {
     await settle();
     ok(caret(), 'words just arrived: the caret blinks');

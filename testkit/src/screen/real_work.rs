@@ -185,7 +185,7 @@ fn proof(ctx: &mut Ctx) -> Result {
     ask(page, "Add a line to notes.txt.")?;
     // The fake CLI writes nothing, so while the recording holds after its Write step the file lands in the work copy
     // here: Faber's checks run only on a copy whose files changed. The copy is found by its name, as in the app suite.
-    page.click(&css(".det-line button"))?;
+    super::open_details(page)?;
     let folder = css("[data-testid=details-copy] span");
     page.wait_visible(&folder)?;
     let shown = std::path::PathBuf::from(page.inner_text(&folder)?.trim());
@@ -201,7 +201,7 @@ fn proof(ctx: &mut Ctx) -> Result {
     std::fs::write(ctx.sb.state.join("release"), "").map_err(|e| e.to_string())?;
     page.wait_for("the answer", "document.querySelector('article.ai')?.innerText.includes('Added a line to notes.txt.') === true")?;
     // A project shows its checks in the details beside the thread; the start of `checks.passed`, whose count is a plural.
-    page.click(&css(".det-line button"))?;
+    super::open_details(page)?;
     page.wait_for_within(
         "the checks to pass",
         "document.querySelector('.details-view')?.innerText.includes(\"Faber's checks passed\") === true",

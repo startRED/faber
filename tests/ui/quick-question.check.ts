@@ -92,8 +92,8 @@ for (const entry of ['button', 'menu', 'send'] as const) {
       await settle();
       const field = host.querySelector<HTMLTextAreaElement>('.composer textarea')!;
       if (entry === 'button') {
-        ok(host.querySelector('.topbar .pane-aside'), 'the topbar offers a quick question with nothing running');
-        host.querySelector<HTMLButtonElement>('.pane-aside')!.click();
+        // The side conversation opens from its key and the command palette; the boards' topbar has no button for it.
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ';', ctrlKey: true, bubbles: true, cancelable: true }));
         await settle();
         const box = host.querySelector<HTMLTextAreaElement>('#aside-box')!;
         box.value = 'Why the parser?';
@@ -239,7 +239,7 @@ check('quick question: before the agent has answered, the tab says when it can b
     equal(field.value, '/recap', 'the unasked recap stays in the box');
     ok(!host.querySelector('.aside-recap'), 'there is no recap button before the first answer');
     equal(host.querySelector('.side-head .back'), null, 'it is a view of its own, with no way back to the running list');
-    equal(host.querySelector('.pane-aside')!.getAttribute('aria-pressed'), 'true', 'the topbar says the quick question is on screen');
+    equal(host.querySelector('#running-title')!.textContent, t('aside.title'), 'the column says the quick question is on screen');
     const ctrlSemicolon = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: ';', ctrlKey: true, bubbles: true, cancelable: true }));
     ctrlSemicolon();
     await settle();

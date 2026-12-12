@@ -2,9 +2,12 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'so
 import { api, type AnswerChanges as Review, type AnswerChangePatch as ReviewPatch, type FileChange, type RewindPoint } from './api.ts';
 import { Delta } from './AgentChat.tsx';
 import { ChangesPreview } from './Changes.tsx';
+import { Icon } from './Glyphs.tsx';
 import { failureText, t } from './i18n.ts';
 
 const FILES = 50;
+/** The card names its first files; the rest are counted under them (board 4-11). */
+const NAMED = 3;
 
 function finishRetry(button: HTMLButtonElement | undefined) {
   if (button && document.activeElement === button) button.closest('details')?.querySelector<HTMLElement>(':scope > summary')?.focus();
@@ -124,10 +127,12 @@ export function AnswerChanges(props: { conversationId: string; messageId: string
         <span class="answer-change-title">{metadata()?.total ? t('answerChanges.files', { n: metadata()!.total }) : t('answerChanges.title')}<Show when={totals()}>{(delta) => <Delta change={delta()} />}</Show></span>
         <Show when={!open() && metadata()?.files.length}>
           <span class="answer-change-preview">
-            <For each={metadata()!.files.slice(0, 5)}>{(file) => <span class="answer-change-row"><span>{file.path}</span>
+            <For each={metadata()!.files.slice(0, NAMED)}>{(file) => <span class="answer-change-row"><Icon name="file" small /><span>{file.path}</span>
+              <Show when={file.status === 'added'}><span class="answer-change-status">{t('answerChanges.new')}</span></Show>
               <Show when={file.countsKnown !== false && !file.binary}><Delta change={file} /></Show>
             </span>}</For>
-            <span class="answer-change-link">{t('answerChanges.review')}</span>
+            <Show when={metadata()!.total > NAMED}><span class="answer-change-more">{t('answerChanges.more', { n: metadata()!.total - NAMED })}<Icon name="down" small /></span></Show>
+            <span class="answer-change-link">{t('answerChanges.review')}<Icon name="right" small /></span>
           </span>
         </Show>
       </summary>

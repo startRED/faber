@@ -23,7 +23,7 @@ fn order(ctx: &mut Ctx) -> Result {
         "document.querySelector('article.ai')?.textContent.includes('Final answer.') && !document.querySelector('article.ai .actions')",
     )?;
     check(page)?;
-    page.click(&css("article.ai .steps-head"))?;
+    // A reply at work keeps its steps open (board 4-12).
     page.wait_for("the two tool rows", "document.querySelectorAll('article.ai .steps-list .step').length === 2")?;
     let tools = page.eval("[...document.querySelectorAll('article.ai .steps-list .step')].map(e => e.textContent)")?;
     ensure(

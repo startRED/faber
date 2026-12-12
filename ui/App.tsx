@@ -2076,7 +2076,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         locked={loading() || closingPrivate()}
         sending={pendingSends().has(composerKey())}
         savingMode={savingSettings() > 0}
-        placeholder={newChat() ? t(area() === 'project' ? 'composer.projectPlaceholder' : 'composer.chatPlaceholder') : t('composer.replyPlaceholder')}
+        placeholder={newChat() ? t(area() === 'project' ? 'composer.projectPlaceholder' : 'composer.chatPlaceholder') : t(busy() && !loading() ? 'composer.whileRunning' : 'composer.replyPlaceholder')}
         about={helperTarget()?.conversationId === current()?.id ? helperTarget()?.name : undefined}
         onDropAbout={dropHelperTarget}
         onSend={(d) => { setFirstReceipt(undefined); void send(d); }}
@@ -2763,21 +2763,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                     )}
                   </Show>
                   <Show when={current()?.id === place().id && current()}>
+                    {/* The boards' five panes (4-11): browser, changes, terminal, PR and the running list. The side conversation and the
+                        map open from the command palette, the side conversation also from its key. */}
                     <div class="panes" role="group" aria-label={t('panes.label')}>
-                      <button
-                        class="iconbtn pane-aside"
-                        aria-pressed={!!sideAside() && colShown()}
-                        aria-label={t('aside.title')}
-                        title={`${t('aside.title')} (${keysOf('aside')})`}
-                        onClick={toggleAside}
-                      >
-                        <Icon name="chat" />
-                      </button>
-                      <Show when={current()?.area === 'project'}>
-                        <button class="iconbtn pane-map" aria-pressed={!!sideMap() && colShown()} aria-label={t('map.title')} title={t('map.title')} onClick={toggleMap}>
-                          <Icon name="layers" />
-                        </button>
-                      </Show>
                       {/* Open beside the stage, the column's own tabs carry the browser and the changes (board 5-15). */}
                       <Show when={canBrowse()}>
                         <button class="btn ghost stage-pane pane-site" hidden={colShown() && docked() && !leaving()} aria-pressed={!!sideSite() && colShown()} aria-label={t('site.browser')} title={`${t('site.browser')} (${keysOf('browser')})`} onClick={() => void toggleSite()}>
@@ -2807,7 +2795,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                         the words for what waits for the person. The full words stay for a screen reader. */}
                     <Show when={!newChat()}>
                       <span class="stage-run-label"><Icon name="list" small /><span>{t('pane.running')}</span></span>
-                      <Show when={workingCount() + waitingCount()}>{(n) => <span class="pane-count" aria-hidden="true">{n()}</span>}</Show>
                     </Show>
                     <Show when={items().length > 0 || agentAsks().length > 0} fallback={<span class="seg">{t('run.none')}</span>}>
                       <Show when={workingCount() > 0}><span class="seg">
@@ -3098,6 +3085,14 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         onBrowser={paletteShell() && !catalogOpen() && canBrowse() ? () => void toggleSite() : undefined}
         onChanges={paletteShell() && !catalogOpen() && current()?.id === place().id && hasChanges() ? toggleChanges : undefined}
         onTerminal={paletteShell() && !catalogOpen() && current()?.id === place().id && current()?.area === 'project' ? openTerminalTab : undefined}
+        onAside={paletteShell() && !catalogOpen() && current()?.id === place().id && !newChat() ? toggleAside : undefined}
+        onKeepGoing={paletteShell() && !catalogOpen() && keepGoing() !== undefined ? () => {
+          const on = !keepGoing();
+          if (on && keepGoingWarn()) return setAskKeepGoing(true);
+          setKeepGoing(on);
+        } : undefined}
+        keepGoingOn={!!keepGoing()}
+        onMap={paletteShell() && !catalogOpen() && current()?.id === place().id && current()?.area === 'project' ? toggleMap : undefined}
         onProjectChanges={(id) => openProjectTask(id, 'changes')}
         onProjectTerminal={(id) => openProjectTask(id, 'terminal')}
         onModel={paletteShell() && !catalogOpen() && !trapped() && !sideOverlay() && modelChip() ? () => openModelMenu() : undefined}

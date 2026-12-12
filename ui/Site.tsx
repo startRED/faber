@@ -263,6 +263,8 @@ export const hostOf = (url: string) => {
   }
 };
 
+const LOCAL_PAGE = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i;
+
 /** A page the agent opened, in its reply: the picture it took, the title and the site, and a button to look at it. */
 export function SiteCard(props: { conversationId: string; tool: ToolUse; site: { url: string; title: string; turn?: SiteTurn }; steps?: Accessor<SiteStep[]> }) {
   const [picture] = createResource(() => props.tool.id, (call) => api.sitePicture(props.conversationId, call).catch(() => null));
@@ -279,14 +281,17 @@ export function SiteCard(props: { conversationId: string; tool: ToolUse; site: {
       <Show when={props.site.turn}>{(turn) => <p class="site-turn">{t(turn())}</p>}</Show>
       <Show when={refused()}>{(error) => <p class="note err" role="alert">{fromEngine(error())}</p>}</Show>
       <div>
-        <span title={props.site.url}>
-          <b>{props.site.title || hostOf(props.site.url)}</b>
-          <Show when={props.site.title}>
-            <small>{hostOf(props.site.url)}</small>
+        {/* The app the agent runs on this computer is its live preview (board 4-11); another site keeps its title and host. */}
+        <span title={[props.site.title, props.site.url].filter(Boolean).join(' · ')}>
+          <Show when={!LOCAL_PAGE.test(props.site.url)} fallback={<b>{t('site.livePreview')}</b>}>
+            <b>{props.site.title || hostOf(props.site.url)}</b>
+            <Show when={props.site.title}>
+              <small>{hostOf(props.site.url)}</small>
+            </Show>
           </Show>
         </span>
-        <button class="btn" onClick={() => void open()}>
-          {t('site.show')}
+        <button type="button" class="iconbtn" aria-label={t('site.show')} title={t('site.show')} onClick={() => void open()}>
+          <Icon name="external" small />
         </button>
       </div>
     </div>

@@ -202,7 +202,7 @@ check('plan: a working reply shows the current thinking headline after its words
     await openPlan(view.root);
     equal(view.root.querySelector('.plan li.active .now')!.textContent, ' · Auditing failing assertions');
     await settle(1_600);
-    view.root.querySelector<HTMLButtonElement>('.steps-head')!.click();
+    // A working reply's steps are open.
     ok(view.root.querySelector('.thought .step-line')!.textContent!.includes('Auditing failing assertions'));
   } finally {
     view.done();

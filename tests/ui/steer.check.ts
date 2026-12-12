@@ -28,7 +28,7 @@ check('steer: agent messages show origin and keep recovery controls only for hel
       equal(root.querySelector('.mine.queued'), null, 'a message never impersonates the person');
       ok(root.textContent!.includes(t(why === 'wake.childDone' ? 'wake.childQueued' : why)), 'its agent origin is visible');
       ok(!root.textContent!.includes(queued[0].text), 'internal instructions do not fill the conversation');
-      equal(root.querySelector('button'), null, 'no Edit, Remove or Send now is needed');
+      equal(root.querySelector(['queue.editLabel', 'queue.removeLabel', 'queue.sendNowLabel'].map((key) => `button[aria-label="${t(key as 'queue.editLabel')}"]`).join(', ')), null, 'no Edit, Remove or Send now is needed');
       setMessage({ ...message(), status: 'stopped' });
       await new Promise((resolve) => setTimeout(resolve, 30));
       const line = root.querySelector('.woke')!;

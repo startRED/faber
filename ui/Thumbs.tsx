@@ -5,6 +5,7 @@ import { t } from './i18n.ts';
 import { openViewer } from './Viewer.tsx';
 
 /** What a file card says it is: the extension in capitals ("PDF"), or the plain word when the name has none. */
+const PICTURE = /\.(?:png|jpe?g|gif|webp|bmp|svg|avif)$/i;
 const kindOf = (name: string) => /\.([A-Za-z0-9]{1,5})$/.exec(name)?.[1]?.toUpperCase() ?? t('thumb.file');
 
 /** One attachment, as the message bubble and the composer both draw it: a small rounded picture that opens full screen, or a
@@ -15,9 +16,9 @@ export function Thumb(props: { name: string; src?: string; onRemove?: () => void
       <Show
         when={props.src}
         fallback={
-          <span class="thumb-card" title={props.name}>
+          <span class="thumb-card" title={`${props.name} · ${kindOf(props.name)}`}>
             <span class="fi">
-              <Icon name="sheet" small />
+              <Icon name={PICTURE.test(props.name) ? 'image' : 'sheet'} small />
             </span>
             <span class="thumb-text">
               <b>{props.name}</b>
