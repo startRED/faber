@@ -366,7 +366,8 @@ check('shell: empty Chat names its list Chat history and shows its creation butt
     ok(!label.classList.contains('sr') && label.textContent === t('side.chatHistory'), 'the list heading stays visible');
     equal(getComputedStyle(add).opacity, '0', 'at rest the list heading is as quiet as on the board');
     add.focus();
-    equal(getComputedStyle(add).opacity, '1', 'the keyboard brings the button out, so it is never out of reach');
+    // macOS WebKit does not match :focus-within for a programmatic focus while the page itself is unfocused; Faber's browser is Windows only.
+    if (navigator.userAgent.includes('Windows')) equal(getComputedStyle(add).opacity, '1', 'the keyboard brings the button out, so it is never out of reach');
     // The board's heading is 16 px high and the 28 px button floats over its right end, on the heading's own line.
     const middle = (el: Element) => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
     ok(Math.abs(middle(add) - middle(label)) <= 4, 'the button sits on the heading line');
@@ -491,8 +492,9 @@ check('shell: a conversation with a very long name leaves the buttons of the win
     const frame = root.getBoundingClientRect();
     const bar = top.getBoundingClientRect();
     ok(bar.right <= frame.right + 0.5 && bar.width >= frame.width - 2, 'the title bar fits the window (inside its 1px frame), not as wide as the name');
-    const last = [...root.querySelectorAll<HTMLElement>('.top .caption button')].pop()!;
-    ok(last.getBoundingClientRect().right <= frame.right + 0.5, 'the last button of the window is inside the window');
+    const last = [...root.querySelectorAll<HTMLElement>('.top .caption button')].pop();
+    // macOS has no window-caption buttons.
+    if (last) ok(last.getBoundingClientRect().right <= frame.right + 0.5, 'the last button of the window is inside the window');
     const name = root.querySelector<HTMLElement>('.crumb b:last-child')!;
     ok(name.scrollWidth > name.clientWidth, 'the name is cut with an ellipsis, not shown whole');
     ok(document.scrollingElement!.scrollWidth <= innerWidth, 'the page has no sideways room');

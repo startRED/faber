@@ -1195,7 +1195,7 @@ mod mixing_tests {
         let hard = select(task, Some(l), l.vendor, &PROFILES, BOTH, &neutral, true).unwrap();
         assert_eq!((expert.model, expert.effort), ("gpt-6.2-sol", "medium"));
         assert_eq!((hard.model, hard.effort), ("gpt-6.2-sol", "medium"));
-        let strongest = lead(Vendor::Claude);
+        let strongest = PROFILES.into_iter().max_by_key(|p| (p.iq, p.agent)).unwrap();
         assert!(select(task, Some(strongest), strongest.vendor, &PROFILES, BOTH, &neutral, false).is_none());
         assert!(select(task, None, Vendor::Claude, &PROFILES, BOTH, &neutral, false).is_none());
         let prompt = prompt(&json!({"job":"advise", "brief":"Why does the approach fail?"})).unwrap();
