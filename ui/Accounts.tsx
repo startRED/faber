@@ -59,7 +59,7 @@ export function ForgetLearned() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(timer));
   return (
-    <Group title={t('model.auto')}>
+    <Group title={t('set.group.whenAuto')}>
       <Opt id="set-auto-learned" label={t('set.autoLearned')} hint={t('set.autoLearned.line')} more={t('set.autoLearned.more')}>
         <button
           type="button"
@@ -176,7 +176,7 @@ function Card(props: { vendor: Vendor; check: CheckResult | 'failed' | undefined
           when={line() === 'connected' || !!u()}
           fallback={<button type="button" class="btn" data-restore={`acct-${v()}`} onClick={() => props.onManage()}>{typeof props.check === 'object' && !props.check.installed ? t('set.acct.install') : t('set.acct.setup')}</button>}
         >
-          <button type="button" class="btn" data-restore={`acct-${v()}`} aria-expanded={open()} aria-controls={`acct-${v()}-body`} onClick={() => setOpen(!open())}>{t('set.acct.view')}</button>
+          <button type="button" class="btn ghost" data-restore={`acct-${v()}`} aria-expanded={open()} aria-controls={`acct-${v()}-body`} onClick={() => setOpen(!open())}>{t('set.acct.view')}</button>
         </Show>
       </header>
       <Show when={typeof props.check === 'object' && props.check.broken?.length ? props.check.broken : undefined}>
@@ -187,10 +187,6 @@ function Card(props: { vendor: Vendor; check: CheckResult | 'failed' | undefined
         <div class="acct-ask">
           <PlanAsk vendor={v()} />
         </div>
-      </Show>
-      {/* The plan Antigravity runs on is said where it is installed from, so it stays beside the row. */}
-      <Show when={v() === 'gemini'}>
-        <p class="acct-foot">{t('setup.antigravityPlan')}</p>
       </Show>
       <Collapse open={open()}>
       <div id={`acct-${v()}-body`}>
@@ -229,6 +225,11 @@ function Card(props: { vendor: Vendor; check: CheckResult | 'failed' | undefined
             <Show when={rows().some((r) => r.used === undefined)}><p class="acct-foot acct-unread">{t('quota.unavailable')}</p></Show>
             <p class="acct-foot">{t('usage.ownSpend', { cost: money(x().ownSpendUsd) })}</p>
             <p class="acct-foot">{t('usage.apiValue')}</p>
+            <div class="acct-manage">
+              <button type="button" class="btn" data-restore={`manage-${v()}`} onClick={() => props.onManage()}>
+                {t('set.openSetup')}
+              </button>
+            </div>
             <Fold id={`acct-${v()}-details`} title={t('usage.details')}>
               <div class="acct-details">
                 <Fold id={`acct-${v()}-spend`} title={t('usage.spendDays', { cost: money((x().spendDays ?? []).reduce((sum, [, cost]) => sum + cost, 0)) })}>
@@ -290,12 +291,6 @@ export function AccountsSection(props: { vendors: Vendor[]; quotas: Quotas; usag
   return (
     <section class="st-group" aria-labelledby="set-acct-title">
       <h3 class="st-title" id="set-acct-title">{t('set.group.yourAis')}</h3>
-      <div class="acct-top">
-        <p class="hint">{t('set.accountsHint')}</p>
-        <button type="button" class="btn" data-restore="manage" onClick={() => props.onManage()}>
-          {t('set.openSetup')}
-        </button>
-      </div>
       <For each={VENDORS}>
         {(v) => <Card vendor={v} check={checks()[v]} shown={props.vendors.includes(v) || !!props.usage?.some((u) => u.vendor === v)} quotas={props.quotas} usage={props.usage} now={props.now} onManage={props.onManage} />}
       </For>

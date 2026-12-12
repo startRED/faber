@@ -5,24 +5,22 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
 ## Settings
 
 - A search field tops the side navigation. It matches each word of the query against a row's name and line in the screen's language (case and accents ignored) and lists the rows with their section. A result, or Enter for the first, opens its section and focuses the row. The count is announced once, not per key. Escape clears the search, then leaves Settings. Rows come from one registry, `ui/settings-index.ts`, which a check compares with every page; fold contents and per-project rows are not in it.
-- General offers Report a problem. Its dialog shows the exact version and environment fields before Open launches the bug form in the external browser; Cancel opens nothing. A recovery notice also offers it with only the newest crash kind, source file and line. No message or path is included and Faber sends nothing.
+- About offers Report a problem. Its dialog shows the exact version and environment fields before Open launches the bug form in the external browser; Cancel opens nothing. A recovery notice also offers it with only the newest crash kind, source file and line. No message or path is included and Faber sends nothing.
 
-- Faber 2.0 boards: nav icons are gear, sparkle (AI and models), shield, bell and lock; Shortcuts is an App entry that opens the
-  keyboard list. General groups You, How the AI works, Startup, Maintenance and Storage (the data folder is a row; only the
-  size by kind is in a fold, since measuring scans). AI and models lists Your AIs as compact rows (state, quota, View
-  account or Install) and New conversations (the default model, and a default effort when that model has levels). Projects and Git has Review,
-  Working copies (a switch per project) and Checks per project (Edit; Faber keeps one list of checks per project, not
-  separate start, test and check commands). Browser has Where the AI can browse.
+- Boards 6-20 to 6-25, controls from 7-24: nav 172 to 272 px, 34 px items, a 36 px search box; About ends the list
+  (version, tutorial, AI experience, Report a problem, size fold). Manage accounts is inside the opened account. Browser
+  has Advanced then Security; Terminal is three selects. Switches 34x20, pills and selects 32 px, buttons 28 px.
+
 - AI and models offers the shared marked model menu for the default in new Chat and Projects conversations. The Antigravity
   group requires a connected account. If a saved model is unavailable, the draft uses Auto until the model comes back.
   At phone widths the Settings navigation wraps above the screen so controls retain the full width.
 
 - Keyboard: Back takes focus; closing restores the opener (composer, Settings or quota). Tab and rings cover enabled controls; the custom color input explicitly carries the shared focus-visible ring to its wheel on macOS too. Choices keep focus through saves and translations. Checked at 720 px.
 - Settings replaces the shell. Preferences groups General, Appearance, AI and models, and Access and security. Tools
-  groups Browser, Projects and Git, and the shortcut to the existing Catalog. App groups Notifications and Privacy.
-  The version appears once at the bottom. Ctrl comma opens Settings, a vendor quota opens AI and models, and Esc or
+  groups Browser, Terminal, Projects and Git, and Voice. App groups Notifications, Shortcuts, Privacy and About. The
+  Catalog is the sidebar's tab. The version titles About. The title bar's sidebar button hides the Settings nav. Ctrl comma opens Settings, a vendor quota opens AI and models, and Esc or
   Back to Faber returns to the opener. With native select options open, the first Esc dismisses only those options.
-  Sections switch immediately and open at the top, with no animated copies. Each page has a 34 px heading, an 800 px
+  Sections switch immediately and open at the top, with no animated copies. Each page has a 34 px heading (41 px line), an 800 px
   reading column (Appearance keeps its preview), 32 px between groups and 48 px of bottom space. A fade marks more
   content below. At phone widths navigation wraps above the page.
 - One grammar for every section (`ui/controls.tsx`). A group lays out rows under a
@@ -41,15 +39,15 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   Both access menus show every choice's description, with Ask's existing approvals and Full access's file, command and
   internet access stated in plain words. Long security warnings and all five existing modes, including Plan, remain. The Full access explanation also says in every language that the AI can bypass approval of project preferences and lessons.
   The permission row's closed details explain the requested CLI policies and their limits; they do not claim machine isolation has been verified.
-- Settings has these groups. General starts with *You* (language, name). *Access and security* (Permissions as a menu of the five modes, Web search,
-  automatic actions (hooks), "Full trust for Faber’s own setup" (one switch with one short line and a "?": off by default; it only skips the cards for the agent’s catalog installs, installed-tool switches, reversible removals and bounded web-search preference changes, and never covers sending, publishing, paying or deleting; it is written only here, and it is not a wall against an agent in Full access, which can edit the settings file as it can edit any file)). General keeps the Chat working folder and its recents where their control exists. AI and models has Reply style and a closed Codex fold with the reasoning summary. Notifications has Notify me and Play a sound. General has startup options and *Updates* (one switch, "Receive previews", off by default,
+- Settings has these groups. General starts with *You* (language, name, profile). *Access and security* (Permissions as a menu of the five modes,
+  automatic actions (hooks), "Full trust for Faber’s own setup" (one switch with one short line and a "?": off by default; it only skips the cards for the agent’s catalog installs, installed-tool switches, reversible removals and bounded web-search preference changes, and never covers sending, publishing, paying or deleting; it is written only here, and it is not a wall against an agent in Full access, which can edit the settings file as it can edit any file)). Projects and Git keeps the Chat working folder and its recents where their control exists. AI and models has Reply style, Web search and a closed Codex fold with the reasoning summary. Notifications has Notify me and Play a sound. General has startup options and *Updates* (one switch, "Receive previews", off by default,
   for daily and urgent previews, R591). Changing it checks the selected channel and discards any queued update the new choice forbids.
   Windows rechecks before installing and keeps the download if preparation fails. "Check now" retries immediately. "Full access" is the default for new and
   existing settings; "Ask" preserves the previous behavior. Choices save at once and stay at the saved
   value if the save fails. R107 applies the same default to Chat. Chat uses its chosen canonical folder
   (fixed before the first message), or private per-conversation scratch; deletion/draft cleanup never removes a chosen
-  folder. General explains the rule and offers the folder choice.
-- General ends with *Storage*, one closed fold (`ui/StorageUse.tsx`). "Where new copies and tools go" shows the effective
+  folder. Projects and Git explains the rule and offers the folder choice.
+- General ends with *Storage* (`ui/StorageUse.tsx`); the size-by-kind fold is in About. "Where new copies and tools go" shows the effective
   folder, opens the system folder picker with Change and offers Reset to default. A choice applies immediately to new
   project copies and catalog installs, including audio runtimes. Existing project copies stay where they were created.
   `Faber-storage.json` beside the main data folder retains the choice. `FABER_DATA_DIR` overrides it. An unavailable

@@ -92,8 +92,8 @@ export function VoiceSettings(props: { saved: Saved; onSave: (patch: Saved) => P
               {(m) => (
                 <div class="voice-model" data-model={id}>
                   <span class="voice-model-name">
-                    <span>{t(`set.voice.model.${id}` as Key)}</span>
-                    <span class="st-hint">{m().recommended ? t('set.voice.modelRecommended') : t(`set.voice.model.${id}.line` as Key)}</span>
+                    <span class="st-name">{m().recommended ? `${t(`set.voice.model.${id}` as Key)} · ${t('set.voice.modelRecommended')}` : t(`set.voice.model.${id}` as Key)}</span>
+                    <span class="st-hint">{t(`set.voice.model.${id}.line` as Key)}</span>
                   </span>
                   <Show when={m().installed} fallback={
                     <button type="button" class="btn" disabled={busy() !== undefined || !status()?.kit.installed} onClick={() => void run(id, () => api.dictationModelInstall(id))}>
@@ -112,10 +112,10 @@ export function VoiceSettings(props: { saved: Saved; onSave: (patch: Saved) => P
             </Show>
           )}
         </For>
-        <p class="st-extra st-hint">{t('set.voice.modelConsent')}</p>
+        <p class="st-extra st-hint voice-note">{t('set.voice.modelConsent')}</p>
       </Group>
       <Group title={t('set.voice.words')}>
-        <Opt id="set-voice-words" label={t('set.voice.words')} hint={t('set.voice.wordsHint')} htmlFor="voice-word">
+        <Opt id="set-voice-words" label={t('set.voice.words')} hint={words().length ? t('set.voice.wordsHint') : `${t('set.voice.wordsHint')} ${t('set.voice.wordsEmpty')}`} htmlFor="voice-word">
           <form class="blocked-host-add" onSubmit={(e) => {
             e.preventDefault();
             const next = word().trim();
@@ -125,7 +125,7 @@ export function VoiceSettings(props: { saved: Saved; onSave: (patch: Saved) => P
             <button type="submit" class="btn" disabled={!word().trim() || words().length >= WORDS}>{t('set.voice.wordsAdd')}</button>
           </form>
         </Opt>
-        <Show when={words().length} fallback={<p class="st-extra st-hint">{t('set.voice.wordsEmpty')}</p>}>
+        <Show when={words().length}>
           <ul class="st-extra blocked-hosts" aria-labelledby="set-voice-words-name">
             <For each={words()}>{(entry) => (
               <li>

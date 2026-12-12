@@ -201,7 +201,7 @@ export function Fold(props: { id: string; title: string; hint?: string; children
 
 /** A select whose open menu shows each choice with its own line. Focus stays on the button (a select-only combobox); the
  * arrows move, Enter or Space picks, and Esc closes the menu without leaving Settings. */
-export function PickMenu<T extends string>(props: { id: string; label: string; value: T; options: [T, string, string, string?][]; onPick: (v: T) => unknown; disabled?: boolean; compact?: boolean; header?: JSX.Element; footer?: { text: string; action: string; onAction: () => void } }) {
+export function PickMenu<T extends string>(props: { id: string; label: string; value: T; options: [T, string, string, string?][]; onPick: (v: T) => unknown; disabled?: boolean; compact?: boolean; face?: string; header?: JSX.Element; footer?: { text: string; action: string; onAction: () => void } }) {
   const [chosen, save] = leading(() => props.value, (v) => props.onPick(v));
   const [open, setOpen] = createSignal(false);
   const [active, setActive] = createSignal(0);
@@ -308,7 +308,7 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
     <div class="st-pick" ref={(el) => (root = el)} on:keydown={onKey} on:focusout={(e) => { const to = e.relatedTarget as Node | null; if (open() && to && !root?.contains(to)) setOpen(false); }}>
       <button
         type="button"
-        class={props.compact ? 'chip choose mode st-pick-btn' : 'pill st-pick-btn'}
+        class={props.compact ? 'chip choose mode st-pick-btn' : props.face ? 'btn st-pick-btn' : 'pill st-pick-btn'}
         id={props.id}
         ref={(el) => (button = el)}
         role="combobox"
@@ -316,13 +316,13 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
         aria-expanded={open()}
         aria-controls={`${props.id}-list`}
         aria-activedescendant={open() ? `${props.id}-opt-${active()}` : undefined}
-        aria-label={props.label}
+        aria-label={props.face ? `${props.face}, ${props.label}: ${name()}` : props.label}
         aria-description={props.options[at()]?.[2]}
         disabled={props.disabled}
         onClick={() => (open() ? setOpen(false) : show())}
       >
-        <span>{name()}</span>
-        <Icon name="down" small />
+        {/* A face is an action's words ("Change profile") on a button whose choice is said beside it. */}
+        <Show when={props.face} fallback={<><span>{name()}</span><Icon name="down" small /></>}>{props.face}</Show>
       </button>
       <Show when={shown()}>
         <div class="st-menu" ref={(el) => { menu = el; if (props.header) queueMicrotask(() => alignToButton(el)); }} classList={{ leaving: !open() }} inert={!open()}>

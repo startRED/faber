@@ -258,7 +258,6 @@ check('settings: the new sections are written in every language, and the file hi
     'set.previews',
     'set.previewsHint',
     'set.privacy',
-    'set.accountsHint',
     'set.connected',
     'set.notConnected',
     'usage.noReading',
@@ -860,7 +859,10 @@ check('R140: the permission menu lists five modes with one plain line each, and 
       await leave();
       equal(view.host.querySelector('[role="listbox"]'), null, 'Tab removes the open options from traversal');
     } finally { window.removeEventListener('keydown', seen); }
-    // Web search: Cached and the Codex-only choices exist only where Codex is connected.
+    // Web search: on board 6-22 it is a row of AI and models > Replies. Cached and the Codex-only choices exist only where Codex is connected.
+    navButton(view.host, 'set.subscriptions').click();
+    await tick();
+    equal(view.host.querySelector('[data-opt="set-web"]')!.closest('.st-group')!.querySelector('.st-title')!.textContent, en['set.group.replies']);
     const labels = (id: string) => [...view.host.querySelectorAll<HTMLButtonElement>(`#${id} button`)].map((b) => b.textContent);
     deepEqual(labels('set-web-pick'), [en['set.webSearch.off'], en['set.webSearch.live']]);
     equal(view.host.querySelector('#set-codex'), null);
@@ -910,34 +912,49 @@ check('R140: every mode has a name, a line and, for the three new ones, details,
 
 // ---- the calm grammar (calm screens, delivery 2) ----
 
-const SECTION_IDS = ['set.general', 'set.appearance', 'set.subscriptions', 'set.nav.access', 'set.nav.browser', 'set.projects', 'set.voice', 'set.nav.terminal', 'set.nav.notifications', 'set.privacy'] as const;
+const SECTION_IDS = ['set.general', 'set.appearance', 'set.subscriptions', 'set.nav.access', 'set.nav.browser', 'set.nav.terminal', 'set.projects', 'set.voice', 'set.nav.notifications', 'set.privacy', 'set.nav.about'] as const;
 // The cards of the AIs are one compact row each; the usage and notes open from View account.
 const viewAccounts = (host: HTMLElement) => host.querySelectorAll<HTMLButtonElement>('.acct-head button[aria-expanded]').forEach((b) => b.click());
 const navButton = (host: HTMLElement, key: (typeof SECTION_IDS)[number]) => [...host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].find((b) => b.textContent!.includes(en[key]))!;
 
-check('settings: groups contain real pages and the Catalog opens from Tools', () => {
-  let visits = 0;
+check('settings: the list of sections is the boards\' (6-20 to 6-25), and the version sits in About', async () => {
   const view = mount(() => createComponent(Settings, {
-    look: look(), saved: {}, vendors: [], quotas: {}, now: 0, version: '9.9.9', start: 'general', onCatalog: () => visits++,
+    look: look(), saved: {}, vendors: [], quotas: {}, now: 0, version: '9.9.9', start: 'general',
     onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
   try {
     const items = [...view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].slice(1).map((b) => b.textContent!.trim());
     const expected: string[] = SECTION_IDS.map((key) => en[key]);
-    expected.splice(8, 0, en['area.catalog']);
-    expected.splice(10, 0, en['set.nav.shortcuts']);
+    expected.splice(9, 0, en['set.nav.shortcuts']);
     deepEqual(items, expected);
-    // The icons of the boards: gear, sparkle, shield, bell and lock; Shortcuts is the keyboard.
+    ok(!items.includes(en['area.catalog']), 'the Catalog is the sidebar\'s, not a section of Settings');
+    // The icons of the boards: gear, palette, spark, shield; globe, terminal, branch, mic; bell, keyboard, lock, box.
     const drawn = (label: string) => [...view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].find((b) => b.textContent!.trim() === label)!.querySelector('path')!.getAttribute('d');
     ok(drawn(en['set.general']) !== drawn(en['set.privacy']) && drawn(en['set.nav.access']) !== drawn(en['set.privacy']), 'the lock is not the shield');
-    ok(drawn(en['set.subscriptions']) !== drawn(en['area.catalog']), 'AI and models is not the plug of the Catalog');
     equal(new Set(items.map((label) => drawn(label))).size, items.length, 'every entry has its own drawing');
-    const tools = view.host.querySelector(`[aria-label="${en['set.nav.tools']}"]`)!;
-    [...tools.querySelectorAll('button')].find((button) => button.textContent === en['area.catalog'])!.click();
-    equal(visits, 1);
+    ok(view.host.querySelector('.s-search-box > svg'), 'the search field carries its magnifier');
     ok(!('set.usage' in en), 'the usage limits section is gone');
-    equal(view.host.querySelectorAll('.s-version').length, 1);
-    equal(view.host.querySelector('.s-nav')!.lastElementChild!.textContent, 'Faber 9.9.9', 'at the bottom of the list');
+    equal(view.host.querySelectorAll('.s-version').length, 0, 'no version under the list');
+    navButton(view.host, 'set.nav.about').click();
+    await tick();
+    equal(view.host.querySelector('.s-main .st-title')!.textContent, 'Faber 9.9.9', 'About is titled with the version');
+    for (const id of ['set-xp', 'set-report', 'set-storage']) ok(view.host.querySelector(`[data-opt="${id}"], [data-fold="${id}"]`), `${id} moved to About`);
+  } finally { view.stop(); }
+});
+
+check('settings: the title bar\'s sidebar button puts the list of sections away and back', async () => {
+  const [hidden, setHidden] = createSignal(false);
+  const view = mount(() => createComponent(Settings, {
+    look: look(), saved: {}, vendors: [], quotas: {}, now: 0, start: 'general', get navHidden() { return hidden(); },
+    onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
+  }));
+  try {
+    const nav = view.host.querySelector<HTMLElement>('#settings-nav')!;
+    equal(nav.hidden, false);
+    setHidden(true);
+    equal(nav.hidden, true, 'the list is away');
+    setHidden(false);
+    equal(nav.hidden, false, 'and back');
   } finally { view.stop(); }
 });
 
@@ -958,7 +975,7 @@ check('settings: no section has a "Learn more" link, and every long text sits be
     navButton(view.host, 'set.nav.access').click();
     await tick();
     const marks = [...view.host.querySelectorAll<HTMLButtonElement>('.st-q')];
-    ok(marks.length >= 4, `the long texts have their "?" (${marks.length})`);
+    ok(marks.length >= 3, `the long texts have their "?" (${marks.length})`);
     for (const mark of marks) {
       equal(mark.getAttribute('aria-label'), en['set.learnMore'], 'one accessible name, one key');
       equal(mark.getAttribute('aria-expanded'), 'false');
@@ -976,11 +993,11 @@ check('settings: no section has a "Learn more" link, and every long text sits be
 
 check('settings: the chat working folder is one row, and only where its control exists', async () => {
   const withFolder = mount(() => createComponent(Settings, {
-    look: look(), saved: {}, vendors: [], quotas: {}, now: 0, chatFolder: 'C:/work',
+    look: look(), saved: {}, vendors: [], quotas: {}, now: 0, chatFolder: 'C:/work', start: 'projects',
     onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true, onChatFolder: async () => {},
   }));
   const without = mount(() => createComponent(Settings, {
-    look: look(), saved: {}, vendors: [], quotas: {}, now: 0,
+    look: look(), saved: {}, vendors: [], quotas: {}, now: 0, start: 'projects',
     onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
   try {
@@ -1021,7 +1038,7 @@ async function signedIn<T>(run: () => Promise<T> | T): Promise<T> {
   try { return await run(); } finally { api.setupCheck = was; }
 }
 
-check('settings: Antigravity has a card with or without its CLI, like the other two, named for the provider and with the plan it runs on', async () => {
+check('settings: Antigravity has a card with or without its CLI, like the other two, named for the provider; its plan is said on the install card', async () => {
   useLanguage('en');
   const was = api.setupCheck;
   try {
@@ -1037,7 +1054,7 @@ check('settings: Antigravity has a card with or without its CLI, like the other 
         const card = view.host.querySelector<HTMLElement>('.acct[data-vendor="gemini"]');
         ok(card, found ? 'a found agy has a card' : 'without agy the card is there too, as for the other two');
         equal(card.querySelector('.acct-who b')!.textContent, en['setup.antigravity'], 'named Antigravity, not after one of its models');
-        ok(card.textContent!.includes(en['setup.antigravityPlan']), 'the card names the plan it runs on');
+        ok(!card.textContent!.includes(en['setup.antigravityPlan']), 'the row is one line, as on board 6-22: the plan is on the account cards Install opens');
       } finally { view.stop(); }
     }
   } finally { api.setupCheck = was; }
@@ -1097,7 +1114,8 @@ check('settings: one card per AI with a capitalised plan, one status word, the r
     const notes = [...card.querySelectorAll('.acct-details .hint')].map((n) => n.textContent!);
     for (const key of ['quota.countingNote', 'usage.shared', 'usage.learning', 'usage.foreign', 'usage.overageOn'] as const) ok(notes.includes(en[key]), key);
     ok(notes.some((n) => n.includes('2 requests')), 'the incomplete meter');
-    equal(view.host.querySelectorAll('[data-restore="manage"]').length, 1, 'Manage accounts appears once in the section');
+    equal(view.host.querySelectorAll('[data-restore^="manage-"]').length, 1, 'Manage accounts appears once, inside the open account');
+    ok(card.querySelector('[data-restore="manage-claude"]'), 'in the account it manages');
     equal(en['set.openSetup'], 'Manage accounts', 'one label opens the account cards from Settings');
   } finally { view.stop(); }
 }));
@@ -1185,12 +1203,12 @@ check('settings: in Full access the hooks switch shows that hooks always run and
   } finally { view.stop(); }
 });
 
-check('settings: the first-run answers change later in General: experience saves on its own and the tutorial can play again', async () => {
+check('settings: the first-run answers change later in About: experience saves on its own and the tutorial can play again', async () => {
   const [saved, setSaved] = createSignal<Saved>({});
   const patches: Saved[] = [];
   let tours = 0;
   const view = mount(() => createComponent(Settings, {
-    look: look(), get saved() { return saved(); }, vendors: [], quotas: {}, now: 0,
+    look: look(), get saved() { return saved(); }, vendors: [], quotas: {}, now: 0, start: 'about',
     onClose: () => {}, onOpenSetup: () => {}, onTour: () => void tours++,
     onSave: async (patch) => {
       patches.push(patch);
@@ -1383,7 +1401,7 @@ check('settings keyboard traversal: saved snapshots retain focused web choices a
   const [snapshot, setSnapshot] = createSignal({ settings: SHOWN, vendors: ['claude'] as Vendor[] });
   const view = mount(() => createComponent(Settings, {
     look: look(), get saved() { return snapshot().settings; }, get vendors() { return snapshot().vendors; },
-    quotas: {}, now: 0, start: 'access', onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
+    quotas: {}, now: 0, start: 'accounts', onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
   try {
     const choices = () => [...view.host.querySelectorAll<HTMLButtonElement>('#set-web-pick button')];
@@ -1587,12 +1605,12 @@ check('report a problem: Settings previews the exact fields and Cancel opens not
   };
   api.openLink = async () => { opened++; };
   const view = mount(() => createComponent(Settings, {
-    look: look(), saved: {}, vendors: [], quotas: {}, now: Date.now(), onSave: async () => true,
+    look: look(), saved: {}, vendors: [], quotas: {}, now: Date.now(), onSave: async () => true, start: 'about',
     onClose: () => {}, onOpenSetup: () => {},
   }));
   try {
     const button = view.host.querySelector<HTMLButtonElement>('[data-opt="set-report"] button');
-    ok(button, 'the action is in General');
+    ok(button, 'the action is in About');
     button.click();
     await frames();
     const dialog = document.querySelector<HTMLDialogElement>('dialog[open][aria-labelledby="report-title"]');
@@ -1617,10 +1635,11 @@ const STORAGE = {
   partial: true,
 };
 
-const storageView = (projects = [{ id: 'shop', name: 'Shop', path: 'C:/shop' }, { id: 'broken', name: 'Broken', path: 'C:/broken' }]) => {
+// The space used is measured in About; the data folder's own row stays in General (boards 6-20).
+const storageView = (projects = [{ id: 'shop', name: 'Shop', path: 'C:/shop' }, { id: 'broken', name: 'Broken', path: 'C:/broken' }], start: 'about' | 'general' = 'about') => {
   forgetSection();
   return mount(() => createComponent(Settings, {
-    look: look(), saved: SHOWN, vendors: [], quotas: {}, now: 0, projects,
+    look: look(), saved: SHOWN, vendors: [], quotas: {}, now: 0, projects, start,
     onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
   }));
 };
@@ -1635,7 +1654,7 @@ check('storage: General measures only when the fold opens or Measure again is pr
     equal(reads, 0, 'a closed fold measures nothing');
     ok(!view.host.querySelector('.store'), 'the view is not in the page while closed');
     const head = view.host.querySelector<HTMLButtonElement>('#set-storage')!;
-    ok(head.closest('.st-group')!.querySelector('.st-title')!.textContent === en['set.group.storage'], 'it is its own group in General');
+    ok(head.closest('.st-group')!.querySelector('.st-title')!.textContent === en['brand.name'], 'it sits in About, under the name of Faber');
     head.click();
     await tick();
     equal(reads, 1);
@@ -1712,9 +1731,8 @@ check('storage: the new destination is shown and Reset restores the default fold
   api.storageChoice = async () => initial;
   api.storageChoose = async (reset) => { calls.push(reset); return reset ? resetTo : null; };
   api.storageUsage = async () => STORAGE;
-  const view = storageView();
+  const view = storageView(undefined, 'general');
   try {
-    view.host.querySelector<HTMLButtonElement>('#set-storage')!.click();
     await tick();
     const row = view.host.querySelector('[data-opt="set-storage-location"]')!;
     ok(row.textContent?.includes(en['set.storage.location']));
@@ -1763,9 +1781,8 @@ check('storage: tools in the main folder move at the next start, a waiting move 
   api.storageMoveRequest = async () => { calls.push('request'); state = { ...idle, pending: true }; return false; };
   api.storageMoveCancel = async () => { calls.push('cancel'); state = idle; };
   api.storageMoveRemove = async () => { calls.push('remove'); state = { ...state, oldBytes: 0, last: null }; };
-  let view = storageView();
+  let view = storageView(undefined, 'general');
   try {
-    view.host.querySelector<HTMLButtonElement>('#set-storage')!.click();
     await tick();
     const location = view.host.querySelector<HTMLElement>('.storage-location')!;
     const row = () => location.querySelector('[data-opt="set-storage-move"]');
@@ -1803,7 +1820,7 @@ check('storage: tools in the main folder move at the next start, a waiting move 
     };
     // The location sits outside the fold, so the page is built again to read the new state.
     view.stop();
-    view = storageView();
+    view = storageView(undefined, 'general');
     await tick(); await tick();
     const shown = view.host.querySelector<HTMLElement>('.storage-location')!;
     ok(shown.textContent!.includes('Moved 2 tools'), `the result says what moved: ${shown.textContent}`);
@@ -1952,7 +1969,7 @@ check('settings: each account button names itself for the focus that comes back 
   } finally { view.stop(); }
 });
 
-check('settings: General keeps its rows under You, Startup, Maintenance and Storage, the data folder is a row, and Shortcuts is in the navigation, not a row', async () => {
+check('settings: General keeps its rows under You, Startup, Maintenance and Storage as on board 6-20, the data folder is a row, and Shortcuts is in the navigation, not a row', async () => {
   useLanguage('en');
   const view = mount(() => createComponent(Settings, {
     look: look(), saved: {}, vendors: [], quotas: {}, now: 0, start: 'general', projects: [], onTour: () => {},
@@ -1965,7 +1982,13 @@ check('settings: General keeps its rows under You, Startup, Maintenance and Stor
     ok(titles.indexOf(en['set.group.startup']) < titles.indexOf(en['set.group.upkeep']) && titles.indexOf(en['set.group.upkeep']) < titles.indexOf(en['set.group.storage']), 'in that order');
     equal(view.host.querySelector('[data-opt="set-keys"]'), null, 'the keyboard list is no row: it is in the navigation');
     ok(view.host.querySelector('[data-opt="set-storage-location"]'), 'the data folder is a row, not behind a fold');
-    equal(view.host.querySelector('#set-storage')!.getAttribute('aria-expanded'), 'false', 'only the measuring waits behind the fold');
+    equal(view.host.querySelector('#set-storage'), null, 'the measuring is in About');
+    // The rows of board 6-20, in its order.
+    deepEqual([...view.host.querySelectorAll<HTMLElement>('.s-main [data-opt]')].map((row) => row.dataset.opt).filter((id) => id !== 'set-storage-location'),
+      ['set-language', 'set-name', 'set-profile', ...(navigator.userAgent.includes('Windows') ? ['set-autostart', 'set-awake'] : []), 'set-resume-interrupted', 'set-update-check', 'set-previews']);
+    equal(view.host.querySelector('[data-opt="set-profile"] .st-hint')!.textContent, en['first.profile.chat'], 'the profile row says the profile in use');
+    equal(view.host.querySelector('#set-profile-pick')!.textContent, en['set.profileChange'], 'and its button is the action');
+    equal(view.host.querySelector('[data-opt="set-language"] .st-hint'), null, 'Language has no line on the board: its text is behind its "?"');
     equal(view.host.querySelector('[data-opt="set-awake"] .st-hint'), null, 'a row with nothing to add has no line');
   } finally { view.stop(); }
 });
@@ -1997,6 +2020,9 @@ check('shown is true: Settings says a running reply keeps its access, and that o
     setRunning(0);
     await tick();
     equal(view.host.textContent!.includes(en['access.laterWhenRunning']), false, 'with nothing running the line goes');
+    // Web search sits in AI and models (board 6-22); its save says the same, whatever page it is on.
+    navButton(view.host, 'set.subscriptions').click();
+    await tick();
     view.host.querySelector<HTMLButtonElement>('[data-opt="set-web"] button[aria-pressed]')!.click();
     await tick();
     await tick();
