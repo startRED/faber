@@ -53,7 +53,7 @@ Size: S small, M medium, L large. Wave: 1 next, 2 after, 3 later or with its pha
 | F2 | Pin or star a conversation | claude.ai, Claude app | Done: Pin and Unpin in the row menu (R261) | Extends the conversation row's menu | S | 2 |
 | F4 | Export a conversation to a file (Markdown, HTML) | Claude Code `/export`, Codex, claude.ai | Done: Markdown through the native save picker (R268); HTML left out by R268 | Right-click menu, the native save picker | S | 2 |
 | F5 | Pick up a session started in the terminal, and bring setup over from another tool (`/resume`, `/import`) | both CLIs | Done: the project home lists both CLIs' terminal sessions of the folder | List the CLI's own sessions of the folder | M | 2 |
-| F6 | A temporary chat that leaves no history | ChatGPT | None | A Chat mode deleted on close | S | 3 |
+| F6 | A temporary chat that leaves no history | ChatGPT | Done: Temporary chat from Conversation options in Chat; it is deleted when left | A Chat mode deleted on close | S | 3 |
 | F7 | Groups in the sidebar, two conversations side by side, pop a conversation out | Claude app, Codex app | One window, one conversation | Owner's call (R125: a second webview costs memory) | M | 3 |
 
 ## Panes while the agent works (Projects)
@@ -72,7 +72,7 @@ Size: S small, M medium, L large. Wave: 1 next, 2 after, 3 later or with its pha
 | X1 | See and switch MCP servers and connectors, with their status (`/mcp`, apps) | all four | Project MCP server list and catalog switches; connectors later | The catalog, MCP part | M | 2 |
 | X2 | See, add and remove skills and plugins (`/skills`, `/plugin`) | both CLIs, both apps | Catalog tab: install/remove/Undo/on-off for whole checked plugins as well as skills and servers, per-item reinstall status and per-source discovery; cards and work logs share localized item names. The Plugins filter is ready with no placeholder cards: the catalog contains 114 skills, one server and zero approved plugins. Parts and access limits are shown. Claude Projects uses the private session plugin for commands and agents; Codex gets skills and checked subagent roles through session configuration, but no plugin command prompts. Chat gets only selected catalog skill text. Personal command/agent folders and CLI configuration stay untouched. Session kits deliver selected instructions, and Projects discovers all enabled skills lazily with a separate cap and checked descriptions, including oversized instructions. Older CLIs use the checked Read fallback. External overrides and Codex plugin state stay explicitly unreported | Store, screen and session delivery with checks (`engine/tests/plugins.rs`, `tests/ui/plugins.check.ts`); no plugin ships yet; full live CLI plugin state still needs a supported passive report | M | 2 |
 | X5 | Reply style: concise, explanatory, a custom one (`/output-style`, styles, personality) | all four | Done: shared reply style in Settings | Settings, passed through each CLI's persona instructions; Codex also gets length | S | 2 |
-| X6 | Hooks: see which run and where they come from (`/hooks`) | both CLIs | One switch | Extends the hooks row | S | 3 |
+| X6 | Hooks: see which run and where they come from (`/hooks`) | both CLIs | Done: the hooks row's help lists each command hook's event, command, length and file from user and project settings (Codex hooks are not listed) | Extends the hooks row | S | 3 |
 
 ## Making things
 
@@ -98,10 +98,10 @@ Size: S small, M medium, L large. Wave: 1 next, 2 after, 3 later or with its pha
 | # | Gap | Who has it | Faber today | Way | Size | Wave |
 |---|---|---|---|---|---|---|
 | K1 | The list of shortcuts (`?`), and keys for model, effort and mode | both CLIs, both apps | Done: ? lists every key, read from the one list of keys | A shortcut sheet; keys stay fixed | S | 2 |
-| K2 | Search in Settings | Codex app | Five short sections | Only if Settings grows | S | 3 |
+| K2 | Search in Settings | Codex app | Done: a search field tops the Settings navigation and opens the row it finds | Only if Settings grows | S | 3 |
 | K3 | A health check that finds and fixes setup problems (`/doctor`) | both CLIs | The account cards check | Extends the account cards | S | 3 |
 | K4 | What's new in the CLI itself (`/release-notes`) | Claude Code | Faber's own notes | Owner's call | S | 3 |
-| K5 | Sites Faber's browser may or may never open | Claude app | Blocked sites and subdomains in Settings > Privacy; applies to navigation callbacks reported by the webview; no allow-only list | A Settings list | S | 3 |
+| K5 | Sites Faber's browser may or may never open | Claude app | Blocked sites and subdomains in Settings > Browser; applies to navigation callbacks reported by the webview; no allow-only list | A Settings list | S | 3 |
 
 ## Not to be closed
 

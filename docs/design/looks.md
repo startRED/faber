@@ -201,9 +201,8 @@ app, or another process's window covers its whole monitor (a borderless game). F
 - The Projects home is a place to work, like a terminal: it has no beam, dust or drifting light. Its loom runs slower
   and its flow line reads "Your goal". A look with no effect of its own gets a faint drifting light when the ambient
   switch is on.
-- The empty composer idles (`ui/Ghost.tsx`): a blinking typing bar and a hint that changes every 8 s. It renders
-  nothing while the field has text or focus, with reduced or no motion, or while the window is hidden; the plain
-  placeholder stays underneath for assistive technology.
+- The empty composer shows only its plain placeholder; the idle typing bar and rotating hints left with the Faber 2.0
+  boards.
   - **Dark Room:** none on the homes (boards 2-04, 2-05); its projector beam, a glow that breathes every 7 s and 72 dust grains (CSS shadows) that fade
     out near any text block are not mounted there. A timer sets the opacity of the glow and the three dust layers ten times a second, which
     the compositor alone applies; as CSS animations they made a 240 Hz screen composite the stage on every frame.
