@@ -3455,7 +3455,7 @@ export const en = {
   'notes.503.better': "More of the motion table is in place: switching a tab or a conversation only fades, fast; on the first send the field comes down from the home while your request goes up; a sent message comes up from the field; a new block of a reply only appears; a work step appears and its mark confirms; the model menu grows beside its chip and the new AI's name comes up when it changes. The running dot pulses slowly, and with reduced motion the field's menus fade instead of growing.",
   'notes.504.better': "Settings follows the new design, in three groups: Preferences, Tools and App. Report a problem and the version moved to the new About page.",
   'notes.505.better': "A finished project reply now ends with one line: what it delivered and its cost at API price. The separate results line under it is gone.",
-  'notes.504.fixed': "In a narrow window, the card under a reply no longer runs past its edge: the changed files move below the preview of your app.",
+  'notes.506.fixed': "In a narrow window, the card under a reply no longer runs past its edge: the changed files move below the preview of your app.",
   'update.checking': 'Looking for an update…',
   'set.updateCheck': "Updates",
   'set.updateCheckNow': "Check now",

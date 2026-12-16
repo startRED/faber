@@ -209,20 +209,46 @@ export async function mountShell(host: HTMLElement, options: ShellOptions): Prom
   });
   looks.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-base'] });
 
-  const unlisten = await link.hear((heard) => {
-    if (heard.id !== id || disposed) return;
-    if (heard.type === 'data') print(heard.data);
-    else {
-      ended = true;
-      print(`\r\n\u001b[2m${t('terminal.ended', { code: heard.code ?? '?' })}\u001b[0m\r\n`);
-      options.onExit(heard.code);
-    }
-  });
-  fit.fit();
-  size = { cols: emulator.cols, rows: emulator.rows };
-  const opened = await link.open(id, size.cols, size.rows);
-  if (opened.replay) emulator.write(opened.replay);
-  emulator.focus();
+  let unlisten: (() => void) | undefined;
+  let attached = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    clearTimeout(resizing);
+    cancelAnimationFrame(frame);
+    cancelAnimationFrame(restyle);
+    observer.disconnect();
+    looks.disconnect();
+    window.removeEventListener('focus', onFocus);
+    host.removeEventListener('paste', onPaste, true);
+    typed.dispose();
+    unlisten?.();
+    pending = [];
+    // The shell goes on; the screen only stops listening, and what it prints meanwhile fills the engine's replay.
+    if (attached) void link.detach(id).catch(() => {});
+    emulator.dispose();
+    host.replaceChildren();
+  };
+  try {
+    unlisten = await link.hear((heard) => {
+      if (heard.id !== id || disposed) return;
+      if (heard.type === 'data') print(heard.data);
+      else {
+        ended = true;
+        print(`\r\n\u001b[2m${t('terminal.ended', { code: heard.code ?? '?' })}\u001b[0m\r\n`);
+        options.onExit(heard.code);
+      }
+    });
+    fit.fit();
+    size = { cols: emulator.cols, rows: emulator.rows };
+    const opened = await link.open(id, size.cols, size.rows);
+    attached = true;
+    if (opened.replay) emulator.write(opened.replay);
+    emulator.focus();
+  } catch (error) {
+    dispose();
+    throw error;
+  }
 
   return {
     focus: () => emulator.focus(),
@@ -231,23 +257,6 @@ export async function mountShell(host: HTMLElement, options: ShellOptions): Prom
       emulator.options.scrollback = scrollback;
       refit();
     },
-    dispose: () => {
-      if (disposed) return;
-      disposed = true;
-      clearTimeout(resizing);
-      cancelAnimationFrame(frame);
-      cancelAnimationFrame(restyle);
-      observer.disconnect();
-      looks.disconnect();
-      window.removeEventListener('focus', onFocus);
-      host.removeEventListener('paste', onPaste, true);
-      typed.dispose();
-      unlisten();
-      pending = [];
-      // The shell goes on; the screen only stops listening, and what it prints meanwhile fills the engine's replay.
-      void link.detach(id).catch(() => {});
-      emulator.dispose();
-      host.replaceChildren();
-    },
+    dispose,
   };
 }

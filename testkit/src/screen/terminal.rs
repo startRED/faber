@@ -6,15 +6,16 @@
 
 use super::{Result, Scenario, ensure, eventually, no_cli, pause, start_settings};
 use crate::app::Ctx;
-use crate::page::css;
+use crate::page::{Page, css};
 use crate::proctree::{descendants, snapshot};
+use serde_json::json;
 use std::time::Duration;
 
 pub const NAME: &str = "terminal tab: a real shell opens in the project folder, answers a typed command, and closing it returns the memory and leaves no process";
 const CONVERSATION: &str = "7e2a0000-0000-4000-8000-0000000000c1";
 const SCREEN: &str = "(document.querySelector('.xterm-rows')?.textContent || '')";
 /// What one open terminal may leave in the app's tree once closed again. The shell and its console host are gone by then; what
-/// stays is the emulator's code, which a page cannot unload, and a garbage collection that runs when it likes (measured: 12 to 18 MB).
+/// stays includes the emulator's code, which a page cannot unload (previously measured: 12 to 18 MB).
 const RETURNED_WITHIN_MB: f64 = 20.0;
 /// What a second open and close may add to the first closed reading: a leaked emulator would add its scrollback again.
 const SECOND_CYCLE_GROWTH_MB: f64 = 3.0;
@@ -42,6 +43,18 @@ fn by_program(pid: u32) -> Result<String> {
     Ok(sums.iter().map(|(name, mb)| format!("{name} {mb:.0}")).collect::<Vec<_>>().join(", "))
 }
 
+// Compare the complete process tree at matching collection boundaries. The JS heap is diagnostic only.
+fn collect_and_report(page: &mut Page, stage: &str) -> Result {
+    let heap = |page: &mut Page| -> Result<f64> {
+        let used = page.cdp.call("Runtime.getHeapUsage", json!({}))?;
+        Ok(used["usedSize"].as_f64().ok_or("missing renderer JS heap size")? / 1_048_576.0)
+    };
+    let before = heap(page)?;
+    page.cdp.call("HeapProfiler.collectGarbage", json!({}))?;
+    println!("terminal JS heap {stage}: {before:.1} MB before collection, {:.1} MB retained", heap(page)?);
+    Ok(())
+}
+
 fn terminal(ctx: &mut Ctx) -> Result {
     start_settings(ctx, "en")?;
     super::shell::seed_project(ctx, "Terminal proof")?;
@@ -53,6 +66,7 @@ fn terminal(ctx: &mut Ctx) -> Result {
     app.page.click(&css(".prow .item").has_text("Terminal proof"))?;
     app.page.click(&css(".proj-chats .item").has_text("Terminal proof"))?;
     app.page.wait_visible(&css("article").has_text("Terminal proof: the answer"))?;
+    collect_and_report(&mut app.page, "before opening")?;
     let (base, _) = ctx.memory_mb(id)?;
     ensure(shells(pid)?.is_empty(), || "a shell is running before anyone opened one".into())?;
 
@@ -102,6 +116,7 @@ fn terminal(ctx: &mut Ctx) -> Result {
     eventually("the shell and its tree to be gone", Duration::from_secs(10), || shells(pid).is_ok_and(|left| left.is_empty()))?;
     pause(5.0);
     println!("terminal tree 5 s after closing: {:.1} MB ({})", ctx.memory_mb(id)?.0, by_program(pid)?);
+    collect_and_report(&mut app.page, "after first close")?;
     let mut closed = f64::MAX;
     eventually("the memory to come back after closing", Duration::from_secs(20), || {
         closed = closed.min(ctx.memory_mb(id).map_or(f64::MAX, |(mb, _)| mb));
@@ -123,6 +138,7 @@ fn terminal(ctx: &mut Ctx) -> Result {
     app.page.click(&close)?;
     app.page.wait_gone(&css(".xterm"))?;
     eventually("the second shell and its tree to be gone", Duration::from_secs(10), || shells(pid).is_ok_and(|left| left.is_empty()))?;
+    collect_and_report(&mut app.page, "after second close")?;
     let mut again = f64::MAX;
     eventually("the memory to come back after the second close", Duration::from_secs(20), || {
         again = again.min(ctx.memory_mb(id).map_or(f64::MAX, |(mb, _)| mb));

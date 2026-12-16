@@ -3575,7 +3575,7 @@ export const es: Messages = {
   'notes.503.better': "Entraron más filas de la tabla de movimiento: cambiar de pestaña o de conversación solo se desvanece, rápido; en el primer envío el campo baja desde la pantalla inicial mientras tu pedido sube; el mensaje enviado sube desde el campo; un bloque nuevo de la respuesta solo aparece; el paso del trabajo aparece y la marca confirma; el menú de modelo crece junto a su botón y el nombre de la nueva IA sube cuando cambia. El punto de en curso late despacio y, con movimiento reducido, los menús del campo se desvanecen en vez de crecer.",
   'notes.504.better': "Ajustes sigue el nuevo diseño, en tres grupos: Preferencias, Herramientas y Aplicación. Informar de un problema y la versión pasaron a la nueva página Acerca de.",
   'notes.505.better': "Una respuesta terminada en un proyecto ahora cierra con una sola línea: lo que entregó y cuánto costó al precio de la API. La línea de resultados aparte ya no está.",
-  'notes.504.fixed': "En una ventana estrecha, la tarjeta bajo la respuesta ya no se sale por el borde: los archivos cambiados pasan debajo de la vista previa de tu app.",
+  'notes.506.fixed': "En una ventana estrecha, la tarjeta bajo la respuesta ya no se sale por el borde: los archivos cambiados pasan debajo de la vista previa de tu app.",
   'update.checking': 'Buscando una actualización…',
   'set.updateCheck': "Actualizaciones",
   'set.updateCheckNow': "Buscar ahora",

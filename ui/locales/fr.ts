@@ -3575,7 +3575,7 @@ export const fr: Messages = {
   'notes.503.better': "D’autres lignes du tableau de mouvement sont en place : changer d’onglet ou de conversation ne fait qu’un fondu, rapide ; au premier envoi, le champ descend depuis l’accueil pendant que votre demande monte ; le message envoyé monte depuis le champ ; un nouveau bloc de la réponse apparaît simplement ; l’étape du travail apparaît et la marque confirme ; le menu du modèle grandit près de son bouton et le nom de la nouvelle IA monte quand elle change. Le point d’exécution bat lentement et, en mouvement réduit, les menus du champ s’estompent au lieu de grandir.",
   'notes.504.better': "Les Réglages suivent le nouveau design, en trois groupes : Préférences, Outils et Application. Signaler un problème et la version sont passés dans la nouvelle page À propos.",
   'notes.505.better': "Une réponse terminée dans un projet se clôt maintenant sur une seule ligne : ce qu’elle a livré et son coût au tarif API. La ligne de résultats à part a disparu.",
-  'notes.504.fixed': "Dans une fenêtre étroite, la carte sous une réponse ne déborde plus : les fichiers modifiés passent sous l’aperçu de votre app.",
+  'notes.506.fixed': "Dans une fenêtre étroite, la carte sous une réponse ne déborde plus : les fichiers modifiés passent sous l’aperçu de votre app.",
   'update.checking': 'Recherche d’une mise à jour…',
   'set.updateCheck': "Mises à jour",
   'set.updateCheckNow': "Rechercher",

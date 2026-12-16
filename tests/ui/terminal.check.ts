@@ -8,6 +8,25 @@ import type { TerminalHeard, TerminalLink } from '../../ui/terminal-link.ts';
 import { composeRuns } from '../../ui/terminal-runs.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
+// The terminal batches output on a frame and the emulator paints it on another.
+function painted(host: HTMLElement, text: string) {
+  return new Promise<void>((resolve, reject) => {
+    const observer = new MutationObserver(checkRows);
+    const timeout = setTimeout(() => {
+      observer.disconnect();
+      reject(new Error(`The terminal did not paint "${text}"`));
+    }, 4000);
+    function checkRows() {
+      if (!host.querySelector('.xterm-rows')?.textContent?.includes(text)) return;
+      clearTimeout(timeout);
+      observer.disconnect();
+      resolve();
+    }
+    observer.observe(host, { subtree: true, childList: true, characterData: true });
+    checkRows();
+  });
+}
+
 const command = (id: string, over: Partial<BackgroundCommand> = {}): BackgroundCommand => ({ id, conversationId: 'term', vendor: 'codex', command: 'npm test', started: 1, output: 'ok', state: 'done', stoppable: false, ...over });
 const reply = (over: Partial<Message> = {}): Message => ({ id: 'r', role: 'assistant', at: 1_000, text: 'done', ...over });
 
@@ -104,7 +123,7 @@ check('terminal tab: the interactive terminal loads its emulator on demand, type
     equal(host.querySelector('.xterm'), null, 'no emulator exists before the person opens the terminal');
     equal(calls.length, 0, 'the tab alone opens nothing');
     host.querySelector<HTMLButtonElement>('.term-open')!.click();
-    await settle(400);
+    await painted(host, 'earlier output');
     ok(host.querySelector('.xterm') !== null, 'the emulator appears once the person opens the terminal');
     deepEqual(calls, ['open term sized']);
     equal(listening, 1);
@@ -112,8 +131,7 @@ check('terminal tab: the interactive terminal loads its emulator on demand, type
     ok(rows().includes('earlier output'), 'the replay of what it printed is repainted');
     listener!({ type: 'data', id: 'term', data: 'hello from the shell\r\n' });
     listener!({ type: 'data', id: 'other', data: 'not mine\r\n' });
-    await settle();
-    ok(rows().includes('hello from the shell'), 'output is written to the screen');
+    await painted(host, 'hello from the shell');
     ok(!rows().includes('not mine'), "another conversation's output is ignored");
     const input = host.querySelector<HTMLTextAreaElement>('.xterm-helper-textarea')!;
     equal(input.getAttribute('aria-label'), t('terminal.inputName'), 'the input has an accessible name');
@@ -127,8 +145,7 @@ check('terminal tab: the interactive terminal loads its emulator on demand, type
     await settle();
     ok(typed.join('').includes('paste') && !typed.join('').includes('\u001b'), 'a paste is plain text: no escape character reaches the shell');
     listener!({ type: 'exit', id: 'term', code: 0 });
-    await settle();
-    ok(rows().includes('ended'), 'the end of the shell is written on the screen');
+    await painted(host, 'ended');
     ok(host.querySelector('.term-open') !== null, 'the person can open it again');
     host.querySelector<HTMLButtonElement>('.term-open')!.click();
     await settle(400);
@@ -174,6 +191,28 @@ check('terminal tab: a terminal left open is found again on coming back, and cho
   }
 });
 
+check('terminal tab: a failed open releases the emulator and its listener', async () => {
+  const { mountShell } = await import('../../ui/TerminalScreen.tsx');
+  const host = document.createElement('div');
+  document.body.append(host);
+  let listening = false;
+  const link: TerminalLink = {
+    open: async () => { throw new Error('open failed'); },
+    hear: async () => { listening = true; return () => { listening = false; }; },
+    write: async () => {}, resize: async () => {}, detach: async () => {}, close: async () => {}, status: async () => false,
+  };
+  try {
+    const failure = await mountShell(host, {
+      link, conversationId: 'failed', windows: true, fontSize: 14, scrollback: 5000, onExit: () => {},
+    }).then(() => '', (err: Error) => err.message);
+    equal(failure, 'open failed');
+    equal(listening, false, 'the engine listener was released');
+    equal(host.querySelector('.xterm'), null, 'no abandoned emulator remains');
+  } finally {
+    host.remove();
+  }
+});
+
 check('terminal tab: a link in the output opens only as a web page', () => {
   equal(allowedLink('https://example.org/a?b=1'), 'https://example.org/a?b=1');
   equal(allowedLink('http://localhost:5173/'), 'http://localhost:5173/');
@@ -203,18 +242,17 @@ check('terminal tab: output piled up past the cap is dropped whole and the engin
   try {
     await settle();
     host.querySelector<HTMLButtonElement>('.term-open')!.click();
-    await settle(400);
+    await painted(host, 'first replay');
     const rows = () => host.querySelector('.xterm-rows')?.textContent ?? '';
     ok(rows().includes('first replay'));
     // Five chunks in one turn, before a frame can draw any of them, are more than the screen holds.
     for (let n = 0; n < 5; n++) listener!({ type: 'data', id: 'flood', data: `\u001b]0;${'t'.repeat(PENDING_MAX / 4)}` });
-    await settle(400);
+    await painted(host, 'the replay after the flood');
     equal(opens, 2, 'the replay was read again');
     ok(rows().includes('the replay after the flood'), 'the screen shows what the engine kept');
     ok(!rows().includes('first replay'), 'the emulator was reset, not written over');
     listener!({ type: 'data', id: 'flood', data: 'and then more\r\n' });
-    await settle();
-    ok(rows().includes('and then more'), 'a cut escape sequence did not swallow what came after');
+    await painted(host, 'and then more');
   } finally {
     dispose(); host.remove(); Object.assign(api, before);
   }

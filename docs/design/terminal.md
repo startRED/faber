@@ -61,7 +61,8 @@ Rules:
 - Output is untrusted: the emulator ignores title queries and clipboard-write sequences, and the engine strips the
   sequences that make an emulator answer into the shell from the replay.
 - The emulator (`@xterm/xterm` and its fit addon, no WebGL) is a lazy chunk loaded when the person opens the
-  interactive terminal and fully disposed when it closes. Scrollback is capped (setting, default 5,000 lines), output is
+  interactive terminal and fully disposed on close or failed startup. The desktop check compares retained memory after
+  garbage collection before opening and after each close, with both process checks and memory limits unchanged. Scrollback is capped (setting, default 5,000 lines), output is
   written once per frame, resize is debounced, the terminal redraws when the window gets focus. Colours and font come
   from Faber's tokens in every look.
 - Keyboard: a terminal swallows Tab. Ctrl+Tab leaves it forward and Ctrl+Shift+Tab backward, announced in the

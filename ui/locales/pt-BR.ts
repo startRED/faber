@@ -3562,7 +3562,7 @@ export const ptBR: Messages = {
   'notes.503.better': "Mais linhas da tabela de movimento entraram: trocar de aba ou de conversa só esmaece, rápido; no primeiro envio o campo desce da tela inicial enquanto o seu pedido sobe; a mensagem enviada sobe a partir do campo; um bloco novo da resposta só aparece; o passo do trabalho aparece e a marca confirma; o menu de modelo cresce junto ao botão e o nome da nova IA sobe quando ela muda. O ponto de rodando pulsa devagar e, com movimento reduzido, os menus do campo esmaecem em vez de crescer.",
   'notes.504.better': "As Configurações seguem o novo desenho, em três grupos: Preferências, Ferramentas e Aplicativo. Relatar um problema e a versão foram para a nova página Sobre.",
   'notes.505.better': "A resposta terminada num projeto agora fecha com uma linha só: o que ela entregou e quanto custou pelo preço da API. A linha de resultados separada saiu.",
-  'notes.504.fixed': "Numa janela estreita, o cartão abaixo da resposta não passa mais da borda: os arquivos alterados vão para baixo da prévia do seu app.",
+  'notes.506.fixed': "Numa janela estreita, o cartão abaixo da resposta não passa mais da borda: os arquivos alterados vão para baixo da prévia do seu app.",
   'update.checking': 'Procurando atualização…',
   'set.updateCheck': "Atualizações",
   'set.updateCheckNow': "Procurar agora",

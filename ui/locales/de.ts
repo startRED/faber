@@ -3575,7 +3575,7 @@ export const de: Messages = {
   'notes.503.better': "Weitere Zeilen der Bewegungstabelle sind umgesetzt: Ein Tab- oder Unterhaltungswechsel blendet nur kurz über; beim ersten Senden kommt das Feld von der Startseite herunter, während Ihre Anfrage nach oben geht; eine gesendete Nachricht steigt vom Feld auf; ein neuer Block der Antwort erscheint nur; ein Arbeitsschritt erscheint und sein Zeichen bestätigt; das Modellmenü wächst neben seinem Knopf und der Name der neuen KI steigt auf, wenn sie wechselt. Der Punkt für „läuft“ pulsiert langsam, und bei reduzierter Bewegung blenden die Menüs des Felds ein, statt zu wachsen.",
   'notes.504.better': "Die Einstellungen folgen dem neuen Design, in drei Gruppen: Voreinstellungen, Werkzeuge und Anwendung. Problem melden und die Version stehen jetzt auf der neuen Seite Über.",
   'notes.505.better': "Eine fertige Antwort in einem Projekt endet jetzt mit einer einzigen Zeile: was sie geliefert und was sie zum API-Preis gekostet hat. Die eigene Ergebniszeile darunter ist weg.",
-  'notes.504.fixed': "In einem schmalen Fenster ragt die Karte unter einer Antwort nicht mehr über den Rand: Die geänderten Dateien rücken unter die Vorschau der App.",
+  'notes.506.fixed': "In einem schmalen Fenster ragt die Karte unter einer Antwort nicht mehr über den Rand: Die geänderten Dateien rücken unter die Vorschau der App.",
   'update.checking': 'Suche nach einem Update…',
   'set.updateCheck': "Updates",
   'set.updateCheckNow': "Jetzt suchen",
