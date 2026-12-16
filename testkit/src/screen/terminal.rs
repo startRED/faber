@@ -55,6 +55,21 @@ fn collect_and_report(page: &mut Page, stage: &str) -> Result {
     Ok(())
 }
 
+// Exercise scrollback on both cycles. Otherwise only the second close pays for the renderer's
+// first large output, and an immediate collection can race the work queued by that last paint.
+fn fill_and_close(page: &mut Page, pid: u32, cycle: &str) -> Result {
+    page.cdp.insert_text(&format!("1..400 | ForEach-Object {{ '{cycle} line ' + $_ }}"))?;
+    page.press("Enter")?;
+    page.wait_for("the shell to print its lines", &format!("{SCREEN}.includes('{cycle} line 400')"))?;
+    let close = page.named("button", "terminal.close")?;
+    page.click(&close)?;
+    page.wait_gone(&css(".xterm"))?;
+    eventually("the shell and its tree to be gone", Duration::from_secs(10), || shells(pid).is_ok_and(|left| left.is_empty()))?;
+    pause(5.0);
+    println!("terminal tree 5 s after {cycle} close: {}", by_program(pid)?);
+    collect_and_report(page, &format!("after {cycle} close"))
+}
+
 fn terminal(ctx: &mut Ctx) -> Result {
     start_settings(ctx, "en")?;
     super::shell::seed_project(ctx, "Terminal proof")?;
@@ -110,13 +125,7 @@ fn terminal(ctx: &mut Ctx) -> Result {
     app.page.wait_for("the emulator to repaint what the shell printed before", &format!("{SCREEN}.includes('faber-42')"))?;
 
     // Closing ends the whole tree, takes the emulator away and gives the memory back.
-    let close = app.page.named("button", "terminal.close")?;
-    app.page.click(&close)?;
-    app.page.wait_gone(&css(".xterm"))?;
-    eventually("the shell and its tree to be gone", Duration::from_secs(10), || shells(pid).is_ok_and(|left| left.is_empty()))?;
-    pause(5.0);
-    println!("terminal tree 5 s after closing: {:.1} MB ({})", ctx.memory_mb(id)?.0, by_program(pid)?);
-    collect_and_report(&mut app.page, "after first close")?;
+    fill_and_close(&mut app.page, pid, "first")?;
     let mut closed = f64::MAX;
     eventually("the memory to come back after closing", Duration::from_secs(20), || {
         closed = closed.min(ctx.memory_mb(id).map_or(f64::MAX, |(mb, _)| mb));
@@ -132,13 +141,7 @@ fn terminal(ctx: &mut Ctx) -> Result {
     app.page.click(&css(".term-open"))?;
     app.page.wait_visible(&css(".xterm-helper-textarea"))?;
     app.page.wait_for("the second shell to show its prompt", &format!("{SCREEN}.includes('PS ')"))?;
-    app.page.cdp.insert_text("1..400 | ForEach-Object { 'line ' + $_ }")?;
-    app.page.press("Enter")?;
-    app.page.wait_for("the second shell to print its lines", &format!("{SCREEN}.includes('line 400')"))?;
-    app.page.click(&close)?;
-    app.page.wait_gone(&css(".xterm"))?;
-    eventually("the second shell and its tree to be gone", Duration::from_secs(10), || shells(pid).is_ok_and(|left| left.is_empty()))?;
-    collect_and_report(&mut app.page, "after second close")?;
+    fill_and_close(&mut app.page, pid, "second")?;
     let mut again = f64::MAX;
     eventually("the memory to come back after the second close", Duration::from_secs(20), || {
         again = again.min(ctx.memory_mb(id).map_or(f64::MAX, |(mb, _)| mb));

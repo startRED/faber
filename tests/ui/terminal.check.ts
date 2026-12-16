@@ -98,7 +98,8 @@ check('terminal tab: the interactive terminal loads its emulator on demand, type
   useLanguage('en');
   const settle = (ms = 120) => new Promise((resolve) => setTimeout(resolve, ms));
   const host = document.createElement('div');
-  host.style.cssText = 'width: 640px; height: 480px';
+  // The test app's root fills the viewport. An offscreen xterm suspends rendering after its first paint.
+  host.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 640px; height: 480px';
   document.body.append(host);
   const before = { runAppStatus: api.runAppStatus, runAppOutput: api.runAppOutput };
   api.runAppStatus = async () => ({ phase: 'idle' });
@@ -164,7 +165,7 @@ check('terminal tab: a terminal left open is found again on coming back, and cho
   useLanguage('en');
   const settle = (ms = 120) => new Promise((resolve) => setTimeout(resolve, ms));
   const host = document.createElement('div');
-  host.style.cssText = 'width: 640px; height: 480px';
+  host.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 640px; height: 480px';
   document.body.append(host);
   const before = { runAppStatus: api.runAppStatus, runAppOutput: api.runAppOutput };
   api.runAppStatus = async () => ({ phase: 'idle' });
@@ -225,7 +226,7 @@ check('terminal tab: output piled up past the cap is dropped whole and the engin
   useLanguage('en');
   const settle = (ms = 120) => new Promise((resolve) => setTimeout(resolve, ms));
   const host = document.createElement('div');
-  host.style.cssText = 'width: 640px; height: 480px';
+  host.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 640px; height: 480px';
   document.body.append(host);
   const before = { runAppStatus: api.runAppStatus, runAppOutput: api.runAppOutput };
   api.runAppStatus = async () => ({ phase: 'idle' });
