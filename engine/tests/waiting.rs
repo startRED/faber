@@ -367,7 +367,7 @@ async fn a_partial_plan_limit_continues_once_and_the_chat_stays_on_the_new_vendo
         let output = "x".repeat(500);
         let mut claude_entries = vec![
             fixture("claude", "chat")[0].clone(),
-            Entry { input: false, msg: json!({"type":"system","subtype":"init","session_id":"old-session","model":"claude-opus-5-5"}) },
+            Entry { input: false, msg: json!({"type":"system","subtype":"init","session_id":"old-session","model":"claude-opus-5-6"}) },
             Entry {
                 input: false,
                 msg: json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"write","name":"Write","input":{"file_path":"done.txt"}}]}}),
@@ -564,7 +564,7 @@ fn seed(dir: &Path, long: bool) -> Conversation {
     let mut answer = Message::new("answer".into(), Role::Assistant, "Earlier answer".into(), 2);
     answer.status = Some(Status::Done);
     answer.vendor = Some(Vendor::Claude);
-    answer.model = Some("claude-opus-5-5".into());
+    answer.model = Some("claude-opus-5-6".into());
     answer.reason = Some("reason.route.chat.hard".into());
     let c = Conversation {
         titled_by_faber: false,
@@ -724,7 +724,7 @@ async fn a_quota_recovery_keeps_the_blind_quality_floor_of_the_original_verdict(
     support::until("the turn never moved to Claude", || !r.claude.args.lock().unwrap().is_empty()).await;
     let args = r.claude.args.lock().unwrap().first().cloned().expect("the turn moved to Claude");
     let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
-    assert_eq!(flag("--model").as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(flag("--model").as_deref(), Some("claude-opus-5-6"));
     assert_eq!(flag("--effort").as_deref(), Some("medium"), "blind code keeps its step up after the move");
     r.engine.shutdown();
 }

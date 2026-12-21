@@ -387,7 +387,7 @@ fn the_lift_respects_the_quota_rules_of_the_vendor_it_would_use() {
     let up = lifted(base.clone(), &all, &codex_only_has_room);
     assert_eq!(up.profile.vendor, Vendor::Codex);
     // A step over 600 seconds per task is refused even when it clears the next bar.
-    let capped: Vec<_> = PROFILES.into_iter().filter(|p| p.model == "claude-opus-5-5" && matches!(p.effort, "medium" | "xhigh")).collect();
+    let capped: Vec<_> = PROFILES.into_iter().filter(|p| p.model == "claude-opus-5-6" && matches!(p.effort, "medium" | "xhigh")).collect();
     let hard = usual("research", "hard", &capped);
     assert_eq!(lifted(hard.clone(), &capped, &neutral), hard);
 }

@@ -93,7 +93,7 @@ impl Options {
         };
         let (default_model, default_effort) = match plain {
             Vendor::Gemini => unreachable!("the bench takes only Claude and Codex"),
-            Vendor::Claude => ("claude-sonnet-5-5", "medium"),
+            Vendor::Claude => ("claude-sonnet-5-6", "medium"),
             Vendor::Codex => ("gpt-6.1-sol", "medium"),
         };
         Ok(Options {

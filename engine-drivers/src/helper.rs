@@ -966,10 +966,10 @@ mod tests {
     #[test]
     fn a_helper_runs_the_cheapest_model_of_the_other_vendor_that_is_good_at_agent_work() {
         let all = crate::route::PROFILES;
-        assert_eq!(profile(&all, Vendor::Claude, false).map(|p| (p.model, p.effort)), Some(("claude-opus-5-5", "medium")));
+        assert_eq!(profile(&all, Vendor::Claude, false).map(|p| (p.model, p.effort)), Some(("claude-opus-5-6", "medium")));
         assert_eq!(profile(&all, Vendor::Codex, false).map(|p| (p.model, p.effort)), Some(("gpt-6.1-terra", "high")));
         // Economy mode (rule 7) lowers the bar, so support work runs one rung cheaper; Haiku and luna stay out.
-        assert_eq!(profile(&all, Vendor::Claude, true).map(|p| (p.model, p.effort)), Some(("claude-sonnet-5-5", "high")));
+        assert_eq!(profile(&all, Vendor::Claude, true).map(|p| (p.model, p.effort)), Some(("claude-sonnet-5-6", "high")));
         assert_eq!(profile(&all, Vendor::Codex, true).map(|p| (p.model, p.effort)), Some(("gpt-6.1-terra", "medium")));
         let only_luna: Vec<_> = all.into_iter().filter(|p| p.model == "gpt-6-luna").collect();
         assert_eq!(profile(&only_luna, Vendor::Codex, false).map(|p| p.model), Some("gpt-6-luna"));
@@ -1085,7 +1085,7 @@ mod mixing_tests {
         println!("| --- | --- | --- | --- | --- | --- | --- | --- |");
         for vendor in BOTH {
             let l = if *vendor == Vendor::Claude {
-                PROFILES.into_iter().find(|p| p.model == "claude-opus-5-5" && p.effort == "xhigh").unwrap()
+                PROFILES.into_iter().find(|p| p.model == "claude-opus-5-6" && p.effort == "xhigh").unwrap()
             } else {
                 lead(*vendor)
             };
@@ -1182,15 +1182,15 @@ mod mixing_tests {
         for vendor in BOTH {
             let l = PROFILES
                 .into_iter()
-                .find(|p| p.vendor == *vendor && p.effort == "medium" && matches!(p.model, "claude-opus-5-5" | "gpt-6.1-sol"))
+                .find(|p| p.vendor == *vendor && p.effort == "medium" && matches!(p.model, "claude-opus-5-6" | "gpt-6.1-sol"))
                 .unwrap();
             let p = select(task, Some(l), *vendor, &PROFILES, &[*vendor], &neutral, false).unwrap();
             assert_eq!(p.vendor, other(*vendor));
             assert!(p.iq >= 50 && p.agent >= 42 && p.iq >= l.iq && p.agent >= l.agent && (p.iq > l.iq || p.agent > l.agent));
         }
         let l = PROFILES.into_iter().find(|p| p.model == "gpt-6.1-terra" && p.effort == "low").unwrap();
-        let cheaper = |p: &Profile| Factor { m: if p.model == "claude-opus-5-5" { 0.01 } else { 1.0 }, ..Factor::NEUTRAL };
-        assert_eq!(select(task, Some(l), l.vendor, &PROFILES, BOTH, &cheaper, false).unwrap().model, "claude-opus-5-5");
+        let cheaper = |p: &Profile| Factor { m: if p.model == "claude-opus-5-6" { 0.01 } else { 1.0 }, ..Factor::NEUTRAL };
+        assert_eq!(select(task, Some(l), l.vendor, &PROFILES, BOTH, &cheaper, false).unwrap().model, "claude-opus-5-6");
         let expert = select(task, Some(l), l.vendor, &PROFILES, BOTH, &neutral, false).unwrap();
         let hard = select(task, Some(l), l.vendor, &PROFILES, BOTH, &neutral, true).unwrap();
         assert_eq!((expert.model, expert.effort), ("gpt-6.2-sol", "medium"));
@@ -1324,7 +1324,7 @@ mod subagent_tests {
     use crate::route::{Factor, PROFILES};
 
     fn opus_high() -> Profile {
-        PROFILES.into_iter().find(|p| p.model == "claude-opus-5-5" && p.effort == "high").unwrap()
+        PROFILES.into_iter().find(|p| p.model == "claude-opus-5-6" && p.effort == "high").unwrap()
     }
 
     #[test]
@@ -1346,7 +1346,7 @@ mod subagent_tests {
     #[test]
     fn a_call_starts_on_the_model_it_names_else_its_roles() {
         let run = |model: &str| crate::model::RunsOn { model: model.into(), effort: Some("low".into()) };
-        let team = Subagents { read: run("claude-haiku-5-5"), build: run("claude-sonnet-5-5") };
+        let team = Subagents { read: run("claude-haiku-5-5"), build: run("claude-sonnet-5-6") };
         assert_eq!(team.of_call(&json!({"subagent_type":"Explore"})), Some(team.read.clone()));
         assert_eq!(team.of_call(&json!({"agent_type":"explorer"})), Some(team.read.clone()));
         assert_eq!(team.of_call(&json!({"subagent_type":"general-purpose"})), Some(team.build.clone()));

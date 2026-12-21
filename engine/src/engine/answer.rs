@@ -2356,7 +2356,7 @@ pub(super) mod tests {
                 let conv = c.convs.get_mut(&id).unwrap();
                 conv.area = Area::Project;
                 for reply in conv.messages.iter_mut().filter(|m| m.role == Role::Assistant) {
-                    (reply.model, reply.effort) = (Some("claude-sonnet-5-5".into()), Some("medium".into()));
+                    (reply.model, reply.effort) = (Some("claude-sonnet-5-6".into()), Some("medium".into()));
                     let edit = json!({ "id": "edit", "name": "Edit", "input": { "file_path": "src/a.rs" }, "ok": true });
                     reply.tools = Some(vec![serde_json::from_value(edit).unwrap()]);
                 }
@@ -2382,7 +2382,7 @@ pub(super) mod tests {
             })
         };
         assert_eq!(offered(false), (true, json!(true), None));
-        let rung = ("nudge.noCheck".to_string(), "claude-sonnet-5-5".to_string(), "high".to_string());
+        let rung = ("nudge.noCheck".to_string(), "claude-sonnet-5-6".to_string(), "high".to_string());
         assert_eq!(offered(true), (false, serde_json::Value::Null, Some(rung)));
     }
 
@@ -2390,14 +2390,14 @@ pub(super) mod tests {
     async fn a_model_the_cli_swapped_is_kept_beside_the_one_it_ran() {
         let dir = crate::workspace::TestRoot::new();
         let (engine, _) = engine(&dir);
-        for (ran, swapped) in [("claude-haiku-5-5", Some("claude-sonnet-5-5")), ("claude-sonnet-5-5[1m]", None)] {
+        for (ran, swapped) in [("claude-haiku-5-5", Some("claude-sonnet-5-6")), ("claude-sonnet-5-6[1m]", None)] {
             let id = seed(&engine, Session::from_fn(|_| {}), &[("t1", &[])]);
             engine.with(|core| {
-                core.live.get_mut(&id).unwrap().model = Some("claude-sonnet-5-5".into());
+                core.live.get_mut(&id).unwrap().model = Some("claude-sonnet-5-6".into());
                 core.handle(&id, 1, EngineEvent::Started { session_id: "s".into(), model: ran.into() });
                 let reply = core.convs[&id].messages.last().unwrap();
                 assert_eq!(reply.model.as_deref(), Some(ran));
-                assert_eq!(reply.asked_model.as_deref(), swapped, "asked claude-sonnet-5-5, ran {ran}");
+                assert_eq!(reply.asked_model.as_deref(), swapped, "asked claude-sonnet-5-6, ran {ran}");
             });
         }
         engine.shutdown();

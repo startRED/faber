@@ -208,7 +208,7 @@ async fn a_claude_with_quota_to_spare_buys_one_step_up_on_a_task_that_matters_an
     spare_claude(&r.engine);
     let id = r.engine.send(auto(CODE)).unwrap();
     let (reply, went) = r.went(&id, 0).await;
-    assert_eq!(went, claude("claude-opus-5-5", "medium"), "one rung above medium");
+    assert_eq!(went, claude("claude-opus-5-6", "medium"), "one rung above medium");
     assert_eq!(reply.reason.as_deref(), Some("reason.route.code.medium"), "the stored reason is unchanged");
     assert_eq!(reply.pace, Some(PaceNote { kind: "step".into(), vendor: Vendor::Claude }));
     r.engine.shutdown();
@@ -294,7 +294,7 @@ async fn a_vendor_running_low_is_left_for_the_other_and_the_answer_says_so() {
     low_codex(&r.engine);
     let id = r.engine.send(auto(CODE)).unwrap();
     let (reply, went) = r.went(&id, 0).await;
-    assert_eq!(went, claude("claude-sonnet-5-5", "high"));
+    assert_eq!(went, claude("claude-sonnet-5-6", "high"));
     assert_eq!(reply.pace, Some(PaceNote { kind: "low".into(), vendor: Vendor::Codex }));
     r.engine.shutdown();
 }
@@ -318,7 +318,7 @@ async fn a_vendor_ahead_of_its_line_but_far_from_its_limit_is_left_without_an_al
     r.engine.note_account_events(Vendor::Codex, vec![plan("pro"), quota("seven_day", 0.30, 6 * DAY + DAY / 2)]);
     let id = r.engine.send(auto(CODE)).unwrap();
     let (reply, went) = r.went(&id, 0).await;
-    assert_eq!(went, claude("claude-sonnet-5-5", "high"));
+    assert_eq!(went, claude("claude-sonnet-5-6", "high"));
     assert_eq!(reply.pace, Some(PaceNote { kind: "fast".into(), vendor: Vendor::Codex }));
     r.engine.shutdown();
 }
@@ -352,7 +352,7 @@ async fn a_family_that_is_out_leaves_the_rest_of_the_vendor_alone() {
     r.engine.note_account_events(Vendor::Claude, vec![quota("seven_day_opus", 1.0, 2 * DAY)]);
     let id = r.engine.send(auto("Redesign the locking in the scheduler")).unwrap();
     let (_, went) = r.went(&id, 0).await;
-    assert_ne!(went, claude("claude-opus-5-5", "medium"), "only the Opus profiles are out");
+    assert_ne!(went, claude("claude-opus-5-6", "medium"), "only the Opus profiles are out");
     assert!(!matches!(&went, Went::Claude(model, _) if model.contains("opus")));
     r.engine.shutdown();
 }

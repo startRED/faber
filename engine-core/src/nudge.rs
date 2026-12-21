@@ -584,8 +584,8 @@ mod tests {
 
     #[test]
     fn more_effort_comes_before_a_stronger_model() {
-        assert_eq!(rung(Vendor::Claude, "claude-sonnet-5-5", "medium"), to("claude-sonnet-5-5", "high"));
-        assert_eq!(rung(Vendor::Claude, "claude-opus-5-5", "medium"), to("claude-opus-5-5", "high"));
+        assert_eq!(rung(Vendor::Claude, "claude-sonnet-5-6", "medium"), to("claude-sonnet-5-6", "high"));
+        assert_eq!(rung(Vendor::Claude, "claude-opus-5-6", "medium"), to("claude-opus-5-6", "high"));
         assert_eq!(rung(Vendor::Codex, "gpt-6.1-sol", "low"), to("gpt-6.1-sol", "medium"));
         assert_eq!(rung(Vendor::Codex, "gpt-6.1-terra", "medium"), to("gpt-6.1-terra", "high"));
     }
@@ -593,9 +593,9 @@ mod tests {
     #[test]
     fn high_effort_compares_the_next_effort_with_the_next_models_sufficient_start() {
         for (vendor, model, effort, next_model, next_effort) in [
-            (Vendor::Claude, "claude-sonnet-5-5", "high", "claude-opus-5-5", "medium"),
-            (Vendor::Claude, "claude-opus-5-5", "high", "claude-fable-5-2", "medium"),
-            (Vendor::Claude, "claude-opus-5-5", "xhigh", "claude-fable-5-2", "high"),
+            (Vendor::Claude, "claude-sonnet-5-6", "high", "claude-opus-5-6", "medium"),
+            (Vendor::Claude, "claude-opus-5-6", "high", "claude-fable-5-2", "medium"),
+            (Vendor::Claude, "claude-opus-5-6", "xhigh", "claude-fable-5-2", "high"),
             (Vendor::Claude, "claude-fable-5-2", "medium", "claude-fable-5-2", "high"),
             (Vendor::Codex, "gpt-6.1-terra", "high", "gpt-6.1-sol", "medium"),
             (Vendor::Codex, "gpt-6.1-sol", "high", "gpt-6.2-sol", "medium"),
@@ -608,8 +608,8 @@ mod tests {
 
     #[test]
     fn a_model_at_its_top_effort_moves_to_the_next_models_lowest_sufficient_effort() {
-        assert_eq!(rung(Vendor::Claude, "claude-sonnet-5-5", "xhigh"), to("claude-opus-5-5", "high"));
-        assert_eq!(rung(Vendor::Claude, "claude-haiku-5-5", "xhigh"), to("claude-sonnet-5-5", "high"));
+        assert_eq!(rung(Vendor::Claude, "claude-sonnet-5-6", "xhigh"), to("claude-opus-5-6", "high"));
+        assert_eq!(rung(Vendor::Claude, "claude-haiku-5-5", "xhigh"), to("claude-sonnet-5-6", "high"));
         assert_eq!(rung(Vendor::Codex, "gpt-6-luna", "medium"), to("gpt-6-luna", "high"));
         assert_eq!(rung(Vendor::Codex, "gpt-6-luna", "high"), to("gpt-6.1-terra", "low"));
         assert_eq!(rung(Vendor::Codex, "gpt-6.1-terra", "xhigh"), to("gpt-6.1-sol", "high"));
@@ -617,9 +617,9 @@ mod tests {
 
     #[test]
     fn high_rungs_compare_price_then_time_and_keep_working_when_only_one_option_is_allowed() {
-        let now = pick(Vendor::Claude, "claude-sonnet-5-5", "high");
-        let same = *PROFILES.iter().find(|p| p.model == "claude-sonnet-5-5" && p.effort == "xhigh").unwrap();
-        let next = *PROFILES.iter().find(|p| p.model == "claude-opus-5-5" && p.effort == "medium").unwrap();
+        let now = pick(Vendor::Claude, "claude-sonnet-5-6", "high");
+        let same = *PROFILES.iter().find(|p| p.model == "claude-sonnet-5-6" && p.effort == "xhigh").unwrap();
+        let next = *PROFILES.iter().find(|p| p.model == "claude-opus-5-6" && p.effort == "medium").unwrap();
         assert_eq!(next_rung(&now, &[same]).unwrap().model.as_deref(), Some(same.model));
         assert_eq!(next_rung(&now, &[next]).unwrap().model.as_deref(), Some(next.model));
         assert!(next_rung(&now, &[]).is_none());
@@ -682,7 +682,7 @@ mod tests {
     fn turn(tools: Vec<ToolUse>) -> Message {
         let mut m = Message::new("a".into(), Role::Assistant, "done".into(), 0);
         m.vendor = Some(Vendor::Claude);
-        m.model = Some("claude-sonnet-5-5".into());
+        m.model = Some("claude-sonnet-5-6".into());
         m.effort = Some("medium".into());
         m.status = Some(Status::Done);
         m.tools = Some(tools);
@@ -730,7 +730,7 @@ mod tests {
     fn a_model_bar_offer_does_not_follow_a_quota_handover() {
         let mut m = turn(vec![]);
         m.effort = Some("high".into());
-        let mut act = crate::act::FaberAct::route(&pick(Vendor::Claude, "claude-sonnet-5-5", "high"), crate::act::Actor::Faber);
+        let mut act = crate::act::FaberAct::route(&pick(Vendor::Claude, "claude-sonnet-5-6", "high"), crate::act::Actor::Faber);
         act.params.insert("modelBar".into(), "unmet".into());
         m.acts.push(act);
         assert_eq!(why(&m, Area::Chat).as_deref(), Some("nudge.modelBar"));
@@ -744,7 +744,7 @@ mod tests {
         let n = rung_under(&m, Area::Project, &PROFILES, false);
         assert_eq!(
             (n.reason.as_str(), n.vendor, n.model.as_str(), n.effort.as_str()),
-            ("nudge.failedCheck", Vendor::Claude, "claude-sonnet-5-5", "high")
+            ("nudge.failedCheck", Vendor::Claude, "claude-sonnet-5-6", "high")
         );
         assert_eq!(why(&m, Area::Chat).as_deref(), Some("nudge.failedCheck"));
     }
@@ -782,7 +782,7 @@ mod tests {
         let still = rung_under(&m, Area::Project, &PROFILES, true);
         assert_eq!(
             (still.reason.as_str(), still.model.as_str(), still.effort.as_str()),
-            ("nudge.noCheck", "claude-sonnet-5-5", "high"),
+            ("nudge.noCheck", "claude-sonnet-5-6", "high"),
             "an answer still unchecked after the ask offers one step up"
         );
         assert_eq!(why(&m, Area::Chat), None, "chat never asks for a check");
@@ -808,7 +808,7 @@ mod tests {
         assert_eq!(why(&failed, Area::Project).as_deref(), Some("nudge.failedCheck"), "the model already checked itself");
         assert_eq!(why_after_the_ask(&failed, Area::Project).as_deref(), Some("nudge.failedCheck"));
         let mut below = turn(vec![edit("src/a.rs")]);
-        let mut act = crate::act::FaberAct::route(&pick(Vendor::Claude, "claude-sonnet-5-5", "medium"), crate::act::Actor::Faber);
+        let mut act = crate::act::FaberAct::route(&pick(Vendor::Claude, "claude-sonnet-5-6", "medium"), crate::act::Actor::Faber);
         act.params.insert("modelBar".into(), "unmet".into());
         below.acts.push(act);
         assert_eq!(why(&below, Area::Project).as_deref(), Some("nudge.modelBar"));
@@ -986,8 +986,8 @@ mod tests {
         assert_eq!(next_rung(&pick(Vendor::Codex, "gpt-6.1-sol", "low"), &sol).map(|p| p.effort), Some("medium".into()));
         assert_eq!(next_rung(&pick(Vendor::Claude, "claude-haiku-5-5", "medium"), &sol), None);
         // A stronger model skips a missing one and lands on the next the account has.
-        let no_sonnet: Vec<Profile> = PROFILES.into_iter().filter(|p| p.model != "claude-sonnet-5-5").collect();
-        assert_eq!(rung_in(&no_sonnet, Vendor::Claude, "claude-haiku-5-5", "xhigh"), to("claude-opus-5-5", "medium"));
+        let no_sonnet: Vec<Profile> = PROFILES.into_iter().filter(|p| p.model != "claude-sonnet-5-6").collect();
+        assert_eq!(rung_in(&no_sonnet, Vendor::Claude, "claude-haiku-5-5", "xhigh"), to("claude-opus-5-6", "medium"));
     }
 
     #[test]

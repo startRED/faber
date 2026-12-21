@@ -20,6 +20,10 @@ use serde::{Deserialize, Serialize};
 /// beats it for less. GPT-6.1 Sol stays, and stays first (the model a start names before the account lists any), for
 /// accounts that do not list GPT-6.2. GPT-6.3 Astra (2026-12-11, launch day) is an estimate too: `iq` as printed for max
 /// (64.0); medium and high from OpenAI's sweep (medium matches 6.2 max); `secs` 20% under 6.2 (25% faster serving).
+/// Claude Opus 5.6 and Sonnet 5.6 (2026-12-21, launch day) take the rows of 5.5 with the figures of 5.5, as a floor: on
+/// Artificial Analysis's newer index (v5.1) Opus 5.6 low already beats Opus 5.5 max and Sonnet 5.6 max gains 7 points, at the
+/// same token prices, but no run lists them on this table's scale. Converted figures would send hard and visual work to
+/// Sonnet, against R562 and R569, so the roles stay until a run measures all rows on one scale.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Profile {
     pub vendor: Vendor,
@@ -39,14 +43,14 @@ const fn p(vendor: Vendor, model: &'static str, effort: &'static str, iq: u8, ag
 pub const PROFILES: [Profile; 45] = [
     p(Vendor::Claude, "claude-fable-5-2", "high", 62, 53, 1059.0, 9.078),
     p(Vendor::Claude, "claude-fable-5-2", "medium", 56, 47, 497.0, 3.803),
-    p(Vendor::Claude, "claude-opus-5-5", "xhigh", 57, 50, 976.0, 6.047),
-    p(Vendor::Claude, "claude-opus-5-5", "high", 52, 44, 573.0, 3.465),
-    p(Vendor::Claude, "claude-opus-5-5", "medium", 48, 41, 427.0, 2.451),
-    p(Vendor::Claude, "claude-opus-5-5", "low", 35, 22, 181.0, 0.976),
-    p(Vendor::Claude, "claude-sonnet-5-5", "xhigh", 50, 44, 913.0, 4.092),
-    p(Vendor::Claude, "claude-sonnet-5-5", "high", 42, 33, 427.0, 1.636),
-    p(Vendor::Claude, "claude-sonnet-5-5", "medium", 31, 19, 221.0, 0.781),
-    p(Vendor::Claude, "claude-sonnet-5-5", "low", 26, 13, 155.0, 0.511),
+    p(Vendor::Claude, "claude-opus-5-6", "xhigh", 57, 50, 976.0, 6.047),
+    p(Vendor::Claude, "claude-opus-5-6", "high", 52, 44, 573.0, 3.465),
+    p(Vendor::Claude, "claude-opus-5-6", "medium", 48, 41, 427.0, 2.451),
+    p(Vendor::Claude, "claude-opus-5-6", "low", 35, 22, 181.0, 0.976),
+    p(Vendor::Claude, "claude-sonnet-5-6", "xhigh", 50, 44, 913.0, 4.092),
+    p(Vendor::Claude, "claude-sonnet-5-6", "high", 42, 33, 427.0, 1.636),
+    p(Vendor::Claude, "claude-sonnet-5-6", "medium", 31, 19, 221.0, 0.781),
+    p(Vendor::Claude, "claude-sonnet-5-6", "low", 26, 13, 155.0, 0.511),
     p(Vendor::Claude, "claude-haiku-5-5", "xhigh", 35, 30, 584.0, 0.248),
     p(Vendor::Claude, "claude-haiku-5-5", "high", 30, 23, 389.0, 0.159),
     p(Vendor::Claude, "claude-haiku-5-5", "medium", 25, 16, 245.0, 0.092),
@@ -1074,7 +1078,7 @@ mod tests {
         );
         assert_eq!(turn_role(&turn("a question", false, false, false), Vendor::Claude), None, "nothing says change");
         let named = turn_role(&turn("use opus 5.5 no alto", false, true, false), Vendor::Claude);
-        assert!(matches!(named, Some(TurnRole::Named(p)) if p.model == "claude-opus-5-5" && p.effort == "high"), "{named:?}");
+        assert!(matches!(named, Some(TurnRole::Named(p)) if p.model == "claude-opus-5-6" && p.effort == "high"), "{named:?}");
         let fable = turn_role(&turn("Use o Fable", false, true, false), Vendor::Claude);
         assert!(matches!(fable, Some(TurnRole::Named(p)) if p.model == "claude-fable-5-2" && p.effort == "medium"), "{fable:?}");
         assert_eq!(turn_role(&turn("faz mais barato", false, false, true), Vendor::Claude), Some(TurnRole::Cheaper));
@@ -1161,7 +1165,7 @@ mod tests {
                             changed += 1;
                             if vendors == &[Vendor::Claude][..] {
                                 assert_eq!(*level, "expert");
-                                assert_eq!((plain.model, plain.effort), ("claude-opus-5-5", "high"));
+                                assert_eq!((plain.model, plain.effort), ("claude-opus-5-6", "high"));
                                 assert_eq!((picked.model, picked.effort), ("claude-fable-5-2", "medium"));
                             } else {
                                 assert_eq!((kind, *level, project), ("chat", "medium", false));
@@ -1190,7 +1194,7 @@ mod tests {
         // Opus medium is about 9% above Sol medium after quota, then the premium crosses vendors.
         let factor = |p: &Profile| Factor { m: if p.vendor == Vendor::Claude { 0.16 } else { 1.0 }, step_ok: false, ..Factor::NEUTRAL };
         let (picked, price, _) = cheapest("code", "hard", &pool, &factor, false, false).unwrap();
-        assert_eq!((picked.model, picked.effort), ("claude-opus-5-5", "medium"));
+        assert_eq!((picked.model, picked.effort), ("claude-opus-5-6", "medium"));
         assert!(price > 0.359 && price <= 0.359 * QUALITY_PRICE_PREMIUM);
         let read = |p: &Profile| Factor { read: if p.model == "gpt-6.1-terra" { 0.17 } else { 0.0 }, ..Factor::NEUTRAL };
         assert_eq!(cheapest("code", "medium", &pool, &read, false, true).unwrap().0.model, "gpt-6.1-sol");
@@ -1227,7 +1231,7 @@ mod tests {
         assert_eq!(choose("chat", "medium", "glance", 0.9, &slow).unwrap().profile.model, "claude-haiku-5-5");
         for kind in KINDS.into_iter().filter(|k| *k != "chat") {
             let row = choose(kind, "medium", "glance", 0.9, &claude).unwrap().profile;
-            assert_eq!((row.model, row.effort), if kind == "math" { ("claude-opus-5-5", "medium") } else { ("claude-sonnet-5-5", "high") });
+            assert_eq!((row.model, row.effort), if kind == "math" { ("claude-opus-5-6", "medium") } else { ("claude-sonnet-5-6", "high") });
         }
     }
 
@@ -1269,9 +1273,9 @@ mod tests {
             (r.profile.model, r.profile.effort)
         };
         for project in [false, true] {
-            assert_eq!(pick(&best, project), ("claude-opus-5-5", "high"), "the ask raises the fitting model's effort");
+            assert_eq!(pick(&best, project), ("claude-opus-5-6", "high"), "the ask raises the fitting model's effort");
             let plain = asked(&line.replace("true", "false")).unwrap();
-            assert_eq!(pick(&plain, project), ("claude-opus-5-5", "medium"), "visual work starts on the everyday model");
+            assert_eq!(pick(&plain, project), ("claude-opus-5-6", "medium"), "visual work starts on the everyday model");
             for confidence in [0.2, 0.9] {
                 for check in CHECKS {
                     let unsure = Asked { confidence, check, ..best };
@@ -1285,8 +1289,8 @@ mod tests {
         assert_eq!(pick(&Asked { scope: "open best", ..code }, true), ("claude-fable-5-2", "high"));
         // Everyday writing asked for the best gets one more effort on its own model, not a bigger model.
         let writing = Asked { kind: "writing", difficulty: "medium", scope: "tight", ..best };
-        assert_eq!(pick(&writing, false), ("claude-sonnet-5-5", "high"));
-        assert_eq!(pick(&Asked { scope: "tight best", ..writing }, false), ("claude-sonnet-5-5", "xhigh"));
+        assert_eq!(pick(&writing, false), ("claude-sonnet-5-6", "high"));
+        assert_eq!(pick(&Asked { scope: "tight best", ..writing }, false), ("claude-sonnet-5-6", "xhigh"));
     }
 
     /// R569: on a 30-second explainer film Opus as lead scored 8.8 and Sol 8.2 to 8.6 with plainer illustration, though Sol
@@ -1301,12 +1305,12 @@ mod tests {
             (r.profile.model, r.profile.effort, r.pace.map(|n| (n.kind, n.vendor)))
         };
         let healthy = |_: &Profile| Factor::NEUTRAL;
-        assert_eq!(route("open", &both, &healthy), ("claude-opus-5-5", "medium", None));
-        assert_eq!(route("open best", &both, &healthy), ("claude-opus-5-5", "high", None), "the ask only raises effort");
-        assert_eq!(choose_scoped("visual", "hard", "glance", "open", 0.9, true, &both).unwrap().profile.model, "claude-opus-5-5");
+        assert_eq!(route("open", &both, &healthy), ("claude-opus-5-6", "medium", None));
+        assert_eq!(route("open best", &both, &healthy), ("claude-opus-5-6", "high", None), "the ask only raises effort");
+        assert_eq!(choose_scoped("visual", "hard", "glance", "open", 0.9, true, &both).unwrap().profile.model, "claude-opus-5-6");
         // Spare Codex quota does not pull the lead away from Claude.
         let spare = |p: &Profile| Factor { m: if p.vendor == Vendor::Codex { 0.2 } else { 1.0 }, ..Factor::NEUTRAL };
-        assert_eq!(route("open", &both, &spare).0, "claude-opus-5-5");
+        assert_eq!(route("open", &both, &spare).0, "claude-opus-5-6");
         let near =
             |p: &Profile| if p.vendor == Vendor::Claude { Factor { m: 3.0, step_ok: false, ..Factor::NEUTRAL } } else { Factor::NEUTRAL };
         assert_eq!(route("open", &both, &near), ("gpt-6.1-sol", "medium", Some(("low".to_string(), Vendor::Claude))));

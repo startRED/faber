@@ -1075,7 +1075,7 @@ mod tests {
         let id = super::super::answer::tests::seed(engine, Session::from_fn(|_| {}), &[("answer", &[])]);
         let pick = Pick {
             vendor: Vendor::Claude,
-            model: Some("claude-sonnet-5-5".into()),
+            model: Some("claude-sonnet-5-6".into()),
             effort: "high".into(),
             reason: "reason.route.code.hard".into(),
             pace: None,
@@ -1838,7 +1838,7 @@ mod tests {
             c.begin_unbounded(Vendor::Claude).unwrap();
             c.aux_events(
                 Vendor::Claude,
-                "claude-sonnet-5-5",
+                "claude-sonnet-5-6",
                 Purpose::UserTurn { by_hand: false },
                 UsagePart::CreativeJudge,
                 Some((4, id.clone())),
@@ -1884,7 +1884,7 @@ mod tests {
         let AuxEvents { sink, answer, stop, .. } = engine.with(|c| {
             c.aux_events(
                 Vendor::Claude,
-                "claude-sonnet-5-5",
+                "claude-sonnet-5-6",
                 Purpose::UserTurn { by_hand: false },
                 UsagePart::CreativeJudge,
                 Some((4096, "synthetic".into())),
@@ -1912,7 +1912,7 @@ mod tests {
             c.begin_unbounded(Vendor::Claude).unwrap();
             c.aux_events(
                 Vendor::Claude,
-                "claude-sonnet-5-5",
+                "claude-sonnet-5-6",
                 Purpose::UserTurn { by_hand: false },
                 UsagePart::CreativeJudge,
                 Some((4096, id.clone())),
@@ -1921,7 +1921,7 @@ mod tests {
         *asked.lock().unwrap() = Some(engine.with(|c| c.secs()));
         engine.with(|c| {
             let start = asked.lock().unwrap().take().unwrap();
-            c.note_span(Vendor::Claude, start, "claude-sonnet-5-5", None, true);
+            c.note_span(Vendor::Claude, start, "claude-sonnet-5-6", None, true);
             c.begin_unbounded(Vendor::Claude).unwrap(); // A different request is still active.
             c.try_save(&id).unwrap();
             c.convs.remove(&id); // The stopped conversation can leave the in-memory cache before its final price arrives.
@@ -2021,7 +2021,7 @@ mod tests {
     fn answer(reason: &str, status: Status) -> Message {
         let mut m = Message::new("answer".into(), Role::Assistant, "x".into(), 1);
         m.vendor = Some(Vendor::Claude);
-        m.model = Some("claude-sonnet-5-5".into());
+        m.model = Some("claude-sonnet-5-6".into());
         m.effort = Some("medium".into());
         m.reason = Some(reason.into());
         m.status = Some(status);
@@ -2086,7 +2086,7 @@ mod tests {
             done.nudge = Some(crate::nudge::Nudge {
                 reason: "reason.nudge.failed".into(),
                 vendor: Vendor::Claude,
-                model: "claude-sonnet-5-5".into(),
+                model: "claude-sonnet-5-6".into(),
                 effort: "high".into(),
             });
             let step = Choice { vendor: "claude".into(), model: Some("sonnet".into()), effort: Some(crate::router::Effort::High) };
@@ -2273,7 +2273,7 @@ mod tests {
             let id = role_conversation(&engine, "claude-fable-5-2", "high", "reason.chosen", true);
             engine.with(|c| {
                 let next = role_turn(c, &id, CARRY_ON, by_faber, None);
-                assert_eq!(next.model.as_deref(), Some("claude-opus-5-5"), "by_faber={by_faber}: {next:?}");
+                assert_eq!(next.model.as_deref(), Some("claude-opus-5-6"), "by_faber={by_faber}: {next:?}");
                 assert_eq!(next.reason.as_deref(), Some("reason.autoConducting"));
                 assert_eq!(next.acts.last().unwrap().why.as_deref(), Some("reason.autoConducting"));
             });
@@ -2285,7 +2285,7 @@ mod tests {
     async fn auto_role_planning_gets_the_top_tier_and_the_person_s_words_win() {
         let dir = crate::workspace::TestRoot::new();
         let (engine, _) = super::super::answer::tests::engine(&dir);
-        let id = role_conversation(&engine, "claude-opus-5-5", "medium", "reason.autoConducting", false);
+        let id = role_conversation(&engine, "claude-opus-5-6", "medium", "reason.autoConducting", false);
         engine.with(|c| {
             let open_hard = Asked { kind: "code", difficulty: "hard", check: "glance", scope: "open", confidence: 0.95 };
             let routed = c.table(&open_hard, Some(Vendor::Claude), true);
@@ -2293,7 +2293,7 @@ mod tests {
             assert_eq!((planned.model.as_deref(), planned.reason.as_deref()), (Some("claude-fable-5-2"), Some("reason.autoPlanning")));
             plan(c, &id, true);
             let asked = role_turn(c, &id, "use o sonnet no alto", false, None);
-            assert_eq!((asked.model.as_deref(), asked.effort.as_deref()), (Some("claude-sonnet-5-5"), Some("high")));
+            assert_eq!((asked.model.as_deref(), asked.effort.as_deref()), (Some("claude-sonnet-5-6"), Some("high")));
             assert_eq!(asked.reason.as_deref(), Some("reason.autoNamed"));
         });
         engine.shutdown();
@@ -2309,7 +2309,7 @@ mod tests {
             let first = role_turn(c, &id, "", true, None);
             assert_eq!(first.model.as_deref(), Some("claude-fable-5-2[1m]"), "one carry-on turn is not cause enough");
             let second = role_turn(c, &id, "", true, None);
-            assert_eq!((second.model.as_deref(), second.reason.as_deref()), (Some("claude-opus-5-5"), Some("reason.autoConducting")));
+            assert_eq!((second.model.as_deref(), second.reason.as_deref()), (Some("claude-opus-5-6"), Some("reason.autoConducting")));
         });
         engine.shutdown();
         let dir = crate::workspace::TestRoot::new();
@@ -2338,7 +2338,7 @@ mod tests {
             assert_eq!(kept.model.as_deref(), Some("claude-haiku-5-5"), "the person's own question keeps the named model");
             plan(c, &id, true);
             let building = role_turn(c, &id, "", true, None);
-            assert_eq!((building.model.as_deref(), building.reason.as_deref()), (Some("claude-opus-5-5"), Some("reason.autoConducting")));
+            assert_eq!((building.model.as_deref(), building.reason.as_deref()), (Some("claude-opus-5-6"), Some("reason.autoConducting")));
         });
         engine.shutdown();
     }
@@ -2398,7 +2398,7 @@ mod tests {
             let m = c.convs.get_mut(&id).unwrap().messages.last_mut().unwrap();
             (m.status, m.finished_at, m.reason) = (Some(Status::Streaming), None, Some("reason.autoConducting".into()));
             let live = c.live.get_mut(&id).unwrap();
-            (live.turn, live.running) = (Some("answer".into()), Some("claude-sonnet-5-5".into()));
+            (live.turn, live.running) = (Some("answer".into()), Some("claude-sonnet-5-6".into()));
             for (n, text) in ["use o fable", "go on"].iter().enumerate() {
                 c.convs.get_mut(&id).unwrap().queued = vec![queued(&n.to_string(), text, auto_send("").choice, None)];
                 c.hand_over_queue(&id, false);

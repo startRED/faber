@@ -59,7 +59,7 @@ pub fn pinned(vendor: Vendor, model: &str) -> &str {
 }
 
 /// Whether the model a CLI says it runs is the one asked for: case aside, and without the context size Claude Code may add
-/// ("claude-opus-5-5[1m]"). Anything else is another model.
+/// ("claude-opus-5-6[1m]"). Anything else is another model.
 pub fn same_model(asked: &str, ran: &str) -> bool {
     let bare = |m: &str| m.split('[').next().unwrap_or(m).trim().to_ascii_lowercase();
     bare(asked) == bare(ran)
@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn a_start_that_named_no_model_or_effort_gets_the_default_ones() {
         let claude = bare(Vendor::Claude).resolved(None, &[]);
-        assert_eq!((claude.model.as_deref(), claude.effort.as_str()), (Some("claude-sonnet-5-5"), "medium"));
+        assert_eq!((claude.model.as_deref(), claude.effort.as_str()), (Some("claude-sonnet-5-6"), "medium"));
         // The account decides for ChatGPT: its recommended model, else the first it lists that Auto knows, else the first it lists;
         // the table's first stands in only before the account has listed anything.
         let listed = |m: &[&str]| m.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -156,7 +156,7 @@ mod tests {
         assert_eq!(default_model(Vendor::Codex, None, &listed(&["some-new-model", "another"])), "some-new-model");
         assert_eq!(default_model(Vendor::Codex, None, &[]), "gpt-6.1-sol");
         // A choice made is never replaced.
-        let chosen = Pick { model: Some("claude-opus-5-5".into()), effort: "high".into(), ..bare(Vendor::Claude) };
+        let chosen = Pick { model: Some("claude-opus-5-6".into()), effort: "high".into(), ..bare(Vendor::Claude) };
         assert_eq!(chosen.resolved(None, &[]), chosen);
     }
 

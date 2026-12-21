@@ -28,9 +28,9 @@ fn pick(kind: &'static str, level: &'static str, from: &[Profile], f: &dyn Fn(&P
     (m, e)
 }
 
-const SONNET_HIGH: (&str, &str) = ("claude-sonnet-5-5", "high");
+const SONNET_HIGH: (&str, &str) = ("claude-sonnet-5-6", "high");
 const FABLE_MEDIUM: (&str, &str) = ("claude-fable-5-2", "medium");
-const OPUS_MEDIUM: (&str, &str) = ("claude-opus-5-5", "medium");
+const OPUS_MEDIUM: (&str, &str) = ("claude-opus-5-6", "medium");
 const SOL_MEDIUM: (&str, &str) = ("gpt-6.1-sol", "medium");
 const SOL_HIGH: (&str, &str) = ("gpt-6.1-sol", "high");
 
@@ -112,9 +112,9 @@ fn a_step_over_the_time_cap_is_not_taken() {
     assert_eq!(pick("research", "hard", &codex, &by_vendor(1.0, 0.14)), SOL_HIGH);
     let claude = candidates(&[Vendor::Claude], &[]);
     assert_eq!(pick("research", "hard", &claude, &by_vendor(0.14, 1.0)), FABLE_MEDIUM);
-    let capped = two(OPUS_MEDIUM, ("claude-opus-5-5", "xhigh"));
+    let capped = two(OPUS_MEDIUM, ("claude-opus-5-6", "xhigh"));
     assert_eq!(pick("research", "hard", &capped, &by_vendor(0.14, 1.0)), OPUS_MEDIUM);
-    assert_eq!(pick("code", "hard", &capped, &by_vendor(0.14, 1.0)), ("claude-opus-5-5", "xhigh"), "976 s fits the code cap of 1,200 s");
+    assert_eq!(pick("code", "hard", &capped, &by_vendor(0.14, 1.0)), ("claude-opus-5-6", "xhigh"), "976 s fits the code cap of 1,200 s");
 }
 
 #[test]
@@ -255,7 +255,7 @@ fn reading_on(claude: f64, reading: Reading) -> impl Fn(&Profile) -> Factor {
 #[test]
 fn what_a_model_already_holds_is_read_from_its_cache_and_fresh_everywhere_else() {
     let sol = *PROFILES.iter().find(|p| (p.model, p.effort) == ("gpt-6.1-sol", "medium")).unwrap();
-    let opus = *PROFILES.iter().find(|p| (p.model, p.effort) == ("claude-opus-5-5", "medium")).unwrap();
+    let opus = *PROFILES.iter().find(|p| (p.model, p.effort) == ("claude-opus-5-6", "medium")).unwrap();
     let long = Reading::of(0, 0, 0, 600_000, Some("gpt-6.1-sol"));
     assert!(read_cost(&sol, &long) * 10.0 < read_cost(&opus, &long), "a cached read is about a tenth of a fresh one");
     assert_eq!(read_cost(&sol, &Reading::default()), 0.0);
@@ -274,9 +274,9 @@ fn what_a_model_already_holds_is_read_from_its_cache_and_fresh_everywhere_else()
 
 #[test]
 fn spare_quota_does_not_move_a_long_conversation_off_the_model_that_holds_it() {
-    let from = two(("claude-opus-5-5", "medium"), ("gpt-6.1-sol", "medium"));
+    let from = two(("claude-opus-5-6", "medium"), ("gpt-6.1-sol", "medium"));
     let spare = 0.1;
-    assert_eq!(pick("research", "hard", &from, &by_vendor(spare, 1.0)).0, "claude-opus-5-5", "a short read takes the spare quota");
+    assert_eq!(pick("research", "hard", &from, &by_vendor(spare, 1.0)).0, "claude-opus-5-6", "a short read takes the spare quota");
     let held = Reading::of(200, 0, 0, 600_000, Some("gpt-6.1-sol"));
     let (model, _, pace) = paced("research", "hard", &from, &reading_on(spare, held));
     assert_eq!((model, pace), ("gpt-6.1-sol", None), "reading 600k fresh on Opus costs more than the quota saves");

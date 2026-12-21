@@ -198,7 +198,7 @@ async fn creative_claude_tool_runs_two_distinct_isolated_judges_and_saves_their_
     let id = app.send(request(Vendor::Claude, Area::Project, Some(project))).unwrap();
     let mut main = next_pipe(&made).await;
     wire(&main, |m| m["type"] == "user").await;
-    main.say(json!({"type":"system","subtype":"init","session_id":"writer","model":"claude-sonnet-5-5"})).await;
+    main.say(json!({"type":"system","subtype":"init","session_id":"writer","model":"claude-sonnet-5-6"})).await;
     let input = json!({"request":"Synthetic headline","rubric":"Clarity","first":"First draft","second":"Second draft"});
     main.say(json!({"type":"control_request","request_id":"creative","request":{"subtype":"mcp_message","server_name":"faber","message":{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"judge_creative","arguments":input}}}})).await;
     let mut first = next_pipe(&made).await;

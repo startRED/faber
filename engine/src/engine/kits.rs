@@ -3816,7 +3816,7 @@ pub(super) mod tests {
                 core.launch("kit", &pick(vendor)).unwrap();
                 let live = core.live.get_mut("kit").unwrap();
                 live.turn = Some("reply".into());
-                live.model = Some(if vendor == Vendor::Claude { "claude-sonnet-5-5" } else { "gpt-6.1-terra" }.into());
+                live.model = Some(if vendor == Vendor::Claude { "claude-sonnet-5-6" } else { "gpt-6.1-terra" }.into());
                 let input = json!({"brief":"Recommend a plan", "job":"advise"});
                 core.launch_helper("kit", "adviser", &input, None).unwrap();
                 for call in ["reader", "builder"] {
@@ -3929,7 +3929,7 @@ pub(super) mod tests {
     /// the models Faber picks for their role, and their calls carry that model for the team rows.
     #[tokio::test]
     async fn a_project_leads_own_subagents_run_on_role_models_never_the_leads() {
-        for (vendor, lead) in [(Vendor::Claude, "claude-opus-5-5"), (Vendor::Codex, "gpt-6.1-sol")] {
+        for (vendor, lead) in [(Vendor::Claude, "claude-opus-5-6"), (Vendor::Codex, "gpt-6.1-sol")] {
             let dir = crate::workspace::TestRoot::new();
             let folder = dir.path().canonicalize().unwrap();
             let (spawn, args, _) = fake();
@@ -4046,7 +4046,7 @@ pub(super) mod tests {
                 core.launch("kit", &pick(Vendor::Claude)).unwrap();
                 let live = core.live.get_mut("kit").unwrap();
                 live.turn = Some("reply".into());
-                live.model = Some("claude-sonnet-5-5".into());
+                live.model = Some("claude-sonnet-5-6".into());
                 live.effort = effort.into();
                 core.ledger.of_mut(Vendor::Codex).weights.w.insert("gpt-6.1-sol".into(), 0.001);
                 core.launch_helper("kit", "child", &json!({"brief":"Do it", "job":"build"}), None).unwrap();

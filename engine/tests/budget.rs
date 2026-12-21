@@ -73,7 +73,7 @@ fn windows_are_told_apart_by_name() {
     assert_eq!(window_secs("odd"), None);
     assert!(vendor_wide("five_hour") && vendor_wide("10080_minutes") && !vendor_wide("seven_day_opus") && !vendor_wide("odd"));
     assert_eq!(family_of("seven_day_opus"), Some("opus"));
-    assert_eq!(family_of("claude-sonnet-5-5"), Some("sonnet"));
+    assert_eq!(family_of("claude-sonnet-5-6"), Some("sonnet"));
     assert_eq!(family_of("gpt-6.1-sol"), None);
 }
 

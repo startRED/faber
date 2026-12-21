@@ -3586,7 +3586,7 @@ fn auto_picks_a_connected_vendor_and_says_why_a_missing_one_is_refused() {
 #[test]
 fn autos_default_names_the_full_model_id_so_the_name_does_not_change_when_the_cli_reports_it() {
     let pick = pick_model(&choice("auto", None), &[Vendor::Claude], None).unwrap();
-    assert_eq!(pick.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(pick.model.as_deref(), Some("claude-sonnet-5-6"));
 }
 
 #[test]
@@ -5701,7 +5701,7 @@ async fn r250_a_quick_question_on_the_side_leaves_the_turn_its_queue_and_its_ses
         .send(SendRequest { project_id: Some(project.id), ..ask(Area::Project, "refactor it", choice("claude", Some("sonnet"))) })
         .unwrap();
     let mut main = next_pipe(&made).await;
-    main.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-5"})).await;
+    main.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-6"})).await;
     main.say(json!({"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Reading."}}})).await;
     for _ in 0..300 {
         if engine.open(&id).is_some_and(|c| c.resumable(Vendor::Claude).is_some()) {
@@ -5719,7 +5719,7 @@ async fn r250_a_quick_question_on_the_side_leaves_the_turn_its_queue_and_its_ses
     let args = argv.lock().unwrap().last().unwrap().clone();
     let has = |pair: [&str; 2]| args.windows(2).any(|w| w == pair);
     assert!(has(["--resume", "s1"]) && args.iter().any(|a| a == "--fork-session") && has(["--tools", "Read,Grep,Glob"]), "{args:?}");
-    assert!(has(["--effort", "low"]) && has(["--model", "claude-sonnet-5-5"]), "same model, low effort: {args:?}");
+    assert!(has(["--effort", "low"]) && has(["--model", "claude-sonnet-5-6"]), "same model, low effort: {args:?}");
     let asked = engine.asides(&id);
     assert_eq!((asked.len(), asked[0].state.as_str(), asked[0].question.as_str()), (1, "running", "why that file?"));
     assert!(engine.state().usage.iter().any(|u| u.vendor == Vendor::Claude && u.counting), "its quota counts while it runs");
@@ -5791,7 +5791,7 @@ async fn r_next_the_side_chat_is_kept_with_its_conversation_and_a_follow_up_carr
         .send(SendRequest { project_id: Some(project.id), ..ask(Area::Project, "refactor it", choice("claude", Some("sonnet"))) })
         .unwrap();
     let mut main = next_pipe(&made).await;
-    main.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-5"})).await;
+    main.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-6"})).await;
     main.say(json!({"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Done."}}})).await;
     main.say(json!({"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.01,"usage":{}})).await;
     let idle = |engine: &Engine| {
@@ -5883,7 +5883,7 @@ async fn r250_a_quick_question_stops_when_a_reading_shows_paid_use() {
         .send(SendRequest { project_id: Some(project.id), ..ask(Area::Project, "refactor it", choice("claude", Some("sonnet"))) })
         .unwrap();
     let mut main = next_pipe(&made).await;
-    main.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-5"})).await;
+    main.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-6"})).await;
     main.say(json!({"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Reading."}}})).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
     engine.ask_aside(&id, "why that file?", None).unwrap();
@@ -7649,7 +7649,7 @@ async fn rule_2_a_choice_that_names_no_model_or_effort_still_starts_each_cli_on_
             let args = f.args.lock().unwrap();
             let flag = |name: &str| args[0].windows(2).find(|w| w[0] == name).map(|w| w[1].clone());
             assert!(flag("--permission-mode").is_some(), "{:?}", args[0]);
-            assert_eq!((flag("--model").as_deref(), flag("--effort").as_deref()), (Some("claude-sonnet-5-5"), Some("medium")));
+            assert_eq!((flag("--model").as_deref(), flag("--effort").as_deref()), (Some("claude-sonnet-5-6"), Some("medium")));
         } else {
             let wire = f.wire.messages();
             let sent =
@@ -7719,7 +7719,7 @@ async fn rule_6_a_turn_that_ends_badly_says_why_in_a_reason_key_and_an_unknown_o
         let (engine, mut rx) = engine(&dir, Vendor::Claude, spawn);
         engine.send(ask(Area::Chat, SKY, choice("claude", None))).unwrap();
         let mut cli = next_pipe(&made).await;
-        cli.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-5"})).await;
+        cli.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-6"})).await;
         let mut result = result;
         result["type"] = "result".into();
         result["total_cost_usd"] = 0.0.into();
@@ -7755,7 +7755,7 @@ async fn rule_6_the_persons_own_stop_stays_quiet_when_the_cli_names_no_terminal_
     let (engine, mut rx) = engine(&dir, Vendor::Claude, spawn);
     let id = engine.send(ask(Area::Chat, SKY, choice("claude", None))).unwrap();
     let mut cli = next_pipe(&made).await;
-    cli.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-5"})).await;
+    cli.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-6"})).await;
     engine.interrupt(&id);
     // What the CLI says when it was cut by the person: a failure result, with no terminal reason at all.
     cli.say(json!({"type":"result","subtype":"error_during_execution","is_error":true,"total_cost_usd":0.0,"usage":{}})).await;
@@ -7884,7 +7884,7 @@ async fn rule_2_two_messages_on_a_choice_that_names_no_model_start_one_process()
     let (engine, mut rx) = engine(&dir, Vendor::Claude, counted);
     let id = engine.send(ask(Area::Chat, SKY, choice("claude", None))).unwrap();
     let mut cli = next_pipe(&made).await;
-    cli.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-5"})).await;
+    cli.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-sonnet-5-6"})).await;
     cli.say(json!({"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","total_cost_usd":0.0,"usage":{}}))
         .await;
     finished(&mut rx, |_| {}).await;

@@ -18,7 +18,7 @@ Start it by hand at below-normal priority so a game in front keeps the processor
 | `--plain claude\|codex` | claude | The plain CLI Faber is measured against; run twice for both |
 | `--vendors claude[,codex]` | same as `--plain` | The CLIs Faber may use (Auto picks among them) |
 | `--cap-usd`, `--cap-tokens`, `--per-run-usd` | 8, 3000000, 1.5 | The run's cap in API-equivalent dollars and first-time tokens, and what one side of one request may spend |
-| `--plain-model`, `--plain-effort` | claude-sonnet-5-5 medium | The plain CLI's model, the everyday default Faber itself starts on |
+| `--plain-model`, `--plain-effort` | claude-sonnet-5-6 medium | The plain CLI's model, the everyday default Faber itself starts on |
 | `--judge-model`, `--judge-effort` | strongest measured profile of the selected vendor | Optional overrides for the fresh judge; default model and effort come from `route::PROFILES`, ordered by intelligence then agent score |
 | `--parts-model m@e` | Auto | [Parts](bench-parts.md#measured-on-2026-11-28): both trials of a pair on one model, but the router's |
 | `--busy-account` | off | Skip the wait for a quiet account (below). Dollars still come from each CLI's report; `results.json` records `accountQuiet: false` |

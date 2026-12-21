@@ -212,7 +212,7 @@ async fn a_first_project_message_nobody_judged_runs_the_tables_hard_code_row() {
     engine.shutdown();
     assert_eq!(reply.reason.as_deref(), Some("reason.autoImmediate"));
     assert_eq!(reply.acts[0].why.as_deref(), Some("act.why.routerTimeout"));
-    assert_eq!((reply.model.as_deref(), reply.acts[0].params.get("effort").map(String::as_str)), (Some("claude-opus-5-5"), Some("medium")));
+    assert_eq!((reply.model.as_deref(), reply.acts[0].params.get("effort").map(String::as_str)), (Some("claude-opus-5-6"), Some("medium")));
 }
 
 #[tokio::test]
@@ -294,7 +294,7 @@ async fn once_a_message_needs_more_than_an_easy_model_the_conversation_stays_wit
     engine.shutdown();
     assert_eq!(calls.lock().unwrap().len(), 1, "only the first message is routed");
     let args = f.args.lock().unwrap()[0].clone();
-    assert_eq!((flag(&args, "--model"), flag(&args, "--effort")), (Some("claude-sonnet-5-5".into()), Some("high".into())));
+    assert_eq!((flag(&args, "--model"), flag(&args, "--effort")), (Some("claude-sonnet-5-6".into()), Some("high".into())));
     assert_eq!((second.vendor, second.model, second.reason), (Some(Vendor::Claude), first.model, first.reason));
 }
 
@@ -311,11 +311,11 @@ async fn a_conversation_that_began_with_a_greeting_moves_up_when_the_work_does()
     engine.send(SendRequest { conversation_id: Some(id.clone()), ..auto("Now refactor my billing service") }).unwrap();
     let second = routed(&engine, &id, 1).await;
     engine.shutdown();
-    assert_eq!((second.model.as_deref(), second.reason.as_deref()), (Some("claude-opus-5-5"), Some("reason.route.code.hard")));
+    assert_eq!((second.model.as_deref(), second.reason.as_deref()), (Some("claude-opus-5-6"), Some("reason.route.code.hard")));
     let args = f.args.lock().unwrap().clone();
     assert_eq!(flag(&args[0], "--model").as_deref(), Some("claude-haiku-5-5"));
     // The same subscription picks the conversation up where it was, with its history.
-    assert_eq!((flag(&args[1], "--model").as_deref(), flag(&args[1], "--effort").as_deref()), (Some("claude-opus-5-5"), Some("medium")));
+    assert_eq!((flag(&args[1], "--model").as_deref(), flag(&args[1], "--effort").as_deref()), (Some("claude-opus-5-6"), Some("medium")));
     assert!(flag(&args[1], "--resume").is_some());
 }
 
@@ -690,7 +690,7 @@ async fn auto_effort_claude_reductions_need_two_messages_and_resume_but_raises_a
     let start = std::time::Instant::now();
     let id = engine.send(auto("hard first")).unwrap();
     let (first, cold) = first_word(&mut rx, start).await;
-    assert_eq!((first.model.as_deref(), first.effort.as_deref()), (Some("claude-opus-5-5"), Some("medium")));
+    assert_eq!((first.model.as_deref(), first.effort.as_deref()), (Some("claude-opus-5-6"), Some("medium")));
     set_verdict(&verdict, "chat", "easy", "glance", "tight", 0.95);
     draft(&engine, Some(&id), "first easy").await;
     let start = std::time::Instant::now();
@@ -791,17 +791,17 @@ async fn auto_effort_model_below_the_bar_offers_a_stronger_branch_once() {
     let (engine, mut rx) = engine(&dir, Vendor::Claude, cli.spawn.clone(), json_router(verdict.clone()));
     let id = engine.send(auto("medium first")).unwrap();
     let first = finished(&mut rx).await;
-    assert_eq!(first.model.as_deref(), Some("claude-sonnet-5-5"));
+    assert_eq!(first.model.as_deref(), Some("claude-sonnet-5-6"));
     set_verdict(&verdict, "code", "hard", "blind", "open", 0.95);
     let reply = next_effort(&engine, &mut rx, &id, "frontier follow-up").await;
     assert_eq!((reply.model, reply.effort), (first.model, Some("xhigh".into())));
     let offer = reply.nudge.expect("a stronger branch must be offered");
     assert_eq!(offer.reason, "nudge.modelBar");
     assert_eq!(offer.vendor, Vendor::Claude);
-    assert_ne!(offer.model, "claude-sonnet-5-5");
+    assert_ne!(offer.model, "claude-sonnet-5-6");
     for text in ["frontier again", "frontier once more"] {
         let reply = next_effort(&engine, &mut rx, &id, text).await;
-        assert_eq!((reply.model.as_deref(), reply.effort.as_deref()), (Some("claude-sonnet-5-5"), Some("xhigh")));
+        assert_eq!((reply.model.as_deref(), reply.effort.as_deref()), (Some("claude-sonnet-5-6"), Some("xhigh")));
         assert!(reply.nudge.is_none(), "an ignored offer must not repeat");
         assert!(reply.acts.iter().any(|a| a.params.get("modelBar").is_some_and(|v| v == "unmet")), "route metadata stays");
     }

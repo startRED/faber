@@ -639,7 +639,7 @@ fn chat_is_lean_and_guarded_projects_keep_only_user_settings_without_hooks() {
     assert_eq!(after(&chat, "--autocompact"), "150k");
     let window =
         |model: &str| after(&claude_args(&ClaudeLaunch { model: Some(model.into()), flags: NEWER, ..launch(Area::Chat) }), "--autocompact");
-    assert_eq!((window("claude-sonnet-5-5"), window("claude-opus-5-5")), ("300k".into(), "400k".into()));
+    assert_eq!((window("claude-sonnet-5-6"), window("claude-opus-5-6")), ("300k".into(), "400k".into()));
     let project = claude_args(&launch(Area::Project));
     assert!(!project.contains(&"--autocompact".into()));
     assert!(!project.contains(&"--restricted".into()) && project.contains(&"--strict-mcp-config".into()));
@@ -799,10 +799,10 @@ fn rule_2_every_claude_start_names_its_permission_mode_model_and_effort() {
         for flag in ["--permission-mode", "--model", "--effort"] {
             assert!(named(&args, flag).is_some_and(|v| !v.is_empty()), "{what} {:?} {:?} leaves {flag} out", start.area, start.permissions);
         }
-        assert_eq!((named(&args, "--model").as_deref(), named(&args, "--effort").as_deref()), (Some("claude-sonnet-5-5"), Some("medium")));
+        assert_eq!((named(&args, "--model").as_deref(), named(&args, "--effort").as_deref()), (Some("claude-sonnet-5-6"), Some("medium")));
         // What was chosen is kept.
-        let chosen = claude_args(&ClaudeLaunch { model: Some("claude-opus-5-5".into()), effort: Some("high".into()), ..start });
-        assert_eq!((named(&chosen, "--model").as_deref(), named(&chosen, "--effort").as_deref()), (Some("claude-opus-5-5"), Some("high")));
+        let chosen = claude_args(&ClaudeLaunch { model: Some("claude-opus-5-6".into()), effort: Some("high".into()), ..start });
+        assert_eq!((named(&chosen, "--model").as_deref(), named(&chosen, "--effort").as_deref()), (Some("claude-opus-5-6"), Some("high")));
     }
     // A side request with no tools is refused anything it asks for, never asked (the mode the usage probes use).
     let router = claude_args(&ClaudeLaunch { instructions: Some("Classify.".into()), ..launch(Area::Chat) });
@@ -1528,7 +1528,7 @@ fn each_model_compacts_at_its_own_window_once_and_only_where_the_cli_has_the_fla
         ("claude-haiku-5-5", "150k"),
         ("Haiku[1m]", "150k"),
         ("sonnet", "300k"),
-        ("claude-opus-5-5", "400k"),
+        ("claude-opus-5-6", "400k"),
         ("fable", "400k"),
         ("claude-fable-5-2", "400k"),
     ] {
@@ -2297,7 +2297,7 @@ fn a_project_lead_sets_its_own_subagents_models_by_role() {
     use faber_engine::helper::{Helper, READER, Subagents};
     use faber_engine::model::RunsOn;
     let run = |model: &str, effort: &str| RunsOn { model: model.into(), effort: Some(effort.into()) };
-    let team = Subagents { read: run("claude-haiku-5-5", "medium"), build: run("claude-sonnet-5-5", "high") };
+    let team = Subagents { read: run("claude-haiku-5-5", "medium"), build: run("claude-sonnet-5-6", "high") };
     let agents_flag = ClaudeFlags { agents: true, ..NEWER };
     let args = |area: Area, helper: Helper, permissions: Permissions, flags: ClaudeFlags| {
         claude_args(&ClaudeLaunch { helper, permissions, flags, subagents: Some(team.clone()), ..launch(area) })
@@ -2311,13 +2311,13 @@ fn a_project_lead_sets_its_own_subagents_models_by_role() {
     let prompt = |args: &[String]| args[args.iter().position(|a| a == "--append-system-prompt").unwrap() + 1].clone();
     for permissions in [Permissions::FullAccess, Permissions::Ask, Permissions::Auto, Permissions::Isolated] {
         let lead = args(Area::Project, Helper::Offers, permissions, agents_flag);
-        assert_eq!(settings(&lead)["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "claude-sonnet-5-5", "{permissions:?}");
+        assert_eq!(settings(&lead)["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "claude-sonnet-5-6", "{permissions:?}");
         let reader = &agents(&lead).expect("the reading subagent is replaced")[READER];
         assert_eq!((reader["model"].as_str(), reader["effort"].as_str()), (Some("claude-haiku-5-5"), Some("medium")));
         assert!(prompt(&lead).contains(faber_engine::helper::HELPERS), "the lead is steered to its helpers");
         let older = args(Area::Project, Helper::Offers, permissions, NEWER);
         assert_eq!(agents(&older), None, "a CLI that does not list --agents starts as before");
-        assert_eq!(settings(&older)["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "claude-sonnet-5-5");
+        assert_eq!(settings(&older)["env"]["CLAUDE_CODE_SUBAGENT_MODEL"], "claude-sonnet-5-6");
         for (area, helper) in [(Area::Project, Helper::Is), (Area::Project, Helper::Reviewer), (Area::Chat, Helper::Off)] {
             let other = args(area, helper, permissions, agents_flag);
             assert_eq!(agents(&other), None, "{area:?} {helper:?}");

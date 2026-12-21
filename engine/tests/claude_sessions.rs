@@ -43,7 +43,7 @@ fn only_the_terminal_sessions_of_the_folder_are_listed_with_their_title_or_first
         &[
             json!({ "type": "queue-operation", "sessionId": "x" }),
             user("cli", cwd, json!("fix the login form")),
-            json!({ "type": "assistant", "entrypoint": "cli", "cwd": cwd, "message": { "model": "claude-sonnet-5-5", "content": [] } }),
+            json!({ "type": "assistant", "entrypoint": "cli", "cwd": cwd, "message": { "model": "claude-sonnet-5-6", "content": [] } }),
             // An error reply's stand-in model is no model.
             json!({ "type": "assistant", "entrypoint": "cli", "cwd": cwd, "message": { "model": "<synthetic>", "content": [] } }),
             json!({ "type": "custom-title", "customTitle": "Login  form" }),
@@ -76,7 +76,7 @@ fn only_the_terminal_sessions_of_the_folder_are_listed_with_their_title_or_first
     assert_eq!(
         got,
         [
-            ("aaaaaaaa-0000-4000-8000-000000000001", "Login form", Some("claude-sonnet-5-5")),
+            ("aaaaaaaa-0000-4000-8000-000000000001", "Login form", Some("claude-sonnet-5-6")),
             ("aaaaaaaa-0000-4000-8000-000000000002", "why does the build fail", None),
         ]
     );
@@ -95,12 +95,12 @@ fn a_long_session_shows_its_latest_name_and_a_pasted_log_is_cut() {
     let mut records = vec![user("cli", "/work/app", json!(format!("read this {}", "log ".repeat(3000))))];
     records.extend(std::iter::repeat_n(filler, 400));
     records.push(json!({ "type": "custom-title", "customTitle": "Renamed late" }));
-    records.push(json!({ "type": "assistant", "message": { "model": "claude-opus-5-5", "content": [] } }));
+    records.push(json!({ "type": "assistant", "message": { "model": "claude-opus-5-6", "content": [] } }));
     session(&dir, "aaaaaaaa-0000-4000-8000-000000000001", &records);
     session(&dir, "aaaaaaaa-0000-4000-8000-000000000002", &records[..1]);
     let list = list_claude_sessions(config.path(), folder, 30);
     let title = |end: char| list.iter().find(|s| s.id.ends_with(end)).unwrap();
-    assert_eq!((title('1').title.as_str(), title('1').model.as_deref()), ("Renamed late", Some("claude-opus-5-5")));
+    assert_eq!((title('1').title.as_str(), title('1').model.as_deref()), ("Renamed late", Some("claude-opus-5-6")));
     assert!(title('2').title.starts_with("read this log") && title('2').title.chars().count() <= 200);
 }
 

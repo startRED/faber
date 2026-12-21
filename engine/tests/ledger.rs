@@ -242,7 +242,7 @@ fn a_full_ledger_stays_small() {
                 incomplete: false,
                 start: 1_791_000_000.123 + i as f64,
                 end: 1_791_000_030.456 + i as f64,
-                model: "claude-sonnet-5-5".into(),
+                model: "claude-sonnet-5-6".into(),
                 cost: Some(0.123456),
             });
         }
