@@ -72,7 +72,7 @@ Rules:
   selected (otherwise it interrupts, as in Windows Terminal). A paste is plain text with every escape character removed.
 - The shell inherits Faber's environment minus `FABER_*` and a Claude Code session's marks. Colours come from the look's
   tokens, a different set of sixteen ANSI colours for light and dark.
-- Settings > Terminal: Shell (a fixed list), Text size (11, 13, 15, 18) and Scrollback (1,000, 5,000, 10,000, 20,000).
+- Settings > Terminal: Shell (a fixed list), Text size (10 to 24) and Scrollback (1,000, 5,000, 10,000, 20,000).
 - A write never holds the registry: each terminal has its own input handle, so a shell that is not reading (a paste into
   `sleep 100`) blocks only more writes, never close, open, a deleted conversation or Quit. Output waits in a bounded queue
   (about 64 reads), so a shell that floods makes the shell wait, as on any terminal; the screen keeps at most about 1 MiB
