@@ -151,6 +151,12 @@ impl Engine {
     }
 }
 
+/// A command Codex wants to repeat without its sandbox, marked by its driver. The tool is checked too: another tool may have an
+/// argument of the same name.
+pub(super) fn outside_sandbox(tool: &str, input: &serde_json::Value) -> bool {
+    tool == "command" && input["outsideSandbox"] == true
+}
+
 impl Core {
     /// Once another turn starts, an earlier Codex plan is no longer waiting for approval, including after restart.
     pub(super) fn clear_older_plan_cards(&mut self, conv: &str, reply: &str) {
@@ -267,6 +273,7 @@ impl Core {
             && tool != "AskUserQuestion"
             && tool != "ExitPlanMode"
             && clicked.input["projectPublishApproval"] != true
+            && !outside_sandbox(&tool, &clicked.input)
             && !self.publication_requires_approval(conv, &tool, &clicked.input)
             && live.permissions != Permissions::Plan
             && epoch == self.grants_epoch(conv);
@@ -276,6 +283,7 @@ impl Core {
                 && p.tool == tool
                 && p.request_id != request_id
                 && p.input["projectPublishApproval"] != true
+                && !outside_sandbox(&p.tool, &p.input)
                 && !self.publication_requires_approval(conv, &p.tool, &p.input)
                 && self.plan_allows(conv, &p.tool, &p.input)
         });
@@ -323,6 +331,7 @@ impl Core {
                 (late, *waiting) = std::mem::take(waiting).into_iter().partition(|p| {
                     p.tool == tool
                         && p.input["projectPublishApproval"] != true
+                        && !outside_sandbox(&p.tool, &p.input)
                         && !(require_publish_approval && super::parked::publication(&p.tool, &p.input))
                 });
             }
@@ -521,6 +530,30 @@ pub(super) mod tests {
             let waiting = c.turn(&id).unwrap().permissions.as_deref().unwrap();
             assert_eq!(waiting.len(), 1);
             assert_eq!(waiting[0].request_id, "publish");
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn an_always_answer_never_covers_a_retry_without_the_sandbox() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = engine(&dir);
+        let cards = [("clicked", "command"), ("retry", "command")];
+        let id = seed(&engine, Session::from_fn(|_| {}), &[("turn", &cards)]);
+        engine.with(|c| {
+            c.turn(&id).unwrap().permissions.as_mut().unwrap()[1].input = json!({"command":"npm test", "outsideSandbox":true});
+            // Always on the ordinary card answers that card alone, and the retry that waits (or arrives meanwhile) stays.
+            let handed = c.prepare_answer(&id, "turn", "clicked", true, true, None).unwrap();
+            assert!(handed.always);
+            assert_eq!(handed.requests.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["clicked"]);
+            // Always on the retry's own card lets that one run through and remembers nothing.
+            assert!(!c.prepare_answer(&id, "turn", "retry", true, true, None).unwrap().always);
+            let epoch = c.store.settings().grants_epoch;
+            c.settle_answer(&id, "turn", 1, "command", Some(epoch), &[("clicked".into(), Some(Delivery::Delivered))]).unwrap();
+            let waiting = c.turn(&id).unwrap().permissions.as_deref().unwrap();
+            assert_eq!(waiting.iter().map(|p| p.request_id.as_str()).collect::<Vec<_>>(), ["retry"]);
+            assert!(c.grant_stands(&id, "command"));
+            assert!(!outside_sandbox("mcp__files__copy", &json!({"outsideSandbox":true})), "another tool's own argument is no mark");
         });
         engine.shutdown();
     }

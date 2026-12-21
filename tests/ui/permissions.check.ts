@@ -141,3 +141,14 @@ check('permission cards: an address with look-alike letters shows its ASCII host
   ok(show('https:/\u0430pple.com/login').includes('xn--'));
   equal(show('https://apple.com/login'), 'https://apple.com/login');
 });
+
+check('permission cards: a retry without the sandbox says so and never offers to always allow', () => {
+  for (const [tool, outsideSandbox, marked] of [['command', true, true], ['command', false, false], ['mcp__files__copy', true, false]] as const) {
+    const root = document.createElement('div'); document.body.append(root);
+    const dispose = render(() => createComponent(Asks, { conversationId:'c', turnId:'t', permissions:[{requestId:'r',tool,input:{command:'npm test',outsideSandbox}}] }), root);
+    try {
+      equal(root.querySelector('[data-testid="ask-unprotected"]')?.textContent, marked ? t('ask.unprotected') : undefined);
+      equal([...root.querySelectorAll('.permission-actions button')].some((b) => b.textContent === t('ask.always')), !marked);
+    } finally { dispose(); root.remove(); }
+  }
+});

@@ -262,7 +262,7 @@ Opening focuses Back to Faber, Tab follows navigation and row order, and Esc ret
 Choices that live elsewhere on purpose: model and effort (the composer, per conversation); paying with credits, moving to
 the other subscription or waiting (the quota card, just in time, per message); permission answers (the cards).
 
-Readable permission cards (`ui/PermissionDetails.tsx`) show commands with argument boundaries, network destinations, proposed changed lines, a bounded connected-tool argument preview and Codex reasons/folders, with the original request behind a disclosure. Direction and control characters are displayed visibly. Proofs: `tests/ui/permissions.check.ts` and `engine-drivers/src/codex.rs` (`permission_details_keep_the_reason_and_working_folder`). Settings mode details distinguish requested policies from machine isolation, which remains unverified.
+Readable permission cards (`ui/PermissionDetails.tsx`) show commands with argument boundaries, network destinations, proposed changed lines, a bounded connected-tool argument preview, Codex reasons/folders and a warning on a retry outside the sandbox (`ask.unprotected`, never "Always allow"), with the original request behind a disclosure. Direction and control characters are displayed visibly. Proofs: `tests/ui/permissions.check.ts` and `engine-drivers/src/codex.rs` (`permission_details_keep_the_reason_and_working_folder`). Settings mode details distinguish requested policies from machine isolation, which remains unverified.
 
 ## Every setting
 

@@ -4185,7 +4185,9 @@ impl Core {
                 }
                 // Plan never takes a remembered grant: nothing may change under it without a card.
                 let plan = self.live.get(conv).is_some_and(|l| l.permissions == Permissions::Plan);
-                let allowed = !question && !plan && !publish_approval && self.grant_stands(conv, &tool);
+                // Codex asks again before it repeats, without its sandbox, a command the sandbox stopped: no grant answers that.
+                let unprotected = answer::outside_sandbox(&tool, &input);
+                let allowed = !question && !plan && !publish_approval && !unprotected && self.grant_stands(conv, &tool);
                 if allowed {
                     return self.auto_answer(conv, vec![Permission { request_id, tool, input, asked_at: None, epoch: None }]);
                 }

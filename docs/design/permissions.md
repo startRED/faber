@@ -107,6 +107,10 @@ that only mentions the name, as in a commit message, is refused too.
   not supported (single-instance protection prevents it; `FABER_DATA_DIR` is a dev and test hook), so no cross-process
   serialization of this is built. A stricter web setting stops a running turn but
   does not change command grants.
+  Codex asks a second time before it repeats, outside its sandbox, a command the sandbox stopped (0.179.0 on). Faber marks that
+  request `outsideSandbox`: no remembered "Always allow" answers it, its card says so in words and has no "Always allow", and
+  the answer covers that one run. A command that asks to leave the sandbox on its first try carries no such mark and still
+  follows the ordinary grant. Full access has no sandbox, so nothing changes there.
   No mode promises zero execution: Ask lets plain reads through, Plan lets read-only commands through, and Accept edits lets
   Codex run commands inside the working folder. Leaving Claude's plan mode names `default` for the session. Settings that cannot
   be read start in Ask, not Full access (a missing file still means Full access). Every isolated or internal Codex thread has

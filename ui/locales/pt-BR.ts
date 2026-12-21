@@ -1219,6 +1219,7 @@ export const ptBR: Messages = {
   'ask.arguments': 'Argumentos',
   'ask.more': 'E mais…',
   'ask.cwd': 'Pasta de trabalho',
+  "ask.unprotected": "A área protegida bloqueou este comando. Se você permitir, ele roda de novo e pode ficar sem essa proteção, só desta vez.",
   'ask.sending': 'Enviando sua resposta…',
   'ask.allow': 'Permitir',
   'ask.always': 'Sempre permitir nesta conversa',

@@ -38,7 +38,7 @@ export function permissionDescription(permission: Permission) {
     title: t(command ? 'ask.command' : file ? 'ask.file' : tool === 'WebFetch' ? 'ask.page' : mcp ? 'ask.mcp' : 'ask.other', { tool }),
     note: text(i.reason) || text(i.description),
     body: command ? [Array.isArray(i.command) ? i.command.map(argument).join(' ') : text(i.command) || text(input), i.networkApprovalContext ? network(i.networkApprovalContext) : ''].filter(Boolean).join('\n') : file ? text(i.file_path) || text(i.path) || text(i.notebook_path) || paths(i.changes) : page(text(i.url)),
-    cwd: text(i.cwd), command, file, mcp,
+    cwd: text(i.cwd), command, file, mcp, unprotected: tool === 'command' && i.outsideSandbox === true,
   };
 }
 
@@ -50,6 +50,7 @@ export function PermissionDetails(props: { permission: Permission }) {
   return (
     <>
       <b>{visible(d().title)}</b>
+      <Show when={d().unprotected}><p class="note" data-testid="ask-unprotected">{t('ask.unprotected')}</p></Show>
       <Show when={d().note}><p class="note permission-reason">{visible(d().note)}</p></Show>
       <Show when={d().cwd}><p class="note permission-path">{t('ask.cwd')}: {visible(d().cwd)}</p></Show>
       <Switch>

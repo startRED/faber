@@ -72,7 +72,17 @@ fn approval_details(method: &str, params: &Value) -> (String, Value) {
             input.insert(key.to_string(), value.clone());
         }
     }
+    if sandbox_retry(params) {
+        input.insert("outsideSandbox".into(), true.into());
+    }
     (tool.into(), Value::Object(input))
+}
+
+/// Whether Codex asks to run again, without its sandbox, a command the sandbox stopped (0.179.0 on). The retry keeps the
+/// command's `itemId` and is told apart only by the prefix of its `approvalId` (`SANDBOX_RETRY_APPROVAL_PREFIX` in Codex).
+/// Other approval ids (subcommands, typed input) are ordinary requests.
+fn sandbox_retry(params: &Value) -> bool {
+    params["approvalId"].as_str().is_some_and(|id| id.starts_with("sandbox-retry:"))
 }
 
 /// Parameters for thread/start and thread/resume. Ask keeps writes inside the working folder and asks before every command that
@@ -4267,6 +4277,15 @@ mod rewind_tests {
         assert_eq!(tool, "fileChange");
         assert!(input["changes"]["app.ts"].is_object());
         assert_eq!(input["reason"], "Add the view");
+    }
+
+    #[test]
+    fn only_a_retry_without_the_sandbox_is_marked() {
+        let input = |id: Value| approval_details("item/commandExecution/requestApproval", &json!({"command":"npm test","approvalId":id})).1;
+        assert_eq!(input(json!("sandbox-retry:1f"))["outsideSandbox"], true);
+        for id in [Value::Null, json!("subcommand-1")] {
+            assert_eq!(input(id), json!({"command":"npm test"}));
+        }
     }
 
     #[test]

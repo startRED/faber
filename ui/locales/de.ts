@@ -1054,6 +1054,7 @@ export const de: Messages = {
   'ask.arguments': 'Argumente',
   'ask.more': 'Und mehr…',
   'ask.cwd': 'Arbeitsordner',
+  "ask.unprotected": "Der geschützte Bereich hat diesen Befehl blockiert. Wenn du ihn erlaubst, läuft er noch einmal, möglicherweise ohne diesen Schutz, nur dieses Mal.",
   'ask.sending': 'Deine Antwort wird gesendet…',
   'ask.allow': 'Erlauben',
   'ask.always': 'In dieser Unterhaltung immer erlauben',

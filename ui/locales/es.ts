@@ -1220,6 +1220,7 @@ export const es: Messages = {
   'ask.arguments': 'Argumentos',
   'ask.more': 'Y más…',
   'ask.cwd': 'Carpeta de trabajo',
+  "ask.unprotected": "El área protegida bloqueó este comando. Si lo permites, se ejecuta de nuevo y puede quedar sin esa protección, solo esta vez.",
   'ask.sending': 'Enviando tu respuesta…',
   'ask.allow': 'Permitir',
   'ask.always': 'Permitir siempre en esta conversación',

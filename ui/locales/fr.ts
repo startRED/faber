@@ -1054,6 +1054,7 @@ export const fr: Messages = {
   'ask.arguments': 'Arguments',
   'ask.more': 'Et plus encore…',
   'ask.cwd': 'Dossier de travail',
+  "ask.unprotected": "La zone protégée a bloqué cette commande. Si vous l’autorisez, elle est relancée, peut-être sans cette protection, cette fois seulement.",
   'ask.sending': 'Envoi de votre réponse…',
   'ask.allow': 'Autoriser',
   'ask.always': 'Toujours autoriser dans cette conversation',

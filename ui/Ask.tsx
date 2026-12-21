@@ -9,7 +9,7 @@ import { catalogLicenseNotices, catalogName, fromEngine, t } from './i18n.ts';
 import { en, type Key } from './locales/en.ts';
 import { millis } from './motion.ts';
 import { answerOutcome } from './running.ts';
-import { PermissionDetails } from './PermissionDetails.tsx';
+import { PermissionDetails, permissionDescription } from './PermissionDetails.tsx';
 
 /** Faber's own self-change card (the agent installing from the catalog): the engine sends ids and facts, and every word here is the
  * screen's own, from the Catalog's names and purposes, so the agent cannot write any of them. Any other tool is not one. */
@@ -442,6 +442,8 @@ function Card(props: { conversationId: string; turnId: string; permission: Permi
   const proposal = () => props.permission.tool === 'faber.project.child';
   const details = () => props.permission.input as { title?: string; brief?: string; projectPublishApproval?: boolean } | null;
   const publishing = () => details()?.projectPublishApproval === true;
+  // A command Codex wants to run again without its sandbox is asked about every time.
+  const unprotected = () => permissionDescription(props.permission).unprotected;
   const answer = async (allow: boolean, always = false) => {
     if (sending()) return;
     setProblem(undefined);
@@ -495,7 +497,7 @@ function Card(props: { conversationId: string; turnId: string; permission: Permi
           <button class="btn primary" disabled={sending()} onClick={() => void answer(true)}>
             {own() ? t('ask.self.once') : t('ask.allow')}
           </button>
-          <Show when={!proposal() && !publishing()}>
+          <Show when={!proposal() && !publishing() && !unprotected()}>
           <button class="btn" disabled={sending()} onClick={() => void answer(true, true)}>
             {own() ? t(props.permission.tool === `${SELF}.settings.web_search` ? 'ask.self.alwaysWebSearch' : props.permission.tool === `${SELF}.tools.update` ? 'ask.self.alwaysUpdate' : props.permission.tool === `${SELF}.tools.repair` ? 'ask.self.alwaysRepair' : props.permission.tool === `${SELF}.tools.remove` ? 'ask.self.alwaysRemove' : props.permission.tool === `${SELF}.tools.switch` ? 'ask.self.alwaysSwitch' : 'ask.self.always') : t('ask.always')}
           </button>

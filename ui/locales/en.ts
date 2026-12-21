@@ -1220,6 +1220,7 @@ export const en = {
   'ask.arguments': 'Arguments',
   'ask.more': 'And more…',
   'ask.cwd': 'Working folder',
+  "ask.unprotected": "The protected area blocked this command. Allowing it runs it again, possibly without that protection, this time only.",
   'ask.sending': 'Sending your answer…',
   'ask.allow': 'Allow',
   'ask.always': 'Always allow in this conversation',
