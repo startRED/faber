@@ -32,6 +32,8 @@ pub fn gap(vendor: Vendor) -> f64 {
         Vendor::Codex => CODEX_GAP,
         // Not yet read; the longer gap until its limits are known.
         Vendor::Gemini => CLAUDE_GAP,
+        // Nothing to read: a model on this PC has no quota.
+        Vendor::Local => CLAUDE_GAP,
     }
 }
 

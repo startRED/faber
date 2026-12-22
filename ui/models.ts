@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js';
-import { DEFAULT_EFFORT, type Choice, type Effort, type Message, type ModelInfo, type ModelProfile, type Vendor } from './api.ts';
+import { DEFAULT_EFFORT, type Choice, type Effort, type LocalChoice, type Message, type ModelInfo, type ModelProfile, type Vendor } from './api.ts';
 import { fromEngine, t } from './i18n.ts';
 
 export interface Option {
@@ -22,7 +22,11 @@ const AUTO_MODELS = new Set(['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra', 'gpt-6.1-
 const [profiles, setProfiles] = createSignal<readonly ModelProfile[]>([]);
 export const noteProfiles = (list: readonly ModelProfile[] = []) => void setProfiles(list);
 const aliasVersion = (alias: string) => profiles().map((p) => new RegExp(`^claude-${alias}-(\\d+)-(\\d+)`).exec(p.model)).find(Boolean)?.slice(1).join('.');
-export function modelOptions(vendors: Vendor[], codexModels: ModelInfo[] = [], antigravityModels?: ModelInfo[]): Option[] {
+// A reply keeps the id of the model on this PC that wrote it; its name comes from the list.
+const [localNames, setLocalNames] = createSignal<Record<string, string>>({});
+export const noteLocal = (models: LocalChoice[] = []): void => { setLocalNames(Object.fromEntries(models.map((m) => [m.id, m.name]))); };
+
+export function modelOptions(vendors: Vendor[], codexModels: ModelInfo[] = [], antigravityModels?: ModelInfo[], local: LocalChoice[] = []): Option[] {
   const options: Option[] = [{ label: t('model.autoChoose'), choice: { vendor: 'auto' } }];
   if (vendors.includes('claude')) {
     for (const [label, model] of [['Fable', 'fable'], ['Opus', 'opus'], ['Sonnet', 'sonnet'], ['Haiku', 'haiku']] as const) {
@@ -53,13 +57,15 @@ export function modelOptions(vendors: Vendor[], codexModels: ModelInfo[] = [], a
       }
     }
   }
+  // How long it thinks is one of its own settings, so it has no effort to choose.
+  for (const m of local) options.push({ label: m.name, choice: { vendor: 'local', model: m.id }, efforts: [], current: true });
   return options;
 }
 
 /** The effort levels a model offers: its own list, or the three every model has. The model menu and Settings both read this. */
 export const effortsOf = (option?: Option): readonly Effort[] => option?.efforts ?? (['low', 'medium', 'high'] as const);
 
-export const vendorName = (vendor: Vendor) => vendor === 'gemini' ? t('setup.antigravity') : VENDOR_NAME[vendor];
+export const vendorName = (vendor: Vendor) => vendor === 'gemini' ? t('setup.antigravity') : vendor === 'local' ? t('model.thisPc') : VENDOR_NAME[vendor];
 
 export function autoDecision(reply: Message | undefined) {
   if (!reply?.vendor || !reply.reason) return undefined;
@@ -125,6 +131,8 @@ export function modelRole(option: Option, options: readonly Option[]): string | 
 
 export function availableChoice(options: Option[], choice?: Choice): Choice {
   const option = choice && options.find((o) => o.choice.vendor === choice.vendor && o.choice.model === choice.model);
+  // A model on this PC that left stays chosen, and sending says so: Auto would hand the message to a subscription.
+  if (choice?.vendor === 'local' && !option) return choice;
   if (!choice || !option) return { vendor: 'auto' };
   if (option.efforts && (!choice.effort || !option.efforts.includes(choice.effort))) return option.choice;
   return choice;
@@ -134,6 +142,7 @@ export function availableChoice(options: Option[], choice?: Choice): Choice {
 export function prettyModel(model: string | undefined): string {
   // "codex" is what the engine reports when the CLI named no model: that is no name to show.
   if (!model || model === 'codex') return t('model.default');
+  if (model.startsWith('local-')) return localNames()[model] ?? t('model.thisPc');
   if (model === 'gemini-pro-orchestrator-neon') return 'Orchestrator (Neon)';
   if (model === 'gemini-pro-orchestrator-g1-pro') return 'Orchestrator (Argon)';
   if (model === 'gpt-oss-120b' || model === 'gpt-oss-120b-medium') return 'GPT-OSS 120B';

@@ -1,6 +1,6 @@
 //! A bounded, volatile index of the person's words and final answers. No tool, thinking or attachment text is retained.
 
-use crate::model::{Area, Conversation, Role, Status};
+use crate::model::{Area, Conversation, Role, Status, Vendor};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -62,6 +62,8 @@ struct SearchRecord {
 #[serde(rename_all = "camelCase")]
 struct SearchMessage {
     role: Role,
+    #[serde(default)]
+    vendor: Option<Vendor>,
     text: String,
     wake: Option<IgnoredAny>,
     status: Option<Status>,
@@ -466,6 +468,10 @@ impl Search {
             if c.temporary || c.id != id || c.area != area || project.is_some_and(|p| c.project_id.as_deref() != Some(p)) {
                 continue;
             }
+            // An agent's own search never carries what a model on this PC answers to a subscription; the person's does.
+            if project.is_some() && c.messages.iter().rev().find_map(|m| m.vendor) == Some(Vendor::Local) {
+                continue;
+            }
             // A conversation another agent started opens with that agent's brief, which is not the person's own words.
             let brief = c.started_by.as_ref().and_then(|_| c.messages.iter().position(|m| m.role == Role::User));
             for (message_index, message) in c.messages.iter().enumerate() {
@@ -812,6 +818,9 @@ mod tests {
         store.save(&in_project("theirs", Some("b"), Area::Project, "zebra elsewhere", 7));
         store.save(&in_project("chat", None, Area::Chat, "zebra chatter", 8));
         store.save(&in_project("loose", None, Area::Project, "zebra without a project", 8));
+        let mut here = in_project("here", Some("a"), Area::Project, "zebra on this PC", 9);
+        here.messages.push(Message { vendor: Some(Vendor::Local), ..Message::new("reply".into(), Role::Assistant, "Done".into(), 2) });
+        store.save(&here);
 
         let ids = |found: Results| found.hits.into_iter().map(|h| h.conversation_id).collect::<Vec<_>>();
         let search = store.search();
@@ -825,7 +834,7 @@ mod tests {
         assert_eq!((last.archived, last.by_person, last.updated_at), (true, true, 0));
         assert!(!found.hits[0].archived);
         // The sidebar's own search still sees every project's conversations of its area, and its payload has no new field.
-        assert_eq!(search.query("zebra", Area::Project).unwrap().hits.len(), 8);
+        assert_eq!(search.query("zebra", Area::Project).unwrap().hits.len(), 9);
         let keys: BTreeSet<_> = serde_json::to_value(&found.hits[0]).unwrap().as_object().unwrap().keys().cloned().collect();
         assert_eq!(
             keys.iter().map(String::as_str).collect::<Vec<_>>(),

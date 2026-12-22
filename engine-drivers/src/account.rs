@@ -33,6 +33,8 @@ pub fn login_args(vendor: Vendor) -> &'static [&'static str] {
         Vendor::Claude => &["auth", "login"],
         Vendor::Codex => &["login"],
         Vendor::Gemini => &["acp", "--login"],
+        // A model on this PC has no account.
+        Vendor::Local => &[],
     }
 }
 
@@ -42,6 +44,7 @@ pub fn status_args(vendor: Vendor) -> &'static [&'static str] {
         Vendor::Codex => &["login", "status"],
         // The ACP server, which `acp_check` talks to: it prints nothing until asked.
         Vendor::Gemini => &["acp"],
+        Vendor::Local => &[],
     }
 }
 
@@ -599,7 +602,7 @@ async fn read_all(stream: Option<Box<dyn AsyncRead + Send + Unpin>>) -> Option<S
 
 fn verdict(vendor: Vendor, output: &str, code: Option<i32>) -> AccountStatus {
     let said = match vendor {
-        Vendor::Gemini => return AccountStatus::Unknown,
+        Vendor::Gemini | Vendor::Local => return AccountStatus::Unknown,
         Vendor::Claude => serde_json::from_str::<serde_json::Value>(output).ok().and_then(|v| v["loggedIn"].as_bool()),
         // ponytail: Codex documents only its exit code; the wording is matched for replays, which have none.
         Vendor::Codex => output.lines().map(str::trim).find_map(|l| {
@@ -653,7 +656,7 @@ mod tests {
     #[test]
     fn the_usage_session_starts_with_the_arguments_it_always_had() {
         let args = limits_args(&|_| None);
-        const SETTINGS: &str = "{\"disableAllHooks\":true,\"env\":{\"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK\":\"1\",\"CLAUDE_CODE_MAX_OUTPUT_TOKENS\":\"8000\",\"CLAUDE_CODE_MAX_RETRIES\":\"0\",\"CLAUDE_CODE_NONSTREAMING_TIMEOUT_RETRIES\":\"0\",\"DISABLE_COMPACT\":\"1\",\"DISABLE_PROMPT_CACHING\":\"1\"},\"permissions\":{\"deny\":[\"Edit(//**/.git/**)\",\"Read(~/.claude/**)\",\"Edit(~/.claude/**)\",\"Read(~/.codex/**)\",\"Edit(~/.codex/**)\",\"Read(~/.gemini/**)\",\"Edit(~/.gemini/**)\",\"Read(~/.ssh/**)\",\"Edit(~/.ssh/**)\",\"Read(~/.aws/**)\",\"Edit(~/.aws/**)\",\"Read(~/.docker/**)\",\"Edit(~/.docker/**)\",\"Read(~/.azure/**)\",\"Edit(~/.azure/**)\",\"Read(~/.kube/**)\",\"Edit(~/.kube/**)\",\"Read(~/.config/gh/**)\",\"Edit(~/.config/gh/**)\",\"Read(~/AppData/Roaming/GitHub CLI/**)\",\"Edit(~/AppData/Roaming/GitHub CLI/**)\",\"Read(~/.claude.json*)\",\"Edit(~/.claude.json*)\",\"Read(~/.git-credentials)\",\"Edit(~/.git-credentials)\",\"Read(~/.npmrc)\",\"Edit(~/.npmrc)\",\"Read(//**/*updater.key*)\",\"Edit(//**/*updater.key*)\",\"Edit(//**/decisions-kept.json)\",\"Edit(//**/faber-trust/**)\",\"Edit(//**/Faber-storage.json)\",\"Write(//**/Faber-storage.json)\",\"Edit(//**/taste.md)\",\"Edit(//**/lessons.md)\",\"Read(//**/faber-trust/own-mcp/**)\"]}}";
+        const SETTINGS: &str = "{\"disableAllHooks\":true,\"env\":{\"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK\":\"1\",\"CLAUDE_CODE_MAX_OUTPUT_TOKENS\":\"8000\",\"CLAUDE_CODE_MAX_RETRIES\":\"0\",\"CLAUDE_CODE_NONSTREAMING_TIMEOUT_RETRIES\":\"0\",\"DISABLE_COMPACT\":\"1\",\"DISABLE_PROMPT_CACHING\":\"1\"},\"permissions\":{\"deny\":[\"Edit(//**/.git/**)\",\"Read(~/.claude/**)\",\"Edit(~/.claude/**)\",\"Read(~/.codex/**)\",\"Edit(~/.codex/**)\",\"Read(~/.gemini/**)\",\"Edit(~/.gemini/**)\",\"Read(~/.ssh/**)\",\"Edit(~/.ssh/**)\",\"Read(~/.aws/**)\",\"Edit(~/.aws/**)\",\"Read(~/.docker/**)\",\"Edit(~/.docker/**)\",\"Read(~/.azure/**)\",\"Edit(~/.azure/**)\",\"Read(~/.kube/**)\",\"Edit(~/.kube/**)\",\"Read(~/.config/gh/**)\",\"Edit(~/.config/gh/**)\",\"Read(~/AppData/Roaming/GitHub CLI/**)\",\"Edit(~/AppData/Roaming/GitHub CLI/**)\",\"Read(~/.claude.json*)\",\"Edit(~/.claude.json*)\",\"Read(~/.git-credentials)\",\"Edit(~/.git-credentials)\",\"Read(~/.npmrc)\",\"Edit(~/.npmrc)\",\"Read(//**/*updater.key*)\",\"Edit(//**/*updater.key*)\",\"Edit(//**/decisions-kept.json)\",\"Edit(//**/faber-trust/**)\",\"Edit(//**/Faber-storage.json)\",\"Write(//**/Faber-storage.json)\",\"Edit(//**/local-models.json)\",\"Edit(//**/taste.md)\",\"Edit(//**/lessons.md)\",\"Read(//**/faber-trust/own-mcp/**)\"]}}";
         let expected: Vec<&str> = vec![
             "-p",
             "--input-format",

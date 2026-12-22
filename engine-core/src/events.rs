@@ -599,6 +599,14 @@ impl Session {
         self.tree = tree;
         self
     }
+    /// The same session, its container and its identity, whose commands go to `pass` first.
+    pub fn through(mut self, pass: impl Fn(SessionCommand) + Send + Sync + 'static) -> Self {
+        self.send = std::sync::Arc::new(pass);
+        self
+    }
+    pub fn command(&self, command: SessionCommand) {
+        (self.send)(command);
+    }
     /// The real owned container; several shared-server sessions return the same tree.
     pub fn owned_tree(&self) -> Option<crate::proc::OwnedTree> {
         self.tree.clone()

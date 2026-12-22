@@ -188,8 +188,8 @@ fn skills(list: &mut List, root: &Path, relative: &str, source: &'static str) {
             }
             let folder = entry.path();
             let manifest = scoped(&folder, Path::new("SKILL.md"));
-            let plugin =
-                list.vendor == Vendor::Claude && scoped(&folder, Path::new(".claude-plugin/plugin.json")).is_ok_and(|p| p.is_file());
+            let plugin = list.vendor.driver() == Vendor::Claude
+                && scoped(&folder, Path::new(".claude-plugin/plugin.json")).is_ok_and(|p| p.is_file());
             if manifest.as_ref().is_ok_and(|p| p.is_file()) || plugin {
                 list.rows.push(Row {
                     name,
@@ -336,7 +336,7 @@ pub fn inventory(data: &Path, home: Option<&Path>, project: Option<&Path>) -> Ve
 pub fn native_inventory(vendor: Vendor, home: Option<&Path>, project: Option<&Path>) -> List {
     let mut list = List { vendor, rows: Vec::new(), issues: Vec::new() };
     let roots: &[&str] = match vendor {
-        Vendor::Claude => &[".claude/skills"],
+        Vendor::Claude | Vendor::Local => &[".claude/skills"],
         Vendor::Codex => &[".agents/skills", ".codex/skills"],
         Vendor::Gemini => &[],
     };
@@ -344,7 +344,7 @@ pub fn native_inventory(vendor: Vendor, home: Option<&Path>, project: Option<&Pa
         for root in roots {
             skills(&mut list, home, root, "user");
         }
-        if vendor == Vendor::Claude {
+        if vendor.driver() == Vendor::Claude {
             plugins(&mut list, home, project);
         }
     } else {

@@ -725,6 +725,14 @@ fn bounded_section(head: &str, lines: &[String], max_bytes: usize) -> String {
     if added == 0 { String::new() } else { out }
 }
 
+/// The card's ask for the closing block, which a model on this PC was never taught.
+const CLOSING: &str = " End a task's closing message with the <|faber-wrap-up|> JSON block described in your Project instructions.";
+
+/// The start card for a model on this PC: asked for a block it cannot write, it leaves a broken one in its answer.
+pub fn card_on_this_pc(card: &str) -> String {
+    card.replacen(CLOSING, "", 1)
+}
+
 /// Formats checked facts and externally kept words; callers supply approval, never repository prose.
 pub fn card(facts: &Facts, kept: &[&str], taste: &[&str]) -> String {
     card_with_context(facts, kept, taste, None, &[])
@@ -951,6 +959,14 @@ mod tests {
             assert!(serde_json::from_str::<serde_json::Value>(content).is_err());
             assert!(serde_json::from_str::<PackageFields<'_>>(content).is_err());
         }
+    }
+
+    #[test]
+    fn a_model_on_this_pc_reads_no_ask_for_the_closing_block() {
+        let card = card(&Facts::default(), &["Keep it small"], &[]);
+        assert!(card.contains(CLOSING));
+        assert_eq!(card_on_this_pc(&card), card.replace(CLOSING, ""));
+        assert!(!card_on_this_pc(&card).contains("wrap-up") && card_on_this_pc(&card).contains("Keep it small"));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
-import { api, DEFAULT_EFFORT, type Effort, type Appearance, type Look, type ModelInfo, PERMISSION_MODES, type PermissionMode, type Profile, type Project, type ReasoningSummary, type Settings as Saved, type Vendor, type VendorUsage, type ReplyStyle, type WebSearch } from './api.ts';
+import { api, DEFAULT_EFFORT, type Effort, type Appearance, type LocalChoice, type Look, type ModelInfo, PERMISSION_MODES, type PermissionMode, type Profile, type Project, type ReasoningSummary, type Settings as Saved, type Vendor, type VendorUsage, type ReplyStyle, type WebSearch } from './api.ts';
 import { AccountsSection, ForgetLearned } from './Accounts.tsx';
 import { AppearanceSection } from './Appearance.tsx';
 import { Automatic } from './Automatic.tsx';
@@ -10,6 +10,7 @@ import { GlobalMemoryFold } from './GlobalMemory.tsx';
 import { Icon } from './Glyphs.tsx';
 import { LANGUAGES, t } from './i18n.ts';
 import { openShortcuts } from './Shortcuts.tsx';
+import { LocalModelsSection } from './LocalModels.tsx';
 import { ModelMenu } from './ModelMenu.tsx';
 import { availableChoice, effortsOf, modelOptions, vendorName } from './models.ts';
 import { ProjectsSection } from './ProjectSettings.tsx';
@@ -30,6 +31,7 @@ const GROUPS = [
     ['general', 'set.general', 'gear'],
     ['appearance', 'set.appearance', 'palette'],
     ['accounts', 'set.subscriptions', 'spark'],
+    ['local', 'set.nav.local', 'database'],
     ['access', 'set.nav.access', 'shield'],
     ['automatic', 'set.nav.automatic', 'wand'],
   ]],
@@ -77,6 +79,7 @@ interface Props {
   vendors: Vendor[];
   models?: ModelInfo[];
   antigravityModels?: ModelInfo[];
+  localModels?: LocalChoice[];
   quotas: Quotas;
   usage?: VendorUsage[];
   /** The projects Faber knows, each with its own settings. */
@@ -131,7 +134,7 @@ let lastSection: Section = 'general';
 export const forgetSection = (): void => { lastSection = 'general'; };
 
 export function Settings(props: Props) {
-  const defaultOptions = createMemo(() => modelOptions(props.vendors, props.models, props.antigravityModels));
+  const defaultOptions = createMemo(() => modelOptions(props.vendors, props.models, props.antigravityModels, props.localModels));
   const defaultChoice = () => availableChoice(defaultOptions(), props.saved.defaultModel);
   // The effort a new conversation starts with is the one the default model's choice already carries; Auto picks its own.
   const defaultEfforts = () => {
@@ -556,6 +559,7 @@ export function Settings(props: Props) {
               <Group title={t('set.group.ai')}><ChatFolder {...props} /></Group>
             </Show>
           </Match>
+          <Match when={section() === 'local'}><LocalModelsSection /></Match>
           <Match when={section() === 'voice'}>
             <VoiceSettings saved={props.saved} onSave={save} onError={props.onError} />
           </Match>

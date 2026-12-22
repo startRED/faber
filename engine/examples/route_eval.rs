@@ -170,7 +170,7 @@ impl Router {
                     sink,
                 )
             }
-            Vendor::Claude => {
+            Vendor::Claude | Vendor::Local => {
                 let cli = self.claude.as_ref()?;
                 let launch = ClaudeLaunch {
                     faber: false,

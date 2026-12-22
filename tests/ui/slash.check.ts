@@ -38,6 +38,7 @@ check('slash: App uses each AI\'s own or last list, refreshes on announcements a
     claude: [{ vendor: 'claude', name: 'review', skill: false }],
     codex: [{ vendor: 'codex', name: 'review-notes', skill: true }],
     gemini: [],
+    local: [],
   };
   api.open = async () => conversation;
   api.state = async () => initial;

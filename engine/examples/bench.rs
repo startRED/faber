@@ -92,7 +92,7 @@ impl Options {
             if number.is_finite() && number > 0.0 { Ok(number) } else { Err(format!("{name} takes a positive finite number").into()) }
         };
         let (default_model, default_effort) = match plain {
-            Vendor::Gemini => unreachable!("the bench takes only Claude and Codex"),
+            Vendor::Gemini | Vendor::Local => unreachable!("the bench takes only Claude and Codex"),
             Vendor::Claude => ("claude-sonnet-5-6", "medium"),
             Vendor::Codex => ("gpt-6.1-sol", "medium"),
         };
@@ -307,7 +307,7 @@ fn not_run(side: Side, why: String) -> SideResult {
 async fn run_plain(options: &Options, cli: &Cli, request: &Request, work: &Work, allowance: f64) -> SideResult {
     let started = Instant::now();
     let cmd: Vec<String> = match options.plain {
-        Vendor::Gemini => unreachable!("the bench takes only Claude and Codex"),
+        Vendor::Gemini | Vendor::Local => unreachable!("the bench takes only Claude and Codex"),
         Vendor::Claude => args(&[
             "-p",
             "--output-format",
@@ -344,7 +344,7 @@ async fn run_plain(options: &Options, cli: &Cli, request: &Request, work: &Work,
     };
     let secs = started.elapsed().as_secs_f64();
     let parsed = match options.plain {
-        Vendor::Gemini => unreachable!("the bench takes only Claude and Codex"),
+        Vendor::Gemini | Vendor::Local => unreachable!("the bench takes only Claude and Codex"),
         Vendor::Claude => pure::parse_claude_result(&run.stdout),
         Vendor::Codex => pure::parse_codex_events(&run.stdout),
     };
@@ -780,7 +780,7 @@ mod judge_tests {
             assert!(cmd.contains(&profile.model.to_string()));
             assert!(cmd.contains(&if vendor == Vendor::Claude { "--no-session-persistence" } else { "--ephemeral" }.to_string()));
             let stdout = match vendor {
-                Vendor::Gemini => unreachable!("the bench takes only Claude and Codex"),
+                Vendor::Gemini | Vendor::Local => unreachable!("the bench takes only Claude and Codex"),
                 Vendor::Claude => {
                     r#"{"type":"result","subtype":"success","result":"{\"winner\":\"B\"}","total_cost_usd":0.2,"usage":{"input_tokens":100,"output_tokens":5,"cache_read_input_tokens":20,"cache_creation_input_tokens":0}}"#
                 }
@@ -898,7 +898,7 @@ fn judge_args(vendor: Vendor, model: &str, effort: &str, allowance: f64) -> Vec<
 fn judge_result(vendor: Vendor, model: &str, run: &Finished) -> Judged {
     let none = |note: String| Judged { verdict: None, usage: Usage::default(), cost_usd: None, note: Some(note) };
     let parsed = match vendor {
-        Vendor::Gemini => unreachable!("the bench takes only Claude and Codex"),
+        Vendor::Gemini | Vendor::Local => unreachable!("the bench takes only Claude and Codex"),
         Vendor::Claude => pure::parse_claude_result(&run.stdout),
         Vendor::Codex => pure::parse_codex_events(&run.stdout).map(|mut out| {
             pure::price_codex(&mut out, model, |input, output, read, write| {

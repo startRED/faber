@@ -208,15 +208,15 @@ impl Trailer {
     /// Return visible words and, only for a final top-level trailer, its JSON or a parse error.
     pub fn finish(&mut self, prefix: &str) -> (String, Option<Result<Value, String>>) {
         self.candidate = false;
-        let pending = std::mem::take(&mut self.pending);
-        let mut chosen = None;
+        let mut pending = std::mem::take(&mut self.pending);
+        let mut marks = vec![];
         for (at, _) in pending.match_indices(TRAILER_OPEN) {
             let before = format!("{prefix}{}", &pending[..at]);
             if (before.is_empty() || before.ends_with('\n')) && !inside_fence(&before) {
-                chosen = Some(at);
+                marks.push(at);
             }
         }
-        let Some(at) = chosen else {
+        let Some(&last) = marks.last() else {
             // A truncated marker is machine syntax, not part of the answer.
             return if !pending.is_empty() && TRAILER_OPEN.starts_with(&pending) && pending.starts_with("<|") {
                 (String::new(), None)
@@ -224,13 +224,29 @@ impl Trailer {
                 (pending, None)
             };
         };
+        // A small model may close the block with the opening mark again: with nothing after it, the mark before opens the block.
+        let (mut at, mut closed_again) = (last, false);
+        if marks.len() > 1 && pending[last + TRAILER_OPEN.len()..].trim().is_empty() {
+            at = marks[marks.len() - 2];
+            pending.truncate(last);
+            closed_again = !pending[at..].contains(TRAILER_CLOSE);
+            if closed_again {
+                pending.push_str(TRAILER_CLOSE);
+            }
+        }
         let tail = &pending[at + TRAILER_OPEN.len()..];
         let body = tail.strip_prefix("\r\n").or_else(|| tail.strip_prefix('\n')).unwrap_or(tail);
+        // Words between the marks are the answer itself, never a broken block: only the marks go.
+        let words = !body.trim_start().is_empty() && !["{", "```"].iter().any(|block| body.trim_start().starts_with(block));
         let Some(end) = body.find(TRAILER_CLOSE) else {
-            return (pending[..at].to_string(), Some(Err("missing closing delimiter".into())));
+            let kept = if words { body } else { "" };
+            return (format!("{}{kept}", &pending[..at]), Some(Err("missing closing delimiter".into())));
         };
         let trailing = &body[end + TRAILER_CLOSE.len()..];
         let value = serde_json::from_str(body[..end].trim()).map_err(|e| e.to_string());
+        if value.is_err() && (closed_again || words) {
+            return (format!("{}{}{trailing}", &pending[..at], &body[..end]), Some(value));
+        }
         if value.is_err() && !trailing.trim().is_empty() {
             return (pending, None);
         }
@@ -1372,6 +1388,26 @@ mod tests {
             let (rest, payload) = parser.finish(&prefix);
             assert_eq!(format!("{prefix}{rest}"), "Words.\n\nMore words.");
             assert!(wrap_up(&payload.unwrap().unwrap()).is_ok());
+        }
+    }
+
+    /// Found with a real model on this PC on 2026-12-22: the whole block stayed on the screen.
+    #[test]
+    fn a_block_closed_with_its_opening_mark_leaves_the_answer() {
+        let json = "{\"outcome\":\"blocked\",\"did\":\"Tried\",\"result\":\"Waiting\"}";
+        for (block, kept, valid) in [
+            (format!("<|faber-wrap-up|>\n{json}\n<|faber-wrap-up|>"), "", true),
+            (format!("<|faber-wrap-up|>\n{json}\n<|/faber-wrap-up|>\n<|faber-wrap-up|>\n"), "\n", true),
+            (format!("<|faber-wrap-up|>\n{json}\n<|/faber-wrap-up|>\nWait.\n<|faber-wrap-up|>"), "\nWait.\n", true),
+            ("<|faber-wrap-up|>\nAll good\n<|faber-wrap-up|>".to_string(), "All good\n", false),
+            ("<|faber-wrap-up|>\nAll good\n<|/faber-wrap-up|>".to_string(), "All good\n", false),
+            ("<|faber-wrap-up|>\n`parse()` is fixed".to_string(), "`parse()` is fixed", false),
+        ] {
+            let mut parser = Trailer::default();
+            let prefix = parser.feed(&format!("Words.\n{block}"));
+            let (rest, payload) = parser.finish(&prefix);
+            assert_eq!(format!("{prefix}{rest}"), format!("Words.\n{kept}"), "{block}");
+            assert_eq!(payload.unwrap().is_ok_and(|input| wrap_up(&input).is_ok()), valid, "{block}");
         }
     }
 

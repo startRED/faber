@@ -96,6 +96,7 @@ export function heldKey(e: AppEvent): string | undefined {
     case 'background':
     case 'usage':
     case 'list':
+    case 'localModel':
       return e.type;
     default:
       return undefined;

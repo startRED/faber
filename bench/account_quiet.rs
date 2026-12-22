@@ -49,7 +49,7 @@ impl Accounts {
             let lag = match vendor {
                 Vendor::Claude => LAG_CLAUDE,
                 Vendor::Codex => LAG_CODEX,
-                Vendor::Gemini => continue,
+                Vendor::Gemini | Vendor::Local => continue,
             };
             account.quiet.own_work_ended(now, lag);
             account.next = now + lag;
@@ -82,7 +82,7 @@ impl Accounts {
                 }
                 let spawn = status_spawner(*vendor, cli, proc::real_spawner());
                 let events = match vendor {
-                    Vendor::Gemini => continue,
+                    Vendor::Gemini | Vendor::Local => continue,
                     Vendor::Claude => match claude_usage(
                         cli,
                         &spawn,

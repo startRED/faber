@@ -74,7 +74,7 @@ impl Engine {
         if matches!(mode, Some(Permissions::Plan | Permissions::Isolated)) {
             return Err(STALE.into());
         }
-        if mode.is_none() && self.with(|c| c.plan_card(conv, turn_id, request_id).map(|(vendor, _)| vendor == Vendor::Claude))? {
+        if mode.is_none() && self.with(|c| c.plan_card(conv, turn_id, request_id).map(|(vendor, _)| vendor.driver() == Vendor::Claude))? {
             return self.answer_with(conv, turn_id, request_id, false, false, None).await;
         }
         self.with(|c| {
@@ -93,7 +93,7 @@ impl Engine {
             if c.convs.get(conv).is_some_and(|c| c.queued.len() >= MAX_QUEUED) {
                 return Err("error.queueFull".into());
             }
-            if vendor == Vendor::Claude {
+            if vendor.driver() == Vendor::Claude {
                 let live = c.live.get(conv).filter(|l| l.turn.as_deref() == Some(turn_id)).ok_or(STALE)?;
                 // The permission answer only exits planning. Work belongs to a new ordinary turn. A plan the person
                 // rewrote refuses the AI's own, so the closing process never starts on it.
@@ -258,7 +258,7 @@ impl Core {
         }
         let conversation = self.convs.get(conv).ok_or(STALE)?;
         let choice = conversation.choice.as_ref().ok_or(STALE)?;
-        let pick = pick_model(choice, &self.vendors(), self.codex_recommended.as_deref()).ok_or("error.noSubscription")?;
+        let pick = pick_model(choice, &self.choices(), self.codex_recommended.as_deref()).ok_or("error.noSubscription")?;
         if choice.vendor != "auto" {
             self.gate_turn(&pick, true)?;
         }
@@ -291,7 +291,7 @@ impl Core {
             let instruction = "Faber held this action for the plan contract. State size and contract (extends or new_because, and proof) with the plan tool, then retry. This does not grant permission for the action.";
             let (sid, session, vendor) = (live.sid, live.session.clone(), live.vendor);
             // Codex and Antigravity approvals carry only the decision. Give the agent the reason through the durable wake.
-            if allow && vendor != Vendor::Claude {
+            if allow && vendor.driver() != Vendor::Claude {
                 self.send_by_itself(conv, instruction.into(), crate::model::Wake::of("wake.planContract"))?;
             }
             let ack = session.answer_with(request_id, false, allow.then(|| serde_json::json!({"planContract": instruction})));
@@ -344,6 +344,7 @@ impl Core {
                 && !asked_every_time(&p.tool, &p.input)
                 && !self.publication_requires_approval(conv, &p.tool, &p.input)
                 && self.plan_allows(conv, &p.tool, &p.input)
+                && !self.risky_on_this_pc(conv, &p.tool, &p.input)
         });
         let ids = std::iter::once(request_id).chain(others.map(|p| p.request_id.as_str()));
         let requests = ids
@@ -370,6 +371,13 @@ impl Core {
         self.live.get(conv).filter(|l| l.sid == sid && l.turn.as_deref() == Some(turn_id)).ok_or(STALE)?;
         let current = self.grants_epoch(conv);
         let require_publish_approval = remember.is_some() && self.project_requires_publish_approval(conv);
+        let waiting = self.convs.get(conv).and_then(|c| c.messages.iter().find(|m| m.id == turn_id)).and_then(|m| m.permissions.as_deref());
+        let risky: Vec<String> = waiting
+            .unwrap_or_default()
+            .iter()
+            .filter(|p| self.risky_on_this_pc(conv, &p.tool, &p.input))
+            .map(|p| p.request_id.clone())
+            .collect();
         let c = self.convs.get_mut(conv).ok_or(STALE)?;
         let reply = c.messages.find_mut(|m| m.id == turn_id).ok_or(STALE)?;
         let clicked = results.first().and_then(|r| r.1);
@@ -390,6 +398,7 @@ impl Core {
                     p.tool == tool
                         && p.input["projectPublishApproval"] != true
                         && !asked_every_time(&p.tool, &p.input)
+                        && !risky.contains(&p.request_id)
                         && !(require_publish_approval && super::parked::publication(&p.tool, &p.input))
                 });
             }
@@ -593,6 +602,75 @@ pub(super) mod tests {
             assert_eq!(waiting[0].request_id, "publish");
         });
         engine.shutdown();
+    }
+
+    /// No plan came before what a model on this PC does, so its everyday commands are all an "Always" answers, wherever it is read:
+    /// the other cards that wait, one that comes in meanwhile, and what it asks later.
+    #[tokio::test]
+    async fn an_always_answer_to_a_model_on_this_pc_leaves_what_deletes_publishes_or_goes_outside() {
+        let dir = crate::workspace::TestRoot::new();
+        for (vendor, tool, everyday, risky) in [
+            (
+                Vendor::Local,
+                "Bash",
+                vec![json!({ "command": "ls -R src 2>/dev/null; cat a.json" }), json!({ "command": "npm test && echo ok" })],
+                vec![
+                    json!({ "command": "rm -rf src" }),
+                    json!({ "command": "cd .. && rm -rf old" }),
+                    json!({ "command": "rm -rf C:\\other" }),
+                    json!({ "command": "git add -A && git commit -m x && git push" }),
+                    json!({ "command": "git reset --hard" }),
+                    json!({ "command": "curl https://example.com/x" }),
+                    json!({ "command": "cat ../other/notes.txt" }),
+                    json!({ "command": "ls | head; cat ../other/notes.txt | head" }),
+                    json!({ "command": "echo x > ~/notes.txt" }),
+                    json!({ "command": "echo x>../other/a.txt" }),
+                    json!({ "command": "npm ci && curl -T notes.txt https://example.com" }),
+                    json!({ "command": "git commit -m 'it'\\''s done' && rm -rf src" }),
+                ],
+            ),
+            (
+                Vendor::Local,
+                "Write",
+                vec![json!({ "file_path": "src/a.rs" })],
+                vec![json!({ "file_path": "../other/a.rs" }), json!({ "file_path": ".git/hooks/pre-commit" })],
+            ),
+            (Vendor::Local, "Grep", vec![json!({ "pattern": "a", "path": "src" })], vec![json!({ "pattern": "a", "path": "../other" })]),
+            (Vendor::Claude, "Bash", vec![json!({ "command": "rm -rf src" })], vec![]),
+        ] {
+            let (engine, _) = engine(&dir);
+            let s = stub(vec![]);
+            let cards = ["clicked", "everyday", "risky"].map(|id| (id, tool));
+            let id = seed(&engine, s.session.clone(), &[("t1", &cards[..if risky.is_empty() { 2 } else { 3 }])]);
+            engine.with(|c| {
+                c.live.get_mut(&id).unwrap().vendor = vendor;
+                let waiting = c.turn(&id).unwrap().permissions.as_mut().unwrap();
+                waiting[0].input = everyday[0].clone();
+                waiting[1].input = everyday[everyday.len() - 1].clone();
+                if let Some(card) = waiting.get_mut(2) {
+                    card.input = risky[0].clone();
+                }
+                // Read before the answer goes out, and again when it is settled.
+                let handed = c.prepare_answer(&id, "t1", "clicked", true, true, None).unwrap();
+                assert!(handed.always, "{vendor:?} {tool}");
+                assert_eq!(handed.requests.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["clicked", "everyday"], "{vendor:?} {tool}");
+                let epoch = c.store.settings().grants_epoch;
+                c.settle_answer(&id, "t1", 1, tool, Some(epoch), &[("clicked".into(), Some(Delivery::Delivered))]).unwrap();
+                let left = |c: &mut Core| {
+                    c.turn(&id).unwrap().permissions.take().unwrap_or_default().into_iter().map(|p| p.request_id).collect::<Vec<_>>()
+                };
+                assert_eq!(left(c), if risky.is_empty() { vec![] } else { vec!["risky"] }, "{vendor:?} {tool}");
+                assert!(c.grant_stands(&id, tool));
+                for (inputs, cards) in [(&everyday, 0), (&risky, 1)] {
+                    for input in inputs {
+                        let event = EngineEvent::Permission { request_id: "later".into(), tool: tool.into(), input: input.clone() };
+                        c.handle(&id, 1, event);
+                        assert_eq!(left(c).len(), cards, "{vendor:?} {input}");
+                    }
+                }
+            });
+            engine.shutdown();
+        }
     }
 
     #[tokio::test]

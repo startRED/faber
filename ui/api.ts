@@ -3,7 +3,8 @@ import { invoke, listen } from './shell.ts';
 // The shapes the engine sends (engine-core/src/model.rs).
 export interface HookPreview { file: string; event: string; command: string; length: number; unreadable: boolean }
 
-export type Vendor = 'claude' | 'codex' | 'gemini';
+/** `local` is the model on this PC (R622), which only the person picks. */
+export type Vendor = 'claude' | 'codex' | 'gemini' | 'local';
 
 /**
  * The shell's view of the update. The first three phases belong to the install at open: looking, downloading (with a whole
@@ -1016,7 +1017,9 @@ export interface AppState {
   projects: Project[];
   // Absent in an older engine's state: no groups.
   groups?: ChatGroup[];
+  /** The accounts Auto may use; the models on this PC come apart, in `localModels`. */
   vendors: Vendor[];
+  localModels?: LocalChoice[];
   settings: Settings;
   look: Look;
   models: ModelInfo[];
@@ -1028,6 +1031,49 @@ export interface AppState {
   quotas: QuotaReading[];
   usage?: VendorUsage[];
   version: string;
+}
+
+export interface LocalChoice { id: string; name: string }
+/** One model file and how it runs (`engine-store/src/local_models.rs`); a missing number is the engine's own choice. */
+export interface LocalModel extends LocalChoice {
+  file: string;
+  context: number;
+  parallel: number;
+  idleMinutes: number;
+  thinking?: number | null;
+  gpuLayers?: number | null;
+  cpuExperts?: number | null;
+  threads?: number | null;
+  batch?: number | null;
+  cacheK?: string | null;
+  cacheV?: string | null;
+  checkpoints?: number | null;
+  draft?: number | null;
+  temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  minP?: number | null;
+  repeatPenalty?: number | null;
+  extra: string;
+}
+export interface LocalStatus {
+  id: string;
+  state: 'loading' | 'ready' | 'reading' | 'writing' | 'off' | 'failed';
+  /** From 0 to 1, while it reads. */
+  progress?: number;
+  /** Tokens a second. */
+  speed?: number;
+  /** The end of the engine's log, when it stopped by itself. */
+  detail?: string;
+}
+export interface LocalModelsView {
+  models: LocalModel[];
+  /** Model files on this PC that are not on the list. */
+  found: string[];
+  chosen?: string | null;
+  engine?: string | null;
+  driver: boolean;
+  status?: LocalStatus | null;
 }
 
 export interface StorageChoice {
@@ -1355,6 +1401,7 @@ export type AppEvent =
   | ({ type: 'running' } & RunningList)
   | { type: 'usage'; vendors: VendorUsage[] }
   | { type: 'settings'; settings: Settings }
+  | { type: 'localModel'; status: LocalStatus }
   | { type: 'list' }
   | { type: 'context'; conversationId: string; context?: ContextFill }
   | { type: 'contextParts'; conversationId: string; parts: ContextPart[] }
@@ -1799,6 +1846,14 @@ export const api = {
   setMcpServer: (projectId: string, name: string, enabled: boolean) => invoke<void>('set_mcp_server', { projectId, name, enabled }),
   ownMcpServers: (projectId?: string) => invoke<OwnServer[]>('own_mcp_servers', { projectId }),
   saveOwnMcpServer: (server: OwnServerDraft, edit: boolean) => invoke<void>('save_own_mcp_server', { server, edit }),
+  localModels: () => invoke<LocalModelsView>('local_models'),
+  /** Adds a model file; without a path the person picks one, and picking none answers null. */
+  addLocalModel: (path?: string) => invoke<{ model: LocalModel; imported: boolean } | null>('add_local_model', { path }),
+  saveLocalModel: (model: LocalModel) => invoke<void>('save_local_model', { model }),
+  removeLocalModel: (id: string) => invoke<void>('remove_local_model', { id }),
+  /** Picks the engine program, or with `found` goes back to the one found on this PC. */
+  chooseLocalEngine: (found: boolean) => invoke<boolean>('choose_local_engine', { found }),
+  stopLocalModel: () => invoke<void>('stop_local_model'),
   removeOwnMcpServer: (name: string) => invoke<void>('remove_own_mcp_server', { name }),
   updateStatus: () => invoke<UpdateStatus>('update_status'),
   /** The first frame is painted: the shell may show the window (it stays hidden until then). */

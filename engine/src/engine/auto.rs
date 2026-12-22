@@ -97,7 +97,7 @@ impl Engine {
     /// The person changed a conversation's model chip: the engine's stored choice is the one source of truth, so every later
     /// turn uses it, the ones Faber starts by itself too. A turn under way keeps the model it started on.
     pub fn set_choice(&self, id: &str, choice: Choice) -> Result<(), String> {
-        if choice.vendor != "auto" && Vendor::ALL.iter().all(|v| v.name() != choice.vendor) {
+        if choice.vendor != "auto" && Vendor::named(&choice.vendor).is_none() {
             return Err("error.noSubscription".into());
         }
         self.with(|c| {
@@ -161,9 +161,17 @@ impl Core {
         let vendors = if choice.vendor == "auto" {
             self.routing_vendors(None).into_iter().filter(|v| *v != Vendor::Gemini || !publish_protected).collect()
         } else {
-            self.vendors()
+            self.choices()
         };
         pick_model(choice, &vendors, self.codex_recommended.as_deref())
+    }
+
+    /// Why nobody can take a turn asked with `choice`.
+    pub(super) fn nobody_answers(&self, choice: &Choice, publish_protected: bool) -> &'static str {
+        if Vendor::named(&choice.vendor) == Some(Vendor::Local) {
+            return self.local_missing(choice.model.as_deref());
+        }
+        self.no_auto_vendor_error(publish_protected && choice.vendor == "auto")
     }
 
     pub(super) fn no_auto_vendor_error(&self, publish_protected: bool) -> &'static str {
@@ -198,7 +206,7 @@ impl Core {
         if c.messages.is_empty() {
             return Some(None);
         }
-        let before = same_as_before(c, self.live.get(id)).filter(|p| {
+        let before = auto_before(c, self.live.get(id)).filter(|p| {
             self.opts.clis.contains_key(&p.vendor)
                 && (p.vendor != Vendor::Gemini || (!self.project_requires_publish_approval(id) && self.auto_antigravity_ready(Some(id))))
         })?;
@@ -281,6 +289,10 @@ impl Core {
     }
 
     fn quota_allows(&self, vendor: Vendor, family: Option<&str>, purpose: Purpose, approved: bool) -> Result<(), Why> {
+        // The person's own PC: no plan, no window and nothing billed.
+        if vendor == Vendor::Local {
+            return Ok(());
+        }
         if vendor == Vendor::Gemini && purpose == (Purpose::UserTurn { by_hand: false }) && self.ledger.gemini.plan_seen_at.is_none() {
             return Err(Why::Billing);
         }
@@ -790,7 +802,7 @@ impl Core {
         let (cwd, instructions) = (self.opts.data_dir.clone(), Some(instructions.to_string()));
         let (model, effort) = (Some(model.to_string()), Some(effort.to_string()));
         let session = match vendor {
-            Vendor::Gemini => return None,
+            Vendor::Gemini | Vendor::Local => return None,
             Vendor::Codex => self.open_codex(
                 Area::Chat,
                 false,

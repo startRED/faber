@@ -105,12 +105,45 @@ impl Core {
         }
     }
 
+    /// What an action asks of the plan, which only a project has. A model on this PC has no tool to state one with, so nothing waits
+    /// for it: what it asks goes to the person's card.
     fn boundary_demand(&self, conv: &str, tool: &str, input: &serde_json::Value) -> (crate::model::PlanSize, Option<&'static str>) {
+        if self.leads_on_this_pc(conv) || self.convs.get(conv).is_none_or(|c| c.area != Area::Project) {
+            return (crate::model::PlanSize::Small, None);
+        }
+        self.boundary(conv, tool, input)
+    }
+
+    fn leads_on_this_pc(&self, conv: &str) -> bool {
+        self.live.get(conv).is_some_and(|l| l.vendor == Vendor::Local)
+    }
+
+    /// An action of a model on this PC that "Always allow" does not answer, because no plan came before it: a command that deletes,
+    /// rewrites history, publishes or goes online, a file outside the folder, a change to `.git`, sign-ins or Faber's own data.
+    /// Read from the command's words like the card's (`parked::reach`): what a script it runs does is not looked into.
+    pub(super) fn risky_on_this_pc(&self, conv: &str, tool: &str, input: &serde_json::Value) -> bool {
+        if !self.leads_on_this_pc(conv) {
+            return false;
+        }
+        let reason = self.boundary(conv, tool, input).1;
+        let root = self.convs.get(conv).and_then(|c| self.cwd_of(c).ok()).unwrap_or_default();
+        let (reaches, mut places) =
+            if ["Bash", "PowerShell", "command"].contains(&tool) { super::parked::reach(tool, input) } else { (false, vec![]) };
+        places.extend(["file_path", "path", "notebook_path"].iter().filter_map(|key| input[*key].as_str()).map(str::to_string));
+        reaches
+            || places.iter().any(|place| crate::permissions::leaves_folder(&root.to_string_lossy(), place))
+            || matches!(reason, Some("credentials" | "data" | "outside" | "publish" | "delete"))
+            || reason.is_some() && ["Write", "Edit", "MultiEdit", "NotebookEdit"].contains(&tool)
+    }
+
+    fn boundary(&self, conv: &str, tool: &str, input: &serde_json::Value) -> (crate::model::PlanSize, Option<&'static str>) {
         use crate::model::PlanSize;
-        let Some(c) = self.convs.get(conv).filter(|c| c.area == Area::Project) else { return (PlanSize::Small, None) };
+        let Some(c) = self.convs.get(conv) else { return (PlanSize::Small, None) };
         let Ok(cwd) = self.cwd_of(c) else {
             return (PlanSize::Risky, Some("unknown"));
         };
+        // A chat's own folder may lie in Faber's data, as a copy does.
+        let own_folder = c.copy.is_some() || c.area == Area::Chat;
         let Some(cwd) = cwd.to_str() else {
             return (PlanSize::Risky, Some("unknown"));
         };
@@ -118,7 +151,7 @@ impl Core {
         let credentials =
             crate::permissions::relocated_credentials(&|key| std::env::var(key).ok()).into_iter().map(|(p, _)| p).collect::<Vec<_>>();
         let classify = |tool: &str, input: &serde_json::Value| {
-            crate::permissions::plan_boundary(cwd, cwd, &roots, &credentials, c.copy.is_some(), tool, input, false)
+            crate::permissions::plan_boundary(cwd, cwd, &roots, &credentials, own_folder, tool, input, false)
         };
         let demand = classify(tool, input);
         if matches!(demand, (PlanSize::Risky, Some("credentials" | "data" | "unknown"))) {

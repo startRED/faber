@@ -69,11 +69,12 @@ impl Core {
         let named = self.automatic(crate::automations::Automation::Title);
         let Some(pending) = self.titles.get_mut(id).filter(|p| !p.asked) else { return };
         pending.asked = true;
-        let Some(c) = self
-            .convs
-            .get(id)
-            .filter(|c| ok && named && c.title == pending.expected && c.messages.get(1).is_some_and(|m| m.status == Some(Status::Done)))
-        else {
+        let Some(c) = self.convs.get(id).filter(|c| {
+            ok && named
+                && !c.on_this_pc()
+                && c.title == pending.expected
+                && c.messages.get(1).is_some_and(|m| m.status == Some(Status::Done))
+        }) else {
             self.titles.remove(id);
             return;
         };

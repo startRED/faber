@@ -91,7 +91,9 @@ impl Core {
         // counted against, since it never grows beyond it.
         let point = (vendor == Vendor::Claude && self.claude_flags.autocompact)
             .then(|| model.as_deref().and_then(crate::claude::autocompact_tokens))
-            .flatten();
+            .flatten()
+            // A model on this PC has the room its settings gave it.
+            .or_else(|| self.live.get(conv).and_then(|l| l.tuning.local.as_ref()).map(|run| u64::from(run.context)));
         let Some(c) = self.convs.get_mut(conv) else { return };
         c.reported = (used.or(c.reported.0), window.or(c.reported.1));
         let window = match (point, c.reported.1) {
@@ -142,7 +144,7 @@ impl Core {
         }
         if after.is_some() {
             self.note_context(conv, vendor, after, None);
-        } else if vendor == Vendor::Claude
+        } else if vendor.driver() == Vendor::Claude
             && let Some(c) = self.convs.get_mut(conv)
             && c.context.take().is_some()
         {
@@ -276,7 +278,7 @@ impl Core {
     /// The person opened the context meter: Claude Code is asked what fills the context, part by part (no turn, no
     /// process started for it). False when nobody can answer: no running Claude Code process for this conversation.
     pub(super) fn ask_context_parts(&self, conv: &str) -> bool {
-        match self.live.get(conv).filter(|l| l.vendor == Vendor::Claude) {
+        match self.live.get(conv).filter(|l| l.vendor.driver() == Vendor::Claude) {
             Some(l) => {
                 l.session.context_usage();
                 true
@@ -385,7 +387,9 @@ impl Core {
             t.since += gap;
         }
         let took = now - t.since;
-        if took >= DEADLINE && !std::mem::replace(&mut t.cut, true) {
+        // A model on this PC reads the whole conversation again at its own speed, up to an hour or more on a long one (R622).
+        let local = self.live.get(conv).is_some_and(|l| l.vendor == Vendor::Local);
+        if took >= if local { 8.0 * DEADLINE } else { DEADLINE } && !std::mem::replace(&mut t.cut, true) {
             // Its plan stays: the end the CLI reports is a compaction that failed (`compaction_ended`), so the context is
             // the one before, and the queue and Keep going go on from there.
             if let Some(l) = self.live.get(conv) {

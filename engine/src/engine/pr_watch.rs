@@ -352,14 +352,17 @@ impl Core {
             return Some("reason.project.paused");
         }
         let choice = c.choice.clone().unwrap_or(Choice { vendor: "auto".into(), model: None, effort: None });
-        let fallback = pick_model(&choice, &self.vendors(), self.codex_recommended.as_deref());
+        let fallback = pick_model(&choice, &self.choices(), self.codex_recommended.as_deref());
         // The vendor `send` will use: the one picked by hand, or under Auto the one the conversation runs on.
         let pick = if choice.vendor == "auto" {
-            same_as_before(c, self.live.get(conv)).filter(|p| self.opts.clis.contains_key(&p.vendor)).or(fallback)
+            auto_before(c, self.live.get(conv)).filter(|p| self.opts.clis.contains_key(&p.vendor)).or(fallback)
         } else {
             fallback
         };
         let Some(pick) = pick else { return Some("error.noSubscription") };
+        if pick.vendor == Vendor::Local {
+            return None;
+        }
         let now = self.secs();
         let family = pick.model.as_deref().and_then(family_of);
         // Over 90% in a window of the vendor or of the model's family: the person decides how to spend the rest.

@@ -80,6 +80,8 @@ pub fn default_model(vendor: Vendor, recommended: Option<&str>, listed: &[String
             .unwrap_or_default()
             .into(),
         Vendor::Gemini => "gemini-helium".into(),
+        // The person's choice always names the saved model; an empty name is refused at the start.
+        Vendor::Local => String::new(),
     }
 }
 
@@ -109,7 +111,7 @@ pub fn pick_model(choice: &Choice, available: &[Vendor], codex_recommended: Opti
         pace: None,
     };
     if choice.vendor != "auto" {
-        let vendor = Vendor::ALL.into_iter().find(|v| v.name() == choice.vendor)?;
+        let vendor = Vendor::named(&choice.vendor)?;
         return available.contains(&vendor).then(|| {
             let model = choice.model.as_deref().map(|model| pinned(vendor, model));
             let mut chosen = pick(vendor, model, "reason.chosen");

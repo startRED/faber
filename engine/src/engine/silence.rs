@@ -67,6 +67,16 @@ enum Wait<'a> {
 }
 
 impl Core {
+    /// The model on this PC says what it is doing: the replies that wait for it are not silent.
+    pub(super) fn local_heard(&mut self) {
+        let now = self.secs();
+        for (conv, heard) in &mut self.heard {
+            if self.live.get(conv).is_some_and(|l| l.vendor == Vendor::Local) {
+                heard.at = now;
+            }
+        }
+    }
+
     /// A reply started on the live process: its silence counts from now, and the check looks while it runs.
     pub(super) fn listen(&mut self, conv: &str) {
         let Some((turn, sid)) = self.live.get(conv).and_then(|l| Some((l.turn.clone()?, l.sid))) else { return };
@@ -181,6 +191,7 @@ impl Core {
         self.heard.retain(|conv, h| live.get(conv).is_some_and(|l| l.sid == h.sid && l.turn.as_ref() == Some(&h.turn)));
         // Off, a quiet reply is never stopped: the screen only says how long it has been quiet.
         let stops = self.automatic(crate::automations::Automation::Watch);
+        let on_this_pc = |conv: &String| self.live.get(conv).is_some_and(|l| l.vendor == Vendor::Local);
         let mut looked = vec![];
         for (conv, h) in &self.heard {
             if h.cut {
@@ -195,7 +206,9 @@ impl Core {
                     let limit = if command { crate::stuck::QUIET_COMMAND } else { crate::stuck::QUIET };
                     Look::Quiet((quiet >= limit).then(|| (quiet / 60.0) as u32))
                 }
-                None if stops && quiet >= BOUND => Look::Cut,
+                // A model on this PC answers after many minutes of reading; its engine's log counts as words (`local_heard`), so
+                // only one that is stuck stays quiet this long (R622).
+                None if stops && quiet >= if on_this_pc(conv) { 2.0 * BOUND } else { BOUND } => Look::Cut,
                 Some(Wait::ClaudeSearch(_)) | None => Look::Quiet((quiet >= crate::stuck::QUIET).then(|| (quiet / 60.0) as u32)),
             };
             looked.push((conv.clone(), next));
@@ -459,6 +472,20 @@ mod tests {
         say(&engine, &id, EngineEvent::Error { message: "error.cli.interruptTimeout".into(), fatal: true });
         let m = last(&engine, &id);
         assert_eq!((m.status, m.error.as_deref()), (Some(Status::Error), Some("reason.silent")));
+        engine.shutdown();
+    }
+
+    /// A model on this PC reads for minutes: its engine's log counts as words, and only one that is stuck is stopped (R622).
+    #[tokio::test]
+    async fn a_model_on_this_pc_gets_twice_the_silence_and_its_log_starts_the_count_again() {
+        let (engine, id, n, clock, _dir) = running();
+        engine.with(|c| c.live.get_mut(&id).unwrap().vendor = Vendor::Local);
+        walk(&engine, &clock, 2.0 * BOUND - 1.0);
+        engine.with(|c| c.local_heard());
+        walk(&engine, &clock, 4.0 * BOUND - 2.0);
+        assert_eq!(stops(&n), 0, "it was reading");
+        walk(&engine, &clock, 4.0 * BOUND);
+        assert_eq!(stops(&n), 1, "nothing for half an hour: stuck");
         engine.shutdown();
     }
 

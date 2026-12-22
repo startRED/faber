@@ -49,7 +49,8 @@ import { Grip } from './Grip.tsx';
 import { createWindowWidth, dockable, fit, isWide, type Kind, limitsOf, paneUsual, savedWidths, SIDE, STAGE_ROOMY, widthClass } from './layout.ts';
 import { Mark } from './Mark.tsx';
 import { isFirstInstall, newestId, NOTES, type Note, whatsNew } from './notes.ts';
-import { autoDecision, availableChoice, modelOptions, noteProfiles, vendorName } from './models.ts';
+import { setLocalStatus } from './local-model.ts';
+import { autoDecision, availableChoice, modelOptions, noteLocal, noteProfiles, vendorName } from './models.ts';
 import { animateDetails, animateList, keepForExit, leaveColumn, sentMessage, swapping, watchMotion } from './motion.ts';
 import { Palette } from './Palette.tsx';
 import { Shortcuts, shortcutsOpen } from './Shortcuts.tsx';
@@ -1332,6 +1333,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         setState((s) => ({ ...s, usage: e.vendors }));
       }
       if (e.type === 'settings') setState((s) => ({ ...s, settings: e.settings }));
+      if (e.type === 'localModel') setLocalStatus(e.status);
       if (e.type === 'message' && e.message.role === 'assistant') {
         const row = state().conversations.find((c) => c.id === e.conversationId && c.startedBy === current()?.id);
         if (row) {
@@ -1639,7 +1641,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     const saved = choice();
     if (!current()?.messages.length || !saved || saved.vendor === 'auto' || picked().vendor !== 'auto') return undefined;
     const listed = saved.vendor === 'codex' ? !!state().models?.length : true;
-    return state().vendors.includes(saved.vendor) && listed ? saved.model : undefined;
+    return (saved.vendor === 'local' || state().vendors.includes(saved.vendor)) && listed ? saved.model : undefined;
   });
   let toldAuto = '';
   createEffect(() => {
@@ -1915,8 +1917,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
 
   // The Claude models this conversation's replies came from: they give the menu rows their versions.
-  const options = createMemo(() => (lang(), modelOptions(state().vendors, state().models, state().antigravityModels)));
+  const options = createMemo(() => (lang(), modelOptions(state().vendors, state().models, state().antigravityModels, state().localModels)));
   createEffect(() => noteProfiles(state().profiles));
+  createEffect(() => noteLocal(state().localModels));
   const project = () => state().projects.find((p) => p.id === projectId());
   // Faber's checks of the last reply (R146), and a compaction, keep the conversation at work: what is written waits for them, and Stop ends them.
   const engineBusy = () => {
@@ -2629,6 +2632,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               vendors={state().vendors}
               models={state().models}
               antigravityModels={state().antigravityModels}
+              localModels={state().localModels}
               quotas={quotas()}
               usage={state().usage ?? []}
               projects={state().projects}

@@ -78,14 +78,14 @@ fn project_file(root: &Path, relative: &str, home: Option<&Path>) -> Option<Path
 /// `read` is injected so the no-home-read guarantee can be checked without opening anybody's CLI setup.
 pub fn project_names_with(root: &Path, vendor: Vendor, home: Option<&Path>, read: &dyn Fn(&Path) -> Option<String>) -> BTreeSet<String> {
     let relative = match vendor {
-        Vendor::Claude => ".mcp.json",
+        Vendor::Claude | Vendor::Local => ".mcp.json",
         Vendor::Codex => ".codex/config.toml",
         Vendor::Gemini => ".agents/mcp_config.json",
     };
     let Some(path) = project_file(root, relative, home) else { return BTreeSet::new() };
     let Some(text) = read(&path) else { return BTreeSet::new() };
     match vendor {
-        Vendor::Claude | Vendor::Gemini => {
+        Vendor::Claude | Vendor::Gemini | Vendor::Local => {
             #[derive(serde::Deserialize)]
             struct Names {
                 #[serde(rename = "mcpServers", default)]

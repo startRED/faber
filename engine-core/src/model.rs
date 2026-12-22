@@ -13,9 +13,13 @@ pub enum Vendor {
     Codex,
     /// Antigravity, through its `agy` CLI; the stored id stays `gemini`.
     Gemini,
+    /// A model file on this PC (R622). It has no CLI, account or quota of its own: `driver` runs it. Only the person picks
+    /// it: Auto, reviews and helpers choose among `ALL`.
+    Local,
 }
 
 impl Vendor {
+    /// The vendors with an account.
     pub const ALL: [Vendor; 3] = [Vendor::Claude, Vendor::Codex, Vendor::Gemini];
     /// The vendors Faber can discover and start. Account availability is checked separately.
     pub const RUNNABLE: [Vendor; 3] = Self::ALL;
@@ -25,7 +29,18 @@ impl Vendor {
             Vendor::Claude => "claude",
             Vendor::Codex => "codex",
             Vendor::Gemini => "gemini",
+            Vendor::Local => "local",
         }
+    }
+
+    /// The one a stored choice names: an account's, or the model on this PC.
+    pub fn named(name: &str) -> Option<Vendor> {
+        Self::ALL.into_iter().chain([Vendor::Local]).find(|v| v.name() == name)
+    }
+
+    /// Whose CLI runs its sessions, and so whose protocol, flags and files they use.
+    pub fn driver(self) -> Vendor {
+        if self == Vendor::Local { Vendor::Claude } else { self }
     }
 }
 
@@ -1506,6 +1521,17 @@ pub struct QueuedTurn {
 }
 
 impl Conversation {
+    /// Its last answer came from the model on this PC: Faber sends no line of it to another AI by itself (R622).
+    pub fn on_this_pc(&self) -> bool {
+        self.messages.iter().rev().find_map(|m| m.vendor) == Some(Vendor::Local)
+    }
+
+    /// The only catalog skills a session of it may get, when not all: those its lead handed over, and none on a model on
+    /// this PC, which reads each one at a home PC's speed before its first word.
+    pub fn only_skills(&self, vendor: Vendor) -> Option<Vec<String>> {
+        (vendor == Vendor::Local || !self.delegated_skills.is_empty()).then(|| self.delegated_skills.clone())
+    }
+
     /// Holds the person's waiting messages: none of them goes until the person sends it.
     pub fn hold_queue(&mut self) -> bool {
         let mut held = false;
@@ -2586,6 +2612,14 @@ pub fn clean_reply_style_text(text: &str) -> String {
         .collect()
 }
 
+/// The server a session on this PC's own model talks to, the room the model has and the name the person gave it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LocalRun {
+    pub port: u16,
+    pub context: u32,
+    pub name: String,
+}
+
 /// What a launch takes from the settings besides the mode. Never reaches a project role.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Tuning {
@@ -2610,6 +2644,9 @@ pub struct Tuning {
     /// Not a setting: the session's folder has no file that runs by itself, or the person trusted the ones it has, so Claude
     /// Code loads the project's own settings, rules, commands, skills and agents. Set by the engine at each start.
     pub project_settings: bool,
+    /// Not a setting: the model on this PC that answers (R622), set by the engine when its server is up. A launch that has
+    /// one is short, since a home PC reads the instructions at tens of tokens a second.
+    pub local: Option<LocalRun>,
     pub bench_persona_off: bool,
     pub bench_review_off: bool,
     pub bench_creative_off: bool,

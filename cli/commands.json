@@ -3558,7 +3558,7 @@
     },
     "kind": "write",
     "reach": "ask",
-    "about": "Open a panel on the person's screen to show them something: a Settings section (`general`, `projects`, `appearance`, `accounts`, `access`, `browser`, `notifications`, `privacy`) or the Catalog (`catalog`). It changes nothing; the window decides how to open it."
+    "about": "Open a panel on the person's screen to show them something: a Settings section (`general`, `projects`, `appearance`, `accounts`, `local`, `access`, `browser`, `notifications`, `privacy`) or the Catalog (`catalog`). It changes nothing; the window decides how to open it."
   },
   {
     "name": "forget_recent",
@@ -5182,6 +5182,121 @@
     },
     "kind": "write",
     "reach": "person"
+  },
+  {
+    "name": "local_models",
+    "args": [],
+    "inputSchema": {
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "kind": "read",
+    "reach": "person",
+    "about": "The models on this PC: the ones saved with their settings, the files found here, the engine and what it is doing."
+  },
+  {
+    "name": "add_local_model",
+    "args": [
+      [
+        "path",
+        "Option<String>"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Add a model file: one already found on this PC, or, without `path`, the one the person picks. Its LM Studio settings come along."
+  },
+  {
+    "name": "save_local_model",
+    "args": [
+      [
+        "model",
+        "faber_engine::local_models::LocalModel"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "model": {
+          "description": "faber_engine::local_models::LocalModel JSON value",
+          "type": "object"
+        }
+      },
+      "required": [
+        "model"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Save a model's name and settings; they apply from the next message."
+  },
+  {
+    "name": "remove_local_model",
+    "args": [
+      [
+        "id",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Take a model off the list. Its file stays on the disk."
+  },
+  {
+    "name": "choose_local_engine",
+    "args": [
+      [
+        "found",
+        "bool"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "found": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "found"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Pick the engine program, or with `found` go back to the one found on this PC. False when the person picked none."
+  },
+  {
+    "name": "stop_local_model",
+    "args": [],
+    "inputSchema": {
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Free the memory the model holds now; the next message loads it again."
   },
   {
     "name": "dictation_status",

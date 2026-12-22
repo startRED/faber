@@ -18,7 +18,7 @@ interface ConversationModels {
   checkAccounts?: () => void;
 }
 
-const VENDORS: Vendor[] = ['claude', 'codex', 'gemini'];
+const VENDORS: Vendor[] = ['claude', 'codex', 'gemini', 'local'];
 
 export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?: boolean; modelOnlyLabel?: string; conversation?: ConversationModels; onChoice: (choice: Choice) => void }) {
   const id = createUniqueId();
@@ -61,7 +61,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
     const ran = r.model.split('[')[0]!;
     return c.vendor !== r.vendor || (!!c.model && c.model !== ran && c.model !== ran.split('-')[1]) || (!!c.effort && !!r.effort && c.effort !== r.effort);
   };
-  const unavailable = (vendor: Vendor): 'setup.notInstalled' | 'setup.signedOut' | undefined => !props.conversation?.vendors.includes(vendor) ? 'setup.notInstalled'
+  const unavailable = (vendor: Vendor): 'setup.notInstalled' | 'setup.signedOut' | undefined => vendor === 'local' ? undefined : !props.conversation?.vendors.includes(vendor) ? 'setup.notInstalled'
     : props.conversation.accounts?.[vendor] === 'signedOut' ? 'setup.signedOut' : undefined;
   const show = () => {
     if (props.disabled) return;
@@ -207,7 +207,8 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
               onClick={() => { setQuery(''); setGroup('auto'); }}>
               {autoMark()}<span>{t('model.autoShort')}<small>{t('model.faberChooses')}</small></span>
             </button>
-            <For each={VENDORS}>{(vendor) => <button type="button" class={`model-group model-option ${vendor}`} aria-pressed={group() === vendor && !query().trim()}
+            {/* Accounts stay listed when missing, to be connected; a model on this PC shows once one is added in Settings. */}
+            <For each={VENDORS.filter((vendor) => vendor !== 'local' || groups().includes('local'))}>{(vendor) => <button type="button" class={`model-group model-option ${vendor}`} aria-pressed={group() === vendor && !query().trim()}
               onClick={() => {
                 if (unavailable(vendor)) {
                   trigger.focus();

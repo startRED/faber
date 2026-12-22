@@ -60,13 +60,13 @@ impl NativePoint {
         if !id(&self.session) {
             return false;
         }
-        match vendor {
+        match vendor.driver() {
             Vendor::Claude => {
                 uuid::Uuid::parse_str(&self.session).is_ok()
                     && self.cursor.entry.as_deref().is_some_and(|entry| uuid::Uuid::parse_str(entry).is_ok())
             }
             Vendor::Codex => self.cursor.turn.as_deref().is_some_and(id),
-            Vendor::Gemini => false,
+            Vendor::Gemini | Vendor::Local => false,
         }
     }
 }

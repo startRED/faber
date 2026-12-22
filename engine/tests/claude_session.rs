@@ -910,13 +910,14 @@ fn rule_6_every_result_subtype_and_terminal_reason_becomes_a_reason_key_and_neve
 const CREDENTIAL_DENIES: [&str; 5] =
     ["Read(~/.claude/**)", "Read(~/.codex/**)", "Read(~/.ssh/**)", "Read(~/.gemini/**)", "Read(~/.claude.json*)"];
 /// What Full access keeps closed (R564): the AI tools' own sign-in files and changes to Faber's approval records.
-const SIGN_IN_DENIES: [&str; 6] = [
+const SIGN_IN_DENIES: [&str; 7] = [
     "Read(~/.claude/.credentials.json)",
     "Read(~/.claude.json*)",
     "Read(~/.codex/auth.json)",
     "Read(~/.gemini/oauth_creds.json)",
     "Edit(~/.codex/auth.json)",
     "Edit(//**/decisions-kept.json)",
+    "Edit(//**/local-models.json)",
 ];
 
 /// The settings JSON of a launch: where the deny rules travel (the command line would split a rule at its spaces).

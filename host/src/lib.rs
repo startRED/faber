@@ -549,6 +549,11 @@ impl Host {
             if command == "send" && matches!(caller, Caller::Agent { .. }) {
                 return Err(Failure::key("error.session.useSession"));
             }
+            if let Caller::Agent { conversation: Some(id) } = caller
+                && (Self::kind(command) == Some(Kind::StartsTurn) || command == "tell_helper")
+            {
+                self.engine.may_set_others_to_work(id).map_err(|why| Failure::with("error.session.refused", why))?;
+            }
             if let Err(key) = reach::check(caller, command, reach, &args, |id| self.family_of(id)) {
                 let mut allowed = false;
                 let mut request = None;

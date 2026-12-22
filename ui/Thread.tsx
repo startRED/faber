@@ -53,6 +53,7 @@ import { localMedia, mediaSession, ReplyGallery, ReplyMedia, ReplyMediaContext, 
 import { replyAddress, replyHostBlocked, type ReplyWebOptions } from './ReplyWebMedia.tsx';
 import { canSpeak, speaking, stopSpeech, toggleSpeech } from './speech.ts';
 import { catalogName, bytes, compact, duration, failureText, fromEngine, lang, money, t } from './i18n.ts';
+import { localWaitLine } from './local-model.ts';
 import { prettyModel, vendorName, type Option } from './models.ts';
 import { animateList, keepForExit, sentMessage } from './motion.ts';
 import { rowKey } from './optimistic.ts';
@@ -827,6 +828,8 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
   };
   const liveLine = () => {
     if (!working() || choosing() || waiting().length || m().waitUntil || shownLive()) return '';
+    const loading = m().vendor === 'local' && localWaitLine(m().model);
+    if (loading) return loading;
     if (m().openingSession && !m().text && !m().thinking && !tools().length) return t('feedback.openingSession');
     const headline = thinking().findLast((part) => part.title)?.text;
     return nowLine()?.trim() || [t('activity.thinkingNow'), headline && middle(headline)].filter(Boolean).join(' ');
@@ -1167,9 +1170,12 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
               </button>
             )}
           </Show>
-          <button type="button" class="iconbtn" title={t('answer.terminalHint')} aria-label={t('answer.terminal')} onClick={() => void api.openTerminal(props.conversationId)}>
-            <Icon name="terminal" small />
-          </button>
+          {/* Only these two programs can take a conversation of Faber's up again in a window of their own. */}
+          <Show when={m().vendor !== 'local' && m().vendor !== 'gemini'}>
+            <button type="button" class="iconbtn" title={t('answer.terminalHint')} aria-label={t('answer.terminal')} onClick={() => void api.openTerminal(props.conversationId)}>
+              <Icon name="terminal" small />
+            </button>
+          </Show>
           {/* Code nothing checked: the model that wrote it is asked to check it before anything runs again on a stronger
               one. Like "Look around", it only starts the box, and only under the newest answer. */}
           <Show when={props.last && props.onReply && m().selfCheck}>

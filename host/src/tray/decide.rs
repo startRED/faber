@@ -330,7 +330,8 @@ pub fn stopped_text(texts: &ShellTexts, title: &str, why: &str, ai: Option<Vendo
         Some(Vendor::Claude) => "Claude",
         Some(Vendor::Codex) => "Codex",
         Some(Vendor::Gemini) => "Antigravity",
-        None => "AI",
+        // The model on this PC has no plan to stop at.
+        Some(Vendor::Local) | None => "AI",
     };
     fill(&fill(&template, "title", if title.is_empty() { "Faber" } else { title }), "ai", ai)
 }

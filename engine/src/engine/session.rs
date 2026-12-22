@@ -24,6 +24,15 @@ pub struct NewSession {
 }
 
 impl Engine {
+    /// Refused to a model on this PC: whatever makes another AI work goes through its helper tool, with the person's own words.
+    pub fn may_set_others_to_work(&self, by: &str) -> Result<(), &'static str> {
+        self.with(|c| {
+            // Something it left running can ask long after its reply.
+            c.load(by);
+            c.only_helpers(by)
+        })
+    }
+
     /// Starts a conversation of the project `by` works in, linked to it. Gives the new id.
     pub fn session_start(&self, by: &str, new: NewSession) -> Result<String, String> {
         self.with(|c| c.session_start(by, new))

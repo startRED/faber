@@ -950,7 +950,7 @@ check('R140: every mode has a name, a line and, for the three new ones, details,
 
 // ---- the calm grammar (calm screens, delivery 2) ----
 
-const SECTION_IDS = ['set.general', 'set.appearance', 'set.subscriptions', 'set.nav.access', 'set.nav.automatic', 'set.nav.browser', 'set.nav.terminal', 'set.projects', 'set.voice', 'set.nav.notifications', 'set.privacy', 'set.nav.about'] as const;
+const SECTION_IDS = ['set.general', 'set.appearance', 'set.subscriptions', 'set.nav.local', 'set.nav.access', 'set.nav.automatic', 'set.nav.browser', 'set.nav.terminal', 'set.projects', 'set.voice', 'set.nav.notifications', 'set.privacy', 'set.nav.about'] as const;
 // The cards of the AIs are one compact row each; the usage and notes open from View account.
 const viewAccounts = (host: HTMLElement) => host.querySelectorAll<HTMLButtonElement>('.acct-head button[aria-expanded]').forEach((b) => b.click());
 const navButton = (host: HTMLElement, key: (typeof SECTION_IDS)[number]) => [...host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].find((b) => b.textContent!.includes(en[key]))!;
@@ -963,7 +963,7 @@ check('settings: the list of sections is the boards\' (6-20 to 6-25), and the ve
   try {
     const items = [...view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].slice(1).map((b) => b.textContent!.trim());
     const expected: string[] = SECTION_IDS.map((key) => en[key]);
-    expected.splice(10, 0, en['set.nav.shortcuts']);
+    expected.splice(11, 0, en['set.nav.shortcuts']);
     deepEqual(items, expected);
     ok(!items.includes(en['area.catalog']), 'the Catalog is the sidebar\'s, not a section of Settings');
     // The icons of the boards: gear, palette, spark, shield, wand; globe, terminal, branch, mic; bell, keyboard, lock, box.

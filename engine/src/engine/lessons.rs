@@ -503,7 +503,7 @@ impl Core {
             return;
         }
         // The lessons there already are stay counted; only learning new ones by itself stops.
-        if !self.automatic(crate::automations::Automation::Lessons) {
+        if !self.automatic(crate::automations::Automation::Lessons) || self.convs.get(conv).is_some_and(|c| c.on_this_pc()) {
             return;
         }
         #[cfg(test)]

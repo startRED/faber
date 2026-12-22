@@ -86,7 +86,7 @@ fn draws_apps(launch: &ClaudeLaunch) -> bool {
 
 /// The person's own agent draws with `show_view`.
 fn draws(launch: &ClaudeLaunch) -> bool {
-    crate::show_view::offered(launch.instructions.is_some(), launch.helper)
+    launch.tuning.local.is_none() && crate::show_view::offered(launch.instructions.is_some(), launch.helper)
 }
 
 /// The subagents' models of a project's own agent; no other session sets them.
@@ -109,6 +109,10 @@ pub fn offers_servers(_area: Area, permissions: Permissions) -> bool {
 // integrations' tools when needed: without it every definition went into the first request (233k tokens on a PC with three
 // servers, 14k with it; docs/history/research/2026-10-22/benchmark-light.md).
 const CHAT_TOOLS: &str = "Read,Write,Edit,Glob,Grep,Bash,WebSearch,WebFetch,AskUserQuestion";
+
+/// All a model on this PC is given (R622), in Chat and in Projects: each definition is read at a home PC's speed before the
+/// first word. No web search: the one built in runs on its maker's servers.
+const LOCAL_TOOLS: &str = "Read,Write,Edit,Glob,Grep,Bash,WebFetch";
 
 /// A quick question on the side (R250) reads, searches and lists, and nothing else.
 pub const ASIDE_TOOLS: &str = "Read,Grep,Glob";
@@ -179,12 +183,18 @@ pub fn tool_deny(var: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
 /// Faber's approval records may be read but never changed (`permissions::FABER_RECORDS`); an Edit rule covers Write too.
 /// The person's own MCP servers are under them and may not be read either: they hold keys.
 fn record_rules() -> Vec<String> {
-    let [kept, trust, storage] = crate::permissions::FABER_RECORDS;
-    [format!("Edit(//**/{kept})"), format!("Edit(//**/{trust}/**)"), format!("Edit(//**/{storage})"), format!("Write(//**/{storage})")]
-        .into_iter()
-        .chain(crate::permissions::ENGINE_NOTES.map(|name| format!("Edit(//**/{name})")))
-        .chain([format!("Read(//**/{}/**)", crate::own_servers::FOLDER)])
-        .collect()
+    let [kept, trust, storage, models] = crate::permissions::FABER_RECORDS;
+    [
+        format!("Edit(//**/{kept})"),
+        format!("Edit(//**/{trust}/**)"),
+        format!("Edit(//**/{storage})"),
+        format!("Write(//**/{storage})"),
+        format!("Edit(//**/{models})"),
+    ]
+    .into_iter()
+    .chain(crate::permissions::ENGINE_NOTES.map(|name| format!("Edit(//**/{name})")))
+    .chain([format!("Read(//**/{}/**)", crate::own_servers::FOLDER)])
+    .collect()
 }
 
 /// The AI tools' own sign-in files: their names inside a sign-in folder, and where they sit when nothing moved them.
@@ -232,7 +242,10 @@ fn web_allowed(web: WebSearch) -> Option<&'static str> {
 
 /// Claude Code loads Faber's own guide as a plugin where Projects load the catalog's, when its CLI takes a plugin folder.
 fn guide_plugin_loaded(launch: &ClaudeLaunch) -> bool {
-    launch.area == Area::Project && offers_tools(launch.area, launch.permissions) && launch.flags.plugin_dir
+    launch.tuning.local.is_none()
+        && launch.area == Area::Project
+        && offers_tools(launch.area, launch.permissions)
+        && launch.flags.plugin_dir
 }
 
 /// Only Faber's original guide and original skills are readable without a card.
@@ -299,9 +312,14 @@ pub fn autocompact_tokens(model: &str) -> Option<u64> {
 
 /// Which settings files a session of the person's loads. A project's own bring its commands, skills and agents, and with them
 /// whatever its settings run: a headless run skips Claude Code's trust prompt, so the engine asks for that trust itself and
-/// until then only the person's own load (R598), with the project's written instructions as text.
+/// until then only the person's own load (R598), with the project's written instructions as text. A model on this PC loads
+/// none: the person's plugins and hooks were chosen for another AI, and their settings may name another address to answer.
 fn setting_sources(launch: &ClaudeLaunch) -> &'static str {
-    if launch.area == Area::Project && launch.tuning.project_settings { "user,project,local" } else { "user" }
+    match launch.area {
+        _ if launch.tuning.local.is_some() => "",
+        Area::Project if launch.tuning.project_settings => "user,project,local",
+        _ => "user",
+    }
 }
 
 /// Arguments for one long-lived Claude Code process that takes many turns over stdin.
@@ -363,18 +381,22 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         args.extend(claude_exposure_args());
     } else {
         let mut settings = json!({});
-        if launch.area == Area::Chat {
+        let local = launch.tuning.local.is_some();
+        if launch.area == Area::Chat || local {
             args.extend([
                 "--tools".into(),
                 format!(
-                    "{CHAT_TOOLS}{}",
+                    "{}{}",
+                    if local { LOCAL_TOOLS } else { CHAT_TOOLS },
                     match launch.permissions {
                         Permissions::Plan => ",ExitPlanMode",
-                        Permissions::FullAccess => ",ToolSearch",
+                        Permissions::FullAccess if !local => ",ToolSearch",
                         _ => "",
                     }
                 ),
             ]);
+        }
+        if launch.area == Area::Chat {
             match launch.permissions {
                 mode if mode.guarded() => {
                     args.push("--strict-mcp-config".into());
@@ -437,7 +459,7 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
                 }
                 // Restricted mode refuses bypassPermissions. Chat disables customizations with safe mode and
                 // keeps its lean tools/MCP setup, with the same host policy and sandbox as Projects.
-                args.extend(["--setting-sources".into(), "user".into()]);
+                args.extend(["--setting-sources".into(), if local { "" } else { "user" }.into()]);
                 args.extend(["--permission-mode".into(), "bypassPermissions".into()]);
                 settings["permissions"] = json!({ "blockReadsOutsideWorkingDirectories": true, "deny": tool_deny(&env),
                     "ask": ["Read(//**)", "Edit(//**)", "Bash", "PowerShell", "*"] });
@@ -497,7 +519,7 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         }
         let hooks_off = match launch.permissions {
             Permissions::Isolated => true,
-            Permissions::FullAccess => false,
+            Permissions::FullAccess => local,
             _ => launch.area == Area::Project && !launch.user_hooks,
         };
         if hooks_off {
@@ -505,8 +527,12 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         }
         // A folder's `.claude/scheduled_tasks.json` starts requests by itself, whatever the setting sources say: with those out,
         // so is the scheduler. It comes back with them, when the person trusted the file (`crate::project_settings`).
-        if setting_sources(launch) == "user" {
+        if !setting_sources(launch).contains("project") {
             settings["env"]["CLAUDE_CODE_DISABLE_CRON"] = "1".into();
+        }
+        // Only what Faber hands over: the definitions of the person's other integrations would fill a small context.
+        if local && !args.iter().any(|a| a == "--strict-mcp-config") {
+            args.push("--strict-mcp-config".into());
         }
         // Undocumented: without it the CLI does not advertise the MCP Apps extension to the servers. Probe it on every
         // CLI update (docs/design/mcp-apps.md).
@@ -525,8 +551,14 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
     }
     if launch.instructions.is_none() && !aside {
         let mut words = String::new();
-        if !launch.tuning.bench_persona_off {
-            let input = PersonaInput { name: launch.user_name.as_deref(), tuning: &launch.tuning, research: launch.research };
+        let input = PersonaInput { name: launch.user_name.as_deref(), tuning: &launch.tuning, research: launch.research };
+        if launch.tuning.local.is_some() {
+            words = crate::persona::local(&input, launch.area == Area::Project, launch.helper == crate::helper::Helper::Offers);
+            if let Some(card) = tools.start_card.as_ref().filter(|_| launch.area == Area::Project) {
+                words.push_str("\n\n");
+                words.push_str(card);
+            }
+        } else if !launch.tuning.bench_persona_off {
             words = persona_with(&input, draws(launch));
             if launch.area == Area::Project {
                 let helps = matches!(launch.helper, crate::helper::Helper::Is | crate::helper::Helper::Reviewer);
@@ -548,20 +580,22 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
                     words.push_str(crate::persona::LEADS);
                 }
             }
-            if let Some(instructions) = &launch.group_instructions {
-                words.push_str("\n\nThe person's instructions for this chat group:\n");
-                words.push_str(instructions);
-            }
         } else if launch.area == Area::Project
             && let Some(card) = &tools.start_card
         {
             words.push_str(card);
         }
+        if let Some(instructions) = &launch.group_instructions
+            && !launch.tuning.bench_persona_off
+        {
+            words.push_str("\n\nThe person's instructions for this chat group:\n");
+            words.push_str(instructions);
+        }
         // The project's written instructions, while its own sources stay out: with them the CLI reads the files itself.
         if let Some(rules) = &tools.project_instructions
             && launch.area == Area::Project
             && launch.permissions != Permissions::Isolated
-            && setting_sources(launch) == "user"
+            && !setting_sources(launch).contains("project")
         {
             // The two flags together need 2.1.283; `--autocompact` came later, so a CLI that lists it takes both.
             if launch.flags.autocompact {
@@ -572,7 +606,9 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         }
         // Catalog context travels in the current user turn: resumed CLIs can retain the original system prompt.
         if !words.is_empty() {
-            args.extend(["--append-system-prompt".into(), words]);
+            // On this PC Faber's words stand alone, without the CLI's own ahead of them.
+            let flag = if launch.tuning.local.is_some() { "--system-prompt" } else { "--append-system-prompt" };
+            args.extend([flag.into(), words]);
         }
         // R161: Faber's own MCP server, answered by this driver over stdio, holds the helper tool and the browser.
         // The catalog's servers join it in the same config, where Faber offers its tools.
@@ -628,10 +664,15 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
     let effort = launch.effort.clone().filter(|e| !e.is_empty()).unwrap_or_else(|| EFFORT.into());
     // Side questions keep the CLI default, and an older CLI that does not list the flag would refuse to start with it.
     let compacts = launch.flags.autocompact && launch.instructions.is_none() && !aside;
-    if let Some(window) = compacts.then(|| autocompact_window(&model)).flatten() {
+    let local = launch.tuning.local.is_some();
+    if let Some(window) = compacts.then(|| autocompact_window(&model)).flatten().filter(|_| !local) {
         args.extend(["--autocompact".into(), window]);
     }
-    args.extend(["--model".into(), model, "--effort".into(), effort]);
+    args.extend(["--model".into(), model]);
+    // How long a model on this PC thinks is its own setting (`LocalModel::thinking`).
+    if !local {
+        args.extend(["--effort".into(), effort]);
+    }
     if let Some(resume) = &launch.resume {
         args.extend(["--resume".into(), resume.clone()]);
     }
@@ -883,6 +924,7 @@ const QUIET: &[&str] = &[
     "system/task_summary",
     "system/task_updated",
     "system/thinking_tokens",
+    "system/ui_invalidate",
 ];
 
 /// A finished turn. `usage` describes the main response only, while `modelUsage` adds the sub-model work of the same turn
@@ -2456,6 +2498,13 @@ mod allow_tests {
             .await
             .expect("the command's output must not keep a retired session open indefinitely");
         }
+    }
+
+    #[test]
+    fn a_call_to_redraw_a_plugins_own_screen_is_no_step_and_a_kind_without_a_name_still_is() {
+        let said = |subtype: &str| parse_claude_message(&json!({ "type": "system", "subtype": subtype, "event": "ui.render" }));
+        assert!(said("ui_invalidate").is_empty());
+        assert_eq!(said("something_new").len(), 1);
     }
 
     #[test]

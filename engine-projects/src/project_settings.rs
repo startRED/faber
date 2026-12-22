@@ -141,7 +141,7 @@ pub fn found(folder: &Path, home: Option<&Path>) -> Found {
 /// What this CLI alone would load.
 pub fn found_by(vendor: Vendor, folder: &Path, home: Option<&Path>) -> Found {
     match vendor {
-        Vendor::Claude => found(folder, home).into_iter().filter(|(name, _)| reader(name) == vendor).collect(),
+        Vendor::Claude | Vendor::Local => found(folder, home).into_iter().filter(|(name, _)| reader(name) == Vendor::Claude).collect(),
         Vendor::Codex => found_of(folder, home, &[CODEX]),
         Vendor::Gemini => found_of(folder, home, &AGENTS),
     }

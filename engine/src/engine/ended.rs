@@ -192,7 +192,8 @@ impl Core {
                 && !c.queue_waits()
                 && !c.compacting
                 && matches!(result_kind(c), Some(EndKind::Done | EndKind::Unconcluded))
-                && c.messages.last().is_some_and(|m| m.status == Some(Status::Done))
+                // A model on this PC knows neither the closing block nor how Faber keeps its notes.
+                && c.messages.last().is_some_and(|m| m.status == Some(Status::Done) && m.vendor != Some(Vendor::Local))
                 && conclusion_wake_left(c)
         })
     }

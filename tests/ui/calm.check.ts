@@ -80,6 +80,17 @@ check('calm: the answer header has Copy and More, and its footer has three icon 
   }
 });
 
+check('calm: only an answer whose program can take the conversation up offers its terminal', () => {
+  for (const [vendor, offered] of [['claude', true], ['codex', true], ['gemini', false], ['local', false]] as const) {
+    const view = thread([question, answer({ vendor })], {}, 660);
+    try {
+      equal(!!view.root.querySelector(`button[aria-label="${t('answer.terminal')}"]`), offered, vendor);
+    } finally {
+      view.close();
+    }
+  }
+});
+
 check('calm: a retry says which model it goes to, the one the composer has, in its tooltip and in the right-click menu', () => {
   useLanguage('en');
   const calls: Array<[string, string, Choice | undefined]> = [];

@@ -32,7 +32,7 @@ export interface Card {
   error?: { message: string; detail?: string };
 }
 
-export const OFFICIAL_PAGES: Record<Vendor, string> = {
+export const OFFICIAL_PAGES: Record<Exclude<Vendor, 'local'>, string> = {
   claude: 'https://docs.anthropic.com/en/docs/agents-and-tools/claude-code/overview',
   codex: 'https://github.com/openai/codex',
   gemini: 'https://antigravity.google/docs/cli/install',

@@ -64,6 +64,101 @@ fn schema() -> Value {
     })
 }
 
+/// The AIs a model on this PC may ask for by name, when the person did.
+const NAMED: [(&str, Vendor, &str); 6] = [
+    ("haiku", Vendor::Claude, "-haiku-"),
+    ("sonnet", Vendor::Claude, "-sonnet-"),
+    ("opus", Vendor::Claude, "-opus-"),
+    ("fable", Vendor::Claude, "-fable-"),
+    ("codex", Vendor::Codex, ""),
+    ("antigravity", Vendor::Gemini, ""),
+];
+
+/// What else people call them.
+const ALSO_NAMED: [(&str, Vendor, &str); 5] = [
+    ("claude", Vendor::Claude, ""),
+    ("chatgpt", Vendor::Codex, ""),
+    ("gpt", Vendor::Codex, ""),
+    ("openai", Vendor::Codex, ""),
+    ("gemini", Vendor::Gemini, ""),
+];
+
+/// Whether `text` has `name` as a word of its own, with or without a version joined to it. A file, a folder, an address or a
+/// name in code that has it (`CLAUDE.md`, `src/openai/`, `OPENAI_API_KEY`) names no AI; `haiku/sonnet` names two.
+fn says(text: &str, name: &str) -> bool {
+    let is = |word: &str, name: &str| word.trim_end_matches(|c: char| c.is_ascii_digit()).eq_ignore_ascii_case(name);
+    let words = |piece: &str| piece.split(|c: char| !c.is_alphanumeric() && c != '_').map(str::to_string).collect::<Vec<_>>();
+    let known = |part: &str| words(part).iter().any(|word| NAMED.into_iter().chain(ALSO_NAMED).any(|(name, ..)| is(word, name)));
+    let file = |piece: &str| {
+        piece.contains('\\')
+            || piece.split('.').skip(1).any(|after| after.starts_with(char::is_alphabetic))
+            || piece.contains('/') && !piece.split('/').all(known)
+    };
+    text.split_whitespace().filter(|piece| !file(piece)).flat_map(words).any(|word| is(&word, name))
+}
+
+/// The AI a piece names, as its maker and the part of the model's id that tells it apart. A model on this PC may name only one
+/// the person did in `asked`: a piece one AI refused is not for it to carry to the next. A maker's name alone stands for any of
+/// its models.
+pub fn named(input: &Value, asked: &str) -> Result<Option<(Vendor, &'static str)>, &'static str> {
+    let Some(name) = input["model"].as_str().map(str::trim).filter(|name| !name.is_empty()) else { return Ok(None) };
+    let (_, vendor, part) = NAMED.into_iter().chain(ALSO_NAMED).find(|(own, ..)| says(name, own)).ok_or(
+        "model is haiku, sonnet, opus, fable, codex or antigravity, only when the person asked for it by name; leave out model and to, and Faber picks one",
+    )?;
+    let asked_for: Vec<&str> =
+        NAMED.into_iter().filter(|(own, maker, _)| *maker == vendor && says(asked, own)).map(|(.., part)| part).collect();
+    let maker = ALSO_NAMED.into_iter().any(|(own, maker, _)| maker == vendor && says(asked, own));
+    match asked_for.first() {
+        Some(_) if asked_for.contains(&part) => Ok(Some((vendor, part))),
+        Some(only) if part.is_empty() => Ok(Some((vendor, only))),
+        None if maker => Ok(Some((vendor, part))),
+        _ => Err("the person did not ask for that AI by name; leave out model and to, and Faber picks one"),
+    }
+}
+
+/// The helper tool as a model on this PC sees it (R622): fewer words to read at its speed, one helper at a time, and a field for
+/// the AI the person named. The other leads are never told a maker, because Faber picks for them.
+fn local_tool() -> Value {
+    json!({ "name": NAME,
+        "description": "Hand one piece of the work to a stronger AI and wait for its report. Give title, brief, job and difficulty. The brief must stand alone: goal, files and what done looks like. It works in this same folder: check what it changed. If it asks you something, answer with {to, answer}.",
+        "inputSchema": { "type": "object", "additionalProperties": false, "properties": {
+            "title": { "type": "string", "description": "A few words naming the piece, shown to the person." },
+            "brief": { "type": "string", "description": "Everything the other AI needs to do the piece on its own." },
+            "job": { "type": "string", "enum": ["read", "build", "review", "advise"], "description": "read: look things up; build: change files; review: judge finished work; advise: advice only." },
+            "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+            "kind": { "type": "string", "enum": crate::route::KINDS, "description": "What the piece is about. Default code." },
+            "model": { "type": "string", "enum": NAMED.map(|(name, ..)| name), "description": "Only when the person asked for this AI by name. Without it Faber picks one." },
+            "to": { "type": "string", "description": "Only to answer or wait for a helper already at work: the name Faber gave with its question. Never the AI you want." },
+            "answer": { "type": "string", "maxLength": 1000 },
+            "wait": { "type": "boolean" }
+        } }
+    })
+}
+
+/// A call a small model filled in the wrong way, read for what it plainly asks: a piece with a brief is a new piece, and what it
+/// puts in `to` is the AI it wants. Found with a real model on 2026-12-22, which tried nine forms and gave up. `working` says
+/// whether a name is a helper already at work: what is for that one stays as it came.
+pub fn local_call(mut input: Value, working: impl Fn(&str) -> bool) -> Value {
+    let Some(call) = input.as_object_mut() else { return input };
+    call.retain(|_, value| value.as_str().is_none_or(|text| !text.trim().is_empty()));
+    let to = call.get("to").and_then(Value::as_str).unwrap_or_default();
+    let wants = NAMED.into_iter().chain(ALSO_NAMED).any(|(name, ..)| says(to, name));
+    if working(to) || !(call.contains_key("brief") || wants && call.contains_key("tell")) {
+        return input;
+    }
+    let to = Some(to.to_string()).filter(|to| !to.is_empty() && !says(to, "helper"));
+    for control in ["to", "answer", "wait"] {
+        call.remove(control);
+    }
+    if let Some(tell) = call.remove("tell") {
+        call.entry("brief").or_insert(tell);
+    }
+    if let Some(to) = to {
+        call.entry("model").or_insert(to.into());
+    }
+    input
+}
+
 const SKILLS_ERROR: &str = "skills must be at most 8 nonempty names";
 
 pub fn requested_skills(input: &Value) -> Result<Option<Vec<String>>, &'static str> {
@@ -222,7 +317,11 @@ pub(crate) fn mcp_with(message: &Value, tools: Tools, tuning: &crate::model::Tun
                 list.push(team_tool());
             }
             if tools.helper {
-                list.push(json!({ "name": NAME, "description": DESCRIPTION, "inputSchema": schema() }));
+                list.push(if tuning.local.is_some() {
+                    local_tool()
+                } else {
+                    json!({ "name": NAME, "description": DESCRIPTION, "inputSchema": schema() })
+                });
             }
             if tools.progress {
                 list.push(crate::review::mcp_tool());
@@ -341,7 +440,7 @@ pub fn other(vendor: Vendor) -> Vendor {
     match vendor {
         Vendor::Claude => Vendor::Codex,
         Vendor::Codex => Vendor::Claude,
-        Vendor::Gemini => Vendor::Claude,
+        Vendor::Gemini | Vendor::Local => Vendor::Claude,
     }
 }
 
@@ -412,6 +511,8 @@ pub fn select(
         .copied()
         .filter(|p| match job {
             "build" => lead.is_none_or(|l| p.iq <= l.iq && p.agent <= l.agent),
+            // Every account's model is stronger than one that fits on this PC.
+            "advise" if lead_vendor == Vendor::Local => true,
             "advise" => lead.is_some_and(|l| p.iq >= l.iq && p.agent >= l.agent && (p.iq > l.iq || p.agent > l.agent)),
             _ => true,
         })
@@ -545,6 +646,23 @@ pub fn worker_prompt(input: &Value, team: bool) -> Option<String> {
         "You are a helper. Another AI agent working in this folder handed you the piece of work below. You cannot see its \
          conversation. {substance}{decisions} {report}\n\nTask: {title}\n\n{brief}"
     ))
+}
+
+/// How many pieces a model on this PC may hand over for one request: it costs nothing to run, and what it hands over does.
+pub const LOCAL_CALLS: usize = 12;
+
+/// The brief of a model on this PC with the person's own words ahead of it (R622). The other AI judges the whole request, not
+/// a piece of it: the lead cannot leave the reason out.
+pub fn with_request(asked: &str, prompt: &str) -> String {
+    const ROOM: usize = 24_000;
+    let over = asked.chars().count().saturating_sub(ROOM);
+    let cut = (over > 0).then(|| format!("[earlier words left out]\n{}", asked.chars().skip(over).collect::<String>()));
+    let asked = cut.as_deref().unwrap_or(asked);
+    format!(
+        "{prompt}\n\nThe agent that wrote this brief is a model running on the person's PC. Faber adds what the person asked for, word \
+         for word, oldest first. Judge the piece by it, and if the brief and the person's words disagree, follow the person's \
+         words:\n<person_request>\n{asked}\n</person_request>"
+    )
 }
 
 /// Whether a helper of `vendor` may run with `permissions`. Antigravity helps only read-only (a reader, an adviser or a
@@ -1215,6 +1333,71 @@ mod mixing_tests {
         let prompt = prompt(&json!({"job":"advise", "brief":"Why does the approach fail?"})).unwrap();
         for words in ["change no file", "approach you recommend", "main risk", "what to check", "1,200 characters"] {
             assert!(prompt.contains(words), "{words}");
+        }
+    }
+
+    #[test]
+    fn a_model_on_this_pc_reads_a_shorter_tool_and_names_the_ai_the_person_named() {
+        let tuning = crate::model::Tuning {
+            local: Some(crate::model::LocalRun { port: 1, context: 4096, name: "Qwen".into() }),
+            ..Default::default()
+        };
+        let offered = Tools { helper: true, ..Default::default() };
+        let Mcp::Answer(list) = mcp_with(&json!({"id":1,"method":"tools/list"}), offered, &tuning) else { panic!() };
+        let tool = &list["result"]["tools"][0];
+        assert!(
+            tool.to_string().len() < json!({ "d": DESCRIPTION, "s": schema() }).to_string().len() * 2 / 3,
+            "{}",
+            tool.to_string().len()
+        );
+        for name in tool["inputSchema"]["properties"]["model"]["enum"].as_array().unwrap() {
+            let (vendor, part) = named(&json!({ "model": name }), &format!("Ask {}, please", name.as_str().unwrap())).unwrap().unwrap();
+            assert!(PROFILES.iter().any(|p| p.vendor == vendor && p.model.contains(part)), "{name} has no model");
+        }
+
+        for (model, asked, wanted) in [
+            (" ", "Ask haiku", None),
+            ("Haiku 5.5", "peça ao Haiku5", Some((Vendor::Claude, "-haiku-"))),
+            ("opus", "Pergunta pro Claude", Some((Vendor::Claude, "-opus-"))),
+            ("codex", "manda pro ChatGPT", Some((Vendor::Codex, ""))),
+            ("claude", "Ask Claude Opus to review it", Some((Vendor::Claude, "-opus-"))),
+            ("sonnet", "Try haiku/sonnet, then antigravity.", Some((Vendor::Claude, "-sonnet-"))),
+            ("antigravity", "Try haiku/sonnet, then antigravity.", Some((Vendor::Gemini, ""))),
+        ] {
+            assert_eq!(named(&json!({ "model": model }), asked), Ok(wanted), "{model}");
+        }
+        // One it made up, and ones the person never asked for.
+        for (model, asked) in [
+            ("mistral", "Ask mistral"),
+            ("codex", "Ask haiku"),
+            ("haiku", "Ask Claude Opus to review it"),
+            ("opus", "Fix the opuscule page"),
+            ("opus", "Ask Codex to tidy CLAUDE.md and .claude/skills"),
+            ("codex", "Ask haiku to read src/openai.ts"),
+            ("codex", "Read OPENAI_API_KEY and refactor src/openai/ please"),
+        ] {
+            assert!(named(&json!({ "model": model }), asked).is_err(), "{model}");
+        }
+
+        // The forms a real model sent, none of which started a helper.
+        let local_call = |sent: Value| local_call(sent, |name| name == "Tests");
+        let brief = "Write the tests";
+        for sent in [
+            json!({ "to": "haiku", "title": "Tests", "job": "build", "brief": brief }),
+            json!({ "to": "haiku", "title": "Tests", "job": "build", "tell": brief, "wait": true }),
+            json!({ "to": "haiku", "title": "Tests", "job": "build", "tell": brief, "brief": " ", "model": "" }),
+        ] {
+            assert_eq!(local_call(sent), json!({ "model": "haiku", "title": "Tests", "job": "build", "brief": brief }));
+        }
+        assert_eq!(local_call(json!({ "to": "helper", "brief": brief })), json!({ "brief": brief }));
+        assert_eq!(local_call(json!({ "to": "mistral", "brief": brief })), json!({ "model": "mistral", "brief": brief }));
+        for control in [
+            json!({ "to": "Tests", "answer": "Yes" }),
+            json!({ "to": "Tests", "wait": true }),
+            json!({ "to": "Tests", "tell": "Stop" }),
+            json!({ "to": "Tests", "answer": "Yes", "brief": brief }),
+        ] {
+            assert_eq!(local_call(control.clone()), control);
         }
     }
 

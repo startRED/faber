@@ -322,7 +322,7 @@ impl Delivery {
             let used = if item.serves() {
                 self.servers.iter().any(|server| server.name == format!("faber-{}", item.id))
             } else {
-                (vendor == Vendor::Claude && self.plugin.is_some())
+                (vendor.driver() == Vendor::Claude && self.plugin.is_some())
                     || text.description_ids.contains(&item.id)
                     || text.runtime_ids.contains(&item.id)
                     || self.skill_ids.as_ref().is_none_or(|ids| ids.contains(&item.id))
@@ -512,7 +512,7 @@ impl Delivery {
             &items,
             &prepared.profiles,
             self.skills.as_deref()?,
-            vendor == Vendor::Claude && self.plugin.is_some(),
+            vendor.driver() == Vendor::Claude && self.plugin.is_some(),
             &prepared.active_stacks.iter().map(String::as_str).collect(),
             &prepared.always_ids.iter().cloned().collect(),
         );
@@ -889,11 +889,11 @@ impl Store {
         delivery.manifest_stacks = facts.map_or_else(Vec::new, |facts| facts.stacks.clone());
         delivery.catalog_ready = true;
         let filtered = requested_skills.is_some() || matches!(job_filter, Some("read" | "review" | "advise"));
-        if vendor == Vendor::Claude && filtered {
+        if vendor.driver() == Vendor::Claude && filtered {
             // The native plugin would expose every skill in the shared snapshot.
             delivery.plugin = None;
         }
-        let description_items: Vec<_> = if vendor == Vendor::Claude && !filtered {
+        let description_items: Vec<_> = if vendor.driver() == Vendor::Claude && !filtered {
             entry.items.iter().filter(current).filter(|item| !item.serves() && (item.runtime.is_none() || items.contains(item))).collect()
         } else {
             items.iter().copied().filter(|item| !item.serves()).collect()
@@ -938,7 +938,7 @@ impl Store {
         prepared.refresh_instructions(delivery.servers.len());
         delivery.prepared = Some(Arc::new(prepared));
         report.ids = items.iter().map(|item| item.id.clone()).collect();
-        if vendor == Vendor::Claude {
+        if vendor.driver() == Vendor::Claude {
             report.method = "catalog".into();
         }
         (delivery, report)

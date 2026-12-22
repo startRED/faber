@@ -186,7 +186,7 @@ async fn replay(
     let sink = Arc::new(move |event| drop(tx.send(event)));
     let server;
     let session = match vendor {
-        Vendor::Gemini => unreachable!("the tests run Claude and Codex"),
+        Vendor::Gemini | Vendor::Local => unreachable!("the tests run Claude and Codex"),
         Vendor::Claude => {
             server = None;
             start_claude(
@@ -535,7 +535,7 @@ async fn a_checked_two_level_server_tree_starts_through_both_fake_native_session
         assert!(damaged.is_empty() && !io_failed);
         let (args, messages) = replay(vendor, Area::Project, Permissions::FullAccess, checked, dir.path(), false, task).await;
         let config = match vendor {
-            Vendor::Gemini => unreachable!("the tests run Claude and Codex"),
+            Vendor::Gemini | Vendor::Local => unreachable!("the tests run Claude and Codex"),
             Vendor::Claude => serde_json::from_str::<Value>(&args.windows(2).find(|pair| pair[0] == "--mcp-config").unwrap()[1]).unwrap()
                 ["mcpServers"]["faber-measure"].clone(),
             Vendor::Codex => messages.iter().find(|message| message["method"] == "thread/start").unwrap()["params"]["config"]
@@ -585,7 +585,7 @@ async fn each_admitted_server_joins_when_named_and_keeps_its_reviewed_session_bo
                         let launch = checked.servers[0].clone();
                         let (args, messages) = replay(vendor, area, permissions, checked, dir.path(), false, task).await;
                         let config = match vendor {
-                            Vendor::Gemini => unreachable!("the tests run Claude and Codex"),
+                            Vendor::Gemini | Vendor::Local => unreachable!("the tests run Claude and Codex"),
                             Vendor::Claude => {
                                 serde_json::from_str::<Value>(&args.windows(2).find(|pair| pair[0] == "--mcp-config").unwrap()[1]).unwrap()
                                     ["mcpServers"][&name]
@@ -661,7 +661,7 @@ async fn the_kept_server_installs_and_reaches_both_native_sessions_until_switche
             assert_eq!(checked.servers.len(), usize::from(enabled));
             let (args, messages) = replay(vendor, Area::Project, Permissions::FullAccess, checked, dir.path(), false, task).await;
             let config = match vendor {
-                Vendor::Gemini => unreachable!("the tests run Claude and Codex"),
+                Vendor::Gemini | Vendor::Local => unreachable!("the tests run Claude and Codex"),
                 Vendor::Claude => args.windows(2).find(|pair| pair[0] == "--mcp-config")
                     .map(|pair| serde_json::from_str::<Value>(&pair[1]).unwrap()["mcpServers"]["faber-chrome-devtools"].clone())
                     .unwrap_or(Value::Null),

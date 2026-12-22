@@ -177,18 +177,6 @@ impl Engine {
 }
 
 impl Core {
-    pub(super) fn session_tools(
-        &self,
-        vendor: Vendor,
-        area: Area,
-        permissions: Permissions,
-        project_id: Option<&str>,
-        request: &str,
-        cwd: &Path,
-    ) -> (crate::tools::Delivery, crate::tools::kits::Report) {
-        self.session_tools_filtered(vendor, area, permissions, project_id, request, cwd, None, None)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn session_tools_filtered(
         &self,
@@ -210,7 +198,7 @@ impl Core {
         let disabled = self.session_disabled_servers(project_id, vendor);
         let store = self.catalog_store();
         // Chat consumes bounded instructions directly; it never discovers files through a plugin.
-        let selection_vendor = if vendor == Vendor::Claude && area == Area::Chat { Vendor::Codex } else { vendor };
+        let selection_vendor = if vendor.driver() == Vendor::Claude && area == Area::Chat { Vendor::Codex } else { vendor };
         let facts = (area == Area::Project).then(|| crate::project::rules::kit_facts(cwd).ok()).flatten();
         let (mut delivery, report) = store.ready_kit_from_facts_filtered(
             selection_vendor,
@@ -223,7 +211,7 @@ impl Core {
             job_filter,
             requested_skills,
         );
-        if vendor == Vendor::Claude && area == Area::Chat {
+        if vendor.driver() == Vendor::Claude && area == Area::Chat {
             delivery.plugin = None;
         }
         let (request, cwd) = (request.to_string(), cwd.to_path_buf());
@@ -272,7 +260,7 @@ impl Core {
                 })
             })
             .unwrap_or_default();
-        let delegated = (!c.delegated_skills.is_empty()).then(|| c.delegated_skills.clone());
+        let delegated = c.only_skills(vendor);
         let mut raw = self.session_tools_filtered(vendor, area, permissions, project.as_deref(), &request, cwd, None, delegated.as_deref());
         raw.0.guide = self.guide_for(vendor, area, permissions);
         let disabled = self.session_disabled_servers(project.as_deref(), vendor);
@@ -357,8 +345,13 @@ impl Core {
             let native = vendor == Vendor::Claude
                 && permissions != Permissions::Isolated
                 && self.loads_project_settings(Some(&project), cwd, vendor);
-            let trust = (vendor != Vendor::Claude).then(|| self.store.settings_trust_reader(&project));
-            (self.store.kept_skills_reader(&project), (vendor == Vendor::Claude).then(|| self.opts.data_dir.clone()), native, trust)
+            let trust = (vendor.driver() != Vendor::Claude).then(|| self.store.settings_trust_reader(&project));
+            (
+                self.store.kept_skills_reader(&project),
+                (vendor.driver() == Vendor::Claude).then(|| self.opts.data_dir.clone()),
+                native,
+                trust,
+            )
         });
         #[cfg(test)]
         if self.synchronous_kit_checks {

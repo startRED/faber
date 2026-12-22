@@ -179,6 +179,7 @@ fn every_settings_row_and_section_of_the_product_map_is_in_the_guide() {
             "Projects and Git",
             "Appearance",
             "AI and models",
+            "Local models",
             "Browser",
             "Voice",
             "Terminal"
@@ -192,6 +193,7 @@ fn every_settings_row_and_section_of_the_product_map_is_in_the_guide() {
         "set.projects",
         "set.appearance",
         "set.subscriptions",
+        "set.nav.local",
         "set.nav.browser",
         "set.nav.terminal",
         "set.privacy",

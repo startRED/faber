@@ -139,7 +139,7 @@ fn codex_resources(area: Area, delivery: &crate::tools::Delivery) -> Option<Stri
 
 pub(super) fn text_resources(vendor: Vendor, area: Area, delivery: &crate::tools::Delivery) -> Option<String> {
     let index = (area == Area::Project).then(|| delivery.project_skill_descriptions(vendor)).flatten();
-    if vendor == Vendor::Claude && area == Area::Project {
+    if vendor.driver() == Vendor::Claude && area == Area::Project {
         return index;
     }
     match (index, delivery.skill_instructions()) {
@@ -247,11 +247,8 @@ impl Core {
         let area = c.area;
         let project = c.project_id.clone();
         let request = c.messages.iter().rev().find(|m| m.role == Role::User).map(|m| m.text.clone()).unwrap_or_default();
-        let mut kit = if c.delegated_skills.is_empty() {
-            self.session_tools(vendor, area, permissions, project.as_deref(), &request, cwd)
-        } else {
-            self.session_tools_filtered(vendor, area, permissions, project.as_deref(), &request, cwd, None, Some(&c.delegated_skills))
-        };
+        let only = c.only_skills(vendor);
+        let mut kit = self.session_tools_filtered(vendor, area, permissions, project.as_deref(), &request, cwd, None, only.as_deref());
         kit.0.guide = self.guide_for(vendor, area, permissions);
         kit
     }
@@ -265,7 +262,8 @@ impl Core {
     pub(super) fn guide_for(&self, vendor: Vendor, area: Area, permissions: Permissions) -> crate::guide::Guide {
         use crate::guide::Guide;
         let language = self.screen_language();
-        if permissions == Permissions::Isolated || self.bench.off(BenchPart::Guide) {
+        // A model on this PC gets its few lines from `persona::local` alone.
+        if permissions == Permissions::Isolated || vendor == Vendor::Local || self.bench.off(BenchPart::Guide) {
             return Guide::Off;
         }
         // Every session can read a file Faber points to, so the folder is written for all of them; only without it do the words go.
@@ -681,7 +679,7 @@ pub(super) mod tests {
         engine
     }
 
-    fn conversation(core: &mut Core, area: Area, project: Option<&str>, folder: &Path, task: &str) {
+    pub(in crate::engine) fn conversation(core: &mut Core, area: Area, project: Option<&str>, folder: &Path, task: &str) {
         let mut c: Conversation = serde_json::from_value(json!({
             "id":"kit", "title":"Kit", "area":area, "projectId":project, "workingFolder":folder,
             "createdAt":1, "updatedAt":1, "messages":[]
@@ -1790,7 +1788,7 @@ pub(super) mod tests {
                     );
                     let read = format!("Read({})", rule_path(&guide_file(&folder)));
                     match (vendor, area) {
-                        (Vendor::Gemini, _) => unreachable!("only Claude and Codex are walked"),
+                        (Vendor::Gemini | Vendor::Local, _) => unreachable!("only Claude and Codex are walked"),
                         (Vendor::Claude, Area::Chat) => {
                             let text = claude_input(&messages).await;
                             let note = note.unwrap();
@@ -2920,13 +2918,15 @@ pub(super) mod tests {
             conversation(core, Area::Chat, None, &folder, "");
             for vendor in [Vendor::Claude, Vendor::Codex] {
                 let checked = std::time::Instant::now();
-                let (delivery, report) = core.session_tools(
+                let (delivery, report) = core.session_tools_filtered(
                     vendor,
                     Area::Project,
                     Permissions::FullAccess,
                     None,
                     "@design a website and measure devtools performance",
                     &folder,
+                    None,
+                    None,
                 );
                 let (delivery, damaged, io_failed) = delivery.verified_for_launch(vendor);
                 assert!(damaged.is_empty() && !io_failed);

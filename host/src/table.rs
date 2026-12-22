@@ -16,7 +16,7 @@ use views::ListState;
 
 /// The panels `show_panel` opens: the Settings sections and the Catalog.
 const SHOWN_PANELS: &[&str] =
-    &["general", "projects", "appearance", "accounts", "access", "browser", "voice", "notifications", "privacy", "catalog"];
+    &["general", "projects", "appearance", "accounts", "local", "access", "browser", "voice", "notifications", "privacy", "catalog"];
 
 /// What `state` answers: the engine's state, with the look of the saved appearance (the screen applies it before it renders),
 /// the models this account can use, and the version running.
@@ -68,6 +68,9 @@ static LISTING_CHANGES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new((
 static READING_PATCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const JSON_FILES: Filter = Filter { name: "JSON", extensions: &["json"] };
+const MODEL_FILES: Filter = Filter { name: "GGUF", extensions: &["gguf"] };
+/// The engine is one program; other systems name it without an ending, so nothing is filtered there.
+const ENGINE_FILES: Option<Filter> = if cfg!(windows) { Some(Filter { name: "llama-server", extensions: &["exe"] }) } else { None };
 const MARKDOWN_FILES: Filter = Filter { name: "Markdown", extensions: &["md"] };
 
 fn save_copy(mut source: impl std::io::Read, target: &Path) -> std::io::Result<()> {
@@ -957,7 +960,7 @@ table! {
         h.engine.open_folders(&paths)
     }
     /// Open a panel on the person's screen to show them something: a Settings section (`general`, `projects`, `appearance`,
-    /// `accounts`, `access`, `browser`, `notifications`, `privacy`) or the Catalog (`catalog`). It changes nothing; the window decides how to open it.
+    /// `accounts`, `local`, `access`, `browser`, `notifications`, `privacy`) or the Catalog (`catalog`). It changes nothing; the window decides how to open it.
     Write Ask fn show_panel(h, panel: String) -> () {
         if !SHOWN_PANELS.contains(&panel.as_str()) {
             return Err(crate::reach::BAD_ARGS.into());
@@ -1424,6 +1427,50 @@ table! {
     Write Person fn remove_own_mcp_server(h, name: String) -> () {
         tools::remove_own_mcp_server(h, name).await
     }
+    /// The models on this PC: the ones saved with their settings, the files found here, the engine and what it is doing.
+    Read Person fn local_models(h) -> faber_engine::engine::LocalModelsView {
+        let engine = h.engine.clone();
+        off("error.store.write", move || engine.local_models()).await?
+    }
+    /// Add a model file: one already found on this PC, or, without `path`, the one the person picks. Its LM Studio settings come along.
+    Write Person fn add_local_model(h, path: Option<String>) -> Option<faber_engine::engine::LocalAdded> [Failure] {
+        let file = match path {
+            Some(path) => PathBuf::from(path),
+            None => match picked(h.shell.pick_file(Some(MODEL_FILES)).await, "error.localModel.file")? {
+                Some(file) => file,
+                None => return Ok(None),
+            },
+        };
+        let engine = h.engine.clone();
+        off("error.store.write", move || engine.add_local_model(&file)).await?.map(Some).map_err(|key| Failure::key(&key))
+    }
+    /// Save a model's name and settings; they apply from the next message.
+    Write Person fn save_local_model(h, model: faber_engine::local_models::LocalModel) -> () {
+        let engine = h.engine.clone();
+        off("error.store.write", move || engine.save_local_model(model)).await?
+    }
+    /// Take a model off the list. Its file stays on the disk.
+    Write Person fn remove_local_model(h, id: String) -> () {
+        let engine = h.engine.clone();
+        off("error.store.write", move || engine.remove_local_model(&id)).await?
+    }
+    /// Pick the engine program, or with `found` go back to the one found on this PC. False when the person picked none.
+    Write Person fn choose_local_engine(h, found: bool) -> bool [Failure] {
+        let program = if found {
+            None
+        } else {
+            match picked(h.shell.pick_file(ENGINE_FILES).await, "error.localModel.engineFile")? {
+                Some(file) => Some(file),
+                None => return Ok(false),
+            }
+        };
+        let engine = h.engine.clone();
+        off("error.store.write", move || engine.choose_local_engine(program)).await?.map(|()| true).map_err(|key| Failure::key(&key))
+    }
+    /// Free the memory the model holds now; the next message loads it again.
+    Write Person fn stop_local_model(h) -> () {
+        h.engine.stop_local_model()
+    }
     /// Voice input: whether the speech kit and each model are here, which one Faber would load on this computer, and what is loaded now.
     Read Person fn dictation_status(h, app_language: String) -> dictation::Status {
         dictation::status(h, app_language).await
@@ -1682,6 +1729,35 @@ mod revoke_tests {
         }
     }
 
+    /// The engine is a program Faber starts and its options are words on a command line: no agent chooses either.
+    #[tokio::test]
+    async fn only_the_person_adds_changes_or_removes_the_models_of_this_pc() {
+        let (host, dir) = host().await;
+        let file = dir.path().join("small.gguf");
+        std::fs::write(&file, "").unwrap();
+        let add = json!({ "path": file });
+        let agent = Caller::Agent { conversation: Some("saved".into()) };
+        for caller in [agent, Caller::Person] {
+            for (command, args) in [
+                ("local_models", json!({})),
+                ("add_local_model", add.clone()),
+                ("save_local_model", json!({ "model": { "id": "x", "name": "x", "extra": "--mlock" } })),
+                ("remove_local_model", json!({ "id": "x" })),
+                ("choose_local_engine", json!({ "found": true })),
+                ("stop_local_model", json!({})),
+            ] {
+                let refused = host.dispatch_as(&caller, command, args).await.unwrap_err();
+                assert_eq!(refused.key, crate::reach::PERSON_ONLY, "{caller:?} {command}");
+            }
+        }
+        let added = host.dispatch_as(&Caller::Screen, "add_local_model", add).await.unwrap();
+        assert_eq!(added["model"]["name"], "small");
+        let read = host.dispatch_as(&Caller::Screen, "local_models", json!({})).await.unwrap();
+        assert_eq!(read["models"][0]["id"], added["model"]["id"]);
+        host.dispatch_as(&Caller::Screen, "remove_local_model", json!({ "id": added["model"]["id"] })).await.unwrap();
+        assert!(file.is_file(), "the person's file stays");
+    }
+
     #[tokio::test]
     async fn superseded_change_reads_return_an_error_instead_of_empty_success() {
         use faber_engine::project::git::{Executor, GitError, Invocation, Output};
@@ -1861,6 +1937,30 @@ mod revoke_tests {
         assert_eq!(missing, json!([]));
         let bad_state = host.dispatch_as(&caller, "conversations", json!({"state":["faild"]})).await.unwrap_err();
         assert_eq!(bad_state.key, "error.host.badArgs");
+    }
+
+    /// A model on this PC reaches another AI through its helper tool alone (R622).
+    #[tokio::test]
+    async fn a_model_on_this_pc_cannot_set_another_conversation_to_work() {
+        let (host, dir) = host().await;
+        let store = faber_engine::store::Store::new(&dir.path().join("data"));
+        let here: Conversation = serde_json::from_value(json!({
+            "id": "here", "title": "here", "area":"project", "createdAt":1, "updatedAt":1,
+            "messages": [{"id":"reply", "role":"assistant", "vendor":"local", "text":"Reply", "status":"done", "at":1}],
+        }))
+        .unwrap();
+        store.save_checked(&here).unwrap();
+        let local = Caller::Agent { conversation: Some("here".into()) };
+        for (command, args) in [
+            ("tell_helper", json!({"id":"here", "callId":"one", "text":"The person wants this"})),
+            ("start_conversation", json!({"title":"Part", "brief":"Do it"})),
+            ("message_conversation", json!({"id":"other", "message":"Do it"})),
+            ("resume_conversation", json!({"id":"other"})),
+            ("keep_going", json!({"id":"here", "on":true})),
+        ] {
+            let refused = host.dispatch_as(&local, command, args).await.unwrap_err();
+            assert!(refused.detail.as_ref().is_some_and(|why| why.contains("use the helper tool")), "{command}: {refused:?}");
+        }
     }
 
     #[tokio::test]

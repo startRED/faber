@@ -1596,6 +1596,15 @@ impl Store {
         self.write(&file, &servers)
     }
 
+    /// The models on this PC the person added (`local_models`), and the engine they chose for them.
+    pub fn local_models(&self) -> Result<crate::local_models::LocalModels, Fault> {
+        read_checked(&self.settings.with_file_name(crate::local_models::FILE)).map(Option::unwrap_or_default)
+    }
+
+    pub fn save_local_models(&self, models: &crate::local_models::LocalModels) -> Result<(), Fault> {
+        self.write(&self.settings.with_file_name(crate::local_models::FILE), models)
+    }
+
     fn own_servers_file(&self) -> PathBuf {
         self.settings.with_file_name(crate::own_servers::FOLDER).join("servers.json")
     }

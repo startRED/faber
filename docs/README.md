@@ -82,6 +82,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/catalog-search.md](design/catalog-search.md) | Catalog's search-first question, its three shelves (yours, Faber Kit, open world), seals and who installed each item |
 | [design/audio-runtimes.md](design/audio-runtimes.md) | Pinned audio downloads, offline Python environments, GPU matching, licences and runtime recovery |
 | [design/settings.md](design/settings.md) | The Settings screen |
+| [design/local-models.md](design/local-models.md) | A model file on the person's PC: what runs, its settings, what it may hand to another AI, its costs and limits |
 | [design/permissions.md](design/permissions.md) | Permission choices and safeguards |
 | [design/access.md](design/access.md) | Each conversation's own access level: the chip, the default and how grants follow it |
 | [design/first-run.md](design/first-run.md) | The first run and the tutorial |

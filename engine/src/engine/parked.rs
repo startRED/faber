@@ -17,23 +17,120 @@ fn cut(s: &str, max: usize) -> String {
 }
 
 const RANK: [&str; 5] = ["delete", "history", "publish", "install", "network"];
+const DELETE: u8 = 1;
+const HISTORY: u8 = 1 << 1;
+const PUBLISH: u8 = 1 << 2;
+const INSTALL: u8 = 1 << 3;
+const NETWORK: u8 = 1 << 4;
+/// A part that was not read: an encoded script, or commands nested deeper than `DEPTH`.
+const UNREAD: u8 = 1 << 5;
+const DEPTH: u8 = 6;
 /// Words that only lead to the program that runs: wrappers that run the program after them, and the shell's own keywords.
 const LEADS: [&str; 17] =
     ["$", "!", "sudo", "env", "exec", "nohup", "time", "timeout", "nice", "command", "xargs", "then", "do", "else", "if", "while", "until"];
-const SHELLS: [&str; 6] = ["bash", "sh", "zsh", "pwsh", "powershell", "cmd"];
+/// Programs whose words are a command line of their own.
+const SHELLS: [&str; 9] = ["bash", "sh", "zsh", "pwsh", "powershell", "cmd", "eval", "iex", "invoke-expression"];
 
-/// The parts of a command line and their words, the way a shell splits them: quotes keep a word whole and are dropped, and `;`,
-/// `&`, `|`, a new line, brackets and backticks end a part outside quotes. The lines of a heredoc are text, not commands, so
-/// everything after the line that opens one is left out.
-fn parts(command: &str) -> Vec<Vec<String>> {
-    let (mut parts, mut part, mut word) = (vec![], vec![], String::new());
-    let (mut quote, mut heredoc) = (None, false);
-    let mut chars = command.chars().peekable();
+/// Whose quotes a command is written with: `\` escapes in a POSIX shell, a backtick does in PowerShell.
+#[derive(Clone, Copy, PartialEq)]
+enum Syntax {
+    Posix,
+    PowerShell,
+}
+
+/// The commands of a line.
+#[derive(Default)]
+struct Parts {
+    /// Each command's words, with quotes dropped.
+    parts: Vec<Vec<String>>,
+    /// Command lines inside another one: a backtick pair in double quotes, a heredoc a shell reads.
+    nested: Vec<String>,
+    /// A quote or a bracket that never closes, or too many inside each other: words may have been taken for text.
+    unread: bool,
+}
+
+/// The parts of a command line and their words, the way a shell splits them: quotes keep a word whole and are dropped, a
+/// redirect opens a word, and `;`, `&`, `|`, a new line, brackets and backticks end a part outside quotes. The lines of a
+/// heredoc or a PowerShell here-string and a comment are text, not commands, so they are left out.
+fn parts(command: &str, syntax: Syntax) -> Parts {
+    let mut found = Parts::default();
+    split(&mut command.chars().peekable(), syntax, 0, &mut found);
+    found
+}
+
+/// Reads one command line into `found`; `inside` counts the `"$(…)"` it lies in, whose own `)` ends it.
+fn split(chars: &mut std::iter::Peekable<std::str::Chars>, syntax: Syntax, inside: u8, found: &mut Parts) {
+    let (mut part, mut word) = (vec![], String::new());
+    let (mut quote, mut ansi, mut heredocs, mut line) = (None, false, vec![], found.parts.len());
+    let (mut brackets, mut closed) = (0, inside == 0);
+    let escape = if syntax == Syntax::Posix { '\\' } else { '`' };
+    let mut before = ' ';
     while let Some(ch) = chars.next() {
+        let last = std::mem::replace(&mut before, ch);
+        if ch == escape && (quote != Some('\'') || ansi) {
+            match chars.peek().copied() {
+                // The line goes on.
+                Some(end @ ('\n' | '\r')) => {
+                    chars.next();
+                    if end == '\r' {
+                        chars.next_if_eq(&'\n');
+                    }
+                    if quote.is_none() && !word.is_empty() {
+                        part.push(std::mem::take(&mut word));
+                    }
+                    before = ' ';
+                    continue;
+                }
+                Some(next @ ('\'' | '"' | '`' | '$')) => {
+                    word.push(next);
+                    before = next;
+                    chars.next();
+                    continue;
+                }
+                // Kept as written: a Windows path may be told by it.
+                Some('\\') => {
+                    word.push_str("\\\\");
+                    chars.next();
+                    continue;
+                }
+                _ if syntax == Syntax::PowerShell => continue,
+                _ => {}
+            }
+        }
         match quote {
             Some(q) if ch == q => quote = None,
+            Some('"') if ch == '$' && chars.peek() == Some(&'(') => {
+                word.push_str("$()");
+                if inside < DEPTH {
+                    chars.next();
+                    split(chars, syntax, inside + 1, found);
+                } else {
+                    found.unread = true;
+                }
+            }
+            Some('"') if ch == '`' => {
+                let inner: String = chars.by_ref().take_while(|c| *c != '`').collect();
+                word.push_str(&inner);
+                found.nested.push(inner);
+            }
             Some(_) => word.push(ch),
-            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch == '"' || ch == '\'' => {
+                // PowerShell's `@'` that ends its line opens text up to a line starting with `'@`.
+                if word == "@" && matches!(chars.peek(), Some('\n' | '\r')) {
+                    let rest: String = chars.clone().collect();
+                    let end = rest.find(&format!("\n{ch}@")).map_or(rest.len(), |at| at + 3);
+                    if ch == '"' {
+                        found.nested.extend(rest[..end].find("$(").map(|at| rest[at + 2..end].to_string()));
+                    }
+                    chars.by_ref().take(rest[..end].chars().count()).for_each(drop);
+                    continue;
+                }
+                (quote, ansi) = (Some(ch), ch == '\'' && syntax == Syntax::Posix && last == '$');
+            }
+            None if ch == ')' && inside > 0 && brackets == 0 => {
+                closed = true;
+                break;
+            }
             None if ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '(' | ')' | '{' | '}' | '`') => {
                 if !word.is_empty() {
                     part.push(std::mem::take(&mut word));
@@ -41,15 +138,43 @@ fn parts(command: &str) -> Vec<Vec<String>> {
                 if ch == ' ' || ch == '\t' {
                     continue;
                 }
+                brackets += i32::from(ch == '(') - i32::from(ch == ')' && brackets > 0);
                 if !part.is_empty() {
-                    parts.push(std::mem::take(&mut part));
+                    found.parts.push(std::mem::take(&mut part));
                 }
-                if ch == '\n' && heredoc {
-                    return parts;
+                if ch != '\n' {
+                    continue;
                 }
+                let shell = found.parts[line..].iter().flatten().any(|word| SHELLS.contains(&program(word).as_str()));
+                for (end, plain) in std::mem::take(&mut heredocs) {
+                    let mut body = String::new();
+                    while chars.peek().is_some() {
+                        let text: String = chars.by_ref().take_while(|c| *c != '\n').collect();
+                        if text.trim() == end {
+                            break;
+                        }
+                        body.push_str(&text);
+                        body.push('\n');
+                    }
+                    if shell {
+                        found.nested.push(body);
+                    } else if plain && let Some(at) = body.find("$(").map(|at| at + 2).or_else(|| body.find('`').map(|at| at + 1)) {
+                        // With a bare end word the shell runs what the text substitutes.
+                        found.nested.push(body.split_off(at));
+                    }
+                }
+                line = found.parts.len();
+            }
+            None if ch == '#' && word.is_empty() && (last.is_whitespace() || ";&|(".contains(last)) => {
+                while chars.next_if(|c| *c != '\n').is_some() {}
             }
             None => {
-                heredoc |= ch == '<' && chars.peek() == Some(&'<');
+                if matches!(ch, '<' | '>') && !word.chars().all(|c| matches!(c, '<' | '>')) {
+                    part.push(std::mem::take(&mut word));
+                }
+                if ch == '<' && chars.peek() == Some(&'<') && word.is_empty() {
+                    heredocs.extend(heredoc_end(&chars.clone().skip(1).take(256).take_while(|c| *c != '\n').collect::<String>()));
+                }
                 word.push(ch);
             }
         }
@@ -58,102 +183,181 @@ fn parts(command: &str) -> Vec<Vec<String>> {
         part.push(word);
     }
     if !part.is_empty() {
-        parts.push(part);
+        found.parts.push(part);
     }
-    parts
+    found.unread |= quote.is_some() || !closed;
 }
 
-/// What a command would have done, as one of Faber's own words, read from the program of each of its parts and the words that
-/// make it act (`git push`, `gh pr merge`, `npm install`). The most serious one wins; "" when none fits. The answer is always one
-/// of the fixed words above, so nothing of the command itself is ever kept.
-fn classify(command: &str) -> (&'static str, bool) {
-    let mut publishes = false;
-    let rank = |word: &str| RANK.iter().position(|r| *r == word).unwrap_or(RANK.len());
-    let mut best = RANK.len();
-    for words in parts(command) {
-        let words: Vec<String> = words.iter().map(|w| w.to_ascii_lowercase()).collect();
+/// The word that ends a heredoc, from what follows its `<<`, and whether it is bare. A third `<` or a number (`1<<2`) opens none.
+fn heredoc_end(rest: &str) -> Option<(String, bool)> {
+    let word = rest.trim_start_matches('-').trim_start();
+    if let Some(quote) = word.chars().next().filter(|c| matches!(c, '\'' | '"')) {
+        return word[1..].split_once(quote).map(|(end, _)| (end.trim().to_string(), false));
+    }
+    let bare = word.trim_start_matches('\\');
+    let end: String = bare.chars().take_while(|c| c.is_alphanumeric() || "_-.".contains(*c)).collect();
+    end.starts_with(|c: char| c.is_alphabetic() || c == '_').then_some((end, bare.len() == word.len()))
+}
+
+fn program(word: &str) -> String {
+    word.rsplit(['/', '\\']).next().unwrap_or(word).to_ascii_lowercase().trim_end_matches(".exe").to_string()
+}
+
+/// What a command line does (one bit per word of `RANK`, and `UNREAD`), read from the program of each of its parts and the words
+/// that make it act (`git push`, `gh pr merge`, `npm install`). Every word it holds is added to `places`.
+fn read(command: &str, syntax: Syntax, depth: u8, places: &mut Vec<String>) -> u8 {
+    if depth > DEPTH {
+        return UNREAD;
+    }
+    let Parts { parts, nested, unread } = parts(command, syntax);
+    let mut does = if unread { UNREAD } else { 0 };
+    for inner in nested {
+        does |= read(&inner, syntax, depth + 1, places);
+    }
+    for all in parts {
+        // A redirect names a place, never the program: `> a.txt git push`.
+        let mut words = vec![];
+        let mut target = false;
+        for word in &all {
+            if word.starts_with(['<', '>']) {
+                target = word.chars().all(|c| matches!(c, '<' | '>'));
+            } else if !std::mem::take(&mut target) {
+                words.push(word.as_str());
+            }
+        }
+        let low: Vec<String> = words.iter().map(|w| w.to_ascii_lowercase()).collect();
+        // The command `find` runs on each file.
+        if let Some(at) = low.iter().position(|w| matches!(w.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir")) {
+            does |= read(&words[at + 1..].join(" "), syntax, depth + 1, places);
+        }
         // Wrappers, `VAR=x`, flags and the numbers of `timeout 5` or `nice -n 5` lead to the program that runs.
         let at =
-            words.iter().position(|w| !(w.contains('=') || w.starts_with('-') || LEADS.contains(&w.as_str()) || w.parse::<f64>().is_ok()));
-        let Some(at) = at else { continue };
-        let head = &words[at];
-        let program = head.rsplit(['/', '\\']).next().unwrap_or(head).trim_end_matches(".exe");
-        let mut rest: Vec<&str> = words[at + 1..].iter().map(String::as_str).collect();
-        if SHELLS.contains(&program) {
-            // `bash -lc "<script>"` or `cmd /c <line>`: what follows the flags is a command line of its own.
-            let script = rest.iter().skip_while(|w| w.starts_with('-') || **w == "/c").copied().collect::<Vec<_>>().join(" ");
-            let (effect, publication) = classify(&script);
-            publishes |= publication;
-            best = best.min(rank(effect));
-            continue;
-        }
-        if program == "git" {
-            // git's own options come before its command: `-C <folder>` and `-c <key=value>` take a word each.
-            while let Some(first) = rest.first() {
-                let skip =
-                    if matches!(*first, "-c" | "-C" | "--git-dir" | "--work-tree") { 2 } else { usize::from(first.starts_with('-')) };
-                if skip == 0 {
-                    break;
-                }
-                rest.drain(..skip.min(rest.len()));
+            low.iter().position(|w| !(w.contains('=') || w.starts_with('-') || LEADS.contains(&w.as_str()) || w.parse::<f64>().is_ok()));
+        if let Some(at) = at {
+            let program = program(&low[at]);
+            if SHELLS.contains(&program.as_str()) {
+                does |= read_shell(&program, &words[at + 1..], syntax, depth, places);
+            } else {
+                does |= effect(&program, low[at + 1..].iter().map(String::as_str).collect());
             }
         }
-        let sub = rest.first().copied().unwrap_or_default();
-        let then = rest.get(1).copied().unwrap_or_default();
-        let has = |flag: &str| rest.contains(&flag);
-        let dry = has("-n") || has("--dry-run");
-        let found = match (program, sub) {
-            ("rm" | "rmdir" | "del" | "erase" | "rd" | "unlink" | "shred" | "remove-item" | "ri", _) => "delete",
-            ("find", _) if has("-delete") => "delete",
-            ("git", "clean") if !dry => "delete",
-            ("git", "rm") if !dry && !has("--cached") => "delete",
-            ("git", "reset") if has("--hard") => "history",
-            ("git", "push") if dry => continue,
-            ("git", "push") if rest.iter().any(|w| *w == "-f" || w.starts_with("--force")) => {
-                publishes = true;
-                "history"
-            }
-            ("git", "rebase" | "filter-branch" | "filter-repo") => "history",
-            ("git", "push") | ("npm" | "pnpm" | "yarn" | "cargo", "publish") => "publish",
-            ("gh", "pr" | "issue" | "release" | "repo")
-                if matches!(
-                    then,
-                    "create"
-                        | "merge"
-                        | "edit"
-                        | "close"
-                        | "comment"
-                        | "ready"
-                        | "reopen"
-                        | "delete"
-                        | "upload"
-                        | "review"
-                        | "fork"
-                        | "archive"
-                        | "rename"
-                ) =>
-            {
-                "publish"
-            }
-            ("npm" | "pnpm" | "yarn" | "bun", "install" | "i" | "add" | "ci")
-            | (
-                "pip" | "pip3" | "cargo" | "go" | "gem" | "winget" | "choco" | "scoop" | "apt" | "apt-get" | "brew",
-                "install" | "upgrade" | "add",
-            ) => "install",
-            ("curl" | "wget" | "invoke-webrequest" | "iwr" | "invoke-restmethod" | "irm", _)
-            | ("git", "clone" | "fetch" | "pull")
-            | ("gh", "api" | "run") => "network",
-            _ => continue,
-        };
-        publishes |= found == "publish";
-        best = best.min(rank(found));
+        places.extend(all);
     }
-    (RANK.get(best).copied().unwrap_or_default(), publishes)
+    does
+}
+
+/// What the script handed to a shell does: `bash -lc "<script>"`, `cmd /c <line>`, `powershell -ExecutionPolicy Bypass -Command
+/// <script>`, `eval <line>`.
+fn read_shell(program: &str, rest: &[&str], syntax: Syntax, depth: u8, places: &mut Vec<String>) -> u8 {
+    let native = matches!(program, "pwsh" | "powershell");
+    let low: Vec<String> = rest.iter().map(|w| w.to_ascii_lowercase()).collect();
+    let short = |word: &str, long: &str| word.len() > 1 && long.starts_with(word);
+    if native && low.iter().any(|w| w == "-ec" || short(w, "-encodedcommand")) {
+        return UNREAD;
+    }
+    let flag = low.iter().position(|w| match program {
+        "cmd" => matches!(w.as_str(), "/c" | "/k"),
+        _ if native => short(w, "-command"),
+        _ => w.starts_with('-') && !w.starts_with("--") && w.ends_with('c'),
+    });
+    let from = flag.map_or_else(|| low.iter().take_while(|w| w.starts_with('-')).count(), |at| at + 1);
+    let syntax = match program {
+        "bash" | "sh" | "zsh" => Syntax::Posix,
+        "pwsh" | "powershell" | "cmd" => Syntax::PowerShell,
+        _ => syntax,
+    };
+    read(&rest[from..].join(" "), syntax, depth + 1, places)
+}
+
+/// What one program does with the words after it.
+fn effect(program: &str, mut rest: Vec<&str>) -> u8 {
+    if program == "git" {
+        // git's own options come before its command: `-C <folder>` and `-c <key=value>` take a word each.
+        while let Some(first) = rest.first() {
+            let skip = if matches!(*first, "-c" | "--git-dir" | "--work-tree") { 2 } else { usize::from(first.starts_with('-')) };
+            if skip == 0 {
+                break;
+            }
+            rest.drain(..skip.min(rest.len()));
+        }
+    }
+    let sub = rest.first().copied().unwrap_or_default();
+    let then = rest.get(1).copied().unwrap_or_default();
+    let has = |flag: &str| rest.contains(&flag);
+    let dry = has("-n") || has("--dry-run");
+    match (program, sub) {
+        ("rm" | "rmdir" | "del" | "erase" | "rd" | "unlink" | "shred" | "remove-item" | "ri", _) => DELETE,
+        ("find", _) if has("-delete") => DELETE,
+        ("git", "clean") if !dry => DELETE,
+        ("git", "rm") if !dry && !has("--cached") => DELETE,
+        ("git", "reset") if has("--hard") => HISTORY,
+        ("git", "push") if dry => 0,
+        ("git", "push") if rest.iter().any(|w| *w == "-f" || w.starts_with("--force")) => HISTORY | PUBLISH,
+        ("git", "rebase" | "filter-branch" | "filter-repo") => HISTORY,
+        ("git", "push") | ("npm" | "pnpm" | "yarn" | "cargo", "publish") => PUBLISH,
+        ("gh", "pr" | "issue" | "release" | "repo")
+            if matches!(
+                then,
+                "create"
+                    | "merge"
+                    | "edit"
+                    | "close"
+                    | "comment"
+                    | "ready"
+                    | "reopen"
+                    | "delete"
+                    | "upload"
+                    | "review"
+                    | "fork"
+                    | "archive"
+                    | "rename"
+            ) =>
+        {
+            PUBLISH
+        }
+        ("npm" | "pnpm" | "yarn" | "bun", "install" | "i" | "add" | "ci")
+        | (
+            "pip" | "pip3" | "cargo" | "go" | "gem" | "winget" | "choco" | "scoop" | "apt" | "apt-get" | "brew",
+            "install" | "upgrade" | "add",
+        ) => INSTALL,
+        ("curl" | "wget" | "invoke-webrequest" | "iwr" | "invoke-restmethod" | "irm" | "start-bitstransfer", _)
+        | ("ssh" | "scp" | "sftp" | "rsync", _)
+        | ("git", "clone" | "fetch" | "pull")
+        | ("gh", "api" | "run") => NETWORK,
+        _ => 0,
+    }
+}
+
+/// What a command tool's request does, and every word of it.
+fn reading(tool: &str, input: &Value) -> (u8, Vec<String>) {
+    let line = command_line(input);
+    let mut places = vec![];
+    // Codex names its tool the same for either shell.
+    let syntaxes: &[Syntax] = match tool {
+        "Bash" => &[Syntax::Posix],
+        "PowerShell" => &[Syntax::PowerShell],
+        _ => &[Syntax::Posix, Syntax::PowerShell],
+    };
+    let does = syntaxes.iter().fold(0, |does, syntax| does | read(&line, *syntax, 0, &mut places));
+    (does, places)
+}
+
+/// The most serious thing a command does, as one of Faber's own words; "" when none fits. The answer is always one of the fixed
+/// words, so nothing of the command itself is ever kept.
+fn classify(tool: &str, input: &Value) -> &'static str {
+    let does = reading(tool, input).0;
+    RANK.iter().enumerate().find(|(bit, _)| does & 1 << bit != 0).map_or("", |(_, word)| word)
+}
+
+/// Whether a command deletes, rewrites history, publishes, goes online or holds a part nobody read, and the places it names.
+pub(super) fn reach(tool: &str, input: &Value) -> (bool, Vec<String>) {
+    let (does, places) = reading(tool, input);
+    (does & (DELETE | HISTORY | PUBLISH | NETWORK | UNREAD) != 0, places)
 }
 
 #[cfg(test)]
 fn does(command: &str) -> &'static str {
-    classify(command).0
+    classify("Bash", &serde_json::json!({ "command": command }))
 }
 
 #[cfg(test)]
@@ -176,7 +380,12 @@ fn command_line(input: &Value) -> String {
 }
 
 pub(super) fn publication(tool: &str, input: &Value) -> bool {
-    matches!(tool, "Bash" | "PowerShell" | "command") && classify(&command_line(input)).1
+    if !matches!(tool, "Bash" | "PowerShell" | "command") {
+        return false;
+    }
+    let does = reading(tool, input).0;
+    // What could not be read counts when its words may publish.
+    does & PUBLISH != 0 || does & UNREAD != 0 && ["push", "publish", "gh "].iter().any(|word| command_line(input).contains(word))
 }
 
 /// What may be kept of a denied request: its kind, a short label and, for a command, what it would have done; never the request
@@ -185,7 +394,7 @@ pub(super) fn publication(tool: &str, input: &Value) -> bool {
 pub(super) fn describe(tool: &str, input: &Value) -> (&'static str, String, &'static str) {
     let text = |keys: &[&str]| keys.iter().find_map(|k| input[*k].as_str()).unwrap_or_default();
     match tool {
-        "Bash" | "PowerShell" | "command" => ("command", String::new(), classify(&command_line(input)).0),
+        "Bash" | "PowerShell" | "command" => ("command", String::new(), classify(tool, input)),
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "Read" | "fileChange" => {
             ("file", cut(text(&["file_path", "path", "notebook_path"]), MAX_LABEL), "")
         }
@@ -463,6 +672,39 @@ mod tests {
             ("cat notes.txt | grep rm", ""),
             ("git commit -m \"tidy; rm old files\"", ""),
             ("cat > notes.md <<'EOF'\nrm -rf everything\ncurl https://example.com\nEOF", ""),
+            ("cat > notes.md <<'EOF'\ncurl https://example.com\nEOF\nrm -rf src", "delete"),
+            ("cat <<< word\ngit push", "publish"),
+            ("echo $((1<<2))\nrm a", "delete"),
+            ("# Let's clean the build: rm -rf old\nls", ""),
+            ("# Let's clean the build\nrm -rf src", "delete"),
+            ("find . -name '*.log' -exec rm {} \\;", "delete"),
+            ("echo \"$(rm -rf src)\"", "delete"),
+            ("echo '$(rm -rf src)'", ""),
+            ("echo \"$(cat \"a b\"; rm c)\"", "delete"),
+            ("echo \"`rm -rf src`\"", "delete"),
+            ("V=\"$(sed 's/.*(//' f)\" && git push", "publish"),
+            ("echo \"$(grep -c '(' a.c)\"; git push origin main", "publish"),
+            ("git commit -m \"$(cat <<'EOF'\nEscape ( in names, don't git push\nEOF\n)\" && git push", "publish"),
+            ("git commit -m \"$(cat <<'EOF'\nEscape ( in names\ngit push\nEOF\n)\"", ""),
+            ("echo \"$(echo ')'; rm -rf src)\"", "delete"),
+            ("echo \"$( (cd a; ls) | wc -l)\"; rm b", "delete"),
+            ("n=${#files[@]}; git push origin main", "publish"),
+            ("if [ ${#d} -gt 0 ]; then rm -rf \"$d\"; fi", "delete"),
+            ("echo ${a}#b; git push", "publish"),
+            ("git commit -m 'it'\\''s done' && git push", "publish"),
+            ("git commit -m \"say \\\"hi; git push\\\"\"", ""),
+            ("echo $'it\\'s'; rm a", "delete"),
+            ("git \\\n  push origin main", "publish"),
+            ("npm ci && curl -T notes.txt https://example.com", "install"),
+            ("powershell -ExecutionPolicy Bypass -Command \"Remove-Item -Recurse src\"", "delete"),
+            ("bash -o pipefail -ec 'rm -rf src'", "delete"),
+            ("eval \"rm -rf src\"", "delete"),
+            ("bash <<'EOF'\nrm -rf src\nEOF", "delete"),
+            ("cat > a.md <<EOF\nrun $(rm b)\nEOF", "delete"),
+            ("cat <<'END MARK'\ngit push\nEND MARK\nrm a", "delete"),
+            ("cat <<A <<B\ngit push\nA\ngit push\nB\nls", ""),
+            ("> out.txt git push", "publish"),
+            ("npm test 2>/dev/null", ""),
             ("git -C repo reset --hard && curl https://example.com", "history"),
             ("git -c user.name=x push -f", "history"),
             ("timeout 5 rm -rf out", "delete"),
@@ -482,6 +724,34 @@ mod tests {
             ("", ""),
         ] {
             assert_eq!(does(command), word, "{command}");
+        }
+        for (command, word) in [
+            ("git commit -m @'\nit's done; rm nothing\n'@; git push", "publish"),
+            ("git commit -m @\"\nsee $(ri a)\n\"@", "delete"),
+            ("ls \"C:\\dir\\\"; Remove-Item a", "delete"),
+            ("Write-Output \"say `\"hi; git push`\"\"", ""),
+            ("Get-Content a.txt | Select-String 'rm b'", ""),
+        ] {
+            assert_eq!(classify("PowerShell", &json!({ "command": command })), word, "{command}");
+        }
+        let nested = "bash -exec ".repeat(200);
+        let deep = "\"$(".repeat(20_000);
+        assert!(
+            !publication("Bash", &json!({ "command": "echo \"open" })) && publication("Bash", &json!({ "command": "echo \"a; git push" }))
+        );
+        for (command, asks) in [
+            ("npm ci && curl -T notes.txt https://example.com", true),
+            ("pwsh -NoProfile -EncodedCommand cgBtACAAYQA=", true),
+            (nested.as_str(), true),
+            (deep.as_str(), true),
+            ("cat 'a", true),
+            ("npm ci && npm test", false),
+        ] {
+            assert_eq!(reach("Bash", &json!({ "command": command })).0, asks, "{command}");
+        }
+        for command in ["cp a \"$(pwd)/../other/x\"", "echo x>../other/a.txt", "bash -c 'cat ../other/a'", "echo x 2>../other/a.txt"] {
+            let places = reach("Bash", &json!({ "command": command })).1;
+            assert!(places.iter().any(|place| crate::permissions::leaves_folder("C:/work", place)), "{command}: {places:?}");
         }
         let (kind, label, word) = describe("command", &json!({ "command": ["bash", "-lc", "rm -rf out"] }));
         assert_eq!((kind, label.as_str(), word), ("command", "", "delete"), "Codex gives the words as a list");

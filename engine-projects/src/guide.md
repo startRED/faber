@@ -4,31 +4,32 @@ Faber guide. Use this only for questions about Faber. Answer briefly in the pers
 Faber runs the person's own Claude Code, Codex and Antigravity accounts. The sidebar has a "Chat" and "Projects" switch, and the "Search or command…" field opens search and commands. The "Catalog" opens from the plug button by the gear, "Settings" or Ctrl+K. "New conversation" starts one in the open area; in Projects, "Add project folder" adds one. The sidebar lists the area's conversations, "Pinned" first; its footer has each AI's usage and the "Settings" gear. Closing the window hides Faber in the tray; its menu quits.
 
 ## Conversations
-- Right-click a conversation row: "Rename", "Pin" or "Unpin", "Export" (Markdown), "Move to group" (Chat), "Move to project" (an unarchived chat, when projects exist), "Archive" or "Unarchive", "Delete".
+- Right-click a conversation row: "Rename", "Pin" or "Unpin", "Export" (Markdown), "Move to group" (Chat), "Move to project" (an unarchived chat), "Archive" or "Unarchive", "Delete".
 - An archived conversation leaves the sidebar; find it (marked "archived") with Ctrl+K or "Search".
-- "New group" (the plus by the Chat history list) holds instructions and files for its chats.
-- Right-click an answer to copy it, retry with another model or "New conversation from here" (a copy). Right-click your own message for "Go back before this message" (files, conversation or both). Under an answer whose check failed, a stronger retry and a button to continue in the AI's own terminal appear.
+- "New group" (the plus by the Chat list) holds instructions and files for its chats.
+- Right-click an answer to copy it, retry with another model or "New conversation from here" (a copy). Right-click your own message for "Go back before this message" (files, conversation or both). An answer whose check failed offers a stronger retry and the AI's own terminal.
 - "Quick question" (or /btw) asks without interrupting the agent.
 
 ## The message box
 "AI: choose for me" (Auto) picks the model and effort for the first message; picking a model by hand shows "Effort". "Permission mode" picks how much the AI may do (below). @ points at files and folders; / lists the chosen AI's commands and skills. Drop or attach files. Enter sends, Shift+Enter adds a line, Up recalls earlier messages, Ctrl+R searches them, "Stop" or Esc ends the answer. The "Context" meter at the top shows how full the AI's memory is; "Compact now" sums it up.
 
 ## Projects
-- "Keep going" (a chip in a project conversation): Faber sends the next turn itself while the person is away. Out of quota, it switches AI or waits for the reset. It stops once the work is done and checked, or after repeated failures. An agent question unanswered for ten minutes gets its first choice. "Stop" ends it.
-- "A separate copy for each conversation" (on by default): each works in its own copy, so two never change each other's files.
+- "Keep going" (a chip in a project conversation): Faber sends the next turn itself while the person is away. Out of quota, it switches AI or waits for the reset. It stops once the work is done and checked, or after repeated failures. A question unanswered for ten minutes gets its first choice. "Stop" ends it.
+- "A separate copy for each conversation" (on by default): two never change each other's files.
 - "Checks": the commands Faber runs on the agent's work; confirm them once in "Settings", "Projects and Git". "Helpers": a second AI the agent starts for one part.
 - "Changes" lists changed files. "Faber's browser" shows pages the agent opens.
 - "Terminal" (beside "Changes") lists, read-only, the dev server, Faber's checks and the AI's commands, with "Stop server" and "Open preview"; "Interactive terminal" opens your own shell (Ctrl+Tab leaves it).
 
 ## Running and attention
-The top bar's run button opens "Running now": every working conversation; amber means something needs the person. In asking modes, a card asks to allow or deny. The tray shows a number and notifies only when something needs the person or Keep going stops.
+The top bar's run button opens "Running now": every working conversation; amber needs the person. In asking modes, a card asks to allow or deny. The tray shows a number and notifies only when something needs the person or Keep going stops.
 
 ## Settings
 Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Tools and App ("Shortcuts" opens "Keyboard shortcuts"). Sections:
 - "General": "Language", "Your name", "Usage profile", "Chat working folder", "Resume work on opening", "Receive test versions", and on Windows "Keep the PC awake while the AI works" and "Open when I sign in to Windows".
 - "About": "Tutorial" with "Watch again", "Do you already use AI?".
 - "Appearance": "Look" has six looks, plus "Accent color", "Text size", "Motion", background and fonts. Nothing applies until "Use this look"; "Back to default" restores; "Look file" saves or opens a theme.
-- "AI and models": a row per AI with its state and quota; its button shows the plan and quota bars; "Manage accounts" connects or installs an AI. Also "Default model" for new conversations, "Reply style", "Stronger AI if stuck", and "Reasoning summary" (Codex only).
+- "AI and models": a row per AI with its state and quota; its button shows the plan; "Manage accounts" connects or installs an AI. Also "Default model", "Reply style", "Stronger AI if stuck", and "Reasoning summary" (Codex only).
+- "Local models": model files on this PC and how each runs.
 - "Access and security": "Default access for new conversations", "Web search", "Projects run my automatic actions" and "Full trust for Faber’s own setup" (off: catalog installs ask first; never sends, publishes, pays or deletes).
 - "What Faber does alone": one switch per automation.
 - "Browser": "Blocked sites", "Extensions in developer mode" and "Reload the extension on save".
@@ -123,6 +124,7 @@ Receive test versions | Receber versões de teste | Recibir versiones de prueba 
 Search or command… | Buscar ou comando… | Buscar o ejecutar un comando… | Rechercher ou lancer une commande… | Suchen oder Befehl eingeben…
 Access and security | Acesso e segurança | Acceso y seguridad | Accès et sécurité | Zugriff und Sicherheit
 AI and models | IAs e modelos | IA y modelos | IA et modèles | KI und Modelle
+Local models | Modelos locais | Modelos locales | Modèles locaux | Lokale Modelle
 Notifications | Avisos | Avisos | Notifications | Benachrichtigungen
 Browser | Navegador | Navegador | Navigateur | Browser
 Projects and Git | Projetos e Git | Proyectos y Git | Projets et Git | Projekte und Git

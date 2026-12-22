@@ -151,6 +151,8 @@ impl Core {
                         }
                         c.emit_usage();
                     }
+                    // The model on this PC has no quota.
+                    Vendor::Local => {}
                     Vendor::Gemini => {
                         let Some(windows) = account::antigravity_quota(&cli, &spawn, &cwd, ANTIGRAVITY_TIMEOUT).await else { return };
                         let Some(core) = me.upgrade() else { return };

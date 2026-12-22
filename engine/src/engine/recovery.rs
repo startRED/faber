@@ -275,6 +275,11 @@ impl Core {
         // The reply moves on or fails: helpers of the stopped turn stop with it, wherever recovery was called from.
         self.stop_helpers(id, true);
         let Some(t) = self.transfers.get(id).cloned() else { return Err("error.quotaOut".into()) };
+        // What was asked of the model on this PC never goes to another AI by itself (R622).
+        if t.pick.vendor == Vendor::Local {
+            self.fail_reply(id, &t.reply, "error.driverStopped".into());
+            return Ok(());
+        }
         // While "keep going" is on nobody clicks "move": the work goes to an AI with room by itself, also when the person picked
         // the first by hand, and more than once in one turn (up to `MAX_MOVES`).
         let unattended = self.convs.get(id).is_some_and(|c| c.keep_going.is_some());

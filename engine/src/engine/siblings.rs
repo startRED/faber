@@ -545,6 +545,9 @@ impl Core {
     fn start_sibling(&mut self, conv: &str, new: NewSession, approved: bool) -> Result<(String, bool), &'static str> {
         let NewSession { title, brief, ai, keep_going, step, model, mut effort, mut work, skills } = new;
         let skills = crate::helper::validate_skill_names(skills.iter().map(|name| Some(name.as_str())))?;
+        if !approved {
+            self.only_helpers(conv)?;
+        }
         if self.goal_out_of_money(conv) {
             return Err(GOAL_CAP);
         }
@@ -580,6 +583,11 @@ impl Core {
             }
             Ai::Named(_) => return Err("that AI is not connected on this computer; choose another, or leave ai out"),
         };
+        // The person may have picked the model on this PC while another AI still answers: that choice is theirs, for this
+        // conversation alone (R622).
+        if choice.vendor == Vendor::Local.name() {
+            choice = Choice { vendor: "auto".into(), model: None, effort: None };
+        }
         if matches!(ai, Ai::Same) && choice.vendor == "auto" && (model.is_some() || effort.is_some()) {
             let vendor = self.live.get(conv).map(|l| l.vendor).ok_or("the current AI is not known yet")?;
             // A model the lead's own AI does not run names its AI below, as under `auto`.
@@ -726,6 +734,8 @@ impl Core {
                 crate::route::PROFILES.iter().any(|p| p.vendor == vendor && p.model == crate::router::pinned(vendor, model))
             }
             Vendor::Codex => self.codex_models.iter().any(|m| m == model),
+            // Only the person puts work on the model of this PC.
+            Vendor::Local => false,
         }
     }
 
@@ -1379,6 +1389,7 @@ Failure reason: {key}"
 
     /// Sends one agent's question to another conversation of its project, as a turn Faber writes (never the person's).
     fn ask_sibling(&mut self, conv: &str, id: &str, message: &str) -> Result<String, &'static str> {
+        self.only_helpers(conv)?;
         if self.goal_out_of_money(conv) {
             return Err(GOAL_CAP);
         }
@@ -1432,6 +1443,7 @@ impl Core {
         if new.title.trim().is_empty() || new.brief.trim().is_empty() {
             return Err("start needs a title and a brief".into());
         }
+        self.only_helpers(by)?;
         self.session_start_inner(by, new, false)
     }
 
@@ -1453,6 +1465,7 @@ impl Core {
                         models
                     }
                     Vendor::Codex => self.codex_models.clone(),
+                    Vendor::Local => vec![],
                 };
                 if !valid.iter().any(|m| m == crate::router::pinned(vendor, model)) {
                     return Err(format!("unknown model; valid models are: {}", valid.join(", ")));
@@ -1498,6 +1511,9 @@ impl Core {
 
     pub(super) fn session_resume_inner(&mut self, by: &str, id: &str, message: Option<&str>, approved: bool) -> Result<String, String> {
         self.own(by, id)?;
+        if !approved {
+            self.only_helpers(by)?;
+        }
         self.not_looser(by, id).map_err(str::to_string)?;
         if self.goal_out_of_money(by) {
             return Err(GOAL_CAP.into());

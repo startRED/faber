@@ -1300,9 +1300,9 @@ pub fn child_env(root: &Path) -> Value {
 const CREDENTIAL_FOLDERS: [&str; 8] = [".ssh", ".aws", ".claude", ".codex", ".gemini", ".docker", ".azure", ".kube"];
 const CREDENTIAL_FILES: [&str; 5] = [".claude.json", ".credentials.json", ".git-credentials", ".npmrc", "hosts.yml"];
 
-/// Faber's records of the person's decisions, including the storage choice beside the profile.
+/// Faber's records of the person's decisions, including the storage choice beside the profile and the program that runs local models.
 /// Their names are distinct enough to refuse agent writes and commands naming them in every mode.
-pub const FABER_RECORDS: [&str; 3] = ["decisions-kept.json", "faber-trust", crate::storage::CHOICE_FILE];
+pub const FABER_RECORDS: [&str; 4] = ["decisions-kept.json", "faber-trust", crate::storage::CHOICE_FILE, crate::local_models::FILE];
 pub const ENGINE_NOTES: [&str; 2] = ["taste.md", "lessons.md"];
 
 /// A variable the CLIs document for moving their sign-in somewhere else: the variable, whether it names a file, and the
@@ -1353,6 +1353,72 @@ fn unified(path: &str) -> String {
 fn normal(path: &str) -> String {
     let p = unified(path).to_lowercase();
     if p.len() > 3 { p.trim_end_matches('/').to_string() } else { p }
+}
+
+/// Variables that name a place of the person's or of the system, in either shell.
+const PLACES: [&str; 17] = [
+    "home",
+    "userprofile",
+    "homepath",
+    "homedrive",
+    "appdata",
+    "localappdata",
+    "programdata",
+    "programfiles",
+    "public",
+    "onedrive",
+    "temp",
+    "tmp",
+    "tmpdir",
+    "systemroot",
+    "systemdrive",
+    "windir",
+    "oldpwd",
+];
+
+/// Whether a word of a command, or a tool's path, names a place outside `root`: an absolute path elsewhere, the home folder or
+/// enough `..`. It reads the word alone, so a pattern that looks like a path counts as one.
+pub fn leaves_folder(root: &str, word: &str) -> bool {
+    let word = word.trim_start_matches(|c: char| c.is_ascii_digit() || "<>&".contains(c));
+    let word = word.split_once('=').map_or(word, |(_, value)| value);
+    // A `\` before a letter or alone is an escape or a line that goes on.
+    if word.contains("://") || word.starts_with('\\') && !word.starts_with("\\\\") {
+        return false;
+    }
+    let same = |path: &str| if cfg!(windows) { unified(path).to_lowercase() } else { unified(path) };
+    let (root, word) = (same(root), same(word));
+    let root = root.trim_end_matches('/');
+    let name = word.to_lowercase();
+    let name = name.trim_start_matches(['$', '%', '{']);
+    let named = name.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    if word.starts_with('~') || word.starts_with(['$', '%']) && (PLACES.contains(&named) || name.starts_with("env:")) {
+        return true;
+    }
+    // A step up from a place only the shell knows.
+    if word.starts_with('$') && named != "pwd" && word.split(['/', '\\']).any(|part| part == "..") {
+        return true;
+    }
+    // The folder a command starts in.
+    let word = if word.starts_with('$') && named == "pwd" { format!(".{}", name[3..].trim_start_matches('}')) } else { word };
+    if word.is_empty() || ["/dev/null", "nul"].contains(&word.as_str()) {
+        return false;
+    }
+    // Git Bash writes `C:/a` as `/c/a`.
+    let word = match word.as_bytes() {
+        [b'/', drive, rest @ ..]
+            if root.as_bytes().get(1) == Some(&b':') && drive.is_ascii_alphabetic() && matches!(rest, [] | [b'/', ..]) =>
+        {
+            format!("{}:/{}", *drive as char, word[2..].trim_start_matches('/'))
+        }
+        _ => word,
+    };
+    let place = if absolute(&word) {
+        let (base, tail) = word.split_once('/').unwrap_or((&word, ""));
+        resolve(base, tail)
+    } else {
+        resolve(root, &word)
+    };
+    !inside(&place, root)
 }
 
 /// Is `path` the folder `dir` or inside it? Both are in the normal form.
@@ -2610,6 +2676,54 @@ mod tests {
         );
     }
     use super::*;
+
+    #[test]
+    fn a_word_that_names_a_place_outside_the_folder_is_told_apart() {
+        for root in ["C:\\Work\\app", "\\\\?\\C:\\Work\\app"].into_iter().filter(|_| cfg!(windows)) {
+            for word in [
+                "../app2/a",
+                "..",
+                "C:\\Work\\app2\\a",
+                "/c/work/app2",
+                "/d",
+                "~/a",
+                "$HOME/a",
+                ">../a",
+                "$USERPROFILE/a",
+                "$APPDATA\\a",
+                "%TEMP%\\a",
+                "$env:TEMP",
+                "${HOME}/a",
+                "$PWD/../other/a",
+                "$dir/../a",
+                "--out=../a",
+                "/etc/hosts",
+                "\\\\pc\\x",
+            ] {
+                assert!(leaves_folder(root, word), "{word}");
+            }
+            for word in [
+                "src/../a.rs",
+                "C:/work/APP/a",
+                "/c/Work/app/src",
+                "2>/dev/null",
+                "$PWD/a",
+                "$homes/a",
+                "$file",
+                "-n",
+                "a",
+                "https://x.com/a",
+                "\\d+",
+                "\\",
+                "origin/main",
+            ] {
+                assert!(!leaves_folder(root, word), "{word}");
+            }
+        }
+        assert!(
+            leaves_folder("/work/app", "/work/app2/a") && leaves_folder("/work/app", "../b") && !leaves_folder("/work/app", "/work/app/a")
+        );
+    }
 
     #[test]
     fn isolated_faber_command_uses_only_the_shipped_executable() {

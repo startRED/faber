@@ -224,6 +224,7 @@ fn vendor_name(vendor: Vendor) -> &'static str {
         Vendor::Claude => "Claude Code",
         Vendor::Codex => "Codex",
         Vendor::Gemini => "Antigravity",
+        Vendor::Local => "the model on this PC",
     }
 }
 

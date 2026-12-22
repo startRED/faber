@@ -34,6 +34,8 @@ export const SETTINGS_ROWS: readonly SettingsRow[] = [
   ['set-reply-style', 'set.replyStyle', 'set.replyStyle.line', 'accounts'],
   ['set-web', 'set.webSearch', 'set.webSearch.line', 'accounts'],
   ['set-global-memory', 'set.globalMemory', 'set.globalMemoryHint', 'accounts'],
+  ['set-local-add', 'local.file', 'local.file.line', 'local'],
+  ['set-local-engine', 'local.engineProgram', 'local.engine.more', 'local'],
   ['set-permissions', 'set.permissions', 'set.permissions.dontAsk.line', 'access'],
   ['set-hooks', 'set.hooksBody', 'set.hooksHint', 'access'],
   ['set-trust', 'set.faberTrust', 'set.faberTrustHint', 'access'],

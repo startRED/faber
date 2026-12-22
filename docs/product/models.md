@@ -64,7 +64,7 @@ name. Auto aims to pick a model that does the task well, without waste and quick
   the conversation's model already holds read from its cache. The bar does not move: a long read only changes which of the
   models that clear it is cheapest, and keeps a long conversation on its model when spare quota elsewhere would not pay for
   reading it all again.
-- No local model and no hosted classifier: routing spends only the subscriptions the user already has.
+- No local or hosted classifier: routing spends only the subscriptions, and never picks a [model on this PC](../design/local-models.md).
 - Routing runs on the first message and reads later drafts for effort. Only while an easy model was needed (a
   greeting first) may a later verdict also select a stronger model, inside the same subscription so the CLI keeps the history. Once a message
   needed more, the conversation stays with that model. One usable model/effort profile needs no classifier. Otherwise,

@@ -76,18 +76,30 @@ pub fn fresh_plan(c: &Conversation) -> Option<&Plan> {
 
 /// Whether the request did work that wants a conclusion: a file was edited, checks ran or a plan was kept. An answer built from
 /// reading, searching or a command that changed nothing is its own conclusion. Wakes belong to the same request: a closing
-/// reply cannot erase the work before it.
+/// reply cannot erase the work before it. A model on this PC has no closing block to conclude with: its answer to the person is the
+/// end, but not to a lead that waits for its report, nor after Faber refused what it called done or the last checks failed.
 pub fn needs_conclusion(c: &Conversation) -> bool {
-    c.area == Area::Project
-        && (c.messages.last().is_some_and(|m| m.conclusion_error.is_some())
-            || fresh_plan(c).is_some()
-            || c.messages.iter().rev().take_while(|m| m.role != Role::User || m.wake.is_some()).any(|m| {
-                m.role == Role::Assistant
-                    && (m.checks.is_some()
-                        || m.tools
-                            .as_ref()
-                            .is_some_and(|t| t.iter().any(|t| !t.declined && t.ok != Some(false) && !crate::nudge::edited(t).is_empty())))
-            }))
+    let last = c.messages.last();
+    if c.area != Area::Project {
+        return false;
+    }
+    if last.is_some_and(|m| m.conclusion_error.is_some()) {
+        return true;
+    }
+    if c.started_by.is_none() && last.is_some_and(|m| m.vendor == Some(crate::model::Vendor::Local)) {
+        let request = crate::proof::request(c);
+        let checks = request.iter().rev().find_map(|m| m.checks.as_ref());
+        return request.iter().any(|m| m.conclusion_error.is_some())
+            || checks.is_some_and(|checks| checks.state != crate::model::ChecksState::Passed);
+    }
+    fresh_plan(c).is_some()
+        || c.messages.iter().rev().take_while(|m| m.role != Role::User || m.wake.is_some()).any(|m| {
+            m.role == Role::Assistant
+                && (m.checks.is_some()
+                    || m.tools
+                        .as_ref()
+                        .is_some_and(|t| t.iter().any(|t| !t.declined && t.ok != Some(false) && !crate::nudge::edited(t).is_empty())))
+        })
 }
 /// The longest the last progress line of a running row is.
 pub const LINE_CHARS: usize = 160;

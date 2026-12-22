@@ -24,8 +24,16 @@ and end your turn without checking it again: Faber sends your next turn when a b
 Stop only when the whole request is done and verified, or when only the person can decide something; in that case ask it with your \
 question tool when you have one, and say exactly what you need. When the whole request is done and verified, end your closing message with the <|faber-wrap-up|> JSON block, outcome done, and say what you checked.";
 
-/// The line the agent ended its reply with when nothing was left, before the closing box's `done` (task 017). Still read for a
-/// release, so a run under way stops, and always taken off the answer.
+/// The same for a model on this PC, which was never taught the block: it ends with `STOP`.
+fn continue_on_this_pc() -> String {
+    CONTINUE.replace(
+        "end your closing message with the <|faber-wrap-up|> JSON block, outcome done, and say what you checked.",
+        &format!("say what you checked and end with this line alone: {STOP}"),
+    )
+}
+
+/// The line the agent ended its reply with when nothing was left, before the closing box's `done` (task 017). A model on this PC
+/// still ends with it; it is read from any reply and always taken off the answer.
 pub const STOP: &str = "[keep going: stop]";
 
 /// At most this many turns that did real work Faber sends by itself before it stops and lets the person look. A turn that
@@ -617,7 +625,8 @@ impl Core {
                     return;
                 }
             };
-            (CONTINUE.to_string(), warning, wake)
+            let on_this_pc = self.convs.get(conv).is_some_and(|c| c.on_this_pc());
+            (if on_this_pc { continue_on_this_pc() } else { CONTINUE.to_string() }, warning, wake)
         };
         if let Some(kg) = self.convs.get_mut(conv).and_then(|c| c.keep_going.as_mut()) {
             kg.turns += 1;
@@ -651,11 +660,15 @@ impl Core {
             match self.next_route(conv) {
                 Some(Some(before)) => Some(before),
                 Some(None) => None,
-                None => same_as_before(c, self.live.get(conv)),
+                None => auto_before(c, self.live.get(conv)),
             }
         } else {
-            pick_model(&choice, &self.vendors(), self.codex_recommended.as_deref())
+            pick_model(&choice, &self.choices(), self.codex_recommended.as_deref())
         };
+        // It stays on this PC, whatever room the accounts have.
+        if selected.as_ref().is_some_and(|pick| pick.vendor == Vendor::Local) {
+            return Ok(());
+        }
         // An unresolved Auto route may still choose any account.
         let candidates = selected.map_or_else(|| self.vendors(), |pick| vec![pick.vendor]);
         if candidates.into_iter().any(|vendor| self.room(vendor, None) == Err("reason.keepGoing.account")) {
@@ -864,7 +877,7 @@ impl Core {
     /// The last background command of a conversation ended while it rested to wait for it: the next turn goes out after
     /// a moment, unless the CLI's own turn about it came first (`COMMAND_OWN`).
     pub(super) fn command_ended(&mut self, conv: &str) {
-        let own = self.live.get(conv).is_some_and(|l| l.vendor == Vendor::Claude);
+        let own = self.live.get(conv).is_some_and(|l| l.vendor.driver() == Vendor::Claude);
         self.command_wait_ended(conv, own);
         if self.background_work(conv) {
             return;
@@ -1189,6 +1202,13 @@ mod tests {
         assert_eq!(&code[..stop_at(code).unwrap()], "Changed `a.rs`");
         let quoted = "He said \"done\" [keep going: stop]";
         assert_eq!(&quoted[..stop_at(quoted).unwrap()], "He said \"done\"");
+    }
+
+    #[test]
+    fn a_model_on_this_pc_is_told_to_stop_with_a_line_and_not_with_a_block_it_never_learnt() {
+        let told = continue_on_this_pc();
+        assert!(told.ends_with(STOP) && !told.contains("wrap-up"), "{told}");
+        assert!(CONTINUE.contains("wrap-up"));
     }
 
     fn stripped(text: &str, at: &[usize]) -> (String, Vec<usize>, bool) {

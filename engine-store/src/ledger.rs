@@ -147,6 +147,9 @@ pub struct Ledger {
     pub codex: VendorLedger,
     /// Empty until Antigravity runs; a file written before it existed reads as empty (task 055).
     pub gemini: VendorLedger,
+    /// A model on this PC has no quota: what a run counts here is never saved.
+    #[serde(skip)]
+    pub local: VendorLedger,
     /// Fields written by a newer Faber, kept as they were.
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
@@ -168,6 +171,7 @@ impl Ledger {
             Vendor::Claude => &self.claude,
             Vendor::Codex => &self.codex,
             Vendor::Gemini => &self.gemini,
+            Vendor::Local => &self.local,
         }
     }
 
@@ -176,6 +180,7 @@ impl Ledger {
             Vendor::Claude => &mut self.claude,
             Vendor::Codex => &mut self.codex,
             Vendor::Gemini => &mut self.gemini,
+            Vendor::Local => &mut self.local,
         }
     }
 }

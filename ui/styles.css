@@ -319,6 +319,7 @@ img, svg, a { -webkit-user-drag: none; }
 .mk { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
 .mk.claude { background: var(--claude); border-radius: 1px; }
 .mk.codex { background: var(--codex); border-radius: 1px; transform: rotate(45deg) scale(0.86); }
+.mk.local { background: none; box-shadow: inset 0 0 0 1.5px currentColor; border-radius: 2px; }
 .vm { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; white-space: nowrap; }
 .vm.claude { color: var(--claude-ink); }
 .vm.codex { color: var(--codex-ink); }

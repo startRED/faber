@@ -148,7 +148,8 @@ impl Core {
     }
 
     pub(super) fn defer_unattended(&mut self, id: &str, reply: &str, pick: &Pick, text: &str, images: &[Image], by_hand: bool) -> bool {
-        if !self.unattended_reply(id, reply) {
+        // The model on this PC fills the memory by itself: a turn of its own would wait for what only it can free.
+        if pick.vendor == Vendor::Local || !self.unattended_reply(id, reply) {
             return false;
         }
         let turn = Self::turn_admission_key(id, reply);

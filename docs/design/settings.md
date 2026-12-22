@@ -20,7 +20,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   At phone widths the Settings navigation wraps above the screen so controls retain the full width.
 
 - Keyboard: Back takes focus; closing restores the opener (composer, Settings or quota). Tab and rings cover enabled controls; the custom color input explicitly carries the shared focus-visible ring to its wheel on macOS too. Choices keep focus through saves and translations. Checked at 720 px.
-- Settings replaces the shell. Preferences groups General, Appearance, AI and models, and Access and security. Tools
+- Settings replaces the shell. Preferences groups General, Appearance, AI and models, Local models, and Access and security. Tools
   groups Browser, Terminal, Projects and Git, and Voice. App groups Notifications, Shortcuts, Privacy and About. The
   Catalog is the sidebar's tab. The version titles About. The title bar's sidebar button hides the Settings nav. Ctrl comma opens Settings, a vendor quota opens AI and models, and Esc or
   Back to Faber returns to the opener. With native select options open, the first Esc dismisses only those options.

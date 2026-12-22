@@ -18,7 +18,7 @@ pub(super) struct Run {
     /// Tells this helper's events apart from a helper that replaced it under the same call id.
     pub(super) hsid: u64,
     vendor: Vendor,
-    model: String,
+    pub(super) model: String,
     permissions: Permissions,
     web: WebSearch,
     session: Session,
@@ -122,15 +122,61 @@ impl Core {
 
     /// Whether a project conversation on `vendor` offers the helper tool.
     pub(super) fn offers_helper(&self, area: Area, vendor: Vendor) -> Helper {
-        if area == Area::Project && self.opts.clis.contains_key(&vendor) && !self.bench.off(BenchPart::Delegation) {
+        // A model on this PC hands work to a subscription: without one there is nobody to offer. Its program alone, which
+        // drives the model, is none.
+        let someone = vendor != Vendor::Local || self.vendors().into_iter().any(|v| self.subscribed(v));
+        if area == Area::Project && self.opts.clis.contains_key(&vendor) && someone && !self.bench.off(BenchPart::Delegation) {
             Helper::Offers
         } else {
             Helper::Off
         }
     }
 
+    /// Whether `vendor`'s sign-in is a confirmed plan, whatever quota it has left now.
+    fn subscribed(&self, vendor: Vendor) -> bool {
+        let billed = vendor == Vendor::Claude && self.opts.claude_env_billed;
+        !billed && (vendor == Vendor::Gemini || self.ledger.of(vendor).billing == Billing::Subscription)
+    }
+
+    /// A model on this PC hands work over through the helper alone: there the person's own words go along, a few pieces per request.
+    pub(super) fn only_helpers(&self, by: &str) -> Result<(), &'static str> {
+        let conversation = || self.convs.get(by).is_some_and(|c| c.on_this_pc());
+        if self.live.get(by).map_or_else(conversation, |l| l.vendor == Vendor::Local) {
+            return Err("a model on this PC cannot start or write to other conversations; use the helper tool, or tell the person");
+        }
+        Ok(())
+    }
+
+    /// The person's words in this conversation, for a brief a model on this PC writes. Refused when there are none to send, or
+    /// when this request already handed over `helper::LOCAL_CALLS` pieces.
+    fn asked_on_this_pc(&self, conv: &str) -> Result<String, &'static str> {
+        let c = self.convs.get(conv).ok_or("the conversation is gone")?;
+        // What it was told came from another AI, never from the person.
+        if c.started_by.is_some() {
+            return Err("another AI started this conversation, so this piece stays with you");
+        }
+        let calls = crate::proof::request(c)
+            .iter()
+            .flat_map(|m| m.tools.iter().flatten())
+            .filter(|t| t.parent.is_none() && matches!(t.name.as_str(), "Helper" | "Review"))
+            .count();
+        // The call under way is already on the reply.
+        if calls > helper::LOCAL_CALLS {
+            return Err("this request already used every helper it may; finish it yourself or tell the person what is left");
+        }
+        let said: Vec<&str> = c.messages.iter().filter(|m| m.role == Role::User && m.wake.is_none()).map(|m| m.text.trim()).collect();
+        let said = said.join("\n\n");
+        if said.trim().is_empty() {
+            return Err("there are no words from the person to send with it, so this piece stays with you");
+        }
+        Ok(said)
+    }
+
     /// The agent called the helper tool. A helper that cannot start answers the call at once with why, so the agent goes on alone.
-    pub(super) fn start_helper(&mut self, conv: &str, call: String, input: serde_json::Value) {
+    pub(super) fn start_helper(&mut self, conv: &str, call: String, mut input: serde_json::Value) {
+        if self.live.get(conv).is_some_and(|l| l.vendor == Vendor::Local) {
+            input = helper::local_call(input, |name| self.team_target(conv, name).is_some());
+        }
         if ["to", "answer", "tell", "wait"].iter().any(|key| input.get(key).is_some()) {
             return self.helper_control(conv, &call, &input);
         }
@@ -254,15 +300,25 @@ impl Core {
                 })
                 .count()
             + self.waiting_helpers(conv, &check_name)
-            >= helper::MAX_PER_CONVERSATION
+            >= if lead_vendor == Vendor::Local { 1 } else { helper::MAX_PER_CONVERSATION }
         {
-            return Err("three helpers are already working; wait for one to finish");
+            return Err(if lead_vendor == Vendor::Local {
+                "a helper is already working and this PC has memory for one; wait for it to finish"
+            } else {
+                "three helpers are already working; wait for one to finish"
+            });
         }
         let prompt = helper::worker_prompt(input, review.is_none()).ok_or("the brief was empty")?;
+        let asked = if lead_vendor == Vendor::Local { Some(self.asked_on_this_pc(conv)?) } else { None };
+        let with_request = |prompt: String| asked.as_deref().map_or_else(|| prompt.clone(), |asked| helper::with_request(asked, &prompt));
+        let prompt = with_request(prompt);
         let economy = self.economy(conv);
-        let review_vendor = review.unwrap_or_else(|| {
+        // The person's own choice of AI, which only a model on this PC has a field for.
+        let named = asked.as_deref().map_or(Ok(None), |asked| helper::named(input, asked))?;
+        let review_vendor = review.or(named.map(|(vendor, _)| vendor)).unwrap_or_else(|| {
             Vendor::RUNNABLE
                 .into_iter()
+                .filter(|v| lead_vendor != Vendor::Local || self.subscribed(*v))
                 .find(|v| *v != lead_vendor && helper::may_help(*v, permissions) && self.opts.clis.contains_key(v))
                 .unwrap_or(lead_vendor)
         });
@@ -276,6 +332,7 @@ impl Core {
             // Antigravity helps read-only only: Faber can keep its writes out of the project there, not when it builds.
             .filter(|p| helper::may_help(p.vendor, permissions))
             .filter(|p| job != "review" || p.vendor == review_vendor)
+            .filter(|p| named.is_none_or(|(vendor, part)| p.vendor == vendor && p.model.contains(part)))
             .filter(|p| match self.allows(p.vendor, family_of(p.model), Purpose::UserTurn { by_hand: false }, false) {
                 Ok(()) => true,
                 Err(why) => {
@@ -286,12 +343,14 @@ impl Core {
             .collect();
         let now = self.secs();
         let factor = |p: &crate::route::Profile| self.helper_factor(p, now);
-        let selected = if let Some(vendor) = review {
-            helper::profile(&candidates, vendor, economy)
+        // The AI the person named does the piece even below the bar Faber would have picked by.
+        let strongest = || candidates.iter().copied().filter(|_| named.is_some()).max_by_key(|p| (p.iq, p.agent));
+        let selected = if let Some(vendor) = review.or((job == "review" && lead_vendor == Vendor::Local).then_some(review_vendor)) {
+            helper::profile(&candidates, vendor, economy).or_else(strongest)
         } else {
             let other = helper::other(lead_vendor);
             let makers = [lead_vendor, if self.reply_has_maker(conv, other) { other } else { lead_vendor }];
-            helper::select(piece, lead, lead_vendor, &candidates, &makers, &factor, economy)
+            helper::select(piece, lead, lead_vendor, &candidates, &makers, &factor, economy).or_else(strongest)
         };
         // Before the account lists its models, retain the recommended Codex model for independent reviews.
         let fallback = (job == "review" && review_vendor == Vendor::Codex && self.vendors().contains(&Vendor::Codex))
@@ -304,7 +363,9 @@ impl Core {
         } else if let Some(p) = selected {
             (p.vendor, Some(p.model.to_string()), p.effort.to_string())
         } else {
-            return Err(if job == "advise" {
+            return Err(if named.is_some() {
+                refused.map(refusal).unwrap_or("that AI is not connected, or cannot do this job here; tell the person")
+            } else if job == "advise" {
                 helper::NO_ADVISER
             } else {
                 refused.map(refusal).unwrap_or(if job == "review" {
@@ -334,7 +395,8 @@ impl Core {
             Some(job),
             effective_skills.as_deref(),
         );
-        if !self.worker_admitted(&check_name, conv) {
+        // The lead on this PC holds the memory this would wait for, and waits for the helper: one at a time goes ahead.
+        if lead_vendor != Vendor::Local && !self.worker_admitted(&check_name, conv) {
             return Err(super::worker_memory::PENDING);
         }
         let (mut tools, _) = self
@@ -392,11 +454,12 @@ impl Core {
         // Antigravity gets no team tool, so its brief asks it to decide alone, and it reaches the project from outside.
         let prompt = if vendor == Vendor::Gemini {
             let alone = helper::worker_prompt(input, false).ok_or("the brief was empty")?;
-            helper::from_outside(&cwd.to_string_lossy(), &alone)
+            helper::from_outside(&cwd.to_string_lossy(), &with_request(alone))
         } else {
             prompt
         };
         let session = match vendor {
+            Vendor::Local => return Err("the model on this PC leads; it does not help"),
             Vendor::Gemini => {
                 let started = crate::agy::session::start(
                     crate::agy::session::AgyOptions {
@@ -2129,7 +2192,7 @@ impl Core {
             return reply(
                 self,
                 false,
-                "Use one of {to, answer}, {to, tell} or {to, wait:true}; messages must be 1 to 1,000 characters.".into(),
+                "Use one of {to, answer}, {to, tell} or {to, wait:true}; messages must be 1 to 1,000 characters. A new piece takes title and brief, without to.".into(),
             );
         }
         let Some(call) = self.team_target(conv, name) else {

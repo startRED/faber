@@ -1,0 +1,11 @@
+.local-models { display: grid; gap: 16px; }
+.local-models > .hint { margin: 0; }
+.local-problem { color: var(--amber-ink); }
+.local-head { display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 8px 0; }
+.local-head .st-text { flex: 1; min-width: 0; }
+.local-head .st-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings .local-head .btn { flex: none; height: var(--h-sm); padding: 0 12px; border-radius: 8px; font-size: var(--fs-body); font-weight: 500; }
+.settings .local-form .st-ctl input.field[type='text'] { width: 280px; }
+.local-form { padding-bottom: 8px; }
+.local-form > * + * { border-top: 1px solid var(--line); }
+.local-log { max-height: 160px; margin: 0 0 12px; padding: 10px 12px; overflow: auto; border-radius: var(--r-sm); background: var(--bg); color: var(--ink-2); font: var(--fs-xs) / 1.5 var(--font-data); white-space: pre-wrap; overflow-wrap: anywhere; }

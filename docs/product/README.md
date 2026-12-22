@@ -121,7 +121,7 @@ existing R435 work retains precedence and each candidate needs normal adoption a
 ### Non-goals
 
 - Vendors other than Claude Code, Codex and Antigravity: no Copilot, Cursor, OpenCode or ACP drivers.
-- A path with no subscription, such as local models or Faber holding an API key.
+- Faber holding an API key. A model on the person's own PC may lead a conversation when they pick it ([local models](../design/local-models.md), R622).
 - Team, admin and permission features.
 - Driving a chat website or copying its login session, and using ChatGPT's connectors.
 - Shipping any third-party tool, skill, model or MCP server inside the app or the repo.

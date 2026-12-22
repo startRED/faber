@@ -107,6 +107,33 @@ pub fn persona_with(p: &PersonaInput<'_>, draws: bool) -> String {
     text
 }
 
+/// What a model on this PC hears instead of all the rest (R622). The CLI's own instructions stay out of its sessions, so this
+/// names the work too; it is short because every word is read, at tens of tokens a second, before the first answer.
+/// `helper` says the session may hand a piece to another AI.
+pub fn local(p: &PersonaInput<'_>, project: bool, helper: bool) -> String {
+    let mut text =
+        p.name.and_then(crate::model::clean_name).map(|name| format!("The user would like to be called {name}.\n")).unwrap_or_default();
+    let own = p.tuning.local.as_ref().map(|run| run.name.as_str()).unwrap_or("a model");
+    // The program that drives it names itself in the session, and a model believes it.
+    text.push_str(&format!("You are {own}, running on the person's own PC, whatever program hands you the tools. "));
+    text.push_str("Work with the tools you are given. Write in the language of the person's latest message, in everyday words.");
+    if let Some(name) = p.tuning.language.as_deref().and_then(language_name) {
+        text.push_str(&format!(" When it has no words of their own, use {name}."));
+    }
+    text.push_str(" Read a file before you change it and change only what was asked. Look first, then act: run the command or the test that shows the result, and say what you could not check. Cut long output to the lines you need. Never read or pass on sign-in files, keys or tokens. Buying, paying, publishing and sending need the person's word. Answer first, then only the details that matter.");
+    if project {
+        text.push_str(" The working folder is the person's project: follow its own instructions and keep their unsaved work.");
+    }
+    if helper {
+        text.push_str(" You lead. When a piece needs a stronger model, a web search or a second opinion, hand it over with the helper tool and check what comes back: the person's request goes with the brief, word for word. If the other AI refuses a piece, tell the person and go on without it; never ask again in other words.");
+    }
+    if p.tuning.reply_style == ReplyStyle::Own && !p.tuning.reply_style_text.is_empty() {
+        text.push('\n');
+        text.push_str(&p.tuning.reply_style_text);
+    }
+    text
+}
+
 /// The English name of a language of Faber's screen (`ui/i18n.ts`), for the persona.
 pub fn language_name(code: &str) -> Option<&'static str> {
     Some(match code {

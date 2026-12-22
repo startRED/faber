@@ -1089,7 +1089,7 @@ fn visual_answers_keep_the_screen_resource_policy_closed_and_authorize_only_the_
 
 fn visual_fixture(vendor: Vendor) -> faber_engine::messages::Messages {
     let text = match vendor {
-        Vendor::Gemini => unreachable!("the tests run Claude and Codex"),
+        Vendor::Gemini | Vendor::Local => unreachable!("the tests run Claude and Codex"),
         Vendor::Claude => include_str!("../../tests/fixtures/visual-answers/claude.json"),
         Vendor::Codex => include_str!("../../tests/fixtures/visual-answers/codex.json"),
     };

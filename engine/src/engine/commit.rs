@@ -123,6 +123,10 @@ impl Engine {
     /// with `error.commit.noAi` when no model can be asked now (the box then stays empty and says so).
     pub async fn commit_message(&self, id: &str, paths: Vec<String>) -> Result<String, &'static str> {
         let (run, copy) = self.change_plan(id).ok_or("error.commit.unavailable")?;
+        // What a model on this PC wrote does not go to a subscription for a draft nobody asked for (R622).
+        if self.with(|c| c.convs.get(id).is_some_and(|c| c.on_this_pc())) {
+            return Err("error.commit.noAi");
+        }
         let input = tokio::task::spawn_blocking(move || {
             let mut exec = run().ok_or("error.commit.failed")?;
             draft_input(&mut *exec, &copy, &paths)
@@ -326,6 +330,11 @@ mod tests {
         assert!(prompts[0].contains("src/a.ts") && !prompts[0].contains(".env"));
         assert_eq!(engine.commit_message(&id, vec![".env".into()]).await, Err("error.commit.changed"));
         assert_eq!(asked.lock().unwrap().len(), 1, "a refused choice asks no model");
+        let reply = |vendor| Message { vendor, ..Message::new(new_id(), Role::Assistant, "Done".into(), 1) };
+        engine.with(|c| c.convs.get_mut(&id).unwrap().messages.push(reply(Some(Vendor::Local))));
+        assert_eq!(engine.commit_message(&id, vec!["src/a.ts".into()]).await, Err("error.commit.noAi"));
+        assert_eq!(asked.lock().unwrap().len(), 1, "the work of a model on this PC goes to no subscription");
+        engine.with(|c| c.convs.get_mut(&id).unwrap().messages.push(reply(Some(Vendor::Claude))));
         engine.with(|c| c.title_ask = Some(Arc::new(|_| Box::pin(async { None }))));
         assert_eq!(engine.commit_message(&id, vec!["src/a.ts".into()]).await, Err("error.commit.noAi"), "no answer leaves the box empty");
         engine.shutdown();

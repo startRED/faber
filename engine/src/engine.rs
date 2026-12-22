@@ -78,7 +78,9 @@ mod install_gate;
 mod keep_going;
 mod kits;
 mod lessons;
+mod local;
 pub use lessons::{LessonChange, LessonList, LessonOutcome, LessonResult};
+pub use local::{LocalAdded, LocalChoice, LocalModelsView, LocalState, LocalStatus};
 mod look;
 mod mcp_servers;
 mod memory_search;
@@ -200,6 +202,10 @@ pub enum AppEvent {
         /// The tools the person always allows here, as they stand now.
         always: Vec<String>,
     },
+    /// What the model on this PC is doing now.
+    LocalModel {
+        status: LocalStatus,
+    },
     /// How full a conversation's own agent's context is now (None: not known).
     Settings {
         settings: Settings,
@@ -308,6 +314,9 @@ pub struct AppState {
     pub projects: Vec<Project>,
     pub groups: Vec<ChatGroup>,
     pub vendors: Vec<Vendor>,
+    /// The models on this PC a conversation may pick; none while the program that drives them is missing.
+    #[serde(rename = "localModels", default, skip_serializing_if = "Vec::is_empty")]
+    pub local_models: Vec<LocalChoice>,
     pub settings: Settings,
     /// The running list as last emitted, with its revision.
     pub running: Running,
@@ -440,7 +449,7 @@ const MAX_QUEUED: usize = 10;
 /// the message, so a model joining midway gets it as it is, without the earlier conversation in front of it. Codex finds a
 /// `$skill` anywhere in the text, so its messages always get the record.
 pub fn is_cli_command(vendor: Vendor, text: &str) -> bool {
-    vendor == Vendor::Claude && text.strip_prefix('/').is_some_and(|rest| rest.starts_with(|c: char| c.is_alphanumeric()))
+    vendor.driver() == Vendor::Claude && text.strip_prefix('/').is_some_and(|rest| rest.starts_with(|c: char| c.is_alphanumeric()))
 }
 
 pub fn with_history(history: &[crate::messages::Shared], text: &str, place: &dyn Fn(&str) -> String) -> String {
@@ -717,6 +726,9 @@ struct Core {
     closed_continues: HashMap<String, Vec<u64>>,
     update_resumes: HashSet<String>,
     worker_memory: worker_memory::State,
+    /// The model on this PC, while it runs, and how the last one ended when it stopped by itself.
+    local: Option<local::Served>,
+    local_failed: Option<LocalStatus>,
     /// Set while an install of Faber closes the engine's admission (`Engine::install_admission`): nothing new starts.
     installing: bool,
     /// Compactions the agents asked for, done once their turn ends (`compact.rs`).
@@ -917,7 +929,7 @@ impl Engine {
     }
 
     pub fn begin_with_storage(
-        opts: EngineOptions,
+        mut opts: EngineOptions,
         emit: Emit,
         (new_storage, storage_roots): (Option<PathBuf>, std::collections::BTreeSet<PathBuf>),
     ) -> std::io::Result<Engine> {
@@ -937,6 +949,7 @@ impl Engine {
         crate::startup::mark("catalog");
         let mut store = Store::new(&opts.data_dir);
         crate::startup::mark("store");
+        opts.clis = local::with_local(&store, opts.clis);
         // Config files a crash left behind (`own_servers::FOLDER`): each holds keys and no session of this run reads it.
         let _ = std::fs::remove_dir_all(opts.data_dir.join(crate::own_servers::FOLDER).join("launch"));
         // What a crash left would let a server answer: no turn is running yet.
@@ -992,6 +1005,8 @@ impl Engine {
                     storage_roots: storage::protect_roots(storage_roots),
                     kit_checks: HashMap::new(),
                     worker_memory: Default::default(),
+                    local: None,
+                    local_failed: None,
                     kit_check_gate: Arc::new(tokio::sync::Semaphore::new(1)),
                     #[cfg(test)]
                     synchronous_kit_checks: false,
@@ -1291,7 +1306,7 @@ impl Engine {
             match vendor {
                 Vendor::Claude => claude_quota = self.check_claude_plan(timeout).await,
                 // Antigravity has no quota read. Setup checks its sign-in and tier without prompting a model.
-                Vendor::Gemini => {}
+                Vendor::Gemini | Vendor::Local => {}
                 Vendor::Codex => {
                     let events = read_codex_limits(&cli.command, &cwd, windows, spawner(&spawn, &cli), timeout).await;
                     self.with(|c| {
@@ -1884,6 +1899,7 @@ impl Engine {
             let conversation = id.and_then(|id| c.convs.get(id));
             Vendor::ALL
                 .into_iter()
+                .chain([Vendor::Local])
                 .filter(|v| vendor.is_none_or(|vendor| *v == vendor))
                 .flat_map(|vendor| {
                     conversation
@@ -2367,6 +2383,7 @@ impl Engine {
                 server.retire();
             }
             c.close_spare();
+            c.stop_local();
             c.save_dirty(true);
             // A conversation whose last save failed gets one more try before Faber closes, waiting for a busy file, for about
             // 3 s in all.
@@ -2817,11 +2834,18 @@ impl Core {
         }
     }
 
+    /// The accounts Auto, helpers and reviews choose among.
     fn vendors(&self) -> Vec<Vendor> {
+        self.choices().into_iter().filter(|v| *v != Vendor::Local).collect()
+    }
+
+    /// What the person may pick: the accounts, and the model on this PC when one is saved.
+    fn choices(&self) -> Vec<Vendor> {
         self.opts.clis.keys().copied().filter(|v| *v != Vendor::Gemini || self.ledger.gemini.plan_seen_at.is_some()).collect()
     }
 
     fn replace_clis(&mut self, clis: BTreeMap<Vendor, Cli>) {
+        let clis = local::with_local(&self.store, clis);
         let changed = |v: Vendor| self.opts.clis.get(&v) != clis.get(&v);
         let stale: Vec<String> = self
             .live
@@ -3140,6 +3164,7 @@ impl Core {
             projects: self.project_catalog(),
             groups: self.store.chat_groups().unwrap_or_default(),
             vendors: self.vendors(),
+            local_models: self.local_choices(),
             settings: self.store.settings(),
             running: self.running.clone(),
             quotas: self.quota_readings(),
@@ -3587,7 +3612,9 @@ impl Core {
                 }
                 Err(error) => {
                     eprintln!("project conclusion rejected: {error}");
-                    if let Some(m) = self.turn(conv) {
+                    // Nobody taught a model on this PC the block, so a broken one is only taken off its answer.
+                    let taught = self.live.get(conv).is_none_or(|l| l.vendor != Vendor::Local);
+                    if let Some(m) = self.turn(conv).filter(|_| taught || error.starts_with(crate::proof::REFUSED)) {
                         m.conclusion_error = Some(error);
                     }
                 }
@@ -3602,7 +3629,11 @@ impl Core {
     fn handle_with_failure_tail(&mut self, conv: &str, sid: u64, event: EngineEvent, failure_tail: Option<Arc<str>>) {
         // What a tool said it loaded is about the tool, whichever process said it.
         if let EngineEvent::StartReport(seen) = event {
-            return self.note_start(&seen);
+            // On this PC Faber hands the tool its own short list: what is missing from it says nothing about an update.
+            if self.live.get(conv).is_none_or(|entry| entry.vendor != Vendor::Local) {
+                self.note_start(&seen);
+            }
+            return;
         }
         let current = self.live.get(conv).is_some_and(|entry| entry.sid == sid);
         if let EngineEvent::Background(update) = event {
@@ -4302,7 +4333,7 @@ impl Core {
                 let plan = self.live.get(conv).is_some_and(|l| l.permissions == Permissions::Plan);
                 // Codex asks again before it repeats, without its sandbox, a command the sandbox stopped: no grant answers that.
                 // Nor a grant of more permissions or a server's own question.
-                let each = answer::asked_every_time(&tool, &input);
+                let each = answer::asked_every_time(&tool, &input) || self.risky_on_this_pc(conv, &tool, &input);
                 let allowed = !question && !plan && !publish_approval && !each && self.grant_stands(conv, &tool);
                 if allowed {
                     return self.auto_answer(conv, vec![Permission { request_id, tool, input, asked_at: None, epoch: None }]);
@@ -4340,6 +4371,8 @@ impl Core {
                 incomplete,
                 reason,
             } => {
+                // The CLI prices a model it does not know; the one on this PC charges nothing.
+                let cost_total_usd = if vendor == Vendor::Local { Some(0.0) } else { cost_total_usd };
                 // A turn explicitly completed before interruption (plan approval) stays Done while its counters arrive.
                 let ended = self.turn(conv).is_some_and(|m| m.status == Some(Status::Done));
                 let ok = ok || ended;
@@ -4649,7 +4682,7 @@ impl Core {
         // nothing starts before it: not the queue or Keep going, and a plan limit there still continues it. The
         // reply is read for keep going now (its stop line leaves it, a stop is said on it); if the line fails after all, the turn
         // ends from that reading (`steer_failed`).
-        if self.live.get(conv).is_some_and(|l| l.vendor == Vendor::Claude && !l.steering.is_empty()) {
+        if self.live.get(conv).is_some_and(|l| l.vendor.driver() == Vendor::Claude && !l.steering.is_empty()) {
             let read = self.keep_going_ended(conv, turn_id.as_deref());
             if let Some(l) = self.live.get_mut(conv) {
                 l.held = Some(read);
@@ -5506,7 +5539,7 @@ impl Core {
         }
         let publish_protected = self.project_requires_publish_approval(id);
         let Some(fallback) = self.fallback_model(&item.choice, publish_protected) else {
-            let error = self.no_auto_vendor_error(publish_protected && item.choice.vendor == "auto");
+            let error = self.nobody_answers(&item.choice, publish_protected);
             self.requeue(id, item);
             return Err(error.into());
         };
@@ -5550,7 +5583,7 @@ impl Core {
         let pick = match &route {
             Some(Some(before)) => before.clone(),
             Some(None) => fallback.clone(),
-            None if auto => same_as_before(c, self.live.get(id))
+            None if auto => auto_before(c, self.live.get(id))
                 .filter(|p| self.opts.clis.contains_key(&p.vendor) && (p.vendor != Vendor::Gemini || keep_antigravity))
                 .unwrap_or_else(|| fallback.clone()),
             None => fallback.clone(),
@@ -5560,8 +5593,14 @@ impl Core {
             && c.resumable(pick.vendor).is_none()
             && !native_fork::available(c, pick.vendor)
             && !c.context_messages().is_empty();
-        let history = c.context_messages().to_vec();
-        let text = if joining_late {
+        let history = if joining_late {
+            c.context_messages().to_vec()
+        } else if is_cli_command(pick.vendor, &model_text) {
+            vec![]
+        } else {
+            unheard(c, pick.vendor).to_vec()
+        };
+        let text = if !history.is_empty() {
             with_history(&history, &model_text, &|n| attachment_place(c.area, &data_dir, id, n))
         } else {
             model_text.clone()
@@ -5739,7 +5778,7 @@ impl Core {
                 let idle = if l.vendor == Vendor::Codex && !l.retiring {
                     self.codex_idle_thread(id, l).is_some()
                 } else {
-                    (l.vendor == Vendor::Claude || l.retiring) && self.session_idle(id)
+                    (l.vendor.driver() == Vendor::Claude || l.retiring) && self.session_idle(id)
                 };
                 let use_when_idle = idle.then_some(l.used);
                 (use_when_idle != l.idle_period.as_ref().map(|period| period.used) || (idle && l.retiring)).then(|| (id.clone(), idle))
@@ -6034,7 +6073,10 @@ impl Core {
         let tool_kit = self.live.get_mut(id).and_then(|l| std::mem::replace(&mut l.kit_pending, false).then(|| l.tool_kit.clone()));
         let tool_kit = tool_kit.and_then(|kit| self.session_tool_report(id, reply_id, kit));
         if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.find_mut(|m| m.id == reply_id)) {
-            m.mode = self.live.get(id).and_then(|l| l.permissions.fallback_note(l.runs));
+            m.mode = self.live.get(id).and_then(|l| {
+                let note = l.permissions.fallback_note(l.runs);
+                if l.vendor == Vendor::Local { note.map(|_| "mode.fallback.local".into()) } else { note }
+            });
             if let Some(kit) = &tool_kit
                 && !kit.ids.is_empty()
             {
@@ -6157,12 +6199,14 @@ impl Core {
             }
         }
         let research = self.convs.get(conv).and_then(|c| research::phase(&c.messages, permissions));
-        let flags = match &cli {
-            Some(cli) if pick.vendor == Vendor::Claude => self.claude_flags_for(cli),
+        let mut flags = match &cli {
+            Some(cli) if pick.vendor.driver() == Vendor::Claude => self.claude_flags_for(cli),
             _ => Default::default(),
         };
+        // In Auto another model of the maker's judges each action. Here the same model would judge itself.
+        flags.auto_mode &= pick.vendor != Vendor::Local;
         // Only Claude Code can lack a mode; its flags come from its own help, so a mode that appears later starts a new process.
-        let runs = if pick.vendor == Vendor::Claude { permissions.for_claude(flags) } else { permissions };
+        let runs = if pick.vendor.driver() == Vendor::Claude { permissions.for_claude(flags) } else { permissions };
         // Every turn checks the working folder again, also when the process of an earlier turn is reused: a link inside the path
         // may have been pointed somewhere else since.
         let cwd = match self.convs.get(conv).ok_or_else(|| "error.conversationGone".to_string()).and_then(|c| self.cwd_of(c)) {
@@ -6175,7 +6219,11 @@ impl Core {
             }
         };
         // Read at every turn: a settings file that appeared or changed since the process started starts a new one.
-        let tuning = self.session_tuning(conv, pick.vendor, Some(&cwd));
+        let mut tuning = self.session_tuning(conv, pick.vendor, Some(&cwd));
+        // Its server first: another address or another size of context is another session, as any other setting is.
+        if pick.vendor == Vendor::Local {
+            tuning.local = Some(self.serve(conv, pick.model.as_deref())?);
+        }
         // The asynchronous check retries launch; keep its original snapshot instead of reading again.
         let facts = if mode == kits::SessionStart::Turn && !self.kit_checks.get(conv).is_some_and(|check| check.rules_refreshed) {
             self.refresh_rules(conv)
@@ -6197,7 +6245,7 @@ impl Core {
         };
         let prepared_tools = if mode == kits::SessionStart::Turn && self.live.get(conv).is_some_and(|l| l.prepared) {
             let (mut delivery, report) = self.choose_session_tools(conv, pick.vendor, permissions, &cwd);
-            if pick.vendor == Vendor::Claude && !flags.plugin_dir {
+            if pick.vendor.driver() == Vendor::Claude && !flags.plugin_dir {
                 delivery.without_plugin();
             }
             Some((delivery, report))
@@ -6279,10 +6327,10 @@ impl Core {
         let (mut project_tools, mut tool_kit) = self.checked_session_tools(conv, pick.vendor, permissions, &cwd, facts)?;
         // A skills folder Faber cannot cover (R606): a tool that reads `.agents/skills` itself is not started in it, since
         // Faber could not tell it everything to skip.
-        if pick.vendor != Vendor::Claude && project_tools.project_skills.as_ref().is_some_and(|skills| skills.uncovered) {
+        if pick.vendor.driver() != Vendor::Claude && project_tools.project_skills.as_ref().is_some_and(|skills| skills.uncovered) {
             return Err("error.skills.uncovered".into());
         }
-        if pick.vendor == Vendor::Claude && !flags.plugin_dir {
+        if pick.vendor.driver() == Vendor::Claude && !flags.plugin_dir {
             project_tools.without_plugin();
         }
         let computer_due = mode == kits::SessionStart::Turn && computer_allowed;
@@ -6295,7 +6343,10 @@ impl Core {
         let group_files = self.group_files(group.as_ref(), &cwd)?;
         let cwd_used = cwd.clone();
         let cli = cli.ok_or("error.notConnected")?;
-        let spawn = spawner(&self.opts.spawn, &cli);
+        let mut spawn = spawner(&self.opts.spawn, &cli);
+        if pick.vendor == Vendor::Local {
+            spawn = self.local_spawner(spawn)?;
+        }
         self.next_sid += 1;
         let sid = self.next_sid;
         let me = self.me.clone();
@@ -6353,7 +6404,11 @@ impl Core {
             .copy
             .as_ref()
             .filter(|_| {
-                self.opts.windows && pick.vendor == Vendor::Claude && area == Area::Project && permissions.guarded() && !c.temporary
+                self.opts.windows
+                    && pick.vendor.driver() == Vendor::Claude
+                    && area == Area::Project
+                    && permissions.guarded()
+                    && !c.temporary
             })
             .and_then(|copy| {
                 self.copy_storage(conv, copy).filter(|root| self.copy_storage_available(root)).map(|data| crate::claude::GuardedCopy {
@@ -6393,8 +6448,9 @@ impl Core {
             kits::session_tool_identity(pick.vendor, &project_tools)
         };
         // Skills can join a resumed turn; only known changes to the native server configuration require a new thread.
+        let card = project_tools.start_card.take();
         let (start_card, card_reset) = kits::session_card(
-            project_tools.start_card.take(),
+            if pick.vendor == Vendor::Local { card.as_deref().map(crate::project::rules::card_on_this_pc) } else { card },
             c.session_start_cards.get(&pick.vendor),
             resume.as_ref(),
             c.messages.len() > 2,
@@ -6434,7 +6490,10 @@ impl Core {
         let native_point = pending_fork.filter(|point| resume.as_ref() == Some(&point.session));
         let native_goal = if resumed && native_point.is_none() { native_goal } else { NativeGoalOpen::Ordinary };
         let codex_goal_held = native_goal == NativeGoalOpen::CheckStopped;
-        if native_point.as_ref().is_some_and(|point| !point.valid(pick.vendor) || pick.vendor == Vendor::Claude && !self.claude_fork) {
+        if native_point
+            .as_ref()
+            .is_some_and(|point| !point.valid(pick.vendor) || pick.vendor.driver() == Vendor::Claude && !self.claude_fork)
+        {
             return Err("error.sessionLost".into());
         }
         let resources = kits::text_resources(pick.vendor, area, &project_tools);
@@ -6491,16 +6550,20 @@ impl Core {
         }
         let (model, effort) = (pick.model.clone(), Some(pick.effort.clone()));
         let helper = self.offers_helper(area, pick.vendor);
-        let subagents = (!publish_protected).then(|| self.subagent_models(conv, helper, pick.vendor, model.as_deref())).flatten();
+        let subagents = (!publish_protected && pick.vendor != Vendor::Local)
+            .then(|| self.subagent_models(conv, helper, pick.vendor, model.as_deref()))
+            .flatten();
         // Codex keeps dynamic tools with its thread; register project capabilities once and gate calls by the live mode.
         let tool_mode = if pick.vendor == Vendor::Codex && area == Area::Project { Permissions::FullAccess } else { permissions };
-        let browse = self.offers_browser(area, tool_mode);
-        let conversations = siblings::offers(area) && !self.bench.off(BenchPart::Delegation);
+        // Every tool is read at a home PC's speed before the first word: a model on this PC gets the helper and the checks.
+        let local = pick.vendor == Vendor::Local;
+        let browse = !local && self.offers_browser(area, tool_mode);
+        let conversations = !local && siblings::offers(area) && !self.bench.off(BenchPart::Delegation);
         // Only the person's own project conversation leads a team: a team member or a goal's fix never starts one of its own.
         let leads = conversations && self.convs.get(conv).is_some_and(|c| c.started_by.is_none() && c.goal_fix.is_none());
         let verify = self.offers_verify(area, tool_mode);
-        let progress = area == Area::Project;
-        let faber = self.offers_faber();
+        let progress = !local && area == Area::Project;
+        let faber = !local && self.offers_faber();
         let launch_tuning = self.bench.launch_tuning(Tuning { publish_approval: publish_protected, ..tuning.clone() });
         let identity = crate::proc::ConversationIdentity::new(conv)?;
         self.rewind_session_started(conv, sid, cwd_used.clone());
@@ -6511,7 +6574,7 @@ impl Core {
             ("checks", verify && !launch_tuning.bench_checks_off),
             ("plan", progress),
             ("commands", faber),
-            ("views", crate::show_view::offered(false, helper)),
+            ("views", !local && crate::show_view::offered(false, helper)),
         ]
         .into_iter()
         .filter(|(name, on)| *on && (area == Area::Project || matches!(*name, "views" | "commands")))
@@ -6520,7 +6583,9 @@ impl Core {
         let servers = project_tools
             .launches()
             .filter(|s| match pick.vendor {
-                Vendor::Claude => crate::claude::offers_servers(area, permissions) && !project_tools.disabled_servers.contains(&s.name),
+                Vendor::Claude | Vendor::Local => {
+                    crate::claude::offers_servers(area, permissions) && !project_tools.disabled_servers.contains(&s.name)
+                }
                 Vendor::Codex => !project_tools.disabled_servers.contains(&s.name),
                 Vendor::Gemini => true,
             })
@@ -6581,7 +6646,7 @@ impl Core {
                 given = sent::antigravity(options.persona.as_deref(), &tools, options.leads, resumed);
                 agy::start_conversation_agy(identity, options, &project_tools.launches().cloned().collect::<Vec<_>>(), sink)?
             }
-            Vendor::Claude => {
+            Vendor::Claude | Vendor::Local => {
                 let launch = ClaudeLaunch {
                     temporary: self.convs.get(conv).is_some_and(|c| c.temporary),
                     helper,
@@ -6677,6 +6742,7 @@ impl Core {
             Some(team) => self.subagents.insert(conv.to_string(), (sid, team)),
             None => self.subagents.remove(conv),
         };
+        let session = if pick.vendor == Vendor::Local { self.until_loaded(session) } else { session };
         self.live.insert(
             conv.to_string(),
             Live {
@@ -6740,11 +6806,11 @@ impl Core {
         // Transfer preparation to the live thread before checking whether its shared server is unused.
         self.release_codex_preparation(conv);
         // shortcut: a count bounds warm processes, replace with a measured RAM budget when available.
-        while self.live.values().filter(|l| l.vendor == Vendor::Claude).count() > self.opts.max_warm {
+        while self.live.values().filter(|l| l.vendor.driver() == Vendor::Claude).count() > self.opts.max_warm {
             let Some(oldest) = self
                 .live
                 .iter()
-                .filter(|(id, l)| l.vendor == Vendor::Claude && l.sid != sid && self.session_idle(id))
+                .filter(|(id, l)| l.vendor.driver() == Vendor::Claude && l.sid != sid && self.session_idle(id))
                 .min_by_key(|(_, l)| l.used)
                 .map(|(id, _)| id.clone())
             else {
@@ -6860,9 +6926,8 @@ impl Core {
             self.check_project_folder(req.project_id.as_deref())?;
         }
         let publish_protected = self.publish_approval_for_project(req.project_id.as_deref());
-        let fallback = self
-            .fallback_model(&req.choice, publish_protected)
-            .ok_or_else(|| self.no_auto_vendor_error(publish_protected && req.choice.vendor == "auto"))?;
+        let fallback =
+            self.fallback_model(&req.choice, publish_protected).ok_or_else(|| self.nobody_answers(&req.choice, publish_protected))?;
         let fallback = self.unjudged(req.area, &fallback);
         if existing.as_ref().is_some_and(|id| self.rewind_blocked(id)) {
             return Err("error.rewind.busy".into());
@@ -6929,7 +6994,7 @@ impl Core {
         let pick = match &route {
             Some(Some(before)) => before.clone(),
             Some(None) => fallback.clone(),
-            None if auto => same_as_before(c, self.live.get(&id))
+            None if auto => auto_before(c, self.live.get(&id))
                 .filter(|p| self.opts.clis.contains_key(&p.vendor) && (p.vendor != Vendor::Gemini || keep_antigravity))
                 .unwrap_or_else(|| fallback.clone()),
             None => fallback.clone(),
@@ -6945,7 +7010,7 @@ impl Core {
             && !c.context_messages().is_empty();
         let resent = joining_late && session_was_lost(c, pick.vendor);
         let area = c.area;
-        let history = c.context_messages().to_vec();
+        let history = if joining_late { c.context_messages() } else { unheard(c, pick.vendor) }.to_vec();
         // Attached files are saved where the model can open them with its own tools (PDFs, spreadsheets, archives...).
         let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let shown: Vec<String> = saved
@@ -6955,7 +7020,7 @@ impl Core {
         let text = recovery::with_attachments(research::question(&req.text).unwrap_or(&req.text), c.area, &shown);
         // Prepare the whole turn before recovery, routing or a copy can hold it.
         let request = text.clone();
-        let text = if joining_late && !is_cli_command(pick.vendor, &text) {
+        let text = if !history.is_empty() && !is_cli_command(pick.vendor, &text) {
             with_history(&history, &text, &|n| attachment_place(area, &data_dir, &id, n))
         } else {
             text
@@ -7339,7 +7404,7 @@ impl Core {
         let pick = match (req.choice.vendor == "auto", self.convs.get(&id)) {
             // The route decides who answers a first message; until then only the router's own process gets ready.
             (true, Some(c)) if c.messages.is_empty() => return self.warm_router(),
-            (true, Some(c)) => same_as_before(c, self.live.get(&id))
+            (true, Some(c)) => auto_before(c, self.live.get(&id))
                 .filter(|p| {
                     self.opts.clis.contains_key(&p.vendor)
                         && (p.vendor != Vendor::Gemini || (!publish_protected && self.auto_antigravity_ready(Some(&id))))
@@ -7351,6 +7416,10 @@ impl Core {
     }
 
     fn warm_launch(&mut self, id: &str, pick: &Pick) {
+        // Gigabytes of memory wait for a message, not for a choice in the list.
+        if pick.vendor == Vendor::Local {
+            return;
+        }
         if self.kit_checks.contains_key(id)
             && self
                 .convs
@@ -7603,11 +7672,15 @@ impl Core {
         if !session.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-') {
             return None;
         }
+        // The person's own terminal has neither the server nor its key.
+        if vendor == Vendor::Local {
+            return None;
+        }
         let cli = self.opts.clis.get(&vendor)?.clone();
         let resume = match vendor {
             Vendor::Claude => vec!["--resume".to_string(), session],
             Vendor::Codex => vec!["resume".to_string(), session],
-            Vendor::Gemini => return None,
+            Vendor::Gemini | Vendor::Local => return None,
         };
         Some(TerminalCommand { command: cli.command, args: cli.prefix.into_iter().chain(resume).collect(), cwd: self.cwd_of(&c).ok()? })
     }
@@ -7734,7 +7807,36 @@ fn spawner(base: &Spawner, cli: &Cli) -> Spawner {
 /// asked for: the reply shows the model the CLI says it runs, which may be spelled differently, and asking for that spelling
 /// would restart the process on a model flag nobody changed (rule 3 of `docs/product/models.md`).
 fn same_as_before(c: &Conversation, live: Option<&Live>) -> Option<Pick> {
-    let last = c.messages.iter().rev().find(|m| m.role == Role::Assistant && m.vendor.is_some())?;
+    ran_before(c, live, |_| true)
+}
+
+/// What was said since `vendor` last answered here, for the session it goes back to, when a model on this PC took part
+/// (R622): Auto leaves one by itself, so the account must not go on as if those answers were never given. A turn that failed
+/// before its first word, and a command of the CLI's own, carried nothing to it.
+fn unheard(c: &Conversation, vendor: Vendor) -> &[crate::messages::Shared] {
+    let said = c.context_messages();
+    let answered = |at: usize| {
+        let m = &said[at];
+        let asked = said[..at].iter().rfind(|m| m.role == Role::User);
+        m.role == Role::Assistant
+            && m.vendor == Some(vendor)
+            && !(m.status == Some(Status::Error) && m.text.trim().is_empty() && m.tools.as_ref().is_none_or(Vec::is_empty))
+            && !asked.is_some_and(|m| is_cli_command(vendor, &m.text))
+    };
+    let last = (0..said.len()).rev().find(|at| answered(*at));
+    let since = last.filter(|_| c.resumable(vendor).is_some()).map_or(&[][..], |at| &said[at + 1..]);
+    let others = |m: &crate::messages::Shared| m.role == Role::Assistant && m.vendor.is_some_and(|v| v != vendor);
+    let here = vendor == Vendor::Local || since.iter().any(|m| m.vendor == Some(Vendor::Local));
+    if here && since.iter().any(others) { since } else { &[] }
+}
+
+/// The same for Auto, which never stays on a model of this PC (R622): the account that answered before it goes on.
+fn auto_before(c: &Conversation, live: Option<&Live>) -> Option<Pick> {
+    ran_before(c, live, |vendor| vendor != Vendor::Local)
+}
+
+fn ran_before(c: &Conversation, live: Option<&Live>, counts: impl Fn(Vendor) -> bool) -> Option<Pick> {
+    let last = c.messages.iter().rev().find(|m| m.role == Role::Assistant && m.vendor.is_some_and(&counts))?;
     let vendor = last.vendor?;
     let live = live.filter(|l| l.vendor == vendor);
     let effort = live.map_or_else(|| last.effort.clone().unwrap_or_else(|| "medium".into()), |l| l.effort.clone());
