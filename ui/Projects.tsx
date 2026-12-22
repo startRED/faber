@@ -40,7 +40,7 @@ export function Projects(props: Props) {
             class="w-main"
             scene="openProject"
             title={t('empty.openProjectTitle')}
-            line={t('empty.openProjectBody')}
+            line={t(props.projects.length ? 'empty.pickProjectBody' : 'empty.openProjectBody')}
             button={{ label: t('side.addProject'), onClick: () => props.onAdd() }}
           >
             <Recents

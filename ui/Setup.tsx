@@ -19,6 +19,8 @@ export interface SetupProps {
   /** `firstRun` is only the picks and cards, inside the first run's "Customize installation". `manage` is the account cards
    * in their own dialog with a Close button. */
   mode: SetupMode;
+  /** The AI the person pressed to get here, picked from the start. */
+  first?: Vendor;
   /** Close in `manage`: saves the setup decision. Resolving does not close anything: the screen decides what comes next. */
   onFinish?: (result: 'done' | 'skipped') => void;
 }
@@ -42,8 +44,9 @@ const underway = (v: Vendor) => {
 };
 
 export function Setup(props: SetupProps) {
-  // An AI still installing from an earlier visit is picked already, so its card shows where the install is.
-  const [selected, setSelected] = createSignal<Subscription[]>(VENDORS.filter(underway));
+  // An AI still installing from an earlier visit is picked already, so its card shows where the install is; so is the one
+  // the person pressed to come here.
+  const [selected, setSelected] = createSignal<Subscription[]>(VENDORS.filter((v) => underway(v) || v === props.first));
   const [checks, setChecks] = createSignal<Partial<Record<Vendor, Check>>>({});
   const [waitings, setWaitings] = createSignal<Partial<Record<Vendor, boolean>>>({});
   const [errors, setErrors] = createSignal<Partial<Record<Vendor, { key: string; detail?: string }>>>({});

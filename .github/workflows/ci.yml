@@ -232,7 +232,11 @@ jobs:
               if grep -q '^rust=true$' <<<"$mac_scope"; then part+=' rust'; fi
               if grep -q '^ui=true$' <<<"$mac_scope"; then part+=' ui'; fi
             fi
-            entries+=("{\"os\":\"macos-15\",\"part\":\"$part\",\"cache\":\"lints-ui\"}")
+            # A landed commit does not ask for a Mac: GitHub often has none, and `dev`, `main` and the next release all waited for
+            # it (R621). The daily run, the one before a stable, pull requests and the queue still do.
+            if [ "$MAC" = true ] || [ "$EVENT" != push ]; then
+              entries+=("{\"os\":\"macos-15\",\"part\":\"$part\",\"cache\":\"lints-ui\"}")
+            fi
           fi
           if [ "$rust" = true ]; then
             entries+=('{"os":"windows-latest","part":"rust","cache":"rust"}')

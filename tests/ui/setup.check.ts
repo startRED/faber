@@ -163,6 +163,17 @@ check('setup: the AI that is picked is filled and ticked, and the other ones are
   } finally { dispose(); host.remove(); }
 });
 
+check('setup: coming from an AI in the model list, that one is picked already', () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => createComponent(Setup, { mode: 'manage', first: 'codex', onFinish: () => {} }), host);
+  try {
+    const on = [...host.querySelectorAll<HTMLButtonElement>('.pick[aria-pressed="true"]')];
+    deepEqual(on.map((b) => b.querySelector('.pick-name')?.textContent), ['Codex']);
+    ok(host.querySelector('.setup-card[data-vendor="codex"]'), 'its card, with what to do next, is there');
+  } finally { dispose(); host.remove(); }
+});
+
 check('setup: closing the cards while an AI installs and opening them again shows it still installing', () => {
   noteSetupProgress({ type: 'setup', vendor: 'codex', step: 'download' });
   const host = document.createElement('div');

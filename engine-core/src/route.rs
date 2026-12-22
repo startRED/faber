@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 /// Coding Agent Index, times the 0.57 Fable shows between the two pages), and all of GPT-6.1 Sol and GPT-6.2 Astra (moved
 /// from the older scale by what GPT-6.2 Sol, GPT-6.1 Terra and GPT-6.3 Astra moved, coding checked on the Coding Agent
 /// Index), kept for accounts that do not list the newer ones. GPT-6.1 Sol stays first: the model a start names before the account lists any.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Profile {
     pub vendor: Vendor,
     pub model: &'static str,

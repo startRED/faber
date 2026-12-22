@@ -64,14 +64,17 @@ jobs:
           # Windows also ships the command line as bin/faber.exe (scripts/cli-bin.mjs).
           - os: windows-latest
             args: --config src-tauri/tauri.cli.conf.json
-          # Build both chips in one runner allocation. A named machine: on 2026-12-22 `macos-latest` had none for over an hour,
-          # which held a finished release back, while macos-15 started in seconds.
-          - os: macos-15
-            args: --target aarch64-apple-darwin
           - os: ubuntu-latest
             args: ''
     runs-on: ${{ matrix.os }}
     steps:
+      # A release that is out was verified with these exact files: nothing may replace them.
+      - name: only into a draft
+        run: '[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .draft)" = true ] || { echo "::error::This release is already public"; exit 1; }'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create.outputs.id }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: webview libraries (Linux)
         if: runner.os == 'Linux'
@@ -81,8 +84,6 @@ jobs:
           node-version: 24
           cache: npm
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
-        with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       # No Rust cache: a tag can read only its own caches and main's, which never hold a release build, so it restored nothing,
       # and the four it saved per tag pushed the checks' caches out of the 10 GB GitHub keeps (R165).
       - run: npm ci
@@ -98,8 +99,59 @@ jobs:
           releaseId: ${{ needs.create.outputs.id }}
           args: ${{ matrix.args }}
           uploadUpdaterJson: false
-      - name: Build and sign macOS Intel
-        if: runner.os == 'macOS'
+
+  # The Mac, both chips in one runner allocation, apart from the others: GitHub often has no Mac machine and cancels a job that
+  # waited 15 minutes for one. The release then goes out without the Mac files, and running this job again adds them (the jobs
+  # below it run again with it and write the manifests with the Mac in).
+  mac:
+    needs: create
+    permissions:
+      contents: write
+    # A named machine: on 2026-12-22 `macos-latest` had none for over an hour, while macos-15 sometimes started in seconds.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      # Run again after stopping halfway: a chip whose bundle and signature both arrived is kept, since a public release's manifest
+      # already names them, and what is left of the other is removed, so an old signature never meets a new bundle.
+      - id: have
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" --paginate --slurp | jq 'add // []')
+          for chip in aarch64 x64; do
+            name="Faber_${version}_${chip}.app.tar.gz"
+            whole=$(jq -r --arg n "$name" '[.[] | select((.name == $n or .name == $n + ".sig") and .state == "uploaded" and .size > 0)] | length == 2' <<< "$assets")
+            echo "$chip=$whole" >> "$GITHUB_OUTPUT"
+            [ "$whole" = true ] && continue
+            for id in $(jq -r --arg n "$name" '.[] | select(.name == $n or .name == $n + ".sig") | .id' <<< "$assets"); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+            done
+          done
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create.outputs.id }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: npm ci
+      - run: npm pkg set version="${GITHUB_REF_NAME#v}"
+      - name: Build and sign Apple silicon
+        if: steps.have.outputs.aarch64 != 'true'
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        with:
+          releaseId: ${{ needs.create.outputs.id }}
+          args: --target aarch64-apple-darwin
+          uploadUpdaterJson: false
+      - name: Build and sign Intel
+        if: steps.have.outputs.x64 != 'true'
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -109,11 +161,12 @@ jobs:
           args: --target x86_64-apple-darwin
           uploadUpdaterJson: false
 
-  # Publishes only after every platform uploaded and latest.json is there, so the updater never sees a release without
-  # it. A failed platform leaves the draft for a person to look at. A stable becomes the latest release, which stable
-  # installs read; a preview is a pre-release and never the latest.
+  # Publishes only after Windows and Linux uploaded and latest.json is there, so the updater never sees a release without
+  # it; either of them failing leaves the draft for a person to look at. The Mac job only has to have ended. A stable becomes
+  # the latest release, which stable installs read; a preview is a pre-release and never the latest.
   publish:
-    needs: [create, build]
+    needs: [create, build, mac]
+    if: always() && !cancelled() && needs.create.result == 'success' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -131,7 +184,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/signatures"
           gh release download "$GITHUB_REF_NAME" --pattern '*.sig' --dir "$RUNNER_TEMP/signatures" --clobber
           node scripts/latest-json.mjs "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$RUNNER_TEMP" > "$RUNNER_TEMP/latest.json"
-          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/latest.json" --clobber
+          # Replacing it deletes it first, and installs may be reading it by now: only when a platform changed, and tried again.
+          if gh release download "$GITHUB_REF_NAME" --pattern latest.json --dir "$RUNNER_TEMP/before" 2>/dev/null &&
+            [ "$(jq -S .platforms "$RUNNER_TEMP/before/latest.json")" = "$(jq -S .platforms "$RUNNER_TEMP/latest.json")" ]; then exit 0; fi
+          for wait in 0 5 20; do
+            sleep "$wait"
+            if gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/latest.json" --clobber; then exit 0; fi
+          done
+          exit 1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ needs.create.outputs.id }}
@@ -140,6 +200,8 @@ jobs:
       - name: Publish the verified installer
         run: |
           set -euo pipefail
+          # Run again to add the Mac files to a release that is out: it was verified then, and an older one must not become the latest.
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .draft)" = false ]; then exit 0; fi
           installer="Faber_${GITHUB_REF_NAME#v}_x64-setup.exe"
           digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" --paginate \
             --jq ".[] | select(.name == \"$installer\") | .digest")
@@ -161,6 +223,7 @@ jobs:
   # a release would lose its SHA256SUMS.txt and attestation. Only the preview manifest below is serialized.
   checksums:
     needs: [create, publish]
+    if: always() && !cancelled() && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -192,6 +255,7 @@ jobs:
   # sees the release of a replaced one. A running job is never cancelled.
   manifest:
     needs: [create, publish]
+    if: always() && !cancelled() && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -207,8 +271,8 @@ jobs:
         with:
           node-version: 24
       # It holds the newest build of either channel: a preview install takes a stable too, but never one built from older code
-      # than it already runs. Only a build whose manifest names every platform counts, so a release still being built is
-      # passed over.
+      # than it already runs. Only a build whose manifest names Windows and Linux counts, so a release still being
+      # built is passed over; a Mac install that finds no entry for itself stays on the version it has.
       - name: preview manifest
         run: |
           set -euo pipefail
@@ -217,7 +281,7 @@ jobs:
             node scripts/channel.mjs kind "$tag" > /dev/null 2>&1 || continue
             dir="$RUNNER_TEMP/probe/$tag"
             gh release download "$tag" --pattern latest.json --dir "$dir" 2>/dev/null || continue
-            if jq -e --arg v "${tag#v}" '.version == $v and ([.platforms | keys[]] | contains(["darwin-aarch64", "darwin-x86_64", "linux-x86_64", "windows-x86_64"]))' "$dir/latest.json" > /dev/null; then
+            if jq -e --arg v "${tag#v}" '.version == $v and ([.platforms | keys[]] | contains(["linux-x86_64", "windows-x86_64"]))' "$dir/latest.json" > /dev/null; then
               complete+=("$tag")
             fi
           done
@@ -235,6 +299,7 @@ jobs:
   # Owner decision R110: main follows each published release. Fast-forward only; a main that moved on its own stops here.
   main:
     needs: publish
+    if: always() && !cancelled() && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

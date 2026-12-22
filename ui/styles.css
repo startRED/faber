@@ -1390,14 +1390,22 @@ select.pill option { background: var(--s2); color: var(--ink); }
 .conversation-model-menu .model-efforts .seg-ctl button { flex: none; height: 100%; padding: 0 12px; font-size: var(--fs-note); font-weight: 500; }
 .conversation-model-menu .model-vendors .model-option { font-size: var(--fs-sm); font-weight: 500; }
 .conversation-model-menu .model-vendors small { font-size: var(--fs-xs); font-weight: 400; }
-.conversation-model-menu .model-content .model-option { gap: 12px; padding: 0 12px; min-height: 46px; }
+.conversation-model-menu .model-content .model-option { gap: 12px; padding: 6px 12px; min-height: 46px; }
 .conversation-model-menu .model-content .model-option > span { font-size: var(--fs-ui); font-weight: 500; }
 .conversation-model-menu .model-content .model-option[aria-pressed='true'] > span { font-weight: 580; }
 .conversation-model-menu .model-content .model-option small { font-size: var(--fs-note); }
 .conversation-model-menu .model-content > header > b { font-size: var(--fs-ui); font-weight: 580; }
 .conversation-model-menu .model-sub { padding: 3px 12px 5px; font-size: var(--fs-sm); font-weight: 500; }
 .conversation-model-menu .model-menu summary, .conversation-model-menu summary { min-height: 38px; padding: 0 12px; color: var(--ink-2); font-size: var(--fs-sm); }
-.model-version { margin-inline-start: 6px; color: var(--ink-3); font-weight: 400; }
+/* What each model scored: three short bars per row under one line of headings, fuller is better. */
+.conversation-model-menu .model-content .model-option > span:first-child { flex: 1 1 0; min-width: 0; }
+.model-bars { display: grid; grid-template-columns: repeat(3, 72px); flex: none; align-items: center; gap: 14px; }
+.model-bars > span { position: relative; height: 5px; border-radius: 3px; background: linear-gradient(var(--ink-2) 0 0) 0 / calc(var(--fill) * 100%) 100% no-repeat var(--line-2); }
+.model-bars b { position: absolute; inset-inline-end: 0; bottom: 7px; font-size: var(--fs-xs); font-weight: 580; line-height: 1; font-variant-numeric: tabular-nums; }
+.model-bars.model-bars-head { padding: 0 12px 2px; justify-content: end; }
+.model-bars-head > span { height: auto; background: none; color: var(--ink-2); font-size: var(--fs-xs); }
+.conversation-model-menu .model-content { container-type: inline-size; }
+@container (max-width: 470px) { .model-bars { grid-template-columns: 60px; } .model-bars > :nth-child(n + 2) { display: none; } }
 .conversation-model-menu summary { display: flex; align-items: center; justify-content: space-between; list-style: none; }
 .conversation-model-menu summary::-webkit-details-marker { display: none; }
 .conversation-model-menu details[open] > summary svg { transform: rotate(90deg); }
@@ -1631,7 +1639,8 @@ textarea.field { height: auto; max-width: none; padding: 8px 10px; resize: verti
 .ap-msg.bad { color: var(--ink); font-weight: 500; }
 .ap-msg.bad::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--danger); }
 @media (max-width: 1099px) {
-  .s-main.wide { display: flex; flex-direction: column; overflow-y: auto; }
+  /* The bar at the bottom stays on top of the page, so a control the keyboard reaches scrolls clear of it. */
+  .s-main.wide { display: flex; flex-direction: column; overflow-y: auto; scroll-padding-bottom: 96px; }
   .s-main.wide > .s-head { padding: 24px 28px 0; }
   .s-main.wide > .ap { display: grid; gap: 20px; }
   .ap-main, .s-prev, .ap-bar { grid-column: auto; grid-row: auto; overflow: visible; border-left: 0; }

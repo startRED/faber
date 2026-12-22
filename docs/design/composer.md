@@ -31,18 +31,18 @@ gate. Completed titles with reported usage add known spend to the subscription l
 
 The conversation model and effort share one pill. Auto shows its own name before a turn and, once the latest reply
 records an Auto decision, adds the provider mark, model and effort from Faber's routing action when available. A quota
-handoff names the destination. The model reported by the CLI stays on the answer itself. A Claude row and chip add the latest version a
-reply named, quietly. Menus stay in the stage; a titled one starts at its chip's left edge. Draft warming does not expose
+handoff names the destination. The model that ran stays on the answer. A Claude row and chip name the
+version that runs (`router::pinned`). Menus stay in the stage; a titled one starts at its chip's left edge. Draft warming does not expose
 a model decision to the screen. There is no Auto priority setting or quota forecast.
 
 The native top-layer menu matches the composer width. It opens below when there is room and above near the bottom.
-Providers sit at the left, including accounts that need installation or sign-in, which open the existing account cards.
-The right side shows Auto's explanation or the chosen provider's models. Search spans available providers and folded
-models. Older models stay behind a disclosure outside search. Examples describe the fixed aliases where the task guide
-supports them. The current manual model's supported efforts use the shared segmented control, with Ctrl+M and
-arrow, Enter and Escape navigation. Settings keeps its model-only picker.
+Providers sit at the left, including accounts that need installation or sign-in, which open the account cards on that AI.
+The right side shows Auto's explanation or the chosen provider's models. Search spans available providers and older
+models, folded otherwise. A measured row says what the model is for, from its scores beside the same AI's others, with
+bars for intelligence, speed and savings at Medium or, once chosen, its effort; the smartest first. The current
+model's efforts use the shared segmented control, with Ctrl+M and arrow, Enter and Escape navigation. Settings keeps the model-only one.
 
-Picking another model resets effort to Medium when available; picking the same model preserves a supported effort.
+Another model resets effort to Medium when available; the same one keeps a supported effort.
 Auto removes manual effort. Chat, Projects and the default model setting show the connected Antigravity account's
 model families using its own labels. The composer offers only the efforts that account lists for the model, including
 Extra high where available. A fixed variant needs no effort control. Auto can choose Antigravity on a confirmed
