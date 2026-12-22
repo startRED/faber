@@ -26,10 +26,9 @@ several files). Open: explore and decide, choices nobody has written down, many 
 unattended run; a clear spec does not make a migration tight. Anthropic's own split, from its launch video for Fable 5.2
 (transcript read 2026-11-11): most work starts on Opus at medium; Sonnet takes well-defined work where speed and cost
 matter; Haiku takes high-volume sorting, routing and summarising; Fable takes ambitious, open-ended work and can lead
-while Sonnet does the well-defined pieces; and when a result falls short, raise effort before changing model. Since
-2026-12-21 the table departs from it on Fable: Opus 5.6 medium scores higher for a third of the price, so it takes that
-work too. At neutral quota, with only Claude: medium tight work runs on Sonnet low, medium open work and research nobody
-can check on Opus medium; with Codex: Sol low, Sol xhigh and Astra medium. Not measured: how often
+while Sonnet does the well-defined pieces; and when a result falls short, raise effort before changing model. So at
+neutral quota, with only Claude: medium tight work runs on Sonnet high, medium open work on Opus medium, medium open
+research nobody can check on Fable medium; with Codex: Terra medium, Sol medium and Sol high. Not measured: how often
 the router calls real requests medium and open, and what that costs in quota.
 
 ## Sources

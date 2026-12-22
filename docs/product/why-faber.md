@@ -202,7 +202,7 @@ are theirs; Faber's own measurements are in the next section.
 | Mixed teams: small workers, a stronger adviser, natural handoffs | Anthropic, [Which Claude model should you build with?, Mixing models](https://claude.dev/blog/which-claude-model-should-you-build-with/#mixing-models) |
 | Raise effort before raising the model; step up only after a check | Anthropic's [cost and intelligence guidance](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence); OpenAI's [reasoning guide](https://developers.openai.com/api/docs/guides/reasoning) for raising effort only when evals show a benefit |
 | Which kind of work goes to which kind of model | OpenAI's [models](https://learn.chatgpt.com/docs/models) page and Anthropic's launch material for its newest model |
-| Auto's model profiles: quality, speed and cost per task | [Artificial Analysis](https://artificialanalysis.ai/leaderboards/models) runs |
+| Auto's model profiles: quality, speed and cost per task | Artificial Analysis runs, republished by [Slopalytics](https://slopalytics.com/) |
 | Cache rules: one model per conversation, effort is free to change | Faber's own probe of the real tools, in [cache and router, measured](./cache-router.md) |
 | Review rounds and the evaluation of Faber's own instructions | The council skill in [tstack](https://github.com/t3dotgg/tstack) and [T3 Code](https://github.com/pingdotgg/t3code/tree/main/evals)'s evals |
 | "Change only what was asked, and name the rest" | The OverEager-Bench study of unasked changes |

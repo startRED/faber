@@ -153,12 +153,11 @@ pub fn api_price_for_prompt(model: &str, input: u64, output: u64, read: u64, wri
         m if m.starts_with("claude-sonnet-5-5") => (2.0, 0.1, 2.5, 4.0, 10.0),
         m if m.starts_with("claude-haiku-5-5") && prompt > 100_000 => (0.5, 0.05, 0.625, 1.0, 2.5),
         m if m.starts_with("claude-haiku-5-5") => (0.1, 0.01, 0.125, 0.2, 0.5),
-        // Antigravity ids carry the effort (`gemini-4-neon-high`). Standard API prices, cache reads as listed on
-        // 2026-12-21, and no separate cache-write price.
-        m if m.starts_with("gemini-4-carbon") => (4.0, 0.2, 4.0, 4.0, 20.0),
-        m if m.starts_with("gemini-4-neon") => (3.0, 0.15, 3.0, 3.0, 15.0),
-        m if m.starts_with("gemini-helium") => (1.5, 0.075, 1.5, 1.5, 7.5),
-        m if m.starts_with("gemini-4-hydrogen") => (1.5, 0.075, 1.5, 1.5, 7.5),
+        // Antigravity ids carry the effort (`gemini-4-neon-high`). Standard API prices of 2026-11-30; cache reads assumed at
+        // a tenth of input until the price page lists them, and no separate cache-write price.
+        m if m.starts_with("gemini-4-carbon") => (4.0, 0.4, 4.0, 4.0, 20.0),
+        m if m.starts_with("gemini-4-neon") => (3.0, 0.3, 3.0, 3.0, 15.0),
+        m if m.starts_with("gemini-4-hydrogen") => (1.5, 0.15, 1.5, 1.5, 7.5),
         _ => return None,
     };
     if model.starts_with("gpt-6") && prompt > 272_000 {

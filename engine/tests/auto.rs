@@ -47,7 +47,7 @@ fn engine(dir: &crate::support::DataFolder, vendor: Vendor, spawn: Spawner, ask:
         vec![faber_engine::events::EngineEvent::Quota { window: "five_hour".into(), used: 0.0, resets_at: now + 18_000.0 }],
     );
 
-    engine.set_codex_models(vec!["gpt-6.2-sol".into(), "gpt-6-luna".into()], Some("gpt-6.2-sol".into()));
+    engine.set_codex_models(vec!["gpt-6.1-sol".into(), "gpt-6-luna".into()], Some("gpt-6.1-sol".into()));
     (engine, rx)
 }
 
@@ -121,7 +121,7 @@ async fn auto_routes_the_first_message_blind_and_says_why() {
     assert_eq!(reply.reason.as_deref(), Some("reason.route.chat.easy"));
     let act = serde_json::to_value(&reply).unwrap()["acts"][0].clone();
     assert_eq!(act["kind"], "route");
-    assert_eq!(act["params"]["model"], "gpt-6.2-sol");
+    assert_eq!(act["params"]["model"], "gpt-6.1-sol");
     assert_eq!(act["why"], "reason.route.chat.easy");
     let prompt = calls.lock().unwrap()[0].to_lowercase();
     assert!(prompt.contains(&SKY.to_lowercase()) && !prompt.contains("luna") && !prompt.contains("gpt"));
@@ -220,7 +220,7 @@ async fn a_router_without_an_answer_runs_the_tables_medium_chat_row() {
     let dir = crate::support::DataFolder::new();
     let silent: Ask = Arc::new(|_| Box::pin(async { None }));
     let (engine, mut rx) = engine(&dir, Vendor::Codex, fake(fixture("codex", "chat")).spawn, silent);
-    let models = vec!["gpt-6.2-sol".into(), "gpt-6-luna".into()];
+    let models = vec!["gpt-6.1-sol".into(), "gpt-6-luna".into()];
     engine.set_codex_models(models, None);
     engine.send(auto(SKY)).unwrap();
     let reply = finished(&mut rx).await;
@@ -294,7 +294,7 @@ async fn once_a_message_needs_more_than_an_easy_model_the_conversation_stays_wit
     engine.shutdown();
     assert_eq!(calls.lock().unwrap().len(), 1, "only the first message is routed");
     let args = f.args.lock().unwrap()[0].clone();
-    assert_eq!((flag(&args, "--model"), flag(&args, "--effort")), (Some("claude-sonnet-5-6".into()), Some("low".into())));
+    assert_eq!((flag(&args, "--model"), flag(&args, "--effort")), (Some("claude-sonnet-5-6".into()), Some("high".into())));
     assert_eq!((second.vendor, second.model, second.reason), (Some(Vendor::Claude), first.model, first.reason));
 }
 
@@ -404,7 +404,7 @@ async fn r121_the_codex_router_starts_its_own_isolated_process_while_conversatio
         ask: None,
     };
     let engine = Engine::new(opts, Arc::new(move |e| drop(tx.send(e)))).unwrap();
-    engine.set_codex_models(vec!["gpt-6.2-sol".into(), "gpt-6-luna".into()], Some("gpt-6.2-sol".into()));
+    engine.set_codex_models(vec!["gpt-6.1-sol".into(), "gpt-6-luna".into()], Some("gpt-6.1-sol".into()));
     engine.warm(WarmRequest {
         conversation_id: None,
         area: Area::Chat,
@@ -614,12 +614,6 @@ fn set_verdict(verdict: &Mutex<Option<String>>, kind: &str, difficulty: &str, ch
         Some(serde_json::json!({"kind":kind,"difficulty":difficulty,"check":check,"scope":scope,"confidence":confidence}).to_string());
 }
 
-/// The same request asking for the best, which raises the effort of the model that fits it.
-fn set_best(verdict: &Mutex<Option<String>>) {
-    *verdict.lock().unwrap() =
-        Some(r#"{"kind":"code","difficulty":"hard","check":"machine","scope":"tight","best":true,"confidence":0.95}"#.into());
-}
-
 async fn next_effort(engine: &Engine, rx: &mut UnboundedReceiver<AppEvent>, id: &str, text: &str) -> Message {
     draft(engine, Some(id), text).await;
     engine.send(SendRequest { conversation_id: Some(id.into()), ..auto(text) }).unwrap();
@@ -654,16 +648,16 @@ async fn auto_effort_mixed_messages_keep_model_vendor_and_deliver_each_effort_to
     let (engine, mut rx) = engine(&dir, Vendor::Codex, cli.spawn.clone(), json_router(verdict.clone()));
     let id = engine.send(auto("hard first")).unwrap();
     let first = finished(&mut rx).await;
-    assert_eq!((first.model.as_deref(), first.effort.as_deref()), (Some("gpt-6.2-sol"), Some("xhigh")));
+    assert_eq!((first.model.as_deref(), first.effort.as_deref()), (Some("gpt-6.1-sol"), Some("high")));
     assert!(!first.reason.as_deref().unwrap().starts_with("reason.autoEffort"));
     let cases = [
         ("chat", "easy", "glance", "tight", 0.95, "low", Some("reason.autoEffortLowered")),
-        ("math", "medium", "machine", "tight", 0.95, "xhigh", Some("reason.autoEffortRaised")),
-        ("code", "hard", "machine", "open", 0.95, "xhigh", None),
-        ("chat", "easy", "blind", "tight", 0.95, "xhigh", None),
-        ("chat", "easy", "glance", "tight", 0.69, "xhigh", None),
+        ("math", "medium", "machine", "tight", 0.95, "medium", Some("reason.autoEffortRaised")),
+        ("code", "hard", "machine", "open", 0.95, "high", Some("reason.autoEffortRaised")),
+        ("chat", "easy", "blind", "tight", 0.95, "high", None),
+        ("chat", "easy", "glance", "tight", 0.69, "high", None),
         ("chat", "easy", "glance", "tight", 0.7, "low", Some("reason.autoEffortLowered")),
-        ("code", "hard", "machine", "open", 0.95, "xhigh", Some("reason.autoEffortRaised")),
+        ("code", "hard", "machine", "open", 0.95, "high", Some("reason.autoEffortRaised")),
         ("chat", "easy", "glance", "tight", 0.95, "low", Some("reason.autoEffortLowered")),
         ("chat", "easy", "glance", "tight", 0.95, "low", None),
         ("code", "hard", "blind", "open", 0.95, "xhigh", Some("reason.autoEffortRaised")),
@@ -691,40 +685,40 @@ async fn auto_effort_claude_reductions_need_two_messages_and_resume_but_raises_a
     let dir = support::DataFolder::new();
     let cli = EffortCli::new(false);
     let verdict = Arc::new(Mutex::new(None));
-    set_best(&verdict);
+    set_verdict(&verdict, "code", "hard", "machine", "tight", 0.95);
     let (engine, mut rx) = engine(&dir, Vendor::Claude, cli.spawn.clone(), json_router(verdict.clone()));
     let start = std::time::Instant::now();
     let id = engine.send(auto("hard first")).unwrap();
     let (first, cold) = first_word(&mut rx, start).await;
-    assert_eq!((first.model.as_deref(), first.effort.as_deref()), (Some("claude-opus-5-6"), Some("high")));
+    assert_eq!((first.model.as_deref(), first.effort.as_deref()), (Some("claude-opus-5-6"), Some("medium")));
     set_verdict(&verdict, "chat", "easy", "glance", "tight", 0.95);
     draft(&engine, Some(&id), "first easy").await;
     let start = std::time::Instant::now();
     engine.send(SendRequest { conversation_id: Some(id.clone()), ..auto("first easy") }).unwrap();
     let (held, warm) = first_word(&mut rx, start).await;
-    assert_eq!(held.effort.as_deref(), Some("high"));
+    assert_eq!(held.effort.as_deref(), Some("medium"));
     assert!(!held.reason.unwrap().starts_with("reason.autoEffort"));
     assert_eq!(cli.args.lock().unwrap().len(), 1);
     engine.send(SendRequest { conversation_id: Some(id.clone()), ..auto("gap without a verdict") }).unwrap();
-    assert_eq!(finished(&mut rx).await.effort.as_deref(), Some("high"));
+    assert_eq!(finished(&mut rx).await.effort.as_deref(), Some("medium"));
     let held = next_effort(&engine, &mut rx, &id, "easy after the gap").await;
-    assert_eq!(held.effort.as_deref(), Some("high"), "a gap breaks consecutive reductions");
+    assert_eq!(held.effort.as_deref(), Some("medium"), "a gap breaks consecutive reductions");
     for (text, check, confidence) in [("blind easy", "blind", 0.95), ("unsure easy", "glance", 0.69)] {
         set_verdict(&verdict, "chat", "easy", check, "tight", confidence);
         let held = next_effort(&engine, &mut rx, &id, text).await;
-        assert_eq!(held.effort.as_deref(), Some("high"));
+        assert_eq!(held.effort.as_deref(), Some("medium"));
     }
     set_verdict(&verdict, "chat", "easy", "glance", "tight", 0.95);
-    assert_eq!(next_effort(&engine, &mut rx, &id, "easy after the veto").await.effort.as_deref(), Some("high"));
+    assert_eq!(next_effort(&engine, &mut rx, &id, "easy after the veto").await.effort.as_deref(), Some("medium"));
     draft(&engine, Some(&id), "second easy").await;
     let start = std::time::Instant::now();
     engine.send(SendRequest { conversation_id: Some(id.clone()), ..auto("second easy") }).unwrap();
     let (lower, resumed) = first_word(&mut rx, start).await;
-    assert_eq!(lower.effort.as_deref(), Some("medium"));
+    assert_eq!(lower.effort.as_deref(), Some("low"));
     assert_eq!(lower.reason.as_deref(), Some("reason.autoEffortLowered"));
-    set_best(&verdict);
+    set_verdict(&verdict, "code", "hard", "machine", "tight", 0.95);
     let raised = next_effort(&engine, &mut rx, &id, "hard again").await;
-    assert_eq!(raised.effort.as_deref(), Some("high"));
+    assert_eq!(raised.effort.as_deref(), Some("medium"));
     assert_eq!(raised.reason.as_deref(), Some("reason.autoEffortRaised"));
     assert_eq!(raised.model, first.model);
     assert_eq!(next_effort(&engine, &mut rx, &id, "still hard").await.reason.as_deref(), Some("reason.route.code.hard"));
@@ -734,8 +728,8 @@ async fn auto_effort_claude_reductions_need_two_messages_and_resume_but_raises_a
     assert!(answers.iter().all(|m| m.vendor == first.vendor && m.model == first.model));
     let launches = cli.args.lock().unwrap().clone();
     assert_eq!(launches.len(), 3);
-    assert_eq!(flag(&launches[1], "--effort").as_deref(), Some("medium"));
-    assert_eq!(flag(&launches[2], "--effort").as_deref(), Some("high"));
+    assert_eq!(flag(&launches[1], "--effort").as_deref(), Some("low"));
+    assert_eq!(flag(&launches[2], "--effort").as_deref(), Some("medium"));
     for args in &launches[1..] {
         assert_eq!(flag(args, "--model"), first.model);
         assert_eq!(flag(args, "--resume").as_deref(), Some("effort-session"));
@@ -754,11 +748,11 @@ async fn auto_effort_no_verdict_and_hand_picked_effort_are_untouched() {
     let dir = support::DataFolder::new();
     let cli = EffortCli::new(false);
     let verdict = Arc::new(Mutex::new(None));
-    set_verdict(&verdict, "writing", "medium", "machine", "tight", 0.95);
+    set_verdict(&verdict, "math", "medium", "machine", "tight", 0.95);
     let (engine, mut rx) = engine(&dir, Vendor::Codex, cli.spawn.clone(), json_router(verdict.clone()));
     let id = engine.send(auto("medium first")).unwrap();
     let first = finished(&mut rx).await;
-    assert_eq!(first.effort.as_deref(), Some("low"));
+    assert_eq!(first.effort.as_deref(), Some("medium"));
     engine.send(SendRequest { conversation_id: Some(id.clone()), ..auto("no ready verdict") }).unwrap();
     let unchanged = finished(&mut rx).await;
     assert_eq!(unchanged.effort, first.effort);
@@ -770,7 +764,7 @@ async fn auto_effort_no_verdict_and_hand_picked_effort_are_untouched() {
         vec![faber_engine::events::EngineEvent::Quota { window: "five_hour".into(), used: 0.75, resets_at: now + 18_000.0 }],
     );
     let higher = next_effort(&engine, &mut rx, &id, "hard follow-up").await;
-    assert_eq!(higher.effort.as_deref(), Some("xhigh"));
+    assert_eq!(higher.effort.as_deref(), Some("high"));
     assert_eq!(higher.model, first.model);
     // A previously classified easy draft cannot override a manual picker choice.
     set_verdict(&verdict, "chat", "easy", "glance", "tight", 0.95);
@@ -856,12 +850,12 @@ async fn auto_effort_queued_messages_keep_their_own_finished_verdicts() {
         let dir = support::DataFolder::new();
         let cli = EffortCli::new(true);
         let verdict = Arc::new(Mutex::new(None));
-        set_verdict(&verdict, "writing", "medium", "machine", "tight", 0.95);
+        set_verdict(&verdict, if vendor == Vendor::Codex { "math" } else { "writing" }, "medium", "machine", "tight", 0.95);
         let (engine, mut rx) = engine(&dir, vendor, cli.spawn.clone(), json_router(verdict.clone()));
         let id = engine.send(auto("medium running")).unwrap();
         support::until("the first fake answer did not start", || engine.open(&id).is_some_and(|c| !c.messages[1].text.is_empty())).await;
         let first = engine.open(&id).unwrap().messages[1].clone();
-        assert_eq!(first.effort.as_deref(), Some("low"));
+        assert_eq!(first.effort.as_deref(), Some(if vendor == Vendor::Codex { "medium" } else { "high" }));
         set_verdict(&verdict, "code", "hard", "machine", "open", 0.95);
         draft(&engine, Some(&id), "hard queued").await;
         engine.send(SendRequest { conversation_id: Some(id.clone()), ..auto("hard queued") }).unwrap();
@@ -878,18 +872,18 @@ async fn auto_effort_queued_messages_keep_their_own_finished_verdicts() {
         assert_eq!(queued.status, Some(Status::Done));
         assert_eq!(
             (queued.vendor, queued.model, queued.effort.as_deref()),
-            (first.vendor, first.model, Some(if vendor == Vendor::Codex { "xhigh" } else { "high" }))
+            (first.vendor, first.model, Some(if vendor == Vendor::Codex { "high" } else { "xhigh" }))
         );
         assert_eq!(queued.reason.as_deref(), Some("reason.autoEffortRaised"));
         let easy = finished(&mut rx).await;
         assert_eq!(easy.status, Some(Status::Done));
-        assert_eq!(easy.effort.as_deref(), Some(if vendor == Vendor::Codex { "low" } else { "high" }));
+        assert_eq!(easy.effort.as_deref(), Some(if vendor == Vendor::Codex { "low" } else { "xhigh" }));
         if vendor == Vendor::Codex {
-            assert_eq!(cli.efforts(), vec!["low", "xhigh", "low"]);
+            assert_eq!(cli.efforts(), vec!["medium", "high", "low"]);
         } else {
             let args = cli.args.lock().unwrap();
             assert_eq!(args.len(), 2);
-            assert_eq!(flag(&args[1], "--effort").as_deref(), Some("high"));
+            assert_eq!(flag(&args[1], "--effort").as_deref(), Some("xhigh"));
             assert_eq!(flag(&args[1], "--resume").as_deref(), Some("effort-session"));
         }
         engine.shutdown();
@@ -915,6 +909,8 @@ async fn auto_effort_queued_messages_ignore_late_and_edited_verdicts() {
                     Some(
                         if text == "hard queued" {
                             r#"{"kind":"code","difficulty":"hard","check":"machine","scope":"open","confidence":0.95}"#
+                        } else if vendor == Vendor::Codex {
+                            r#"{"kind":"math","difficulty":"medium","check":"machine","scope":"tight","confidence":0.95}"#
                         } else {
                             r#"{"kind":"writing","difficulty":"medium","check":"glance","scope":"tight","confidence":0.95}"#
                         }
@@ -927,7 +923,7 @@ async fn auto_effort_queued_messages_ignore_late_and_edited_verdicts() {
             support::until("the first fake answer did not start", || engine.open(&id).is_some_and(|c| !c.messages[1].text.is_empty()))
                 .await;
             let first = engine.open(&id).unwrap().messages[1].clone();
-            assert_eq!(first.effort.as_deref(), Some("low"));
+            assert_eq!(first.effort.as_deref(), Some(if vendor == Vendor::Codex { "medium" } else { "high" }));
             draft(&engine, Some(&id), "hard queued").await;
             engine.send(SendRequest { conversation_id: Some(id.clone()), ..auto("hard queued") }).unwrap();
             if edit {
@@ -984,6 +980,6 @@ async fn auto_effort_pending_verdict_never_holds_a_send_or_changes_its_answer_la
     let saved = engine.open(&id).unwrap().messages[3].clone();
     assert_eq!(saved.effort, first.effort);
     assert!(!saved.reason.unwrap().starts_with("reason.autoEffort"));
-    assert_eq!(cli.efforts(), vec!["xhigh", "xhigh"]);
+    assert_eq!(cli.efforts(), vec!["high", "high"]);
     engine.shutdown();
 }

@@ -1185,7 +1185,7 @@ mod tests {
                 let hard = Asked { kind: "code", difficulty: "hard", ..easy };
                 assert_eq!(
                     c.table_at(&id, &hard, Some(pick.vendor), Some(&lower), false, &Reading::default()).unwrap().profile.effort,
-                    "high",
+                    "xhigh",
                     "raises stay immediate"
                 );
             });
@@ -1202,7 +1202,7 @@ mod tests {
                 let (id, mut pick) = effort_conversation(&engine);
                 pick.vendor = vendor;
                 if vendor == Vendor::Codex {
-                    pick.model = Some("gpt-6.2-sol".into());
+                    pick.model = Some("gpt-6.1-sol".into());
                 }
                 engine.with(|c| {
                     let conv = c.convs.get_mut(&id).unwrap();
@@ -1223,7 +1223,7 @@ mod tests {
                     let hard = Asked { kind: "code", difficulty: "hard", scope: "open", ..easy };
                     assert_eq!(
                         c.table_at(&id, &hard, Some(vendor), Some(&pick), false, &Reading::default()).unwrap().profile.effort,
-                        if vendor == Vendor::Claude { "high" } else { "xhigh" }
+                        if vendor == Vendor::Claude { "xhigh" } else { "high" }
                     );
                 });
                 engine.shutdown();
@@ -1514,7 +1514,7 @@ mod tests {
                 ..Default::default()
             })],
         );
-        engine.set_codex_models(vec!["gpt-6-luna".into(), "gpt-6.2-sol".into()], Some("gpt-6.2-sol".into()));
+        engine.set_codex_models(vec!["gpt-6-luna".into(), "gpt-6.1-sol".into()], Some("gpt-6.1-sol".into()));
         let warm = |id| WarmRequest {
             conversation_id: id,
             area: Area::Chat,
@@ -1565,7 +1565,7 @@ mod tests {
         let single_profile = |used| {
             if vendor == Vendor::Codex {
                 engine.set_codex_models(
-                    if used { vec!["gpt-6-luna".into()] } else { vec!["gpt-6-luna".into(), "gpt-6.2-sol".into()] },
+                    if used { vec!["gpt-6-luna".into()] } else { vec!["gpt-6-luna".into(), "gpt-6.1-sol".into()] },
                     Some("gpt-6-luna".into()),
                 );
             } else {
@@ -1612,7 +1612,7 @@ mod tests {
         if vendor == Vendor::Codex {
             assert_eq!(third.reason.as_deref(), Some("reason.autoEffortRaised"));
             assert_eq!(third.model, first.model, "Sol already clears easy; harder work raises its effort");
-            assert_eq!(third.effort.as_deref(), Some("xhigh"));
+            assert_eq!(third.effort.as_deref(), Some("medium"));
         } else {
             assert_eq!(third.reason.as_deref(), Some("reason.route.code.hard"));
             assert_ne!(third.model, first.model);
@@ -2285,12 +2285,12 @@ mod tests {
     async fn auto_role_planning_gets_the_top_tier_and_the_person_s_words_win() {
         let dir = crate::workspace::TestRoot::new();
         let (engine, _) = super::super::answer::tests::engine(&dir);
-        let id = role_conversation(&engine, "claude-sonnet-5-6", "medium", "reason.autoNamed", false);
+        let id = role_conversation(&engine, "claude-opus-5-6", "medium", "reason.autoConducting", false);
         engine.with(|c| {
             let open_hard = Asked { kind: "code", difficulty: "hard", check: "glance", scope: "open", confidence: 0.95 };
             let routed = c.table(&open_hard, Some(Vendor::Claude), true);
             let planned = role_turn(c, &id, "design the sync layer for every device", false, routed);
-            assert_eq!((planned.model.as_deref(), planned.reason.as_deref()), (Some("claude-opus-5-6"), Some("reason.autoPlanning")));
+            assert_eq!((planned.model.as_deref(), planned.reason.as_deref()), (Some("claude-fable-5-2"), Some("reason.autoPlanning")));
             plan(c, &id, true);
             let asked = role_turn(c, &id, "use o sonnet no alto", false, None);
             assert_eq!((asked.model.as_deref(), asked.effort.as_deref()), (Some("claude-sonnet-5-6"), Some("high")));
@@ -2304,21 +2304,17 @@ mod tests {
         let dir = crate::workspace::TestRoot::new();
         let (engine, _) = super::super::answer::tests::engine(&dir);
         // The CLI's context suffix on the held model still counts as that model.
-        let id = role_conversation(&engine, "claude-opus-5-6[1m]", "high", "reason.route.code.hard", true);
+        let id = role_conversation(&engine, "claude-fable-5-2[1m]", "medium", "reason.route.code.hard", true);
         engine.with(|c| {
             let first = role_turn(c, &id, "", true, None);
-            assert_eq!(
-                (first.model.as_deref(), first.effort.as_deref()),
-                (Some("claude-opus-5-6[1m]"), Some("high")),
-                "one carry-on turn is not cause enough"
-            );
+            assert_eq!(first.model.as_deref(), Some("claude-fable-5-2[1m]"), "one carry-on turn is not cause enough");
             let second = role_turn(c, &id, "", true, None);
-            assert_eq!((second.effort.as_deref(), second.reason.as_deref()), (Some("medium"), Some("reason.autoConducting")));
+            assert_eq!((second.model.as_deref(), second.reason.as_deref()), (Some("claude-opus-5-6"), Some("reason.autoConducting")));
         });
         engine.shutdown();
         let dir = crate::workspace::TestRoot::new();
         let (engine, _) = super::super::answer::tests::engine(&dir);
-        let id = role_conversation(&engine, "claude-opus-5-6", "medium", "reason.route.code.hard", false);
+        let id = role_conversation(&engine, "claude-fable-5-2", "medium", "reason.route.code.hard", false);
         engine.with(|c| {
             let open_hard = Asked { kind: "code", difficulty: "hard", check: "glance", scope: "open", confidence: 0.95 };
             for n in 0..5 {
@@ -2326,7 +2322,7 @@ mod tests {
                 plan(c, &id, !planning);
                 let routed = planning.then(|| c.table(&open_hard, Some(Vendor::Claude), true)).flatten();
                 let m = role_turn(c, &id, if planning { "design the next part" } else { "go on" }, false, routed);
-                assert_eq!(m.model.as_deref(), Some("claude-opus-5-6"), "turn {n} flipped: {m:?}");
+                assert_eq!(m.model.as_deref(), Some("claude-fable-5-2"), "turn {n} flipped: {m:?}");
             }
         });
         engine.shutdown();

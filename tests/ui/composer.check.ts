@@ -473,9 +473,9 @@ check('composer: Antigravity models appear only for a connected account', async 
     await frames();
     ok(group()?.querySelector('.mk.gemini'), 'the account group shows the Antigravity mark');
     const choices = [...group()!.querySelectorAll<HTMLButtonElement>('.model-option')];
-    deepEqual(choices.map((button) => button.textContent), ['Gemini 4 Neon', 'Gemini Helium', 'Gemini 4 Hydrogen', 'Gemini 4 Carbon']);
+    deepEqual(choices.map((button) => button.textContent), ['Gemini 4 Neon', 'Gemini 4 Hydrogen', 'Gemini 3.8 Flash']);
     choices[1]!.click();
-    deepEqual(choice(), { vendor: 'gemini', model: 'gemini-helium', effort: 'medium' });
+    deepEqual(choice(), { vendor: 'gemini', model: 'gemini-4-hydrogen', effort: 'medium' });
     ok(root.querySelector('.model-chip .mk.gemini'), 'the chosen model shows the Antigravity mark');
   } finally { dispose(); root.remove(); }
 });

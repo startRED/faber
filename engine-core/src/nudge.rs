@@ -42,7 +42,7 @@ pub struct Before {
 
 const EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"];
 
-/// Below high, raise effort first. From high on, compare that row with the cheapest row of another model that
+/// Below high, raise effort first. From high on, compare that row with the next stronger model's lowest effort that
 /// improves at least one score without lowering either; offer the cheaper (faster on a tie). Only account-allowed rows qualify.
 pub fn next_rung(now: &Pick, allowed: &[Profile]) -> Option<Pick> {
     let model = now.model.as_deref()?;
@@ -58,7 +58,7 @@ pub fn next_rung(now: &Pick, allowed: &[Profile]) -> Option<Pick> {
                 && p.agent >= here.agent
                 && (p.iq > here.iq || p.agent > here.agent)
         })
-        .min_by(|a, b| a.cost.total_cmp(&b.cost).then(a.secs.total_cmp(&b.secs)));
+        .min_by_key(|p| (p.iq, p.agent));
     let next = if up < 3 {
         same.or(stronger)
     } else {
@@ -73,9 +73,9 @@ pub fn next_rung(now: &Pick, allowed: &[Profile]) -> Option<Pick> {
     })
 }
 
-/// The next stronger model of the same AI, for a piece that keeps ending with nothing changed (D7 step A): the cheapest
-/// allowed row of another model at the current effort that beats the current one on one score and loses on neither, else
-/// the cheapest such row at any effort. With it, how many times the current row's price a turn costs there (the table's relative cost).
+/// The next stronger model of the same AI, for a piece that keeps ending with nothing changed (D7 step A): the weakest
+/// allowed model that beats the current one on one score and loses on neither, at the current effort when that row exists,
+/// else at its lowest. With it, how many times the current row's price a turn costs there (the table's relative cost).
 pub fn stronger_model(now: &Pick, allowed: &[Profile]) -> Option<(Pick, f32)> {
     let model = now.model.as_deref()?;
     let here = PROFILES.iter().find(|p| p.vendor == now.vendor && p.model == model && p.effort == now.effort)?;
@@ -86,10 +86,9 @@ pub fn stronger_model(now: &Pick, allowed: &[Profile]) -> Option<(Pick, f32)> {
             && p.agent >= here.agent
             && (p.iq > here.iq || p.agent > here.agent)
     };
-    let next = allowed.iter().filter(better).min_by(|a, b| {
-        let dearer = |p: &Profile| (p.effort != here.effort, p.cost);
-        dearer(a).partial_cmp(&dearer(b)).unwrap_or(std::cmp::Ordering::Equal)
-    })?;
+    let target = allowed.iter().filter(better).min_by_key(|p| (p.iq, p.agent))?;
+    let rows = || allowed.iter().filter(|p| p.vendor == here.vendor && p.model == target.model).filter(better);
+    let next = rows().find(|p| p.effort == here.effort).or_else(|| rows().min_by_key(|p| EFFORTS.iter().position(|e| *e == p.effort)))?;
     let pick = Pick {
         vendor: next.vendor,
         model: Some(next.model.into()),
@@ -594,32 +593,26 @@ mod tests {
     #[test]
     fn high_effort_compares_the_next_effort_with_the_next_models_sufficient_start() {
         for (vendor, model, effort, next_model, next_effort) in [
-            (Vendor::Claude, "claude-sonnet-5-6", "high", "claude-opus-5-6", "low"),
-            (Vendor::Claude, "claude-opus-5-6", "high", "claude-opus-5-6", "xhigh"),
+            (Vendor::Claude, "claude-sonnet-5-6", "high", "claude-opus-5-6", "medium"),
+            (Vendor::Claude, "claude-opus-5-6", "high", "claude-fable-5-2", "medium"),
+            (Vendor::Claude, "claude-opus-5-6", "xhigh", "claude-fable-5-2", "high"),
             (Vendor::Claude, "claude-fable-5-2", "medium", "claude-fable-5-2", "high"),
             (Vendor::Codex, "gpt-6.1-terra", "high", "gpt-6.1-sol", "medium"),
             (Vendor::Codex, "gpt-6.1-sol", "high", "gpt-6.2-sol", "medium"),
             (Vendor::Codex, "gpt-6.2-sol", "high", "gpt-6.2-sol", "xhigh"),
-            (Vendor::Claude, "claude-haiku-5-5", "high", "claude-sonnet-5-6", "low"),
+            (Vendor::Claude, "claude-haiku-5-5", "high", "claude-haiku-5-5", "xhigh"),
         ] {
             assert_eq!(rung(vendor, model, effort), to(next_model, next_effort), "{model} {effort}");
         }
     }
 
     #[test]
-    fn the_stronger_model_offered_is_the_cheapest_at_this_effort_never_an_older_one_that_costs_more() {
-        let (next, times) = stronger_model(&pick(Vendor::Codex, "gpt-6.1-terra", "high"), &PROFILES).unwrap();
-        assert_eq!((next.model.as_deref(), next.effort.as_str()), (Some("gpt-6.2-sol"), "high"));
-        assert!(times > 1.0);
-    }
-
-    #[test]
     fn a_model_at_its_top_effort_moves_to_the_next_models_lowest_sufficient_effort() {
-        assert_eq!(rung(Vendor::Claude, "claude-sonnet-5-6", "xhigh"), to("claude-opus-5-6", "low"));
-        assert_eq!(rung(Vendor::Claude, "claude-haiku-5-5", "xhigh"), to("claude-sonnet-5-6", "low"));
+        assert_eq!(rung(Vendor::Claude, "claude-sonnet-5-6", "xhigh"), to("claude-opus-5-6", "high"));
+        assert_eq!(rung(Vendor::Claude, "claude-haiku-5-5", "xhigh"), to("claude-sonnet-5-6", "high"));
         assert_eq!(rung(Vendor::Codex, "gpt-6-luna", "medium"), to("gpt-6-luna", "high"));
         assert_eq!(rung(Vendor::Codex, "gpt-6-luna", "high"), to("gpt-6.1-terra", "low"));
-        assert_eq!(rung(Vendor::Codex, "gpt-6.1-terra", "xhigh"), to("gpt-6.1-sol", "medium"));
+        assert_eq!(rung(Vendor::Codex, "gpt-6.1-terra", "xhigh"), to("gpt-6.1-sol", "high"));
     }
 
     #[test]
@@ -640,7 +633,7 @@ mod tests {
 
     #[test]
     fn the_strongest_pick_of_a_vendor_and_a_pick_the_table_does_not_know_have_no_rung() {
-        assert_eq!(rung(Vendor::Claude, "claude-opus-5-6", "xhigh"), None);
+        assert_eq!(rung(Vendor::Claude, "claude-fable-5-2", "high"), None);
         assert_eq!(rung(Vendor::Codex, "gpt-6.3-astra", "xhigh"), None);
         assert_eq!(rung(Vendor::Claude, "claude-haiku-5-5", "max"), None);
         assert_eq!(rung(Vendor::Claude, "sonnet", "medium"), None);
@@ -799,8 +792,8 @@ mod tests {
     #[test]
     fn the_self_check_needs_no_rung_above_and_no_model_the_table_knows() {
         let mut top = turn(vec![edit("src/a.rs")]);
-        (top.model, top.effort) = (Some("claude-opus-5-6".into()), Some("xhigh".into()));
-        assert_eq!(next_rung(&pick(Vendor::Claude, "claude-opus-5-6", "xhigh"), &PROFILES), None);
+        (top.model, top.effort) = (Some("claude-fable-5-2".into()), Some("high".into()));
+        assert_eq!(next_rung(&pick(Vendor::Claude, "claude-fable-5-2", "high"), &PROFILES), None);
         assert_eq!(why(&top, Area::Project).as_deref(), Some(SELF_CHECK));
         assert_eq!(why_after_the_ask(&top, Area::Project), None, "nothing stronger exists to offer");
         let mut unknown = turn(vec![edit("src/a.rs")]);
@@ -897,8 +890,8 @@ mod tests {
         m.status = Some(Status::Stopped);
         assert_eq!(offer(&m, Area::Project, &PROFILES, false), None);
         let mut m = turn(vec![bash("cargo test", false)]);
-        m.model = Some("claude-opus-5-6".into());
-        m.effort = Some("xhigh".into());
+        m.model = Some("claude-fable-5-2".into());
+        m.effort = Some("high".into());
         assert_eq!(offer(&m, Area::Project, &PROFILES, false), None);
     }
 
@@ -994,7 +987,7 @@ mod tests {
         assert_eq!(next_rung(&pick(Vendor::Claude, "claude-haiku-5-5", "medium"), &sol), None);
         // A stronger model skips a missing one and lands on the next the account has.
         let no_sonnet: Vec<Profile> = PROFILES.into_iter().filter(|p| p.model != "claude-sonnet-5-6").collect();
-        assert_eq!(rung_in(&no_sonnet, Vendor::Claude, "claude-haiku-5-5", "xhigh"), to("claude-opus-5-6", "low"));
+        assert_eq!(rung_in(&no_sonnet, Vendor::Claude, "claude-haiku-5-5", "xhigh"), to("claude-opus-5-6", "medium"));
     }
 
     #[test]

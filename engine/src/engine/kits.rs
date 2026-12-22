@@ -3854,8 +3854,8 @@ pub(super) mod tests {
             engine.with(|core| {
                 core.stop_helpers("kit", true);
                 let live = core.live.get_mut("kit").unwrap();
-                live.vendor = Vendor::Claude;
-                live.model = Some("claude-opus-5-6".into());
+                live.vendor = Vendor::Codex;
+                live.model = Some("gpt-6.3-astra".into());
                 assert_eq!(
                     core.launch_helper("kit", "unneeded", &json!({"brief":"Recommend a plan", "job":"advise"}), None),
                     Err(crate::helper::NO_ADVISER)
@@ -3900,8 +3900,8 @@ pub(super) mod tests {
         for (job, difficulty, vendor, expected) in [
             ("read", "easy", Vendor::Codex, "gpt-6.1-terra"),
             ("build", "easy", Vendor::Codex, "gpt-6.1-terra"),
-            ("build", "hard", Vendor::Codex, "gpt-6.2-sol"),
-            ("review", "medium", Vendor::Codex, "gpt-6.2-sol"),
+            ("build", "hard", Vendor::Codex, "gpt-6.1-sol"),
+            ("review", "medium", Vendor::Codex, "gpt-6.1-terra"),
         ] {
             let dir = crate::workspace::TestRoot::new();
             let folder = dir.path().canonicalize().unwrap();
