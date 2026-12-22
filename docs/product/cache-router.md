@@ -47,27 +47,23 @@ medium code, math and research.
 
 ## Antigravity benchmark profiles
 
-- Antigravity has 11 profiles for its Gemini models, and Auto can select them. Auto requires a runnable CLI, confirmed
+- Antigravity has 15 profiles for its Gemini models, and Auto can select them. Auto requires a runnable CLI, confirmed
   sign-in and a recognized subscription tier. The Gemini group's five-hour and weekly readings pace its Gemini models
   as the `gemini` family (`budget::family_of`), so a full group never blocks a third-party model picked by hand. Without a
   reading the quota factor stays neutral, and an out-of-quota error excludes Antigravity until the reported reset or
   the default backoff. Turns and long reads are priced at Google's standard token rates (`usage.rs`). The small
   classifier still uses Luna or Haiku.
 - Gemini 4 Argon left Antigravity on 2026-11-30: its rows are gone, and a saved conversation held on it starts on Neon
-  (`agy::RETIRED`). Gemini 4 Carbon (from 2026-12-01) joins the table once a run measures it; until then it is only
-  in the picker when the account lists it.
-- Antigravity's Intelligence Index scores were checked on 2026-11-23 against [Artificial Analysis's model table](https://artificialanalysis.ai/models/creators/google).
-  Coding scores use the rounded mean of Terminal-Bench 4.0 and FrontierCode-AA 2.0.
-  Costs use weighted US dollars per benchmark task from the [Neon and Hydrogen](https://artificialanalysis.ai/models/comparisons/gemini-4-neon-vs-gemini-4-hydrogen),
-  comparison and [Artificial Analysis's provider table](https://artificialanalysis.ai/providers/google) for Flash.
-  [Google's standard API pricing](https://aistudio.google.com/docs/pricing) confirms the token-rate basis. These are relative routing costs. Times are explicitly labeled
-  benchmark task minutes converted to seconds, cross-checked between the comparison pages and the model table where
-  both list a time. Independent end-to-end Antigravity timings are unavailable.
+  (`agy::RETIRED`). Gemini 3.8 Flash was gone on 2026-12-21; a conversation held on it starts on Gemini Helium, which is
+  also the starting model. Helium and Gemini 4 Carbon joined the table the same day.
+- Antigravity's Intelligence Index scores were read on 2026-12-21 from [Artificial Analysis's model table](https://artificialanalysis.ai/leaderboards/models),
+  Intelligence Index v5.1, the same scale as the other makers. Coding scores use the rounded mean of Terminal-Bench 4.1 and
+  FrontierCode 2.0. Costs are US dollars per benchmark task. [Google's standard API pricing](https://aistudio.google.com/docs/pricing) confirms the token-rate basis. These are relative routing costs. Times are the
+  same page's seconds per task. Independent end-to-end Antigravity timings are unavailable.
 
 | Model | Intelligence Index (low / medium / high / xhigh) | US$ per task (same order) |
 | --- | --- | --- |
-| Gemini 4 Neon | 44 / 55 / 60 / 61 | 0.75 / 1.90 / 3.74 / 6.44 |
-| Gemini 4 Hydrogen | 27 / 41 / 51 / 54 | 0.29 / 0.80 / 1.87 / 3.16 |
-| Gemini 3.8 Flash | 23 / 30 / 31 | 5.63 estimated / 6.26 / 7.77 |
-
-Flash low uses 90% of its medium row's cost and time as a provisional estimate.
+| Gemini 4 Neon | 39 / 51 / 57 / 59 | 1.02 / 2.18 / 4.39 / 7.52 |
+| Gemini Helium | 25 / 40 / 50 / 55 | 0.21 / 0.91 / 2.28 / 3.80 |
+| Gemini 4 Hydrogen | 22 / 36 / 47 / 50 | 0.41 / 0.90 / 2.17 / 3.61 |
+| Gemini 4 Carbon | 50 / 53 / 55 (no xhigh) | 8.01 / 7.53 / 8.80 |

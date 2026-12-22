@@ -72,7 +72,7 @@ fn vendor_index(v: Vendor) -> usize {
 
 fn run(seed: u64, paced: bool) -> Outcome {
     let shape = week_shape();
-    let cands = candidates(&[Vendor::Claude, Vendor::Codex], &["gpt-6.1-sol".into(), "gpt-6.1-terra".into(), "gpt-6-luna".into()]);
+    let cands = candidates(&[Vendor::Claude, Vendor::Codex], &["gpt-6.2-sol".into(), "gpt-6.1-terra".into(), "gpt-6-luna".into()]);
     let mut rng = Rng(seed.wrapping_mul(0x9E3779B97F4A7C15) ^ 0xD1B54A32D192ED03);
     // Faber's tasks per week: 65% of the combined capacity at the cost of what the plain table picks on average.
     let mean_cost: f64 =

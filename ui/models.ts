@@ -12,7 +12,7 @@ export interface Option {
 }
 
 const VENDOR_NAME = { claude: 'Claude', codex: 'Codex' };
-const ANTIGRAVITY_MODELS = ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash'] as const;
+const ANTIGRAVITY_MODELS = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon'] as const;
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh'];
 // shortcut: Auto profile ids are mirrored here; share metadata when the account model list exposes profiles.
 const AUTO_MODELS = new Set(['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra']);
@@ -128,8 +128,8 @@ export function prettyModel(model: string | undefined): string {
   if (claude) return `${cap(claude[1]!)} ${claude[2]}.${claude[3]}`;
   const gpt = /^gpt-([\d.]+)(?:-(.+))?$/.exec(model);
   if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2].split('-').map(cap).join(' ')}` : ''}`;
-  const gemini = /^gemini-([\d.]+)-(.+)$/.exec(model);
-  if (gemini) return `Gemini ${gemini[1]} ${gemini[2]!.split('-').map(cap).join(' ')}`;
+  const gemini = /^gemini-(?:([\d.]+)-)?(.+)$/.exec(model);
+  if (gemini) return `Gemini ${gemini[1] ? `${gemini[1]} ` : ''}${gemini[2]!.split('-').map(cap).join(' ')}`;
   return cap(model);
 }
 

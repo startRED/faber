@@ -79,7 +79,7 @@ pub fn default_model(vendor: Vendor, recommended: Option<&str>, listed: &[String
             .or_else(|| table().next())
             .unwrap_or_default()
             .into(),
-        Vendor::Gemini => "gemini-4-hydrogen".into(),
+        Vendor::Gemini => "gemini-helium".into(),
     }
 }
 
@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn an_antigravity_pick_resolves_to_a_supported_model() {
         let pick = bare(Vendor::Gemini).resolved(None, &[]);
-        assert_eq!(pick.model.as_deref(), Some("gemini-4-hydrogen"));
+        assert_eq!(pick.model.as_deref(), Some("gemini-helium"));
         assert!(crate::route::PROFILES.iter().any(|p| p.vendor == pick.vendor && Some(p.model) == pick.model.as_deref()));
     }
 

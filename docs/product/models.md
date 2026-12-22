@@ -30,32 +30,32 @@ name. Auto aims to pick a model that does the task well, without waste and quick
   2.8 s and nine in ten under 3.9 s. An earlier design that let the router choose among anonymous, shuffled profiles
   got 76 of 88, spent more and was slower: the router judges requests well, the table weighs price against quality.
 - On 10/11/2026 the updated router was checked twice on 42 hand-labelled requests. Haiku returned 84 valid lines at each effort: at medium, kind 90%, difficulty 74%, check 85% and scope 98% agreement; at low, 89%, 74%, 79% and 98%. Median time was 2.7 s for both. Luna returned one valid line at medium and none at low, so this run cannot establish its accuracy. These labels are one person’s judgement, not proven answers.
-- Antigravity uses weighted US$ per Intelligence Index task at standard API rates; Gemini 4 Argon left on 2026-11-30.
-  [Benchmark details](cache-router.md#antigravity-benchmark-profiles).
-- Profiles use 2026-11-10 Artificial Analysis runs republished by [Slopalytics](https://slopalytics.com/). Fields are
-  intelligence, coding, seconds and US$ per task. GPT-6.2 and GPT-6.3 are estimates; Claude 5.6 keeps 5.5's figures. Auto excludes max, Fable xhigh and Luna xhigh.
-  Fable low is out: its maker starts at medium/high and measured Opus high ahead for less per task.
-  Luna high is added (21/13, 336 s, US$0.073), the Luna-only fallback. The router stays at medium.
+- Profiles use [Artificial Analysis](https://artificialanalysis.ai/leaderboards/models) Intelligence Index v5.1, read
+  2026-12-21, one scale for the three makers ([Antigravity rows](cache-router.md#antigravity-benchmark-profiles)): intelligence,
+  coding (mean of Terminal-Bench 4.1 and FrontierCode 2.0), seconds and US$ per task. Estimates: the seconds of Claude 5.6,
+  and all of GPT-6.1 Sol and GPT-6.2 Astra. Auto excludes max, Fable low and xhigh, and Luna xhigh.
+  Luna high (19/12) is the Luna-only fallback. The router stays at medium.
   The table later moves to the live manifest and Faber's scoreboard.
 
   | Level | General intelligence | Code / project coding |
   | --- | ---: | ---: |
-  | Easy | 24 | 15 |
-  | Medium | 38 | 32 |
-  | Hard | 46 | 39 |
-  | Expert | 50 | 42 |
-  | Frontier | 56 | 46 |
-  | Summit | 60 | 50 |
+  | Easy | 22 | 15 |
+  | Medium | 34 | 32 |
+  | Hard | 50 | 48 |
+  | Expert | 53 | 48 |
+  | Frontier | 58 | 55 |
+  | Summit | 61 | 60 |
 
-  Medium code has the easy intelligence floor (24); medium math gets the hard intelligence floor (46).
-  Medium chat has intelligence floor 31; easy and medium chat exclude rows over 300 s whenever a row within
-  300 s clears the whole bar. With neutral factors, Claude-only medium Chat uses Sonnet medium; with Terra
-  available it uses Terra medium, otherwise Sol low.
+  With neutral quota: Claude alone runs Haiku medium, Sonnet low, then Opus medium (high at summit); Codex runs Terra
+  low, Sol 6.2 low, Sol xhigh, then Astra 6.3 medium and high (Sol xhigh without Astra). With both, easy to hard goes to
+  Codex (visual work to Claude), and above it to Opus or Astra. Fable costs more than Opus and scores less, so it runs only when named.
+  Medium code has the easy intelligence floor (22); medium math gets the hard one (50).
+  Medium chat has intelligence floor 31; easy and medium chat exclude rows over 450 s whenever a row within
+  450 s clears the whole bar.
   Projects still add the coding floor to every kind. Other general tasks have no coding floor.
-  Claude-only medium work outside chat uses Sonnet high; easy work keeps its quality floor. Fable starts at medium.
   After finding the cheapest sufficient row, Auto prefers the strongest row that is at least as good on both scores,
   improves one, fits the task's time cap, and costs at most 15% more under the same reading, weight and quota factors.
-  Easy/medium chat allows slower premium rows within its 300 s pool.
+  Easy/medium chat allows slower premium rows within its 450 s pool.
   Ties favor lower price, then shorter time. Quota factors can apply this rule across vendors.
   The existing stronger retry also carries xhigh through the choice contract; the manual picker still offers three buttons.
 - **Long reads are priced by the token** (`engine-core/src/route.rs`, `read_cost`). Per-task prices assume a typical read; a
@@ -80,19 +80,19 @@ name. Auto aims to pick a model that does the task well, without waste and quick
   Later messages never warm a spare router on keystrokes: a draft classification opens it only when it fires. Each later
   Auto message may ask the router up to twice, where previously it asked none. The router uses a thread on the shared
   Codex app-server when Luna is available and allowed, otherwise a separate Claude Haiku process for that request.
-- Open hard work gets the expert bar, and open medium work the hard one (the everyday model: Opus or Sol at medium), except
+- Open hard work gets the expert bar, and open medium work the hard one (the everyday model: Opus at medium or Sol at xhigh), except
   chat, which stays fast, and easy work, which stays easy: the smaller models are for work whose result one sentence can
-  state. An unsure verdict or a blind task where quality matters adds a rung, up to frontier (intelligence 56, coding 46). Missing or unknown scope is tight. Projects use code's agent-work floor at every level, even for writing or research. The original difficulty names the visible reason. A verdict never reaches summit directly; spare quota or a learned rung can lift frontier to it (only Fable high clears it). Visual work (pages, animations, code-made videos) has code's bars, stops at hard, is never lifted; asking for the best raises one effort in the fitting model (R568, [guide](auto-task-guide.md)). Opus leads it while Claude has quota, else Sol with a note (R569). If quota bars every model clearing it, the strongest left answers, saying so (`reason.pace.limit`). Nothing steps above summit.
+  state. An unsure verdict or a blind task where quality matters adds a rung, up to frontier (58/55). Missing or unknown scope is tight. Projects use code's agent-work floor at every level, even for writing or research. The original difficulty names the visible reason. A verdict never reaches summit directly; spare quota or a learned rung can lift frontier to it (Opus high). Visual work (pages, animations, code-made videos) has code's bars, stops at hard, is never lifted; asking for the best raises one effort in the fitting model (R568, [guide](auto-task-guide.md)). Opus leads it while Claude has quota, else Sol with a note (R569). If quota bars every model clearing it, the strongest left answers, saying so (`reason.pace.limit`). Nothing steps above summit.
 - The router also says how the work can be checked: by a machine (a test, an exit code, a number to recount), at a
   glance, or blind (the person cannot tell a wrong answer from a right one). A blind medium request in code, math or
   research gets the hard bar, as math always did, because the model's own checking matters most where nobody else can
   check (done, `engine-core/src/route.rs`; measured in [quota-pacing.md](cache-router.md#cache-and-router-measured-on-13102026)).
 - Code that changed with nothing checking it first offers the makers' first step: the same model checks its own work
   ("Check the work", R565; Faber's verify counts as a check). An answer whose last check failed, or one still unchecked
-  right after that offer, offers one step up. Below high, raise the same model one effort first. From high onward, compare that row (if present) with the next stronger model
-  of the same vendor at its lowest effort that improves at least one score without lowering either. Offer the cheaper,
-  then faster on a tie; only account-allowed rows qualify, ordered by measured scores. Sonnet high → Opus medium;
-  Opus high → Fable medium; Opus xhigh → Fable high. It runs in a new branch (`engine-core/src/nudge.rs`).
+  right after that offer, offers one step up. Below high, raise the same model one effort first. From high onward, compare that row (if present) with the cheapest row of
+  another model of the same vendor that improves at least one score without lowering either. Offer the cheaper,
+  then faster on a tie; only account-allowed rows qualify. Sonnet high → Opus low; Opus high → Opus xhigh, the
+  top. It runs in a new branch (`engine-core/src/nudge.rs`).
 - **Each later Auto message has its own effort inside the conversation's model.** A finished verdict from typing picks the
   cheapest sufficient effort using the same bars as a first message, or the held model's strongest row. Open medium work
   on a smaller model already held (Sonnet, Terra) runs at high at most, never extra high for the scope alone: past high the

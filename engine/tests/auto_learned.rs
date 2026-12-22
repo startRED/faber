@@ -329,7 +329,7 @@ async fn a_damaged_file_at_start_changes_no_pick_and_learning_writes_a_good_one_
 }
 
 fn both() -> Vec<Profile> {
-    candidates(&[Vendor::Claude, Vendor::Codex], &["gpt-6.1-sol".to_string(), "gpt-6-luna".to_string()])
+    candidates(&[Vendor::Claude, Vendor::Codex], &["gpt-6.2-sol".to_string(), "gpt-6-luna".to_string()])
 }
 
 fn usual(kind: &'static str, level: &'static str, from: &[Profile]) -> faber_engine::route::Routed {
@@ -342,17 +342,16 @@ fn neutral(_: &Profile) -> Factor {
 
 #[test]
 fn the_lift_is_one_rung_of_the_ladder_and_says_it_is_learned() {
-    let all = both();
+    let all = candidates(&[Vendor::Claude, Vendor::Codex], &["gpt-6.2-sol".into(), "gpt-6.1-terra".into()]);
     let base = usual("chat", "easy", &all);
-    assert_eq!(base.profile.model, "claude-haiku-5-5");
+    assert_eq!((base.profile.model, base.profile.effort), ("gpt-6.1-terra", "low"));
     let up = lifted(base.clone(), &all, &neutral);
-    // Easy chat's intelligence floor is 24; medium's is 31: the cheapest model that clears it.
-    assert_eq!((up.profile.model, up.profile.effort), ("gpt-6.1-sol", "low"));
+    // Easy chat's intelligence floor is 22; medium's is 31: the cheapest model that clears it.
+    assert_eq!((up.profile.model, up.profile.effort), ("gpt-6.2-sol", "low"));
     assert_eq!(up.pace.as_ref().map(|p| (p.kind.as_str(), p.vendor)), Some(("learned", Vendor::Codex)));
-    let with_terra = candidates(&[Vendor::Claude, Vendor::Codex], &["gpt-6.1-sol".into(), "gpt-6.1-terra".into()]);
-    let hard = lifted(usual("code", "medium", &with_terra), &with_terra, &neutral);
-    assert_eq!((hard.profile.model, hard.profile.effort), ("gpt-6.1-sol", "medium"));
-    assert!((hard.profile.iq, hard.profile.agent) >= (46, 39), "medium code goes to hard's bar, no further");
+    let hard = lifted(usual("code", "medium", &all), &all, &neutral);
+    assert_eq!((hard.profile.model, hard.profile.effort), ("gpt-6.2-sol", "xhigh"));
+    assert!((hard.profile.iq, hard.profile.agent) >= (50, 48), "medium code goes to hard's bar, no further");
     assert!(hard.profile.secs <= 600.0);
 }
 

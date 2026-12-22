@@ -10,20 +10,14 @@ use crate::model::{PaceNote, Vendor};
 use crate::router::Pick;
 use serde::{Deserialize, Serialize};
 
-/// One way to run a model. Artificial Analysis per-task runs, republished by slopalytics.com on 2026-11-10.
-/// Intelligence Index (`iq`) and the coding sub-index (`agent`) are rounded to whole numbers; `secs` is seconds per
-/// task and `cost` US$ per task, all from the same run and scale. No `max`: its extra quota and time are outside Auto's
-/// ladder. Fable starts at medium; Luna high is the maker's starting effort when only Luna is available.
-/// GPT-6.2 Sol and Astra (artificialanalysis.ai, 2026-11-17, launch day) are estimates until that run lists them: `iq` as
-/// printed; `agent`, `secs` and `cost` scaled from GPT-6.1 Sol at the same effort by index, task time and output tokens,
-/// with `cost` anchored on the one printed per-task price (max: Sol US$1.01, Astra US$4.00). No Astra low: Sol medium
-/// beats it for less. GPT-6.1 Sol stays, and stays first (the model a start names before the account lists any), for
-/// accounts that do not list GPT-6.2. GPT-6.3 Astra (2026-12-11, launch day) is an estimate too: `iq` as printed for max
-/// (64.0); medium and high from OpenAI's sweep (medium matches 6.2 max); `secs` 20% under 6.2 (25% faster serving).
-/// Claude Opus 5.6 and Sonnet 5.6 (2026-12-21, launch day) take the rows of 5.5 with the figures of 5.5, as a floor: on
-/// Artificial Analysis's newer index (v5.1) Opus 5.6 low already beats Opus 5.5 max and Sonnet 5.6 max gains 7 points, at the
-/// same token prices, but no run lists them on this table's scale. Converted figures would send hard and visual work to
-/// Sonnet, against R562 and R569, so the roles stay until a run measures all rows on one scale.
+/// One way to run a model, from Artificial Analysis Intelligence Index v5.1 (read 2026-12-21), one scale for every vendor:
+/// `iq` is the index, `agent` the mean of its two coding tests (Terminal-Bench 4.1 and FrontierCode 2.0) in percent, both
+/// rounded; `secs` is seconds per task and `cost` US$ per task at API prices. No `max`: its extra quota and time are outside
+/// Auto's ladder. Fable starts at medium; Luna high is the maker's starting effort when only Luna is available.
+/// Estimates, because v5.1 does not list them: the seconds of Opus 5.6 and Sonnet 5.6 (their Claude Code run time on the
+/// Coding Agent Index, times the 0.57 Fable shows between the two pages), and all of GPT-6.1 Sol and GPT-6.2 Astra (moved
+/// from the older scale by what GPT-6.2 Sol, GPT-6.1 Terra and GPT-6.3 Astra moved, coding checked on the Coding Agent
+/// Index), kept for accounts that do not list the newer ones. GPT-6.1 Sol stays first: the model a start names before the account lists any.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Profile {
     pub vendor: Vendor,
@@ -40,54 +34,57 @@ const fn p(vendor: Vendor, model: &'static str, effort: &'static str, iq: u8, ag
 }
 
 // shortcut: compiled in until the live manifest lets measured models join without a release.
-pub const PROFILES: [Profile; 45] = [
-    p(Vendor::Claude, "claude-fable-5-2", "high", 62, 53, 1059.0, 9.078),
-    p(Vendor::Claude, "claude-fable-5-2", "medium", 56, 47, 497.0, 3.803),
-    p(Vendor::Claude, "claude-opus-5-6", "xhigh", 57, 50, 976.0, 6.047),
-    p(Vendor::Claude, "claude-opus-5-6", "high", 52, 44, 573.0, 3.465),
-    p(Vendor::Claude, "claude-opus-5-6", "medium", 48, 41, 427.0, 2.451),
-    p(Vendor::Claude, "claude-opus-5-6", "low", 35, 22, 181.0, 0.976),
-    p(Vendor::Claude, "claude-sonnet-5-6", "xhigh", 50, 44, 913.0, 4.092),
-    p(Vendor::Claude, "claude-sonnet-5-6", "high", 42, 33, 427.0, 1.636),
-    p(Vendor::Claude, "claude-sonnet-5-6", "medium", 31, 19, 221.0, 0.781),
-    p(Vendor::Claude, "claude-sonnet-5-6", "low", 26, 13, 155.0, 0.511),
-    p(Vendor::Claude, "claude-haiku-5-5", "xhigh", 35, 30, 584.0, 0.248),
-    p(Vendor::Claude, "claude-haiku-5-5", "high", 30, 23, 389.0, 0.159),
-    p(Vendor::Claude, "claude-haiku-5-5", "medium", 25, 16, 245.0, 0.092),
-    p(Vendor::Claude, "claude-haiku-5-5", "low", 19, 10, 128.0, 0.044),
-    p(Vendor::Codex, "gpt-6.1-sol", "xhigh", 53, 45, 556.0, 0.764),
-    p(Vendor::Codex, "gpt-6.1-sol", "high", 50, 43, 394.0, 0.591),
-    p(Vendor::Codex, "gpt-6.1-sol", "medium", 46, 39, 229.0, 0.359),
-    p(Vendor::Codex, "gpt-6.1-sol", "low", 35, 24, 106.0, 0.161),
-    p(Vendor::Codex, "gpt-6.3-astra", "xhigh", 64, 55, 284.0, 1.7),
-    p(Vendor::Codex, "gpt-6.3-astra", "high", 62, 54, 209.0, 1.05),
-    p(Vendor::Codex, "gpt-6.3-astra", "medium", 59, 51, 158.0, 0.55),
-    p(Vendor::Codex, "gpt-6.2-astra", "xhigh", 62, 53, 355.0, 1.897),
-    p(Vendor::Codex, "gpt-6.2-astra", "high", 60, 52, 261.0, 1.459),
-    p(Vendor::Codex, "gpt-6.2-astra", "medium", 57, 48, 197.0, 0.9),
-    p(Vendor::Codex, "gpt-6.2-sol", "xhigh", 56, 48, 292.0, 0.636),
-    p(Vendor::Codex, "gpt-6.2-sol", "high", 55, 47, 224.0, 0.452),
-    p(Vendor::Codex, "gpt-6.2-sol", "medium", 53, 45, 165.0, 0.289),
-    p(Vendor::Codex, "gpt-6.2-sol", "low", 41, 28, 78.0, 0.118),
-    p(Vendor::Codex, "gpt-6.1-terra", "xhigh", 45, 41, 364.0, 0.401),
-    p(Vendor::Codex, "gpt-6.1-terra", "high", 42, 39, 241.0, 0.259),
-    p(Vendor::Codex, "gpt-6.1-terra", "medium", 38, 34, 156.0, 0.169),
-    p(Vendor::Codex, "gpt-6.1-terra", "low", 29, 21, 65.0, 0.071),
-    p(Vendor::Codex, "gpt-6-luna", "high", 21, 13, 336.0, 0.073),
-    p(Vendor::Codex, "gpt-6-luna", "medium", 19, 9, 202.0, 0.042),
-    // Antigravity: benchmark basis and estimates are recorded in docs/product/models.md. Gemini 4 Argon left Antigravity on
-    // 2026-11-30 (`RETIRED`); Gemini 4 Carbon joins once a run measures it.
-    p(Vendor::Gemini, "gemini-4-neon", "xhigh", 61, 54, 1428.0, 6.44),
-    p(Vendor::Gemini, "gemini-4-neon", "high", 60, 52, 906.0, 3.74),
-    p(Vendor::Gemini, "gemini-4-neon", "medium", 55, 46, 546.0, 1.90),
-    p(Vendor::Gemini, "gemini-4-neon", "low", 44, 30, 228.0, 0.75),
-    p(Vendor::Gemini, "gemini-4-hydrogen", "xhigh", 54, 46, 984.0, 3.16),
-    p(Vendor::Gemini, "gemini-4-hydrogen", "high", 51, 45, 510.0, 1.87),
-    p(Vendor::Gemini, "gemini-4-hydrogen", "medium", 41, 30, 216.0, 0.80),
-    p(Vendor::Gemini, "gemini-4-hydrogen", "low", 27, 8, 84.0, 0.29),
-    p(Vendor::Gemini, "gemini-3.8-flash", "high", 31, 19, 954.0, 7.77),
-    p(Vendor::Gemini, "gemini-3.8-flash", "medium", 30, 18, 774.0, 6.26),
-    p(Vendor::Gemini, "gemini-3.8-flash", "low", 23, 9, 697.0, 5.63),
+pub const PROFILES: [Profile; 49] = [
+    p(Vendor::Claude, "claude-fable-5-2", "high", 58, 55, 1109.0, 11.003),
+    p(Vendor::Claude, "claude-fable-5-2", "medium", 54, 48, 509.0, 4.612),
+    p(Vendor::Claude, "claude-opus-5-6", "xhigh", 62, 61, 840.0, 3.35),
+    p(Vendor::Claude, "claude-opus-5-6", "high", 61, 60, 630.0, 2.122),
+    p(Vendor::Claude, "claude-opus-5-6", "medium", 59, 60, 515.0, 1.577),
+    p(Vendor::Claude, "claude-opus-5-6", "low", 59, 59, 460.0, 1.417),
+    p(Vendor::Claude, "claude-sonnet-5-6", "xhigh", 57, 56, 835.0, 2.795),
+    p(Vendor::Claude, "claude-sonnet-5-6", "high", 54, 55, 610.0, 1.404),
+    p(Vendor::Claude, "claude-sonnet-5-6", "medium", 49, 50, 530.0, 0.73),
+    p(Vendor::Claude, "claude-sonnet-5-6", "low", 46, 45, 445.0, 0.553),
+    p(Vendor::Claude, "claude-haiku-5-5", "xhigh", 31, 29, 679.0, 1.329),
+    p(Vendor::Claude, "claude-haiku-5-5", "high", 26, 23, 476.0, 0.836),
+    p(Vendor::Claude, "claude-haiku-5-5", "medium", 22, 16, 306.0, 0.463),
+    p(Vendor::Claude, "claude-haiku-5-5", "low", 17, 10, 175.0, 0.184),
+    p(Vendor::Codex, "gpt-6.1-sol", "xhigh", 49, 49, 823.0, 0.89),
+    p(Vendor::Codex, "gpt-6.1-sol", "high", 46, 47, 583.0, 0.69),
+    p(Vendor::Codex, "gpt-6.1-sol", "medium", 42, 43, 339.0, 0.42),
+    p(Vendor::Codex, "gpt-6.1-sol", "low", 30, 29, 157.0, 0.19),
+    p(Vendor::Codex, "gpt-6.3-astra", "xhigh", 59, 56, 448.0, 3.367),
+    p(Vendor::Codex, "gpt-6.3-astra", "high", 58, 55, 305.0, 2.392),
+    p(Vendor::Codex, "gpt-6.3-astra", "medium", 54, 53, 177.0, 1.205),
+    p(Vendor::Codex, "gpt-6.2-astra", "xhigh", 57, 55, 516.0, 3.4),
+    p(Vendor::Codex, "gpt-6.2-astra", "high", 55, 53, 458.0, 2.64),
+    p(Vendor::Codex, "gpt-6.2-astra", "medium", 52, 52, 254.0, 1.38),
+    p(Vendor::Codex, "gpt-6.2-sol", "xhigh", 52, 49, 408.0, 0.733),
+    p(Vendor::Codex, "gpt-6.2-sol", "high", 51, 49, 352.0, 0.648),
+    p(Vendor::Codex, "gpt-6.2-sol", "medium", 48, 47, 247.0, 0.474),
+    p(Vendor::Codex, "gpt-6.2-sol", "low", 36, 35, 127.0, 0.22),
+    p(Vendor::Codex, "gpt-6.1-terra", "xhigh", 41, 42, 529.0, 0.459),
+    p(Vendor::Codex, "gpt-6.1-terra", "high", 38, 40, 355.0, 0.312),
+    p(Vendor::Codex, "gpt-6.1-terra", "medium", 34, 33, 249.0, 0.204),
+    p(Vendor::Codex, "gpt-6.1-terra", "low", 25, 20, 95.0, 0.078),
+    p(Vendor::Codex, "gpt-6-luna", "high", 19, 12, 310.0, 0.106),
+    p(Vendor::Codex, "gpt-6-luna", "medium", 16, 8, 183.0, 0.052),
+    // Antigravity: Gemini 4 Argon and Gemini 3.8 Flash left it (`agy::RETIRED`).
+    p(Vendor::Gemini, "gemini-4-neon", "xhigh", 59, 55, 1218.0, 7.521),
+    p(Vendor::Gemini, "gemini-4-neon", "high", 57, 53, 810.0, 4.389),
+    p(Vendor::Gemini, "gemini-4-neon", "medium", 51, 46, 444.0, 2.179),
+    p(Vendor::Gemini, "gemini-4-neon", "low", 39, 30, 208.0, 1.016),
+    p(Vendor::Gemini, "gemini-4-carbon", "high", 55, 53, 1464.0, 8.8),
+    p(Vendor::Gemini, "gemini-4-carbon", "medium", 53, 51, 1269.0, 7.526),
+    p(Vendor::Gemini, "gemini-4-carbon", "low", 50, 46, 1162.0, 8.011),
+    p(Vendor::Gemini, "gemini-helium", "xhigh", 55, 51, 687.0, 3.8),
+    p(Vendor::Gemini, "gemini-helium", "high", 50, 48, 393.0, 2.28),
+    p(Vendor::Gemini, "gemini-helium", "medium", 40, 32, 183.0, 0.909),
+    p(Vendor::Gemini, "gemini-helium", "low", 25, 10, 64.0, 0.209),
+    p(Vendor::Gemini, "gemini-4-hydrogen", "xhigh", 50, 47, 796.0, 3.606),
+    p(Vendor::Gemini, "gemini-4-hydrogen", "high", 47, 46, 488.0, 2.165),
+    p(Vendor::Gemini, "gemini-4-hydrogen", "medium", 36, 30, 223.0, 0.903),
+    p(Vendor::Gemini, "gemini-4-hydrogen", "low", 22, 8, 85.0, 0.41),
 ];
 
 /// The router itself: the fastest cheap model of each vendor.
@@ -453,23 +450,25 @@ fn bars_of(kind: &str) -> &str {
     if kind == "visual" { "code" } else { kind }
 }
 
-/// The bar a task must clear: (general intelligence, agentic work). Projects always have an agent bar.
+/// The bar a task must clear: (general intelligence, agentic work). Projects always have an agent bar. Set on the v5.1
+/// scale so hard work starts on Opus medium or Sol xhigh, open hard work on Opus or Astra medium, and medium work on
+/// Sonnet or Sol low.
 pub fn bar(kind: &str, level: &str, project: bool) -> (u8, u8) {
     let (iq, agent): (u8, u8) = match (level, bars_of(kind)) {
-        ("easy", "code") => (24, 15),
-        ("easy", _) => (24, 0),
-        ("medium", "code") => (24, 32),
+        ("easy", "code") => (22, 15),
+        ("easy", _) => (22, 0),
+        ("medium", "code") => (22, 32),
         // A wrong number reads as right: math gets the hard bar a level early.
-        ("medium", "math") => (46, 0),
+        ("medium", "math") => (50, 0),
         ("medium", "chat") => (31, 0),
-        ("medium", _) => (38, 0),
-        ("hard", "code") => (46, 39),
-        ("frontier", "code") => (56, 46),
-        ("frontier", _) => (56, 0),
-        ("expert", "code") => (50, 42),
-        ("expert", _) => (50, 0),
-        ("summit", _) => (60, 50),
-        _ => (46, 0),
+        ("medium", _) => (34, 0),
+        ("hard", "code") => (50, 48),
+        ("frontier", "code") => (58, 55),
+        ("frontier", _) => (58, 0),
+        ("expert", "code") => (53, 48),
+        ("expert", _) => (53, 0),
+        ("summit", _) => (61, 60),
+        _ => (50, 0),
     };
     (
         iq,
@@ -477,10 +476,9 @@ pub fn bar(kind: &str, level: &str, project: bool) -> (u8, u8) {
             agent.max(match level {
                 "easy" => 15,
                 "medium" => 32,
-                "hard" => 39,
-                "expert" => 42,
-                "summit" => 50,
-                _ => 46,
+                "hard" | "expert" => 48,
+                "summit" => 60,
+                _ => 55,
             })
         } else {
             agent
@@ -530,7 +528,7 @@ pub fn scoped(kind: &str, difficulty: &'static str, scope: &str) -> &'static str
 /// where the person cannot verify the answer quickly, as with math's early hard bar (`bar`). The two are one step, never
 /// two, and a `machine` check lowers nothing: this is raise-only. Visual work never passes hard: the scores the table is
 /// built on do not measure work judged by eye, so nothing shows the stronger models' price buys a better result there; at
-/// hard it starts on the everyday model (Opus or Sol at medium; Erick, 2026-11-12, after a 30-second explainer film ran
+/// hard it starts on the everyday model (Opus at medium or Sol at xhigh; Erick, 2026-11-12, after a 30-second explainer film ran
 /// 55 minutes and US$21 of quota on Fable high without finishing).
 fn level_of(kind: &str, difficulty: &'static str, check: &str, scope: &str, confidence: f64) -> &'static str {
     let level = scoped(kind, difficulty, scope);
@@ -617,7 +615,9 @@ fn clears(p: &Profile, bar: (u8, u8)) -> bool {
 }
 
 const QUALITY_PRICE_PREMIUM: f64 = 1.15;
-const CHAT_SECS: f32 = 300.0;
+/// Easy and medium chat prefers rows this fast. On the v5.1 scale each maker's everyday chat row fits (Haiku medium 306 s,
+/// Sonnet low 445 s), so a subscription near its limit still hands chat to the other one.
+const CHAT_SECS: f32 = 450.0;
 
 /// The cheapest sufficient row, or a dominating row within 15% of its factored price and the task's time cap.
 fn cheapest(
@@ -861,15 +861,15 @@ pub fn limit_note(routed: &Routed, account: &[Profile]) -> Option<PaceNote> {
     Some(PaceNote { kind: "limit".into(), vendor: held.vendor })
 }
 
-/// The usual work of an area, for a turn nobody judged: hard well-defined code in a project (the everyday model, Opus or Sol
-/// at medium), medium chat elsewhere. A later turn that carries on planned work gets the same bar.
+/// The usual work of an area, for a turn nobody judged: hard well-defined code in a project (the everyday model, Opus at
+/// medium or Sol at xhigh), medium chat elsewhere. A later turn that carries on planned work gets the same bar.
 pub fn usual(project: bool) -> Asked {
     let (kind, difficulty) = if project { ("code", "hard") } else { ("chat", "medium") };
     Asked { kind, difficulty, check: "glance", scope: "tight", confidence: 1.0 }
 }
 
-/// Planning or a hard design in a project: open hard work the person cannot check at a glance, the top tier (Fable at
-/// medium, or Astra).
+/// Planning or a hard design in a project: open hard work the person cannot check at a glance, the top tier (Opus at
+/// medium, or Astra at high).
 pub const PLANNING: Asked = Asked { kind: "code", difficulty: "hard", check: "blind", scope: "open", confidence: 1.0 };
 
 /// What a later Auto turn does, read from facts Faber already holds, with no model call (`turn_role`).
@@ -1139,8 +1139,8 @@ mod tests {
     }
 
     #[test]
-    fn the_fifteen_percent_rule_changes_claude_expert_and_codex_medium_chat_in_the_210_pinned_picks() {
-        let models = ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
+    fn the_fifteen_percent_rule_only_moves_a_pick_to_a_stronger_row_for_a_little_more() {
+        let models = ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
         let mut changed = 0;
         let mut unchanged = 0;
         for vendors in [&[Vendor::Claude][..], &[Vendor::Codex][..], &[Vendor::Claude, Vendor::Codex][..]] {
@@ -1163,15 +1163,8 @@ mod tests {
                         let picked = choose_scoped(kind, level, "glance", "tight", 0.9, project, &pool).unwrap().profile;
                         if picked != plain {
                             changed += 1;
-                            if vendors == &[Vendor::Claude][..] {
-                                assert_eq!(*level, "expert");
-                                assert_eq!((plain.model, plain.effort), ("claude-opus-5-6", "high"));
-                                assert_eq!((picked.model, picked.effort), ("claude-fable-5-2", "medium"));
-                            } else {
-                                assert_eq!((kind, *level, project), ("chat", "medium", false));
-                                assert_eq!((plain.model, plain.effort), ("gpt-6.1-sol", "low"));
-                                assert_eq!((picked.model, picked.effort), ("gpt-6.1-terra", "medium"));
-                            }
+                            assert!(picked.iq >= plain.iq && picked.agent >= plain.agent, "{kind} {level}: {plain:?} {picked:?}");
+                            assert!(picked.cost as f64 <= plain.cost as f64 * QUALITY_PRICE_PREMIUM, "{kind} {level}: {picked:?}");
                         } else {
                             unchanged += 1;
                         }
@@ -1179,31 +1172,35 @@ mod tests {
                 }
             }
         }
-        assert_eq!((changed, unchanged), (16, 194));
+        assert_eq!(changed + unchanged, 210);
+        assert!(changed > 0 && unchanged > 0, "{changed} changed, {unchanged} kept");
     }
 
     #[test]
     fn the_quality_premium_uses_quota_weights_and_read_cost_across_vendors() {
-        let pool = candidates(&[Vendor::Codex, Vendor::Claude], &["gpt-6.1-terra".into(), "gpt-6.1-sol".into()]);
-        for sol in [Factor { m: 0.5, step_ok: false, ..Factor::NEUTRAL }, Factor { w: 0.5, step_ok: false, ..Factor::NEUTRAL }] {
-            let factor = |p: &Profile| if p.model == "gpt-6.1-sol" { sol } else { Factor::NEUTRAL };
-            let (picked, price, _) = cheapest("code", "medium", &pool, &factor, false, true).unwrap();
-            assert_eq!((picked.model, picked.effort), ("gpt-6.1-sol", "medium"));
-            assert!(price > 0.169 && price <= 0.169 * QUALITY_PRICE_PREMIUM);
+        let pool = candidates(&[Vendor::Codex, Vendor::Claude], &["gpt-6.1-terra".into(), "gpt-6.2-sol".into()]);
+        // Terra medium costs 0.204 and Sol low 0.22: a weight of 1.05 keeps Sol inside the premium, 1.1 leaves it out.
+        for (weight, model, effort) in [(1.05, "gpt-6.2-sol", "low"), (1.1, "gpt-6.1-terra", "medium")] {
+            for sol in [Factor { m: weight, step_ok: false, ..Factor::NEUTRAL }, Factor { w: weight, step_ok: false, ..Factor::NEUTRAL }] {
+                let factor = |p: &Profile| if p.model == "gpt-6.2-sol" { sol } else { Factor::NEUTRAL };
+                let (picked, price, _) = cheapest("code", "medium", &pool, &factor, false, true).unwrap();
+                assert_eq!((picked.model, picked.effort), (model, effort));
+                assert!(price > 0.203 && price <= 0.204 * QUALITY_PRICE_PREMIUM);
+            }
         }
-        // Opus medium is about 9% above Sol medium after quota, then the premium crosses vendors.
-        let factor = |p: &Profile| Factor { m: if p.vendor == Vendor::Claude { 0.16 } else { 1.0 }, step_ok: false, ..Factor::NEUTRAL };
+        // Opus medium is about 12% above Sol high after quota, then the premium crosses vendors.
+        let factor = |p: &Profile| Factor { m: if p.vendor == Vendor::Claude { 0.46 } else { 1.0 }, step_ok: false, ..Factor::NEUTRAL };
         let (picked, price, _) = cheapest("code", "hard", &pool, &factor, false, false).unwrap();
         assert_eq!((picked.model, picked.effort), ("claude-opus-5-6", "medium"));
-        assert!(price > 0.359 && price <= 0.359 * QUALITY_PRICE_PREMIUM);
+        assert!(price > 0.648 && price <= 0.648 * QUALITY_PRICE_PREMIUM);
         let read = |p: &Profile| Factor { read: if p.model == "gpt-6.1-terra" { 0.17 } else { 0.0 }, ..Factor::NEUTRAL };
-        assert_eq!(cheapest("code", "medium", &pool, &read, false, true).unwrap().0.model, "gpt-6.1-sol");
+        assert_eq!(cheapest("code", "medium", &pool, &read, false, true).unwrap().0.model, "gpt-6.2-sol");
     }
 
     #[test]
     fn the_quality_premium_requires_both_scores_the_price_bound_and_the_time_cap_then_breaks_ties() {
-        let base = PROFILES.iter().find(|p| p.model == "gpt-6.1-sol" && p.effort == "medium").copied().unwrap();
-        let better = Profile { iq: 48, agent: 41, cost: base.cost * 1.1, ..base };
+        let base = PROFILES.iter().find(|p| p.model == "gpt-6.2-sol" && p.effort == "high").copied().unwrap();
+        let better = Profile { iq: 53, agent: 51, cost: base.cost * 1.1, ..base };
         let pick = |other| cheapest("code", "hard", &[base, other], &|_| Factor::NEUTRAL, false, false).unwrap().0;
         assert_eq!(pick(better), better);
         for worse in [
@@ -1216,7 +1213,7 @@ mod tests {
         }
         let faster = Profile { secs: better.secs - 1.0, ..better };
         let cheaper = Profile { cost: better.cost - 0.001, ..better };
-        let strongest = Profile { iq: 50, agent: 43, cost: base.cost * 1.14, ..base };
+        let strongest = Profile { iq: 55, agent: 53, cost: base.cost * 1.14, ..base };
         assert_eq!(cheapest("code", "hard", &[base, better, strongest], &|_| Factor::NEUTRAL, false, false).unwrap().0, strongest);
         assert_eq!(cheapest("code", "hard", &[base, better, faster, cheaper], &|_| Factor::NEUTRAL, false, false).unwrap().0, cheaper);
         assert_eq!(cheapest("code", "hard", &[base, better, faster], &|_| Factor::NEUTRAL, false, false).unwrap().0, faster);
@@ -1224,22 +1221,27 @@ mod tests {
     }
 
     #[test]
-    fn chat_prefers_rows_within_300_seconds_only_when_one_clears_its_own_bar() {
+    fn chat_prefers_rows_within_its_time_only_when_one_clears_its_own_bar() {
         let claude = candidates(&[Vendor::Claude], &[]);
-        assert_eq!(choose("chat", "medium", "glance", 0.9, &claude).unwrap().profile.effort, "medium");
-        let slow: Vec<_> = claude.iter().filter(|p| p.secs > CHAT_SECS).copied().collect();
-        assert_eq!(choose("chat", "medium", "glance", 0.9, &slow).unwrap().profile.model, "claude-haiku-5-5");
+        let own = choose("chat", "medium", "glance", 0.9, &claude).unwrap().profile;
+        assert_eq!((own.model, own.effort), ("claude-sonnet-5-6", "low"));
+        // A dearer row that answers in time wins over cheaper ones that do not; with none in time, the bar alone decides.
+        let slow: Vec<_> = claude.iter().map(|p| Profile { secs: p.secs + CHAT_SECS, ..*p }).collect();
+        assert_eq!(choose("chat", "medium", "glance", 0.9, &slow).unwrap().profile.model, own.model);
+        let quick = Profile { secs: CHAT_SECS - 1.0, cost: own.cost * 3.0, ..own };
+        let mixed: Vec<_> = slow.into_iter().chain([quick]).collect();
+        assert_eq!(choose("chat", "medium", "glance", 0.9, &mixed).unwrap().profile, quick);
         for kind in KINDS.into_iter().filter(|k| *k != "chat") {
             let row = choose(kind, "medium", "glance", 0.9, &claude).unwrap().profile;
-            assert_eq!((row.model, row.effort), if kind == "math" { ("claude-opus-5-6", "medium") } else { ("claude-sonnet-5-6", "high") });
+            assert_eq!((row.model, row.effort), if kind == "math" { ("claude-opus-5-6", "medium") } else { ("claude-sonnet-5-6", "low") });
         }
     }
 
     #[test]
     fn verdicts_stop_at_frontier_and_only_the_existing_step_paths_reach_summit() {
         for kind in KINDS {
-            assert_eq!(next_bar(kind, "frontier", false), (60, 50));
-            assert_eq!(next_bar(kind, "summit", true), (60, 50));
+            assert_eq!(next_bar(kind, "frontier", false), (61, 60));
+            assert_eq!(next_bar(kind, "summit", true), (61, 60));
             for difficulty in LEVELS {
                 for scope in SCOPES.into_iter().chain(BEST_SCOPES) {
                     for check in CHECKS {
@@ -1285,12 +1287,12 @@ mod tests {
         }
         // Code keeps its own ladder: open hard code is expert work, and the ask only raises the effort of what fits it.
         let code = Asked { kind: "code", scope: "open", ..best };
-        assert_eq!(pick(&code, true), ("claude-fable-5-2", "medium"));
-        assert_eq!(pick(&Asked { scope: "open best", ..code }, true), ("claude-fable-5-2", "high"));
+        assert_eq!(pick(&code, true), ("claude-opus-5-6", "medium"));
+        assert_eq!(pick(&Asked { scope: "open best", ..code }, true), ("claude-opus-5-6", "high"));
         // Everyday writing asked for the best gets one more effort on its own model, not a bigger model.
         let writing = Asked { kind: "writing", difficulty: "medium", scope: "tight", ..best };
-        assert_eq!(pick(&writing, false), ("claude-sonnet-5-6", "high"));
-        assert_eq!(pick(&Asked { scope: "tight best", ..writing }, false), ("claude-sonnet-5-6", "xhigh"));
+        assert_eq!(pick(&writing, false), ("claude-sonnet-5-6", "low"));
+        assert_eq!(pick(&Asked { scope: "tight best", ..writing }, false), ("claude-sonnet-5-6", "medium"));
     }
 
     /// R569: on a 30-second explainer film Opus as lead scored 8.8 and Sol 8.2 to 8.6 with plainer illustration, though Sol
@@ -1298,7 +1300,7 @@ mod tests {
     /// and says why.
     #[test]
     fn visual_work_is_led_by_opus_when_claude_has_room_and_by_sol_with_a_note_when_it_does_not() {
-        let both = candidates(&[Vendor::Claude, Vendor::Codex], &["gpt-6.1-sol".into(), "gpt-6.1-terra".into()]);
+        let both = candidates(&[Vendor::Claude, Vendor::Codex], &["gpt-6.2-sol".into(), "gpt-6.1-terra".into()]);
         let codex: Vec<_> = both.iter().filter(|p| p.vendor == Vendor::Codex).copied().collect();
         let route = |scope, pool: &[Profile], factor: &dyn Fn(&Profile) -> Factor| {
             let r = choose_paced_scoped("visual", "hard", "glance", scope, 0.9, true, pool, factor).unwrap();
@@ -1313,18 +1315,18 @@ mod tests {
         assert_eq!(route("open", &both, &spare).0, "claude-opus-5-6");
         let near =
             |p: &Profile| if p.vendor == Vendor::Claude { Factor { m: 3.0, step_ok: false, ..Factor::NEUTRAL } } else { Factor::NEUTRAL };
-        assert_eq!(route("open", &both, &near), ("gpt-6.1-sol", "medium", Some(("low".to_string(), Vendor::Claude))));
+        assert_eq!(route("open", &both, &near), ("gpt-6.2-sol", "xhigh", Some(("low".to_string(), Vendor::Claude))));
         let fast = |p: &Profile| Factor { m: if p.vendor == Vendor::Claude { LOW_M } else { 1.0 }, ..Factor::NEUTRAL };
         assert_eq!(route("open", &both, &fast).2, Some(("fast".to_string(), Vendor::Claude)));
         // The quota gate left Claude out entirely: Sol answers and the note still names Claude.
         let gated = choose_paced_scoped("visual", "hard", "glance", "open", 0.9, true, &codex, &healthy).unwrap();
-        assert_eq!(gated.profile.model, "gpt-6.1-sol");
+        assert_eq!(gated.profile.model, "gpt-6.2-sol");
         assert_eq!(limit_note(&gated, &both).map(|n| (n.kind, n.vendor)), Some(("low".to_string(), Vendor::Claude)));
         assert_eq!(limit_note(&gated, &codex), None, "with Claude not connected Sol leads silently");
         // Code keeps the table's price: Sol stays the cheaper fitting lead.
         assert_eq!(
             choose_paced_scoped("code", "hard", "glance", "tight", 0.9, true, &both, &healthy).unwrap().profile.model,
-            "gpt-6.1-sol"
+            "gpt-6.2-sol"
         );
     }
 
