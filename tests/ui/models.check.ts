@@ -1,8 +1,8 @@
-import { availableChoice, bars, modelOptions, modelRole, noteProfiles, scoreOf, vendorName } from '../../ui/models.ts';
+import { availableChoice, modelOptions, noteReplied, vendorName } from '../../ui/models.ts';
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { ModelMenu } from '../../ui/ModelMenu.tsx';
-import { type Choice, type Effort, type ModelProfile } from '../../ui/api.ts';
+import { type Choice } from '../../ui/api.ts';
 import { t } from '../../ui/i18n.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
@@ -176,38 +176,15 @@ check('models: a small menu has no search, supports keyboard navigation and dism
   } finally { dispose(); root.remove(); }
 });
 
-// The person must see which model runs and why to pick it (owner, 2026-12-22): the exact version, what it is for, and its scores.
-check('models: every row names its exact version, says what it is for and shows its scores', async () => {
-  const p = (model: string, effort: Effort, iq: number, secs: number, cost: number): ModelProfile => ({ vendor: 'claude', model, effort, iq, agent: iq, secs, cost });
-  noteProfiles([p('claude-fable-5-2', 'medium', 54, 509, 4.6), p('claude-opus-5-6', 'high', 61, 630, 2.1), p('claude-opus-5-6', 'medium', 59, 515, 1.5),
-    p('claude-sonnet-5-6', 'medium', 49, 530, 0.73), p('claude-haiku-5-5', 'medium', 22, 306, 0.46)]);
-  const root = document.createElement('div');
-  document.body.append(root);
-  const [choice, setChoice] = createSignal<Choice>({ vendor: 'claude', model: 'opus', effort: 'medium' });
-  const conversation = { id: 'c', vendors: ['claude' as const, 'codex' as const], openAccounts: () => {} };
-  const options = modelOptions(['claude']);
-  const dispose = render(() => createComponent(ModelMenu, { options, get choice() { return choice(); }, conversation, onChoice: setChoice }), root);
-  try {
-    deepEqual(options.slice(1).map((o) => o.version), ['5.2', '5.6', '5.6', '5.5']);
-    deepEqual(options.slice(1).map((o) => modelRole(o, options)),
-      [t('model.role.outdone', { model: 'Claude Opus 5.6' }), t('model.role.best'), t('model.role.everyday'), t('model.role.light')]);
-    equal(modelRole(options[3]!, options.filter((o) => !/fable|haiku/.test(o.choice.model ?? ''))), t('model.role.near'), 'cheapest but close to the best is not only for simple tasks');
-    root.querySelector<HTMLButtonElement>('.model-chip')!.click();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    root.querySelector<HTMLButtonElement>('.model-group.codex')!.click();
-    equal(root.querySelector('.model-empty')?.textContent, t('model.noneYet', { name: 'Codex' }), 'an AI whose list has not come is not a failed search');
-    root.querySelector<HTMLButtonElement>('.model-group.claude')!.click();
-    const rows = () => [...root.querySelectorAll<HTMLElement>('.model-content .model-option')];
-    equal(rows().length, 4);
-    deepEqual(rows().map((row) => /Fable|Opus|Sonnet|Haiku/.exec(row.textContent!)![0]), ['Opus', 'Fable', 'Sonnet', 'Haiku'], 'the smartest comes first');
-    ok(rows()[0]!.textContent!.startsWith('Claude Opus 5.6'));
-    const iq = () => rows()[0]!.querySelector('.model-bars b')!.textContent;
-    equal(iq(), '59');
-    ok(rows().every((row) => row.querySelectorAll('.model-bars > span').length === 3 && row.getAttribute('aria-description')));
-    setChoice({ vendor: 'claude', model: 'opus', effort: 'high' });
-    equal(iq(), '61', 'the chosen model is scored at its own effort');
-    const fuller = bars(scoreOf(options[4]!)!);
-    ok(fuller.speed > bars(scoreOf(options[1]!)!).speed && fuller.saving > bars(scoreOf(options[1]!)!).saving, 'the quick and cheap one has the fuller bars');
-    equal(scoreOf({ label: 'New', choice: { vendor: 'claude', model: 'new' } }), undefined, 'an unmeasured model shows no invented score');
-  } finally { dispose(); root.remove(); noteProfiles(); }
+// The menu rows keep one name form and show the newest version a reply named, as a suffix (the review of 2026-12-05).
+check('models: a Claude row keeps its name and shows the newest version any reply named, never an older one', () => {
+  const haiku = () => modelOptions(['claude']).find((o) => o.choice.model === 'haiku')!;
+  equal(haiku().version, undefined);
+  noteReplied(['claude-haiku-4-1']);
+  equal(haiku().version, '4.1');
+  noteReplied(['claude-haiku-5-5']);
+  equal(haiku().version, '5.5');
+  noteReplied(['claude-haiku-4-1', 'claude-haiku-5-2']);
+  equal(haiku().version, '5.5', 'an old conversation does not replace a newer version');
+  equal(haiku().label, 'Claude Haiku', 'the name stays the same form');
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { PLATFORMS, parse } from './channel.mjs';
+import { parse } from './channel.mjs';
 
 // Build a single manifest from the files on the draft release. Direct download URLs work for
 // installed updaters, including versions that only accept the public GitHub release host.
@@ -15,12 +15,6 @@ export function manifest(repo, tag, notes, assets, signature, now = new Date()) 
     'linux-x86_64': `Faber_${version}_amd64.AppImage`,
   };
   for (const [platform, name] of Object.entries(names)) {
-    // No Mac machine built it, or one stopped halfway (see PLATFORMS): its people stay on the version they have.
-    const whole = (file) => assets.some((asset) => asset.name === file && asset.state === 'uploaded' && asset.size > 0);
-    if (!PLATFORMS.includes(platform) && !(whole(name) && whole(`${name}.sig`))) {
-      process.stderr.write(`::warning::No complete ${platform} bundle: the update manifest goes out without it.\n`);
-      continue;
-    }
     if (assets.filter((asset) => asset.name === name && asset.state === 'uploaded' && asset.size > 0).length !== 1) {
       throw new Error(`Missing or ambiguous update bundle: ${name}`);
     }

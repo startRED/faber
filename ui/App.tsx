@@ -49,7 +49,7 @@ import { Grip } from './Grip.tsx';
 import { createWindowWidth, dockable, fit, isWide, type Kind, limitsOf, paneUsual, savedWidths, SIDE, STAGE_ROOMY, widthClass } from './layout.ts';
 import { Mark } from './Mark.tsx';
 import { isFirstInstall, newestId, NOTES, type Note, whatsNew } from './notes.ts';
-import { autoDecision, availableChoice, modelOptions, noteProfiles, vendorName } from './models.ts';
+import { autoDecision, availableChoice, modelOptions, noteReplied, vendorName } from './models.ts';
 import { animateDetails, animateList, keepForExit, leaveColumn, sentMessage, swapping, watchMotion } from './motion.ts';
 import { Palette } from './Palette.tsx';
 import { Shortcuts, shortcutsOpen } from './Shortcuts.tsx';
@@ -312,11 +312,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // goes to the new copy of that control.
   let opener: string | undefined;
   const focusWaitDraft = () => document.querySelector<HTMLTextAreaElement>('.dock .composer textarea')?.focus();
-  // The AI the account cards open on: the one pressed in the model list, or none.
-  let setupVendor: Vendor | undefined;
-  const openSetup = () => openSetupFor();
-  const openSetupFor = (vendor?: Vendor) => {
-    setupVendor = vendor;
+  const openSetup = () => {
     const from = document.activeElement;
     opener = from instanceof HTMLElement ? from.closest<HTMLElement>('[data-restore]')?.dataset.restore : undefined;
     setSetupOpen(true);
@@ -1915,8 +1911,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
 
   // The Claude models this conversation's replies came from: they give the menu rows their versions.
+  const repliedModels = createMemo(() => [...new Set(current()?.messages.flatMap((m) => (m.role === 'assistant' && m.vendor === 'claude' && m.model ? [m.model] : [])))].join(' '));
   const options = createMemo(() => (lang(), modelOptions(state().vendors, state().models, state().antigravityModels)));
-  createEffect(() => noteProfiles(state().profiles));
+  createEffect(() => noteReplied(repliedModels().split(' ')));
   const project = () => state().projects.find((p) => p.id === projectId());
   // Faber's checks of the last reply (R146), and a compaction, keep the conversation at work: what is written waits for them, and Stop ends them.
   const engineBusy = () => {
@@ -2074,7 +2071,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         choice={picked()}
         modelContext={{
           vendors: state().vendors, accounts: composerAccounts(), autoReply: composerAutoReply(), running: composerRunning(), gone: goneModel(),
-          openAccounts: openSetupFor, checkAccounts: checkComposerAccounts,
+          openAccounts: openSetup, checkAccounts: checkComposerAccounts,
         }}
         onChoice={pickChoice}
         mode={accessMode()}
@@ -2589,7 +2586,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
             fallback={
               <Setup
                 mode="manage"
-                first={setupVendor}
                 onFinish={(result) =>
                   void saveSettings(setupPatch(result)).then((saved) => {
                     if (!saved) return;

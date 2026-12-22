@@ -1,10 +1,10 @@
 import { createSignal } from 'solid-js';
-import { DEFAULT_EFFORT, type Choice, type Effort, type Message, type ModelInfo, type ModelProfile, type Vendor } from './api.ts';
+import { DEFAULT_EFFORT, type Choice, type Effort, type Message, type ModelInfo, type Vendor } from './api.ts';
 import { fromEngine, t } from './i18n.ts';
 
 export interface Option {
   label: string;
-  /** The version an alias runs, "5.6". */
+  /** The version of the model an alias runs, "5.5", once a reply has named one: a quiet suffix, never part of the name. */
   version?: string;
   choice: Choice;
   current?: boolean;
@@ -17,16 +17,28 @@ const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh'];
 // shortcut: Auto profile ids are mirrored here; share metadata when the account model list exposes profiles.
 const AUTO_MODELS = new Set(['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra']);
 
-// What every model scored, from the engine's table (`route.rs`). Claude Code has no model list, so its aliases are fixed, and the
-// engine runs an alias as the version this table names; ChatGPT's list comes from the account.
-const [profiles, setProfiles] = createSignal<readonly ModelProfile[]>([]);
-export const noteProfiles = (list: readonly ModelProfile[] = []) => void setProfiles(list);
-const aliasVersion = (alias: string) => profiles().map((p) => new RegExp(`^claude-${alias}-(\\d+)-(\\d+)`).exec(p.model)).find(Boolean)?.slice(1).join('.');
+// Claude Code has no model list, so its aliases are fixed; ChatGPT's list comes from the account.
+// Claude Code has no list that names versions, and an alias runs the newest model, so a family's version is the newest one
+// any reply of this session came from (the same source as the reply header's "Haiku 5.5"). An old conversation's older
+// reply never replaces it.
+const [claudeVersions, setClaudeVersions] = createSignal<Record<string, [number, number]>>({});
+const newer = (a: [number, number], b?: [number, number]) => !b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]);
+/** Notes the models replies came from (full ids such as "claude-opus-5-5"). Called from an effect, never from a memo. */
+export function noteReplied(ids: string[]): void {
+  let next: Record<string, [number, number]> | undefined;
+  for (const id of ids) {
+    const seen = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(id);
+    if (!seen) continue;
+    const version: [number, number] = [Number(seen[2]), Number(seen[3])];
+    if (newer(version, (next ?? claudeVersions())[seen[1]!])) next = { ...(next ?? claudeVersions()), [seen[1]!]: version };
+  }
+  if (next) setClaudeVersions(next);
+}
 export function modelOptions(vendors: Vendor[], codexModels: ModelInfo[] = [], antigravityModels?: ModelInfo[]): Option[] {
   const options: Option[] = [{ label: t('model.autoChoose'), choice: { vendor: 'auto' } }];
   if (vendors.includes('claude')) {
     for (const [label, model] of [['Fable', 'fable'], ['Opus', 'opus'], ['Sonnet', 'sonnet'], ['Haiku', 'haiku']] as const) {
-      options.push({ label: `Claude ${label}`, version: aliasVersion(model), choice: { vendor: 'claude', model }, current: true });
+      options.push({ label: `Claude ${label}`, version: claudeVersions()[model]?.join('.'), choice: { vendor: 'claude', model }, current: true });
     }
   }
   if (vendors.includes('codex')) {
@@ -87,40 +99,15 @@ function autoExplanation(reply: Message, reason?: string) {
   return fromEngine(reason ?? reply.reason);
 }
 
-const scoresOf = ({ choice }: Option) => profiles().filter((p) => p.vendor === choice.vendor
-  && (p.model === choice.model || (p.vendor === 'claude' && p.model.split('-')[1] === choice.model)));
-const atMedium = (scores: ModelProfile[]) => scores.find((p) => p.effort === DEFAULT_EFFORT) ?? scores[0]!;
-
-/** What a model scored at `effort`, or at Medium when that effort was not measured. */
-export function scoreOf(option: Option, effort: Effort = DEFAULT_EFFORT): ModelProfile | undefined {
-  const scores = scoresOf(option);
-  return scores.find((p) => p.effort === effort) ?? (scores.length ? atMedium(scores) : undefined);
-}
-
-/** The three bars of a model, 0 to 1 and fuller is better. Time and price span two orders of magnitude, so theirs are logarithmic. */
-export function bars(score: ModelProfile): { iq: number; speed: number; saving: number } {
-  const all = profiles();
-  const spare = (value: number, of: (p: ModelProfile) => number) => {
-    const [least, most] = [Math.min(...all.map(of)), Math.max(...all.map(of))];
-    return most > least ? Math.max(0.04, Math.log(most / value) / Math.log(most / least)) : 1;
-  };
-  return { iq: score.iq / Math.max(...all.map((p) => p.iq)), speed: spare(score.secs, (p) => p.secs), saving: spare(score.cost, (p) => p.cost) };
-}
-
-/** What a model is for, read from the scores beside the same AI's other models, so the line stays true when the numbers move. */
-export function modelRole(option: Option, options: readonly Option[]): string | undefined {
-  const rank = (one: Option) => {
-    const scores = scoresOf(one);
-    return scores.length ? { one, iq: Math.max(...scores.map((p) => p.iq)), cost: atMedium(scores).cost } : undefined;
-  };
-  const own = rank(option);
-  if (!own) return undefined;
-  const others = options.filter((o) => o.choice.vendor === option.choice.vendor && o.choice.model !== option.choice.model).map(rank).filter((o) => !!o);
-  if (others.every((o) => o.iq <= own.iq)) return t('model.role.best');
-  // The cheapest one is for simple tasks only when it is well behind; close to the best, it does most of the work.
-  if (others.every((o) => o.cost >= own.cost)) return t(own.iq < 0.75 * Math.max(...others.map((o) => o.iq)) ? 'model.role.light' : 'model.role.near');
-  const better = others.filter((o) => o.iq > own.iq && o.cost < own.cost).sort((a, b) => b.iq - a.iq)[0];
-  return better ? t('model.role.outdone', { model: [better.one.label, better.one.version].filter(Boolean).join(' ') }) : t('model.role.everyday');
+/** Illustrative tasks for the fixed aliases described in the Auto task guide. Account-specific models keep their names. */
+export function modelExample(option: Option): string | undefined {
+  if (option.choice.vendor !== 'claude') return;
+  switch (option.choice.model) {
+    case 'fable': return t('model.example.fable');
+    case 'opus': return t('model.example.opus');
+    case 'sonnet': return t('model.example.sonnet');
+    case 'haiku': return t('model.example.haiku');
+  }
 }
 
 export function availableChoice(options: Option[], choice?: Choice): Choice {

@@ -139,7 +139,7 @@ test('a preview counts from when its release was published, and only with a comp
   assert.deepEqual(asked, ['v0.3.16-preview.2'], 'a manifest is read only for previews that are old enough, newest first, until one fits');
 });
 
-test('a manifest is complete when it belongs to the release and names Windows and Linux', () => {
+test('a manifest is complete when it belongs to the release and names every platform', () => {
   const platforms = Object.fromEntries(PLATFORMS.map((name) => [name, { url: 'u', signature: 's' }]));
   assert.equal(completeManifest({ version: '0.3.16-preview.2', platforms }, 'v0.3.16-preview.2'), true);
   assert.equal(completeManifest({ version: '0.3.16-preview.1', platforms }, 'v0.3.16-preview.2'), false, 'the manifest of another release');

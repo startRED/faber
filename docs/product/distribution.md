@@ -35,8 +35,6 @@ belongs to them.
   release build writes it into `package.json`. Semver pre-releases are accepted by every bundle (NSIS, DMG, AppImage,
   deb); an MSI would reject them and is not built. Every release carries `SHA256SUMS.txt` and build provenance
   (`gh attestation verify <file> --repo startRED/faber`). `scripts/channel.mjs` holds the rules and its tests run in CI.
-- A release waits for Windows and Linux only (R621). When GitHub has no Mac machine, it goes out without the Mac files and
-  Mac installs stay on their version; running the release's failed `mac` job again adds them.
 - No paid signing for now. Windows shows a SmartScreen notice; the README's [Install](../../README.md#install) section
   says how to go past it. The Microsoft Store and
   a code-signing certificate come back to the table when everything is complete.

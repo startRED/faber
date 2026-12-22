@@ -3,7 +3,7 @@ import { rise } from './motion.ts';
 import { DEFAULT_EFFORT, type AccountStatus, type Choice, type Vendor } from './api.ts';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { t } from './i18n.ts';
-import { type autoDecision, type Option, bars, effortsOf, modelRole, prettyModel, scoreOf, vendorName } from './models.ts';
+import { type autoDecision, type Option, effortsOf, modelExample, prettyModel, vendorName } from './models.ts';
 
 interface ConversationModels {
   vendors: Vendor[];
@@ -13,8 +13,7 @@ interface ConversationModels {
   running?: { vendor?: Vendor; model?: string; effort?: string; reason?: string };
   /** The model the conversation had that this account no longer offers: Auto stands in for it. */
   gone?: string;
-  /** Opens the account cards on the AI the person pressed. */
-  openAccounts: (vendor: Vendor) => void;
+  openAccounts: () => void;
   checkAccounts?: () => void;
 }
 
@@ -116,18 +115,9 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
     });
   });
   createEffect(() => { query(); group(); queueMicrotask(() => position()); });
-  // The chosen model is scored at its own effort, so moving the effort moves its bars.
-  const scored = (option: Option) => props.conversation ? scoreOf(option, selected(option) ? effort() : undefined) : undefined;
-  const measured = (option: Option) => {
-    const score = scored(option);
-    return score && t('model.measured', { iq: score.iq, minutes: Math.max(1, Math.round(score.secs / 60)), cost: score.cost.toFixed(2), effort: t(`effort.${score.effort}`) });
-  };
-  const row = (option: Option) => <button type="button" class="model-option" aria-pressed={selected(option)} aria-description={measured(option)} title={measured(option)} onClick={() => pick(option)}>
-    <span>{option.label}<Show when={option.version}>{(version) => <> <span class="model-version">{version()}</span></>}</Show><Show when={props.conversation && modelRole(option, props.options)}>{(role) => <small>{role()}</small>}</Show></span>
+  const row = (option: Option) => <button type="button" class="model-option" aria-pressed={selected(option)} onClick={() => pick(option)}>
+    <span>{option.label}<Show when={option.version}>{(version) => <span class="model-version">{version()}</span>}</Show><Show when={props.conversation && modelExample(option)}>{(example) => <small>{example()}</small>}</Show></span>
     <Show when={selected(option)}><Icon name="check" small /></Show>
-    <Show when={scored(option)}>{(score) => <span class="model-bars" aria-hidden="true">
-      <span style={{ '--fill': bars(score()).iq }}><b>{score().iq}</b></span><span style={{ '--fill': bars(score()).speed }} /><span style={{ '--fill': bars(score()).saving }} />
-    </span>}</Show>
   </button>;
   const effortControl = () => <Show when={showEffort()}>
     <div class="model-efforts">
@@ -141,8 +131,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
   const shownModels = createMemo(() => models().filter((option) => {
     const vendor = option.choice.vendor;
     return vendor !== 'auto' && !unavailable(vendor) && (query().trim() ? matches(option) : vendor === group());
-    // The smartest first, by one fixed effort, so choosing one never moves the rows; a model without a score keeps its place at the end.
-  }).sort((a, b) => (scoreOf(b)?.iq ?? 0) - (scoreOf(a)?.iq ?? 0)));
+  }));
   return <>
     <button ref={(el) => (trigger = el)} type="button" class="chip choose model-chip" data-tour="auto" disabled={props.disabled}
       aria-label={`${menuLabel()}: ${label()}${props.choice.vendor !== 'auto' && currentOption()?.version ? ` ${currentOption()!.version}` : ''}${autoModel() ? ` · ${autoModel()}` : ''}${pillEffort() ? ` · ${t('effort.label')}: ${t(`effort.${effort()}`)}` : ''}`}
@@ -152,7 +141,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
       onClick={() => open() ? close() : show()}
       onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); show(); } }}>
       <Show when={props.choice.vendor !== 'auto'} fallback={autoMark()}><span class={`mk ${props.choice.vendor}`} aria-hidden="true" /></Show>
-      <span class="model-label">{label()}<Show when={props.choice.vendor !== 'auto' && currentOption()?.version}>{(version) => <> <span class="model-version">{version()}</span></>}</Show></span>
+      <span class="model-label">{label()}<Show when={props.choice.vendor !== 'auto' && currentOption()?.version}>{(version) => <span class="model-version">{version()}</span>}</Show></span>
       <Show when={autoReply()}>{(reply) => <><span aria-hidden="true">·</span><VendorMark vendor={reply().vendor} /><span class="model-label model-effort">{autoModel()}</span></>}</Show>
       <Show when={pillEffort()}><span class="model-effort">· {t(`effort.${effort()}`)}</span></Show>
       <Icon name="down" small />
@@ -211,7 +200,7 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
               onClick={() => {
                 if (unavailable(vendor)) {
                   trigger.focus();
-                  props.conversation?.openAccounts(vendor);
+                  props.conversation?.openAccounts();
                   close();
                 } else { setQuery(''); setGroup(vendor); }
               }}>
@@ -221,10 +210,9 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
           <section class="model-content" aria-label={group() === 'auto' ? t('composer.model') : vendorName(group() as Vendor)}>
             <header><b>{t('model.conversation')}</b>{search()}</header>
             <Show when={group() === 'auto' && !query().trim()} fallback={<>
-              <Show when={shownModels().some(scored)}><div class="model-bars model-bars-head" aria-hidden="true"><span>{t('model.bar.iq')}</span><span>{t('model.bar.speed')}</span><span>{t('model.bar.saving')}</span></div></Show>
+              <Show when={!query().trim() && shownModels().some((option) => modelExample(option))}><p class="model-sub">{t('model.examples')}</p></Show>
               <For each={shownModels().filter((option) => query().trim() || option.current !== false)}>{row}</For>
-              <Show when={shownModels().length === 0}><p class="model-empty" role="status">{query().trim() ? t('model.noMatches') : t('model.noneYet', { name: vendorName(group() as Vendor) })}</p></Show>
-              <Show when={shownModels().some(scored)}><p class="model-sub">{t('model.source')}</p></Show>
+              <Show when={shownModels().length === 0}><p class="model-empty" role="status">{t('model.noMatches')}</p></Show>
               <Show when={!query().trim() && group() === props.choice.vendor}>{effortControl()}</Show>
               <Show when={!query().trim() && shownModels().some((option) => option.current === false)}>
                 <details open={shownModels().some((option) => option.current === false && selected(option))} onToggle={() => position()}>

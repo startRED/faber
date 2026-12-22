@@ -17,8 +17,7 @@ const paneAnswer = (call: ToolUse): VisualAnswer => ({ id: 'view:p', name: 'View
 const reply = (id: string, tools: ToolUse[]): Message => ({ id, role: 'assistant', text: '', at: 1, status: 'done', tools });
 
 async function until(test: () => unknown, what: string) {
-  // Longer than a frame's own patience: a page the browser dropped is asked again after 5 s and given 15 s more.
-  const end = performance.now() + 25000;
+  const end = performance.now() + 15000;
   while (!test() && performance.now() < end) await new Promise((done) => setTimeout(done, 30));
   ok(test(), what);
 }
@@ -203,13 +202,11 @@ check('show view: a page that keeps taking the keyboard is shut out', async () =
   const typing = document.createElement('input');
   typing.style.cssText = 'position:fixed;bottom:0;left:0';
   document.body.append(typing);
-  const view = mount([reply('a', [draw('1', 'keeps', '<div style="height:300px"><input></div>')])]);
+  const view = mount([reply('a', [draw('1', 'keeps', '<input>')])]);
   try {
     focusOn(typing);
     await until(() => view.root.querySelector('.show-view-frame'), 'the view draws');
     const frame = view.root.querySelector<HTMLIFrameElement>('.show-view-frame')!;
-    // A new page starts its count at zero, so the count begins once the page is there: a slow PC drew it after the first take.
-    await until(() => Math.abs(parseFloat(frame.parentElement!.style.height) - 300) < 2, 'the page is there');
     for (let n = 1; n <= 5; n++) {
       equal(frame.inert, false, `take ${n} is only given back`);
       focusOn(frame);

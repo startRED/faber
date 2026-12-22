@@ -470,7 +470,7 @@ check('composer: one model and effort chip preserves the draft and warms the new
     equal(root.querySelectorAll('.model-chip').length, 1);
     equal(root.querySelectorAll('.effort').length, 0, 'there is no separate effort chip');
     root.querySelector<HTMLButtonElement>('.model-chip')!.click(); await tick();
-    const opus = [...root.querySelectorAll<HTMLButtonElement>('.model-option')].find((button) => button.textContent!.startsWith('Claude Opus'))!;
+    const opus = [...root.querySelectorAll<HTMLButtonElement>('.model-option')].find((button) => button.textContent === 'Claude Opus')!;
     opus.click();
     equal(choice().model, 'opus'); equal(choice().effort, 'medium');
     equal(field.value, 'Keep this draft');
@@ -511,7 +511,7 @@ check('composer: the conversation model menu explains Auto and applies a searcha
   root.style.cssText = 'position:fixed;left:24px;top:100px;width:500px';
   document.body.append(root);
   const [choice, setChoice] = createSignal<Choice>({ vendor: 'auto' });
-  const accountOpens: Vendor[] = [];
+  let accountOpens = 0;
   const [reply, setReply] = createSignal<Message>({
     id: 'a', role: 'assistant', at: 0, text: '', vendor: 'claude', model: 'claude-haiku-5-5', effort: 'low', reason: 'reason.autoDefault',
     acts: [{
@@ -526,7 +526,7 @@ check('composer: the conversation model menu explains Auto and applies a searcha
     modelContext: {
       vendors: ['claude'],
       get autoReply() { return autoDecision(reply()); },
-      openAccounts: (vendor: Vendor) => { accountOpens.push(vendor); },
+      openAccounts: () => { accountOpens++; },
     },
     busy: false, placeholder: '', onChoice: setChoice, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => {},
   }), root);
@@ -547,7 +547,7 @@ check('composer: the conversation model menu explains Auto and applies a searcha
     ok(root.querySelector('.model-auto-note')?.textContent.includes(t('reason.moved.full', { from: 'Claude', to: 'Codex' })));
     ok(chip.getAttribute('aria-label')?.includes('GPT-6.1 Sol'));
     click('.model-group.gemini');
-    deepEqual(accountOpens, ['gemini'], 'missing AI goes to the existing accounts screen, on that AI');
+    equal(accountOpens, 1, 'missing AI goes to the existing accounts screen');
     chip.click();
     await frames(2);
     click('.model-group.claude');
@@ -564,6 +564,7 @@ check('composer: the conversation model menu explains Auto and applies a searcha
     ok(root.querySelector('.model-content .seg-ctl button[aria-pressed="true"]'));
     equal(root.querySelector('.model-content > header b')?.textContent, t('model.conversation'));
     ok(root.querySelector('.model-content > header .model-find > svg'), 'the search has its magnifier');
+    equal(root.querySelector('.model-content .model-sub')?.textContent, t('model.examples'));
     equal(root.querySelector('.model-efforts b')?.textContent, t('effort.of', { model: 'Claude Opus' }), 'the effort title names the model');
     equal(root.querySelector('.model-efforts .seg-ctl')?.getAttribute('aria-labelledby'), root.querySelector('.model-efforts b')?.id);
   } finally { dispose(); root.remove(); }

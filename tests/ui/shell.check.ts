@@ -357,13 +357,6 @@ check('shell: empty Projects keeps one explanation on its home and exposes Add a
   }
 });
 
-check('shell: with projects in the list and none open, the home says to pick one instead of adding the first', async () => {
-  await shell(['claude'], 'none', async (root) => {
-    root.querySelectorAll<HTMLButtonElement>('.side .areas .area')[1]!.click(); await settle();
-    equal(root.querySelector('.projects-stage.home .empty p')?.textContent, t('empty.pickProjectBody'));
-  }, undefined, talk, [{ id: 'p', name: 'bakery', path: 'X:/bakery' }]);
-});
-
 check('shell: empty Chat names its list Chat history and shows its creation button when pointed at or focused (board 2-04)', async () => {
   await shell(['claude'], 'none', async (root) => {
     const section = root.querySelector<HTMLElement>('.chat-groups')!;

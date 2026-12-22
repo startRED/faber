@@ -1006,8 +1006,6 @@ export interface VendorUsage {
   overageOn: boolean; billedPerUse: boolean; billingUnknown: boolean; askForPlan: boolean; paidPossible: boolean;
   ownSpendUsd: number; spendDays?: [number, number, number][]; unmetered: number; counting: boolean; windows: WindowUsage[];
 }
-/** One model at one effort on the Artificial Analysis Intelligence Index: its score, seconds and US$ per task of the test. */
-export interface ModelProfile { vendor: Vendor; model: string; effort: Effort; iq: number; agent: number; secs: number; cost: number }
 export interface AppState {
   storageChoice?: StorageChoice;
   gitReason?: 'reason.git_missing';
@@ -1021,8 +1019,6 @@ export interface AppState {
   look: Look;
   models: ModelInfo[];
   antigravityModels?: ModelInfo[];
-  /** Absent in an older engine's state. */
-  profiles?: ModelProfile[];
   running: RunningList;
   background?: BackgroundList;
   quotas: QuotaReading[];
