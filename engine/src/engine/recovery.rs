@@ -511,6 +511,7 @@ impl Core {
         if by_itself && self.goal_out_of_money(id) {
             return self.fail_reply(id, reply, goals::CAP.into());
         }
+        self.computer_unattended(id);
         // Pick only when the original vendor remains blocked; no move for balance.
         // A scheduled resend is automatic even when the original model was picked by hand.
         if self.gate_turn(&t.pick, false).is_ok() {
@@ -641,6 +642,8 @@ mod tests {
                     kit_index_in_input: false,
                     project_stacks: Vec::new(),
                     kit_disabled_servers: Vec::new(),
+                    computer: false,
+                    computer_due: false,
                     own_identity: None,
                     group_files: None,
                     group_context: None,
@@ -679,6 +682,7 @@ mod tests {
                     served: false,
                     unsaved_session: None,
                     steering: vec![],
+                    given: vec![],
                     held: None,
                 },
             );

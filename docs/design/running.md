@@ -80,7 +80,7 @@ See the [product map](../product-map.md) and [layout](layout.md) for data and wi
   A later permission pick invalidates approval of an older card, even after a restart or a change back. The card explains
   the refusal, disables approval and leaves Keep planning available.
   Approval removes the card, ends planning as Done with its cost, saves the one shared Settings mode and queues a normal work
-  turn for both CLIs. Approval drains an idle queue in order, so older messages run before the approved work. Its visible line is Faber's own "Faber started the approved plan", in the person's language. Stop cancels
+  turn for both CLIs. The approved work goes ahead of waiting messages, which follow it. Its visible line is Faber's own "Faber started the approved plan", in the person's language. Stop cancels
   that queued turn, or stops it normally once running. Older queued messages then wait for Send now, even when the late
   planning result arrives; list and done-card updates cannot clear Stop. A new message, Send now or Approve and run chosen during that
   closing interval starts once it ends, through normal Send now; untouched messages remain queued. A new actual turn clears Stop.

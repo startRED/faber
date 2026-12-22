@@ -602,6 +602,7 @@ mod tests {
                 at: now(),
                 sending: false,
                 held: false,
+                after: false,
                 wake: None,
             });
             core.end_turn(&id, Some("reply".into()), None);

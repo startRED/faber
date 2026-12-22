@@ -165,11 +165,11 @@ test('main warms lint/app caches; Rust suites refresh their cache only when they
   // A Windows checkout may end its lines with CRLF.
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const warm = ci.slice(ci.indexOf('\n  warm:'), ci.indexOf('\n  main:'));
-  const warmed = [...warm.matchAll(/\{ os: ([a-z-]+), cache: ([a-z-]+) \}/g)].map((m) => `${m[1]} ${m[2]}`);
+  const warmed = [...warm.matchAll(/\{ os: ([a-z0-9-]+), cache: ([a-z-]+) \}/g)].map((m) => `${m[1]} ${m[2]}`);
   // The check entries are JSON in the changes job; the macOS lints entry is built from a shell variable.
   const read = [
-    ...[...ci.matchAll(/"os":"([a-z-]+)","part":"[^"]*","cache":"([a-z-]+)"/g)].map((m) => `${m[1]} ${m[2]}`),
-    ...[...ci.matchAll(/\\"os\\":\\"([a-z-]+)\\",\\"part\\":\\"\$part\\",\\"cache\\":\\"([a-z-]+)\\"/g)].map((m) => `${m[1]} ${m[2]}`),
+    ...[...ci.matchAll(/"os":"([a-z0-9-]+)","part":"[^"]*","cache":"([a-z-]+)"/g)].map((m) => `${m[1]} ${m[2]}`),
+    ...[...ci.matchAll(/\\"os\\":\\"([a-z0-9-]+)\\",\\"part\\":\\"\$part\\",\\"cache\\":\\"([a-z-]+)\\"/g)].map((m) => `${m[1]} ${m[2]}`),
     ...(/\n {2}app:[\s\S]*?shared-key: app\n/.test(ci) ? ['windows-latest app'] : []),
   ];
   assert.equal(read.length, 4, read.join(', '));
@@ -206,7 +206,7 @@ test('a runner GitHub never provided retries once and never blames riders (41518
     setOutput: (_, value) => { unavailable = value; }, warning: () => {},
     summary: { addRaw: (value) => { summaries.push(value); return { write: async () => {} }; } },
   };
-  const jobs = [{ name: 'check (macos-latest, lints rust ui)', runner_id: 0, steps: [],
+  const jobs = [{ name: 'check (macos-15, lints rust ui)', runner_id: 0, steps: [],
     conclusion: 'cancelled', check_run_url: 'https://api.github.com/repos/owner/repo/check-runs/42' }];
   let annotations = [{ message: 'The job was not acquired by Runner of type hosted even after multiple attempts' }];
   const github = {
@@ -221,7 +221,7 @@ test('a runner GitHub never provided retries once and never blames riders (41518
     await detect(github, context, core);
     assert.equal(unavailable, 'true', name);
   }
-  jobs[0].name = 'check (macos-latest, lints rust ui)';
+  jobs[0].name = 'check (macos-15, lints rust ui)';
   await retry(github, context, core, { env: { GITHUB_RUN_ATTEMPT: '1' } });
   assert.deepEqual(dispatched, { ...context.repo, workflow_id: 'ci.yml', ref: 'queue/pr-1', inputs: { runner_retry: 'true' } });
   dispatched = undefined;

@@ -360,6 +360,7 @@ mod tests {
                 at: 0,
                 sending: true,
                 held: false,
+                after: false,
                 wake: Some(Wake::of("wake.childDone")),
             });
         });
@@ -390,6 +391,7 @@ mod tests {
                 at: 0,
                 sending: true,
                 held: false,
+                after: false,
                 wake: Some(Wake::of("wake.childDone")),
             });
         });
@@ -488,6 +490,16 @@ mod tests {
         let (engine, id, _, _, _dir) = running();
         engine.interrupt(&id);
         assert!(engine.open(&id).unwrap().stopped);
+        // An AI that ignores that Stop is ended: the reply is stopped, as asked, and nothing went wrong.
+        say(&engine, &id, EngineEvent::Error { message: "error.cli.interruptTimeout".into(), fatal: true });
+        let m = last(&engine, &id);
+        assert_eq!((m.status, m.error), (Some(Status::Stopped), None));
+        engine.shutdown();
+        // One whose end could not be proven keeps saying so.
+        let (engine, id, _, _, _dir) = running();
+        engine.interrupt(&id);
+        say(&engine, &id, EngineEvent::Error { message: "error.cli.stopUnconfirmed".into(), fatal: true });
+        assert_eq!(last(&engine, &id).error.as_deref(), Some("error.cli.stopUnconfirmed"));
         engine.shutdown();
     }
 

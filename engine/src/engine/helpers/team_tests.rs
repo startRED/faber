@@ -780,6 +780,7 @@ async fn team_helper_result_hands_over_the_persons_queued_message() {
                 at: 3,
                 sending: false,
                 held: false,
+                after: false,
                 wake: None,
             });
             core.handle(

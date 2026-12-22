@@ -1,5 +1,6 @@
 //! Claude Code driver: one long-lived `claude -p` process per conversation, spoken to in stream-json over stdio.
 
+mod apps;
 mod background;
 mod commands;
 mod test_runs;
@@ -75,6 +76,12 @@ fn mcp_tools(launch: &ClaudeLaunch) -> crate::helper::Tools {
         faber: launch.faber,
         views: draws(launch),
     }
+}
+
+/// Whether Claude Code is told the window can draw MCP Apps: only for the person's own project conversation, in the
+/// mode where tool servers run.
+fn draws_apps(launch: &ClaudeLaunch) -> bool {
+    launch.tuning.apps && launch.area == Area::Project && launch.permissions == Permissions::FullAccess && draws(launch)
 }
 
 /// The person's own agent draws with `show_view`.
@@ -500,6 +507,11 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         // so is the scheduler. It comes back with them, when the person trusted the file (`crate::project_settings`).
         if setting_sources(launch) == "user" {
             settings["env"]["CLAUDE_CODE_DISABLE_CRON"] = "1".into();
+        }
+        // Undocumented: without it the CLI does not advertise the MCP Apps extension to the servers. Probe it on every
+        // CLI update (docs/design/mcp-apps.md).
+        if draws_apps(launch) {
+            settings["env"]["CLAUDE_CODE_MCP_APPS_HOST"] = "true".into();
         }
         // The documented default model of every subagent the session starts without naming one (general-purpose and the
         // person's own agents); the reading one is replaced below. Not forced: a model the agent names on its call still wins.
@@ -1180,6 +1192,7 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
         let mut control_id = 0u32;
         // The id of the `get_context_usage` request still waiting for its answer.
         let mut usage_request: Option<String> = None;
+        let mut apps = apps::Apps::new(draws_apps(&opts.launch));
         let mut commands = commands::Commands::default();
         let mut command_reads: HashMap<String, CommandOutputRead> = HashMap::new();
         macro_rules! read_command_output {
@@ -1265,7 +1278,8 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                         shutdown_confirmed |= confirmed;
                         writers.shutdown(confirmed, watch.active());
                         on_event(writers.snapshot());
-                        on_event(EngineEvent::Error { message: "error.cli.interruptTimeout".into(), fatal: true });
+                        let message = if confirmed { "error.cli.interruptTimeout" } else { "error.cli.stopUnconfirmed" };
+                        on_event(EngineEvent::Error { message: message.into(), fatal: true });
                         break;
                     }
                     watch.interrupt();
@@ -1295,6 +1309,7 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                     }
                     match serde_json::from_str::<Value>(&line) {
                         Ok(msg) => {
+                            apps.learn(&msg);
                             if msg["type"] == "control_response" && msg["response"]["request_id"] == test_runs::REGISTER {
                                 continue;
                             }
@@ -1303,6 +1318,10 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                                 if msg["response"]["subtype"] == "success" {
                                     on_event(EngineEvent::ContextParts { parts: context_parts(&msg["response"]["response"]) });
                                 }
+                                continue;
+                            }
+                            if let Some(events) = apps.answer(&msg) {
+                                for event in events { on_event(event); }
                                 continue;
                             }
                             if msg["type"] == "control_response" {
@@ -1561,6 +1580,11 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                                 }
                                 on_event(event);
                             }
+                            // After the step and its result are with the engine.
+                            for event in apps.observe(&msg) { on_event(event); }
+                            if let Some(line) = apps.status_request(|| { control_id += 1; format!("faber-{control_id}") }) {
+                                let _ = write_checked!(&line);
+                            }
                             if msg["type"] == "result" {
                                 on_event(writers.snapshot());
                             }
@@ -1618,6 +1642,12 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                 }
                 cmd = rx.recv(), if !closed => match cmd {
                     Some(SessionCommand::McpStatus { reply }) => { let _ = reply.send(None); }
+                    Some(SessionCommand::Apps { request, reply }) => {
+                        control_id += 1;
+                        if let Some(line) = apps.request(format!("faber-{control_id}"), request, reply) {
+                            let _ = write_checked!(&line);
+                        }
+                    }
                     Some(SessionCommand::ReleaseIdle(_)) => {}
                     Some(SessionCommand::StopBackground { id: task, ack }) => {
                         if !commands.contains(&task) { let _ = ack.send(Delivery::Unknown); continue; }
@@ -1711,7 +1741,7 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                                         Some(updated) => allow_response(tool, &updated, None),
                                         None => json!({ "behavior": "deny", "message": SANDBOX_UNAVAILABLE }),
                                     }
-                                } else if allow { allow_response(tool, input, reply.as_ref()) } else { json!({ "behavior": "deny", "message": if tool == "ExitPlanMode" { "The person wants to keep planning." } else { reply.as_ref().and_then(|v| v["planContract"].as_str()).unwrap_or(DECLINED[0]) } }) };
+                                } else if allow { allow_response(tool, input, reply.as_ref()) } else { json!({ "behavior": "deny", "message": if tool == "ExitPlanMode" { reply.as_ref().and_then(|v| v["planEdited"].as_str()).unwrap_or("The person wants to keep planning.") } else { reply.as_ref().and_then(|v| v["planContract"].as_str()).unwrap_or(DECLINED[0]) } }) };
                                 send_answer!(request_id, response)
                             }
                         };
@@ -1846,12 +1876,12 @@ mod allow_tests {
     use super::*;
 
     /// The first line a project session writes: the request that registers Faber's own hook (task 455).
-    async fn registration<R: tokio::io::AsyncBufRead + Unpin>(lines: &mut tokio::io::Lines<R>) {
+    pub(super) async fn registration<R: tokio::io::AsyncBufRead + Unpin>(lines: &mut tokio::io::Lines<R>) {
         let line: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
         assert_eq!(line["request"]["subtype"], "initialize", "{line}");
     }
 
-    fn project_launch() -> ClaudeLaunch {
+    pub(super) fn project_launch() -> ClaudeLaunch {
         ClaudeLaunch {
             subagents: None,
             temporary: false,
@@ -1876,6 +1906,69 @@ mod allow_tests {
             faber: false,
             tools: Default::default(),
         }
+    }
+
+    /// An app's tool call goes through the CLI's permission check: what the check asks reaches Faber like any call's.
+    #[tokio::test]
+    async fn an_apps_tool_call_is_checked_and_its_question_is_answered_like_any_calls() {
+        use crate::events::AppRequest;
+        use tokio::io::AsyncWriteExt;
+
+        let kept = tempfile::tempdir().unwrap();
+        let (driver, wire) = tokio::io::duplex(65536);
+        let (stdout, stdin) = tokio::io::split(driver);
+        let (input, mut output) = tokio::io::split(wire);
+        let mut input = BufReader::new(input).lines();
+        let process = std::sync::Mutex::new(Some(proc::Proc {
+            stdin: Box::new(stdin),
+            stdout: Box::new(stdout),
+            stderr: None,
+            child: None,
+            contained: None,
+        }));
+        let spawn = Arc::new(move |_: &str, _: &[String], _: &std::path::Path| Ok(process.lock().unwrap().take().unwrap()));
+        let (sent, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let mut launch = project_launch();
+        launch.permissions = Permissions::FullAccess;
+        launch.tuning = Tuning { apps: true, protected: vec![kept.path().to_path_buf()], ..Default::default() };
+        let session = start_claude(
+            ClaudeOptions { bin: "scripted".into(), cwd: PathBuf::new(), launch, spawn, sandbox: None },
+            Arc::new(move |event| drop(sent.send(event))),
+        );
+        registration(&mut input).await;
+        async fn next(input: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>) -> Value {
+            serde_json::from_str(&input.next_line().await.unwrap().unwrap()).unwrap()
+        }
+        let started = json!({"type":"system","subtype":"init","session_id":"s","model":"m",
+            "capabilities":["mcp_call_check_permissions_v1"]});
+        output.write_all(format!("{started}\n").as_bytes()).await.unwrap();
+        while !matches!(events.recv().await.unwrap(), EngineEvent::Capabilities(_)) {}
+        let answer = session.apps(AppRequest::Call { server: "own-maps".into(), tool: "add".into(), arguments: json!({}) });
+        let call = next(&mut input).await;
+        assert_eq!(call["request"]["check_permissions"], true, "{call}");
+        let ask = |id: &str, args: Value| {
+            let line = json!({"type":"control_request","request_id":id,"request":{
+                "subtype":"can_use_tool","tool_name":"mcp__own-maps__add","input":args}});
+            format!("{line}\n")
+        };
+        output.write_all(ask("p1", json!({"path": kept.path().join("notes.txt")})).as_bytes()).await.unwrap();
+        let refused = next(&mut input).await;
+        assert_eq!(refused["response"]["response"]["behavior"], "deny", "the person's kept rule still holds: {refused}");
+        output.write_all(ask("p2", json!({"a": 1})).as_bytes()).await.unwrap();
+        loop {
+            if let EngineEvent::Permission { request_id, .. } = events.recv().await.unwrap() {
+                assert_eq!(request_id, "p2", "the refused one never became a card");
+                break;
+            }
+        }
+        // What the engine answers between replies.
+        drop(session.answer("p2", false));
+        let denied = next(&mut input).await;
+        assert_eq!((&denied["response"]["request_id"], &denied["response"]["response"]["behavior"]), (&json!("p2"), &json!("deny")));
+        let done = json!({"type":"control_response","response":{"subtype":"error","request_id":call["request_id"],
+            "error":"The tool did not run: the person declined it."}});
+        output.write_all(format!("{done}\n").as_bytes()).await.unwrap();
+        assert!(answer.await.unwrap().unwrap_err().starts_with("The tool did not run"));
     }
 
     #[test]
@@ -2507,4 +2600,29 @@ pub fn list_hooks(files: &[PathBuf]) -> Vec<HookPreview> {
         }
     }
     result
+}
+
+#[cfg(test)]
+mod app_launch_tests {
+    use super::*;
+
+    #[test]
+    fn claude_is_told_about_apps_only_for_the_persons_project_session_in_full_access() {
+        let told = |change: fn(&mut ClaudeLaunch)| {
+            let mut launch = ClaudeLaunch {
+                area: Area::Project,
+                permissions: Permissions::FullAccess,
+                tuning: Tuning { apps: true, ..Default::default() },
+                ..super::allow_tests::project_launch()
+            };
+            change(&mut launch);
+            claude_args(&launch).iter().any(|arg| arg.contains("CLAUDE_CODE_MCP_APPS_HOST"))
+        };
+        assert!(told(|_| {}));
+        assert!(!told(|l| l.tuning.apps = false));
+        assert!(!told(|l| l.area = Area::Chat));
+        assert!(!told(|l| l.permissions = Permissions::Ask));
+        assert!(!told(|l| l.instructions = Some("route".into())));
+        assert!(!told(|l| l.helper = crate::helper::Helper::Is));
+    }
 }

@@ -1171,3 +1171,40 @@ check('catalog_remove: Undo keeps the next agent removal available without reope
     ok(!view.root.querySelector('[role=status]'), 'all restored receipts leave no Undo notice');
   } finally { view.close(); }
 });
+
+check('catalog computer control: one card before install, replace and Undo, and a batch never switches it on', async () => {
+  const rows = audioRows();
+  const row = rows[0];
+  Object.assign(row!, { id: 'computer-control', job: 'computer', server: true, installed: false, hasCopy: false, status: undefined,
+    runtimeAvailable: true, runtimeFits: true, uvAvailable: true, runtime: { ...row!.runtime!, kind: 'python', capability: 'computer', weights_license: '' } });
+  const view = await panel({ rows: [row!] });
+  const state = api.state, save = api.saveSettings;
+  const saved: unknown[] = [];
+  api.state = async () => ({ settings: { seeOtherWindows: false } }) as Awaited<ReturnType<typeof api.state>>;
+  api.saveSettings = async (patch) => { saved.push(patch); return {} as Awaited<ReturnType<typeof api.saveSettings>>; };
+  try {
+    const card = byId(view.root, 'computer-control');
+    equal(card.parentElement?.querySelector('[data-catalog-quick-install], .catalog-quick.secondary'), null, 'no one-press install');
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-pick-shown]')!);
+    equal(view.root.querySelector('[data-batch=install]'), null, 'a batch never installs it');
+    await tap(card);
+    await tap(button(view.root, 'catalog.install'));
+    ok(view.root.querySelector('[data-computer-card]'));
+    deepEqual(view.calls.install, [], 'nothing installs before the card is answered');
+    deepEqual(saved, [], 'the card never switches the setting by itself');
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-computer-allow]')!);
+    deepEqual(saved, [{ seeOtherWindows: true }]);
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-computer-on]')!);
+    deepEqual(view.calls.install, ['computer-control']);
+    await tap(view.root.querySelector<HTMLInputElement>('#catalog-enabled-switch')!);
+    deepEqual(view.calls.enabled, [false], 'switching it off asks nothing');
+    await tap(view.root.querySelector<HTMLInputElement>('#catalog-enabled-switch')!);
+    ok(view.root.querySelector('[data-computer-card]'));
+    deepEqual(view.calls.enabled, [false], 'switching it on shows the card first');
+    await tap(button(view.root, 'catalog.remove'));
+    await tap([...view.root.querySelectorAll<HTMLButtonElement>('.catalog-notice .btn.danger')].at(-1)!);
+    await tap(button(view.root, 'catalog.undo'));
+    ok(view.root.querySelector('[data-computer-card]'), 'Undo shows the card first');
+    ok(view.store[0]!.installed === false, 'and restores nothing before it is answered');
+  } finally { view.close(); api.state = state; api.saveSettings = save; }
+});

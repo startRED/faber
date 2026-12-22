@@ -79,6 +79,11 @@ pub enum Tier {
 }
 
 impl Item {
+    /// Whether the CLIs start it as a tool server: an npm server, or the computer control runtime.
+    pub fn serves(&self) -> bool {
+        self.server.is_some() || runtime::computer(self)
+    }
+
     /// The repository's archive at the pinned commit (github.com redirects it to codeload.github.com), or a server's package.
     pub fn archive_url(&self) -> String {
         if let Some(runtime) = &self.runtime {
@@ -221,6 +226,9 @@ pub struct Delivery {
     pub own_config: bool,
     /// The project's `AGENTS.md` files as text, which Codex does not read while `own_config` is false.
     pub codex_instructions: Option<String>,
+    /// Only on a Codex server's own options: it tells the server at `initialize` that the window can draw MCP Apps, which
+    /// holds for every thread of the process.
+    pub draws_apps: bool,
     /// The person's own servers for this launch, apart from the catalog's: nothing here is checked against a digest.
     pub own: crate::own_launch::Session,
 }
@@ -486,6 +494,9 @@ impl Store {
     }
 
     pub fn set_enabled_for_agent(&self, id: &str, enabled: bool) -> Result<(), String> {
+        if enabled && id == runtime::COMPUTER {
+            return Err(crate::toolbox::PERSON_ONLY.into());
+        }
         let _store = lock();
         self.check_agent_switch_locked(id).map_err(String::from)?;
         self.set_enabled_locked(id, enabled, true)
@@ -581,6 +592,7 @@ impl Store {
             project_instructions: None,
             own_config: false,
             codex_instructions: None,
+            draws_apps: false,
             own: Default::default(),
         }
     }
@@ -1721,6 +1733,9 @@ impl Drop for AgentSlot {
 /// again under the store lock right before anything is written. The Catalog screen's own path stays `install_checked`.
 pub async fn install_for_agent(store: &Store, item: &Item, source: Option<&str>) -> Result<(), InstallError> {
     use crate::toolbox as reply;
+    if runtime::computer(item) {
+        return Err(InstallError::Held(reply::PERSON_ONLY));
+    }
     if !AGENT_INSTALLING.lock().unwrap_or_else(|e| e.into_inner()).insert(store.root.join(&item.id)) {
         return Err(InstallError::Held(reply::BUSY));
     }
@@ -2312,11 +2327,21 @@ mod tests {
         assert_eq!(parse_catalog(&file.to_string()).err().as_deref(), Some("Unknown catalog item unknown-kit-item in kit site"));
     }
 
+    #[tokio::test]
+    async fn no_agent_installs_or_switches_on_computer_control() {
+        let temp = tempfile::tempdir().unwrap();
+        let item = find(runtime::COMPUTER).unwrap();
+        let store = Store::new(temp.path());
+        let refused = install_for_agent(&store, item, None).await;
+        assert!(matches!(refused, Err(InstallError::Held(crate::toolbox::PERSON_ONLY))), "{refused:?}");
+        assert_eq!(store.set_enabled_for_agent(&item.id, true), Err(crate::toolbox::PERSON_ONLY.to_string()));
+    }
+
     #[test]
     fn the_catalog_that_ships_is_well_formed() {
         let file = parse_catalog(include_str!("tools.json")).expect("the complete strict catalog parses");
         let runtimes: Vec<_> = file.items.iter().filter_map(|item| item.runtime.as_ref()).collect();
-        assert_eq!(runtimes.len(), 11, "all required audio tools are listed");
+        assert_eq!(runtimes.len(), 12, "the audio tools and computer control are listed");
         for runtime in runtimes {
             runtime.validate().unwrap();
         }

@@ -870,6 +870,7 @@ fn scan_unlinked(
 ) -> Option<()> {
     use std::io::ErrorKind::NotFound;
     let mut pending = vec![data.to_path_buf()];
+    let mut files = vec![];
     while let Some(dir) = pending.pop() {
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -925,14 +926,28 @@ fn scan_unlinked(
                 pending.push(path);
                 continue;
             }
-            match faber_winproc::unlinked(&path) {
-                Ok(true) => {}
-                Err(error) if error.kind() == NotFound => {}
-                _ => return None,
-            }
+            files.push(path);
         }
     }
-    Some(())
+    alone(&files).then_some(())
+}
+
+/// Whether each file has a single name. Windows answers that only by opening the file, about a quarter of a millisecond
+/// each: one after the other, a long-used Store took two seconds for every approved command.
+fn alone(files: &[PathBuf]) -> bool {
+    let one = |path: &PathBuf| match faber_winproc::unlinked(path) {
+        Ok(alone) => alone,
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    };
+    if files.len() < 256 {
+        return files.iter().all(one);
+    }
+    let threads = std::thread::available_parallelism().map_or(1, |cores| cores.get().min(8));
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = files.chunks(files.len().div_ceil(threads)).map(|part| scope.spawn(move || part.iter().all(one))).collect();
+        // A thread that failed grants nothing.
+        parts.into_iter().all(|part| part.join().unwrap_or(false))
+    })
 }
 
 /// A guarded command can read normal files and write its project, but cannot read or write any Store root.
@@ -2101,6 +2116,23 @@ mod tests {
             std::fs::remove_file(alias).unwrap();
         }
         assert!(super::unlinked_store(dir.path()).is_some());
+    }
+    #[test]
+    fn a_linked_file_among_many_is_found_whichever_thread_looks_at_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("conversations");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(dir.path().join("reports/x")).unwrap();
+        for index in 0..600 {
+            std::fs::write(folder.join(format!("{index:03}.json")), "").unwrap();
+        }
+        assert!(super::unlinked_store(dir.path()).is_some());
+        for index in [0, 299, 599] {
+            let alias = dir.path().join("reports/x/alias");
+            std::fs::hard_link(folder.join(format!("{index:03}.json")), &alias).unwrap();
+            assert!(super::unlinked_store(dir.path()).is_none(), "{index}");
+            std::fs::remove_file(alias).unwrap();
+        }
     }
     #[test]
     #[cfg(windows)]

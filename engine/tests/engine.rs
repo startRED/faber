@@ -4009,6 +4009,34 @@ async fn edit_queued_saves_only_the_text_preserving_order_id_and_attachments() {
 }
 
 #[tokio::test]
+async fn a_reply_keeps_what_faber_gave_the_ai_beside_the_persons_words() {
+    let dir = support::DataFolder::new();
+    let f = fake(fixture("claude", "chat"));
+    let (engine, mut rx) = engine(&dir, Vendor::Claude, f.spawn.clone());
+    let id = engine.send(ask(Area::Chat, SKY, choice("claude", Some("haiku")))).unwrap();
+    finished(&mut rx, |_| {}).await;
+    let reply = engine.open(&id).unwrap().messages.last().unwrap().clone();
+    let part = |kind: &str| reply.sent.iter().find(|p| p.kind == kind);
+    let words = engine.sent_text(&id, part("instructions").unwrap().text.as_ref().unwrap()).unwrap();
+    let args = f.args.lock().unwrap()[0].clone();
+    let given = args.windows(2).find(|pair| pair[0] == "--append-system-prompt").unwrap();
+    assert!(!words.is_empty() && given[1].contains(&words), "the text the CLI was started with");
+    assert_eq!(part("mode").unwrap().name.as_deref(), Some("dontAsk"));
+    assert!(reply.sent.iter().all(|p| p.kind != "message"), "the person's own words are not copied");
+    assert_eq!(engine.sent_text(&id, "../settings"), Err("error.sent.gone".into()));
+    // A branch keeps what the replies it keeps were given.
+    let branch = engine.branch_here(&id, &reply.id).unwrap();
+    let kept = engine.open(&branch).unwrap().messages.last().unwrap().sent.clone();
+    assert_eq!(engine.sent_text(&branch, kept[0].text.as_ref().unwrap()), engine.sent_text(&id, reply.sent[0].text.as_ref().unwrap()));
+    assert!(engine.sent_text(&branch, kept[0].text.as_ref().unwrap()).is_ok());
+    assert!(dir.path().join("sent").join(&id).is_dir());
+    engine.remove(&id);
+    assert!(!dir.path().join("sent").join(&id).exists(), "deleting a conversation deletes the texts it was given");
+    assert!(engine.sent_text(&branch, kept[0].text.as_ref().unwrap()).is_ok(), "the branch keeps its own copy");
+    engine.shutdown();
+}
+
+#[tokio::test]
 async fn edit_queued_reaches_the_cli_and_send_now_refuses_later_edits() {
     for send_now in [false, true] {
         let dir = support::DataFolder::new();
@@ -6836,7 +6864,8 @@ async fn r160_codex_plan_approval_resumes_under_the_selected_mode_and_starts_def
     let reply = card.messages.last().unwrap();
     let permission = reply.permissions.as_ref().unwrap().first().unwrap();
     assert_eq!(permission.request_id, "plan:plan-item");
-    assert!(permission.input.get("plan").is_none(), "the plan is already in the reply text");
+    assert_eq!(permission.input["shown"], true, "the reply already shows the plan");
+    assert!(permission.input["plan"].as_str().unwrap().contains("1. Inspect the parser."), "the card holds it for editing");
     assert!(reply.text.contains("1. Inspect the parser.\n2. Add the check."));
     assert_eq!(permission.input["mode"], "dontAsk", "the shared mode before Plan was Full access");
     let initial_turn = first.wire.messages().into_iter().find(|m| m["method"] == "turn/start").unwrap();

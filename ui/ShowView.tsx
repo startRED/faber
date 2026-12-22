@@ -3,7 +3,7 @@ import { api, type ToolUse } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import { showVisual, visualDocument } from './VisualAnswer.tsx';
-import { liveSlot, themeCss, themeFonts, viewSource } from './view-document.ts';
+import { cards, liveSlot, themeCss, themeFonts, viewSource } from './view-document.ts';
 import { useWords, viewChannel } from './view-channel.ts';
 import { viewInput, viewPlace, type ViewState } from './view-places.ts';
 import type { Message } from './api.ts';
@@ -60,7 +60,7 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
   let retried = false;
   let silent: ReturnType<typeof setTimeout> | undefined;
   const fit = () => {
-    if (props.hold || reported === undefined) return;
+    if (props.hold || cards() || reported === undefined) return;
     heights.set(props.place, reported);
     setHeight(reported);
   };
@@ -88,7 +88,7 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
     return api.visualPage(id, asked, visualDocument(viewSource(html, themeCss(), fonts, true)), true);
   });
   createEffect(on(() => props.draw.id, () => { setFailed(false); setFlooded(false); setOffered(undefined); retried = false; }, { defer: true }));
-  createEffect(on(() => props.hold, fit, { defer: true }));
+  createEffect(on(() => props.hold || cards() > 0, fit, { defer: true }));
   const shown = () => (live() && !failed() && !flooded() && !page.error ? page.latest : undefined);
   const watch = (el: HTMLIFrameElement) => {
     frame = el;
@@ -115,7 +115,7 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
   onCleanup(release);
   const again = () => { setFlooded(false); setFailed(false); slot?.claim(); };
   return <div ref={box} class="show-view-box">
-    <Show when={!failed() && !page.error && !flooded()} fallback={<p class="side-meta" role="alert">
+    <Show when={!failed() && !page.error && !flooded()} fallback={<p class="side-meta" role="alert" style={{ 'min-height': cards() ? `${height()}px` : undefined }}>
       {t('view.failed', { name: props.title })}
       <Show when={flooded()}> <button type="button" class="link" onClick={again}>{t('view.draw')}</button></Show>
     </p>}>
@@ -129,7 +129,7 @@ function ViewFrame(props: { conversationId: string; place: string; title: string
         }</Show>
       </div>
     </Show>
-    <Offered conversationId={props.conversationId} text={props.hold ? undefined : offered()} />
+    <Offered conversationId={props.conversationId} text={props.hold || cards() ? undefined : offered()} />
   </div>;
 }
 

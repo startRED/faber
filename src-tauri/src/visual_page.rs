@@ -13,7 +13,51 @@ const LIMIT: usize = 8 * 1024 * 1024;
 struct Page {
     path: String,
     bytes: Vec<u8>,
-    live: bool,
+    policy: String,
+}
+
+/// The origins an MCP App declares (`_meta.ui.csp`), as the server wrote them: each is checked before it enters a policy.
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct AppCsp {
+    #[serde(default)]
+    connect: Vec<String>,
+    #[serde(default)]
+    resource: Vec<String>,
+}
+
+/// Origins kept of one list.
+const ORIGINS: usize = 16;
+
+/// `https://host[:port]`, where the host may begin with `*.` above at least two names. Nothing else: no other scheme, path,
+/// bare wildcard, quote, space or separator, so a declared origin can never add a directive or a source of its own.
+fn origin_allowed(source: &str) -> bool {
+    let Some(rest) = source.strip_prefix("https://") else { return false };
+    let (host, port) = rest.split_once(':').map_or((rest, None), |(host, port)| (host, Some(port)));
+    let host = host.strip_prefix("*.").unwrap_or(host);
+    let label = |l: &str| !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    source.len() <= 260
+        && host.split('.').count() >= 2
+        && host.split('.').all(label)
+        // The same rule as for any address a drawn page reaches: nothing of this computer or its network.
+        && tauri::Url::parse(&source.replacen("://*.", "://", 1)).is_ok_and(|url| faber_engine::visual::public_https(&url))
+        && port.is_none_or(|p| p.parse::<u16>().is_ok_and(|p| p > 0))
+}
+
+fn sources(list: &[String]) -> String {
+    let clean = list.iter().map(|s| s.strip_suffix('/').unwrap_or(s)).filter(|s| origin_allowed(s));
+    clean.take(ORIGINS).map(|s| format!(" {s}")).collect()
+}
+
+/// The policy of one app's page: with nothing declared it reaches no network. No frames, plugins, forms or base address
+/// whatever it declares. Also says whether any origin survived.
+fn app_policy(csp: &AppCsp) -> (String, bool) {
+    let (connect, resource) = (sources(&csp.connect), sources(&csp.resource));
+    let live = !connect.is_empty() || !resource.is_empty();
+    let connect = if connect.is_empty() { " 'none'".into() } else { connect };
+    let policy = format!(
+        "default-src 'none'; script-src 'unsafe-inline'{resource}; style-src 'unsafe-inline'{resource}; img-src data: blob:{resource}; font-src data:{resource}; media-src data: blob:{resource}; connect-src{connect}; base-uri 'none'; form-action 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'"
+    );
+    (policy, live)
 }
 struct Session {
     id: String,
@@ -68,6 +112,16 @@ impl Pages {
     }
 
     pub fn prepare(&self, id: &str, revision: u64, document: String, live: bool) -> Result<Prepared, &'static str> {
+        self.keep(id, revision, document, live, if live { LIVE } else { OFFLINE }.into())
+    }
+
+    /// An app's page, under the policy its declared origins allow.
+    pub fn prepare_app(&self, id: &str, revision: u64, document: String, csp: &AppCsp) -> Result<Prepared, &'static str> {
+        let (policy, live) = app_policy(csp);
+        self.keep(id, revision, document, live, policy)
+    }
+
+    fn keep(&self, id: &str, revision: u64, document: String, live: bool, policy: String) -> Result<Prepared, &'static str> {
         if document.len() > LIMIT {
             return Err("error.messageGone");
         }
@@ -79,7 +133,7 @@ impl Pages {
         session.revision = revision;
         let path = format!("/{}.html", uuid::Uuid::new_v4().simple());
         let url = format!("{}{path}", origin());
-        session.pending = Some(Page { path, bytes: document.into_bytes(), live });
+        session.pending = Some(Page { path, bytes: document.into_bytes(), policy });
         Ok(Prepared { url, live })
     }
 
@@ -100,8 +154,8 @@ impl Pages {
             None
         };
         let (status, bytes, policy) = match page {
-            Some(page) => (200, page.bytes, if page.live { LIVE } else { OFFLINE }),
-            None => (403, Vec::new(), "default-src 'none'; sandbox"),
+            Some(page) => (200, page.bytes, page.policy),
+            None => (403, Vec::new(), "default-src 'none'; sandbox".into()),
         };
         Response::builder()
             .status(status)
@@ -125,6 +179,51 @@ mod tests {
     use super::*;
     fn request(url: &str) -> Request<Vec<u8>> {
         Request::builder().uri(url).header("Sec-Fetch-Dest", "iframe").body(Vec::new()).unwrap()
+    }
+
+    #[test]
+    fn an_app_reaches_no_network_unless_it_declares_exact_https_origins() {
+        let (policy, live) = app_policy(&AppCsp::default());
+        assert!(!live && policy.contains("connect-src 'none'") && !policy.contains("https:"));
+        let bad = [
+            "*",
+            "https://*",
+            "https://*.com",
+            "http://a.example.com",
+            "wss://a.example.com",
+            "https:",
+            "data:",
+            "https://a.example.com/path",
+            "https://a.example.com; script-src *",
+            "https://a.example.com 'unsafe-eval'",
+            "'unsafe-eval'",
+            "https://a.example.com,x",
+            "https://localhost",
+            "https://ipc.localhost",
+            "https://user@example.com",
+            "https://a..com",
+            "https://a.example.com:0",
+            "https://127.0.0.1",
+            "https://192.168.1.1",
+            "https://10.0.0.1:8443",
+            "https://printer.local",
+            "https://*.corp.internal",
+        ];
+        let csp = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let (policy, live) = app_policy(&AppCsp { connect: csp(&bad), resource: csp(&bad) });
+        assert_eq!(policy, app_policy(&AppCsp::default()).0);
+        assert!(!live);
+        let declared = AppCsp { connect: csp(&["https://api.example.com:8443"]), resource: csp(&["https://*.cdn.example.com/"]) };
+        let (policy, live) = app_policy(&declared);
+        assert!(live);
+        assert!(policy.contains("connect-src https://api.example.com:8443;"));
+        assert!(policy.contains("script-src 'unsafe-inline' https://*.cdn.example.com;"));
+        assert!(policy.contains("frame-src 'none'") && !policy.contains("unsafe-eval"));
+        let pages = Pages::default();
+        let id = pages.open();
+        let page = pages.prepare_app(&id, 1, "app".into(), &declared).unwrap();
+        let response = pages.respond("main", request(&page.url));
+        assert_eq!(response.headers()["content-security-policy"].to_str().unwrap(), format!("{policy}, {LOADER}{DEV_ANCESTOR}"));
     }
 
     #[test]

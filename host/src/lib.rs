@@ -72,6 +72,11 @@ pub fn first_user_guard(command: &str) -> bool {
 }
 
 tokio::task_local! { static REQUEST_REVOKED: Option<Arc<AtomicBool>>; }
+tokio::task_local! { static OUTSIDE: bool; }
+/// Whether this command came from outside the screen: the command line or an agent.
+fn outside() -> bool {
+    OUTSIDE.try_with(|outside| *outside).unwrap_or(false)
+}
 fn request_flag() -> Option<Arc<AtomicBool>> {
     REQUEST_REVOKED.try_with(Clone::clone).ok().flatten()
 }
@@ -602,7 +607,7 @@ impl Host {
             return serde_json::to_value(list).map_err(|_| Failure::key("error.host.badReply"));
         }
         let args = with_by(caller, args);
-        let answer = self.dispatch(command, args).await;
+        let answer = OUTSIDE.scope(*caller != Caller::Screen, self.dispatch(command, args)).await;
         if let Some(id) = unasked {
             // Failed too: a command can change part of what it touches before it fails, and that is never silent.
             self.engine.note_ran_unasked(id, ask::label(command), answer.is_ok());

@@ -74,6 +74,8 @@ pub const PERSON_SETTINGS: &[&str] = &[
     "autostart",
     "seeOtherWindows",
     "programsOutOfReach",
+    // Apps of tool servers ask the person before they change anything; whether they run at all is the person's too.
+    "mcpApps",
     // Voice is the person's alone: its words steer what the recogniser writes, its model costs memory, its language and
     // microphone are the person's choices. No AI and no terminal changes any of them.
     "dictation",
@@ -105,6 +107,22 @@ pub fn check(
 ) -> Result<(), &'static str> {
     if *caller == Caller::Screen {
         return Ok(());
+    }
+    // Computer control is switched on by the person on the screen alone, whatever the command's own reach: no AI, at any
+    // level of access, and nothing on the command line. Switching it off or removing it stays open.
+    let turns_on = match command {
+        "tools_install" | "tools_restore" => Some("/id"),
+        "tools_replace" => Some("/plan/item/id"),
+        "tools_set_enabled" if args.get("enabled") != Some(&Value::Bool(false)) => Some("/id"),
+        _ => None,
+    };
+    if let Some(at) = turns_on {
+        // The arguments also decode from arrays, field by field: an id that cannot be read by name is refused.
+        match args.pointer(at).and_then(Value::as_str) {
+            None => return Err(BAD_ARGS),
+            Some(faber_engine::tools::runtime::COMPUTER) => return Err(PERSON_ONLY),
+            Some(_) => {}
+        }
     }
     match reach {
         Reach::Screen => return Err(SCREEN_ONLY),
@@ -271,6 +289,34 @@ pub fn root(id: &str, started_by: impl Fn(&str) -> Option<Option<String>>) -> Op
 }
 
 #[cfg(test)]
+mod computer_control {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_the_screen_switches_computer_control_on() {
+        let agent = Caller::Agent { conversation: Some("c1".into()) };
+        let on = [
+            ("tools_install", json!({"id": "computer-control"})),
+            ("tools_restore", json!({"id": "computer-control"})),
+            ("tools_set_enabled", json!({"id": "computer-control", "enabled": true})),
+            ("tools_replace", json!({"plan": {"item": {"id": "computer-control"}}})),
+        ];
+        for (command, args) in &on {
+            for caller in [&agent, &Caller::Person] {
+                assert_eq!(check(caller, command, Reach::Ask, args, |_| None), Err(PERSON_ONLY), "{command}");
+            }
+            assert_eq!(check(&Caller::Screen, command, Reach::Ask, args, |_| None), Ok(()));
+        }
+        let positional = json!(["computer-control"]);
+        assert_eq!(check(&agent, "tools_install", Reach::Ask, &positional, |_| None), Err(BAD_ARGS));
+        let off = json!({"id": "computer-control", "enabled": false});
+        assert_eq!(check(&agent, "tools_set_enabled", Reach::Ask, &off, |_| None), Err(ASK_PERSON));
+        assert_eq!(check(&agent, "tools_remove", Reach::Ask, &json!({"id": "computer-control"}), |_| None), Err(ASK_PERSON));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -331,6 +377,7 @@ mod tests {
         let patches = [
             json!({"patch": {"seeOtherWindows": true}}),
             json!({"patch": {"seeOtherWindows": false}}),
+            json!({"patch": {"mcpApps": true}}),
             json!({"patch": {"programsOutOfReach": []}}),
             json!({"patch": {"language": "de", "programsOutOfReach": ["keepass.exe"]}}),
             json!({"patch": {"dictation": {"words": ["steer"]}}}),

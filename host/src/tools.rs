@@ -18,6 +18,7 @@ fn install_error(why: InstallError) -> String {
                     | "error.tools.tree"
                     | "error.tools.digest"
                     | "error.tools.uvMissing"
+                    | "error.tools.python"
                     | "error.tools.space"
                     | "error.tools.vram"
                     | "error.storage.unreachable"
@@ -35,7 +36,7 @@ mod install_errors {
 
     #[test]
     fn checked_package_refusals_reach_the_screen_as_localized_keys() {
-        for key in ["integrity", "scripts", "native", "host", "size", "tree", "digest", "uvMissing", "space", "vram"] {
+        for key in ["integrity", "scripts", "native", "host", "size", "tree", "digest", "uvMissing", "python", "space", "vram"] {
             let key = format!("error.tools.{key}");
             assert_eq!(install_error(InstallError::Failed(key.clone())), key);
         }
@@ -315,7 +316,7 @@ pub(crate) async fn tools_list(h: &Host) -> Res<Vec<ToolRow>> {
                 enabled: installed.contains_key(&i.id) && store.enabled(&i.id),
                 version: i.server.as_ref().map_or_else(|| i.commit.clone(), |s| s.version.clone()),
                 node_available,
-                server: i.server.is_some(),
+                server: i.serves(),
                 plugin_parts: store
                     .plugin_definition(&i.id)
                     .map(|plugin| plugin.parts.iter().map(|part| PluginPartRow { id: part.id.clone(), kind: part.kind }).collect()),
@@ -383,17 +384,38 @@ pub(crate) async fn tools_replace(h: &Host, plan: faber_engine::tools::Replaceme
     let store = tokio::task::spawn_blocking(move || Store::new(&data)).await.map_err(|_| "error.tools.install".to_string())?;
     let source = std::env::var("FABER_SETUP_SOURCE").ok().map(|s| s.trim_end_matches('/').to_string());
     check_revoked(request_flag().as_deref())?;
+    if plan.item().id == faber_engine::tools::runtime::COMPUTER {
+        h.engine.computer_end_all();
+    }
     faber_engine::tools::replace_checked(&store, &plan, source.as_deref()).await.map_err(install_error)
 }
 
 pub(crate) async fn tools_remove(h: &Host, id: String) -> Res<()> {
     find(&id).ok_or("error.tools.unknown")?;
+    let engine = h.engine.clone();
     let data = h.data_dir.clone();
     let flag = request_flag();
     tokio::task::spawn_blocking(move || {
         check_revoked(flag.as_deref())?;
-        Store::new(&data).remove(&id).map_err(|_| "error.tools.remove".to_string())?;
+        let store = Store::new(&data);
+        let computer = id == faber_engine::tools::runtime::COMPUTER;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            // Windows keeps the folder of a program that runs: its sessions end first, which takes them a moment.
+            if computer {
+                engine.computer_end_all();
+            }
+            if store.remove(&id).is_ok() {
+                break;
+            }
+            if !computer || std::time::Instant::now() >= deadline || !store.installed().contains_key(&id) {
+                return Err("error.tools.remove".to_string());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
         log_screen_change(&data, &id, "", true);
+        // A session that holds what was removed loses it now.
+        engine.computer_revoke();
         Ok(())
     })
     .await
@@ -402,11 +424,14 @@ pub(crate) async fn tools_remove(h: &Host, id: String) -> Res<()> {
 
 pub(crate) async fn tools_set_enabled(h: &Host, id: String, enabled: bool) -> Res<()> {
     find(&id).ok_or("error.tools.unknown")?;
+    let engine = h.engine.clone();
     let data = h.data_dir.clone();
     let flag = request_flag();
     tokio::task::spawn_blocking(move || {
         check_revoked(flag.as_deref())?;
-        Store::new(&data).set_enabled(&id, enabled).map_err(|_| "error.tools.toggle".to_string())
+        Store::new(&data).set_enabled(&id, enabled).map_err(|_| "error.tools.toggle".to_string())?;
+        engine.computer_revoke();
+        Ok(())
     })
     .await
     .map_err(|_| "error.tools.toggle".to_string())?

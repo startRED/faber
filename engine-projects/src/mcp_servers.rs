@@ -47,9 +47,7 @@ pub fn choose(delivery: &mut crate::tools::Delivery, disabled: &BTreeSet<String>
     delivery.disabled_servers = delivery
         .servers
         .iter()
-        .filter(|s| {
-            disabled.contains(&s.name) && crate::tools::catalog().iter().any(|i| i.server.is_some() && s.name == format!("faber-{}", i.id))
-        })
+        .filter(|s| disabled.contains(&s.name) && crate::tools::catalog().iter().any(|i| i.serves() && s.name == format!("faber-{}", i.id)))
         .map(|s| s.name.clone())
         .collect();
 }

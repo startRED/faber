@@ -24,24 +24,44 @@ const job = (row: ToolRow) => jobs[row.job] ?? row.job;
 const glyphs: Record<string, GlyphName> = {
   debugging: 'bug', testing: 'flask', lean: 'feather', architecture: 'layers', mcp: 'plug', skills: 'wand', performance: 'gauge',
   design: 'palette', plan: 'list', database: 'database', payments: 'card', platform: 'cloud', auth: 'lock', measure: 'gauge',
-  mobile: 'phone', documents: 'sheet', marketing: 'megaphone', games: 'gamepad', 'game-design': 'dice', code: 'terminal', services: 'cloud',
+  computer: 'terminal', mobile: 'phone', documents: 'sheet', marketing: 'megaphone', games: 'gamepad', 'game-design': 'dice', code: 'terminal', services: 'cloud',
 };
 type Filter = 'all' | 'skills' | 'plugins' | 'servers' | 'runtimes' | 'pipelines' | 'installed' | 'updates';
 const words = (key: string, fallback: string) => key in en ? t(key as Key) : fallback;
 const plugin = (row: ToolRow) => !!row.pluginParts?.length;
-const needsNode = (row: ToolRow) => (row.server || row.requiresNode) && row.nodeAvailable === false;
+/** The runtime that sees the screen and operates apps: it is a tool server, and the person reads one card before it is on. */
+const computer = (row: ToolRow) => row.runtime?.capability === 'computer';
+const needsNode = (row: ToolRow) => ((row.server && !row.runtime) || row.requiresNode) && row.nodeAvailable === false;
 const needsUv = (row: ToolRow) => row.runtime?.kind === 'python' && row.uvAvailable === false;
 const unavailable = (row: ToolRow) => needsNode(row) || needsUv(row) || row.runtimeAvailable === false || row.runtimeFits === false;
+/** What the person reads before computer control is switched on, put back or replaced. It works only with "Let the AI
+ * see other windows", which the person switches here or in Settings; nothing switches it for them. */
+function ComputerCard() {
+  const [seeing, setSeeing] = createSignal<boolean>();
+  const [failed, setFailed] = createSignal<string>();
+  let gone = false;
+  onCleanup(() => (gone = true));
+  void api.state().then((state) => { if (!gone) setSeeing(!!state.settings.seeOtherWindows); }).catch((error) => { if (!gone) setFailed(failureText(error)); });
+  const allow = () => void api.saveSettings({ seeOtherWindows: true }).then(() => { if (!gone) setSeeing(true); }).catch((error) => { if (!gone) setFailed(failureText(error)); });
+  return (
+    <div data-computer-card>
+      <h2>{t('catalog.computer.title')}</h2>
+      <For each={['can', 'provider', 'where', 'takeover'] as const}>{(part) => <p>{t(`catalog.computer.${part}`)}</p>}</For>
+      <Show when={seeing() === false}><p data-computer-windows>{t('catalog.computer.windows')}</p><button type="button" class="btn" data-computer-allow onClick={allow}>{t('set.otherWindows')}</button></Show>
+      <Show when={failed()}><p class="hint" role="alert">{failed()}</p></Show>
+    </div>
+  );
+}
 function RuntimeInfo(props: { row: ToolRow }) {
   return <>
-    <Show when={props.row.runtime}>{(runtime) => <span class="catalog-description catalog-runtime-line" data-runtime-info>{t('catalog.runtimeSize', { n: Math.ceil((props.row.runtimeDownloadSize ?? runtime().size) / 1024 / 1024) })}<Show when={runtime().min_vram_mb}>{(memory) => <> · {t('catalog.runtimeMemory', { n: memory() })}</>}</Show> · {runtime().weights_license}</span>}</Show>
+    <Show when={props.row.runtime}>{(runtime) => <span class="catalog-description catalog-runtime-line" data-runtime-info>{t('catalog.runtimeSize', { n: Math.ceil((props.row.runtimeDownloadSize ?? runtime().size) / 1024 / 1024) })}<Show when={runtime().min_vram_mb}>{(memory) => <> · {t('catalog.runtimeMemory', { n: memory() })}</>}</Show><Show when={runtime().weights_license}> · {runtime().weights_license}</Show></span>}</Show>
     <For each={catalogLicenseNotices(props.row.license, props.row.runtime?.weights_license)}>{(key) => <span class="catalog-description catalog-runtime-line" data-license-notice={key}>{t(key)}</span>}</For>
     <Show when={needsUv(props.row)}><span class="catalog-description catalog-runtime-line">{t('catalog.uvHelp')}</span></Show>
     <Show when={props.row.runtimeAvailable === false}><span class="catalog-description catalog-runtime-line">{t('catalog.runtimeUnavailable')}</span></Show>
     <Show when={props.row.runtimeFits === false}><span class="catalog-description catalog-runtime-line" data-runtime-memory-unavailable>{t('catalog.runtimeMemoryUnavailable')}</span></Show>
   </>;
 }
-const glyph = (row: ToolRow): GlyphName => plugin(row) ? 'puzzle' : row.server ? 'globe' : glyphs[row.job] ?? 'wand';
+const glyph = (row: ToolRow): GlyphName => plugin(row) ? 'puzzle' : row.server && !computer(row) ? 'globe' : glyphs[row.job] ?? 'wand';
 const tone = (row: ToolRow) => row.status || unavailable(row) ? 'warn' : !row.installed ? 'none' : row.enabled === false ? 'off' : 'on';
 // The person's own shelf: what Faber holds a copy of, healthy or waiting for a repair.
 const mine = (row: ToolRow) => row.installed || !!row.status;
@@ -52,7 +72,8 @@ const outdated = (row: ToolRow) => hasCopy(row) && row.status === 'error.tools.u
 type Batch = 'install' | 'on' | 'off' | 'remove' | 'update';
 // The actions that replace or delete files ask once for the whole selection.
 type Asked = 'remove' | 'update';
-const fits = (row: ToolRow, action: Batch) => action === 'install' ? !unavailable(row) && !hasCopy(row) && !removedCopy(row)
+const fits = (row: ToolRow, action: Batch) => computer(row) && (action === 'install' || action === 'on' || action === 'update') ? false
+  : action === 'install' ? !unavailable(row) && !hasCopy(row) && !removedCopy(row)
   : action === 'update' ? outdated(row)
   : action === 'remove' ? row.installed : row.installed && !row.status && (row.enabled === false) === (action === 'on');
 const partsSummary =(row: ToolRow) => (['skill', 'command', 'agent', 'server'] as const).flatMap((kind) => {
@@ -91,6 +112,8 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
   createEffect(() => { held.query = query(); held.filter = filter(); held.page = page(); held.selected = selected(); });
   const [busy, setBusy] = createSignal(false);
   const [confirming, setConfirming] = createSignal(false);
+  // What the person was about to do with computer control, while its card waits for their answer.
+  const [asking, setAsking] = createSignal<'install' | 'toggle' | 'restore'>();
   const [replacement, setReplacement] = createSignal<Awaited<ReturnType<typeof api.toolsPrepareReplacement>>>();
   let preparation = 0;
   let cancelReplacement: HTMLButtonElement | undefined;
@@ -170,7 +193,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
       setSelected(undefined);
       queueMicrotask(() => search?.focus());
     }
-    if (!event.defaultPrevented && event.key === 'Escape' && selected()) { event.preventDefault(); if (replacement()) { setReplacement(undefined); ++preparation; queueMicrotask(focusDetail); } else if (confirming()) setConfirming(false); else back(); }
+    if (!event.defaultPrevented && event.key === 'Escape' && selected()) { event.preventDefault(); if (replacement()) { setReplacement(undefined); ++preparation; queueMicrotask(focusDetail); } else if (asking()) setAsking(undefined); else if (confirming()) setConfirming(false); else back(); }
     // The search field keeps its own Escape, which clears what was typed.
     else if (!event.defaultPrevented && event.key === 'Escape' && event.target !== search && chosen().length && !busy()) { event.preventDefault(); if (confirmingBatch()) setConfirmingBatch(undefined); else setPicked([]); }
   };
@@ -191,7 +214,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     const text = query().trim().toLocaleLowerCase();
     const list = filter() === 'all' && !text ? [...starters(), ...rows.filter((row) => !starters().includes(row))] : rows;
     const found = list.filter((row) => (filter() !== 'skills' || (!row.server && !plugin(row) && !row.runtime)) && (filter() !== 'servers' || row.server)
-      && (filter() !== 'runtimes' || !!row.runtime)
+      && (filter() !== 'runtimes' || (!!row.runtime && !computer(row)))
       && (filter() !== 'plugins' || plugin(row))
       && (filter() !== 'installed' || row.installed || row.status)
       && (filter() !== 'updates' || outdated(row))
@@ -344,21 +367,29 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
     returnCard = button;
     setSelected(id);
     setConfirming(false);
+    setAsking(undefined);
     setError(undefined);
     queueMicrotask(focusDetail);
   };
   const back = () => {
     const id = selected();
     ++preparation; setReplacement(undefined); setRetry(undefined);
-    setSelected(undefined); setConfirming(false); setError(undefined);
+    setSelected(undefined); setConfirming(false); setAsking(undefined); setError(undefined);
     queueMicrotask(() => {
       const card = [...(surface?.querySelectorAll<HTMLElement>('[data-catalog-card], [data-catalog-pipeline]') ?? [])]
         .find((el) => el.dataset.catalogCard === id || `pipeline:${el.dataset.catalogPipeline}` === id);
       (card ?? (returnCard?.isConnected ? returnCard : search))?.focus();
     });
   };
-  const change = async (id: string, action: 'install' | 'remove' | 'toggle' | 'restore', enabled = true): Promise<boolean> => {
+  const change = async (id: string, action: 'install' | 'remove' | 'toggle' | 'restore', enabled = true, read_card = false): Promise<boolean> => {
     if (busy()) return false;
+    const row = rows.find((r) => r.id === id);
+    if (row && computer(row) && !read_card && action !== 'remove' && !(action === 'toggle' && !enabled)) {
+      if (selected() !== id) open(id, document.activeElement as HTMLElement);
+      setAsking(action);
+      return false;
+    }
+    setAsking(undefined);
     ++read;
     const wasEnabled = rows.find((r) => r.id === id)?.enabled !== false;
     const restoring = removed();
@@ -381,7 +412,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
       setRevision((v) => v + 1);
       return true;
     } catch (err) {
-      if (!gone) { setError(failureText(err)); setRetry(() => () => void change(id, action, enabled)); }
+      if (!gone) { setError(failureText(err)); setRetry(() => () => void change(id, action, enabled, read_card)); }
       return false;
     } finally { if (!gone) { setBusy(false); if (refreshAfterAction) { refreshAfterAction = false; void refresh(); } } }
   };
@@ -532,6 +563,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
               <Show when={!removedCopy(row())}>
                 <Show when={replacement()} fallback={<button class="btn primary big" disabled={busy() || !!unavailable(row())} onClick={() => hasCopy(row()) ? void prepareReplacement(row().id) : void change(row().id, 'install')}><Show when={busy()}><StateGlyph state="working" small /></Show>{t(busy() ? 'catalog.working' : hasCopy(row()) ? 'catalog.replace' : 'catalog.install')}</button>}>
                   {(prepared) => <div class="catalog-notice" data-catalog-replacement>
+                    <Show when={computer(row())}><ComputerCard /></Show>
                     <div><p>{t('catalog.confirmReplace')}</p><dl><dt>{t('catalog.replaceFrom')}</dt><dd class="catalog-version">{prepared().from}</dd><dt>{t('catalog.replaceTo')}</dt><dd class="catalog-version">{prepared().to}</dd></dl><p>{t('catalog.replaceKeeps')}</p></div>
                     <button class="btn" ref={(el) => (cancelReplacement = el)} disabled={busy()} onClick={() => { ++preparation; setReplacement(undefined); queueMicrotask(focusDetail); }}>{t('catalog.cancel')}</button>
                     <button class="btn primary" disabled={busy()} onClick={() => void replace(row().id)}>{t('catalog.confirmReplaceAction')}</button>
@@ -545,14 +577,19 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
                 </Show>
               </Show>
             </div>
+            <Show when={asking()}>{(action) => <div class="catalog-notice" data-catalog-computer>
+              <ComputerCard />
+              <button class="btn" ref={(el) => queueMicrotask(() => el.focus())} disabled={busy()} onClick={() => setAsking(undefined)}>{t('catalog.cancel')}</button>
+              <button class="btn primary" data-computer-on disabled={busy()} onClick={() => void change(row().id, action(), true, true)}>{t('catalog.computer.on')}</button>
+            </div>}</Show>
             <h2>{t('catalog.how')}</h2>
             <ul class="catalog-how">
               <li><span class="catalog-icon"><Icon name="download" small /></span><div><h3>{t('catalog.howInstall')}</h3><p>{t('catalog.safeInstall')}</p></div></li>
-              <li><span class="catalog-icon"><Icon name="chat" small /></span><div><h3>{t('catalog.when')}</h3><p>{t(plugin(row()) ? 'catalog.whenPlugin' : row().server ? 'catalog.whenServer' : 'catalog.whenSkill')}</p>
+              <li><span class="catalog-icon"><Icon name="chat" small /></span><div><h3>{t('catalog.when')}</h3><p>{t(computer(row()) ? 'catalog.computer.when' : plugin(row()) ? 'catalog.whenPlugin' : row().server ? 'catalog.whenServer' : 'catalog.whenSkill')}</p>
                 <PluginLimits row={row()} claude={props.vendors.includes('claude')} />
                 <Show when={words(`tools.${row().id}.needs`, '')}>{(needs) => <p>{needs()}</p>}</Show></div></li>
               <li><span class="catalog-icon"><Icon name="shield" small /></span><div><h3>{t('catalog.access')}</h3>
-                <Show when={plugin(row())} fallback={<p>{t(row().server ? 'catalog.accessServer' : 'catalog.accessSkill')}</p>}>
+                <Show when={plugin(row())} fallback={<p>{t(computer(row()) ? 'catalog.computer.access' : row().server ? 'catalog.accessServer' : 'catalog.accessSkill')}</p>}>
                   <p>{t('catalog.pluginParts')}</p>
                   <ul class="catalog-source-list"><For each={row().pluginParts}>{(part) => <li data-plugin-part={part.id}><div><span>{part.id} · {t(`catalog.part.${part.kind}`)}</span><p class="hint">{t(part.kind === 'skill' ? 'catalog.accessSkill' : part.kind === 'server' ? 'catalog.accessPluginServer' : part.kind === 'command' ? 'catalog.accessCommand' : 'catalog.accessAgent')}</p></div></li>}</For></ul>
                 </Show></div></li>

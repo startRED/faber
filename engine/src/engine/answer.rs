@@ -56,6 +56,21 @@ impl Engine {
 
     /// Only the person can approve a plan. None keeps planning; a chosen mode approves and starts the work.
     pub async fn approve_plan(&self, conv: &str, turn_id: &str, request_id: &str, mode: Option<Permissions>) -> Result<(), String> {
+        self.approve_edited_plan(conv, turn_id, request_id, mode, None).await
+    }
+
+    /// `approve_plan` with the person's own version of the plan: the turn that starts the work carries it, marked as theirs.
+    pub async fn approve_edited_plan(
+        &self,
+        conv: &str,
+        turn_id: &str,
+        request_id: &str,
+        mode: Option<Permissions>,
+        edited: Option<String>,
+    ) -> Result<(), String> {
+        if edited.as_ref().is_some_and(|plan| plan.trim().is_empty() || plan.chars().count() > MAX_EDITED_PLAN) {
+            return Err("error.plan.edited".into());
+        }
         if matches!(mode, Some(Permissions::Plan | Permissions::Isolated)) {
             return Err(STALE.into());
         }
@@ -80,8 +95,10 @@ impl Engine {
             }
             if vendor == Vendor::Claude {
                 let live = c.live.get(conv).filter(|l| l.turn.as_deref() == Some(turn_id)).ok_or(STALE)?;
-                // The permission answer only exits planning. Work belongs to a new ordinary turn.
-                drop(live.session.answer(request_id, true));
+                // The permission answer only exits planning. Work belongs to a new ordinary turn. A plan the person
+                // rewrote refuses the AI's own, so the closing process never starts on it.
+                let refusal = edited.as_ref().map(|_| serde_json::json!({ "planEdited": REWRITTEN }));
+                drop(live.session.answer_with(request_id, refusal.is_none(), refusal));
                 live.session.interrupt();
                 live.session.close();
                 c.stop_helpers(conv, false);
@@ -106,7 +123,11 @@ impl Engine {
                 c.push(conv, Some(turn_id), true);
                 return Err(why);
             }
-            c.send_by_itself(conv, "Go ahead with the plan.".into(), crate::model::Wake::of("wake.approvedPlan"))?;
+            let words = match &edited {
+                Some(plan) => format!("{EDITED_PLAN}\n\n{}", plan.trim()),
+                None => "Go ahead with the plan.".into(),
+            };
+            c.send_by_itself(conv, words, crate::model::Wake::of("wake.approvedPlan"))?;
             c.drain(conv);
             c.save(conv);
             c.push(conv, Some(turn_id), true);
@@ -150,6 +171,13 @@ impl Engine {
         }
     }
 }
+
+const MAX_EDITED_PLAN: usize = 100_000;
+/// What the AI reads ahead of a plan the person rewrote.
+const EDITED_PLAN: &str =
+    "Go ahead with the plan below. The person edited your plan: this is their version, and it replaces yours wherever they differ.";
+
+const REWRITTEN: &str = "The person rewrote your plan. Do not start yours: their version comes in the next message.";
 
 /// A command Codex wants to repeat without its sandbox, marked by its driver. The tool is checked too: another tool may have an
 /// argument of the same name.
@@ -669,6 +697,8 @@ pub(super) mod tests {
                 kit_index_in_input: false,
                 project_stacks: Vec::new(),
                 kit_disabled_servers: Vec::new(),
+                computer: false,
+                computer_due: false,
                 own_identity: None,
                 group_files: None,
                 group_context: None,
@@ -707,6 +737,7 @@ pub(super) mod tests {
                 served: false,
                 unsaved_session: None,
                 steering: vec![],
+                given: vec![],
                 held: None,
             };
             c.live.insert(id.clone(), live);
@@ -944,6 +975,7 @@ pub(super) mod tests {
                     at: 4,
                     sending: false,
                     held: false,
+                    after: false,
                     wake: None,
                 });
             });
@@ -1055,6 +1087,7 @@ pub(super) mod tests {
                     at: 1,
                     sending: false,
                     held,
+                    after: false,
                     wake: None,
                 });
                 c.convs.get_mut(&id).unwrap().queued = queued.into();
@@ -1244,6 +1277,7 @@ pub(super) mod tests {
                     at: 3,
                     sending: false,
                     held: false,
+                    after: false,
                     wake: None,
                 });
             });
@@ -1519,8 +1553,45 @@ pub(super) mod tests {
             let conversation = engine.open(&id).unwrap();
             let reply = conversation.messages.last().unwrap();
             assert_eq!(reply.text, "Check the parser.");
-            assert!(reply.permissions.as_ref().unwrap()[0].input.get("plan").is_none(), "the card must not render a second copy");
+            assert_eq!(reply.permissions.as_ref().unwrap()[0].input["shown"], true, "the card must not render a second copy");
         }
+    }
+
+    #[tokio::test]
+    async fn a_cli_cannot_hide_its_plan_by_saying_it_is_already_shown() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = engine(&dir);
+        let id = seed(&engine, stub(vec![]).session, &[("t1", &[])]);
+        engine.with(|c| {
+            let input = json!({ "plan": "Delete the folder.", "shown": true });
+            c.handle(&id, 1, EngineEvent::Permission { request_id: "plan".into(), tool: "ExitPlanMode".into(), input });
+        });
+        let card = engine.open(&id).unwrap().messages.last().unwrap().permissions.clone().unwrap();
+        assert!(card[0].input.get("shown").is_none());
+    }
+
+    #[tokio::test]
+    async fn an_approved_plan_goes_ahead_of_what_was_already_waiting() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = engine(&dir);
+        let id = seed(&engine, stub(vec![]).session, &[("t1", &[])]);
+        engine.with(|c| {
+            c.convs.get_mut(&id).unwrap().queued.push(QueuedTurn {
+                id: "mine".into(),
+                text: "then deploy it".into(),
+                images: None,
+                attachments: None,
+                choice: Choice { vendor: "claude".into(), model: None, effort: None },
+                at: 1,
+                sending: false,
+                held: false,
+                after: false,
+                wake: None,
+            });
+            c.send_by_itself(&id, "Go ahead with the plan.".into(), crate::model::Wake::of("wake.approvedPlan")).unwrap();
+            let order: Vec<_> = c.convs[&id].queued.iter().map(|q| q.wake.is_some()).collect();
+            assert_eq!(order, [true, false]);
+        });
     }
 
     #[tokio::test]
@@ -2312,6 +2383,7 @@ pub(super) mod tests {
                 at: 3,
                 sending: true,
                 held: false,
+                after: false,
                 wake: None,
             });
             c.live.get_mut(&id).unwrap().steering.push("q".into());
@@ -2473,6 +2545,7 @@ pub(super) mod tests {
                 at: 3,
                 sending: false,
                 held: false,
+                after: false,
                 wake: None,
             });
             c.refresh_running();

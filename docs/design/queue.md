@@ -1,5 +1,10 @@
 # Queued messages
 
+- While a reply runs, a waiting row's badge says when it goes: "as soon as the AI can take it" (the default, or "when
+  its current step ends" while a tool runs) or "after this reply", with one button to switch. A message told to wait
+  never enters the running reply; a later one not told to wait may. With more than one of the person's messages waiting,
+  Move up and Move down, drawn as arrows, reorder them (each names its message, keeps the keyboard's focus and announces the new place); Faber's own lines and messages already handed over keep their places. A held row
+  offers no timing. In a narrow row a whole button moves to the next line; its words never split.
 - While a reply runs, a queued row offers Interrupt and send: the reply stops where it is and this message is the next turn.
   The other waiting messages stay as they were. When helpers would end with the reply it asks first, with Stop's own words.
   Send now stays beside it while a reply can still take the message in.

@@ -1,5 +1,5 @@
 //! A send is admitted only after its user intent is on disk; these sessions never spawn a process.
-use super::answer::tests::{engine, seed};
+use super::answer::tests::{engine, seed, stub};
 use super::*;
 use crate::events::SessionCommand;
 
@@ -234,6 +234,7 @@ async fn edited_queue_waits_for_durable_save(mode: &str) {
             at: 1,
             sending: false,
             held: false,
+            after: false,
             wake: None,
         };
         c.convs.get_mut(&id).unwrap().queued.push(item);
@@ -468,6 +469,7 @@ async fn research_failure_halts_keep_going() {
             at: 1,
             sending: false,
             held: false,
+            after: false,
             wake: None,
         });
         let mut research = conv.queued[0].clone();
@@ -542,4 +544,69 @@ async fn send_admission_session_opening_ends_after_failure_or_stop() {
         )));
     }
     app.shutdown();
+}
+
+#[tokio::test]
+async fn a_message_told_to_wait_stays_out_of_the_running_reply_and_can_trade_places() {
+    let dir = crate::workspace::TestRoot::new();
+    let (engine, _) = engine(&dir);
+    let id = seed(&engine, stub(vec![]).session, &[("t1", &[])]);
+    engine.with(|c| {
+        for name in ["first", "second"] {
+            c.convs.get_mut(&id).unwrap().queued.push(QueuedTurn {
+                id: name.into(),
+                text: name.into(),
+                images: None,
+                attachments: None,
+                choice: Choice { vendor: "claude".into(), model: None, effort: None },
+                at: 1,
+                sending: false,
+                held: false,
+                after: false,
+                wake: None,
+            });
+        }
+    });
+    let order = || engine.with(|c| c.convs[&id].queued.iter().map(|q| (q.id.clone(), q.sending)).collect::<Vec<_>>());
+    engine.move_queued(&id, "second", true).unwrap();
+    assert_eq!(order(), [("second".into(), false), ("first".into(), false)]);
+    engine.time_queued(&id, "second", true).unwrap();
+    engine.with(|c| c.hand_over_at_step(&id));
+    assert_eq!(order(), [("second".into(), false), ("first".into(), true)], "only the one not told to wait went in");
+    assert_eq!(engine.time_queued(&id, "first", true), Err("error.queueChanged".into()), "it is already on its way");
+    assert_eq!(engine.move_queued(&id, "first", true), Err("error.queueChanged".into()));
+}
+
+#[tokio::test]
+async fn send_now_that_cannot_be_saved_keeps_the_message_told_to_wait() {
+    let dir = crate::workspace::TestRoot::new();
+    let (app, _) = engine(&dir);
+    let id = seed(&app, Session::from_fn(|_| {}), &[("t1", &[])]);
+    app.with(|c| {
+        available(c);
+        c.convs.get_mut(&id).unwrap().queued.push(QueuedTurn {
+            id: "queued".into(),
+            text: "later".into(),
+            images: None,
+            attachments: None,
+            choice: request(None, "").choice,
+            at: 1,
+            sending: false,
+            held: false,
+            after: true,
+            wake: None,
+        });
+        c.save(&id);
+    });
+    let blocker = dir.path().join("conversations").join(format!("{id}.json.tmp"));
+    std::fs::create_dir(&blocker).unwrap();
+    app.with(|c| {
+        assert_eq!(c.send_queued(&id, "queued"), Err("error.chat.saveFailed".into()));
+        assert!(c.convs[&id].queued[0].after, "the person's choice survives the failed send");
+    });
+    std::fs::remove_dir(&blocker).unwrap();
+    app.with(|c| {
+        c.send_queued(&id, "queued").unwrap();
+        assert!(!c.convs[&id].queued[0].after, "sent now, it no longer waits");
+    });
 }

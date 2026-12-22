@@ -2,11 +2,17 @@
 // tokens and a few element defaults, plus the two things it may tell the screen (its height and words for the message
 // box). It then goes through `visualDocument` like any reply page, offline.
 
+import { createSignal } from 'solid-js';
+
 const TOKENS = [
   'bg', 's1', 's2', 's3', 'line', 'line-2', 'line-3', 'ink', 'ink-2', 'ink-3', 'accent', 'accent-ink', 'amber', 'danger',
   'diff-add', 'claude-ink', 'codex-ink', 'font-ui', 'font-mono', 'fs-xs', 'fs-sm', 'fs-ui', 'fs-lead', 'r-xs', 'r-sm', 'r-md',
 ];
 const NAMES = '--good:var(--diff-add);--bad:var(--danger);--warn:var(--amber);--series-1:var(--codex-ink);--series-2:var(--claude-ink);--series-3:var(--diff-add);--series-4:var(--amber);--series-5:var(--ink-3)';
+
+/** Cards of an app waiting for the person, anywhere on screen: while one is up no frame changes height or offers words,
+ * so nothing moves under the pointer. */
+export const [cards, setCards] = createSignal(0);
 
 /** The theme as the page's own tokens stand now; a theme change sends it again. */
 export function themeCss(root: HTMLElement = document.documentElement): string {

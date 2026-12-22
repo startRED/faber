@@ -283,6 +283,9 @@ impl Core {
             Ok(item) => item,
             Err(text) => return self.answer_toolbox(conv, sid, &call, false, text.into()),
         };
+        if !remove && enabled != Some(false) && crate::tools::runtime::computer(item) {
+            return self.answer_toolbox(conv, sid, &call, false, toolbox::PERSON_ONLY.into());
+        }
         let turn = self.live.get(conv).and_then(|l| l.turn.clone()).unwrap_or_default();
         let store = self.catalog_store();
         let node_missing = self.node_missing;
@@ -510,6 +513,9 @@ impl Core {
                         _ => (false, "Could not remove the tool. Check its state in Catalog.".into(), "failed"),
                     };
                     record(dir, conv.clone(), item, None, true, how, outcome).await;
+                    if let Some(core) = me.upgrade() {
+                        core.lock().unwrap_or_else(|e| e.into_inner()).computer_revoke();
+                    }
                     (ok, text)
                 }
                 (None, Some(enabled), false) => {
@@ -527,6 +533,9 @@ impl Core {
                         _ => (false, "Could not change the catalog switch. Check its state in Catalog.".into(), "failed"),
                     };
                     record(dir, conv.clone(), item, Some(enabled), false, how, outcome).await;
+                    if let Some(core) = me.upgrade() {
+                        core.lock().unwrap_or_else(|e| e.into_inner()).computer_revoke();
+                    }
                     (ok, text)
                 }
                 (None, None, false) => {

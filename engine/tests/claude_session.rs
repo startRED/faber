@@ -433,7 +433,10 @@ async fn an_ignored_interrupt_ends_the_owned_pipe_without_waiting_forever() {
     session.interrupt();
     let event = tokio::time::timeout(Duration::from_secs(10), next_visible(&mut rx)).await.unwrap().unwrap();
     assert!(f.mismatches.lock().unwrap().is_empty());
-    assert!(matches!(event, EngineEvent::Error { message, fatal: true } if message == "error.cli.interruptTimeout"));
+    assert!(
+        matches!(event, EngineEvent::Error { message, fatal: true } if message == "error.cli.stopUnconfirmed"),
+        "no job proves that the process tree ended"
+    );
 }
 
 async fn run(
@@ -1954,7 +1957,7 @@ fn r140_old_saved_settings_load_as_before_and_the_new_ones_are_stored_by_name() 
     assert_eq!((old.web_search, old.reasoning_summary, old.reply_style), (None, None, None));
     assert_eq!(
         old.tuning(),
-        faber_engine::model::Tuning { web: WebSearch::Live, reply_style: ReplyStyle::Short, ..Default::default() },
+        faber_engine::model::Tuning { web: WebSearch::Live, reply_style: ReplyStyle::Short, apps: true, ..Default::default() },
         "no saved web choice means live, concise answers are the default (R605), and summary stays the model's own"
     );
     assert_eq!(faber_engine::model::Tuning::default().web, WebSearch::Off, "a launch nobody chose for gets no web");

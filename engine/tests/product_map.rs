@@ -47,6 +47,7 @@ fn settings_keys() -> Vec<String> {
         see_other_windows: Some(true),
         programs_out_of_reach: Some(Vec::new()),
         show_assumptions: Some(true),
+        mcp_apps: Some(true),
         dictation: Some(Default::default()),
         terminal_shell: Some(String::new()),
         terminal_font_size: Some(0),

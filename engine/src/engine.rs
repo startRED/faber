@@ -33,6 +33,7 @@ use uuid::Uuid;
 
 mod access;
 mod answer;
+pub mod apps;
 mod archive;
 mod aside;
 mod auto;
@@ -48,6 +49,7 @@ mod closed;
 mod command_wait;
 mod commit;
 mod compact;
+mod computer;
 mod copies;
 mod creative_judges;
 mod dry_run;
@@ -70,6 +72,7 @@ mod groups;
 mod helpers;
 mod review;
 mod schedules;
+mod sent;
 pub use crate::store::{ChatGroup, GroupFile};
 mod install_gate;
 mod keep_going;
@@ -353,6 +356,10 @@ struct Live {
     kit_index_in_input: bool,
     project_stacks: Vec<&'static str>,
     kit_disabled_servers: Vec<String>,
+    /// The computer control server was launched in this process.
+    computer: bool,
+    /// It was allowed when the process started for a turn (`computer.rs`).
+    computer_due: bool,
     /// The person's own servers as this process got them: a change starts a new one with the next message.
     own_identity: Option<String>,
     group_files: Option<(Vec<String>, Vec<Image>)>,
@@ -413,6 +420,8 @@ struct Live {
     served: bool,
     /// Queued messages handed to the running turn and not yet taken in, oldest first.
     steering: Vec<String>,
+    /// What this session was started with beyond any message (`sent.rs`).
+    given: Vec<sent::Given>,
     /// A Claude turn ended while a line handed to it was still unread (`finish`): its keep-going reading, kept until that
     /// line's own turn takes over or the line fails.
     held: Option<Option<String>>,
@@ -712,6 +721,10 @@ struct Core {
     installing: bool,
     /// Compactions the agents asked for, done once their turn ends (`compact.rs`).
     compacts: HashMap<String, compact::Plan>,
+    /// Requests of drawn MCP Apps under way, by conversation (`apps.rs`): its session is at work while there is one.
+    app_calls: HashMap<String, usize>,
+    /// Tools apps ran without asking, by conversation: since when and how many (`apps.rs`).
+    app_reads: HashMap<String, (f64, u32)>,
     /// Compactions the CLI is running, watched for their time (`compact.rs`, task 110).
     compactions: HashMap<String, compact::Timed>,
     /// Conversations compacted since their last message went out: the next one carries the person's own words again
@@ -726,6 +739,10 @@ struct Core {
     draft: Option<String>,
     /// The level the screen picked for the new conversation being sent, taken by its first turn (`access.rs`).
     new_access: Option<Permissions>,
+    /// The message being sent does not come from the screen (`computer.rs`).
+    sending_outside: bool,
+    /// Messages no one may be there for: computer control does not answer during their turns.
+    computer_unattended: HashSet<String>,
     /// The conversation the screen showed last: it stays in memory (`evict.rs`).
     shown: Option<String>,
     /// What a conversation that left memory knew only there, given back when it is read again (`evict.rs`).
@@ -922,6 +939,8 @@ impl Engine {
         crate::startup::mark("store");
         // Config files a crash left behind (`own_servers::FOLDER`): each holds keys and no session of this run reads it.
         let _ = std::fs::remove_dir_all(opts.data_dir.join(crate::own_servers::FOLDER).join("launch"));
+        // What a crash left would let a server answer: no turn is running yet.
+        let _ = std::fs::remove_dir_all(opts.data_dir.join("computer-control"));
         let catalog_prepare = catalog_store.clone();
         let permissions = store.settings().permissions();
         opts.runtime.spawn_blocking(move || {
@@ -1012,12 +1031,16 @@ impl Engine {
                     update_resumes: HashSet::new(),
                     installing: false,
                     compacts: HashMap::new(),
+                    app_calls: HashMap::new(),
+                    app_reads: HashMap::new(),
                     compactions: HashMap::new(),
                     repins: HashSet::new(),
                     links: None,
                     boundary: HashMap::new(),
                     draft: None,
                     new_access: None,
+                    sending_outside: false,
+                    computer_unattended: HashSet::new(),
                     shown: None,
                     evicted: HashMap::new(),
                     pending: HashMap::new(),
@@ -1719,6 +1742,14 @@ impl Engine {
     }
     pub fn send_queued(&self, id: &str, turn_id: &str) -> Result<(), String> {
         self.with(|c| c.send_queued(id, turn_id))
+    }
+    /// When a waiting message goes: after the running reply (`after`), or into it as soon as the AI can take it.
+    pub fn time_queued(&self, id: &str, turn_id: &str, after: bool) -> Result<(), String> {
+        self.with(|c| c.time_queued(id, turn_id, after))
+    }
+    /// One place earlier (`up`) or later among the person's waiting messages.
+    pub fn move_queued(&self, id: &str, turn_id: &str, up: bool) -> Result<(), String> {
+        self.with(|c| c.move_queued(id, turn_id, up))
     }
     /// Writes to a helper at work (R161 step 5): `call_id` is the agent's helper call in conversation `id`.
     pub fn tell_helper(&self, id: &str, call_id: &str, text: &str) -> Result<(), String> {
@@ -3228,6 +3259,7 @@ impl Core {
                 .map(|list| crate::model::clean_programs(&list))
                 .or(before.programs_out_of_reach),
             show_assumptions: patch.show_assumptions.or(before.show_assumptions),
+            mcp_apps: patch.mcp_apps.or(before.mcp_apps),
             dictation: patch.dictation.as_ref().map(|d| d.cleaned()).or(before.dictation),
             terminal_shell: patch
                 .terminal_shell
@@ -3319,6 +3351,7 @@ impl Core {
                 self.retire_codex_server(key);
             }
         }
+        self.computer_revoke();
         (self.emit)(AppEvent::Settings { settings: settings.clone() });
         Ok(settings)
     }
@@ -3500,6 +3533,9 @@ impl Core {
             "the engine interrupted the calling conversation"
         };
         self.stop_helpers_because(id, false, helper_stop);
+        // Stop ends a CLI session that can operate the computer, reply or not, so the server and the hold it has on the
+        // desktop end with it; the next message resumes the conversation in a new process.
+        self.computer_end_session(id);
         if waiting {
             let reply = self.live.get(id).and_then(|l| l.turn.clone());
             if let Some(m) = self.turn(id) {
@@ -4095,6 +4131,14 @@ impl Core {
                 self.pr_seen(conv, &id, &text);
                 self.hand_over_at_step(conv);
             }
+            EngineEvent::App { id, server, tool, uri, result } => {
+                self.keep_app(
+                    conv,
+                    &id,
+                    AppRef { server, tool, uri, result: None, ran: Vec::new(), config: None },
+                    result.map(|result| *result),
+                );
+            }
             EngineEvent::HelperDone { id, ok, text } => {
                 self.keep_child_event(conv, &id, crate::transcript::TranscriptKind::Result, Some(&id), &text);
                 // A helper that ran with its call is already settled by the call's own result, its full report included.
@@ -4146,6 +4190,8 @@ impl Core {
                 if let Some(fields) = input.as_object_mut() {
                     fields.remove("bigger");
                     fields.remove("planBoundary");
+                    // Only Faber says a plan is already on screen: a CLI's word would hide its own plan from the person.
+                    fields.remove("shown");
                 }
                 // The install card is Faber's own: a CLI's request under its name is never shown, so no CLI can dress a card as ours.
                 if crate::toolbox::is_self_change(&tool) {
@@ -4187,11 +4233,11 @@ impl Core {
                     }
                     input["mode"] = serde_json::to_value(mode).unwrap_or_default();
                     input["modeRevision"] = serde_json::to_value(self.mode_revision(conv)).unwrap_or_default();
+                    // A plan the reply already shows stays on the card only for the person to edit.
                     if input["plan"].as_str().is_some_and(|plan| {
                         !plan.is_empty() && self.convs.get(conv).and_then(|c| c.messages.last()).is_some_and(|m| m.text.contains(plan))
-                    }) && let Some(fields) = input.as_object_mut()
-                    {
-                        fields.remove("plan");
+                    }) {
+                        input["shown"] = true.into();
                     }
                     if vendor == Vendor::Codex {
                         if !self.live.get(conv).is_some_and(|l| l.permissions == Permissions::Plan) {
@@ -4522,7 +4568,9 @@ impl Core {
                     self.probe_claude_flags();
                 }
                 let limited = fatal && !rejected && recovery::plan_limit(&message);
-                let stopped = (rejected || agy::interrupted(vendor, &message)) && self.convs.get(conv).is_some_and(|c| c.stopped);
+                // Killed for not answering the person's own Stop: it stopped, as asked.
+                let ended = fatal && message == "error.cli.interruptTimeout";
+                let stopped = (rejected || ended || agy::interrupted(vendor, &message)) && self.convs.get(conv).is_some_and(|c| c.stopped);
                 if let Some(m) = self.turn(conv) {
                     m.error = (!stopped).then_some(message);
                     if fatal {
@@ -4570,6 +4618,7 @@ impl Core {
     }
 
     fn finish(&mut self, conv: &str, turn_id: Option<String>) {
+        self.computer_end_turn(conv);
         if let Some(sid) = self.live.get(conv).map(|l| l.sid)
             && self.background.end_turn(conv, sid)
         {
@@ -4755,6 +4804,7 @@ impl Core {
             && !self.helpers_in(conv)
             && self.waiting_command(conv).is_none()
             && !self.compacts.contains_key(conv)
+            && !self.app_calls.contains_key(conv)
             && self.convs.get(conv).is_none_or(|c| {
                 !c.compacting && c.keep_going.is_none() && c.messages.last().is_none_or(|m| m.status != Some(Status::Streaming))
             })
@@ -4928,8 +4978,12 @@ impl Core {
             at,
             sending: false,
             held: false,
+            after: false,
             wake: None,
         };
+        if self.sending_outside {
+            self.computer_unattended.insert(item.id.clone());
+        }
         let c = self.convs.get(id).ok_or("error.conversationGone")?;
         let previous = (c.updated_at, c.send_after_stop.clone());
         let c = self.convs.get_mut(id).expect("queued conversation exists");
@@ -4998,7 +5052,7 @@ impl Core {
         while let Some(c) = self.convs.get_mut(conv) {
             // A reply whose agent already finished takes nothing in: the message goes out as the next turn.
             let finished = c.messages.last().is_some_and(|m| m.role == Role::Assistant && m.finished_at.is_some());
-            let Some(pos) = c.queued.iter().position(|q| !q.sending && !q.held && !wait::needs_send(q)) else { break };
+            let Some(pos) = c.queued.iter().position(|q| !q.sending && !q.held && !q.after && !wait::needs_send(q)) else { break };
             let next = &c.queued[pos];
             // Agent coordination can join this turn; other continuations still need their own turn.
             if finished
@@ -5133,7 +5187,15 @@ impl Core {
         c.messages.push(reply);
         c.updated_at = now;
         let text = self.model_text(conv, &item);
+        if let Some(given) = self.live.get(conv).map(|l| l.given.clone()) {
+            let body = reply_language::with_note(text.clone(), &item.text, Some(self.screen_code()));
+            self.record_given(conv, &reply_id, given, &body);
+        }
         self.count_correction(conv);
+        // The person wrote again. What Faber hands in by itself changes nothing for the turn it joins.
+        if item.wake.is_none() && self.live.get(conv).is_some_and(|l| l.computer) {
+            self.computer_turn(conv, &reply_id, !held);
+        }
         if let Some(l) = self.live.get_mut(conv) {
             l.turn = Some(reply_id.clone());
             l.answer_started = false;
@@ -5285,6 +5347,34 @@ impl Core {
         }
     }
 
+    fn time_queued(&mut self, id: &str, turn_id: &str, after: bool) -> Result<(), String> {
+        let c = self.convs.get_mut(id).ok_or("error.conversationGone")?;
+        let item = c.queued.iter_mut().find(|q| q.id == turn_id && !q.sending && q.wake.is_none()).ok_or("error.queueChanged")?;
+        item.after = after;
+        self.save(id);
+        self.emit_queue(id);
+        // With only helpers left at work, no step will end: it goes in now, as a new message would.
+        if !after && self.live.get(id).is_some_and(|l| l.settled) {
+            self.hand_over_at_step(id);
+        }
+        Ok(())
+    }
+
+    /// Faber's own entries and messages already on their way keep their places.
+    fn move_queued(&mut self, id: &str, turn_id: &str, up: bool) -> Result<(), String> {
+        let c = self.convs.get_mut(id).ok_or("error.conversationGone")?;
+        let movable = |q: &QueuedTurn| !q.sending && q.wake.is_none();
+        let at = c.queued.iter().position(|q| q.id == turn_id && movable(q)).ok_or("error.queueChanged")?;
+        let other =
+            if up { c.queued[..at].iter().rposition(movable) } else { c.queued[at + 1..].iter().position(movable).map(|i| at + 1 + i) };
+        if let Some(other) = other {
+            c.queued.swap(at, other);
+            self.save(id);
+            self.emit_queue(id);
+        }
+        Ok(())
+    }
+
     fn send_queued(&mut self, id: &str, turn_id: &str) -> Result<(), String> {
         if self.conversation_project_paused(id) {
             return Err("reason.project.paused".into());
@@ -5300,6 +5390,7 @@ impl Core {
             let previous = c.send_after_stop.clone();
             let mut item = c.queued.remove(pos);
             let was_held = std::mem::take(&mut item.held);
+            let was_after = std::mem::take(&mut item.after);
             let hold = wait::release_hold(&mut item);
             let at = c.queued.iter().rposition(|q| q.sending).map_or(0, |p| p + 1);
             // A stopped turn accepts no steering, even when its final result has not arrived yet.
@@ -5324,6 +5415,7 @@ impl Core {
                 }
                 item.sending = false;
                 item.held = was_held;
+                item.after = was_after;
                 c.queued.insert(pos, item);
                 c.send_after_stop = previous;
                 return Err(error);
@@ -5343,6 +5435,7 @@ impl Core {
         let pos = c.queued.iter().position(|q| q.id == turn_id).ok_or("error.messageGone")?;
         let mut item = c.queued.remove(pos);
         let was_held = std::mem::take(&mut item.held);
+        let was_after = std::mem::take(&mut item.after);
         // Something with no turn to take it runs (compaction, a wait for quota, the pick of an AI): it goes first.
         if busy {
             let at = c.queued.iter().rposition(|q| q.sending).map_or(0, |p| p + 1);
@@ -5359,6 +5452,7 @@ impl Core {
                     wake.wait_restart = Some(hold);
                 }
                 item.held = was_held;
+                item.after = was_after;
                 c.queued.insert(pos, item);
                 c.send_after_stop = previous;
                 return Err(error);
@@ -5702,6 +5796,7 @@ impl Core {
     /// Ends a reply that never got a CLI: it shows the error and leaves the running list.
     pub(super) fn fail_reply(&mut self, id: &str, reply_id: &str, error: String) {
         self.finish_worker_admission(&Self::turn_admission_key(id, reply_id));
+        self.computer_end_turn(id);
         if let Some(t) = self.transfers.get_mut(id).filter(|t| t.reply == reply_id) {
             t.approved = None;
         }
@@ -5733,6 +5828,11 @@ impl Core {
 
     /// The shared Codex process for an area, hooks choice and permissions, started again if it died.
     fn codex_server(&mut self, area: Area, user_hooks: bool, permissions: Permissions, cli: &Cli) -> &CodexServer {
+        let apps = area == Area::Project && permissions == Permissions::FullAccess && self.store.settings().tuning().apps;
+        // Codex hears about apps only at `initialize`: a changed setting takes a new process.
+        if self.codex.get(&(area, user_hooks, permissions)).is_some_and(|server| server.apps() != apps) {
+            self.retire_codex_server((area, user_hooks, permissions));
+        }
         let opts = CodexServerOptions {
             permissions,
             cli: cli.clone(),
@@ -5742,7 +5842,7 @@ impl Core {
             windows: self.opts.windows,
             spawn: spawner(&self.opts.spawn, cli),
             // Catalog skills belong to threads, never the process-wide extraRoots shared with other conversations.
-            tools: Default::default(),
+            tools: crate::tools::Delivery { draws_apps: apps, ..Default::default() },
         };
         let server = self.codex.entry((area, user_hooks, permissions)).or_insert_with(|| CodexServer::start(opts.clone()));
         if !server.is_alive() {
@@ -5964,6 +6064,9 @@ impl Core {
         }
         self.rewind.bump(id);
         let text = slash.unwrap_or_else(|| self.fold_notice_input(id, text));
+        if self.live.get(id).is_some_and(|l| l.computer) {
+            self.computer_turn(id, reply_id, false);
+        }
         if let Some(l) = self.live.get_mut(id) {
             l.started = started;
             l.trailer = Default::default();
@@ -5980,7 +6083,13 @@ impl Core {
             l.by_hand = by_hand;
             l.approved = approved;
             l.break_pending |= self.convs.get(id).and_then(|c| c.messages.last()).is_some_and(|m| !m.text.is_empty());
+            let mut given = l.given.clone();
+            let words = text.clone();
             let text = kits::first_input(text, &mut l.kit_resources, &mut l.guide);
+            let ahead = text.strip_suffix(words.as_str()).unwrap_or_default().to_string();
+            if !ahead.trim().is_empty() {
+                given.push(sent::part("guide", ahead.trim()));
+            }
             l.digests_pending = true;
             let (text, images) = match l.group_files.take() {
                 Some((paths, mut group_images)) => {
@@ -5989,7 +6098,9 @@ impl Core {
                 }
                 None => (text, images),
             };
+            let body = text[ahead.len()..].to_string();
             l.session.send(UserTurn { text, images });
+            self.record_given(id, reply_id, given, &body);
             if repinned {
                 self.repins.remove(id);
             }
@@ -5998,6 +6109,17 @@ impl Core {
         self.listen(id);
         self.push(id, Some(reply_id), true);
         Ok(())
+    }
+
+    /// The session's parts and what this message added around the words that asked for the reply.
+    fn record_given(&mut self, conv: &str, reply: &str, mut given: Vec<sent::Given>, body: &str) {
+        let asked = self.convs.get(conv).and_then(|c| {
+            let at = c.messages.iter().position(|m| m.id == reply)?;
+            c.messages[..at].iter().rfind(|m| m.role == Role::User)
+        });
+        let asked = asked.filter(|m| m.wake.is_none()).map(|m| m.text.clone());
+        given.extend(sent::around(asked.as_deref(), body));
+        self.record_sent(conv, reply, given);
     }
 
     fn launch(&mut self, conv: &str, pick: &Pick) -> Result<bool, String> {
@@ -6082,8 +6204,11 @@ impl Core {
         } else {
             None
         };
+        let computer_allowed = self.computer_allowed(conv, pick.vendor, permissions);
         if let Some(l) = self.live.get_mut(conv) {
             if !l.retiring
+                && (!l.computer || computer_allowed)
+                && (l.computer_due || !computer_allowed || mode != kits::SessionStart::Turn)
                 && l.vendor == pick.vendor
                 && l.model == pick.model
                 && l.effort == pick.effort
@@ -6160,7 +6285,12 @@ impl Core {
         if pick.vendor == Vendor::Claude && !flags.plugin_dir {
             project_tools.without_plugin();
         }
+        let computer_due = mode == kits::SessionStart::Turn && computer_allowed;
+        let computer = self.computer_launch(conv, &mut project_tools, computer_due);
         let c = self.convs.get(conv).ok_or("error.conversationGone")?;
+        if let Some(why) = self.computer_withheld(pick.vendor, c.area, permissions) {
+            tool_kit.error = Some(why.into());
+        }
         let group_instructions = group.as_ref().map(|g| g.instructions.clone()).filter(|s| !s.is_empty());
         let group_files = self.group_files(group.as_ref(), &cwd)?;
         let cwd_used = cwd.clone();
@@ -6243,7 +6373,7 @@ impl Core {
             .filter(|(id, _, _)| Some(id) == resume.as_ref())
             .map(|(_, _, identity)| identity.clone());
         let previous_identity = saved_identity.clone().flatten();
-        let disabled_servers = self.project_disabled_servers(project_id.as_deref());
+        let disabled_servers = self.session_disabled_servers(project_id.as_deref(), pick.vendor);
         let saved_ids = previous_kit.as_ref().map(|kit| kit.ids.as_slice()).unwrap_or_default();
         // Retaining a native server also verifies its files and can discover a new revocation.
         let current_servers = crate::own_launch::joined(
@@ -6374,10 +6504,33 @@ impl Core {
         let launch_tuning = self.bench.launch_tuning(Tuning { publish_approval: publish_protected, ..tuning.clone() });
         let identity = crate::proc::ConversationIdentity::new(conv)?;
         self.rewind_session_started(conv, sid, cwd_used.clone());
+        let faber_tools: Vec<&str> = [
+            ("helpers", helper == crate::helper::Helper::Offers),
+            ("browser", browse),
+            ("conversations", conversations),
+            ("checks", verify && !launch_tuning.bench_checks_off),
+            ("plan", progress),
+            ("commands", faber),
+            ("views", crate::show_view::offered(false, helper)),
+        ]
+        .into_iter()
+        .filter(|(name, on)| *on && (area == Area::Project || matches!(*name, "views" | "commands")))
+        .map(|(name, _)| name)
+        .collect();
+        let servers = project_tools
+            .launches()
+            .filter(|s| match pick.vendor {
+                Vendor::Claude => crate::claude::offers_servers(area, permissions) && !project_tools.disabled_servers.contains(&s.name),
+                Vendor::Codex => !project_tools.disabled_servers.contains(&s.name),
+                Vendor::Gemini => true,
+            })
+            .map(sent::server)
+            .collect::<Vec<_>>();
+        let mode_name = serde_json::to_value(runs).ok().and_then(|mode| mode.as_str().map(String::from)).unwrap_or_default();
+        let mut given = vec![];
         let session = match pick.vendor {
-            Vendor::Gemini => agy::start_conversation_agy(
-                identity,
-                crate::agy::session::AgyOptions {
+            Vendor::Gemini => {
+                let options = crate::agy::session::AgyOptions {
                     bin: cli.command.clone(),
                     cwd,
                     data: self.opts.data_dir.clone(),
@@ -6423,48 +6576,47 @@ impl Core {
                     skills_off: project_tools.project_skills.as_ref().map(|skills| skills.off_names.clone()).unwrap_or_default(),
                     own_config: project_tools.own_config,
                     spawn,
-                },
-                &project_tools.launches().cloned().collect::<Vec<_>>(),
-                sink,
-            )?,
-            Vendor::Claude => start_conversation_claude_native(
-                identity,
-                ClaudeOptions {
-                    bin: cli.command.clone(),
-                    cwd,
-                    launch: ClaudeLaunch {
-                        temporary: self.convs.get(conv).is_some_and(|c| c.temporary),
-                        helper,
-                        browse,
-                        conversations,
-                        leads,
-                        verify,
-                        progress,
-                        faber,
-                        area,
-                        model,
-                        effort,
-                        resume,
-                        user_hooks,
-                        permissions,
-                        instructions: None,
-                        research,
-                        group_instructions,
-                        user_name,
-                        flags,
-                        // The live session keeps `tuning` without them, so its reuse check reads the settings alone.
-                        tuning: Tuning { protected: protected.clone(), ..launch_tuning },
-                        tools: project_tools,
-                        subagents: subagents.clone(),
-                    },
-                    spawn,
-                    sandbox: self.opts.clis.get(&Vendor::Codex).cloned(),
-                },
-                sink,
-                native_point.as_ref(),
-                self.claude_fork,
-                guarded_copy,
-            )?,
+                };
+                let tools = options.builtin.as_ref().map(|(_, tools)| *tools).unwrap_or_default();
+                given = sent::antigravity(options.persona.as_deref(), &tools, options.leads, resumed);
+                agy::start_conversation_agy(identity, options, &project_tools.launches().cloned().collect::<Vec<_>>(), sink)?
+            }
+            Vendor::Claude => {
+                let launch = ClaudeLaunch {
+                    temporary: self.convs.get(conv).is_some_and(|c| c.temporary),
+                    helper,
+                    browse,
+                    conversations,
+                    leads,
+                    verify,
+                    progress,
+                    faber,
+                    area,
+                    model,
+                    effort,
+                    resume,
+                    user_hooks,
+                    permissions,
+                    instructions: None,
+                    research,
+                    group_instructions,
+                    user_name,
+                    flags,
+                    // The live session keeps `tuning` without them, so its reuse check reads the settings alone.
+                    tuning: Tuning { protected: protected.clone(), ..launch_tuning },
+                    tools: project_tools,
+                    subagents: subagents.clone(),
+                };
+                given = sent::claude(&launch);
+                start_conversation_claude_native(
+                    identity,
+                    ClaudeOptions { bin: cli.command.clone(), cwd, launch, spawn, sandbox: self.opts.clis.get(&Vendor::Codex).cloned() },
+                    sink,
+                    native_point.as_ref(),
+                    self.claude_fork,
+                    guarded_copy,
+                )?
+            }
             Vendor::Codex => {
                 let command_spawn = self.opts.spawn.clone();
                 let title = self.convs.get(conv).map(|c| c.title.clone());
@@ -6475,35 +6627,37 @@ impl Core {
                     .and_then(|c| c.rewind_native.as_ref())
                     .filter(|native| resume.as_ref() == Some(&native.thread))
                     .map(|native| native.before_turn.clone());
+                let thread = CodexThread {
+                    temporary,
+                    title,
+                    helper,
+                    browse,
+                    conversations,
+                    leads,
+                    verify,
+                    progress,
+                    faber,
+                    cwd,
+                    model,
+                    effort,
+                    resume,
+                    instructions: None,
+                    research,
+                    group_instructions,
+                    user_name,
+                    permissions,
+                    leave_plan,
+                    tuning: Tuning { protected: protected.clone(), ..launch_tuning },
+                    subagents: subagents.clone(),
+                };
+                given = sent::codex(area, &thread, &project_tools);
                 self.open_codex(
                     area,
                     user_hooks,
                     permissions,
                     &cli,
                     CodexOpen {
-                        thread: CodexThread {
-                            temporary,
-                            title,
-                            helper,
-                            browse,
-                            conversations,
-                            leads,
-                            verify,
-                            progress,
-                            faber,
-                            cwd,
-                            model,
-                            effort,
-                            resume,
-                            instructions: None,
-                            research,
-                            group_instructions,
-                            user_name,
-                            permissions,
-                            leave_plan,
-                            tuning: Tuning { protected: protected.clone(), ..launch_tuning },
-                            subagents: subagents.clone(),
-                        },
+                        thread,
                         sink,
                         tools: Some(project_tools),
                         identity: Some(crate::codex::ThreadIdentity { identity, spawn: command_spawn, native_goal }),
@@ -6513,6 +6667,11 @@ impl Core {
                 )
             }
         };
+        if !faber_tools.is_empty() {
+            given.push(sent::named("faberTools", faber_tools.join(",")));
+        }
+        given.extend(servers);
+        given.push(sent::named("mode", mode_name));
         self.worker_memory.registry.register(session.owned_tree());
         match subagents {
             Some(team) => self.subagents.insert(conv.to_string(), (sid, team)),
@@ -6534,6 +6693,8 @@ impl Core {
                 kit_index_in_input,
                 project_stacks,
                 kit_disabled_servers,
+                computer,
+                computer_due,
                 own_identity,
                 group_files: Some(group_files),
                 group_context,
@@ -6571,6 +6732,7 @@ impl Core {
                 started: 0.0,
                 served: false,
                 steering: vec![],
+                given,
                 held: None,
                 unsaved_session: None,
             },
@@ -6820,6 +6982,9 @@ impl Core {
         reply.finished_at = None;
         let reply_id = reply.id.clone();
         let question_id = question.id.clone();
+        if self.sending_outside {
+            self.computer_unattended.insert(question_id.clone());
+        }
         if let Some(task) = task.and_then(|file| c.follow_ups.iter_mut().find(|t| t.file == file)) {
             task.sent = true;
             task.message = Some(question_id.clone());
@@ -7006,6 +7171,11 @@ impl Core {
             .flat_map(|message| message.tools.iter().flatten())
             .filter_map(|tool| tool.detail.as_ref().map(|detail| (tool.id.clone(), detail.pages)))
             .collect();
+        let apps: Vec<_> = retained
+            .iter()
+            .flat_map(|message| message.tools.iter().flatten())
+            .filter_map(|tool| Some((crate::model::app_key(&tool.id), tool.app.as_ref()?.result.as_ref()?.pages)))
+            .collect();
         if let Err(fault) = self
             .store
             .transcripts
@@ -7016,6 +7186,7 @@ impl Core {
             return Err(fault.key().into());
         }
         self.copy_pictures(&source.id, &id, retained);
+        self.copy_sent(&source.id, &id, retained);
         if source.area == Area::Project
             && let Err(error) = self.copy_project_attachments(&source, &id, &source.messages[..at])
         {
@@ -7074,6 +7245,15 @@ impl Core {
                     let _ = std::fs::copy(from.join(&name), to.join(&name));
                 }
             }
+        }
+        // Apps' results may be large: copied off the lock. No app of the copy is drawn before its own session runs.
+        if !apps.is_empty() {
+            let (transcripts, from, to, flight) =
+                (self.store.transcripts.clone(), source.id.clone(), id.clone(), self.saves.flights.begin());
+            self.opts.runtime.spawn_blocking(move || {
+                let _flight = flight;
+                let _ = transcripts.copy_details(&from, &to, &apps);
+            });
         }
         self.note_branch(&id, &source.id);
         if here {
@@ -7392,6 +7572,7 @@ impl Core {
             // Clearing leftovers is best-effort: the conversation is already gone and nothing reads these folders again.
             if !temporary {
                 self.forget_pictures(id);
+                self.forget_sent(id);
                 let _ = std::fs::remove_dir_all(self.scratch_of(id));
                 let _ = std::fs::remove_dir_all(self.opts.data_dir.join("attachments").join(id));
                 let _ = self.store.transcripts.remove_conversation(id);
@@ -8027,6 +8208,8 @@ mod tool_in_tests {
             kit_index_in_input: false,
             project_stacks: Vec::new(),
             kit_disabled_servers: Vec::new(),
+            computer: false,
+            computer_due: false,
             own_identity: None,
             group_files: None,
             group_context: None,
@@ -8066,6 +8249,7 @@ mod tool_in_tests {
             started: 0.0,
             served: true,
             steering: vec![],
+            given: vec![],
             held: None,
             unsaved_session: None,
         };
@@ -8111,7 +8295,7 @@ mod tool_in_tests {
         .unwrap();
         let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
         engine.with(|core| {
-            for (id, vendor) in [("a", Vendor::Claude), ("b", Vendor::Codex)] {
+            for (id, vendor) in [("a", Vendor::Claude), ("b", Vendor::Codex), ("c", Vendor::Claude), ("d", Vendor::Claude)] {
                 let sent = sent.clone();
                 core.live.insert(
                     id.into(),
@@ -8129,6 +8313,8 @@ mod tool_in_tests {
                         kit_index_in_input: false,
                         project_stacks: Vec::new(),
                         kit_disabled_servers: Vec::new(),
+                        computer: false,
+                        computer_due: false,
                         own_identity: None,
                         group_files: None,
                         group_context: None,
@@ -8168,6 +8354,7 @@ mod tool_in_tests {
                         started: 0.0,
                         served: true,
                         steering: vec![],
+                        given: vec![],
                         held: None,
                         unsaved_session: None,
                     },
@@ -8231,6 +8418,22 @@ mod tool_in_tests {
                 assert!(!core.live.contains_key(id), "the last background completion refreshes retirement without another turn");
                 assert!(matches!(received.try_recv(), Ok((owner, crate::events::SessionCommand::Close)) if owner == id));
             }
+        });
+        // Stopping a reply that can operate the computer ends its session, and the server with it.
+        engine.with(|core| {
+            let live = core.live.get_mut("c").unwrap();
+            live.turn = Some("reply".into());
+            live.computer = true;
+        });
+        engine.interrupt("c");
+        let sent: Vec<_> = std::iter::from_fn(|| received.try_recv().ok()).collect();
+        assert!(sent.iter().any(|(id, command)| *id == "c" && matches!(command, crate::events::SessionCommand::Close)));
+        engine.with(|core| assert!(!core.live.contains_key("c")));
+        // Switched off (here: not installed at all), every session holding it loses it at once, reply or not.
+        engine.with(|core| {
+            core.live.get_mut("d").unwrap().computer = true;
+            core.computer_revoke();
+            assert!(!core.live.contains_key("d"));
         });
     }
 

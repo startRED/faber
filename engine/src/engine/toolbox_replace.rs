@@ -69,6 +69,10 @@ impl Core {
             Ok(item) => item,
             Err(text) => return self.answer_toolbox(conv, sid, &call, false, text.into()),
         };
+        // An update or a repair puts its program in place again: the person's alone, like installing it.
+        if crate::tools::runtime::computer(item) {
+            return self.answer_toolbox(conv, sid, &call, false, api::PERSON_ONLY.into());
+        }
         let (store, missing) = (self.catalog_store(), self.node_missing);
         let (me, conv, turn) = (self.me.clone(), conv.to_string(), self.live.get(conv).and_then(|l| l.turn.clone()).unwrap_or_default());
         let checked = self.opts.runtime.spawn_blocking(move || {

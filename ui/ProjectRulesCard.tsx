@@ -41,7 +41,7 @@ export function ProjectRulesCard(props: { projectId?: string; conversationId?: s
         <p>{t(found().revision ? 'projectRules.ask' : 'projectRules.refused')}</p>
         <ul><For each={found().files}>{(file) => (
           <li>
-            <Show when={inside(file)} fallback={<code>{file}</code>}>
+            <Show when={inside(file)} fallback={file.startsWith('main:') ? <><code>{file.slice('main:'.length)}</code> {t('projectRules.main')}</> : <code>{file}</code>}>
               <button type="button" class="trust-file" data-action="read-project-file" onClick={() => open(file)}><code>{file}</code></button>
             </Show>
           </li>

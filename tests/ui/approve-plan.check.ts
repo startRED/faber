@@ -198,3 +198,59 @@ check('approve-plan: a later permission choice refuses approval on the card and 
     deepEqual(calls, ['dontAsk', undefined]);
   } finally { dispose(); root.remove(); api.approvePlan = original; }
 });
+
+check('approve-plan: a plan the person edits goes with the approval, one left alone does not', async () => {
+  const original = api.approvePlan;
+  const calls: (string | undefined)[] = [];
+  api.approvePlan = async (_id, _turn, _request, _mode, plan) => { calls.push(plan); };
+  const root = document.createElement('div');
+  document.body.append(root);
+  const dispose = render(() => createComponent(PlanCard, {
+    conversationId: 'conversation', turnId: 'turn', permission: { requestId: 'request', tool: 'ExitPlanMode', input: { plan: '1. Look.', shown: true } },
+  }), root);
+  try {
+    equal(root.querySelector('.md'), null, 'the reply already shows this plan');
+    const edit = root.querySelector<HTMLButtonElement>('.plan-change')!;
+    edit.click();
+    const area = root.querySelector<HTMLTextAreaElement>('.plan-edit')!;
+    equal(area.value, '1. Look.');
+    area.value = '1. Only look.';
+    area.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    ok(root.querySelector('.plan-yours'));
+    root.querySelector<HTMLButtonElement>('.primary')!.click();
+    await Promise.resolve(); await Promise.resolve();
+    edit.click();
+    root.querySelector<HTMLButtonElement>('.primary')!.click();
+    await Promise.resolve();
+    deepEqual(calls, ['1. Only look.', undefined]);
+  } finally {
+    dispose(); root.remove(); api.approvePlan = original;
+  }
+});
+
+check('approve-plan: the two cards of one plan share the edit, which outlives the screen', async () => {
+  const original = api.approvePlan;
+  const calls: (string | undefined)[] = [];
+  api.approvePlan = async (_id, _turn, _request, _mode, plan) => { calls.push(plan); };
+  const root = document.createElement('div');
+  document.body.append(root);
+  const card = () => createComponent(PlanCard, {
+    conversationId: 'shared', turnId: 'turn', permission: { requestId: 'request', tool: 'ExitPlanMode', input: { plan: '1. Look.' } },
+  });
+  let dispose = render(() => [card(), card()], root);
+  try {
+    root.querySelector<HTMLButtonElement>('.plan-change')!.click();
+    const area = root.querySelector<HTMLTextAreaElement>('.plan-edit')!;
+    area.value = '1. Only look.';
+    area.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    deepEqual([...root.querySelectorAll<HTMLTextAreaElement>('.plan-edit')].map((a) => a.value), ['1. Only look.', '1. Only look.']);
+    dispose();
+    dispose = render(() => card(), root);
+    equal(root.querySelector<HTMLTextAreaElement>('.plan-edit')!.value, '1. Only look.');
+    root.querySelector<HTMLButtonElement>('.primary')!.click();
+    await Promise.resolve(); await Promise.resolve();
+    deepEqual(calls, ['1. Only look.']);
+  } finally {
+    dispose(); root.remove(); api.approvePlan = original;
+  }
+});

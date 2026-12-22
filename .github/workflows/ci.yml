@@ -232,7 +232,7 @@ jobs:
               if grep -q '^rust=true$' <<<"$mac_scope"; then part+=' rust'; fi
               if grep -q '^ui=true$' <<<"$mac_scope"; then part+=' ui'; fi
             fi
-            entries+=("{\"os\":\"macos-latest\",\"part\":\"$part\",\"cache\":\"lints-ui\"}")
+            entries+=("{\"os\":\"macos-15\",\"part\":\"$part\",\"cache\":\"lints-ui\"}")
           fi
           if [ "$rust" = true ]; then
             entries+=('{"os":"windows-latest","part":"rust","cache":"rust"}')
@@ -450,7 +450,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, cache: lints }
-          - { os: macos-latest, cache: lints-ui }
+          - { os: macos-15, cache: lints-ui }
           - { os: windows-latest, cache: app }
     runs-on: ${{ matrix.os }}
     steps:

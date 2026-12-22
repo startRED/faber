@@ -307,6 +307,8 @@ mod tests {
                     kit_index_in_input: false,
                     project_stacks: Vec::new(),
                     kit_disabled_servers: Vec::new(),
+                    computer: false,
+                    computer_due: false,
                     own_identity: None,
                     group_files: None,
                     group_context: None,
@@ -345,6 +347,7 @@ mod tests {
                     served: false,
                     unsaved_session: None,
                     steering: vec![],
+                    given: vec![],
                     held: None,
                 },
             );

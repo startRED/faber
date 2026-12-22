@@ -312,7 +312,7 @@ pub fn inventory(data: &Path, home: Option<&Path>, project: Option<&Path>) -> Ve
                     name: item.id.clone(),
                     kind: if store.plugin_definition(&item.id).is_some() {
                         "plugin"
-                    } else if item.server.is_some() {
+                    } else if item.serves() {
                         "server"
                     } else {
                         "skill"

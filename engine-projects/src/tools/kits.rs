@@ -291,7 +291,12 @@ impl Delivery {
             let names = |path: &Path| {
                 super::entries(path).map(|entries| entries.into_iter().map(|entry| entry.file_name()).collect::<BTreeSet<_>>())
             };
-            let expected_skills = text.items.iter().filter(|item| item.server.is_none()).map(|item| item.id.clone().into()).collect();
+            let expected_skills = text
+                .items
+                .iter()
+                .filter(|item| item.server.is_none() && !super::runtime::computer(item))
+                .map(|item| item.id.clone().into())
+                .collect();
             let manifest = root.join(".claude-plugin");
             if !plain(root)
                 || !native_intact
@@ -314,7 +319,7 @@ impl Delivery {
             }
         }
         for item in &text.items {
-            let used = if item.server.is_some() {
+            let used = if item.serves() {
                 self.servers.iter().any(|server| server.name == format!("faber-{}", item.id))
             } else {
                 (vendor == Vendor::Claude && self.plugin.is_some())
@@ -341,6 +346,9 @@ impl Delivery {
                 });
             let actual = if !runtime_intact {
                 Ok(String::new())
+            } else if super::runtime::computer(item) {
+                // Not copied into the snapshot: it starts from the store's environment, checked just above.
+                Ok(item.digest.clone())
             } else if [root.clone(), path.parent().unwrap_or(root).to_path_buf(), path.clone()]
                 .iter()
                 .all(|path| std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir()))
@@ -365,7 +373,7 @@ impl Delivery {
             if let Some(ids) = checked.skill_ids.as_mut() {
                 ids.retain(|id| id != &item.id);
             }
-            if item.server.is_none() {
+            if !item.serves() {
                 checked.plugin = None;
             }
         }
@@ -774,15 +782,20 @@ impl Store {
         let always = |item: &Item| data.selection.always.contains(&item.id);
         let score_item = |item: &Item| {
             let delegated = requested_skills.is_some_and(|ids| ids.contains(&item.id));
-            u32::from(always(item)) * 50 + u32::from(named(request, item)) * 100 + u32::from(delegated) * 200
+            // Switching computer control on is the person's choice to load it: nobody has to name it or pin it.
+            u32::from(always(item) || super::runtime::computer(item)) * 50
+                + u32::from(named(request, item)) * 100
+                + u32::from(delegated) * 200
         };
         // A pin or a name is the person's own word: it loads whatever the project's stack says. Chat has no stack at all.
         let on_stack =
             |item: &Item| always(item) || named(request, item) || item_stack(&item.id).is_none_or(|stack| stacks.contains(stack));
-        let job_ok = |item: &Item| item.server.is_some() || job_filter.is_none_or(|job| job_allows_skill(job, item));
+        let job_ok = |item: &Item| item.serves() || job_filter.is_none_or(|job| job_allows_skill(job, item));
+        // A job that only reads, reviews or advises never operates the computer.
         let in_scope = |item: &Item| match requested_skills {
+            _ if super::runtime::computer(item) && job_filter.is_some() => false,
             Some(ids) => ids.contains(&item.id) && job_ok(item),
-            None => item.server.is_some() || (always(item) && job_filter.is_none()) || job_ok(item),
+            None => item.serves() || (always(item) && job_filter.is_none()) || job_ok(item),
         };
         let enabled = |item: &&Item| {
             data.installed.contains_key(&item.id)
@@ -813,7 +826,7 @@ impl Store {
             enabled(item)
                 && in_scope(item)
                 && self.resource_catalog().iter().any(|trusted| trusted == *item)
-                && (item.server.is_none() || entry.delivery.servers.iter().any(|server| server.name == format!("faber-{}", item.id)))
+                && (!item.serves() || entry.delivery.servers.iter().any(|server| server.name == format!("faber-{}", item.id)))
         };
         // A plugin exposes all descriptions, so stale snapshots cannot be partly filtered for Claude.
         if entry.items.iter().any(|item| {
@@ -834,14 +847,23 @@ impl Store {
         let mut items: Vec<_> = entry.items.iter().filter(|item| scores.contains_key(&item.id)).collect();
         items.sort_by_key(|item| (!always(item), Reverse(scores[&item.id]), &item.id));
         let discovery_ids: Vec<_> =
-            entry.items.iter().filter(current).filter(|item| item.server.is_none() && on_stack(item)).map(|item| item.id.clone()).collect();
-        let runtime_ids: Vec<_> =
-            entry.items.iter().filter(current).filter(|item| item.runtime.is_some()).map(|item| item.id.clone()).collect();
+            entry.items.iter().filter(current).filter(|item| !item.serves() && on_stack(item)).map(|item| item.id.clone()).collect();
+        let runtime_ids: Vec<_> = entry
+            .items
+            .iter()
+            .filter(current)
+            .filter(|item| item.runtime.is_some() && !item.serves())
+            .map(|item| item.id.clone())
+            .collect();
         let mut remaining = CONTEXT_BUDGET.saturating_sub(256);
         let mut count = 0;
         let should_inline = |item: &Item| area == Area::Chat || always(item) || item.runtime.is_some();
         items.retain(|item| {
-            if item.runtime.is_some() {
+            // The person switched it on: pins and a full budget never push it out unsaid.
+            if super::runtime::computer(item) {
+                return true;
+            }
+            if item.runtime.is_some() && !item.serves() {
                 let cost = entry.texts.get(&item.id).map_or(usize::MAX, |text| text.0.len());
                 if cost > remaining {
                     return false;
@@ -849,7 +871,7 @@ impl Store {
                 remaining -= cost;
                 return true;
             }
-            let cost = if item.server.is_some() {
+            let cost = if item.serves() {
                 SERVER_COST
             } else if should_inline(item) {
                 entry.texts.get(&item.id).map_or(usize::MAX, |text| text.0.len())
@@ -872,14 +894,9 @@ impl Store {
             delivery.plugin = None;
         }
         let description_items: Vec<_> = if vendor == Vendor::Claude && !filtered {
-            entry
-                .items
-                .iter()
-                .filter(current)
-                .filter(|item| item.server.is_none() && (item.runtime.is_none() || items.contains(item)))
-                .collect()
+            entry.items.iter().filter(current).filter(|item| !item.serves() && (item.runtime.is_none() || items.contains(item))).collect()
         } else {
-            items.iter().copied().filter(|item| item.server.is_none()).collect()
+            items.iter().copied().filter(|item| !item.serves()).collect()
         };
         delivery.skill_ids = Some(description_items.iter().map(|item| item.id.clone()).collect());
         if delivery.skill_ids.as_ref().is_none_or(Vec::is_empty)
@@ -900,7 +917,7 @@ impl Store {
             profiles: entry.profiles.clone(),
             chat: area == Area::Chat,
             project: area == Area::Project,
-            inline_ids: items.iter().filter(|item| item.server.is_none() && should_inline(item)).map(|item| item.id.clone()).collect(),
+            inline_ids: items.iter().filter(|item| !item.serves() && should_inline(item)).map(|item| item.id.clone()).collect(),
             active_stacks: stacks.iter().map(|stack| (*stack).to_owned()).collect(),
             always_ids: data.selection.always.iter().cloned().collect(),
             runtime_ids,
@@ -989,7 +1006,7 @@ impl Store {
     }
 
     pub fn catalog_server_ids(&self, ids: &[String]) -> Vec<String> {
-        self.resource_catalog().iter().filter(|item| item.server.is_some() && ids.contains(&item.id)).map(|item| item.id.clone()).collect()
+        self.resource_catalog().iter().filter(|item| item.serves() && ids.contains(&item.id)).map(|item| item.id.clone()).collect()
     }
 
     /// Current trusted server metadata also detects revocation when no snapshot is ready yet.
@@ -1000,7 +1017,7 @@ impl Store {
                 .resource_catalog()
                 .iter()
                 .filter(|item| {
-                    item.server.is_some()
+                    item.serves()
                         && ids.contains(&item.id)
                         && data.installed.contains_key(&item.id)
                         && !data.selection.disabled.contains(&item.id)
@@ -1031,7 +1048,7 @@ impl Store {
             delivery.catalog_ready = false;
             return false;
         }
-        let servers: Vec<_> = self.resource_catalog().iter().filter(|item| item.server.is_some() && ids.contains(&item.id)).collect();
+        let servers: Vec<_> = self.resource_catalog().iter().filter(|item| item.serves() && ids.contains(&item.id)).collect();
         if !servers.iter().all(|item| {
             data.installed.contains_key(&item.id)
                 && !data.selection.disabled.contains(&item.id)
@@ -1046,6 +1063,13 @@ impl Store {
         let Some(root) = entry.delivery.lease.as_ref().map(|lease| &lease.root) else { return false };
         for item in &servers {
             // Retained native servers were not selected for this task, so they need their own last-boundary check.
+            if super::runtime::computer(item) {
+                if !super::runtime::verify_cached(&self.dir(item), item) {
+                    self.mark_failed_items(std::slice::from_ref(&item.id));
+                    return false;
+                }
+                continue;
+            }
             let path = root.join("servers").join(&item.id);
             let actual = if [root.clone(), root.join("servers"), path.clone()]
                 .iter()
@@ -1194,11 +1218,14 @@ impl Store {
                 checked.retain(|item| item.id != id);
             }
         };
-        let result = snapshot.and_then(|delivery| {
+        let result = snapshot.and_then(|mut delivery| {
+            delivery.servers.extend(
+                checked.iter().filter(|item| super::runtime::computer(item)).map(|item| super::runtime::launch(item, &self.dir(item))),
+            );
             let mut texts = BTreeMap::new();
             let mut profiles = BTreeMap::new();
             if let Some(root) = &delivery.skills {
-                for item in checked.iter().filter(|item| item.server.is_none()) {
+                for item in checked.iter().filter(|item| !item.serves()) {
                     let bytes = small_file(&root.join(&item.id).join("SKILL.md"))
                         .ok_or_else(|| io::Error::other("Unreadable catalog instructions"))?;
                     let body = std::str::from_utf8(&bytes).map_err(io::Error::other)?;
@@ -1512,7 +1539,9 @@ impl Store {
                 return Err(io::Error::other("Not a plain catalog store folder"));
             }
         }
-        let mut picked = picked.to_vec();
+        // Computer control runs from the store's own checked environment: no copy of it enters the snapshot. The snapshot
+        // is still made when nothing else is on, since a launch keeps only what a leased one holds.
+        let mut picked: Vec<_> = picked.iter().copied().filter(|item| !super::runtime::computer(item)).collect();
         picked.sort_by(|a, b| a.id.cmp(&b.id));
         let state =
             serde_json::to_vec(&SnapshotState { items: picked.iter().map(|item| (*item).clone()).collect(), plugins: plugins.to_vec() })
@@ -1637,7 +1666,7 @@ impl Store {
 }
 
 fn server_key(items: &[&Item]) -> String {
-    let mut servers: Vec<_> = items.iter().filter(|item| item.server.is_some()).copied().collect();
+    let mut servers: Vec<_> = items.iter().filter(|item| item.serves()).copied().collect();
     if servers.is_empty() {
         return "servers:none".into();
     }
@@ -1785,7 +1814,7 @@ fn snapshot_intact(root: &Path, picked: &[&Item], state: &[u8]) -> bool {
 fn eligible(item: &Item, area: Area, permissions: Permissions, disabled_servers: &[String]) -> bool {
     permissions != Permissions::Isolated
         && !disabled_servers.iter().any(|name| name == &item.id || name == &format!("faber-{}", item.id))
-        && (item.server.is_none() || (permissions == Permissions::FullAccess && (area == Area::Project || item.chat_safe)))
+        && (!item.serves() || (permissions == Permissions::FullAccess && (area == Area::Project || item.chat_safe)))
 }
 
 fn copy_checked(source: &Path, dest: &Path, remaining: &mut u64, hardlinks: bool) -> io::Result<()> {
@@ -1962,6 +1991,59 @@ mod tests {
             let named = kit.project_skill_descriptions(Vendor::Codex).unwrap();
             assert_eq!(named, index, "naming a runtime never changes the cached index bytes");
             assert!(index.len() <= COMPACT_INDEX_BUDGET);
+        }
+    }
+
+    #[test]
+    fn computer_control_is_a_server_of_full_access_projects_only() {
+        use crate::model::{Area, Permissions, Vendor};
+        // Alone, it has no skills beside it; with another item, the snapshot and the plugin hold that one only.
+        for with_audio in [false, true] {
+            let temp = tempfile::tempdir().unwrap();
+            let source = temp.path().join("download");
+            std::fs::write(&source, b"pinned").unwrap();
+            // A file runtime stands in for the Python environment (under its own id, which has no bundle): what a session
+            // gets is decided the same way, by the capability.
+            let mut item = super::super::runtime::fixture("computer-fixture", b"pinned", None);
+            let runtime = item.runtime.as_mut().unwrap();
+            (runtime.capability, runtime.python) = ("computer".into(), Some("3.14.7".into()));
+            super::super::runtime::redigest(&mut item);
+            let audio = super::super::runtime::fixture("local-audio", b"pinned", None);
+            let store = super::Store::with_catalog(temp.path(), vec![item.clone(), audio.clone()]);
+            store.install_from(&item, &source).unwrap();
+            if with_audio {
+                store.install_from(&audio, &source).unwrap();
+            }
+            let name = format!("faber-{}", item.id);
+            // Nobody names or pins it: switching it on is what loads it.
+            let (kit, report) = store.kit("Rename the report", None, Area::Project, Permissions::FullAccess, &[]);
+            assert_eq!(report.ids, vec![item.id.clone()]);
+            let (checked, damaged, _) = kit.verified_for_launch(Vendor::Codex);
+            assert!(damaged.is_empty(), "{damaged:?}");
+            assert!(checked.servers.iter().any(|server| server.name == name), "{:?}", checked.servers);
+            assert!(
+                checked.project_skill_descriptions(Vendor::Codex).is_none_or(|index| !index.contains(&item.id)),
+                "it is a server, not an audio runtime in the index"
+            );
+            for (area, permissions) in
+                [(Area::Chat, Permissions::FullAccess), (Area::Project, Permissions::Ask), (Area::Chat, Permissions::Ask)]
+            {
+                let (kit, report) = store.kit("Use @computer-fixture", None, area, permissions, &[]);
+                assert!(report.ids.is_empty() && kit.verified_for_launch(Vendor::Codex).0.servers.is_empty(), "{area:?} {permissions:?}");
+            }
+            let (kit, _) = store.kit("Rename the report", None, Area::Project, Permissions::FullAccess, std::slice::from_ref(&name));
+            assert!(kit.servers.is_empty(), "switched off for the project");
+            // It has no folder in the snapshot, so the other items' plugin for Claude Code must still pass its own check.
+            let (kit, _) = store.kit_for(Vendor::Claude, "Rename the report", None, Area::Project, Permissions::FullAccess, &[]);
+            let (claude, damaged, io_failed) = kit.verified_for_launch(Vendor::Claude);
+            assert!(damaged.is_empty() && !io_failed, "{damaged:?} {io_failed}");
+            assert!(claude.servers.iter().any(|server| server.name == name));
+            // A file changed after the install keeps it out of the next launch.
+            let (kit, _) = store.kit("Rename the report", None, Area::Project, Permissions::FullAccess, &[]);
+            std::fs::write(store.dir(&item).join("payload/audio.dat"), "changed").unwrap();
+            let (checked, damaged, _) = kit.verified_for_launch(Vendor::Codex);
+            assert_eq!(damaged, [item.id]);
+            assert!(checked.servers.is_empty());
         }
     }
 

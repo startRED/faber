@@ -38,7 +38,7 @@ under a reply for the plan, the team or the before and after pictures.
   words under the view as its own "Use this" button; only the person's click there adds them to what is typed, and
   nothing is sent. A frame cannot fill, focus or send anything by itself.
 - The keyboard stays the person's (`ui/frame-focus.ts`, every drawn page): a frame keeps the focus only after their press
-  on it or their Tab into it, else it goes back at once,
+  on it or their Tab into it (not a Tab the screen used itself, nor a chord), else it goes back at once,
   and a page that keeps taking it is shut out until it is drawn again. Inside the frame `focus()` works only while they act on it.
 - Height changes apply once per screen frame, and not at all while that reply waits for a permission or an answer, so
   the Allow and Deny buttons stay where they are. A frame that posts more than 60 messages in a second is let go: its

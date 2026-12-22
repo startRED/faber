@@ -11,6 +11,7 @@ import { showAgent } from './AgentChat.tsx';
 import { backgroundCalls, backgroundOf, createBackgroundCache, followedIn, indexed, referenceLines, prune, workStatus, type BackgroundWork, type ToolIndex } from './background.ts';
 import { LiveText } from './Background.tsx';
 import { PlanList, PlanNotice } from './Plan.tsx';
+import { SentList } from './Sent.tsx';
 import { PlanMap, type PlanComparison } from './PlanMap.tsx';
 import { PlanBeforeAfter } from './PlanBeforeAfter.tsx';
 
@@ -239,6 +240,9 @@ export function DetailsPane(props: {
       <Show when={cardText()}>{(text) => <section class="det-g"><details class="disclosure" data-testid="start-card" onToggle={(e) => setCardOpen(e.currentTarget.open)}>
         <summary>{t('details.startCard')}</summary>
         <Show when={cardOpen()}><p class="side-meta" style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '4px 12px' }}><span>{bytes(new TextEncoder().encode(text()).length)}</span><Show when={omitted(text(), 'more rule lines')}><span>{t('details.cardRules', { n: omitted(text(), 'more rule lines') })}</span></Show><Show when={omitted(text(), 'older decisions')}><span>{t('details.cardDecisions', { n: omitted(text(), 'older decisions') })}</span></Show><Show when={omitted(text(), 'more taste lines')}><span>{t('details.cardTaste', { n: omitted(text(), 'more taste lines') })}</span></Show></p><pre class="command-output" style={{ 'font-family': 'var(--font-mono)', padding: '8px', border: '1px solid var(--line)', 'border-radius': 'var(--r-xs)' }}>{text()}</pre></Show>
+      </details></section>}</Show>
+      <Show when={props.messages.findLast((m) => m.sent?.length)}>{(m) => <section class="det-g"><details class="disclosure" data-testid="sent-details">
+        <summary>{t('sent.title')}</summary><SentList conversationId={props.conversationId} parts={m().sent!} />
       </details></section>}</Show>
       <Show when={props.plan && (props.plan.steps.length || props.plan.contract || props.plan.parts?.length || props.plan.raisedBecause) ? props.plan : undefined}>
         {(plan) => <section class="det-g"><h3>{t('plan.label')}</h3>

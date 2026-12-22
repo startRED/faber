@@ -18,6 +18,7 @@ import {
 } from './api.ts';
 import { Asks, Parkeds } from './Ask.tsx';
 import { copyItem, openBesideItem, openMenu } from './contextmenu.ts';
+import { SentList } from './Sent.tsx';
 import { keep, kept, recoverQueuedDraft, release, useDraft } from './unsent.ts';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { ActorMark, StateGlyph, ToolGlyph, stateKind, toolKind } from './icons/kinds.tsx';
@@ -31,6 +32,7 @@ import { closingBlocker, ReplyChecks, ReplyWait } from './ReplyCards.tsx';
 import { PlanList, PlanNotice, WrapUpBox } from './Plan.tsx';
 import { LessonUnder, useLearn } from './Lesson.tsx';
 import { PlanMap, type PlanComparison } from './PlanMap.tsx';
+import { McpApp } from './McpApp.tsx';
 import { Asking, ShowViewPlace, Views } from './ShowView.tsx';
 import { foldViews, sameViews, viewTitles, withoutOldViews } from './view-places.ts';
 import { PlanBeforeAfter } from './PlanBeforeAfter.tsx';
@@ -725,6 +727,7 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   // The last folded run of steps, whose summary row opens onto what the conversation delivered.
   const lastSteps = createMemo(() => parts().findLastIndex((part) => part.kind === 'steps' && part.items.length > 1));
   const hasKit = () => !!(m().toolKit?.ids.length || m().toolKit?.suggested || m().toolKit?.error);
+  const [showSent, setShowSent] = createSignal(false);
   const kitLine = () => {
     const kit = m().toolKit;
     if (!kit) return '';
@@ -892,6 +895,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       ...(!working() && props.onBranchHere ? [{ id: 'branch', label: t('answer.branchHere'), run: () => props.onBranchHere!(m().id) }] : []),
       ...(!working() && props.onContinueSummary ? [{ id: 'continue-summary', label: t('requestWork.continue'), run: () => props.onContinueSummary!(m().id) }] : []),
       ...(canLearn() && !learn.busy() ? [{ id: 'learn', label: t('answer.learn'), run: () => void learn.learn() }] : []),
+      ...(m().sent?.length ? [{ id: 'sent', label: t('sent.title'), run: () => setShowSent((open) => !open) }] : []),
       // The thread's "details" line gives way to the closing card (board 4-11); the technical details stay one click away here.
       ...(props.last && props.area === 'project' ? [{ id: 'details', label: t('details.title'), run: () => showDetails(props.conversationId) }] : []),
     ], focus ?? link ?? undefined);
@@ -940,6 +944,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
           </Show>
         </div>
       </Show>
+      <Show when={showSent() && m().sent}>{(parts) => <SentList conversationId={props.conversationId} parts={parts()} />}</Show>
       <Show when={m().pace}>{(pace) => <p class="pace">{t(`reason.pace.${pace().kind}`, { vendor: vendorName(pace().vendor), other: m().vendor ? vendorName(m().vendor!) : t('model.auto') })}</p>}</Show>
       <Show when={m().mode}><p class="pace">{fromEngine(m().mode)}</p></Show>
       <QuotaCard id={props.conversationId} m={m()} usage={props.usage ?? []} />
@@ -1007,11 +1012,13 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
                 </Show>
               </Match>
               <Match when={viewTool()?.id} keyed>
-                {(_call) => <ShowViewPlace conversationId={props.conversationId} message={m()} tool={viewTool()!}
+                {(_call) => <Show when={!viewTool()!.app} fallback={<McpApp conversationId={props.conversationId} tool={viewTool()!} />}>
+                  <ShowViewPlace conversationId={props.conversationId} message={m()} tool={viewTool()!}
                   source={(source) => <SourceView source={source} conversationId={props.conversationId} messageId={m().id} messages={props.messages ?? [m()]}
                     plan={props.plan} requestAt={requestAt()} running={working()} now={planNow()} names={props.conversationNames}
                     onOpen={props.onOpenConversation} onCompare={props.onPlanComparison}
-                    conversations={props.conversations} live={props.running} onOpenChild={props.onOpenChild} />} />}
+                    conversations={props.conversations} live={props.running} onOpenChild={props.onOpenChild} />} />
+                </Show>}
               </Match>
               <Match when={step()}>
                 {/* A run of helpers is one step of the work with a table under it (board 4-12): how many run and how many are done,
@@ -1341,7 +1348,7 @@ const empty = (m: Message) =>
 
 // A message written while an answer was running. The person can take it back until it is sent; one already handed to the
 // running answer (`sending`) cannot be and says so, with no buttons, and one that waits can be sent by hand.
-function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedTurn; busy: boolean; streaming?: boolean; helpers?: number; stepRunning?: boolean; onRecovered?: (id: string, text: string) => void; onError?: (err: unknown) => void }) {
+function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedTurn; busy: boolean; streaming?: boolean; helpers?: number; stepRunning?: boolean; place?: number; places?: number; onRecovered?: (id: string, text: string) => void; onError?: (err: unknown) => void }) {
   const editKey = `queued-edit.${props.conversationId}.${props.q.id}`;
   const [editing, setEditing] = createSignal<string | undefined>(props.temporary ? undefined : kept(editKey) || undefined);
   const [saving, setSaving] = createSignal(false);
@@ -1354,6 +1361,27 @@ function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedT
     setEditing(text);
     if (!props.temporary) keep(editKey, text);
   };
+  // Where this message stands among the person's waiting ones (-1: Faber's own row, or one already on its way).
+  const place = () => props.place ?? -1;
+  const canUp = () => place() > 0;
+  const canDown = () => place() >= 0 && place() < (props.places ?? 0) - 1;
+  const named = () => props.q.text.length > 60 ? `${props.q.text.slice(0, 60)}…` : props.q.text;
+  let upButton: HTMLButtonElement | undefined;
+  let downButton: HTMLButtonElement | undefined;
+  let moving: 'up' | 'down' | undefined;
+  const [moved, setMoved] = createSignal('');
+  const move = (way: 'up' | 'down') => {
+    moving = way;
+    api.moveQueued(props.conversationId, props.q.id, way === 'up').catch((err) => { moving = undefined; props.onError?.(err); });
+  };
+  // Moving the row's node drops the keyboard's focus: it goes back to the same button, or the other one at an end.
+  createEffect(on(place, (at) => {
+    const way = moving;
+    if (!way) return;
+    moving = undefined;
+    setMoved(t('queue.moved', { n: at + 1, total: props.places ?? 0 }));
+    queueMicrotask(() => ((way === 'up' ? upButton : downButton)?.isConnected ? (way === 'up' ? upButton : downButton) : way === 'up' ? downButton : upButton)?.focus());
+  }, { defer: true }));
   // "Interrupt and send" while a reply runs: the reply stops where it is and this message is the next turn.
   const [cutting, setCutting] = createSignal(false);
   const [asking, setAsking] = createSignal(false);
@@ -1412,7 +1440,8 @@ function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedT
     <div class="mine queued">
       <div class="you queued" classList={{ editing: editing() !== undefined }}>
         <Strip images={props.q.images} files={props.q.attachments} />
-        <span class="queue-badge">{t(props.q.sending ? 'queue.handed' : props.q.held ? 'queue.held' : props.stepRunning ? 'queue.waitsStep' : 'queue.label')}</span>
+        <span class="sr-only" role="status">{moved()}</span>
+        <span class="queue-badge">{t(props.q.sending ? 'queue.handed' : props.q.held ? 'queue.held' : props.q.wake || !(props.busy || props.streaming) ? 'queue.label' : props.q.after ? 'queue.after' : props.stepRunning ? 'queue.waitsStep' : 'queue.asap')}</span>
         <Show
           when={editing() !== undefined}
           fallback={
@@ -1428,6 +1457,17 @@ function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedT
                   <button type="button" onClick={() => api.removeQueued(props.conversationId, props.q.id).catch((err) => props.onError?.(err))} aria-label={t('queue.removeLabel')}>
                     {t('queue.remove')}
                   </button>
+                  <Show when={(props.busy || props.streaming) && !props.q.held && !props.q.wake}>
+                    <button type="button" class="queue-when" onClick={() => api.timeQueued(props.conversationId, props.q.id, !props.q.after).catch((err) => props.onError?.(err))}>
+                      {t(props.q.after ? 'queue.sendAsap' : 'queue.sendAfter')}
+                    </button>
+                  </Show>
+                  <Show when={canUp()}>
+                    <button type="button" class="queue-up" ref={(el) => (upButton = el)} aria-label={t('queue.upLabel', { message: named() })} title={t('queue.up')} onClick={() => move('up')}><Icon name="down" small /></button>
+                  </Show>
+                  <Show when={canDown()}>
+                    <button type="button" class="queue-down" ref={(el) => (downButton = el)} aria-label={t('queue.downLabel', { message: named() })} title={t('queue.down')} onClick={() => move('down')}><Icon name="down" small /></button>
+                  </Show>
                   <Show when={!props.busy}>
                     <button type="button" onClick={() => api.sendQueued(props.conversationId, props.q.id).catch((err) => props.onError?.(err))} aria-label={t('queue.sendNowLabel')}>
                       {t('queue.sendNow')}
@@ -1655,7 +1695,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
         </Show>
         <DetailsLine conversationId={props.conversationId} messages={props.messages} busy={props.busy} background={props.background} quiet={replyWorking()} />
       </Show>
-      <Show when={props.messages.at(-1)?.status === 'streaming' && props.queued?.some((q) => !q.sending && !q.held && !q.wake)}>
+      <Show when={props.messages.at(-1)?.status === 'streaming' && props.queued?.some((q) => !q.sending && !q.held && !q.after && !q.wake)}>
         <p class="note" role="status">{t('feedback.queued')}</p>
       </Show>
       <Show when={props.conversationId} keyed>{(conversationId) =>
@@ -1666,8 +1706,10 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
           const childReport = () => origin()?.why === 'wake.childDone';
           const reconnect = () => childReport() && props.noConnectedAccounts ? props.onOpenWaitAccounts : undefined;
           const restoreKey = `queue-action:${conversationId}:${id}`;
+          // The person's own waiting messages, which are the ones that can trade places.
+          const movable = () => (props.queued ?? []).filter((q) => !q.sending && !q.wake).map((q) => q.id);
           return <Show when={origin()} fallback={<Queued conversationId={conversationId} q={queued()}
-            temporary={props.temporary} busy={props.busy ?? false} streaming={props.messages.at(-1)?.status === 'streaming'} helpers={helpersAtWork(props.messages)} stepRunning={stepRunning()} onRecovered={props.onQueuedRecovered} onError={props.onError} />}>
+            temporary={props.temporary} busy={props.busy ?? false} streaming={props.messages.at(-1)?.status === 'streaming'} helpers={helpersAtWork(props.messages)} stepRunning={stepRunning()} place={movable().indexOf(id)} places={movable().length} onRecovered={props.onQueuedRecovered} onError={props.onError} />}>
             {(wake) => <p class="woke" classList={{ 'wait-attention': !!reconnect() && !queued().sending }}><Icon name="loop" small />
               <span>{childReport() ? t(queued().sending ? 'queue.handed' : 'wake.childQueued') : fromEngine(wakeKey(wake()))}</span>
               <Show when={!queued().sending && !props.busy && props.messages.at(-1)?.status !== 'streaming'}>

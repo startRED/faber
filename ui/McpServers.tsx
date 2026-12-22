@@ -2,6 +2,7 @@ import { createEffect, createResource, createSignal, For, onCleanup, Show } from
 import { createStore, reconcile } from 'solid-js/store';
 import { api, type McpServerList, type McpServerRow, type OwnServer, type OwnServerDraft, type Project } from './api.ts';
 import { Opt, Segmented, Toggle } from './controls.tsx';
+import { setAppsOff } from './McpApp.tsx';
 import { failureText, fromEngine, lang, t } from './i18n.ts';
 import type { Key } from './locales/en.ts';
 
@@ -113,6 +114,19 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
     }
   };
   createEffect(() => { projectId(); void read(); });
+  const [apps, setApps] = createSignal(true);
+  void api.state().then((state) => { if (!gone) setApps(state.settings.mcpApps !== false); }).catch(() => {});
+  const setMcpApps = async (on: boolean) => {
+    try {
+      await api.saveSettings({ mcpApps: on });
+      setAppsOff(!on);
+      if (!gone) setApps(on);
+      return true;
+    } catch (err) {
+      if (!gone) setError(failureText(err));
+      return false;
+    }
+  };
 
   const [editing, setEditing] = createSignal<{ edit: boolean }>();
   const [web, setWeb] = createSignal(false);
@@ -162,6 +176,7 @@ export function OwnServers(props: { projects: Project[]; projectId?: string; que
   );
   return (
     <section class="catalog-shelf" data-own-servers>
+      <Toggle id="set-mcp-apps" label={t('set.mcp.apps')} hint={t('set.mcp.appsHint')} checked={apps()} onChange={setMcpApps} />
       <h2>{t('set.mcp.own.title')}</h2>
       <Show when={props.projects.length && rows.all.length}><Opt id="set-mcp-own-project" label={t('set.mcp.project')} htmlFor="set-mcp-own-project-select">
         <select id="set-mcp-own-project-select" class="pill" value={projectId()} onChange={(event) => setSelected(event.currentTarget.value)}>

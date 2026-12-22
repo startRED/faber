@@ -477,6 +477,7 @@ impl Core {
             at: now(),
             sending: false,
             held: false,
+            after: false,
             wake: Some(Wake::of("wake.cleared")),
         });
         c.updated_at = now();
@@ -498,6 +499,9 @@ impl Core {
         self.revoke_replacement(conv);
         self.release_codex_preparation(conv);
         let live = self.live.remove(conv)?;
+        if live.computer {
+            self.computer_end_turn(conv);
+        }
         let command_wait_on_exit = self.rewind_retire(conv, &live);
         if let Some(c) = self.convs.get_mut(conv).filter(|c| c.compacting) {
             self.compacts.remove(conv);
@@ -641,6 +645,7 @@ impl Core {
                 at: now(),
                 sending: false,
                 held: false,
+                after: false,
                 wake: Some(Wake::of(why)),
             });
         }

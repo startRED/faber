@@ -20,7 +20,10 @@ impl Engine {
         self.with(|core| {
             let saved = core.store.own_servers().map_err(|fault| fault.key().to_string())?;
             let next = save(&saved, draft, edit, uuid::Uuid::new_v4().to_string())?;
-            core.store.save_own_servers(&next).map_err(|fault| fault.key().to_string())
+            core.store.save_own_servers(&next).map_err(|fault| fault.key().to_string())?;
+            // Drawn apps of a changed server are asked about again (`apps.rs`).
+            (core.emit)(AppEvent::Catalog);
+            Ok(())
         })
     }
 
@@ -31,6 +34,7 @@ impl Engine {
             let Some(at) = saved.iter().position(|server| server.name == name) else { return Ok(()) };
             let gone = saved.remove(at).full_name();
             core.store.save_own_servers(&saved).map_err(|fault| fault.key().to_string())?;
+            (core.emit)(AppEvent::Catalog);
             let mut projects = core.store.projects_checked().map_err(|fault| fault.key().to_string())?;
             let mut changed = false;
             for project in &mut projects {

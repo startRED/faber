@@ -43,6 +43,8 @@ export function timeline(m: Message, text: string): Part[] {
     // A thought "before step n" comes before the step with index n, so a step's order is 2n + 1 and a thought's is 2n.
     if (isAgentCall(tool)) events.push({ at, order: 2 * i + 1, agent: tool });
     else events.push({ at, order: 2 * i + 1, item: { kind: 'tool', tool, key: tool.id } });
+    // A tool's app sits right after its step.
+    if (tool.app) events.push({ at, order: 2 * i + 1.5, view: tool });
   });
   // Nested helpers share their top-level ancestor's place; their own work stays inside their row.
   const all = m.tools ?? [];
@@ -67,7 +69,7 @@ export function timeline(m: Message, text: string): Part[] {
   for (const event of events) {
     words(event.at);
     if (event.view) {
-      parts.push({ kind: 'view', tool: event.view, key: event.view.id });
+      parts.push({ kind: 'view', tool: event.view, key: event.view.app ? `app:${event.view.id}` : event.view.id });
       continue;
     }
     if (event.agent) {

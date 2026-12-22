@@ -174,6 +174,30 @@ check('show view: a frame the person neither pressed nor tabbed into does not ke
   } finally { view.close(); typing.remove(); }
 });
 
+check('show view: only a Tab that moves the focus lets a frame have the keyboard', async () => {
+  const typing = document.createElement('input');
+  typing.style.cssText = 'position:fixed;bottom:0;left:0';
+  typing.addEventListener('keydown', (event) => { if (!event.ctrlKey) event.preventDefault(); });
+  document.body.append(typing);
+  const view = mount([reply('a', [draw('1', 'tabs', '<input>')])]);
+  const tab = (extra: KeyboardEventInit = {}) => typing.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true, ...extra }));
+  try {
+    focusOn(typing);
+    await until(() => view.root.querySelector('.show-view-frame'), 'the view draws');
+    const frame = view.root.querySelector<HTMLIFrameElement>('.show-view-frame')!;
+    for (const [what, extra] of [['a Tab the box used', {}], ['a Ctrl+Tab', { ctrlKey: true }]] as const) {
+      tab(extra);
+      focusOn(frame);
+      await until(() => document.activeElement === typing, `${what} lets no frame in`);
+    }
+    // A Tab nobody used reaches the window: the frame it lands on keeps the focus.
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    focusOn(frame);
+    await new Promise((done) => setTimeout(done, 300));
+    equal(document.activeElement, frame, 'a real Tab into the frame still works');
+  } finally { view.close(); typing.remove(); }
+});
+
 check('show view: a page that keeps taking the keyboard is shut out', async () => {
   const typing = document.createElement('input');
   typing.style.cssText = 'position:fixed;bottom:0;left:0';

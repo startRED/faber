@@ -2,7 +2,8 @@
 
 use crate::claude::EventSink;
 use crate::events::{
-    CompactOutcome, Delivery, EngineEvent, IdleThreadRelease, MAX_FAILURE_SCAN_BYTES, Session, SessionCommand, TOOL_OUTPUT_CHARS, UserTurn,
+    AppRequest, CompactOutcome, Delivery, EngineEvent, IdleThreadRelease, MAX_FAILURE_SCAN_BYTES, Session, SessionCommand,
+    TOOL_OUTPUT_CHARS, UserTurn,
 };
 use crate::model::{Area, CliSession, Permissions, ReasoningSummary, ReplyStyle, Tuning, Vendor, WebSearch};
 use crate::persona::{PersonaInput, persona_with};
@@ -580,6 +581,65 @@ fn command_news(msg: &Value, pending_exit: bool) -> Vec<EngineEvent> {
     events
 }
 
+fn initialize_params(apps: bool) -> Value {
+    let mut params = json!({ "clientInfo": { "name": "faber", "title": "Faber", "version": "0.0.0" }, "capabilities": { "experimentalApi": true, "requestAttestation": false } });
+    if apps {
+        params["capabilities"]["extensions"] = json!({ "io.modelcontextprotocol/ui": { "mimeTypes": ["text/html;profile=mcp-app"] } });
+    }
+    params
+}
+
+/// The MCP App of a finished call: its tool's address and the server's whole result.
+fn app_event(item: &Value) -> Option<EngineEvent> {
+    let uri = item["mcpAppResourceUri"].as_str().or_else(|| item["mcpAppUi"]["resourceUri"].as_str())?;
+    let server = item["server"].as_str().filter(|server| *server != "faber")?;
+    if item["type"] != "mcpToolCall" || item["status"] == "declined" {
+        return None;
+    }
+    let result = match (&item["result"], item["error"]["message"].as_str()) {
+        (result @ Value::Object(_), _) => Some(result.clone()),
+        (_, Some(error)) => Some(json!({ "content": [{ "type": "text", "text": error }], "isError": true })),
+        _ => None,
+    };
+    Some(EngineEvent::App {
+        id: s(&item["id"]),
+        server: server.into(),
+        tool: s(&item["tool"]),
+        uri: uri.into(),
+        result: result.map(Box::new),
+    })
+}
+
+/// The app server's request for what an app's host asks, on the thread's own MCP client. None for a tool call: the app
+/// server's `mcpServer/tool/call` goes straight to the server, past the person's approval rules and hooks.
+fn app_request(thread: &str, request: &AppRequest) -> Option<(&'static str, Value)> {
+    Some(match request {
+        AppRequest::Tools { .. } => ("mcpServerStatus/list", json!({ "threadId": thread, "detail": "toolsAndAuthOnly", "limit": 100 })),
+        AppRequest::Read { server, uri } => ("mcpServer/resource/read", json!({ "threadId": thread, "server": server, "uri": uri })),
+        AppRequest::Call { .. } => return None,
+    })
+}
+
+fn app_answer(request: &AppRequest, message: &Value) -> Result<Value, String> {
+    if let Some(error) = message.get("error").filter(|error| !error.is_null()) {
+        return Err(error["message"].as_str().map_or_else(|| error.to_string(), String::from));
+    }
+    let result = &message["result"];
+    let AppRequest::Tools { server } = request else { return Ok(result.clone()) };
+    // ponytail: one page of 100 servers; follow `nextCursor` if anyone ever has more.
+    let found = result["data"].as_array().into_iter().flatten().find(|s| s["name"] == server.as_str());
+    let tools = found.and_then(|s| s["tools"].as_object()).ok_or("server not connected")?;
+    let tools: Vec<Value> = tools
+        .iter()
+        .map(|(name, tool)| {
+            let mut tool = tool.clone();
+            tool["name"] = name.as_str().into();
+            tool
+        })
+        .collect();
+    Ok(json!({ "tools": tools }))
+}
+
 /// What a successful MCP call returned: its text, and its structured data when the text does not already say it.
 fn mcp_result_text(item: &Value) -> Option<String> {
     let result = &item["result"];
@@ -850,7 +910,9 @@ fn parse_notification(msg: &Value, state: &mut CodexTurnState, pending_exit: boo
                 isolated_code
             };
             let parts = result_parts(item);
-            vec![EngineEvent::ToolResult(crate::events::ToolResult { id, ok, declined, exit_code, text, parts })]
+            let mut events = vec![EngineEvent::ToolResult(crate::events::ToolResult { id, ok, declined, exit_code, text, parts })];
+            events.extend(app_event(item));
+            events
         }
         "turn/started" => {
             state.plan = None;
@@ -933,10 +995,10 @@ fn parse_notification(msg: &Value, state: &mut CodexTurnState, pending_exit: boo
             let u = used.unwrap_or_default();
             let sub = state.subagents;
             let cost = state.priced.then(|| state.cost + state.subagents_cost.unwrap_or(0.0));
-            let approval = state.plan.take().filter(|_| status == "completed").map(|(id, _)| EngineEvent::Permission {
+            let approval = state.plan.take().filter(|_| status == "completed").map(|(id, plan)| EngineEvent::Permission {
                 request_id: format!("plan:{id}"),
                 tool: "ExitPlanMode".into(),
-                input: json!({}),
+                input: json!({ "plan": plan }),
             });
             // Why a turn that did not complete ended, from the turn's own status, as a key (rule 6); a generic one says the kind
             // of failure the turn's error names (`codexErrorInfo`, else its message).
@@ -1126,6 +1188,7 @@ enum Waiting {
         rows: Vec<crate::mcp_servers::Reported>,
         cursors: HashSet<String>,
     },
+    App(AppRequest, tokio::sync::oneshot::Sender<Result<Value, String>>),
     NativeStop(u64, String, String, String),
     NativeGone(u64, String, String, String, usize),
 }
@@ -1751,6 +1814,7 @@ pub struct CodexServer {
     opening: Arc<Mutex<()>>,
     tree: Option<proc::OwnedTree>,
     runtime: Handle,
+    apps: bool,
 }
 
 pub const SHARED_SERVICE_STOPPED: &str = "reason.sharedServiceStopped";
@@ -1794,8 +1858,9 @@ impl CodexServer {
         let tree = started.as_ref().ok().and_then(|p| p.contained.as_ref()).and_then(proc::Containment::owned_tree);
         let alive = Arc::new(AtomicBool::new(true));
         let opening = Arc::new(Mutex::new(()));
+        let apps = opts.tools.draws_apps;
         runtime.spawn(serve(started, opts, rx, alive.clone(), opening.clone()));
-        CodexServer { tx, next: Arc::new(AtomicU64::new(1)), alive, opening, tree, runtime }
+        CodexServer { tx, next: Arc::new(AtomicU64::new(1)), alive, opening, tree, runtime, apps }
     }
 
     pub fn owned_tree(&self) -> Option<proc::OwnedTree> {
@@ -1867,6 +1932,10 @@ impl CodexServer {
         let server = self.tx.clone();
         let session = Session::from_fn(move |cmd| drop(server.send(ServerCommand::Session(key, cmd)))).with_tree(self.tree.clone());
         if let Some(identity) = session_identity { session.with_identity(identity) } else { session }
+    }
+
+    pub fn apps(&self) -> bool {
+        self.apps
     }
 
     /// The catalog's tools as the store sees them now (`crate::tools`): a store that could not be made clean takes them away
@@ -1958,6 +2027,13 @@ pub fn redact_sink(sink: EventSink, token: String) -> EventSink {
                     redact_part(part, &token);
                 }
                 original(EngineEvent::ToolResult(result));
+            }
+            EngineEvent::App { id, server, tool, mut uri, mut result } => {
+                uri = uri.replace(&token, "[redacted]");
+                if let Some(result) = &mut result {
+                    redact_value(result, &token);
+                }
+                original(EngineEvent::App { id, server, tool, uri, result });
             }
             EngineEvent::HelperDone { id, ok, text } => {
                 if let Some(words) = pending.2.remove(&format!("child:{id}")).filter(|words| !words.is_empty()) {
@@ -2103,6 +2179,7 @@ async fn serve(
     alive: Arc<AtomicBool>,
     opening: Arc<Mutex<()>>,
 ) {
+    let draws_apps = opts.tools.draws_apps;
     let mut rx = rx;
     let area = opts.area;
     let mut p = match started {
@@ -2391,7 +2468,7 @@ async fn serve(
         }};
     }
 
-    let init = json!({ "clientInfo": { "name": "faber", "title": "Faber", "version": "0.0.0" }, "capabilities": { "experimentalApi": true, "requestAttestation": false } });
+    let init = initialize_params(draws_apps);
     request!("initialize", init, Waiting::Initialize);
 
     let mut native_poll_at = None;
@@ -3013,6 +3090,10 @@ async fn serve(
                             }
                             continue;
                         }
+                        if let Waiting::App(request, reply) = kind {
+                            let _ = reply.send(app_answer(&request, &msg));
+                            continue;
+                        }
                         if let Waiting::McpStatus { thread, reply, mut rows, mut cursors } = kind {
                             if reply.is_closed() { continue; }
                             let result = &msg["result"];
@@ -3131,7 +3212,7 @@ async fn serve(
                                 Waiting::Other(key, m) => (vec![key], m, false),
                                 Waiting::TurnStart(_) => unreachable!("handled above"),
                                 Waiting::Steer(..) => unreachable!("handled above"),
-                                Waiting::McpStatus { .. } => unreachable!("handled above"),
+                                Waiting::McpStatus { .. } | Waiting::App(..) => unreachable!("handled above"),
                                 Waiting::Unsubscribe(..) => unreachable!("handled above"),
                                 Waiting::Release(..) => unreachable!("handled above"),
                                 Waiting::Goal(..) => unreachable!("handled above"),
@@ -3306,7 +3387,7 @@ async fn serve(
                             }
                             // Accepted: the message is in the turn once Codex reports it as a user message (`Injected`).
                             Waiting::Steer(..) | Waiting::Other(..) => {}
-                            Waiting::McpStatus { .. } => unreachable!("handled above"),
+                            Waiting::McpStatus { .. } | Waiting::App(..) => unreachable!("handled above"),
                         }
                     }
                     // A request from Codex: approvals reach the user; anything else is declined politely.
@@ -3886,6 +3967,16 @@ async fn serve(
                                 Err(e) if e.torn => break,
                                 Err(_) => release.retry(),
                             }
+                        }
+                    }
+                    SessionCommand::Apps { request, reply } => {
+                        waiting.retain(|_, pending| !matches!(pending, Waiting::App(_, reply) if reply.is_closed()));
+                        let thread = threads.get(&key).filter(|t| draws_apps && !t.closing && !t.blocked).and_then(|t| t.id.clone());
+                        // Refused outright when nothing is sent, so it never reads as a call of unknown result.
+                        if let Some((method, params)) = thread.and_then(|thread| app_request(&thread, &request)) {
+                            request!(method, params, Waiting::App(request, reply));
+                        } else {
+                            let _ = reply.send(Err("The tool did not run: it cannot be run from an app here.".into()));
                         }
                     }
                     SessionCommand::McpStatus { reply } => {
@@ -6565,5 +6656,50 @@ mod tool_result_tests {
                 "{tool} {trailing:?}: {events:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod app_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_server_that_may_draw_apps_hears_the_extension() {
+        assert!(initialize_params(false)["capabilities"]["extensions"].is_null());
+        let types = &initialize_params(true)["capabilities"]["extensions"]["io.modelcontextprotocol/ui"]["mimeTypes"];
+        assert_eq!(types, &json!(["text/html;profile=mcp-app"]));
+    }
+
+    #[test]
+    fn a_finished_mcp_call_with_an_app_keeps_the_whole_result() {
+        let item = json!({ "type": "mcpToolCall", "id": "c", "server": "own-maps", "tool": "show", "status": "completed",
+            "mcpAppResourceUri": "ui://maps/show", "result": { "content": [], "structuredContent": { "n": 1 }, "_meta": { "k": 1 } } });
+        let events =
+            parse_notification(&json!({ "method": "item/completed", "params": { "item": item } }), &mut CodexTurnState::default(), false);
+        let [EngineEvent::ToolResult(_), EngineEvent::App { server, uri, result: Some(result), .. }] = &events[..] else {
+            panic!("{events:?}")
+        };
+        assert_eq!((server.as_str(), uri.as_str()), ("own-maps", "ui://maps/show"));
+        assert_eq!(**result, item["result"]);
+        let mut declined = item.clone();
+        declined["status"] = "declined".into();
+        assert!(app_event(&declined).is_none());
+        let mut plain = item;
+        plain["mcpAppResourceUri"] = Value::Null;
+        assert!(app_event(&plain).is_none());
+    }
+
+    #[test]
+    fn the_hosts_requests_are_the_app_servers_own() {
+        let tools = AppRequest::Tools { server: "own-maps".into() };
+        assert_eq!(app_request("t", &tools).unwrap().0, "mcpServerStatus/list");
+        let answer = json!({ "result": { "data": [{ "name": "own-maps", "tools": { "add": { "_meta": {} } } }] } });
+        assert_eq!(app_answer(&tools, &answer).unwrap()["tools"][0]["name"], "add");
+        let call = AppRequest::Call { server: "own-maps".into(), tool: "add".into(), arguments: json!({}) };
+        assert!(app_request("t", &call).is_none(), "its call would skip the person's rules");
+        let read = AppRequest::Read { server: "own-maps".into(), uri: "ui://a".into() };
+        let (method, params) = app_request("t", &read).unwrap();
+        assert_eq!((method, &params["threadId"], &params["server"]), ("mcpServer/resource/read", &json!("t"), &json!("own-maps")));
+        assert!(app_answer(&read, &json!({ "error": { "message": "no" } })).is_err());
     }
 }

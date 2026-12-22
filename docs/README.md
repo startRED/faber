@@ -41,6 +41,8 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [product/growth.md](product/growth.md) | How Faber gets seen: why the first launch flopped, what spread in late 2026, the posts that fit Faber and what the product must make true first |
 | [design/app-control.md](design/app-control.md) | Named app targets, stable refs, hidden screens and preserved agent permissions |
 | [design/README.md](design/README.md) | Before any screen change: the design in short, rules for every screen, the first frame, the screen cards |
+| [design/mcp-apps.md](design/mcp-apps.md) | The interactive apps of MCP tool servers in a reply: who is told, what is kept, the frame and its policy, the bridge and what it asks the person |
+| [design/computer-control.md](design/computer-control.md) | Computer control: the card, where it works, what is pinned, what it is not |
 | [design/own-servers.md](design/own-servers.md) | The MCP servers the person adds: the form, where they reach, how their values are kept |
 | [design/looks.md](design/looks.md) | Themes, presets, colour, type, motion, the one grammar, idle cost, effects |
 | [design/scenes.md](design/scenes.md) | Static drawings for empty screens and first run |

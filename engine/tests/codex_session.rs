@@ -5360,6 +5360,7 @@ fn tools(skills: Option<&str>) -> faber_engine::tools::Delivery {
         own: Default::default(),
         codex_instructions: Default::default(),
         own_config: Default::default(),
+        draws_apps: false,
         skills: skills.map(Into::into),
         skill_ids: None,
         servers: vec![faber_engine::tools::Launch {

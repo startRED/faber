@@ -133,7 +133,7 @@ check('steer: thread renders queued turns with badge and remove/sendNow actions'
     ok(queuedEl, 'queued turn is rendered');
     const badge = queuedEl.querySelector('.queue-badge')!;
     ok(badge, 'queue badge is present');
-    equal(badge.textContent, t('queue.label'), 'badge shows localized label');
+    equal(badge.textContent, t('queue.asap'), 'the badge says when it goes');
     ok(queuedEl.textContent?.includes('Queued turn test'), 'queued text is shown');
 
     // While busy: true, remove button is visible, but sendNow is not
@@ -183,7 +183,7 @@ check('steer: a message already handed to the running answer cannot be removed',
     const sendNow = (bubble: Element) => bubble.querySelector('button[aria-label="' + t('queue.sendNowLabel') + '"]');
     ok(remove(bubbles[0]), 'a message waiting for the next turn can be removed');
     ok(sendNow(bubbles[0]), 'and sent now');
-    equal(bubbles[0].querySelector('.queue-badge')?.textContent, t('queue.label'), 'it reads as queued');
+    equal(bubbles[0].querySelector('.queue-badge')?.textContent, t('queue.asap'), 'it reads as queued');
     equal(remove(bubbles[1]), null, 'a message already in the running turn cannot');
     equal(sendNow(bubbles[1]), null, 'nor offers a Send now that would do nothing');
     equal(bubbles[1].querySelector('.queue-badge')?.textContent, t('queue.handed'), 'it says it was sent, not queued');
@@ -334,7 +334,7 @@ check('steer: a message queued while a tool runs says it waits for the step to e
     equal(root.querySelector('.queue-badge')?.textContent, t('queue.waitsStep'), 'a running tool is named as the reason');
     setMessage({ ...message(), tools: [{ ...running, ok: true }] });
     await new Promise((resolve) => setTimeout(resolve, 30));
-    equal(root.querySelector('.queue-badge')?.textContent, t('queue.label'), 'between steps it is plainly queued');
+    equal(root.querySelector('.queue-badge')?.textContent, t('queue.asap'), 'between steps it goes as soon as the AI can take it');
   } finally {
     dispose();
     root.remove();

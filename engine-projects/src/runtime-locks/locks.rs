@@ -12,6 +12,7 @@ pub(super) fn get(name: &str) -> Option<&'static str> {
         "speechmos-windows.txt" => Some(include_str!("speechmos-windows.txt")),
         "utmosv2-linux.txt" => Some(include_str!("utmosv2-linux.txt")),
         "utmosv2-windows.txt" => Some(include_str!("utmosv2-windows.txt")),
+        "windows-mcp-windows.txt" => Some(include_str!("windows-mcp-windows.txt")),
         _ => None,
     }
 }

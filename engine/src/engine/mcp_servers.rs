@@ -126,7 +126,7 @@ impl Engine {
             .with(|c| c.catalog_store())
             .installed_resources()
             .into_keys()
-            .filter(|id| crate::tools::plugins::find_resource(id).is_some_and(|i| i.server.is_some()))
+            .filter(|id| crate::tools::plugins::find_resource(id).is_some_and(|i| i.serves()))
             .map(|id| format!("faber-{id}"))
             .collect();
         let snapshots = self.with(|core| {
@@ -160,7 +160,7 @@ impl Engine {
     pub fn set_mcp_server(&self, project_id: &str, name: &str, enabled: bool) -> Result<(), String> {
         let own =
             || self.own_mcp_servers(None).is_ok_and(|all| all.iter().any(|s| name == format!("{}{}", crate::own_servers::PREFIX, s.name)));
-        if !crate::tools::plugins::resources().iter().any(|i| i.server.is_some() && name == format!("faber-{}", i.id)) && !own() {
+        if !crate::tools::plugins::resources().iter().any(|i| i.serves() && name == format!("faber-{}", i.id)) && !own() {
             return Err("error.tools.unknown".into());
         }
         let before = self.project(project_id)?;
@@ -170,7 +170,9 @@ impl Engine {
         } else {
             project.disabled_mcp_servers.insert(name.into());
         }
-        self.update_project(&before, &project)
+        self.update_project(&before, &project)?;
+        self.computer_revoke();
+        Ok(())
     }
 }
 
@@ -205,7 +207,7 @@ impl Core {
         if deferred {
             return Default::default();
         }
-        let disabled = self.project_disabled_servers(project_id);
+        let disabled = self.session_disabled_servers(project_id, vendor);
         let store = self.catalog_store();
         // Chat consumes bounded instructions directly; it never discovers files through a plugin.
         let selection_vendor = if vendor == Vendor::Claude && area == Area::Chat { Vendor::Codex } else { vendor };
@@ -273,7 +275,7 @@ impl Core {
         let delegated = (!c.delegated_skills.is_empty()).then(|| c.delegated_skills.clone());
         let mut raw = self.session_tools_filtered(vendor, area, permissions, project.as_deref(), &request, cwd, None, delegated.as_deref());
         raw.0.guide = self.guide_for(vendor, area, permissions);
-        let disabled = self.project_disabled_servers(project.as_deref());
+        let disabled = self.session_disabled_servers(project.as_deref(), vendor);
         raw.0.disabled_servers.clone_from(&disabled);
         self.check_kit(
             conv,

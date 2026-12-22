@@ -238,6 +238,33 @@ pub struct ToolUse {
     /// without the whole input. Absent on other steps and on conversations recorded before it existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<crate::change::Change>,
+    /// The MCP App of this call's tool (docs/design/mcp-apps.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<AppRef>,
+}
+
+/// Where a call's app is drawn from. Its page is read from the server each time; the call's arguments are its input.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppRef {
+    pub server: String,
+    pub tool: String,
+    /// `ui://...`
+    pub uri: String,
+    /// The whole result the server returned, in the conversation's detail pages under `app_key`; none when the call was
+    /// cancelled before one came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<ToolDetail>,
+    /// Tools the app ran that may have changed something, newest last: they belong to no reply.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ran: Vec<String>,
+    /// A hash of how the server was set up when the call ran, where Faber can read that; never the setup or a secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<String>,
+}
+
+/// The detail pages that hold an app's result.
+pub fn app_key(call: &str) -> String {
+    format!("app:{call}")
 }
 
 pub fn input_hash(input: &Value) -> String {
@@ -505,6 +532,9 @@ pub struct Message {
     /// Catalog items chosen when this reply's CLI session started; unchanged while that session runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_kit: Option<KitReport>,
+    /// What Faber added for this reply beyond the person's own words, by name; each text is read on demand (`sent.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sent: Vec<SentPart>,
     /// Successful git commit calls, recognised by the engine's command parser; ids refer to this reply's tools.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commits: Vec<String>,
@@ -1347,6 +1377,7 @@ impl Message {
             thinking: None,
             tools: None,
             review: None,
+            sent: vec![],
             commits: vec![],
             needs_you: false,
             permissions: None,
@@ -1431,6 +1462,20 @@ pub struct BranchOf {
     pub message_id: String,
 }
 
+/// One thing Faber added to what the AI was given: its `kind`, the name the screen shows it by when the kind is not enough
+/// (a tool server, a mode), and the address of its text. Equal texts share one file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SentPart {
+    pub kind: String,
+    /// The kept text is only the start of what was sent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
 /// A message written while a turn was running. It waits to be sent as the next turn, or, on a CLI that can take a message
 /// into a running turn, it is handed to that turn and leaves the queue once the CLI has taken it in. `text` is what the
 /// person wrote; the note about attached files is added when it goes to the CLI.
@@ -1452,6 +1497,9 @@ pub struct QueuedTurn {
     /// The person's own message that Stop, an error or a close left waiting: it goes only when the person sends it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    /// The person chose that it waits for the running reply to end, rather than going into it at the next step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub after: bool,
     /// Faber queued it by itself: the message it becomes carries this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wake: Option<Wake>,
@@ -2196,6 +2244,9 @@ pub struct Settings {
     /// 2026-11-13 harness study). Off by default until the owner chooses it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_assumptions: Option<bool>,
+    /// Interactive apps of MCP tool servers are drawn in replies (docs/design/mcp-apps.md). On unless turned off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_apps: Option<bool>,
     /// Voice input in the message field (docs/design/voice.md): language, speech model and the person's own words. None means
     /// the app's language, the model Faber picks for this PC and no words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2547,6 +2598,9 @@ pub struct Tuning {
     pub language: Option<String>,
     /// The person chose to see the agent's assumptions before the work (`Settings::show_assumptions`).
     pub assumptions: bool,
+    /// MCP Apps are on (`Settings::mcp_apps`): a driver tells its CLI the window can draw them, only for the person's own
+    /// project conversation in Full access.
+    pub apps: bool,
     /// Not a setting: the absolute paths the person's kept "never touch" rules name (R575), set by the engine for a project
     /// session at its start. Claude Code's file tools are denied them in every mode and Codex's guarded sandboxes keep them
     /// read-only; empty from `Settings::tuning`.
@@ -2573,6 +2627,7 @@ impl Settings {
             reply_style_text: self.reply_style_text.as_deref().map(clean_reply_style_text).unwrap_or_default(),
             language: self.language.clone(),
             assumptions: self.show_assumptions == Some(true),
+            apps: self.mcp_apps != Some(false),
             ..Tuning::default()
         }
     }

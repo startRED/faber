@@ -202,8 +202,28 @@ async fn r160_review_both_clis_start_the_same_quiet_approved_turn_in_every_non_p
     for vendor in [Vendor::Claude, Vendor::Codex] {
         for mode in [Permissions::Ask, Permissions::AcceptEdits, Permissions::Auto, Permissions::FullAccess] {
             let dir = crate::support::DataFolder::new();
-            let first = fake(fixture(vendor.name(), "approve-plan"));
-            let resumed = fake(fixture(vendor.name(), "approve-plan-run"));
+            // In one mode the person rewrites the plan first.
+            let edit = (mode == Permissions::AcceptEdits).then(|| "1. Only inspect.".to_string());
+            let words = edit.as_ref().map_or_else(
+                || "Go ahead with the plan.".to_string(),
+                |plan| format!("Go ahead with the plan below. The person edited your plan: this is their version, and it replaces yours wherever they differ.\n\n{plan}"),
+            );
+            let mut run = fixture(vendor.name(), "approve-plan-run");
+            for entry in run.iter_mut().filter(|entry| entry.input) {
+                for at in ["/message/content", "/params/input/0/text"] {
+                    if let Some(text) = entry.msg.pointer_mut(at).filter(|text| *text == "Go ahead with the plan.") {
+                        *text = words.clone().into();
+                    }
+                }
+            }
+            let mut planning = fixture(vendor.name(), "approve-plan");
+            // Claude Code's own plan is refused when the person rewrote it.
+            if edit.is_some() && vendor == Vendor::Claude {
+                let exit = planning.iter_mut().find(|e| e.input && e.msg["response"]["request_id"] == "plan-exit").unwrap();
+                exit.msg["response"]["response"] = json!({ "behavior": "deny", "message": "rewritten" });
+            }
+            let first = fake(planning);
+            let resumed = fake(run);
             let (a, b) = (first.spawn.clone(), resumed.spawn.clone());
             let calls = std::sync::atomic::AtomicUsize::new(0);
             let spawn: Spawner =
@@ -232,19 +252,23 @@ async fn r160_review_both_clis_start_the_same_quiet_approved_turn_in_every_non_p
                 assert!(reply.text.is_empty(), "the CLI need not repeat the plan as reply text");
                 assert_eq!(reply.permissions.as_ref().unwrap()[0].input["plan"], "1. Inspect the parser.\n2. Add the check.");
             }
-            engine.approve_plan(&id, &reply.id, request_id, Some(mode)).await.unwrap();
+            engine.approve_edited_plan(&id, &reply.id, request_id, Some(mode), edit.clone()).await.unwrap();
             assert_eq!(engine.approve_plan(&id, &reply.id, request_id, Some(mode)).await.unwrap_err(), "error.permission.stale");
             let done = until(&engine, &id, |c| c.messages.len() == 4 && c.messages.last().unwrap().status == Some(Status::Done)).await;
             assert_eq!(engine.access(&id), mode, "{vendor:?} {mode:?}");
             assert_eq!(done.messages[1].status, Some(Status::Done), "planning ended successfully");
-            assert_eq!(done.messages[2].text, "Go ahead with the plan.");
+            assert_eq!(done.messages[2].text, words, "{vendor:?} {mode:?}");
             assert_eq!(done.messages[2].wake.as_ref().unwrap().why, "wake.approvedPlan");
             assert!(done.queued.is_empty());
             assert!(done.messages.iter().all(|m| m.permissions.as_ref().is_none_or(Vec::is_empty)));
             if vendor == Vendor::Claude {
                 let messages = first.wire.messages();
                 let response = messages.iter().find(|m| m["response"]["request_id"] == "plan-exit").unwrap();
-                assert_eq!(response["response"]["response"]["behavior"], "allow");
+                let behavior = if edit.is_some() { "deny" } else { "allow" };
+                assert_eq!(response["response"]["response"]["behavior"], behavior);
+                if edit.is_some() {
+                    assert!(response["response"]["response"]["message"].as_str().unwrap().contains("rewrote your plan"));
+                }
                 assert!(response["response"]["response"].get("updatedPermissions").is_none());
                 let args = &resumed.args.lock().unwrap()[0];
                 let native = faber_engine::claude::permission_mode(mode.for_claude(Default::default()));
@@ -564,81 +588,31 @@ async fn r160_review_codex_keep_planning_drains_the_message_held_behind_the_card
     reopened.shutdown();
 }
 
+/// What already waited must not run before the plan the person just approved, in the mode they approved it for.
 #[tokio::test]
-async fn r160_approval_drains_the_idle_queue_in_order_before_its_approved_work() {
-    for earlier_outcome in ["done", "failed", "unavailable"] {
-        let dir = crate::support::DataFolder::new();
-        let first = engine(&dir, Vendor::Codex, fake(fixture("codex", "approve-plan")).spawn);
-        let before = plan(&first).await;
-        first.shutdown();
-        let mut saved = serde_json::to_value(&before).unwrap();
-        let queued_text = "Read the queued notes.";
-        saved["queued"] = json!([{ "id": "queued-other-cli", "text": queued_text, "choice": { "vendor": "claude" }, "at": 1 }]);
-        save(dir.path(), &saved);
-        let mut earlier = fixture("claude", "approve-plan-run");
-        earlier[0].msg["message"]["content"] =
-            faber_engine::engine::with_history(&before.messages, queued_text, &|name| name.to_string()).into();
-        if earlier_outcome == "failed" {
-            earlier.iter_mut().find(|e| e.msg["type"] == "result").unwrap().msg["is_error"] = true.into();
-        }
-        let earlier = fake(earlier);
-        let approved = fake(fixture("codex", "approve-plan-run"));
-        let (a, b) = (earlier.spawn.clone(), approved.spawn.clone());
-        let spawn: Spawner =
-            Arc::new(move |bin, args, cwd| if bin == std::ffi::OsStr::new("claude") { a(bin, args, cwd) } else { b(bin, args, cwd) });
-        let reopened = engine(&dir, Vendor::Codex, spawn);
-        reopened.replace_clis(
-            Vendor::RUNNABLE
-                .into_iter()
-                .filter(|v| earlier_outcome != "unavailable" || *v != Vendor::Claude)
-                .map(|v| (v, Cli { command: v.name().into(), prefix: vec![] }))
-                .collect(),
-        );
-        let reply = before.messages.last().unwrap();
-        let request_id = &reply.permissions.as_ref().unwrap()[0].request_id;
-        reopened.approve_plan(&before.id, &reply.id, request_id, Some(Permissions::Ask)).await.unwrap();
-        if earlier_outcome == "unavailable" {
-            let held = reopened.open(&before.id).unwrap();
-            assert_eq!(held.messages.len(), 2);
-            assert_eq!(held.queued.iter().map(|q| q.text.as_str()).collect::<Vec<_>>(), [queued_text, "Go ahead with the plan."]);
-            assert!(
-                reopened.state().running.items.iter().all(|item| item.conversation_id != before.id),
-                "a refused dispatch is held for manual controls, not Working"
-            );
-            reopened.remove_queued(&before.id, &held.queued[0].id);
-            reopened.send_queued(&before.id, &held.queued[1].id).unwrap();
-            let done =
-                until(&reopened, &before.id, |c| c.messages.len() == 4 && c.messages.last().unwrap().status == Some(Status::Done)).await;
-            assert!(done.queued.is_empty());
-            assert!(earlier.wire.messages().is_empty());
-            assert!(approved.mismatches.lock().unwrap().is_empty(), "{:?}", approved.mismatches.lock().unwrap());
-            reopened.shutdown();
-            continue;
-        }
-        if earlier_outcome == "failed" {
-            let held =
-                until(&reopened, &before.id, |c| c.messages.len() == 4 && c.messages.last().unwrap().status == Some(Status::Stopped)).await;
-            assert_eq!(held.queued.len(), 1);
-            assert_eq!(held.queued[0].wake.as_ref().unwrap().why, "wake.approvedPlan");
-            assert!(
-                reopened.state().running.items.iter().all(|item| item.conversation_id != before.id),
-                "approved work held after a failure keeps the manual controls"
-            );
-            assert!(approved.wire.messages().is_empty(), "a failure does not automatically send the approved work");
-            reopened.send_queued(&before.id, &held.queued[0].id).unwrap();
-        }
-        let done = until(&reopened, &before.id, |c| c.messages.len() == 6 && c.messages.last().unwrap().status == Some(Status::Done)).await;
-        assert_eq!(
-            done.messages.iter().filter(|m| m.role == Role::User).map(|m| m.text.as_str()).collect::<Vec<_>>(),
-            ["Plan this change.", queued_text, "Go ahead with the plan."]
-        );
-        assert_eq!(done.messages[3].vendor, Some(Vendor::Claude));
-        assert_eq!(done.messages[5].vendor, Some(Vendor::Codex));
-        assert!(done.queued.is_empty());
-        assert!(earlier.mismatches.lock().unwrap().is_empty(), "{:?}", earlier.mismatches.lock().unwrap());
-        assert!(approved.mismatches.lock().unwrap().is_empty(), "{:?}", approved.mismatches.lock().unwrap());
-        reopened.shutdown();
-    }
+async fn r160_approved_work_goes_ahead_of_messages_already_waiting() {
+    let dir = crate::support::DataFolder::new();
+    let first = engine(&dir, Vendor::Codex, fake(fixture("codex", "approve-plan")).spawn);
+    let before = plan(&first).await;
+    first.shutdown();
+    let mut saved = serde_json::to_value(&before).unwrap();
+    let queued_text = "Read the queued notes.";
+    saved["queued"] = json!([{ "id": "queued-other-cli", "text": queued_text, "choice": { "vendor": "claude" }, "at": 1 }]);
+    save(dir.path(), &saved);
+    // The waiting message's AI is not connected, so had it gone first, the approved work would be held behind it.
+    let approved = fake(fixture("codex", "approve-plan-run"));
+    let reopened = engine(&dir, Vendor::Codex, approved.spawn.clone());
+    let reply = before.messages.last().unwrap();
+    let request_id = &reply.permissions.as_ref().unwrap()[0].request_id;
+    reopened.approve_plan(&before.id, &reply.id, request_id, Some(Permissions::Ask)).await.unwrap();
+    let done = until(&reopened, &before.id, |c| c.messages.len() == 4 && c.messages.last().unwrap().status == Some(Status::Done)).await;
+    assert_eq!(
+        done.messages.iter().filter(|m| m.role == Role::User).map(|m| m.text.as_str()).collect::<Vec<_>>(),
+        ["Plan this change.", "Go ahead with the plan."]
+    );
+    assert_eq!(done.queued.iter().map(|q| q.text.as_str()).collect::<Vec<_>>(), [queued_text]);
+    assert!(approved.mismatches.lock().unwrap().is_empty(), "{:?}", approved.mismatches.lock().unwrap());
+    reopened.shutdown();
 }
 
 #[derive(Default)]

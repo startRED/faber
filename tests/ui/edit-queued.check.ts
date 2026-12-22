@@ -363,3 +363,67 @@ check('edit-queued: an orphaned saved edit is restored after a restart without a
     equal(app.notices().length, 0);
   } finally { app.close(); }
 });
+
+check('edit-queued: a row waiting behind a running reply says when it goes and can change that and its place', async () => {
+  const original = { time: api.timeQueued, move: api.moveQueued };
+  const calls: unknown[] = [];
+  api.timeQueued = async (id, turn, after) => { calls.push(['time', id, turn, after]); };
+  api.moveQueued = async (id, turn, up) => { calls.push(['move', id, turn, up]); };
+  const root = document.createElement('div');
+  document.body.append(root);
+  const item = (id: string, after?: boolean) => ({ id, text: id, choice: { vendor: 'claude' as const }, at: 1, after });
+  const dispose = render(() => createComponent(Thread, {
+    conversationId: 'conversation', options: [], from: 0, onBranch: () => {}, onReply: () => {}, busy: true,
+    messages: [{ id: 'turn', role: 'assistant', text: 'Working.', at: 1, vendor: 'claude', status: 'streaming' }],
+    queued: [item('first'), item('second', true)],
+  }), root);
+  try {
+    const rows = [...root.querySelectorAll<HTMLElement>('.you.queued')];
+    equal(rows[0]!.querySelector('.queue-badge')!.textContent, t('queue.asap'));
+    equal(rows[1]!.querySelector('.queue-badge')!.textContent, t('queue.after'));
+    equal(rows[0]!.querySelector('.queue-up'), null, 'the first cannot go higher');
+    rows[0]!.querySelector<HTMLButtonElement>('.queue-when')!.click();
+    const up = rows[1]!.querySelector<HTMLButtonElement>('.queue-up')!;
+    equal(up.getAttribute('aria-label'), t('queue.upLabel', { message: 'second' }), 'the button names its message');
+    up.click();
+    await Promise.resolve();
+    deepEqual(calls, [['time', 'conversation', 'first', true], ['move', 'conversation', 'second', true]]);
+  } finally {
+    dispose(); root.remove(); api.timeQueued = original.time; api.moveQueued = original.move;
+  }
+});
+
+check("edit-queued: Faber's own rows offer no timing, and a moved row keeps the keyboard and says where it went", async () => {
+  const original = api.moveQueued;
+  const item = (id: string) => ({ id, text: id, choice: { vendor: 'claude' as const }, at: 1 });
+  const own = { ...item('own'), wake: { why: 'wake.approvedPlan' } };
+  const [queued, setQueued] = createSignal<QueuedTurn[]>([own, item('first'), item('second')]);
+  api.moveQueued = async () => { setQueued([own, item('second'), item('first')]); };
+  const root = document.createElement('div');
+  document.body.append(root);
+  const dispose = render(() => createComponent(Thread, {
+    conversationId: 'conversation', options: [], from: 0, onBranch: () => {}, onReply: () => {}, busy: true,
+    messages: [{ id: 'turn', role: 'assistant', text: 'Working.', at: 1, vendor: 'claude', status: 'streaming' }],
+    get queued() { return queued(); },
+  }), root);
+  try {
+    const rows = () => [...root.querySelectorAll<HTMLElement>('.you.queued')];
+    // Seven buttons in a narrow bubble: a button goes to the next line whole, its words never split.
+    root.style.width = '340px';
+    for (const button of rows()[2]!.querySelectorAll<HTMLElement>('.actions button')) {
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      ok(new Set([...text.getClientRects()].map((line) => Math.round(line.top))).size <= 1, `“${button.textContent}” stays on one line`);
+    }
+    root.style.width = '';
+    equal(rows()[0]!.querySelector('.queue-when'), null);
+    equal(rows()[0]!.querySelector('.queue-badge')!.textContent, t('queue.label'));
+    rows()[2]!.querySelector<HTMLButtonElement>('.queue-up')!.click();
+    await settle();
+    ok(rows()[1]!.textContent!.includes('second'));
+    ok(document.activeElement === rows()[1]!.querySelector('.queue-down'), 'at the top, focus goes to the other button');
+    equal(rows()[1]!.querySelector('[role=status]')!.textContent, t('queue.moved', { n: 1, total: 2 }));
+  } finally {
+    dispose(); root.remove(); api.moveQueued = original;
+  }
+});

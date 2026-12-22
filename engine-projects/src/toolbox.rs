@@ -358,9 +358,9 @@ pub(crate) fn english() -> &'static HashMap<&'static str, String> {
 
 /// What a catalog item is called to the agent: a tool server, a plugin or a skill.
 fn kind_of(item: &Item, plugin: bool) -> &'static str {
-    if item.runtime.is_some() {
+    if item.runtime.is_some() && !item.serves() {
         "audio runtime"
-    } else if item.server.is_some() {
+    } else if item.serves() {
         "tool server"
     } else if plugin {
         "plugin"
@@ -567,6 +567,7 @@ pub fn version_of(item: &Item) -> String {
 
 pub const MEMORY_NOT_HERE: &str = "Faber searches a memory only for a project's own agent.";
 pub const NOT_HERE: &str = "Faber installs tools only for a project's own agent.";
+pub const PERSON_ONLY: &str = "Only the person turns computer control on, in Catalog. Do not retry.";
 pub const NOT_ALLOWED: &str = "The person said no. Do not retry; they can install it from Catalog.";
 pub const ALREADY: &str = "Already installed.";
 /// While updating and repairing from the agent are not built, it installs only what Faber holds nothing of: these are the

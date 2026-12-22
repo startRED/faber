@@ -377,6 +377,7 @@ mod tests {
                 at: 1,
                 sending: false,
                 held: false,
+                after: false,
                 wake,
             };
             let report = || Some(Wake::of("wake.childDone"));

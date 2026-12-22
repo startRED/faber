@@ -123,8 +123,18 @@ impl Core {
         let approved_plan = wake.why == "wake.approvedPlan";
         // Recovery picks up the cut reply before waiting messages, keeping those messages in every admission save.
         let recovery = matches!(wake.why.as_str(), "wake.updated" | "wake.resumed");
-        let item =
-            QueuedTurn { id, text, images: None, attachments: None, choice, at: now(), sending: false, held: false, wake: Some(wake) };
+        let item = QueuedTurn {
+            id,
+            text,
+            images: None,
+            attachments: None,
+            choice,
+            at: now(),
+            sending: false,
+            held: false,
+            after: false,
+            wake: Some(wake),
+        };
         // Compaction owns the session until its continuation can start.
         if busy
             || collecting
@@ -138,11 +148,8 @@ impl Core {
             }
             // Approval is the person's explicit send, even though Faber supplies its visible line.
             let requested = (c.stopped && approved_plan).then(|| item.id.clone());
-            let at = if approved_plan {
-                c.queued.iter().position(|q| q.wake.as_ref().is_some_and(|w| w.why == "wake.wait")).unwrap_or(c.queued.len())
-            } else {
-                c.queued.len()
-            };
+            // The approved plan goes first: a message still waiting must not run before it, in the new mode.
+            let at = if approved_plan { 0 } else { c.queued.len() };
             let old_wait = if returning_from_wait { c.waiting_on.take() } else { None };
             c.queued.insert(at, item);
             if let Some(requested) = requested {
@@ -337,6 +344,7 @@ mod tests {
                     at: now(),
                     sending: false,
                     held: false,
+                    after: false,
                     wake: None,
                 });
             }
@@ -536,6 +544,7 @@ mod tests {
                     at: now(),
                     sending: false,
                     held: false,
+                    after: false,
                     wake: None,
                 };
                 core.convs.get_mut(&held).unwrap().queued.push(mine);
@@ -653,6 +662,7 @@ mod tests {
                         at: 1,
                         sending: false,
                         held: false,
+                        after: false,
                         wake: Some(Wake::of("wake.compacted")),
                     }),
                     "save" => std::fs::create_dir(dir.path().join("conversations").join(format!("{id}.json.tmp"))).unwrap(),
@@ -787,6 +797,7 @@ mod tests {
                 at: 3,
                 sending: false,
                 held: false,
+                after: false,
                 wake: None,
             });
             core.hand_over_at_step(&id);
@@ -816,6 +827,7 @@ mod tests {
                 at: 3,
                 sending: false,
                 held: false,
+                after: false,
                 wake: None,
             });
             core.hand_over_at_step(&id);

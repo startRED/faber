@@ -435,7 +435,9 @@ table! {
         // A project conversation's first message makes its copy after the message is recorded (R201), on the engine's own
         // blocking thread; this call waits only for the engine's lock, away from the async workers.
         let engine = h.engine.clone();
-        off("error.copy.failed", move || engine.send_with_access(req, access)).await?
+        // Read here: the blocking thread does not carry it.
+        let outside = crate::outside();
+        off("error.copy.failed", move || if outside { engine.send_outside(req) } else { engine.send_with_access(req, access) }).await?
     }
     /// Starts a fresh conversation in another project with only the summary the person supplied and a link to its origin.
     StartsTurn Person fn continue_project_summary(
@@ -487,8 +489,8 @@ table! {
         let engine = h.engine.clone();
         off("error.store.write", move || engine.save_piece_value(&id, &message_id, block, value)).await?
     }
-    Write Person fn approve_plan(h, id: String, turn_id: String, request_id: String, mode: Option<faber_engine::model::Permissions>) -> () {
-        h.engine.approve_plan(&id, &turn_id, &request_id, mode).await
+    Write Person fn approve_plan(h, id: String, turn_id: String, request_id: String, mode: Option<faber_engine::model::Permissions>, plan: Option<String>) -> () {
+        h.engine.approve_edited_plan(&id, &turn_id, &request_id, mode, plan).await
     }
     /// The person's choices for a question the agent asked: each question's text to the label picked.
     Write Person fn answer_question(h, id: String, turn_id: String, request_id: String, answers: Value) -> () {
@@ -591,6 +593,15 @@ table! {
     Write Own("/id") fn remove_queued(h, id: String, turn_id: String) -> () {
         h.engine.remove_queued(&id, &turn_id);
         Ok(())
+    }
+    Read Person fn sent_text(h, id: String, text: String) -> String {
+        h.engine.sent_text(&id, &text)
+    }
+    Write Person fn time_queued(h, id: String, turn_id: String, after: bool) -> () {
+        h.engine.time_queued(&id, &turn_id, after)
+    }
+    Write Person fn move_queued(h, id: String, turn_id: String, up: bool) -> () {
+        h.engine.move_queued(&id, &turn_id, up)
     }
     /// Person reach (R585): it starts a turn outside the conversation's own, which spends the person's quota or money.
     Write Person fn edit_queued(h, id: String, turn_id: String, text: String) -> () {
@@ -1381,6 +1392,18 @@ table! {
     }
     Read Free fn tools_inventory(h, project_id: Option<String>) -> Vec<faber_engine::tool_inventory::List> {
         tools::tools_inventory(h, project_id).await
+    }
+    /// The page, arguments and result of the MCP App on a tool step; only the screen draws it.
+    Read Screen fn mcp_app(h, id: String, call_id: String) -> faber_engine::apps::AppView {
+        h.engine.mcp_app(&id, &call_id).await
+    }
+    /// Whether a drawn app may stay, asked again when access or servers change; whether pages may reach the network.
+    Read Screen fn mcp_app_check(h, id: String, call_id: String) -> bool {
+        h.engine.mcp_app_check(&id, &call_id)
+    }
+    /// A tool call an app asked for. Without `approved` a tool that may change something answers `ask` and runs nothing.
+    Write Screen fn mcp_app_call(h, id: String, call_id: String, name: String, arguments: Value, approved: bool) -> faber_engine::apps::AppCall {
+        h.engine.mcp_app_call(&id, &call_id, &name, arguments, approved).await
     }
     Read Free fn mcp_servers(h, project_id: String) -> Vec<faber_engine::mcp_servers::List> {
         tools::mcp_servers(h, project_id).await

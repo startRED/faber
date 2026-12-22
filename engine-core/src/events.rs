@@ -199,6 +199,15 @@ pub enum EngineEvent {
         id: String,
     },
     ToolResult(ToolResult),
+    /// A call's tool carries an MCP App: `result` is the server's whole `CallToolResult`, none when the call was cancelled.
+    /// It may follow the call's `ToolResult`.
+    App {
+        id: String,
+        server: String,
+        tool: String,
+        uri: String,
+        result: Option<Box<Value>>,
+    },
     /// A subagent finished (Claude Code's `task_notification`): `id` is the agent call that started it. It settles a
     /// helper that ran in the background, whose call returned as soon as it started.
     HelperDone {
@@ -474,9 +483,25 @@ impl std::fmt::Debug for QuietSearchInterrupt {
     }
 }
 
+/// One request to a session's MCP client, and the shape of its answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AppRequest {
+    /// `{"tools": [...]}`: the server's tools with their `_meta` and annotations.
+    Tools { server: String },
+    /// `resources/read`'s result.
+    Read { server: String, uri: String },
+    /// `tools/call`'s result.
+    Call { server: String, tool: String, arguments: Value },
+}
+
 /// What the engine can ask of a live CLI session.
 #[derive(Debug)]
 pub enum SessionCommand {
+    /// What an app's host asks of the session's own MCP client. A session that cannot answer drops `reply`.
+    Apps {
+        request: AppRequest,
+        reply: tokio::sync::oneshot::Sender<Result<Value, String>>,
+    },
     McpStatus {
         reply: tokio::sync::oneshot::Sender<Option<Vec<Reported>>>,
     },
@@ -543,6 +568,11 @@ impl Session {
 
     pub fn release_idle(&self, thread: String, finish: impl FnOnce(bool) -> bool + Send + Sync + 'static) {
         (self.send)(SessionCommand::ReleaseIdle(IdleThreadRelease { thread, finish: Box::new(finish) }));
+    }
+    pub fn apps(&self, request: AppRequest) -> tokio::sync::oneshot::Receiver<Result<Value, String>> {
+        let (reply, receive) = tokio::sync::oneshot::channel();
+        (self.send)(SessionCommand::Apps { request, reply });
+        receive
     }
     pub fn mcp_status(&self) -> tokio::sync::oneshot::Receiver<Option<Vec<Reported>>> {
         let (reply, receive) = tokio::sync::oneshot::channel();

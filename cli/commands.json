@@ -1507,6 +1507,10 @@
       [
         "mode",
         "Option<faber_engine::model::Permissions>"
+      ],
+      [
+        "plan",
+        "Option<String>"
       ]
     ],
     "inputSchema": {
@@ -1517,6 +1521,9 @@
         "mode": {
           "description": "faber_engine::model::Permissions JSON value",
           "type": "object"
+        },
+        "plan": {
+          "type": "string"
         },
         "requestId": {
           "type": "string"
@@ -2055,6 +2062,112 @@
     "kind": "write",
     "reach": "own",
     "conversation": "/id"
+  },
+  {
+    "name": "sent_text",
+    "args": [
+      [
+        "id",
+        "String"
+      ],
+      [
+        "text",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "kind": "read",
+    "reach": "person"
+  },
+  {
+    "name": "time_queued",
+    "args": [
+      [
+        "id",
+        "String"
+      ],
+      [
+        "turnId",
+        "String"
+      ],
+      [
+        "after",
+        "bool"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "after": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "turnId",
+        "after"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person"
+  },
+  {
+    "name": "move_queued",
+    "args": [
+      [
+        "id",
+        "String"
+      ],
+      [
+        "turnId",
+        "String"
+      ],
+      [
+        "up",
+        "bool"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "up": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "turnId",
+        "up"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person"
   },
   {
     "name": "edit_queued",

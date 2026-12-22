@@ -64,8 +64,9 @@ jobs:
           # Windows also ships the command line as bin/faber.exe (scripts/cli-bin.mjs).
           - os: windows-latest
             args: --config src-tauri/tauri.cli.conf.json
-          # Build both chips in one runner allocation.
-          - os: macos-latest
+          # Build both chips in one runner allocation. A named machine: on 2026-12-22 `macos-latest` had none for over an hour,
+          # which held a finished release back, while macos-15 started in seconds.
+          - os: macos-15
             args: --target aarch64-apple-darwin
           - os: ubuntu-latest
             args: ''

@@ -159,6 +159,30 @@ export interface ToolUse {
   ended?: number;
   /** On an edit step: what it changed, as the engine read it when the step started; absent on older conversations. */
   change?: Change;
+  /** The MCP App of this call's tool (docs/design/mcp-apps.md). */
+  app?: {
+    server: string;
+    tool: string;
+    uri: string;
+    /** Tools the app ran that may have changed something, newest last. */
+    ran?: string[];
+  };
+}
+/** What draws an app, read from its running server. */
+export interface McpAppView {
+  html: string;
+  /** The origins the server declares; the page server checks each. */
+  connect: string[];
+  resource: string[];
+  arguments: unknown;
+  /** Null when the call was cancelled before a result. */
+  result: unknown;
+  tool: unknown;
+  source: 'own' | 'catalog' | 'project' | 'user';
+  /** Whether pages may reach the network now (Web search). */
+  network: boolean;
+  /** Whether this AI runs an app's tool calls under the person's permission rules. */
+  tools: boolean;
 }
 /** Bounded exchanges on a helper call, retained by save and branch. IDs name calls, or lead/engine. */
 export interface TeamMessage {
@@ -260,6 +284,7 @@ export interface Message {
   toolKit?: { ids: string[]; jobs: string[]; suggested?: string; method: string; error?: string };
   /** Successful commit tool ids, recognised and confirmed by the engine. */
   commits?: string[];
+  sent?: SentPart[];
   /** The engine's latest-reply needs-you state, shared with the running row and done card. */
   needsYou?: boolean;
   permissions?: Permission[];
@@ -473,7 +498,17 @@ export interface QueuedTurn {
   sending?: boolean;
   /** Stop, an error or a close left it waiting: it goes only when the person sends it. */
   held?: boolean;
+  /** It waits for the running reply to end, not for the next step. */
+  after?: boolean;
   wake?: Message['wake'];
+}
+/** One thing Faber gave the AI for a reply beyond the person's words; `text` is the address `sentText` reads. */
+export interface SentPart {
+  kind: 'instructions' | 'card' | 'group' | 'projectFile' | 'skills' | 'guide' | 'byFaber' | 'before' | 'after' | 'message' | 'server' | 'faberTools' | 'mode';
+  name?: string;
+  text?: string;
+  /** The kept text is only the start of what was sent. */
+  cut?: boolean;
 }
 /** One version of a message: the conversation that shows it and the message there (parity T7). */
 export interface VersionAt {
@@ -867,6 +902,8 @@ export interface Settings {
   faberTrust?: boolean;
   /** The key: the AI may see other windows (off by default). Only the person changes it, on the screen. */
   seeOtherWindows?: boolean;
+  /** MCP Apps in replies; absent means on. */
+  mcpApps?: boolean;
   /** Executable names the AI never sees, lower case; the shell sends the default list when none is saved. */
   programsOutOfReach?: string[];
   /** Voice input (ui/VoiceSettings.tsx); none follows the app's language and the model Faber picks for this PC. */
@@ -1063,7 +1100,7 @@ export interface Attachment {
 export type AccountStatus = 'signedIn' | 'signedOut' | 'unknown';
 /** One skill of Faber's catalog (src-tauri/src/tools.rs). */
 export interface ToolRow {
-  runtime?: { kind: 'python' | 'file'; source: string; sha256: string; size: number; weights_license: string; capability: string; min_vram_mb?: number; command: string } | null;
+  runtime?: { kind: 'python' | 'file'; source: string; sha256: string; size: number; weights_license: string; capability: string; min_vram_mb?: number; python?: string; command: string } | null;
   uvAvailable?: boolean;
   runtimeAvailable?: boolean;
   runtimeFits?: boolean;
@@ -1534,7 +1571,7 @@ export const api = {
   visualAnswers: (id: string, messageId?: string, block?: number) => invoke<VisualAnswer[]>('visual_answers', { id, messageId, block }),
   visualPolicy: () => invoke<boolean>('visual_policy'),
   visualOpen: () => invoke<string>('visual_open'),
-  visualPage: (id: string, revision: number, document: string, offline?: boolean) => invoke<{ url: string; live: boolean }>('visual_page', { id, revision, document, offline }),
+  visualPage: (id: string, revision: number, document: string, offline?: boolean, csp?: { connect: string[]; resource: string[] }) => invoke<{ url: string; live: boolean }>('visual_page', { id, revision, document, offline, csp }),
   toolDetail: (id: string, callId: string) => invoke<unknown>('tool_detail', { id, callId }),
   visualClose: (id: string) => invoke<void>('visual_close', { id }),
   visualPieces: (id: string, messageId: string) => invoke<VisualPiece[]>('visual_pieces', { id, messageId }),
@@ -1560,7 +1597,7 @@ export const api = {
   moveToProject: (id: string, projectId: string) => invoke<Conversation>('move_to_project', { id, projectId }),
   answer: (id: string, turnId: string, requestId: string, allow: boolean, always = false) =>
     invoke<void>('answer', { id, turnId, requestId, allow, always }),
-  approvePlan: (id: string, turnId: string, requestId: string, mode?: PermissionMode) => invoke<void>('approve_plan', { id, turnId, requestId, mode: mode ?? null }),
+  approvePlan: (id: string, turnId: string, requestId: string, mode?: PermissionMode, plan?: string) => invoke<void>('approve_plan', { id, turnId, requestId, mode: mode ?? null, plan: plan ?? null }),
   /** The person read the requests held back in a reply: it leaves the "needs you" list. */
   parkedSeen: (id: string, turnId: string) => invoke<void>('parked_seen', { id, turnId }),
   continueClosed: (id: string, turnId: string) => invoke<void>('continue_closed', { id, turnId }),
@@ -1586,6 +1623,9 @@ export const api = {
   editQueued: (id: string, turnId: string, text: string) => invoke<void>('edit_queued', { id, turnId, text }),
   /** `cut` stops the reply under way first; the other waiting messages stay as they were. */
   sendQueued: (id: string, turnId: string, cut?: boolean) => invoke<void>('send_queued', { id, turnId, cut }),
+  timeQueued: (id: string, turnId: string, after: boolean) => invoke<void>('time_queued', { id, turnId, after }),
+  moveQueued: (id: string, turnId: string, up: boolean) => invoke<void>('move_queued', { id, turnId, up }),
+  sentText: (id: string, text: string) => invoke<string>('sent_text', { id, text }),
   childWords: (id: string, callId: string) => invoke<ChildWords[]>('child_words', { id, callId }),
   childTranscript: (id: string, callId: string, page: number) => invoke<TranscriptEntry[]>('child_transcript', { id, callId, page }),
   stopHelper: (id: string, callId: string) => invoke<void>('stop_helper', { id, callId }),
@@ -1722,6 +1762,9 @@ export const api = {
   /** Where the page in Faber's browser is now, at every page it finishes loading. */
   onSite: (listener: (url: string) => void) => listen<string>('faber:site', (e) => listener(e.payload)),
   openTerminal: (id: string) => invoke<boolean>('open_terminal', { id }),
+  mcpApp: (id: string, callId: string) => invoke<McpAppView>('mcp_app', { id, callId }),
+  mcpAppCheck: (id: string, callId: string) => invoke<boolean>('mcp_app_check', { id, callId }),
+  mcpAppCall: (id: string, callId: string, name: string, args: unknown, approved: boolean) => invoke<{ ask: boolean; result: unknown }>('mcp_app_call', { id, callId, name, arguments: args, approved }),
   openLink: (url: string) => invoke<void>('open_link', { url }),
   setShellTexts: (texts: ShellTexts) => invoke<void>('set_shell_texts', { texts }),
   answerPlan: (vendor: Vendor, plan: string) => invoke<void>('answer_plan', { vendor, plan }),

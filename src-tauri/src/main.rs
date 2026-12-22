@@ -375,6 +375,7 @@ async fn visual_page(
     revision: u64,
     document: String,
     offline: Option<bool>,
+    csp: Option<visual_page::AppCsp>,
 ) -> Res<visual_page::Prepared> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if !visual_network::wait_navigation_ready(std::time::Duration::from_secs(5)).await {
@@ -382,6 +383,11 @@ async fn visual_page(
     }
     // A view drawn inside a reply never goes to the network, whatever the web setting says.
     let live = offline != Some(true) && visual_network::ready() && faber.engine.visual_network();
+    if let Some(csp) = csp {
+        // An app gets only what it declares, and nothing while web search is off or the address filter is not in place.
+        let csp = if live { csp } else { Default::default() };
+        return pages.prepare_app(&id, revision, document, &csp).map_err(str::to_string);
+    }
     pages.prepare(&id, revision, document, live).map_err(str::to_string)
 }
 

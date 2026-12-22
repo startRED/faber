@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack, type Signal } from 'solid-js';
 import { PlanList } from './Plan.tsx';
 import { api, PERMISSION_MODES, type AgentAsk, type Parked, type Permission, type PermissionMode, type Plan } from './api.ts';
 import { PermissionChip } from './Composer.tsx';
@@ -6,6 +6,7 @@ import { Markdown, openLinks } from './markdown.tsx';
 import { motion } from './appearance.ts';
 import { Icon } from './Glyphs.tsx';
 import { catalogLicenseNotices, catalogName, fromEngine, t } from './i18n.ts';
+import { useDraft } from './unsent.ts';
 import { en, type Key } from './locales/en.ts';
 import { millis } from './motion.ts';
 import { answerOutcome } from './running.ts';
@@ -397,10 +398,30 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
   );
 }
 
+// A plan being rewritten, by conversation and request: the thread and the running column show one draft, and leaving the
+// conversation keeps it. Gone once the plan is answered.
+const planDrafts = new Map<string, Signal<string | undefined>>();
+function planDraft(key: string): Signal<string | undefined> {
+  let draft = planDrafts.get(key);
+  if (!draft) planDrafts.set(key, (draft = createSignal<string>()));
+  return draft;
+}
+
 /** The same plan decision in the thread and running column; the engine owns both the mode and the run. */
 export function PlanCard(props: { conversationId: string; turnId: string; permission: Permission; surface?: string; plan?: Plan }) {
-  const input = () => props.permission.input as { mode?: PermissionMode; plan?: unknown };
+  // `shown`: the reply above already shows this plan, so the card holds it only for editing.
+  const input = () => props.permission.input as { mode?: PermissionMode; plan?: unknown; shown?: boolean };
   const plan = () => typeof input()?.plan === 'string' ? input().plan as string : '';
+  const draftKey = `${props.conversationId}/${props.permission.requestId}`;
+  const [edited, setEdited] = planDraft(draftKey);
+  let area: HTMLTextAreaElement | undefined;
+  useDraft(() => edited() !== undefined);
+  const forget = () => { planDrafts.delete(draftKey); setEdited(undefined); };
+  const toggleEdit = () => {
+    setEdited(edited() === undefined ? plan() : undefined);
+    queueMicrotask(() => { if (area?.isConnected) area.focus(); });
+  };
+  const changedPlan = () => edited() !== undefined && edited()!.trim() !== plan().trim();
   const modes = PERMISSION_MODES.filter((m) => m !== 'plan');
   const [mode, setMode] = createSignal<PermissionMode>(modes.find((m) => m === input()?.mode) ?? 'ask');
   const [sending, setSending] = createSignal(false);
@@ -411,11 +432,14 @@ export function PlanCard(props: { conversationId: string; turnId: string; permis
     setSending(true);
     setProblem(undefined);
     try {
-      await api.approvePlan(props.conversationId, props.turnId, props.permission.requestId, approve ? mode() : undefined);
+      await api.approvePlan(props.conversationId, props.turnId, props.permission.requestId, approve ? mode() : undefined, approve && changedPlan() ? edited() : undefined);
+      forget();
     } catch (err) {
       const outcome = answerOutcome(err);
-      if (outcome === 'stale') setDropped(true);
-      else {
+      if (outcome === 'stale') {
+        forget();
+        setDropped(true);
+      } else {
         if (outcome.problem === 'error.permission.planChanged') setChanged(true);
         setProblem(fromEngine(outcome.problem));
       }
@@ -427,7 +451,11 @@ export function PlanCard(props: { conversationId: string; turnId: string; permis
     <Show when={!dropped()}>
       <div class="ask plan-approval" data-surface={props.surface} data-testid="plan-approval" role="group" aria-label={t('ask.plan.title')} aria-busy={sending()}>
         <b role={props.surface === 'ask' ? 'status' : undefined} aria-live={props.surface === 'ask' ? 'polite' : undefined}><Icon name="list" small />{t('ask.plan.title')}</b>
-        <Show when={plan()}>{(text) => <div class="md" onClick={openLinks}><Markdown text={text()} /></div>}</Show>
+        <Show when={edited() !== undefined} fallback={<Show when={!input()?.shown && plan()}>{(text) => <div class="md" onClick={openLinks}><Markdown text={text()} /></div>}</Show>}>
+          <textarea class="plan-edit" aria-label={t('ask.plan.edit')} value={edited()} rows={Math.min(18, (edited() ?? '').split('\n').length + 1)}
+            disabled={sending() || changed()} onInput={(e) => setEdited(e.currentTarget.value)} ref={(el) => (area = el)} />
+          <Show when={changedPlan()}><p class="note plan-yours">{t('ask.plan.yours')}</p></Show>
+        </Show>
         <Show when={props.plan?.steps.length}>
           <PlanList plan={props.plan!} />
         </Show>
@@ -443,8 +471,13 @@ export function PlanCard(props: { conversationId: string; turnId: string; permis
               if (active instanceof HTMLElement && (active.matches('input, textarea') || active.isContentEditable)) return;
               if (el.isConnected) el.focus({ preventScroll: true });
             });
-          }} disabled={sending() || changed()} onClick={() => void answer(true)}><Icon name="play" small />{t('ask.plan.approve')}</button>
+          }} disabled={sending() || changed() || (edited() !== undefined && !edited()!.trim())} onClick={() => void answer(true)}><Icon name="play" small />{t('ask.plan.approve')}</button>
           <button class="btn" disabled={sending()} onClick={() => void answer(false)}>{t('ask.plan.keep')}</button>
+          <Show when={plan()}>
+            <button class="btn plan-change" disabled={sending() || changed()} onClick={toggleEdit}>
+              {t(edited() === undefined ? 'ask.plan.edit' : 'ask.plan.discard')}
+            </button>
+          </Show>
         </div>
         <Show when={problem()}><div class="note err" role="alert">{problem()}</div></Show>
       </div>

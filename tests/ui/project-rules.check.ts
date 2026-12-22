@@ -2,7 +2,7 @@ import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
 import { api } from '../../ui/api.ts';
 import { openedFile, showFile } from '../../ui/fileref.ts';
-import { useLanguage } from '../../ui/i18n.ts';
+import { t, useLanguage } from '../../ui/i18n.ts';
 import { ProjectRulesCard } from '../../ui/ProjectRulesCard.tsx';
 import { check, deepEqual, equal, ok } from './check.ts';
 
@@ -37,6 +37,7 @@ const names = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[da
 check('trust card: a file opens to be read, a folder is shown, and a name outside the project is plain text', () => withCard('c1', async (root, calls) => {
   deepEqual(names(root).map((b) => b.textContent), ['.claude/hooks', '.claude/settings.json']);
   equal(root.querySelectorAll('li code').length, FILES.length, 'every name is still listed');
+  equal(root.querySelector('li:last-child')!.textContent, `.claude/settings.json ${t('projectRules.main')}`, 'where a second one lies is said in words');
   names(root)[1].click();
   equal(openedFile()?.ref, '.claude/settings.json');
   names(root)[0].click();

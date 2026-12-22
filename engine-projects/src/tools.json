@@ -290,6 +290,25 @@
     }
   ],
   "runtimes": [
+    {
+      "id": "computer-control",
+      "job": "computer",
+      "tier": "more",
+      "license": "MIT",
+      "repo": "CursorTouch/Windows-MCP",
+      "commit": "56c1a83e436abb7dd5c017d8b013c20dc8a6f3d3",
+      "path": "",
+      "digest": "d73926fc61c57a11fdf63afb8ad83350b449e21818838d960955492af0f39358",
+      "runtime": {
+        "kind": "python",
+        "source": "https://files.pythonhosted.org/packages/f1/1e/1fc255d8f366f004296b7bf86efd4593d118343009861d96a113a6622c83/windows_mcp-0.9.1-py3-none-any.whl",
+        "sha256": "2decd3274276211490c52042ec59b2bd35dd3bc9b43416dff304502df92b4d29",
+        "size": 406222,
+        "capability": "computer",
+        "python": "3.14.7",
+        "command": ".venv/Scripts/python.exe"
+      }
+    },
   {
     "id": "faster-whisper",
     "job": "audio",

@@ -2512,3 +2512,15 @@ async fn settings_search_strict_reply_then_next_turn_resumes_without_replaying_p
     assert_eq!(agent.app.settings().tuning().web, faber_engine::model::WebSearch::Off);
     agent.app.shutdown();
 }
+
+#[tokio::test]
+async fn catalog_no_agent_repairs_updates_or_installs_computer_control() {
+    let mut agent = claude_project_with(Permissions::FullAccess, Serve::new(vec![], false), vec![]).await;
+    for action in ["repair", "update", "install"] {
+        agent.call(action, &format!("{action}_call"), json!({ action: "computer-control" })).await;
+        let (text, failed) = agent.reply(action).await;
+        assert!(failed && text.contains("Only the person"), "{action}: {text}");
+    }
+    assert_eq!(agent.serve.hits(), 0);
+    agent.app.shutdown();
+}

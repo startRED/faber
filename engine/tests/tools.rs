@@ -424,7 +424,7 @@ fn curated_catalog_has_checked_metadata_locales_and_a_bounded_size() {
     assert_eq!(file["skills"].as_array().unwrap().len(), 118, "audited skills and the pinned on-demand product demo kit");
     assert_eq!(file["servers"].as_array().unwrap().len(), 4, "only audited credential-free trees enter the catalog");
     assert_eq!(file["plugins"].as_array().map_or(0, Vec::len), 1, "only plugins whose every part passes the preflight");
-    assert_eq!(file["runtimes"].as_array().unwrap().len(), 11, "processor tools, recorded packs and advisory GPU tools are present");
+    assert_eq!(file["runtimes"].as_array().unwrap().len(), 12, "audio tools, recorded packs and computer control");
     assert!(source.len() <= 128 * 1024, "metadata budget including complete runtime pins: {} bytes", source.len());
     let locales = [
         include_str!("../../ui/locales/en.ts"),
@@ -458,6 +458,7 @@ fn curated_catalog_has_checked_metadata_locales_and_a_bounded_size() {
             "marketing" => 11,
             "debugging" | "testing" | "lean" | "design" | "architecture" | "plan" | "mcp" | "skills" | "performance" | "database"
             | "payments" | "platform" | "mobile" | "auth" | "measure" | "documents" | "web" | "research" | "audio" => 14,
+            "computer" => 1,
             unknown => panic!("unknown job: {unknown}"),
         };
         let count = counts.entry(&item.job).or_insert(0);

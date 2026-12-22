@@ -154,6 +154,7 @@ mod tests {
                 at: now(),
                 sending: false,
                 held: false,
+                after: false,
                 wake: None,
             });
             c.try_save(&id).unwrap();
@@ -261,6 +262,7 @@ mod tests {
             at: now(),
             sending: false,
             held: false,
+            after: false,
             wake: None,
         };
         let (waiting, going) = e.with(|core| {

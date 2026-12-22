@@ -28,7 +28,7 @@ test('a red base says since when, and which runs still going may be the fix', ()
   assert.equal(red.run.databaseId, 8);
   assert.equal(red.since.databaseId, 6);
   assert.deepEqual(red.newer.map((r) => r.databaseId), [9]);
-  const text = message(red, ['check (macos-latest, lints rust ui): FAIL ui projects home: text sits on the veil']);
+  const text = message(red, ['check (macos-15, lints rust ui): FAIL ui projects home: text sits on the veil']);
   assert.match(text, /^dev is red since 16:14 UTC: commit 8 \(8888888\)/);
   assert.match(text, /projects home: text sits on the veil/);
   assert.match(text, /still running: commit 9/);
@@ -40,7 +40,7 @@ test('only a complete, later queue check of the current tip clears an older red 
   const candidate = { ...run('success', 2), event: 'workflow_dispatch', headBranch: 'queue/pr-2' };
   const names = [
     'changes', 'preflight', 'docs', 'app', 'costs', 'ui', 'gate',
-    'check (windows-latest, lints)', 'check (windows-latest, rust)', 'check (macos-latest, lints rust ui)',
+    'check (windows-latest, lints)', 'check (windows-latest, rust)', 'check (macos-15, lints rust ui)',
     ...Array.from({ length: 8 }, (_, i) => `screen (${i + 1}/8)`),
   ];
   const jobs = names.map((name) => ({ name, status: 'completed', conclusion: 'success' }));
@@ -63,7 +63,7 @@ test('only a complete, later queue check of the current tip clears an older red 
 });
 
 test('the failing checks are read from the failed log, each once, with their job', () => {
-  const job = 'check (macos-latest, lints rust ui)\tRun cargo t --suite ui\t';
+  const job = 'check (macos-15, lints rust ui)\tRun cargo t --suite ui\t';
   const log = [
     `${job}2026-10-16T17:49:28.6170920Z   CACHE_ON_FAILURE: false`,
     `${job}2026-10-16T17:54:18.5507060Z FAIL  ui      projects home: text sits only on the faint veil (645 ms)`,
@@ -72,7 +72,7 @@ test('the failing checks are read from the failed log, each once, with their job
     `check (windows-latest, lints rust ui)\tRun cargo t --suite rust\t2026-10-16T17:50:00.0Z engine/src/a.rs:3:5: error[E0425]: cannot find value`,
   ].join('\n');
   assert.deepEqual(failures(log), [
-    'check (macos-latest, lints rust ui): FAIL ui projects home: text sits only on the faint veil',
+    'check (macos-15, lints rust ui): FAIL ui projects home: text sits only on the faint veil',
     'check (windows-latest, lints rust ui): engine/src/a.rs:3:5: error[E0425]: cannot find value',
   ]);
 });

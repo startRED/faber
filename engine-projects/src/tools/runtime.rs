@@ -14,6 +14,43 @@ const ENV_LIMIT: u64 = 12 * 1024 * 1024 * 1024;
 const VENV_ARGS: [&str; 10] =
     ["venv", "--python", "3.12", "--no-python-downloads", "--relocatable", "--link-mode", "copy", "--prompt", "faber-audio", ".venv"];
 
+/// The one runtime that is a tool server: it sees the screen and operates Windows apps, so only the person switches it on
+/// (`docs/design/computer-control.md`).
+pub const COMPUTER: &str = "computer-control";
+
+pub fn computer(item: &Item) -> bool {
+    item.runtime.as_ref().is_some_and(|runtime| runtime.capability == "computer")
+}
+
+/// Written into the computer control environment: the server starts a second interpreter for its consent window without
+/// `-B`, and bytecode beside the checked files would read as damage.
+const NO_BYTECODE: (&str, &str) = ("faber-no-bytecode.pth", "import sys; sys.dont_write_bytecode = True\n");
+
+/// What `run.py` holds: the audio entry point, or the computer control server's.
+fn launcher(item: &Item) -> &'static str {
+    if computer(item) { include_str!("../computer-launch.py") } else { include_str!("../runtime-launch.py") }
+}
+
+/// Faber's limits around the server, installed beside `run.py`, which loads them.
+const GUARD: &str = include_str!("../computer-guard.py");
+
+/// The files `launcher` needs beside it, as they must read.
+fn launch_files_intact(dir: &Path, item: &Item) -> io::Result<bool> {
+    Ok(check_text(&dir.join("run.py"), launcher(item))? && (!computer(item) || check_text(&dir.join("guard.py"), GUARD)?))
+}
+
+/// How the CLIs start the computer control server, from its checked environment.
+pub(super) fn launch(item: &Item, root: &Path) -> super::Launch {
+    let runtime = item.runtime.as_ref().expect("runtime item");
+    super::Launch {
+        name: format!("faber-{}", item.id),
+        command: command(root, runtime),
+        args: vec!["-I".into(), "-B".into(), root.join("run.py").to_string_lossy().into_owned()],
+        env: BTreeMap::new(),
+        remote: None,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Runtime {
@@ -21,8 +58,13 @@ pub struct Runtime {
     pub source: String,
     pub sha256: String,
     pub size: u64,
+    /// Empty for a runtime without model weights.
+    #[serde(default)]
     pub weights_license: String,
     pub capability: String,
+    /// The exact Python version uv downloads and manages for it; otherwise the computer's Python 3.12.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_vram_mb: Option<u64>,
     pub command: String,
@@ -51,7 +93,13 @@ pub(super) fn catalog_items<'de, D: serde::Deserializer<'de>>(deserializer: D) -
         let item: Item = serde_json::from_value(value).map_err(serde::de::Error::custom)?;
         let runtime = item.runtime.as_ref().ok_or_else(|| serde::de::Error::custom("Missing runtime descriptor"))?;
         runtime.validate().map_err(serde::de::Error::custom)?;
-        if item.server.is_some() || item.chat_safe || item.cli_name.is_some() || item.job != "audio" {
+        let job = if computer(&item) { "computer" } else { "audio" };
+        if item.server.is_some()
+            || item.chat_safe
+            || item.cli_name.is_some()
+            || item.job != job
+            || (computer(&item) && (item.id != COMPUTER || runtime.kind != Kind::Python))
+        {
             return Err(serde::de::Error::custom("Invalid runtime item"));
         }
         items.push(item);
@@ -116,8 +164,12 @@ impl Runtime {
             || self.size == 0
             || self.size > FILE_LIMIT
             || !relative(&self.command)
-            || self.weights_license.is_empty()
-            || !matches!(self.capability.as_str(), "tts" | "align" | "music" | "sfx" | "qa")
+            || !matches!(self.capability.as_str(), "tts" | "align" | "music" | "sfx" | "qa" | "computer")
+            || (self.capability == "computer") != self.python.is_some()
+            || (self.capability != "computer" && self.weights_license.is_empty())
+            || self.python.as_ref().is_some_and(|version| {
+                version.split('.').count() != 3 || version.split('.').any(|part| part.is_empty() || part.parse::<u16>().is_err())
+            })
             || self.min_vram_mb == Some(0)
         {
             return Err("error.tools.digest".into());
@@ -157,6 +209,12 @@ pub fn download_size(item: &Item) -> u64 {
 
 pub(super) fn instructions(item: &Item) -> String {
     let runtime = item.runtime.as_ref().expect("runtime item");
+    if computer(item) {
+        return format!(
+            "---\nname: {}\ndescription: See and operate Windows apps through the computer control tools.\n---\nLicence: {}.\n",
+            item.id, item.license
+        );
+    }
     format!(
         "---\nname: {}\ndescription: Use the installed {} audio runtime.\n---\nUse the installed one first. Capability: {}. Licence: {} (weights: {}).\n",
         item.id, item.id, runtime.capability, item.license, runtime.weights_license
@@ -362,8 +420,15 @@ fn run_uv(cli: &crate::cli::Cli, cwd: &Path, args: &[String]) -> Result<(), Stri
 
 fn uv_arguments(root: &Path, runtime: &Runtime) -> Result<[Vec<String>; 2], String> {
     let python = command(root, runtime);
+    let mut venv = VENV_ARGS.map(String::from).to_vec();
+    if let Some(version) = &runtime.python {
+        // uv fetches this exact version itself and checks it against the hash it ships with; a system Python is not used.
+        venv[2].clone_from(version);
+        venv[3] = "--managed-python".into();
+        venv[8] = "faber-computer".into();
+    }
     Ok([
-        VENV_ARGS.map(String::from).to_vec(),
+        venv,
         [
             "pip",
             "install",
@@ -610,8 +675,13 @@ pub(super) fn extract(item: &Item, source: &Path, packages: &BTreeMap<String, Pa
             stage_download(file, &wheelhouse.join(&wheel.path), dest).map_err(|e| e.to_string())?;
         }
         std::fs::write(dest.join("requirements.txt"), lock).map_err(|e| e.to_string())?;
-        for args in uv_arguments(dest, runtime)? {
-            run_uv(&cli, dest, &args)?;
+        for (step, args) in uv_arguments(dest, runtime)?.into_iter().enumerate() {
+            // The first step makes the environment; with a managed Python it is also the one that downloads it.
+            run_uv(&cli, dest, &args).map_err(
+                |error| {
+                    if step == 0 && runtime.python.is_some() { "error.tools.python".into() } else { error }
+                },
+            )?;
         }
         // These uv-created distutils hooks serve package builds; runtimes never build packages or need startup hooks.
         let site = dest.join(if cfg!(windows) { ".venv/Lib/site-packages" } else { ".venv/lib/python3.12/site-packages" });
@@ -631,9 +701,15 @@ pub(super) fn extract(item: &Item, source: &Path, packages: &BTreeMap<String, Pa
                 }
             }
         }
+        if computer(item) {
+            std::fs::write(site.join(NO_BYTECODE.0), NO_BYTECODE.1).map_err(|e| e.to_string())?;
+        }
         std::fs::remove_dir_all(wheelhouse).map_err(|e| e.to_string())?;
         record_interpreter(dest, item).map_err(|e| e.to_string())?;
-        std::fs::write(dest.join("run.py"), include_str!("../runtime-launch.py")).map_err(|e| e.to_string())?;
+        std::fs::write(dest.join("run.py"), launcher(item)).map_err(|e| e.to_string())?;
+        if computer(item) {
+            std::fs::write(dest.join("guard.py"), GUARD).map_err(|e| e.to_string())?;
+        }
     } else if !bundle.is_some_and(|bundle| bundle.unpack) {
         let target = command(dest, runtime);
         std::fs::create_dir_all(target.parent().ok_or("error.tools.digest")?).map_err(|e| e.to_string())?;
@@ -779,8 +855,7 @@ pub(super) fn verify_cached(dir: &Path, item: &Item) -> bool {
         return verify(dir, item);
     }
     if runtime.kind == Kind::Python {
-        interpreter_intact(dir, item) == Integrity::Intact
-            && std::fs::read_to_string(dir.join("run.py")).ok().as_deref() == Some(include_str!("../runtime-launch.py"))
+        interpreter_intact(dir, item) == Integrity::Intact && launch_files_intact(dir, item).unwrap_or(false)
     } else if command(dir, runtime).extension().is_some_and(|ext| ext == "exe") {
         // Executable payloads were authenticated against the checked archive; a changed stamp invalidates the cache.
         root_paths_intact(dir, item).unwrap_or(false)
@@ -795,6 +870,9 @@ fn root_paths_intact(dir: &Path, item: &Item) -> io::Result<bool> {
     let mut trees = Vec::new();
     if runtime.kind == Kind::Python {
         files.extend(["run.py".into(), "requirements.txt".into(), "interpreter.json".into()]);
+        if computer(item) {
+            files.insert("guard.py".into());
+        }
         trees.push(".venv".to_owned());
     } else if !bundles().get(&item.id).is_some_and(|bundle| bundle.unpack) {
         files.insert(runtime.command.clone());
@@ -874,11 +952,10 @@ fn verify_contents(dir: &Path, item: &Item) -> io::Result<bool> {
             }
             let Some(platform) = bundle.platforms.get(std::env::consts::OS) else { return Ok(false) };
             let Some(lock) = locks::get(&platform.lock) else { return Ok(false) };
-            if !check_text(&dir.join("requirements.txt"), lock)? || !check_text(&dir.join("run.py"), include_str!("../runtime-launch.py"))?
-            {
+            if !check_text(&dir.join("requirements.txt"), lock)? || !launch_files_intact(dir, item)? {
                 return reject("launcher or lock");
             }
-            if !site_packages_intact(dir, platform)? {
+            if !site_packages_intact(dir, platform, computer(item))? {
                 return reject("installed package files");
             }
             let mut size = 0u64;
@@ -951,7 +1028,7 @@ fn environment_digest(root: &Path) -> io::Result<String> {
     Ok(crate::hex(&hash.finalize()))
 }
 
-fn site_packages_intact(root: &Path, platform: &Platform) -> io::Result<bool> {
+fn site_packages_intact(root: &Path, platform: &Platform, computer: bool) -> io::Result<bool> {
     let site = root.join(if cfg!(windows) { ".venv/Lib/site-packages" } else { ".venv/lib/python3.12/site-packages" });
     let mut expected = BTreeMap::new();
     for wheel in &platform.wheels {
@@ -963,6 +1040,10 @@ fn site_packages_intact(root: &Path, platform: &Platform) -> io::Result<bool> {
                 return Ok(false);
             }
         }
+    }
+    let hook = crate::hex(&Sha256::digest(NO_BYTECODE.1.as_bytes()));
+    if computer {
+        expected.insert(NO_BYTECODE.0, hook.as_str());
     }
     package_files_intact(&site, &expected)
 }
@@ -1136,19 +1217,67 @@ pub(super) fn fixture(id: &str, payload: &[u8], vram: Option<u64>) -> Item {
         "capability":"qa","command":"payload/audio.dat","min_vram_mb":vram}
     }))
     .unwrap();
-    let text = instructions(&item);
+    redigest(&mut item);
+    item
+}
+
+/// The digest of the instructions folder a runtime installs, which its catalog row carries.
+#[cfg(test)]
+pub(super) fn redigest(item: &mut Item) {
+    let text = instructions(item);
     let mut hash = Sha256::new();
     hash.update(b"SKILL.md\0");
     hash.update(text.len().to_string().as_bytes());
     hash.update([0]);
     hash.update(text.as_bytes());
     item.digest = crate::hex(&hash.finalize());
-    item
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn computer_control_is_pinned_starts_without_a_shell_and_takes_a_managed_python() {
+        let item = crate::tools::find(COMPUTER).expect("the catalog lists computer control");
+        let runtime = item.runtime.as_ref().unwrap();
+        assert!(computer(item) && item.serves() && !item.chat_safe);
+        let platform = &bundles()[COMPUTER].platforms["windows"];
+        let lock = locks::get(&platform.lock).unwrap();
+        assert_eq!(lock.matches("==").count(), platform.wheels.len());
+        for wheel in &platform.wheels {
+            assert!(wheel.source.starts_with("https://files.pythonhosted.org/") && pin(&wheel.sha256), "{}", wheel.path);
+            assert!(lock.contains(&wheel.sha256) && wheel_files(&wheel.sha256).is_some_and(|files| !files.is_empty()), "{}", wheel.path);
+        }
+        assert!(platform.wheels.iter().any(|wheel| wheel.sha256 == runtime.sha256), "the pinned release is installed");
+        let [venv, install] = uv_arguments(Path::new("root"), runtime).unwrap();
+        assert!(venv.windows(2).any(|pair| pair == ["--python", "3.14.7"]) && venv.contains(&"--managed-python".to_string()));
+        assert!(!venv.contains(&"--no-python-downloads".to_string()) && install.contains(&"--require-hashes".to_string()));
+        let audio = crate::tools::find("faster-whisper").unwrap().runtime.as_ref().unwrap();
+        assert!(uv_arguments(Path::new("root"), audio).unwrap()[0].contains(&"--no-python-downloads".to_string()));
+        let launch = launch(item, Path::new("root"));
+        assert_eq!(launch.name, "faber-computer-control");
+        assert!(launch.command.ends_with(".venv/Scripts/python.exe") && launch.env.is_empty());
+        assert_eq!(&launch.args[..2], ["-I", "-B"]);
+        assert!(launch.args[2].ends_with("run.py"));
+    }
+
+    #[test]
+    fn computer_control_allows_only_its_own_pinned_startup_file_in_the_packages() {
+        let temp = tempfile::tempdir().unwrap();
+        let site = temp.path().join(".venv/Lib/site-packages");
+        std::fs::create_dir_all(&site).unwrap();
+        let platform = Platform { lock: String::new(), wheels: vec![] };
+        let intact = |computer| site_packages_intact(temp.path(), &platform, computer).unwrap_or(false);
+        assert!(!intact(true), "the startup file is required");
+        std::fs::write(site.join(NO_BYTECODE.0), NO_BYTECODE.1).unwrap();
+        if cfg!(windows) {
+            assert!(intact(true));
+            assert!(!intact(false), "no other runtime may carry it");
+            std::fs::write(site.join(NO_BYTECODE.0), "import os\n").unwrap();
+            assert!(!intact(true));
+        }
+    }
 
     #[test]
     fn runtime_uv_deadline_kills_and_reaps_the_spawned_child() {
@@ -1460,7 +1589,7 @@ mod tests {
 
     #[test]
     fn every_runtime_bundle_is_pinned_and_uses_a_hashed_offline_lock() {
-        assert_eq!(super::super::catalog().iter().filter(|item| item.runtime.is_some()).count(), 11);
+        assert_eq!(super::super::catalog().iter().filter(|item| item.runtime.is_some()).count(), 12);
         for item in super::super::catalog().iter().filter(|item| item.runtime.is_some()) {
             let runtime = item.runtime.as_ref().unwrap();
             runtime.validate().unwrap();

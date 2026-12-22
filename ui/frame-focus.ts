@@ -48,10 +48,15 @@ window.addEventListener('blur', soon);
 document.addEventListener('focusin', (event) => {
   // A frame is never the place to go back to.
   if (drawn(event.target as Element)) return soon();
+  // The Tab went somewhere else: it lets no frame take the keyboard afterwards.
+  tabbed = -RECENT;
   home = event.target as HTMLElement;
   held = null;
 }, true);
-document.addEventListener('keydown', (event) => { if (event.key === 'Tab') tabbed = performance.now(); }, true);
+// Heard last, at the window: a Tab the screen used itself (the message box's list) or a window chord moves no focus.
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Tab' && !event.defaultPrevented && !event.ctrlKey && !event.altKey && !event.metaKey) tabbed = performance.now();
+});
 window.addEventListener('message', (event) => {
   const data = event.data as { type?: unknown; token?: unknown; page?: unknown } | null;
   if (event.origin !== 'null' || typeof data?.type !== 'string' || !data.type.startsWith('faber-visual-')) return;

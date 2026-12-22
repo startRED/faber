@@ -11,3 +11,7 @@
 .btn.show-view-use { display: flex; align-items: flex-start; gap: 8px; max-width: 100%; height: auto; min-height: var(--h-sm); margin-top: 8px; padding-block: 4px; text-align: left; }
 /* The whole of what a click adds, so nothing is hidden past an edge. */
 .show-view-use span { min-width: 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-3); }
+/* What an MCP App asks of the person, under its frame where the app cannot draw over it. */
+.app-ask { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding: 8px; border: 1px solid var(--line-2); border-radius: var(--r-md); }
+.app-ask p, .app-ask pre { width: 100%; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.app-ask pre { max-height: 160px; overflow: auto; color: var(--ink-3); font-size: var(--fs-sm); }

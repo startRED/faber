@@ -109,6 +109,14 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
 
 The assistant writes the answer in Markdown. Inline media links, visual pieces, files and pages it authors carry its explicit choices. A standalone link matching an opened page or local app can show its card in either area. In Projects the closing block can also request supporting material with `present`: `comparison` for captured changes to a project page, `media` for media discovered in tool results, `sites` for pages opened or apps started, and `summary` for a separate recap and its proof. Questions, failed or incomplete proof, permission requests and live operational state stay visible independently of those choices.
 
+## What was sent, and editing a plan
+
+- "What was sent" in a reply's menu (and in Technical details) opens a quiet list under the reply header: one plain name
+  per thing Faber added, each opening its text. It stays closed until asked for, and says when a long text was cut.
+- The plan approval card ([running.md](running.md)) has a quiet "Edit plan" that turns the plan into a text box (a plan
+  the reply already shows appears only then); "Drop my changes" closes it. A changed plan says the AI will get it marked
+  as the person's version.
+
 ## Before and after
 
 Where the agent shows it ([views](show-view.md), `source: before_after`), for the latest finished project answer that has

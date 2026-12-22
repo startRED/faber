@@ -1286,6 +1286,7 @@ mod tests {
                 at: now(),
                 sending: false,
                 held: false,
+                after: false,
                 wake: None,
             });
             c.live.get_mut(id).unwrap().turn = None;
@@ -2354,6 +2355,7 @@ mod tests {
             at: now(),
             sending: false,
             held: false,
+            after: false,
             wake,
         }
     }
