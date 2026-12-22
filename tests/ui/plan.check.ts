@@ -187,7 +187,7 @@ check('plan: a working reply shows the current thinking headline after its words
       at: 2,
       status: 'streaming',
       thinking: '**Auditing failing assertions**',
-      tools: [{ id: 't1', name: 'Bash', input: { command: 'npm test' }, ok: true }],
+      tools: [{ id: 't1', name: 'Bash', input: { command: 'npm test' }, ok: true }, { id: 'view-plan', name: 'ShowView', input: { id: 'plan', title: 'Plan', source: 'plan' }, ok: true }],
     },
   ];
   const plan: Plan = {

@@ -243,8 +243,7 @@ fn team(ctx: &mut Ctx) -> Result {
     set_size(&mut app.page, 1440, 900)?;
     in_front(&mut app.page)?;
     open_ordering(&mut app.page)?;
-    app.page.click(&css("article .team .team-fold"))?;
-    let member = css("article .team .team-member").has_text("Checkout tests");
+    let member = css("article .agents .agent").has_text("Checkout tests");
     app.page.wait_visible(&member)?;
     app.page.click(&member)?;
     app.page.wait_visible(&css("#running .side-body"))?;

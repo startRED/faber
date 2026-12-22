@@ -725,3 +725,33 @@ check('question card in the running column: a new list with the same question ke
     root.remove();
   }
 });
+
+const FORM = {
+  questions: [
+    { question: 'Which database?', options: [{ label: 'Production' }, { label: 'Test' }], only: true },
+    { question: 'How many rows?', options: [], number: 'integer', optional: true },
+    { question: 'Any note?', options: [], optional: true },
+  ],
+};
+
+check("question card: a server's form takes listed options only and leaves empty optional fields out", () => withCard(async (root, calls) => {
+  equal(panel(root, 0).querySelector('.q-other'), null, 'nothing to type where only a listed value counts');
+  ok(panel(root, 0).querySelector('.q-text .q-rec'), 'the required question is marked');
+  equal(panel(root, 1).querySelector('.q-text .q-rec'), null);
+  const send = button(root, 'Send answers');
+  ok(send.disabled, 'the required one is open');
+  click(options(root, 0)[1]);
+  await settle();
+  ok(!send.disabled, 'optional fields may stay empty');
+  const rows = panel(root, 1).querySelector<HTMLInputElement>('.q-field')!;
+  write(rows, '1.5');
+  await settle();
+  ok(send.disabled, 'refused where it can be seen, not dropped');
+  ok(panel(root, 1).querySelector('[role="alert"]'));
+  write(rows, '');
+  await settle();
+  click(send);
+  await settle();
+  deepEqual(calls, [['question', 'c1', 't1', 'r1', { 'Which database?': 'Test' }]]);
+}, FORM));
+

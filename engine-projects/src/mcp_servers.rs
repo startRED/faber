@@ -124,12 +124,15 @@ pub fn rows(
 ) -> Vec<Row> {
     let mut rows = std::collections::BTreeMap::new();
     for server in reported {
-        let catalog = added.contains(&server.name);
+        let own = added.contains(&server.name) && server.name.starts_with(crate::own_servers::PREFIX);
+        let catalog = added.contains(&server.name) && !own;
         rows.insert(
             server.name.clone(),
             Row {
                 name: server.name.clone(),
-                source: if catalog {
+                source: if own {
+                    "own"
+                } else if catalog {
                     "catalog"
                 } else if project.contains(&server.name) {
                     "project"

@@ -266,6 +266,19 @@ function HelperBox(props: { callId: string }) {
       setSending(false);
     }
   };
+  const [ending, setEnding] = createSignal(false);
+  const stop = async () => {
+    const open = opened();
+    if (!open || ending()) return;
+    setEnding(true);
+    setError('');
+    try {
+      await api.stopHelper(open.conversationId, props.callId);
+    } catch (err) {
+      setError(fromEngine(errorText(err)));
+      setEnding(false);
+    }
+  };
   return (
     <form
       class="side-write"
@@ -291,6 +304,9 @@ function HelperBox(props: { callId: string }) {
       />
       <button type="submit" class="btn" disabled={!text().trim() || sending()}>
         {t('agent.helper.send')}
+      </button>
+      <button type="button" class="btn" disabled={ending()} onClick={() => void stop()}>
+        {t(ending() ? 'commands.stopping' : 'agent.helper.stop')}
       </button>
       <Show when={error()}>
         <p class="bad" role="alert">

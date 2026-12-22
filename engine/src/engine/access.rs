@@ -19,6 +19,11 @@ impl Engine {
         self.with(|c| c.set_access(conv, level))
     }
 
+    /// Takes back one "Always allow" of this conversation: the next request for the tool asks again.
+    pub fn forget_grant(&self, conv: &str, tool: &str) -> Result<(), String> {
+        self.with(|c| c.forget_grant(conv, tool))
+    }
+
     /// Refuses when `id` may do more than `conv` (board F08): an agent never gets work done through a looser conversation.
     pub fn not_looser(&self, conv: &str, id: &str) -> Result<(), &'static str> {
         self.with(|c| {
@@ -54,6 +59,35 @@ impl Core {
     /// The level this conversation runs: its own, else the default for new conversations.
     pub(super) fn access(&self, conv: &str) -> Permissions {
         self.convs.get(conv).and_then(|c| c.access.as_ref()).map_or_else(|| self.store.settings().permissions(), |a| a.level)
+    }
+
+    /// The tools always allowed here that still stand.
+    pub(super) fn always(&self, conv: &str) -> Vec<String> {
+        let tools = self.convs.get(conv).and_then(|c| c.allow_always.clone()).unwrap_or_default();
+        tools.into_iter().filter(|tool| self.grant_stands(conv, tool)).collect()
+    }
+
+    /// The screen's access chip and its list of what is always allowed.
+    pub(super) fn tell_access(&self, conv: &str) {
+        let own = self.convs.get(conv).is_some_and(|c| c.access.is_some());
+        (self.emit)(AppEvent::Access { conversation_id: conv.into(), level: self.access(conv), own, always: self.always(conv) });
+    }
+
+    fn forget_grant(&mut self, conv: &str, tool: &str) -> Result<(), String> {
+        let c = self.load(conv).ok_or("error.conversationGone")?;
+        let before = (c.allow_always.clone(), c.allow_always_epochs.clone());
+        if let Some(list) = c.allow_always.as_mut() {
+            list.retain(|t| t != tool);
+        }
+        c.allow_always = c.allow_always.take().filter(|list| !list.is_empty());
+        c.allow_always_epochs.remove(tool);
+        if self.try_save(conv).is_err() {
+            let c = self.convs.get_mut(conv).expect("loaded above");
+            (c.allow_always, c.allow_always_epochs) = before;
+            return Err("error.settings.saveFailed".into());
+        }
+        self.tell_access(conv);
+        Ok(())
     }
 
     /// The grants epoch this conversation's remembered "Always allow" must carry: its own once it has a level of its own, so
@@ -122,7 +156,7 @@ impl Core {
         {
             l.retiring = true;
         }
-        (self.emit)(AppEvent::Access { conversation_id: conv.into(), level, own: own.is_some() });
+        self.tell_access(conv);
         if stricter {
             // What it started is never looser than it (board F08): a child now looser takes the new level, which stops its
             // turn under way. Only loaded ones can run; an agent never drives an unloaded looser one (`not_looser`).
@@ -162,7 +196,7 @@ impl Core {
         if let Some(live) = self.retire(id) {
             live.session.interrupt();
             live.session.close();
-            if let Some(message) = live.turn.as_ref().and_then(|turn| self.convs.get_mut(id)?.messages.iter_mut().find(|m| &m.id == turn)) {
+            if let Some(message) = live.turn.as_ref().and_then(|turn| self.convs.get_mut(id)?.messages.find_mut(|m| &m.id == turn)) {
                 settle(message);
             }
             self.finish(id, live.turn);
@@ -184,6 +218,20 @@ mod tests {
                 conv.allow_always_epochs.insert(tool.into(), epoch);
             }
         });
+    }
+
+    #[tokio::test]
+    async fn one_always_allow_is_taken_back_and_the_others_stay() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = engine(&dir);
+        let id = seed(&engine, Session::from_fn(|_| {}), &[("t1", &[])]);
+        grant(&engine, &id, "Bash");
+        grant(&engine, &id, "Edit");
+        engine.forget_grant(&id, "Bash").unwrap();
+        assert!(!stands(&engine, &id, "Bash") && stands(&engine, &id, "Edit"));
+        assert_eq!(engine.with(|c| c.store.get(&id)).unwrap().allow_always, Some(vec!["Edit".to_string()]), "the file says it too");
+        engine.forget_grant(&id, "Edit").unwrap();
+        assert_eq!(engine.with(|c| c.always(&id)), Vec::<String>::new());
     }
 
     fn stands(engine: &Engine, id: &str, tool: &str) -> bool {

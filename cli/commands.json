@@ -699,6 +699,37 @@
     "about": "The person picked this conversation's access level (board F08): stricter stops its turn and revokes its grants."
   },
   {
+    "name": "forget_grant",
+    "args": [
+      [
+        "id",
+        "String"
+      ],
+      [
+        "tool",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "The person took back one \"Always allow\" of this conversation."
+  },
+  {
     "name": "set_choice",
     "args": [
       [
@@ -2074,10 +2105,17 @@
       [
         "turnId",
         "String"
+      ],
+      [
+        "cut",
+        "Option<bool>"
       ]
     ],
     "inputSchema": {
       "properties": {
+        "cut": {
+          "type": "boolean"
+        },
         "id": {
           "type": "string"
         },
@@ -2093,7 +2131,7 @@
     },
     "kind": "startsTurn",
     "reach": "person",
-    "about": "Person reach (R585): it starts a turn outside the conversation's own, which spends the person's quota or money."
+    "about": "Person reach (R585): it starts a turn outside the conversation's own, which spends the person's quota or money. With `cut`, the reply under way stops first and this message is the next turn."
   },
   {
     "name": "child_words",
@@ -2202,6 +2240,37 @@
     "kind": "write",
     "reach": "own",
     "conversation": "/id"
+  },
+  {
+    "name": "stop_helper",
+    "args": [
+      [
+        "id",
+        "String"
+      ],
+      [
+        "callId",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "callId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "callId"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "The person stops one helper at work; the agent and its other helpers go on."
   },
   {
     "name": "mentions",
@@ -3719,6 +3788,70 @@
     "about": "The picture the browser took for a call, as a data URL, so the page never reads the disk itself."
   },
   {
+    "name": "tool_image",
+    "args": [
+      [
+        "id",
+        "String"
+      ],
+      [
+        "call",
+        "String"
+      ],
+      [
+        "n",
+        "usize"
+      ],
+      [
+        "pages",
+        "u64"
+      ],
+      [
+        "bytes",
+        "usize"
+      ],
+      [
+        "hash",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "call": {
+          "type": "string"
+        },
+        "hash": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "n": {
+          "type": "integer"
+        },
+        "pages": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "call",
+        "n",
+        "pages",
+        "bytes",
+        "hash"
+      ],
+      "type": "object"
+    },
+    "kind": "read",
+    "reach": "own",
+    "conversation": "/id",
+    "about": "A picture a tool returned (part `n` of the call), as base64; `pages` and `bytes` are the part's own."
+  },
+  {
     "name": "answer_pictures",
     "args": [
       [
@@ -3839,6 +3972,37 @@
     "kind": "write",
     "reach": "person",
     "about": "Settings > Projects: whether each new conversation of this project works in a separate copy (R201). Person reach (R585): a project's setting is the person's."
+  },
+  {
+    "name": "project_starts",
+    "args": [
+      [
+        "projectId",
+        "String"
+      ],
+      [
+        "starts",
+        "Option<faber_engine::model::ProjectStart>"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "projectId": {
+          "type": "string"
+        },
+        "starts": {
+          "description": "faber_engine::model::ProjectStart JSON value",
+          "type": "object"
+        }
+      },
+      "required": [
+        "projectId"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Settings > Projects: the model and access this project's new conversations start with; none follows Settings. Person reach: it may raise the access level."
   },
   {
     "name": "project_pause",
@@ -4192,6 +4356,74 @@
     "kind": "read",
     "reach": "free",
     "about": "The project's own skills (`.agents/skills`) as Memory lists them (R606): which are in use, and why the others are not."
+  },
+  {
+    "name": "project_settings",
+    "args": [
+      [
+        "projectId",
+        "String"
+      ],
+      [
+        "conversationId",
+        "Option<String>"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "conversationId": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId"
+      ],
+      "type": "object"
+    },
+    "kind": "read",
+    "reach": "free",
+    "about": "The project folder's files that can run commands by themselves, and whether sessions load the project's settings. `conversationId` reads the folder that conversation works in, which a separate copy of the project may hold apart."
+  },
+  {
+    "name": "trust_project_rules",
+    "args": [
+      [
+        "projectId",
+        "String"
+      ],
+      [
+        "conversationId",
+        "Option<String>"
+      ],
+      [
+        "revision",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "conversationId": {
+          "type": "string"
+        },
+        "projectId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Trusts those files as they were listed (`revision`). The person's alone: they run with the person's rights."
   },
   {
     "name": "set_project_skill",
@@ -4757,6 +4989,81 @@
         "projectId",
         "name",
         "enabled"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person"
+  },
+  {
+    "name": "own_mcp_servers",
+    "args": [
+      [
+        "projectId",
+        "Option<String>"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "projectId": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "kind": "read",
+    "reach": "person",
+    "about": "The MCP servers you added, without the values of their variables and headers."
+  },
+  {
+    "name": "save_own_mcp_server",
+    "args": [
+      [
+        "server",
+        "faber_engine::own_servers::OwnServer"
+      ],
+      [
+        "edit",
+        "bool"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "edit": {
+          "type": "boolean"
+        },
+        "server": {
+          "description": "faber_engine::own_servers::OwnServer JSON value",
+          "type": "object"
+        }
+      },
+      "required": [
+        "server",
+        "edit"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Add your own MCP server, or with `edit` change the one of that name. An empty value keeps the saved one."
+  },
+  {
+    "name": "remove_own_mcp_server",
+    "args": [
+      [
+        "name",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
       ],
       "type": "object"
     },

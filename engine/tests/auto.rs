@@ -127,7 +127,7 @@ async fn auto_routes_the_first_message_blind_and_says_why() {
     assert!(prompt.contains(&SKY.to_lowercase()) && !prompt.contains("luna") && !prompt.contains("gpt"));
 }
 
-/// A first message waits for the router up to its budget (12 s, R567), never longer.
+/// A first message waits for the router up to its budget, one second, never longer.
 #[tokio::test(start_paused = true)]
 async fn a_slow_router_starts_the_turn_with_a_reason_within_the_budget() {
     let dir = crate::support::DataFolder::new();
@@ -141,7 +141,7 @@ async fn a_slow_router_starts_the_turn_with_a_reason_within_the_budget() {
     let (engine, _rx) = engine(&dir, Vendor::Codex, f.spawn.clone(), slow);
     let start = tokio::time::Instant::now();
     let id = engine.send(auto(SKY)).unwrap();
-    tokio::time::timeout(Duration::from_millis(13_000), async {
+    tokio::time::timeout(Duration::from_millis(2_000), async {
         loop {
             if !f.args.lock().unwrap().is_empty() {
                 break;
@@ -151,7 +151,7 @@ async fn a_slow_router_starts_the_turn_with_a_reason_within_the_budget() {
     })
     .await
     .expect("turn held by router");
-    assert!(start.elapsed() >= Duration::from_secs(12), "the first message waited for the router: {:?}", start.elapsed());
+    assert!(start.elapsed() >= Duration::from_secs(1), "the first message waited for the router: {:?}", start.elapsed());
     let reply = engine.open(&id).unwrap().messages[1].clone();
     assert_eq!(reply.acts[0].why.as_deref(), Some("act.why.routerTimeout"));
     engine.shutdown();
@@ -179,10 +179,10 @@ async fn a_failed_router_keeps_the_previous_choice() {
     engine.shutdown();
 }
 
-/// The first message of a project conversation fixes its model for the whole conversation, so it waits longer for its
-/// judgement than a chat message does: 5 of 6 project starts in the owner's own use had run unjudged (2026-11-11).
+/// The first message of a project conversation waits no longer than any other: a verdict that comes after the budget is
+/// dropped and the usual model of the area answers.
 #[tokio::test]
-async fn a_first_project_message_waits_past_the_chat_budget_for_its_route() {
+async fn a_first_project_message_does_not_wait_past_the_budget_for_its_route() {
     let dir = crate::support::DataFolder::new();
     let slow: Ask = Arc::new(|_| {
         Box::pin(async {
@@ -196,7 +196,7 @@ async fn a_first_project_message_waits_past_the_chat_budget_for_its_route() {
     let id = engine.send(SendRequest { area: Area::Project, project_id: Some(project.id), ..auto("Rename the helper") }).unwrap();
     let reply = routed(&engine, &id, 0).await;
     engine.shutdown();
-    assert_eq!(reply.reason.as_deref(), Some("reason.route.code.easy"));
+    assert_eq!(reply.reason.as_deref(), Some("reason.autoImmediate"));
 }
 
 /// With no verdict a first message runs the table's row for the usual work of its area, never one fixed model.
@@ -986,4 +986,20 @@ async fn auto_effort_pending_verdict_never_holds_a_send_or_changes_its_answer_la
     assert!(!saved.reason.unwrap().starts_with("reason.autoEffort"));
     assert_eq!(cli.efforts(), vec!["xhigh", "xhigh"]);
     engine.shutdown();
+}
+
+#[tokio::test]
+async fn reading_the_draft_turned_off_routes_only_what_is_sent() {
+    let dir = crate::support::DataFolder::new();
+    let calls = Calls::default();
+    let (engine, mut rx) = engine(&dir, Vendor::Codex, fake(fixture("codex", "chat")).spawn, router("chat", "easy", calls.clone()));
+    engine.save_settings(faber_engine::model::Settings { automations_off: Some(vec!["readDraft".into()]), ..Default::default() }).unwrap();
+    let choice = Choice { vendor: "auto".into(), model: None, effort: None };
+    engine.route_draft(WarmRequest { conversation_id: None, area: Area::Chat, project_id: None, choice }, SKY[..30].into());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(calls.lock().unwrap().is_empty(), "nothing typed leaves the box");
+    engine.send(auto(SKY)).unwrap();
+    finished(&mut rx).await;
+    engine.shutdown();
+    assert_eq!(calls.lock().unwrap().len(), 1);
 }

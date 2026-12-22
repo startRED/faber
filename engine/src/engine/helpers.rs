@@ -6,6 +6,8 @@ use crate::helper::{self, Helper};
 
 /// The longest a helper may work; the agent and its turn wait for it all that time.
 const MAX_RUN: Duration = Duration::from_secs(30 * 60);
+/// What the agent hears about a helper the person stopped.
+const STOPPED_BY_PERSON: &str = "the person stopped this helper; go on without this piece and do not hand it out again unless they ask";
 /// How long a stopped helper has to report before it is ended.
 const STOP_GRACE: Duration = Duration::from_secs(10);
 
@@ -381,6 +383,11 @@ impl Core {
         let shown_effort = effort.clone();
         let effort = Some(effort);
         let resources = (vendor == Vendor::Claude).then(|| super::kits::claude_resources(Area::Project, &tools)).flatten();
+        let mut tuning = tuning;
+        if vendor == Vendor::Claude {
+            let project = self.convs.get(conv).and_then(|c| c.project_id.as_deref());
+            tuning.project_settings = self.loads_project_settings(project, &cwd, vendor);
+        }
         let web = tuning.web;
         // Antigravity gets no team tool, so its brief asks it to decide alone, and it reaches the project from outside.
         let prompt = if vendor == Vendor::Gemini {
@@ -404,6 +411,7 @@ impl Core {
                         leads: false,
                         persona: None,
                         skills_off: tools.project_skills.as_ref().map(|skills| skills.off_names.clone()).unwrap_or_default(),
+                        own_config: tools.own_config,
                         spawn: spawner(&self.opts.spawn, &cli),
                     },
                     &[],
@@ -597,7 +605,6 @@ impl Core {
             });
         }
         self.change_team(conv, call, |_| {});
-        self.emit_views(conv, false);
     }
 
     /// Remembers a call that started or failed to start; only recent ones matter, so the set stays small.
@@ -686,7 +693,7 @@ impl Core {
     /// Changes what the person wrote to a helper, on its call in the conversation, and shows it.
     fn mark_told(&mut self, conv: &str, call: &str, change: impl FnOnce(&mut Vec<Told>)) {
         let Some(c) = self.convs.get_mut(conv) else { return };
-        let Some(m) = c.messages.iter_mut().rev().find(|m| m.tools.iter().flatten().any(|t| t.id == call)) else { return };
+        let Some(m) = c.messages.rfind_mut(|m| m.tools.iter().flatten().any(|t| t.id == call)) else { return };
         let Some(tool) = m.tools.iter_mut().flatten().find(|t| t.id == call) else { return };
         change(&mut tool.told);
         let id = m.id.clone();
@@ -784,7 +791,7 @@ impl Core {
             &event,
             EngineEvent::Tool { .. }
                 | EngineEvent::ChildWords { .. }
-                | EngineEvent::ToolResult { .. }
+                | EngineEvent::ToolResult(crate::events::ToolResult { .. })
                 | EngineEvent::Break { .. }
                 | EngineEvent::Permission { .. }
                 | EngineEvent::Injected { .. }
@@ -823,7 +830,7 @@ impl Core {
                 self.handle(&conv, sid, EngineEvent::Tool { id, name, input, parent: parent.or_else(|| Some(call.to_string())) })
             }
             EngineEvent::ChildWords { .. } => self.handle(&conv, sid, event),
-            EngineEvent::ToolResult { .. } => self.handle(&conv, sid, event),
+            EngineEvent::ToolResult(crate::events::ToolResult { .. }) => self.handle(&conv, sid, event),
             EngineEvent::Break { .. } => h.new_block = true,
             EngineEvent::Text(delta) => {
                 if std::mem::take(&mut h.new_block) && !delta.is_empty() {
@@ -1026,7 +1033,11 @@ impl Core {
             if !ok {
                 text = "error.review.failed".into();
             }
-            self.handle(&h.conv, h.sid, EngineEvent::ToolResult { id: call.to_string(), ok, declined: false, exit_code: None, text });
+            self.handle(
+                &h.conv,
+                h.sid,
+                EngineEvent::ToolResult(crate::events::ToolResult { id: call.to_string(), ok, text, ..Default::default() }),
+            );
         } else {
             self.record_helper_result(&h.conv, h.sid, call, ok, &text);
             if let Some(l) = self.live.get(&h.conv).filter(|l| l.sid == h.sid && l.turn.is_some())
@@ -1245,31 +1256,32 @@ impl Core {
         self.stop_verify(conv);
         let calls: Vec<String> = self.helpers.iter().filter(|(_, h)| h.conv == conv).map(|(call, _)| call.clone()).collect();
         for call in calls {
-            if close
-                || self
-                    .helpers
-                    .get(&call)
-                    .is_some_and(|h| h.question.is_some() || h.held.as_ref().is_some_and(|e| e.wait != HeldBy::Message))
-            {
-                if let Some(h) = self.helpers.get_mut(&call) {
-                    h.stopping = Some(why);
-                }
-                self.end_helper(&call, false, Some(why), None, true);
-                continue;
-            }
-            if let Some(h) = self.helpers.get_mut(&call).filter(|h| h.stopping.is_none()) {
-                h.stopping = Some(why);
-                h.session.interrupt();
-                // A helper whose turn had not begun cannot be interrupted: it ends here if it has not reported by then.
-                let hsid = h.hsid;
-                self.expire_helper(
-                    &call,
-                    hsid,
-                    STOP_GRACE,
-                    "the calling conversation stopped or ended and the helper did not finish within ten seconds",
-                );
-            }
+            self.stop_one(&call, close, why, "the calling conversation stopped or ended and the helper did not finish within ten seconds");
         }
+    }
+
+    /// Stops one helper: at once when nothing of its own is running, otherwise it gets ten seconds to report what it had.
+    fn stop_one(&mut self, call: &str, close: bool, why: &'static str, late: &'static str) {
+        let Some(h) = self.helpers.get_mut(call) else { return };
+        if close || h.question.is_some() || h.held.as_ref().is_some_and(|e| e.wait != HeldBy::Message) {
+            h.stopping = Some(why);
+            self.end_helper(call, false, Some(why), None, true);
+        } else if h.stopping.is_none() {
+            h.stopping = Some(why);
+            h.session.interrupt();
+            // A helper whose turn had not begun cannot be interrupted: it ends here if it has not reported by then.
+            let hsid = h.hsid;
+            self.expire_helper(call, hsid, STOP_GRACE, late);
+        }
+    }
+
+    /// The person stopped this one helper. The agent hears who stopped it, so it does not send the same piece out again.
+    pub(super) fn stop_helper(&mut self, conv: &str, call: &str) -> Result<(), String> {
+        if self.helpers.get(call).is_none_or(|h| h.conv != conv) {
+            return Err(if self.helper_starting(conv, call) { "error.helperStarting" } else { "error.helperOver" }.into());
+        }
+        self.stop_one(call, false, STOPPED_BY_PERSON, "the person stopped this helper and it did not finish within ten seconds");
+        Ok(())
     }
 }
 
@@ -1386,13 +1398,12 @@ mod tests {
                     core.handle(
                         &conv,
                         sid,
-                        EngineEvent::ToolResult {
+                        EngineEvent::ToolResult(crate::events::ToolResult {
                             id: "call".into(),
                             ok: true,
-                            declined: false,
-                            exit_code: None,
                             text: "wrapper returned".into(),
-                        },
+                            ..Default::default()
+                        }),
                     );
                 }
                 if partial {
@@ -1691,6 +1702,8 @@ mod tests {
             tokio::task::yield_now().await;
             assert!(!resumed(&engine), "a delivered reply must not run the caller twice");
         }
+        let flights = engine.with(|c| c.saves.flights.clone());
+        flights.wait();
         let restored = crate::store::Store::new(dir.path()).get(&conv).unwrap();
         if !delivered_directly {
             assert!(restored.queued.iter().any(|q| q.id == receipt) || restored.messages.iter().any(|m| m.id == receipt));
@@ -1863,18 +1876,12 @@ impl Core {
 
     fn change_team(&mut self, conv: &str, call: &str, change: impl FnOnce(&mut HelperTeam)) {
         let Some(c) = self.convs.get_mut(conv) else { return };
-        let Some(m) = c.messages.iter_mut().rev().find(|m| m.tools.iter().flatten().any(|t| t.id == call)) else { return };
+        let Some(m) = c.messages.rfind_mut(|m| m.tools.iter().flatten().any(|t| t.id == call)) else { return };
         let Some(team) = m.tools.iter_mut().flatten().find(|t| t.id == call).and_then(|t| t.team.as_mut()) else { return };
-        let before = team.state;
         change(team);
-        let moved = team.state != before;
         let id = m.id.clone();
         self.save(conv);
         self.push(conv, Some(&id), true);
-        // A helper's state is a fact a view may show.
-        if moved {
-            self.emit_views(conv, false);
-        }
     }
 
     fn team_record(&mut self, conv: &str, ends: (&str, &str), kind: TeamKind, text: &str, question: Option<String>) {

@@ -3,9 +3,10 @@
 //! with its newest messages only (newest-messages-first): the screen draws 40 at a time, and older ones come by request.
 use crate::support;
 use faber_engine::cli::Cli;
-use faber_engine::model::{Conversation, Message, Role, Status, Vendor};
+use faber_engine::model::{Area, Conversation, Message, Role, Status, Vendor};
+use faber_engine::router::Choice;
 use faber_engine::store::Store;
-use faber_engine::{Engine, EngineOptions};
+use faber_engine::{Engine, EngineOptions, SendRequest};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -54,7 +55,8 @@ async fn measure(megabytes: usize) {
     let written = support::big_conversation(dir.path(), megabytes * 1_000_000);
     let id = written.id.clone();
     let file = dir.path().join("conversations").join(format!("{id}.json"));
-    let size = std::fs::metadata(&file).unwrap().len();
+    let earlier = std::fs::read_dir(file.with_extension("parts")).unwrap().map(|part| part.unwrap().metadata().unwrap().len()).sum::<u64>();
+    let size = std::fs::metadata(&file).unwrap().len() + earlier;
     let store = Store::new(dir.path());
 
     let start = Instant::now();
@@ -122,9 +124,9 @@ async fn a_300_message_conversation_measures_whole_and_newest_screen_delivery() 
     std::fs::create_dir_all(report.parent().unwrap()).unwrap();
     std::fs::write(report, measurement).unwrap();
     assert!(window_bytes * 7 < whole_bytes, "the screen receives only its requested window");
-    let mut seen = window.messages;
+    let mut seen = window.messages.to_vec();
     while let Some(older) = engine.messages_before("paged-300", &seen[0].id, WINDOW).filter(|page| !page.is_empty()) {
-        seen.splice(0..0, older);
+        seen.splice(0..0, older.into_iter().map(Arc::new));
     }
     assert_eq!(seen.len(), 300);
     assert_eq!(seen[4].id, "m4");
@@ -336,7 +338,99 @@ async fn deleting_during_old_input_migration_leaves_no_pages() {
     .await
     .expect("migration started");
     app.remove(&id);
+    // The migration under way ends first, however slow the disk is, and takes what it wrote with it.
+    let _ = tokio::time::timeout(Duration::from_secs(30), async {
+        while root.exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
     tokio::time::sleep(Duration::from_secs(3)).await;
     assert!(!root.exists(), "migration recreated the deleted conversation's pages");
     app.shutdown();
+}
+
+/// While an AI works in the owner's kind of conversation, every click elsewhere is answered at once: saving and sending
+/// that conversation never holds the engine. Before, each event wrote the whole file with the engine locked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_big_conversation_at_work_never_holds_the_other_clicks() {
+    let dir = support::DataFolder::new();
+    dir.initialize_chat();
+    let big = support::big_conversation(dir.path(), 40_000_000).id;
+    let (spawn, made) = support::pipes();
+    let app = Engine::new(
+        EngineOptions {
+            data_dir: dir.path().into(),
+            #[cfg(windows)]
+            chat_dir: dir.chat_path().into(),
+            clis: BTreeMap::from([(Vendor::Claude, Cli { command: "fake".into(), prefix: vec![] })]),
+            spawn,
+            windows: false,
+            claude_env_billed: false,
+            max_warm: 3,
+            idle: Duration::from_secs(120),
+            runtime: tokio::runtime::Handle::current(),
+            ask: None,
+        },
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    let app = Arc::new(app);
+    let send = |conversation_id: Option<String>| {
+        let choice = Choice { vendor: "claude".into(), model: None, effort: None };
+        let request = SendRequest {
+            conversation_id,
+            area: Area::Chat,
+            project_id: None,
+            text: "Go on".into(),
+            images: vec![],
+            files: vec![],
+            choice,
+        };
+        app.send(request).unwrap()
+    };
+    app.open_for_screen(&big).unwrap();
+    send(Some(big.clone()));
+    let mut pipe = support::next_pipe(&made).await;
+    pipe.say(json!({ "type": "system", "subtype": "init", "session_id": "PRIVATE_SESSION", "model": "test" })).await;
+
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let clicks = std::thread::spawn({
+        let (app, stop) = (app.clone(), stop.clone());
+        move || {
+            let mut waits = vec![];
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let start = Instant::now();
+                std::hint::black_box(app.conversation_list());
+                waits.push(start.elapsed());
+                std::thread::sleep(Duration::from_millis(3));
+            }
+            waits
+        }
+    });
+    for n in 0..150 {
+        let id = format!("live-{n}");
+        let call = json!({ "type": "tool_use", "id": id, "name": "Bash", "input": { "command": format!("echo {n}") } });
+        pipe.say(json!({ "type": "assistant", "message": { "role": "assistant", "content": [call] } })).await;
+        let result = json!({ "type": "tool_result", "tool_use_id": id, "content": "done", "is_error": false });
+        pipe.say(json!({ "type": "user", "message": { "role": "user", "content": [result] } })).await;
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    support::until("the last tool result arrived", || {
+        app.open(&big).unwrap().messages.last().unwrap().tools.iter().flatten().any(|t| t.id == "live-149" && t.ok == Some(true))
+    })
+    .await;
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut waits = clicks.join().unwrap();
+    waits.sort();
+    let (usual, worst) = (waits[waits.len() * 95 / 100], waits[waits.len() - 1]);
+    println!("clicks beside a big conversation: {} calls, p95 {usual:?}, worst {worst:?}", waits.len());
+    app.shutdown();
+    // Loose for a debug build on a busy machine; one whole-file save under the lock already takes longer.
+    assert!(usual < Duration::from_millis(60), "the usual click waited {usual:?}");
+    assert!(worst < Duration::from_millis(500), "a click waited {worst:?}");
+
+    let saved = Store::new(dir.path()).get(&big).unwrap();
+    let tools = saved.messages.last().unwrap().tools.as_ref().unwrap();
+    assert_eq!(tools.len(), 150, "what arrived was also kept");
 }

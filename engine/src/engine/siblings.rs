@@ -33,11 +33,11 @@ struct SavedProjectPage {
 }
 
 impl SavedProjectPage {
-    fn read(&self) -> Option<Page<'static>> {
+    fn read(&self) -> Option<Page> {
         self.store.history_page(&self.id, self.start, self.limit, Some(&self.project))
     }
 
-    fn current<'a>(&self, core: &'a Core, reader: &str, page: Option<Page<'static>>) -> Result<Page<'a>, &'static str> {
+    fn current(&self, core: &Core, reader: &str, page: Option<Page>) -> Result<Page, &'static str> {
         if let Some(c) = self.current_target(core, reader)? {
             return Ok(Page::borrowed(c, self.start, self.limit));
         }
@@ -142,7 +142,7 @@ impl Engine {
             return Err("the request must read steps");
         };
         let id = id.as_deref().unwrap_or(reader);
-        let render = |page: Page<'_>| Core::sibling_steps(&page, reader, from, limit, offset, tool.as_deref(), failed_only);
+        let render = |page: Page| Core::sibling_steps(&page, reader, from, limit, offset, tool.as_deref(), failed_only);
         let page = self.with(|core| -> Result<ProjectPage<Value>, &'static str> {
             Ok(match core.project_page(reader, id, from - 1, 1)? {
                 ProjectPage::Open(page) => ProjectPage::Open(render(page)?),
@@ -391,7 +391,7 @@ impl Core {
             let Some(waiting) = store.get(parent).and_then(|c| c.waiting_on) else { continue };
             for id in waiting.ids {
                 let Some(mut child) = store.get(&id) else { continue };
-                child.messages.iter_mut().for_each(settle);
+                child.messages.change(unsettled, settle);
                 if child.keep_going.is_none() && !reports_later(state_of(false, &child), &child) {
                     pending.entry(parent.clone()).or_default().insert(id);
                 }
@@ -528,7 +528,12 @@ impl Core {
             self.handle(
                 conv,
                 sid,
-                crate::events::EngineEvent::ToolResult { id: call.clone(), ok, declined: false, exit_code: None, text: text.clone() },
+                crate::events::EngineEvent::ToolResult(crate::events::ToolResult {
+                    id: call.clone(),
+                    ok,
+                    text: text.clone(),
+                    ..Default::default()
+                }),
             );
         }
         // The answer goes back only to the process that asked.
@@ -868,11 +873,11 @@ impl Core {
         })
     }
 
-    fn open_project_history(&self, id: &str, project: &str, start: usize, limit: usize) -> Option<Result<Page<'_>, &'static str>> {
+    fn open_project_history(&self, id: &str, project: &str, start: usize, limit: usize) -> Option<Result<Page, &'static str>> {
         self.open_project_conversation(id, project).map(|result| result.map(|c| Page::borrowed(c, start, limit)))
     }
 
-    fn project_page(&self, reader: &str, id: &str, start: usize, limit: usize) -> Result<ProjectPage<Page<'_>>, &'static str> {
+    fn project_page(&self, reader: &str, id: &str, start: usize, limit: usize) -> Result<ProjectPage<Page>, &'static str> {
         let project = self.history_project(reader).ok_or("this conversation has no project")?;
         if let Some(page) = self.open_project_history(id, project, start, limit) {
             return page.map(ProjectPage::Open);
@@ -887,7 +892,7 @@ impl Core {
         id: String,
         from: usize,
         limit: usize,
-        render: impl FnOnce(&Page<'_>, &str) -> Result<String, &'static str> + Send + 'static,
+        render: impl FnOnce(&Page, &str) -> Result<String, &'static str> + Send + 'static,
     ) {
         fn answer(live: &Live, call: &str, reply: Result<String, &'static str>) {
             match reply {
@@ -951,7 +956,7 @@ impl Core {
         });
     }
 
-    fn sibling_messages(c: &Page<'_>, from: usize, limit: usize, offset: usize) -> String {
+    fn sibling_messages(c: &Page, from: usize, limit: usize, offset: usize) -> String {
         let max_chars = sibling::MAX_READ / limit;
         let messages: Vec<_> = c
             .messages
@@ -998,7 +1003,7 @@ impl Core {
     }
 
     fn sibling_steps(
-        c: &Page<'_>,
+        c: &Page,
         reader: &str,
         from: usize,
         limit: usize,
@@ -1122,7 +1127,7 @@ impl Core {
                             }
                             ProjectHistory::Complete(mut c) => {
                                 // Match opening the saved conversation without adopting it or its permissions.
-                                if let Some(reply) = c.messages.iter_mut().rev().find(|m| m.role == Role::Assistant) {
+                                if let Some(reply) = c.messages.rfind_mut(|m| m.role == Role::Assistant) {
                                     reply.closed |= reply.status == Some(Status::Streaming);
                                     settle(reply);
                                 }
@@ -1709,7 +1714,7 @@ mod tests {
         assert_eq!(masked_diagnostic(text, MAX_DIAGNOSTIC_BYTES), format!("Cannot save\n{HIDDEN_LINE}"));
     }
 
-    fn history<'a>(core: &'a Core, reader: &str, id: &str, from: usize, limit: usize) -> Result<Page<'a>, &'static str> {
+    fn history(core: &Core, reader: &str, id: &str, from: usize, limit: usize) -> Result<Page, &'static str> {
         match core.project_page(reader, id, from - 1, limit)? {
             ProjectPage::Open(page) => Ok(page),
             ProjectPage::Saved(read) => read.current(core, reader, read.read()),
@@ -2077,7 +2082,12 @@ mod tests {
             core.handle(
                 &reader,
                 sid,
-                EngineEvent::ToolResult { id: "result-read".into(), ok: true, declined: false, exit_code: None, text: result.to_string() },
+                EngineEvent::ToolResult(crate::events::ToolResult {
+                    id: "result-read".into(),
+                    ok: true,
+                    text: result.to_string(),
+                    ..Default::default()
+                }),
             );
             let tool = core.tool_of(&reader, "result-read").unwrap();
             assert_eq!(tool.output.as_deref(), Some(""));
@@ -2278,11 +2288,11 @@ mod tests {
 
     #[tokio::test]
     async fn project_agents_cannot_resume_or_archive_a_member_waiting_for_its_command() {
-        use super::super::command_wait::tests::turn_ends_with_render;
+        use super::super::command_wait::tests::{WAITING, turn_ends_with_render};
 
         let dir = crate::workspace::TestRoot::new();
         let (engine, _) = super::super::answer::tests::engine(&dir);
-        let member = turn_ends_with_render(&engine, Vendor::Claude, "The draft render is still running.");
+        let member = turn_ends_with_render(&engine, Vendor::Claude, WAITING);
         engine.with_saves(false, |core| {
             let parent = core.blank(Area::Project, Some("test-project".into()));
             core.convs.get_mut(&member).unwrap().started_by = Some(parent.clone());

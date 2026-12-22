@@ -51,7 +51,7 @@ pub(super) fn session_tool_identity(vendor: Vendor, delivery: &crate::tools::Del
     }
     let snapshot = delivery.identity()?;
     let servers: Vec<_> = delivery.servers.iter().map(|s| (&s.name, &s.command, &s.args, &s.env)).collect();
-    let launch = serde_json::to_vec(&(snapshot, delivery.plugin.is_some(), servers)).ok()?;
+    let launch = serde_json::to_vec(&(snapshot, delivery.plugin.is_some(), servers, &delivery.own.identity)).ok()?;
     Some(crate::hex(&sha2::Sha256::digest(launch)))
 }
 
@@ -181,7 +181,8 @@ pub(super) fn record_native_kit(conversation: &mut Conversation, native: String,
         && let Some(store) = store
     {
         let current = store.server_identity_for(old_ids, Area::Project, Permissions::FullAccess, &[]);
-        if current != "servers:none" && live.kit_identity.as_deref() == Some(current.as_str()) {
+        // The person's own servers follow the catalog's after a `+` and do not decide which catalog ids stay.
+        if current != "servers:none" && live.kit_identity.as_deref().and_then(|id| id.split('+').next()) == Some(current.as_str()) {
             ids.extend(store.catalog_server_ids(old_ids));
             ids.sort();
             ids.dedup();
@@ -696,6 +697,59 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
+    async fn the_persons_own_server_reaches_full_access_projects_and_a_change_starts_a_new_session() {
+        let dir = crate::workspace::TestRoot::new();
+        let folder = dir.path().canonicalize().unwrap();
+        let (spawn, arguments, _) = fake();
+        let engine = engine(&dir, spawn);
+        let project = engine.add_project(&folder.to_string_lossy()).unwrap();
+        let server = crate::own_servers::OwnServer {
+            name: "docs".into(),
+            url: "https://example.com/mcp".into(),
+            headers: [("Authorization".into(), "Bearer s3cret".into())].into(),
+            ..Default::default()
+        };
+        engine.save_own_mcp_server(server.clone(), false).unwrap();
+        let missing = crate::own_servers::OwnServer { name: "gone".into(), command: "no-such-program-here".into(), ..Default::default() };
+        assert_eq!(engine.save_own_mcp_server(missing, false).unwrap_err(), "error.ownServer.command");
+        let listed = serde_json::to_string(&engine.own_mcp_servers(Some(&project.id)).unwrap()).unwrap();
+        assert!(listed.contains("Authorization") && !listed.contains("s3cret"), "{listed}");
+
+        let sid = engine.with(|core| {
+            conversation(core, Area::Project, Some(&project.id), &folder, "read the docs");
+            core.launch("kit", &pick(Vendor::Claude)).unwrap();
+            let sid = core.live["kit"].sid;
+            core.launch("kit", &pick(Vendor::Claude)).unwrap();
+            assert_eq!(core.live["kit"].sid, sid, "nothing changed");
+            for (area_tools, permissions) in [(1, Permissions::FullAccess), (0, Permissions::Ask)] {
+                let (delivery, _) = core.checked_session_tools("kit", Vendor::Claude, permissions, &folder, None).unwrap();
+                assert_eq!(delivery.own.servers.len(), area_tools, "{permissions:?}");
+            }
+            sid
+        });
+        let started = arguments.lock().unwrap().clone();
+        let file = started.iter().find_map(|(_, args)| args.windows(2).find(|a| a[0] == "--mcp-config").map(|a| a[1].clone())).unwrap();
+        assert!(!format!("{started:?}").contains("s3cret"), "no value on a command line");
+        assert!(Path::new(&file).starts_with(dir.path().canonicalize().unwrap().join("faber-trust/own-mcp/launch")), "{file}");
+
+        engine.save_own_mcp_server(server, true).unwrap();
+        engine.with(|core| {
+            core.launch("kit", &pick(Vendor::Claude)).unwrap();
+            assert_ne!(core.live["kit"].sid, sid, "a changed server starts a new session with the next message");
+        });
+        engine.set_mcp_server(&project.id, "own-docs", false).unwrap();
+        assert!(engine.own_mcp_servers(Some(&project.id)).unwrap()[0].off);
+        engine.with(|core| {
+            let (delivery, _) = core.checked_session_tools("kit", Vendor::Claude, Permissions::FullAccess, &folder, None).unwrap();
+            assert!(delivery.own.servers.is_empty() && delivery.own.identity.is_none());
+        });
+        engine.remove_own_mcp_server("docs").unwrap();
+        assert!(engine.own_mcp_servers(None).unwrap().is_empty());
+        assert!(engine.project(&project.id).unwrap().disabled_mcp_servers.is_empty());
+        engine.shutdown();
+    }
+
+    #[tokio::test]
     async fn compaction_rearms_catalog_indexes_delivered_in_input() {
         for vendor in [Vendor::Claude, Vendor::Gemini, Vendor::Codex] {
             let dir = crate::workspace::TestRoot::new();
@@ -1137,7 +1191,8 @@ pub(super) mod tests {
                     }
                     let old_user = Message::new("earlier-user".into(), Role::User, "VERBATIM_OLD_REQUEST".into(), 0);
                     let old_reply = Message::new("earlier-reply".into(), Role::Assistant, "Earlier answer".into(), 0);
-                    c.messages.splice(0..0, [old_user, old_reply]);
+                    c.messages.insert(0, old_reply);
+                    c.messages.insert(0, old_user);
                 }
                 if state == "revoked" {
                     std::fs::write(
@@ -1463,6 +1518,18 @@ pub(super) mod tests {
                 });
                 assert!(!messages.lock().unwrap().iter().any(|(_, message)| message.to_string().contains("TAMPERED_INSTRUCTIONS")));
                 if change == "tamper" {
+                    // The refused item is read again in the background; a turn before that ends starts with no kit.
+                    tokio::time::timeout(Duration::from_secs(3), async {
+                        while !engine.with(|core| {
+                            let store = core.catalog_store();
+                            store.ready_kit_for(Vendor::Claude, "@design", None, Area::Chat, Permissions::FullAccess, &[]).1.ids
+                                == ["design"]
+                        }) {
+                            tokio::time::sleep(Duration::from_millis(5)).await;
+                        }
+                    })
+                    .await
+                    .expect("the healthy item is ready again");
                     engine.with(|core| {
                         core.retire("kit").unwrap().session.close();
                         let c = core.convs.get_mut("kit").unwrap();
@@ -2194,7 +2261,7 @@ pub(super) mod tests {
                     if change != "missing-digest" {
                         c.session_resource_digests.insert(Vendor::Claude, digest);
                     }
-                    c.messages.iter_mut().find(|m| m.role == Role::User).unwrap().text = task.into();
+                    c.messages.find_mut(|m| m.role == Role::User).unwrap().text = task.into();
                     told_of_guide(core, Vendor::Claude, area);
                     if change == "snapshot" {
                         core.catalog_store = Some(catalog_version(&folder, "_UPDATED"));
@@ -2263,7 +2330,7 @@ pub(super) mod tests {
                 core.warm_launch("kit", &pick(Vendor::Claude));
                 assert!(core.live["kit"].prepared && core.live["kit"].resumed);
                 let c = core.convs.get_mut("kit").unwrap();
-                c.messages.iter_mut().find(|m| m.role == Role::User).unwrap().text = task.into();
+                c.messages.find_mut(|m| m.role == Role::User).unwrap().text = task.into();
                 if change == "snapshot" {
                     core.catalog_store = Some(catalog_version(&folder, "_UPDATED"));
                 }
@@ -3238,7 +3305,7 @@ pub(super) mod tests {
             c.sessions.insert(Vendor::Codex, "old-server-thread".into());
             c.session_kits.insert(Vendor::Codex, ("old-server-thread".into(), report.ids, tools.server_identity()));
             c.messages.insert(0, Message::new("earlier".into(), Role::User, "Keep this requirement".into(), 1));
-            c.messages.iter_mut().rev().find(|m| m.role == Role::User).unwrap().text = "Go on".into();
+            c.messages.rfind_mut(|m| m.role == Role::User).unwrap().text = "Go on".into();
             core.catalog_store = Some(server_catalog(&folder, "after"));
             core.rewind.captured_for_test("reply");
             core.start("kit", "reply", &pick(Vendor::Codex), "Go on".into(), vec![], true).unwrap();

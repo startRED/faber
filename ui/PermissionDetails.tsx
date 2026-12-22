@@ -6,8 +6,8 @@ import { changeOf } from './worklog.ts';
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const text = (value: unknown): string => typeof value === 'string' ? value : '';
 const raw = (value: unknown): string => typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? '';
-/** Control, format and line-separator characters (direction marks, zero-width, soft hyphen) show as <U+XXXX>; tabs and line breaks stay. */
-const visible = (value: string): string => value.replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu, c => c === '\t' || c === '\n' || c === '\r' ? c : `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`);
+/** Control, format and line-separator characters (direction marks, zero-width, soft hyphen) show as <U+XXXX>; tabs, line breaks and the ones that build one emoji stay. */
+export const visible = (value: string): string => value.replace(/\p{Extended_Pictographic}\uFE0F?(?:\u200D\p{Extended_Pictographic}\uFE0F?)*|[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu, c => /^\p{Extended_Pictographic}/u.test(c) || c === '\t' || c === '\n' || c === '\r' ? c : `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`);
 const argument = (value: unknown): string => {
   const v = raw(value);
   return !v || /[\s"'\\]/.test(v) ? JSON.stringify(v) : v;
@@ -27,6 +27,14 @@ const page = (value: string): string => {
   } catch { return value; }
 };
 
+/** Every path a file change names, a move's target included. */
+const changedPaths = (input: Record<string, unknown>): unknown[] => {
+  const changes = input.changes ?? input;
+  const each = Array.isArray(changes) ? changes : Object.values(object(changes));
+  return [input.grantRoot, ...(Array.isArray(changes) ? [] : Object.keys(object(changes))),
+    ...each.map(object).flatMap((change) => [change.path, change.move_path, object(change.kind).move_path])];
+};
+
 /** Read the original request at the card boundary; unknown fields stay available in a disclosure. */
 export function permissionDescription(permission: Permission) {
   const { tool, input } = permission;
@@ -39,6 +47,9 @@ export function permissionDescription(permission: Permission) {
     note: text(i.reason) || text(i.description),
     body: command ? [Array.isArray(i.command) ? i.command.map(argument).join(' ') : text(i.command) || text(input), i.networkApprovalContext ? network(i.networkApprovalContext) : ''].filter(Boolean).join('\n') : file ? text(i.file_path) || text(i.path) || text(i.notebook_path) || paths(i.changes) : page(text(i.url)),
     cwd: text(i.cwd), command, file, mcp, unprotected: tool === 'command' && i.outsideSandbox === true,
+    // The tool's name does not say what is asked, so no "Always" answers it (engine `asked_every_time`).
+    everyTime: (tool === 'command' && i.outsideSandbox === true) || tool === 'permissions' || tool.endsWith('__elicitation')
+      || (file && (tool === 'fileChange' ? changedPaths(i) : [i.file_path, i.path, i.notebook_path]).some((p) => /(^|[\\/])(\.claude|\.mcp\.json|\.codex|\.agents)[. ]*([\\/]|$)/i.test(text(p)))),
   };
 }
 

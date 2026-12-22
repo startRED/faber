@@ -90,25 +90,11 @@ fn persona_is_static_bounded_and_has_no_scar_rules() {
     }
 }
 #[test]
-fn persona_teaches_one_small_piece_format_for_both_clis_without_html_execution() {
+fn drawing_is_taught_by_two_sentences_and_the_tool_not_a_format_in_every_session() {
     let text = persona(&PersonaInput { name: None, tuning: &Default::default(), research: None });
-    let schema = text.split("Text is the default.").nth(1).unwrap();
-    assert!(schema.len() <= 1000, "the inline schema stays short on every turn");
-    for required in [
-        "faber-piece",
-        "number",
-        "table",
-        "chart",
-        "calculation",
-        "checklist/steps",
-        "tabs/timeline",
-        "form",
-        "notice",
-        "No extra fields",
-        "Forms only fill",
-    ] {
-        assert!(schema.contains(required), "{required}");
-    }
+    assert!(!text.contains("faber-piece") && !text.contains("show_view"), "only a session that has the tool hears of it");
+    let views = faber_engine::persona::VIEWS;
+    assert!(views.contains("show_view") && views.contains("Never draw for decoration") && views.len() <= 320, "{views}");
 }
 
 #[test]
@@ -321,8 +307,4 @@ fn every_guide_a_project_session_is_told_to_read_is_delivered_with_the_others() 
         assert!(fallback.contains(&body.replace('\n', " ")), "{name} goes as text where no folder can be written");
     }
     assert!(!HELPER_REPORT.contains("guide"));
-    // The piece format stays in every session's words: a line pointing to a guide for it made Claude Code write Markdown
-    // tables instead, 0 of 7 runs against 6 of 7 with the format inline (persona evaluation, 2026-12-04).
-    let words = persona(&PersonaInput { name: None, tuning: &Default::default(), research: None });
-    assert!(words.contains("```faber-piece") && !words.contains("faber-pieces"));
 }

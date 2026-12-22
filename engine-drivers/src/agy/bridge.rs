@@ -208,7 +208,12 @@ impl Calls {
     ) -> Option<Reply> {
         let (rpc, separate_step) = self.pending.remove(id)?;
         if separate_step {
-            sink(crate::events::EngineEvent::ToolResult { id: id.into(), ok, declined: false, exit_code: None, text: text.into() });
+            sink(crate::events::EngineEvent::ToolResult(crate::events::ToolResult {
+                id: id.into(),
+                ok,
+                text: text.into(),
+                ..Default::default()
+            }));
         }
         Some(Reply { value: helper::mcp_result(&rpc, ok, text, pictures), ack })
     }
@@ -217,13 +222,11 @@ impl Calls {
         self.approved.clear();
         for (id, (_, separate_step)) in &self.pending {
             if *separate_step {
-                sink(crate::events::EngineEvent::ToolResult {
+                sink(crate::events::EngineEvent::ToolResult(crate::events::ToolResult {
                     id: id.clone(),
-                    ok: false,
-                    declined: false,
-                    exit_code: None,
                     text: "The turn has ended.".into(),
-                });
+                    ..Default::default()
+                }));
             }
         }
         self.pending.drain().map(|(_, (rpc, _))| Reply { value: helper::mcp_result(&rpc, false, "The turn has ended.", &[]), ack: None })

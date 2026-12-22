@@ -259,23 +259,29 @@ check('palette: Ctrl+K again closes it, a click outside closes it, and Ctrl N, C
     equal(document.querySelector('.pal-scrim'), null, 'Ctrl K toggles');
     ctrlK();
     await settle();
-    document.querySelector('.pal-scrim')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    document.querySelector('.pal-scrim')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     await settle(300);
     equal(document.querySelector('.pal-scrim'), null, 'a click on the dimmed screen closes it');
     ctrlK();
     await settle();
     // The press that closes it must not also take the focus it gave back: a click on nothing would leave it on the page.
+    // So the box still covers the page when the mouse press lands, which comes after the pointer's.
+    document.querySelector('.pal-scrim')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    equal(document.querySelector<HTMLElement>('.pal-scrim')!.inert, false, 'the pointer press alone does not close it');
     const outside = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
     document.querySelector('.pal-scrim')!.dispatchEvent(outside);
     equal(outside.defaultPrevented, true, 'a press on the dimmed screen does not blur the field that got focus back');
-    const inside = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
-    document.querySelector('.pal')!.dispatchEvent(inside);
-    equal(inside.defaultPrevented, false, 'a press inside the box is left alone, so its text can be selected');
-    document.querySelector('.pal-scrim')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     await settle(300);
     ctrlK();
     await settle();
-    document.querySelector('.pal')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    const inside = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    document.querySelector('.pal')!.dispatchEvent(inside);
+    equal(inside.defaultPrevented, false, 'a press inside the box is left alone, so its text can be selected');
+    document.querySelector('.pal-scrim')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    await settle(300);
+    ctrlK();
+    await settle();
+    document.querySelector('.pal')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     await settle(300);
     ok(box(), 'a click inside the box keeps it');
   } finally {

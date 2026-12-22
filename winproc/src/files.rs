@@ -34,6 +34,31 @@ pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// Whether an open file has no second name (hard link). One that cannot be asked counts as having one.
+pub fn single_name(file: &std::fs::File) -> bool {
+    #[cfg(windows)]
+    return crate::rewind::platform::single_link(file).unwrap_or(false);
+    #[cfg(not(windows))]
+    file.metadata().is_ok_and(|meta| std::os::unix::fs::MetadataExt::nlink(&meta) == 1)
+}
+
+/// Whether the regular file at `path` has no second name, read without opening its content, following a link in its place or
+/// keeping anyone from writing or replacing it.
+pub fn unlinked(path: &Path) -> io::Result<bool> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // No access beyond the file's own data sheet, every sharing, and a link opened as itself.
+        let file = std::fs::OpenOptions::new().access_mode(0x80).share_mode(7).custom_flags(0x0020_0000).open(path)?;
+        Ok(file.metadata()?.is_file() && single_name(&file))
+    }
+    #[cfg(not(windows))]
+    {
+        let meta = std::fs::symlink_metadata(path)?;
+        Ok(meta.is_file() && std::os::unix::fs::MetadataExt::nlink(&meta) == 1)
+    }
+}
+
 /// Opens a regular file to read, never following a link and never waiting on a pipe or a device that took its place.
 pub fn open_regular(path: &Path) -> io::Result<std::fs::File> {
     #[cfg(unix)]

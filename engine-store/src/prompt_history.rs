@@ -3,7 +3,7 @@
 use crate::model::{Area, Role};
 use serde::Deserialize;
 use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
-use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufReader, Read};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -225,10 +225,13 @@ pub fn read(
             continue;
         }
         let input = Cancellable { input: (&mut file).take(FILE_LIMIT), cancelled, remaining: &mut remaining };
-        if !matches_scope(BufReader::new(input), &id, area, project_id) || file.seek(SeekFrom::Start(0)).is_err() {
+        if !matches_scope(BufReader::new(input), &id, area, project_id) {
             continue;
         }
-        let input = Cancellable { input: file.take(FILE_LIMIT), cancelled, remaining: &mut remaining };
+        // Of a conversation in parts, the newest ones that fit.
+        let limit = FILE_LIMIT.min(remaining);
+        let Ok(record) = crate::records::open(&id, Some(limit), |path| std::fs::File::open(directory.join(path))) else { continue };
+        let input = Cancellable { input: record.take(FILE_LIMIT), cancelled, remaining: &mut remaining };
         // Damaged or concurrently removed files do not hide the others; no partial file escapes.
         let Ok(saved) = serde_json::from_reader::<_, Saved>(BufReader::new(input)) else { continue };
         if saved.temporary || saved.id != id || saved.area != area || (area == Area::Project && saved.project_id.as_deref() != project_id) {

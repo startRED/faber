@@ -179,6 +179,8 @@ impl Core {
         }
         let live = &self.live;
         self.heard.retain(|conv, h| live.get(conv).is_some_and(|l| l.sid == h.sid && l.turn.as_ref() == Some(&h.turn)));
+        // Off, a quiet reply is never stopped: the screen only says how long it has been quiet.
+        let stops = self.automatic(crate::automations::Automation::Watch);
         let mut looked = vec![];
         for (conv, h) in &self.heard {
             if h.cut {
@@ -188,12 +190,12 @@ impl Core {
             let next = match self.waits(conv, &h.turn) {
                 // What it waits for is not silence: the count starts again when that ends.
                 Some(Wait::Other | Wait::Subagent) => Look::Again,
-                Some(Wait::ClaudeSearch(tool)) if quiet >= BOUND && !h.search_requested => Look::InterruptSearch(tool.into()),
+                Some(Wait::ClaudeSearch(tool)) if stops && quiet >= BOUND && !h.search_requested => Look::InterruptSearch(tool.into()),
                 Some(Wait::Steps { command }) => {
                     let limit = if command { crate::stuck::QUIET_COMMAND } else { crate::stuck::QUIET };
                     Look::Quiet((quiet >= limit).then(|| (quiet / 60.0) as u32))
                 }
-                None if quiet >= BOUND => Look::Cut,
+                None if stops && quiet >= BOUND => Look::Cut,
                 Some(Wait::ClaudeSearch(_)) | None => Look::Quiet((quiet >= crate::stuck::QUIET).then(|| (quiet / 60.0) as u32)),
             };
             looked.push((conv.clone(), next));
@@ -357,6 +359,7 @@ mod tests {
                 attachments: None,
                 at: 0,
                 sending: true,
+                held: false,
                 wake: Some(Wake::of("wake.childDone")),
             });
         });
@@ -386,6 +389,7 @@ mod tests {
                 attachments: None,
                 at: 0,
                 sending: true,
+                held: false,
                 wake: Some(Wake::of("wake.childDone")),
             });
         });
@@ -453,6 +457,16 @@ mod tests {
         say(&engine, &id, EngineEvent::Error { message: "error.cli.interruptTimeout".into(), fatal: true });
         let m = last(&engine, &id);
         assert_eq!((m.status, m.error.as_deref()), (Some(Status::Error), Some("reason.silent")));
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn with_the_watch_off_a_silent_reply_is_told_and_never_stopped() {
+        let (engine, id, n, clock, _dir) = running();
+        engine.save_settings(Settings { automations_off: Some(vec!["watch".into()]), ..Default::default() }).unwrap();
+        walk(&engine, &clock, 2.0 * BOUND);
+        assert_eq!(stops(&n), 0);
+        assert!(last(&engine, &id).stall.is_some(), "the screen says how long it has been quiet");
         engine.shutdown();
     }
 
@@ -666,7 +680,11 @@ mod tests {
         say(&engine, &id, tool("build"));
         walk(&engine, &clock, 5.0 * BOUND);
         assert_eq!(stops(&n), 0, "a build the CLI reports as running");
-        say(&engine, &id, EngineEvent::ToolResult { id: "build".into(), ok: true, declined: false, exit_code: None, text: String::new() });
+        say(
+            &engine,
+            &id,
+            EngineEvent::ToolResult(crate::events::ToolResult { id: "build".into(), ok: true, text: String::new(), ..Default::default() }),
+        );
         assert_eq!(stall(&engine, &id), None, "a word from the CLI takes the notice away");
         walk(&engine, &clock, 5.0 * BOUND + BOUND - 1.0);
         assert_eq!(stops(&n), 0, "the count starts when the step ends");

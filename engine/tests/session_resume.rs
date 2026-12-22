@@ -279,6 +279,8 @@ async fn guide_and_kit_digests_wait_for_a_reply_and_retry_the_same_native_sessio
 /// What an older Faber left after the bug: the only reply failed, and the conversation names a thread that never ran.
 fn leave_a_stale_thread(dir: &crate::support::DataFolder, id: &str, engine: &Engine) {
     let mut saved = engine.open(id).unwrap();
+    // Closed first: a save still on its way to the disk would put the real record back.
+    engine.shutdown();
     saved.messages.clear();
     saved.sessions.insert(Vendor::Codex, "never-ran".into());
     // A recorded start card belongs to the native thread it was sent to; the stale thread keeps it.
@@ -336,7 +338,6 @@ async fn a_lost_thread_with_no_turns_starts_a_new_one_and_runs_the_message_once(
     let id = after_one_turn(&dir, &disk, "first").await;
     let (engine, _rx) = start(&dir, &disk);
     leave_a_stale_thread(&dir, &id, &engine);
-    engine.shutdown();
     let (engine, mut rx2) = start(&dir, &disk);
     disk.lock().unwrap().turns.clear();
     disk.lock().unwrap().ran.clear();
@@ -381,7 +382,6 @@ async fn a_reply_that_already_holds_work_is_never_replayed_on_a_new_thread() {
     let id = after_one_turn(&dir, &disk, "first").await;
     let (engine, _rx) = start(&dir, &disk);
     leave_a_stale_thread(&dir, &id, &engine);
-    engine.shutdown();
     let (engine, mut rx) = start(&dir, &disk);
     {
         let mut d = disk.lock().unwrap();
@@ -412,9 +412,17 @@ async fn a_crash_after_codex_accepts_a_turn_resumes_that_thread_and_never_starts
     let saved = engine.open(&id).unwrap();
     assert_eq!(saved.tentative.get(&Vendor::Codex).map(String::as_str), Some("thread-1"));
     assert!(saved.sessions.is_empty(), "no output has shown the session was saved");
-    let on_disk: Value =
-        serde_json::from_slice(&std::fs::read(dir.path().join("conversations").join(format!("{id}.json"))).unwrap()).unwrap();
-    assert_eq!(on_disk["tentative"]["codex"], "thread-1", "the tentative id must reach the disk before the crash");
+    // The record is written away from the engine's lock, so it lands a moment later.
+    let record = dir.path().join("conversations").join(format!("{id}.json"));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while serde_json::from_slice::<Value>(&std::fs::read(&record).unwrap_or_default()).unwrap_or_default()["tentative"]["codex"]
+            != "thread-1"
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the tentative id must reach the disk before the crash");
     engine.shutdown();
     // After the restart the same thread continues; its rollout exists because its turn started.
     disk.lock().unwrap().hang_turns = false;
@@ -470,7 +478,6 @@ async fn the_fresh_launch_runs_at_most_once() {
     let id = after_one_turn(&dir, &disk, "first").await;
     let (engine, _rx) = start(&dir, &disk);
     leave_a_stale_thread(&dir, &id, &engine);
-    engine.shutdown();
     let (engine, mut rx) = start(&dir, &disk);
     disk.lock().unwrap().fail_starts = true;
     engine.send(send(Some(&id), "second", Effort::High)).unwrap();
@@ -496,7 +503,6 @@ async fn a_fresh_launch_that_fails_at_once_fails_the_reply() {
     let id = engine.send(ask("first", None)).unwrap();
     finished(&mut rx).await;
     leave_a_stale_thread(&dir, &id, &engine);
-    engine.shutdown();
     let (engine, mut rx) = start(&dir, &disk);
     // The project leaves the list behind Faber's back: from the screen a busy project cannot be removed (error.project.busy).
     let list = dir.path().join("projects.json");

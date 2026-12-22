@@ -194,7 +194,7 @@ const MAX_RECORDS: usize = 500;
 
 /// The metadata of a plain file (or, with `folder`, a plain folder) at `path`, read without following it: a symbolic
 /// link or a junction is refused, so nothing read here can lead outside the conversation's attachments.
-fn plain(path: &Path, folder: bool) -> Option<std::fs::Metadata> {
+pub(super) fn plain(path: &Path, folder: bool) -> Option<std::fs::Metadata> {
     let meta = std::fs::symlink_metadata(path).ok()?;
     (if folder { meta.is_dir() } else { meta.is_file() }).then_some(meta)
 }
@@ -616,7 +616,7 @@ mod tests {
                 }))
                 .unwrap(),
             ]);
-            c.messages = vec![announcement];
+            c.messages = vec![announcement].into();
             c.messages.extend((0..39).map(|n| Message::new(n.to_string(), Role::User, "".into(), 0)));
             assert_eq!(pages(c, &[]), [LOCAL]);
             c.messages.extend((39..1000).map(|n| Message::new(n.to_string(), Role::User, "".into(), 0)));

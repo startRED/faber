@@ -242,3 +242,15 @@ async fn every_turn_names_the_language_the_person_last_wrote_in() {
     assert_eq!(raw_turns(&pipe)[1], "Now please check the menu on a phone", "English words need no note");
     engine.shutdown();
 }
+
+#[tokio::test]
+async fn asking_first_turned_off_judges_nothing() {
+    let (dir, folder) = (support::DataFolder::new(), support::work_folder());
+    let (engine, made) = new_engine(&dir);
+    let prompts = judge(&engine, r#"{"verdict":"ask","question":"Which one?"}"#);
+    engine.save_settings(faber_engine::model::Settings { automations_off: Some(vec!["askFirst".into()]), ..Default::default() }).unwrap();
+    let (_, _pipe, first) = first_turn(&engine, &made, folder.path(), VAGUE).await;
+    assert_eq!(first, VAGUE);
+    assert!(prompts.lock().unwrap().is_empty());
+    engine.shutdown();
+}

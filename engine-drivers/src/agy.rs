@@ -9,6 +9,7 @@ mod stdio;
 pub use stdio::stdio_mode;
 
 use crate::events::{EngineEvent, TOOL_OUTPUT_CHARS};
+use crate::model::Vendor;
 use crate::tools::Launch;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -103,9 +104,11 @@ fn request(id: u64, method: &str, params: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
 }
 
+/// Programs only: Antigravity does not say that it takes a web address, so none is sent to it.
 fn mcp_servers(servers: &[Launch]) -> Value {
     servers
         .iter()
+        .filter(|s| s.remote.is_none())
         .map(|s| {
             let env: Vec<Value> = s.env.iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
             json!({ "name": s.name, "command": s.command, "args": s.args, "env": env })
@@ -287,9 +290,17 @@ impl AcpReader {
             Some("session/update") => vec![],
             Some("session/request_permission") if !msg["id"].is_null() => self.permission(msg),
             Some("elicitation/create") if !msg["id"].is_null() => self.question(msg),
-            Some(_) => vec![],
+            Some(method) => vec![EngineEvent::native(Vendor::Gemini, method, None, &msg["params"])],
             None => self.answer(msg),
         }
+    }
+
+    /// A request of the agent's that Faber does not know is told so: the agent would wait for its answer forever.
+    pub fn unknown_request(msg: &Value) -> Option<Value> {
+        let method = msg["method"].as_str().filter(|method| !["session/request_permission", "elicitation/create"].contains(method))?;
+        (!msg["id"].is_null()).then(
+            || json!({ "jsonrpc": "2.0", "id": msg["id"], "error": { "code": -32601, "message": format!("Method not found: {method}") } }),
+        )
     }
 
     /// A `session/load` in flight: what comes now is the conversation's history, already shown.
@@ -357,7 +368,7 @@ impl AcpReader {
         open.into_iter()
             .map(|id| {
                 self.done.insert(id.clone());
-                EngineEvent::ToolResult { id, ok: false, declined: false, exit_code: None, text: String::new() }
+                EngineEvent::ToolResult(crate::events::ToolResult { id, text: String::new(), ..Default::default() })
             })
             .collect()
     }
@@ -371,7 +382,11 @@ impl AcpReader {
             "agent_thought_chunk" if u["content"]["type"] == "text" => vec![EngineEvent::Thinking(text(&u["content"]["text"]))],
             "usage_update" => vec![EngineEvent::Context { used: u["used"].as_u64(), window: u["size"].as_u64() }],
             "tool_call" | "tool_call_update" => self.tool(u),
-            _ => vec![],
+            // The person's own words echoed back, and what the session offers to choose: no news.
+            "user_message_chunk" | "available_commands_update" | "current_mode_update" | "config_option_update" | "session_info_update" => {
+                vec![]
+            }
+            kind => vec![EngineEvent::native(Vendor::Gemini, kind, u["toolCallId"].as_str(), u)],
         }
     }
 
@@ -389,7 +404,16 @@ impl AcpReader {
             let command = self.step(u).0 == "Bash";
             let exit_code = command.then(|| u["rawOutput"]["exit_code"].as_i64()).flatten().and_then(|c| i32::try_from(c).ok());
             let ok = status == "completed" && !declined && exit_code.is_none_or(|c| c == 0);
-            events.push(EngineEvent::ToolResult { id, ok, declined, exit_code, text: cut(&result_text(u, command)) });
+            let blocks = u["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "content").map(|c| c["content"].clone());
+            let parts = crate::content::parts(&Value::Array(blocks.collect()), []);
+            events.push(EngineEvent::ToolResult(crate::events::ToolResult {
+                id,
+                ok,
+                declined,
+                exit_code,
+                text: cut(&result_text(u, command)),
+                parts,
+            }));
         }
         events
     }
@@ -504,7 +528,8 @@ impl AcpReader {
             .iter()
             .map(|f| {
                 let options: Vec<Value> = f.choices.iter().map(|(_, label)| json!({ "label": label, "description": "" })).collect();
-                json!({ "question": f.text, "header": "", "multiSelect": false, "options": options })
+                // Only a form with a field of its own for other words takes them.
+                json!({ "question": f.text, "header": "", "multiSelect": false, "options": options, "only": f.other.is_none() })
             })
             .collect();
         let request_id = asked_key(&msg["id"]);

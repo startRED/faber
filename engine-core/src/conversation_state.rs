@@ -46,7 +46,7 @@ pub fn run_state(c: &Conversation, busy: bool) -> State {
 fn run_state_with_activity(c: &Conversation, active: bool) -> State {
     let last = c.messages.iter().rev().find(|m| m.role == Role::Assistant);
     let asking = last.is_some_and(|m| m.permissions.as_ref().is_some_and(|p| !p.is_empty()));
-    let working = active || !c.queued.is_empty() || last.is_some_and(|m| m.status == Some(Status::Streaming));
+    let working = active || c.queue_waits() || last.is_some_and(|m| m.status == Some(Status::Streaming));
     match last {
         _ if asking => State::Waiting,
         // Its copy is still being made: the brief follows it.
@@ -99,7 +99,7 @@ pub fn asks(w: &WrapUp) -> bool {
 
 /// Where the agent's work stands, for the running row and the done card: the first sentence of its newest closing box, else
 /// what it said it is doing now (task 017), else the last line it wrote, without the marks of a list, a heading or a quote.
-pub fn progress_line(messages: &[Message]) -> Option<String> {
+pub fn progress_line(messages: &[crate::messages::Shared]) -> Option<String> {
     let text = messages.iter().rev().filter(|m| m.role == Role::Assistant).take(3).find_map(|m| {
         if let Some(box_) = &m.wrap_up {
             return Some(first_sentence(&box_.recap));

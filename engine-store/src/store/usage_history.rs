@@ -39,8 +39,8 @@ impl UsageInput {
             let saved = directory
                 .as_ref()
                 .ok()
-                .and_then(|dir| dir.replacement_file(&format!("{id}.json")).ok())
-                .and_then(|file| serde_json::from_reader::<_, SavedUsage>(io::BufReader::new(file)).ok());
+                .and_then(|dir| records::open(&id, None, |path| dir.beside(path)).ok())
+                .and_then(|record| serde_json::from_reader::<_, SavedUsage>(io::BufReader::new(record)).ok());
             let Some(saved) = saved.filter(|saved| saved.id == id) else {
                 meter.unreadable_conversations += 1;
                 continue;

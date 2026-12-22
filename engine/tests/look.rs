@@ -116,34 +116,34 @@ async fn r369_text_a_change_removed_that_is_still_elsewhere_is_offered_on_its_ow
     let look = reply.look.unwrap();
     assert_eq!((look.reason.as_str(), look.places), ("look.sameText", vec!["notes/later.md:3".to_string()]));
 
-    // A second turn whose removed text is nowhere else: nothing is offered.
-    engine
-        .send(SendRequest {
-            conversation_id: Some(id.clone()),
-            area: Area::Chat,
-            project_id: None,
-            text: "and the title".into(),
-            images: vec![],
-            files: vec![],
-            choice: Choice { vendor: "claude".into(), model: Some("haiku".into()), effort: None },
+    // A second turn whose removed text is nowhere else offers nothing; nor does one with the first text, offers turned off.
+    for (n, removed, off) in [(2, "A title nobody else wrote", vec![]), (3, "The colour of the sky", vec!["offers".to_string()])] {
+        engine.save_settings(faber_engine::model::Settings { automations_off: Some(off), ..Default::default() }).unwrap();
+        engine
+            .send(SendRequest {
+                conversation_id: Some(id.clone()),
+                area: Area::Chat,
+                project_id: None,
+                text: "and the title".into(),
+                images: vec![],
+                files: vec![],
+                choice: Choice { vendor: "claude".into(), model: Some("haiku".into()), effort: None },
+            })
+            .unwrap();
+        let step_id = format!("e{n}");
+        let edit = json!({ "file_path": "intro.md", "old_string": removed, "new_string": "A better title" });
+        pipe.say(step(&step_id, "Edit", edit)).await;
+        pipe.say(result(&step_id, true)).await;
+        pipe.say(json!({ "type": "result", "subtype": "success", "is_error": false, "total_cost_usd": 0.0, "usage": {} })).await;
+        let reply = reply_until(&engine, &id, "the next reply", |m| {
+            m.status == Some(Status::Done) && m.tools.as_ref().is_some_and(|t| t.iter().any(|t| t.id == step_id))
         })
-        .unwrap();
-    pipe.say(step(
-        "e2",
-        "Edit",
-        json!({ "file_path": "intro.md", "old_string": "A title nobody else wrote", "new_string": "A better title" }),
-    ))
-    .await;
-    pipe.say(result("e2", true)).await;
-    pipe.say(json!({ "type": "result", "subtype": "success", "is_error": false, "total_cost_usd": 0.0, "usage": {} })).await;
-    let reply = reply_until(&engine, &id, "the second reply", |m| {
-        m.status == Some(Status::Done) && m.tools.as_ref().is_some_and(|t| t.iter().any(|t| t.id == "e2"))
-    })
-    .await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let after = engine.open(&id).unwrap().messages.into_iter().find(|m| m.id == reply.id).unwrap();
+        .await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let after = engine.open(&id).unwrap().messages.into_iter().find(|m| m.id == reply.id).unwrap();
+        assert_eq!(after.look, None);
+    }
     engine.shutdown();
-    assert_eq!(after.look, None);
 }
 
 // Step 4: the local count (`look.jsonl`). The lines are written on a blocking thread, so the tests wait for them.

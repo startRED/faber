@@ -1,5 +1,9 @@
 # Queued messages
 
+- While a reply runs, a queued row offers Interrupt and send: the reply stops where it is and this message is the next turn.
+  The other waiting messages stay as they were. When helpers would end with the reply it asks first, with Stop's own words.
+  Send now stays beside it while a reply can still take the message in.
+  With nothing running only Send now is there.
 - Messages sent by another conversation's agent, including a finished helper's report, show their existing localized
   origin as one quiet line, without the internal prompt or the person's editing controls. During normal work they
   need no manual send. If work stopped or delivery was refused, the line keeps Remove and Send now so the person can

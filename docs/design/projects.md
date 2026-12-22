@@ -56,7 +56,7 @@ stay there after Git becomes available. Chat and missing or disconnected project
 
 ### Request map (R589)
 
-The [request map and its capture comparison](request-map.md) sit under the newest project reply.
+The [request map and its capture comparison](request-map.md) show where the AI calls for the plan view, and in Technical details.
 
 ### Standing goals
 

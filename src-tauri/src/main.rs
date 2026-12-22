@@ -374,12 +374,15 @@ async fn visual_page(
     id: String,
     revision: u64,
     document: String,
+    offline: Option<bool>,
 ) -> Res<visual_page::Prepared> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if !visual_network::wait_navigation_ready(std::time::Duration::from_secs(5)).await {
         return Err("visual.failed".to_string());
     }
-    pages.prepare(&id, revision, document, visual_network::ready() && faber.engine.visual_network()).map_err(str::to_string)
+    // A view drawn inside a reply never goes to the network, whatever the web setting says.
+    let live = offline != Some(true) && visual_network::ready() && faber.engine.visual_network();
+    pages.prepare(&id, revision, document, live).map_err(str::to_string)
 }
 
 #[tauri::command]

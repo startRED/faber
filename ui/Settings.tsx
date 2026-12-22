@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCle
 import { api, DEFAULT_EFFORT, type Effort, type Appearance, type Look, type ModelInfo, PERMISSION_MODES, type PermissionMode, type Profile, type Project, type ReasoningSummary, type Settings as Saved, type Vendor, type VendorUsage, type ReplyStyle, type WebSearch } from './api.ts';
 import { AccountsSection, ForgetLearned } from './Accounts.tsx';
 import { AppearanceSection } from './Appearance.tsx';
+import { Automatic } from './Automatic.tsx';
 import { fitHint, Fold, Group, Opt, PickMenu, Segmented, Toggle } from './controls.tsx';
 import { TerminalSection } from './TerminalSettings.tsx';
 import { factory } from './draft.ts';
@@ -30,6 +31,7 @@ const GROUPS = [
     ['appearance', 'set.appearance', 'palette'],
     ['accounts', 'set.subscriptions', 'spark'],
     ['access', 'set.nav.access', 'shield'],
+    ['automatic', 'set.nav.automatic', 'wand'],
   ]],
   ['set.nav.tools', [
     ['browser', 'set.nav.browser', 'globe'],
@@ -448,6 +450,9 @@ export function Settings(props: Props) {
               <Toggle id="set-trust" label={t('set.faberTrust')} hint={t('set.faberTrustHint')} more={t('set.faberTrustMore')} checked={props.saved.faberTrust === true} onChange={(on) => save({ faberTrust: on })} />
             </Group>
           </Match>
+          <Match when={section() === 'automatic'}>
+            <Automatic off={props.saved.automationsOff} onChange={(automationsOff) => save({ automationsOff })} />
+          </Match>
           <Match when={section() === 'notifications'}>
             <Group>
               <Toggle id="set-notify" label={t('set.notifyMe')} hint={t('set.notifyHint')} checked={props.saved.notifications === true} onChange={(on) => save({ notifications: on })} />
@@ -546,7 +551,7 @@ export function Settings(props: Props) {
             </Group>
           </Match>
           <Match when={section() === 'projects'}>
-            <ProjectsSection projects={props.projects ?? []} review={<Group title={t('set.group.review')}><Toggle id="set-picture-changes" label={t('beforeAfter.showChanges')} checked={showPictureChanges()} onChange={setShowPictureChanges} /></Group>} />
+            <ProjectsSection projects={props.projects ?? []} starts={{ options: defaultOptions(), choice: defaultChoice(), access: mode() }} review={<Group title={t('set.group.review')}><Toggle id="set-picture-changes" label={t('beforeAfter.showChanges')} checked={showPictureChanges()} onChange={setShowPictureChanges} /></Group>} />
             <Show when={props.onChatFolder}>
               <Group title={t('set.group.ai')}><ChatFolder {...props} /></Group>
             </Show>

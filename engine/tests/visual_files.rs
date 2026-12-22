@@ -1,8 +1,10 @@
 use crate::support;
 use faber_engine::codex::{CodexTurnState, parse_codex_notification};
 use faber_engine::events::EngineEvent;
+use faber_engine::messages::Messages;
 use faber_engine::model::{Message, Role, ToolUse, Vendor};
 use faber_engine::visual::{CONVERSATION_BYTES, FILE_BYTES, TURN_BYTES, TURN_FILES, VisualKind, capture, detect, pin};
+use faber_winproc::rewind::Root;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -174,11 +176,11 @@ fn fixture(vendor: Vendor, root: &Path) -> Message {
                     .tools
                     .get_or_insert_default()
                     .push(serde_json::from_value(json!({"id":id,"name":name,"input":input,"parent":parent})).unwrap()),
-                EngineEvent::ToolResult { id, ok, declined, .. } => {
+                EngineEvent::ToolResult(faber_engine::events::ToolResult { id, ok, declined, .. }) => {
                     let tool = message.tools.as_mut().unwrap().iter_mut().find(|tool| tool.id == id).unwrap();
                     tool.ok = Some(ok);
                     tool.declined = declined;
-                    capture(std::slice::from_mut(&mut message), &root, &id);
+                    capture_in(&mut message, &root, &id);
                 }
                 EngineEvent::Text(text) => message.text.push_str(&text),
                 _ => {}
@@ -209,16 +211,23 @@ fn both_cli_fixtures_capture_only_written_bounded_visual_files_and_closed_mermai
             ["page.html", "drawing.svg", "flow.mmd", "flow.mermaid", "nested/page.htm"],
             "{vendor:?}"
         );
-        let answers = detect(&[message]);
+        let answers = detect(&[message.into()]);
         assert_eq!(answers.len(), 6, "one closed reply diagram and five files");
         assert_eq!(answers[0].kind, VisualKind::Mermaid);
         assert_eq!(answers[3].kind, VisualKind::Mermaid);
     }
 }
 
+/// `capture` in a conversation of this one message.
+fn capture_in(message: &mut Message, root: &Root, tool: &str) {
+    let mut only: Messages = vec![message.clone()].into();
+    capture(&mut only, root, tool);
+    *message = only.remove(0);
+}
+
 fn snapshot(message: &mut Message, root: &Path, tool: &ToolUse) {
     message.tools = Some(vec![tool.clone()]);
-    capture(std::slice::from_mut(message), &pin(root).unwrap(), &tool.id);
+    capture_in(message, &pin(root).unwrap(), &tool.id);
 }
 
 fn edit(path: &str) -> ToolUse {
@@ -257,7 +266,7 @@ fn reply_titles_cannot_collide_with_file_identity_in_either_order() {
         let page = Message::new("page".into(), Role::Assistant, "```html\n<title>file:chart.svg</title>\n```".into(), 1);
         let mut file = Message::new("file".into(), Role::Assistant, String::new(), 2);
         file.visual_files.push(VisualFile { path: "chart.svg".into(), kind: VisualKind::Svg, source: "<svg/>".into() });
-        let messages = if file_first { vec![file, page] } else { vec![page, file] };
+        let messages: Messages = if file_first { vec![file, page] } else { vec![page, file] }.into();
         let answers = detect(&messages);
         assert_eq!(answers.len(), 2);
         assert!(answers.iter().all(|a| a.versions.len() == 1));
@@ -278,7 +287,7 @@ fn file_versions_reopen_from_saved_bytes_after_replacement_and_deletion_without_
         snapshot(&mut second, root, &edit("page.html"));
         std::fs::remove_file(root.join("page.html")).unwrap();
         let saved = serde_json::to_string(&vec![first, second]).unwrap();
-        let reopened: Vec<Message> = serde_json::from_str(&saved).unwrap();
+        let reopened: Messages = serde_json::from_str(&saved).unwrap();
         let answers = detect(&reopened);
         let page = answers.iter().find(|answer| answer.name.as_deref() == Some("page.html")).unwrap();
         assert_eq!(page.versions.iter().map(|v| v.source.as_str()).collect::<Vec<_>>(), ["<p>First</p>", "<p>Second</p>", "<p>Third</p>"]);
@@ -355,7 +364,7 @@ fn a_turn_pinned_before_root_substitution_never_captures_the_outside_file() {
     std::os::unix::fs::symlink(&outside, &project).unwrap();
     let mut reply = Message::new("one".into(), Role::Assistant, String::new(), 1);
     reply.tools = Some(vec![edit("page.html")]);
-    capture(std::slice::from_mut(&mut reply), &pinned, "edit");
+    capture_in(&mut reply, &pinned, "edit");
     assert!(reply.visual_files.is_empty());
     assert!(pin(&project).is_none(), "a replaced canonical working path cannot be repinned through its link");
 }
@@ -416,7 +425,7 @@ fn conversation_cap_stops_new_captures_without_removing_earlier_versions() {
     let dir = support::canonical_tempdir().unwrap();
     std::fs::write(dir.path().join("page.html"), "x".repeat(FILE_BYTES)).unwrap();
     let root = pin(dir.path()).unwrap();
-    let mut messages = vec![];
+    let mut messages = Messages::new();
     for n in 0..CONVERSATION_BYTES / FILE_BYTES + 2 {
         let mut reply = Message::new(n.to_string(), Role::Assistant, String::new(), n as u64);
         let mut tool = edit("page.html");

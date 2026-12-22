@@ -376,6 +376,7 @@ mod tests {
                 choice: Choice { vendor: "auto".into(), model: None, effort: None },
                 at: 1,
                 sending: false,
+                held: false,
                 wake,
             };
             let report = || Some(Wake::of("wake.childDone"));

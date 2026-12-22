@@ -243,7 +243,7 @@ async fn until_turns(pipe: &support::Pipe, n: usize) {
     support::until(&format!("the CLI never got {n} turns"), || turns(pipe).len() >= n).await;
 }
 
-async fn until(engine: &Engine, id: &str, done: impl Fn(&[Message]) -> bool) -> Vec<Message> {
+async fn until(engine: &Engine, id: &str, done: impl Fn(&[faber_engine::messages::Shared]) -> bool) -> faber_engine::messages::Messages {
     let start = std::time::Instant::now();
     loop {
         let messages = engine.open(id).unwrap().messages;

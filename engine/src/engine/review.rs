@@ -1,6 +1,5 @@
 use super::*;
-use crate::action_plan::ReviewDepth;
-use crate::review::{self, Next, Reason, Role, Verdict};
+use crate::review::{self, Next, Reason, ReviewDepth, Role, Verdict};
 use crate::route::WorkSize;
 
 /// The inline excerpt, the body of each patch, and the space reserved for omitted paths.
@@ -140,6 +139,26 @@ fn instruction(next: Next) -> String {
 }
 
 impl Core {
+    /// Sizes the review of a person's new request (R604) from the router's read of it, when its turn is dispatched. Unread
+    /// (a model picked by hand, a verdict that came late) it is never skipped.
+    pub(super) fn note_review_depth(&mut self, conv: &str, reply_id: &str) {
+        if self.review_depths.get(conv).is_some_and(|(reply, _)| reply == reply_id) {
+            return;
+        }
+        let Some(c) = self.convs.get(conv) else { return };
+        let asked = c.messages.iter().position(|m| m.id == reply_id).and_then(|i| c.messages.get(i.checked_sub(1)?));
+        if asked.is_none_or(|m| m.role != crate::model::Role::User || m.wake.is_some()) {
+            return;
+        }
+        let project = c.area == Area::Project;
+        let depth = match self.last_reads.remove(conv) {
+            _ if !project => ReviewDepth::None,
+            Some(read) => ReviewDepth::from_risk(read.risk, read.size),
+            None => ReviewDepth::CrossMaker,
+        };
+        self.review_depths.insert(conv.into(), (reply_id.into(), depth));
+    }
+
     pub(super) fn start_review(&mut self, conv: &str, call: String, input: serde_json::Value) {
         let Some(live) = self.live.get(conv) else { return };
         let (sid, own, session) = (live.sid, live.vendor, live.session.clone());
@@ -179,7 +198,18 @@ impl Core {
             return;
         }
         let requested: Vec<String> = files.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
-        let engine_depth = self.last_plans.get(conv).map_or(ReviewDepth::CrossMaker, |p| p.review_depth);
+        let mut engine_depth = self.review_depths.get(conv).map_or(ReviewDepth::CrossMaker, |(_, depth)| *depth);
+        // A check that failed on this request earns at least one reviewer (R602).
+        let failed = |k: &Checks| matches!(k.state, ChecksState::Failed | ChecksState::NeedsYou);
+        if self.convs[conv]
+            .messages
+            .iter()
+            .rev()
+            .take_while(|m| m.role != crate::model::Role::User || m.wake.is_some())
+            .any(|m| m.checks.as_ref().is_some_and(failed))
+        {
+            engine_depth = engine_depth.max(ReviewDepth::Single);
+        }
         // Caller-supplied risk can only raise review depth, never downgrade below what Faber assessed (R146, R604).
         let depth = if let Some(risk) = review::parse_risk(&input) {
             let size = if requested.len() <= 2 { WorkSize::Small } else { WorkSize::Medium };
@@ -282,13 +312,11 @@ impl Core {
                 self.handle(
                     &conv,
                     sid,
-                    EngineEvent::ToolResult {
+                    EngineEvent::ToolResult(crate::events::ToolResult {
                         id: id.clone(),
-                        ok: false,
-                        declined: false,
-                        exit_code: None,
                         text: if quota { "error.review.quota" } else { "error.review.failed" }.into(),
-                    },
+                        ..Default::default()
+                    }),
                 );
                 self.review_ended(&conv, &id, false, "", quota);
             }

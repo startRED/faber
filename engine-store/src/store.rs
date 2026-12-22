@@ -9,14 +9,16 @@ use crate::ledger::Ledger;
 use crate::model::{BranchOf, Conversation, Project, Role, Settings, Summary};
 use crate::project_memory::{AdoptedKind, KeptDecision, LearningKind, LearningRecords};
 use crate::recents::Recents;
+use crate::records;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
+mod settings_trust;
 mod usage_history;
 use std::time::SystemTime;
 
@@ -194,20 +196,23 @@ pub struct Store {
     project_order: Mutex<Option<Vec<String>>>,
 }
 
-// Constructed together from one conversation; publication needs only bytes and small index metadata.
-pub struct Snapshot {
-    pub bytes: Vec<u8>,
-    index: IndexedSummary,
-}
+/// A conversation as it was at one moment, to write later. Taking it copies no message, so it is taken under the engine's
+/// lock; turning it into bytes and writing them happen away from the lock.
+pub struct Snapshot(Conversation);
 
 #[derive(Default)]
 struct SnapshotWrites {
     next: std::sync::atomic::AtomicU64,
     written: Mutex<Option<u64>>,
+    /// The parts of the conversation on disk (`records`). Held for a whole save, and always taken before `group_move`.
+    parts: Mutex<Vec<records::Known>>,
 }
 
 /// A file's length and last change: the same pair means the file was not written since.
 type Stamp = (u64, Option<SystemTime>);
+/// The version of a conversation's file that was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Version(Stamp);
 pub type HistoryVersion = (u64, SystemTime);
 
 /// How often a busy list writes `conversation-list.json` again at most; closing writes it too.
@@ -522,13 +527,6 @@ impl Store {
         replace_with(&*self.disk, path, bytes.as_bytes(), patient)
     }
 
-    /// A conversation file is written compact: a big one holds tens of thousands of tool records, and an indent and a line
-    /// break on each of their fields made every rewrite slower. Reading takes both.
-    fn write_compact<T: Serialize>(&self, path: &Path, value: &T, patient: bool) -> Result<(), Fault> {
-        let bytes = serde_json::to_vec(value).expect("plain data always serializes");
-        replace_with(&*self.disk, path, &bytes, patient)
-    }
-
     fn file(&self, id: &str) -> PathBuf {
         self.conversations.join(format!("{id}.json"))
     }
@@ -711,7 +709,8 @@ impl Store {
                     }
                     // A file that cannot be read now (locked by a scanner, half copied) is tried again at the next list.
                     _ => {
-                        if let Some(index) = read::<Conversation>(&path).as_ref().map(IndexedSummary::new) {
+                        let read = path.file_stem().and_then(|id| id.to_str()).and_then(|id| self.whole(id));
+                        if let Some(index) = read.as_ref().map(IndexedSummary::new) {
                             unreadable.remove(&path);
                             let row = index.row.clone();
                             cache.insert(path, (now_stamp, index));
@@ -842,10 +841,16 @@ impl Store {
         let mut scan = StartScan::default();
         for entry in fs::read_dir(&self.conversations).into_iter().flatten().flatten() {
             let path = entry.path();
+            let Some(id) = path.file_stem().map(|id| id.to_string_lossy().into_owned()) else { continue };
+            if path.extension().is_some_and(|x| x == "parts") {
+                // A save writes its parts first and holds this lock until it ends.
+                let lock = self.snapshot_lock(&id);
+                let _parts = lock.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                records::sweep(&self.conversations, &id);
+            }
             if path.extension().is_none_or(|x| x != "json") {
                 continue;
             }
-            let Some(id) = path.file_stem().map(|id| id.to_string_lossy().into_owned()) else { continue };
             let indexed = self.with_current_start_index(&path, &id, |index| {
                 let row = &index.row;
                 Some((row.keep_going, row.started_by.is_some(), row.waiting_on.is_some()))
@@ -905,41 +910,94 @@ impl Store {
             .flatten()
             .flatten()
             .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-            .filter(|e| fs::read_to_string(e.path()).is_ok_and(|t| t.contains(text)))
             .filter_map(|e| e.path().file_stem().map(|id| id.to_string_lossy().into_owned()))
+            .filter(|id| records::text(&self.conversations, id).is_ok_and(|t| t.is_some_and(|t| t.contains(text))))
             .collect()
     }
 
     pub fn get(&self, id: &str) -> Option<Conversation> {
+        self.get_as_of(id).map(|(c, _)| c)
+    }
+
+    /// Whether conversation `id`'s file is still the one `version` was read from.
+    pub fn still(&self, id: &str, version: Version) -> bool {
+        stamp(&self.file(id)) == Some(version.0)
+    }
+
+    /// A conversation and the version of its file, which is missing when the file changed while it was read.
+    pub fn get_as_of(&self, id: &str) -> Option<(Conversation, Option<Version>)> {
         // Ids are UUIDs; anything else could point outside the folder.
         if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             return None;
         }
         let path = self.file(id);
         let before = stamp(&path);
-        let mut c: Conversation = read(&path)?;
+        let (mut c, parts) = records::load(&self.conversations, id).ok()??;
         self.unreadable.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&path);
         let agent = AgentSummary::new(&c);
         // Pages and helper steps reach disk before the record counts them: see `TranscriptStore::recover`.
         self.transcripts.recover(id, &mut c.messages);
         // Known as read, unless it changed while it was being read: `unchanged` then says so.
-        if let Some(read_stamp) = before.filter(|b| stamp(&path).as_ref() == Some(b)) {
+        let version = before.filter(|b| stamp(&path).as_ref() == Some(b));
+        if let Some(read_stamp) = version {
+            self.remember_parts(id, parts, &path, read_stamp);
             let index =
                 IndexedSummary { row: summary(&c), agent, child_on_start: ChildOnStart::of(&c), message_count: Some(c.messages.len()) };
             self.summaries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(path, (read_stamp, index));
             self.kept_list.dirty.store(true, std::sync::atomic::Ordering::Release);
         }
-        Some(c)
+        Some((c, version.map(Version)))
     }
 
-    fn history_file(&self, id: &str) -> Option<(fs::File, HistoryVersion)> {
+    /// A saved conversation with every field but, when it is long, its earlier messages.
+    pub fn head(&self, id: &str) -> Option<Conversation> {
+        records::main(&self.conversations, id).ok().flatten()
+    }
+
+    /// A saved conversation as its files say, without what the transcripts add.
+    fn whole(&self, id: &str) -> Option<Conversation> {
+        records::load(&self.conversations, id).ok().flatten().map(|(c, _)| c)
+    }
+
+    /// The next save writes only the parts that changed since this read. Parts whose messages are still in use belong to
+    /// the conversation the engine has open, which is the one that will be saved.
+    fn remember_parts(&self, id: &str, parts: Vec<records::Known>, path: &Path, read: Stamp) {
+        if parts.is_empty() {
+            return;
+        }
+        let lock = self.snapshot_lock(id);
+        // A save in progress knows them better.
+        if let Ok(mut known) = lock.parts.try_lock()
+            && stamp(path) == Some(read)
+            && !known.iter().any(records::Known::in_use)
+        {
+            *known = parts;
+        }
+    }
+
+    /// The conversation left memory, and with it what is known of its parts. Opening it reads that again; a save that comes
+    /// before writes the parts anew.
+    pub fn forget_parts(&self, id: &str) {
+        if let Ok(mut known) = self.snapshot_lock(id).parts.try_lock() {
+            known.clear();
+        }
+    }
+
+    fn history_file(&self, id: &str) -> Option<(records::Record, HistoryVersion)> {
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             return None;
         }
         let directory = crate::project_memory::Directory::open(&self._data_root, Path::new("conversations")).ok()?;
-        let file = directory.replacement_file(&format!("{id}.json")).ok()?;
-        let metadata = file.metadata().ok()?;
-        Some((file, (metadata.len(), metadata.modified().ok()?)))
+        let version = std::cell::Cell::new(None);
+        let record = records::open(id, None, |path| {
+            let file = directory.beside(path)?;
+            if path.parent().is_none_or(|parent| parent.as_os_str().is_empty()) {
+                let metadata = file.metadata()?;
+                version.set(Some((metadata.len(), metadata.modified()?)));
+            }
+            Ok(file)
+        });
+        Some((record.ok()?, version.get()?))
     }
 
     /// A saved project reply needs the latest answer and the original state rules, without opening the conversation
@@ -990,7 +1048,7 @@ impl Store {
 
     /// Reads a saved selection without touching the conversation cache or its summary. Agent-to-agent reads must
     /// establish scope from the saved record before bringing in any additional tool steps from its transcript.
-    pub fn history_page(&self, id: &str, start: usize, limit: usize, project: Option<&str>) -> Option<crate::history::Page<'static>> {
+    pub fn history_page(&self, id: &str, start: usize, limit: usize, project: Option<&str>) -> Option<crate::history::Page> {
         let (file, version) = self.history_file(id)?;
         let page = crate::history::read(io::BufReader::new(file), start, limit).ok()?;
         self.finish_history_page(id, page, version, project)
@@ -1011,22 +1069,19 @@ impl Store {
     }
 
     /// The most recent messages from the same saved record, without opening the conversation in the engine.
-    pub fn history_tail(&self, id: &str, last: usize) -> Option<crate::history::Page<'static>> {
+    pub fn history_tail(&self, id: &str, last: usize) -> Option<crate::history::Page> {
         if last == 0 {
             return self.history_page(id, 0, 0, None);
         }
         let (file, version) = self.history_file(id)?;
-        let mut reader = io::BufReader::new(file);
         let indexed_start = self.history_message_count(id, version).map(|n| n.saturating_sub(last));
-        let mut page = match indexed_start {
-            Some(start) => crate::history::read(&mut reader, start, last).ok()?,
-            None => crate::history::read(&mut reader, 0, 0).ok()?,
-        };
+        let mut page =
+            crate::history::read(io::BufReader::new(file), indexed_start.unwrap_or(0), indexed_start.map_or(0, |_| last)).ok()?;
         let start = page.count.saturating_sub(last);
         if page.count > 0 && indexed_start != Some(start) {
-            reader.rewind().ok()?;
-            page = crate::history::read(&mut reader, start, last).ok()?;
-            if page.count.saturating_sub(last) != start {
+            let (file, again) = self.history_file(id)?;
+            page = crate::history::read(io::BufReader::new(file), start, last).ok()?;
+            if again != version || page.count.saturating_sub(last) != start {
                 return None;
             }
         }
@@ -1043,22 +1098,22 @@ impl Store {
     fn finish_history_page(
         &self,
         id: &str,
-        mut page: crate::history::Page<'static>,
+        mut page: crate::history::Page,
         version: HistoryVersion,
         project: Option<&str>,
-    ) -> Option<crate::history::Page<'static>> {
+    ) -> Option<crate::history::Page> {
         if page.id != id || project.is_some_and(|p| !page.in_project(p)) {
             return None;
         }
         if !page.messages.is_empty() {
-            self.transcripts.recover(id, page.messages.to_mut());
+            self.transcripts.recover(id, &mut page.messages);
         }
         page.saved_version = Some(version);
         Some(page)
     }
 
     /// Refuses to deliver a saved-only snapshot if the record was replaced or removed while the reader was away.
-    pub fn history_is_current(&self, page: &crate::history::Page<'_>) -> bool {
+    pub fn history_is_current(&self, page: &crate::history::Page) -> bool {
         page.saved_version.is_some_and(|version| self.history_version_is_current(&page.id, version))
     }
 
@@ -1081,14 +1136,14 @@ impl Store {
     }
 
     pub fn prepare_snapshot(conversation: &Conversation) -> Snapshot {
-        Snapshot { bytes: Self::snapshot(conversation), index: IndexedSummary::new(conversation) }
+        Snapshot(conversation.clone())
     }
 
     pub fn save_prepared(&self, id: &str, snapshot: &Snapshot, generation: u64, patient: bool) -> Result<(), Fault> {
-        if snapshot.index.row.id != id || id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        if snapshot.0.id != id || id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             return Err(Fault::Corrupt);
         }
-        self.save_record(&snapshot.index, generation, &snapshot.bytes, patient)
+        self.save_record(&snapshot.0, generation, patient)
     }
 
     fn snapshot_lock(&self, id: &str) -> Arc<SnapshotWrites> {
@@ -1111,27 +1166,29 @@ impl Store {
         if conversation.id != id || id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             return Err(Fault::Corrupt);
         }
-        self.save_snapshot_with(&conversation, generation, &bytes, true)
+        self.save_record(&conversation, generation, true)
     }
 
     /// [`Store::save_checked`], where `patient` false does not wait for a busy rename (see [`replace_with`]).
     pub fn save_checked_with(&self, conversation: &Conversation, patient: bool) -> Result<(), Fault> {
-        let generation = self.next_generation(&conversation.id);
-        let bytes = Self::snapshot(conversation);
-        self.save_snapshot_with(conversation, generation, &bytes, patient)
+        self.save_record(conversation, self.next_generation(&conversation.id), patient)
     }
 
-    fn save_snapshot_with(&self, conversation: &Conversation, generation: u64, bytes: &[u8], patient: bool) -> Result<(), Fault> {
-        self.save_record(&IndexedSummary::new(conversation), generation, bytes, patient)
-    }
-
-    fn save_record(&self, index: &IndexedSummary, generation: u64, bytes: &[u8], patient: bool) -> Result<(), Fault> {
+    fn save_record(&self, conversation: &Conversation, generation: u64, patient: bool) -> Result<(), Fault> {
+        let lock = self.snapshot_lock(&conversation.id);
+        lock.next.fetch_max(generation, std::sync::atomic::Ordering::Relaxed);
+        let mut parts = lock.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let superseded = |written: &Option<u64>| written.is_some_and(|last| last >= generation);
+        if superseded(&lock.written.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
+            return Ok(());
+        }
+        let index = IndexedSummary::new(conversation);
+        // Everything slow happens before the locks that other conversations also take.
+        let record = records::prepare(&*self.disk, &self.conversations, conversation, &parts)?;
         let row = &index.row;
         let _move = self.group_move.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let lock = self.snapshot_lock(&row.id);
-        lock.next.fetch_max(generation, std::sync::atomic::Ordering::Relaxed);
         let mut written = lock.written.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if written.is_some_and(|last| last >= generation) {
+        if superseded(&written) {
             return Ok(());
         }
         if let Some((pending, area)) = self.read_group_move()?
@@ -1140,12 +1197,20 @@ impl Store {
         {
             self.recover_group_move_locked(&row.id)?;
         }
-        let path = self.file(&row.id);
-        replace_with(&*self.disk, &path, bytes, patient)?;
+        self.publish(&row.id, record, &mut parts, patient)?;
         *written = Some(generation);
         self.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.written_summary(path, index.clone());
         self.search.saved_metadata(&row.id, row.area, row.project_id.clone(), row.updated_at, row.temporary);
+        self.written_summary(self.file(&conversation.id), index);
+        // After the row is known: a list asked for meanwhile would read the whole conversation for it.
+        records::tidy(&self.conversations, &conversation.id, &parts);
+        Ok(())
+    }
+
+    /// Replaces the main file, which is the moment a save counts. The parts it no longer names are the caller's to tidy.
+    fn publish(&self, id: &str, record: records::Prepared, known: &mut Vec<records::Known>, patient: bool) -> Result<(), Fault> {
+        replace_with(&*self.disk, &self.file(id), &record.main, patient)?;
+        *known = record.done();
         Ok(())
     }
 
@@ -1207,14 +1272,15 @@ impl Store {
         if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             return Ok(());
         }
-        let _move = self.group_move.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let lock = self.snapshot_lock(id);
+        let mut parts = lock.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _move = self.group_move.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut written = lock.written.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if self.read_group_move()?.is_some_and(|(pending, _)| pending.conversation_id == id) {
             self.recover_group_move_locked(id)?;
         }
         if temporary_only {
-            if read_checked::<Conversation>(&self.file(id))?.is_some_and(|c| c.id != id || !c.temporary) {
+            if records::main(&self.conversations, id)?.is_some_and(|c| c.id != id || !c.temporary) {
                 return Err(Fault::Corrupt);
             }
             self.save_side_chat::<()>(id, &[])?;
@@ -1224,6 +1290,8 @@ impl Store {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(Fault::of_write(&e)),
         }
+        parts.clear();
+        records::tidy(&self.conversations, id, &parts);
         *written = Some(u64::MAX);
         if !temporary_only {
             // An ordinary side chat goes with its record; best effort, the conversation is gone already.
@@ -1351,10 +1419,11 @@ impl Store {
         generation: u64,
         prepare: impl FnOnce(&Conversation) -> Result<(), String>,
     ) -> Result<bool, String> {
+        let lock = self.snapshot_lock(&conversation.id);
+        let mut parts = lock.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let _move = self.group_move.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         self.recover_group_move_transaction().map_err(|e| e.key())?;
         let groups = self.chat_groups_locked().map_err(|e| e.key())?;
-        let lock = self.snapshot_lock(&conversation.id);
         lock.next.fetch_max(generation, std::sync::atomic::Ordering::Relaxed);
         let mut written = lock.written.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if *written == Some(u64::MAX) || !self.file(&conversation.id).try_exists().map_err(|_| Fault::Read.key())? {
@@ -1365,13 +1434,16 @@ impl Store {
         }
         prepare(conversation)?;
         if !groups.iter().any(|group| group.conversation_ids.contains(&conversation.id)) {
-            self.write_compact(&self.file(&conversation.id), &conversation, true).map_err(|e| e.key())?;
+            let record = records::prepare(&*self.disk, &self.conversations, conversation, &parts).map_err(|e| e.key())?;
+            self.publish(&conversation.id, record, &mut parts, true).map_err(|e| e.key())?;
             *written = Some(generation);
             self.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             self.written(self.file(&conversation.id), conversation);
+            records::tidy(&self.conversations, &conversation.id, &parts);
             self.search.saved(conversation);
             return Ok(true);
         }
+        let record = records::prepare(&*self.disk, &self.conversations, conversation, &parts).map_err(|e| e.key())?;
         let journal = self.chat_groups.with_file_name("chat-group-move.json");
         self.write(&journal, &GroupMove { conversation_id: conversation.id.clone(), groups: groups.clone() }).map_err(|e| e.key())?;
         let mut after = groups;
@@ -1383,7 +1455,7 @@ impl Store {
             let _ = fs::remove_file(journal);
             return Err(error.key().into());
         }
-        if let Err(error) = self.write_compact(&self.file(&conversation.id), &conversation, true) {
+        if let Err(error) = self.publish(&conversation.id, record, &mut parts, true) {
             // Keep the journal if rollback also fails, so the next reader retries before using membership.
             let _ = self.recover_group_move_locked(&conversation.id);
             return Err(error.key().into());
@@ -1391,6 +1463,7 @@ impl Store {
         *written = Some(generation);
         self.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.written(self.file(&conversation.id), conversation);
+        records::tidy(&self.conversations, &conversation.id, &parts);
         // Area is now committed; recovery can only finish cleanup, never put this conversation back in its group.
         let _ = fs::remove_file(journal);
         self.search.saved(conversation);
@@ -1405,7 +1478,7 @@ impl Store {
         if uuid::Uuid::parse_str(&pending.conversation_id).is_err() {
             return Err(Fault::Corrupt);
         }
-        let conversation = read_checked::<Conversation>(&self.file(&pending.conversation_id))?.ok_or(Fault::Corrupt)?;
+        let conversation = records::main(&self.conversations, &pending.conversation_id)?.ok_or(Fault::Corrupt)?;
         Ok(Some((pending, conversation.area)))
     }
 
@@ -1486,8 +1559,10 @@ impl Store {
     pub fn clear_grants(&self, loaded: &dyn Fn(&str) -> bool) {
         let files = fs::read_dir(&self.conversations).into_iter().flatten().flatten();
         for entry in files.filter(|e| e.path().extension().is_some_and(|x| x == "json")) {
-            if let Some(mut c) = read::<Conversation>(&entry.path())
-                && c.allow_always.is_some()
+            // The main file has every field but the earlier messages.
+            let id = entry.path().file_stem().map(|id| id.to_string_lossy().into_owned()).unwrap_or_default();
+            let granted = records::main(&self.conversations, &id).ok().flatten().filter(|c| c.id == id && c.allow_always.is_some());
+            if let Some(mut c) = granted.and_then(|_| self.whole(&id))
                 && c.access.is_none()
                 && !loaded(&c.id)
             {
@@ -1506,6 +1581,23 @@ impl Store {
         // The epoch in force is on disk now.
         *recovery = None;
         Ok(())
+    }
+
+    /// The person's own MCP servers (`own_servers`): a file of their own, so no read of the settings carries their values.
+    pub fn own_servers(&self) -> Result<Vec<crate::own_servers::OwnServer>, Fault> {
+        read_checked(&self.own_servers_file()).map(Option::unwrap_or_default)
+    }
+
+    pub fn save_own_servers(&self, servers: &[crate::own_servers::OwnServer]) -> Result<(), Fault> {
+        let file = self.own_servers_file();
+        if let Some(folder) = file.parent() {
+            fs::create_dir_all(folder).map_err(|e| Fault::of_write(&e))?;
+        }
+        self.write(&file, &servers)
+    }
+
+    fn own_servers_file(&self) -> PathBuf {
+        self.settings.with_file_name(crate::own_servers::FOLDER).join("servers.json")
     }
 
     fn quarantine(&self) -> PathBuf {

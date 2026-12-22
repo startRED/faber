@@ -111,6 +111,8 @@ function dress(root: DocumentFragment) {
   }
   for (const code of root.querySelectorAll('pre > code')) {
     const pre = code.parentElement!;
+    // Older conversations hold living-view programs in their replies; Faber no longer draws them.
+    if (code.classList.contains('language-faber-view')) { pre.remove(); continue; }
     const box = document.createElement('div');
     box.className = 'codeblock';
     const bar = document.createElement('div');

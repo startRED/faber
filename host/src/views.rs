@@ -252,7 +252,7 @@ pub struct Read {
     pub interrupted_turn: Option<String>,
 }
 
-pub fn read(page: Page<'_>, active: Option<RunState>, in_panel: bool, first: Option<usize>) -> Read {
+pub fn read(page: Page, active: Option<RunState>, in_panel: bool, first: Option<usize>) -> Read {
     let conclusion = page.conclusion.map(|c| Conclusion {
         message_id: c.id,
         at: c.at,

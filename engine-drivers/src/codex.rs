@@ -5,7 +5,7 @@ use crate::events::{
     CompactOutcome, Delivery, EngineEvent, IdleThreadRelease, MAX_FAILURE_SCAN_BYTES, Session, SessionCommand, TOOL_OUTPUT_CHARS, UserTurn,
 };
 use crate::model::{Area, CliSession, Permissions, ReasoningSummary, ReplyStyle, Tuning, Vendor, WebSearch};
-use crate::persona::{PersonaInput, persona};
+use crate::persona::{PersonaInput, persona_with};
 use crate::proc::{self, Spawner};
 use crate::rewind::NativePoint;
 use crate::signals::{codex_account, codex_signals};
@@ -20,6 +20,8 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::error::SendError;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+mod replies;
 
 const CHAT_INSTRUCTIONS: &str = "You are a helpful, precise assistant in a chat app. Answer in the language of the user's \
 latest message, even when files or tools use another. Use Markdown when it helps. Your working folder belongs to this conversation: run code and create files \
@@ -60,6 +62,10 @@ fn approval_action(params: &Value) -> Value {
 }
 
 fn approval_details(method: &str, params: &Value) -> (String, Value) {
+    if method == replies::PERMISSIONS {
+        let kept = ["permissions", "reason", "cwd"].iter().filter(|key| !params[**key].is_null());
+        return ("permissions".into(), Value::Object(kept.map(|key| (key.to_string(), params[*key].clone())).collect()));
+    }
     let tool = match method {
         "item/commandExecution/requestApproval" => "command",
         "item/fileChange/requestApproval" => "fileChange",
@@ -377,13 +383,12 @@ impl Subagents {
                 let sub = self.0.get_mut(&thread).filter(|sub| sub.key == key)?;
                 sub.pending = false;
                 sub.own = None;
-                Some(EngineEvent::ToolResult {
+                Some(EngineEvent::ToolResult(crate::events::ToolResult {
                     id: sub.call.clone(),
                     ok: end == "completed",
-                    declined: false,
-                    exit_code: None,
                     text: sub.report.clone(),
-                })
+                    ..Default::default()
+                }))
             }
             _ => None,
         }
@@ -425,7 +430,7 @@ impl Subagents {
                 EngineEvent::Tool { id, name, input, parent } => {
                     Some(EngineEvent::Tool { id, name, input, parent: parent.or(Some(call.clone())) })
                 }
-                result @ (EngineEvent::ToolResult { .. } | EngineEvent::Background(_)) => Some(result),
+                result @ (EngineEvent::ToolResult(crate::events::ToolResult { .. }) | EngineEvent::Background(_)) => Some(result),
                 _ => None,
             })
             .collect();
@@ -575,6 +580,55 @@ fn command_news(msg: &Value, pending_exit: bool) -> Vec<EngineEvent> {
     events
 }
 
+/// What a successful MCP call returned: its text, and its structured data when the text does not already say it.
+fn mcp_result_text(item: &Value) -> Option<String> {
+    let result = &item["result"];
+    let parts = result["content"].as_array().into_iter().flatten();
+    let mut text = parts.filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n");
+    let data = &result["structuredContent"];
+    if !data.is_null() && serde_json::from_str::<Value>(&text).ok().as_ref() != Some(data) {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&serde_json::to_string_pretty(data).unwrap_or_default());
+    }
+    (!text.is_empty()).then(|| text.chars().take(TOOL_OUTPUT_CHARS).collect())
+}
+
+/// What an MCP call or a generated picture returned besides words.
+fn result_parts(item: &Value) -> Vec<crate::content::Part> {
+    use crate::content::{MAX_PART_IMAGE, Part};
+    match item["type"].as_str() {
+        Some("mcpToolCall") => {
+            let ui = item["mcpAppResourceUri"].as_str().map(|uri| Part::Ui { uri: uri.into(), mime: String::new() });
+            let more = Part::json(&item["result"]["structuredContent"]).into_iter().chain(ui);
+            crate::content::parts(&item["result"]["content"], more)
+        }
+        Some("imageGeneration") => {
+            let data = item["result"].as_str().filter(|data| !data.is_empty() && data.len() <= MAX_PART_IMAGE);
+            data.map(|data| Part::Image { mime: "image/png".into(), data: Some(data.into()), stored: None }).into_iter().collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Where a generated picture was saved, else what it drew; never the picture's bytes.
+fn image_text(item: &Value, status: &str) -> String {
+    let said = [&item["failure"]["message"], &item["savedPath"], &item["revisedPrompt"]];
+    said.into_iter().find_map(Value::as_str).unwrap_or(status).chars().take(TOOL_OUTPUT_CHARS).collect()
+}
+
+/// Each file a patch touched and how; the difference itself is the step's input already.
+fn changed_files(item: &Value) -> Option<String> {
+    let changes = item["changes"].as_array()?.iter();
+    let lines = changes.filter_map(|change| {
+        let kind = change["kind"]["type"].as_str().or_else(|| change["kind"].as_str()).unwrap_or("update");
+        Some(format!("{kind} {}", change["path"].as_str()?))
+    });
+    let text = lines.collect::<Vec<_>>().join("\n");
+    (!text.is_empty()).then(|| text.chars().take(TOOL_OUTPUT_CHARS).collect())
+}
+
 fn mcp_failure_text(item: &Value, fallback: &str) -> String {
     if let Some(error) = item["error"]["message"].as_str().filter(|text| !text.trim().is_empty()) {
         return if error.len() <= MAX_FAILURE_SCAN_BYTES { error.into() } else { error.chars().take(TOOL_OUTPUT_CHARS).collect() };
@@ -614,6 +668,40 @@ fn web_search_text(item: &Value, fallback: &str) -> String {
     }
     .or_else(|| web_request_parts(std::iter::once(&item["query"])))
     .unwrap_or_else(|| fallback.chars().take(TOOL_OUTPUT_CHARS).collect())
+}
+
+/// Codex notifications that are no news to the person: pieces of words still being written, status, counters, account and
+/// file-watching news, and what Faber reads elsewhere.
+fn quiet(method: &str) -> bool {
+    const PREFIXES: [&str; 14] = [
+        "account/",
+        "app/",
+        "command/",
+        "externalAgentConfig/",
+        "fs/",
+        "fuzzyFileSearch/",
+        "hook/",
+        "item/",
+        "process/",
+        "rawResponse",
+        "remoteControl/",
+        "skills/",
+        "thread/",
+        "windows",
+    ];
+    const NAMES: [&str; 7] = [
+        // About the calls Faber itself makes, nothing the person can act on.
+        "deprecationNotice",
+        "mcpServer/startupStatus/updated",
+        "serverRequest/resolved",
+        "turn/completed",
+        "turn/diff/updated",
+        "turn/moderationMetadata",
+        "turn/started",
+    ];
+    // An automatic review is a decision taken for the person: that one is shown.
+    !method.starts_with("item/autoApprovalReview/")
+        && (NAMES.contains(&method) || PREFIXES.iter().any(|prefix| method.starts_with(prefix)) || method.contains("elta"))
 }
 
 fn parse_notification(msg: &Value, state: &mut CodexTurnState, pending_exit: bool) -> Vec<EngineEvent> {
@@ -664,7 +752,7 @@ fn parse_notification(msg: &Value, state: &mut CodexTurnState, pending_exit: boo
             let input = if kind == "webSearch" {
                 Value::String(web_search_text(item, ""))
             } else {
-                [&item["command"], &item["query"], &item["changes"], &item["arguments"]]
+                [&item["command"], &item["query"], &item["changes"], &item["arguments"], &item["revisedPrompt"]]
                     .into_iter()
                     .find(|v| !v.is_null())
                     .unwrap_or(item)
@@ -679,7 +767,11 @@ fn parse_notification(msg: &Value, state: &mut CodexTurnState, pending_exit: boo
                 ("dynamicToolCall", Some(crate::verify::NAME)) => crate::verify::TOOL,
                 ("dynamicToolCall", Some(crate::map::NAME)) => crate::map::TOOL,
                 ("dynamicToolCall", Some(crate::faber_tool::NAME)) => crate::faber_tool::TOOL,
-                ("dynamicToolCall", Some(name)) if let Some(tool) = crate::progress::tool_of(name) => tool,
+                ("dynamicToolCall", Some(name))
+                    if let Some(tool) = crate::progress::tool_of(name).or_else(|| crate::show_view::tool_of(name)) =>
+                {
+                    tool
+                }
                 ("dynamicToolCall", Some(name)) if let Some(tool) = crate::toolbox::tool_of(name) => tool,
                 _ => kind,
             };
@@ -740,6 +832,9 @@ fn parse_notification(msg: &Value, state: &mut CodexTurnState, pending_exit: boo
                     .collect::<Vec<_>>()
                     .join("\n"),
                 "mcpToolCall" if !ok => mcp_failure_text(item, status),
+                "mcpToolCall" => mcp_result_text(item).unwrap_or_else(|| status.into()),
+                "imageGeneration" => image_text(item, status),
+                "fileChange" if ok => changed_files(item).unwrap_or_else(|| status.into()),
                 // A native search may have no query at its start. The completion does not carry a success status.
                 "webSearch" => web_search_text(item, if ok { "" } else { status }),
                 "commandExecution" if !ok && output.is_none_or(|text| text.trim().is_empty()) => match item["exitCode"].as_i64() {
@@ -754,7 +849,8 @@ fn parse_notification(msg: &Value, state: &mut CodexTurnState, pending_exit: boo
             } else {
                 isolated_code
             };
-            vec![EngineEvent::ToolResult { id, ok, declined, exit_code, text }]
+            let parts = result_parts(item);
+            vec![EngineEvent::ToolResult(crate::events::ToolResult { id, ok, declined, exit_code, text, parts })]
         }
         "turn/started" => {
             state.plan = None;
@@ -874,6 +970,9 @@ fn parse_notification(msg: &Value, state: &mut CodexTurnState, pending_exit: boo
         "error" => {
             let message = p["error"]["message"].as_str().map(String::from).unwrap_or_else(|| p.to_string().chars().take(300).collect());
             vec![EngineEvent::Error { message, fatal: false }]
+        }
+        method if !method.is_empty() && !quiet(method) => {
+            vec![EngineEvent::native(Vendor::Codex, method, p["itemId"].as_str().or_else(|| p["turnId"].as_str()), p)]
         }
         _ => vec![],
     }
@@ -1126,8 +1225,8 @@ struct Thread {
     compact: CompactRequest,
     state: CodexTurnState,
     approvals: HashMap<String, Value>,
-    /// The approvals that are questions to the person (`question_card`): each shown question's id and text.
-    questions: HashMap<String, Vec<(String, String)>>,
+    /// The approvals answered in a shape of their own (`replies::Reply`): questions, grants and forms.
+    replies: HashMap<String, replies::Reply>,
     /// Helper calls (R161) waiting for their report: the tool call id to the id of Codex's request.
     helpers: HashMap<String, Value>,
     watch: proc::TurnWatch,
@@ -1331,7 +1430,6 @@ impl Thread {
             && self.queued.is_empty()
             && self.compact == CompactRequest::None
             && self.approvals.is_empty()
-            && self.questions.is_empty()
             && self.drained(key, subagents)
     }
 
@@ -1446,11 +1544,13 @@ fn start_params(thread: &str, settings: &mut CodexThread, model: &str, turn: &Us
 }
 
 /// The catalog's servers (`crate::tools`) beside the person's own, each under its own key so no other server is replaced.
-pub fn add_servers(params: &mut Value, servers: &[crate::tools::Launch]) {
+pub fn add_servers<'a>(params: &mut Value, servers: impl IntoIterator<Item = &'a crate::tools::Launch>) {
     for s in servers {
-        // Codex starts MCP with its safe baseline; inherit no additional shell variables from user config.
-        params["config"][format!("mcp_servers.{}", s.name)] =
-            json!({ "command": s.command, "args": s.args, "env": s.env, "env_vars": [], "enabled": true });
+        params["config"][format!("mcp_servers.{}", s.name)] = match &s.remote {
+            Some(remote) => json!({ "url": remote.url, "http_headers": remote.headers, "enabled": true }),
+            // Codex starts MCP with its safe baseline; inherit no additional shell variables from user config.
+            None => json!({ "command": s.command, "args": s.args, "env": s.env, "env_vars": [], "enabled": true }),
+        };
     }
 }
 
@@ -1463,6 +1563,25 @@ pub fn skip_project_skills(params: &mut Value, delivery: &crate::tools::Delivery
     let Some(skills) = delivery.project_skills.as_ref().filter(|skills| !skills.off_files.is_empty()) else { return };
     let off: Vec<Value> = skills.off_files.iter().map(|path| json!({ "path": path, "enabled": false })).collect();
     params["config"]["skills.config"] = off.into();
+}
+
+/// Keeps Codex from loading a project's own `.codex` (servers and hooks it starts by itself) unless the launch said it may.
+/// Its service trusts the folder of any thread that may write, for good; a level named in the thread's settings wins over
+/// that record. Codex then skips `AGENTS.md` as well, so a project session gets it as text.
+fn hold_project_config(params: &mut Value, folder: &Path, delivery: Option<&crate::tools::Delivery>, asks: bool) {
+    if delivery.is_some_and(|delivery| delivery.own_config) && !asks {
+        return;
+    }
+    let home = crate::project_settings::home();
+    let folders = crate::project_settings::codex_folders(folder, home.as_deref());
+    let held: Map<String, Value> = folders.into_iter().map(|folder| (folder, json!({"trust_level":"untrusted"}))).collect();
+    if !held.is_empty() {
+        params["config"]["projects"] = held.into();
+    }
+    if !asks && let Some(text) = delivery.and_then(|delivery| delivery.codex_instructions.as_deref()) {
+        let words = params["developerInstructions"].as_str().unwrap_or_default();
+        params["developerInstructions"] = format!("{words}\n\n{text}").into();
+    }
 }
 
 pub fn thread_params(area: Area, t: &CodexThread) -> (&'static str, Value) {
@@ -1489,7 +1608,8 @@ pub fn thread_params(area: Area, t: &CodexThread) -> (&'static str, Value) {
     } else {
         // Developer instructions sit beside Codex's own, so a project keeps its default prompt.
         if !t.tuning.bench_persona_off {
-            let mut words = persona(&PersonaInput { name: t.user_name.as_deref(), tuning: &t.tuning, research: t.research });
+            let input = PersonaInput { name: t.user_name.as_deref(), tuning: &t.tuning, research: t.research };
+            let mut words = persona_with(&input, crate::show_view::offered(false, t.helper));
             if area == Area::Project {
                 let helps = matches!(t.helper, crate::helper::Helper::Is | crate::helper::Helper::Reviewer);
                 words.push_str(&crate::persona::project_details(&t.tuning, t.verify, helps));
@@ -1497,7 +1617,6 @@ pub fn thread_params(area: Area, t: &CodexThread) -> (&'static str, Value) {
                     words.push_str(crate::helper::HELPERS);
                 }
                 if t.progress {
-                    words.push_str(crate::persona::LIVING_VIEWS);
                     words.push_str(crate::persona::BIGGER_OFFER);
                 }
                 if t.progress && t.tuning.assumptions {
@@ -1570,6 +1689,12 @@ pub fn thread_params(area: Area, t: &CodexThread) -> (&'static str, Value) {
                         .into_iter()
                         .filter(|tool| !t.tuning.bench_creative_off || tool["name"] != crate::toolbox::CREATIVE),
                 );
+            }
+        }
+        if crate::show_view::offered(t.instructions.is_some(), t.helper) {
+            let tools = params.entry("dynamicTools").or_insert_with(|| json!([]));
+            if let Some(tools) = tools.as_array_mut() {
+                tools.extend(crate::show_view::codex_tools());
             }
         }
         if t.faber {
@@ -1774,7 +1899,8 @@ pub fn redact_sink(sink: EventSink, token: String) -> EventSink {
             | EngineEvent::HelperCall { input, .. }
             | EngineEvent::ReviewCall { input, .. }
             | EngineEvent::Permission { input, .. }
-            | EngineEvent::Parked { input, .. } => redact_value(input, &token),
+            | EngineEvent::Parked { input, .. }
+            | EngineEvent::Native { payload: input, .. } => redact_value(input, &token),
             EngineEvent::Background(crate::background::Update::Start { command, .. }) => *command = command.replace(&token, "[redacted]"),
             _ => {}
         }
@@ -1826,8 +1952,12 @@ pub fn redact_sink(sink: EventSink, token: String) -> EventSink {
             EngineEvent::Error { message, fatal } => {
                 original(EngineEvent::Error { message: message.replace(&token, "[redacted]"), fatal });
             }
-            EngineEvent::ToolResult { id, ok, declined, exit_code, text } => {
-                original(EngineEvent::ToolResult { id, ok, declined, exit_code, text: text.replace(&token, "[redacted]") });
+            EngineEvent::ToolResult(mut result) => {
+                result.text = result.text.replace(&token, "[redacted]");
+                for part in &mut result.parts {
+                    redact_part(part, &token);
+                }
+                original(EngineEvent::ToolResult(result));
             }
             EngineEvent::HelperDone { id, ok, text } => {
                 if let Some(words) = pending.2.remove(&format!("child:{id}")).filter(|words| !words.is_empty()) {
@@ -1842,7 +1972,49 @@ pub fn redact_sink(sink: EventSink, token: String) -> EventSink {
                     original(EngineEvent::ChildWords { parent, text: safe });
                 }
             }
-            other => {
+            // Listed, not a catch-all: a new event says here whether it can carry the token.
+            other @ (EngineEvent::McpServers { .. }
+            | EngineEvent::StartReport { .. }
+            | EngineEvent::Background { .. }
+            | EngineEvent::WriterExit { .. }
+            | EngineEvent::Writers { .. }
+            | EngineEvent::Cursor { .. }
+            | EngineEvent::Commands { .. }
+            | EngineEvent::Started { .. }
+            | EngineEvent::TurnStarted
+            | EngineEvent::OwnTurn
+            | EngineEvent::NativeGoalHoldCleared { .. }
+            | EngineEvent::CompactFinished { .. }
+            | EngineEvent::Break { .. }
+            | EngineEvent::Settled
+            | EngineEvent::MainIdle
+            | EngineEvent::Tool { .. }
+            | EngineEvent::ToolDetached { .. }
+            | EngineEvent::BrowseCall { .. }
+            | EngineEvent::ConversationCall { .. }
+            | EngineEvent::VerifyCall { .. }
+            | EngineEvent::MapCall { .. }
+            | EngineEvent::ToolboxCall { .. }
+            | EngineEvent::FaberCall { .. }
+            | EngineEvent::ProgressCall { .. }
+            | EngineEvent::ReviewCall { .. }
+            | EngineEvent::TeamCall { .. }
+            | EngineEvent::HelperCall { .. }
+            | EngineEvent::Permission { .. }
+            | EngineEvent::Native { .. }
+            | EngineEvent::PermissionWithdrawn { .. }
+            | EngineEvent::Quota { .. }
+            | EngineEvent::Signals { .. }
+            | EngineEvent::CacheWarm { .. }
+            | EngineEvent::Parked { .. }
+            | EngineEvent::Done { .. }
+            | EngineEvent::Context { .. }
+            | EngineEvent::Compacted { .. }
+            | EngineEvent::ContextParts { .. }
+            | EngineEvent::Injected { .. }
+            | EngineEvent::SteerFailed { .. }
+            | EngineEvent::Capabilities { .. }
+            | EngineEvent::Reason { .. }) => {
                 if matches!(&other, EngineEvent::Break { .. } | EngineEvent::Done { .. } | EngineEvent::WriterExit { .. }) {
                     if !pending.0.is_empty() {
                         original(EngineEvent::Text(std::mem::take(&mut pending.0)));
@@ -1855,6 +2027,22 @@ pub fn redact_sink(sink: EventSink, token: String) -> EventSink {
             }
         }
     })
+}
+
+fn redact_part(part: &mut crate::content::Part, token: &str) {
+    use crate::content::Part;
+    match part {
+        Part::Text { text } => *text = text.replace(token, "[redacted]"),
+        Part::Resource { uri, text, .. } => {
+            *uri = uri.replace(token, "[redacted]");
+            if let Some(text) = text {
+                *text = text.replace(token, "[redacted]");
+            }
+        }
+        Part::Json { value } => redact_value(value, token),
+        Part::Ui { uri, .. } => *uri = uri.replace(token, "[redacted]"),
+        Part::Image { .. } => {}
+    }
 }
 
 fn redact_value(value: &mut Value, token: &str) {
@@ -2179,7 +2367,7 @@ async fn serve(
                     let words = params["developerInstructions"].as_str().unwrap_or_default();
                     params["developerInstructions"] = format!("{words}\n\n{instructions}").into();
                 }
-                add_servers(&mut params, &delivery.servers);
+                add_servers(&mut params, delivery.launches());
                 for (key, value) in delivery.codex_agent_overrides() {
                     params["config"][key] = value;
                 }
@@ -2189,6 +2377,7 @@ async fn serve(
                     }
                 }
                 skip_project_skills(&mut params, delivery);
+                hold_project_config(&mut params, &$t.params.cwd, Some(delivery), false);
                 send_thread_open!(method, params, $key);
             }
         }};
@@ -2381,12 +2570,11 @@ async fn serve(
                 _ => None,
             })
             .min();
-        let mut active = threads.values().filter(|t| {
-            !t.closing && !t.blocked && t.approvals.is_empty() && t.questions.is_empty() && (t.turn.is_some() || t.watch.active())
-        });
+        let mut active =
+            threads.values().filter(|t| !t.closing && !t.blocked && t.approvals.is_empty() && (t.turn.is_some() || t.watch.active()));
         let first = active.next();
         let shared_work = ready && active.next().is_some();
-        let quiet_for = if !ready || threads.values().any(|t| !t.approvals.is_empty() || !t.questions.is_empty()) {
+        let quiet_for = if !ready || threads.values().any(|t| !t.approvals.is_empty()) {
             None
         } else if shared_work {
             Some(Duration::from_secs_f64(crate::stuck::QUIET))
@@ -2549,7 +2737,7 @@ async fn serve(
                     let Some(deadline) = t.watch.deadline().filter(|d| last_health_check.is_none_or(|at| *d > at)) else { return false };
                     // Acknowledgements and status updates can precede turn/completed. Check once if the end is missing,
                     // protecting questions and approvals on other conversations, not on the turn the person stopped.
-                    if threads.iter().any(|(other, t)| other != key && (!t.approvals.is_empty() || !t.questions.is_empty())) { return false; }
+                    if threads.iter().any(|(other, t)| other != key && (!t.approvals.is_empty())) { return false; }
                     if t.turn.is_some() { return true; }
                     // Without a known turn, leave late starts with the existing shared-work check.
                     shared_work && last_wire <= deadline - HEALTH_GRACE && waiting.values().any(|w| match w {
@@ -2635,6 +2823,7 @@ async fn serve(
                     if let Some(delivery) = &t.tools {
                         skip_project_skills(&mut params, delivery);
                     }
+                    hold_project_config(&mut params, &t.params.cwd, t.tools.as_ref(), t.params.instructions.is_some());
                     send_thread_open!(method, params, key);
                     continue;
                 }
@@ -3222,9 +3411,15 @@ async fn serve(
                             }
                             continue;
                         }
-                        if method == "item/tool/call" && let Some(tool) = params["tool"].as_str().and_then(crate::progress::tool_of) {
-                            // The plan, the status or the closing box: the engine writes it down and answers at once.
-                            match thread.filter(|t| t.params.progress && !t.blocked && !t.closing) {
+                        let asked = params["tool"].as_str().unwrap_or_default();
+                        let view = crate::show_view::tool_of(asked);
+                        if method == "item/tool/call" && let Some(tool) = view.or_else(|| crate::progress::tool_of(asked)) {
+                            // The plan, the status, the closing box or a view: the engine writes it down and answers at once.
+                            let offered = |t: &Thread| match view {
+                                Some(_) => crate::show_view::offered(t.params.instructions.is_some(), t.params.helper),
+                                None => t.params.progress,
+                            };
+                            match thread.filter(|t| offered(t) && !t.blocked && !t.closing) {
                                 Some(t) => {
                                     let call = s(&params["callId"]);
                                     t.helpers.insert(call.clone(), id.clone());
@@ -3328,7 +3523,7 @@ async fn serve(
                                             && ["item/commandExecution/requestApproval", "item/fileChange/requestApproval"].contains(&method))) =>
                             {
                                 if t.blocked || t.closing {
-                                    let _ = write_checked!(&json!({ "id": id, "result": { "decision": "decline" } }));
+                                    let _ = write_checked!(&json!({ "id": id, "result": replies::refusal(method) }));
                                     continue;
                                 }
                                 let key = match id { Value::String(s) => s.clone(), other => other.to_string() };
@@ -3348,7 +3543,7 @@ async fn serve(
                                     )
                                 {
                                     t.approvals.remove(&key);
-                                    let _ = write_checked!(&json!({ "id": id, "result": { "decision": "decline" } }));
+                                    let _ = write_checked!(&json!({ "id": id, "result": replies::refusal(method) }));
                                     continue;
                                 }
                                 let input = if let Some(cwd) = params["cwd"].as_str().filter(|cwd| Some(Path::new(cwd)) != Some(t.params.cwd.as_path())) {
@@ -3357,6 +3552,9 @@ async fn serve(
                                     else if input.is_array() { json!({"changes": input, "cwd": cwd}) }
                                     else { input }
                                 } else { input };
+                                if method == replies::PERMISSIONS {
+                                    t.replies.insert(key.clone(), replies::Reply::Grant(params["permissions"].clone()));
+                                }
                                 (t.sink)(EngineEvent::Permission { request_id: key, tool, input });
                             }
                             // A question to the person is a card in every mode, like Claude Code's `AskUserQuestion`; the
@@ -3373,7 +3571,7 @@ async fn serve(
                                 };
                                 let key = match id { Value::String(s) => s.clone(), other => other.to_string() };
                                 t.approvals.insert(key.clone(), id.clone());
-                                t.questions.insert(key.clone(), asked);
+                                t.replies.insert(key.clone(), replies::Reply::Questions(asked));
                                 (t.sink)(EngineEvent::Permission { request_id: key, tool: "AskUserQuestion".into(), input: card });
                             }
                             // Nobody can answer it (a run with its own instructions, a reply that is over): it goes on unanswered.
@@ -3382,11 +3580,35 @@ async fn serve(
                             }
                             // No live conversation or approvals disabled: fail closed without a card.
                             (true, _) => {
-                                let _ = write_checked!(&json!({ "id": id, "result": { "decision": "decline" } }));
+                                let _ = write_checked!(&json!({ "id": id, "result": replies::refusal(method) }));
+                            }
+                            // An MCP server asking the person something: a card when the form is simple, else declined.
+                            (false, thread) if method == replies::ELICITATION => {
+                                let card = thread.filter(|t| t.params.instructions.is_none() && !t.blocked && !t.closing)
+                                    .zip(replies::elicitation_card(params));
+                                let Some((t, (tool, input, reply))) = card else {
+                                    let _ = write_checked!(&json!({ "id": id, "result": replies::refusal(method) }));
+                                    continue;
+                                };
+                                let key = match id { Value::String(s) => s.clone(), other => other.to_string() };
+                                t.approvals.insert(key.clone(), id.clone());
+                                t.replies.insert(key.clone(), reply);
+                                (t.sink)(EngineEvent::Permission { request_id: key, tool, input });
                             }
                             (false, _) => {
                                 let error = json!({ "id": id, "error": { "code": -32601, "message": format!("Faber does not handle {method} yet") } });
                                 let _ = write_checked!(&error);
+                            }
+                        }
+                    }
+                    // Codex closed a request of its own (the server gave up, the turn moved on): its card goes, and no answer
+                    // is owed. It also says this after Faber's own answer, when nothing is left to take away.
+                    (Some("serverRequest/resolved"), None) => {
+                        let request = match &params["requestId"] { Value::String(s) => s.clone(), other => other.to_string() };
+                        for t in threads.values_mut() {
+                            if t.approvals.remove(&request).is_some() {
+                                t.replies.remove(&request);
+                                (t.sink)(EngineEvent::PermissionWithdrawn { request_id: request.clone() });
                             }
                         }
                     }
@@ -3508,10 +3730,7 @@ async fn serve(
                                     // Only a subagent can still be waiting on an approval once the turn is over; its card goes with
                                     // the reply, so the request is refused instead of hanging unseen.
                                     for (key, id) in t.approvals.drain() {
-                                        let result = match t.questions.remove(&key) {
-                                            Some(_) => question_answers(&[], None),
-                                            None => json!({ "decision": "decline" }),
-                                        };
+                                        let result = t.replies.remove(&key).map_or_else(|| replies::decision(false), |reply| reply.dropped());
                                         let _ = write_checked!(&json!({ "id": id, "result": result }));
                                     }
                                     t.turn = None;
@@ -3621,7 +3840,7 @@ async fn serve(
                     let state = CodexTurnState::new(thread.resume.is_some() || native_fork.is_some());
                     if let Some(token) = identity.as_ref().and_then(|i| i.identity.token.clone()) { tokens.insert(token); }
                     let goal_resume = if identity.as_ref().is_some_and(|i| i.native_goal != NativeGoalOpen::Ordinary) { GoalResume::Check } else { GoalResume::Allow };
-                    let t = Thread { native_fork: native_fork.map(|point| ForkOpen { point, verified: false, reply: None }), before_turn, sink, params: *thread, tools, identity, unsubscribed: false, native_release: NativeRelease::Keep, retried_closing_resume: false, goal_resume, id: None, turn: None, turn_notice: TurnNotice::Pending, queued: vec![], compact: CompactRequest::None, state, approvals: HashMap::new(), questions: HashMap::new(), helpers: HashMap::new(), watch: proc::TurnWatch::default(), stop_completion_grace: None, interrupt_pending: false, blocked: false, closing: false, stop_children: false, early_completion: vec![], commands: HashMap::new(), unconfirmed_commands: HashMap::new(), owns_server: !no_process, server_writers: false, stop_reported: false, mcp_used: false, process_tools_used: false };
+                    let t = Thread { native_fork: native_fork.map(|point| ForkOpen { point, verified: false, reply: None }), before_turn, sink, params: *thread, tools, identity, unsubscribed: false, native_release: NativeRelease::Keep, retried_closing_resume: false, goal_resume, id: None, turn: None, turn_notice: TurnNotice::Pending, queued: vec![], compact: CompactRequest::None, state, approvals: HashMap::new(), replies: HashMap::new(), helpers: HashMap::new(), watch: proc::TurnWatch::default(), stop_completion_grace: None, interrupt_pending: false, blocked: false, closing: false, stop_children: false, early_completion: vec![], commands: HashMap::new(), unconfirmed_commands: HashMap::new(), owns_server: !no_process, server_writers: false, stop_reported: false, mcp_used: false, process_tools_used: false };
                     if ready {
                         open_thread!(key, &t);
                     } else {
@@ -3722,15 +3941,15 @@ async fn serve(
                         let delivery = match threads.get(&key).and_then(|t| t.approvals.get(&request_id)).cloned() {
                             None => Delivery::Unknown,
                             Some(id) if threads.get(&key).is_some_and(|t| !t.blocked && !t.closing) => {
-                                let result = match threads.get(&key).and_then(|t| t.questions.get(&request_id)) {
-                                    Some(asked) => question_answers(asked, reply.as_ref().filter(|_| allow)),
-                                    None => json!({ "decision": if allow { "accept" } else { "decline" } }),
-                                };
+                                let result = threads
+                                    .get(&key)
+                                    .and_then(|t| t.replies.get(&request_id))
+                                    .map_or_else(|| replies::decision(allow), |asked| asked.answer(allow, reply.as_ref()));
                                 match write_checked!(&json!({ "id": id, "result": result })) {
                                     Ok(()) => {
                                         if let Some(t) = threads.get_mut(&key) {
                                             t.approvals.remove(&request_id);
-                                            t.questions.remove(&request_id);
+                                            t.replies.remove(&request_id);
                                         }
                                         Delivery::Delivered
                                     }
@@ -4233,7 +4452,12 @@ mod rewind_tests {
             tool: "Bash".into(),
             input: json!({"command":"echo fa1.secret", "fa1.secret":"x"}),
         });
-        sink(EngineEvent::ToolResult { id: "r".into(), ok: true, declined: false, exit_code: None, text: "fa1.secret".into() });
+        sink(EngineEvent::ToolResult(crate::events::ToolResult {
+            id: "r".into(),
+            ok: true,
+            text: "fa1.secret".into(),
+            ..Default::default()
+        }));
         sink(EngineEvent::Text("off".into()));
         sink(EngineEvent::Break { final_answer: false });
         sink(EngineEvent::Text("next".into()));
@@ -4242,7 +4466,9 @@ mod rewind_tests {
         assert!(events.iter().any(
             |e| matches!(e, EngineEvent::Permission { input, .. } if input["command"] == "echo [redacted]" && input["[redacted]"] == "x")
         ));
-        assert!(events.iter().any(|e| matches!(e, EngineEvent::ToolResult { text, .. } if text == "[redacted]")));
+        assert!(
+            events.iter().any(|e| matches!(e, EngineEvent::ToolResult(crate::events::ToolResult { text, .. }) if text == "[redacted]"))
+        );
         let words: Vec<_> = events
             .iter()
             .filter_map(|event| match event {
@@ -5064,7 +5290,7 @@ mod rewind_tests {
             compact: CompactRequest::None,
             state: Default::default(),
             approvals: HashMap::new(),
-            questions: HashMap::new(),
+            replies: HashMap::new(),
             helpers: HashMap::new(),
             watch: Default::default(),
             stop_completion_grace: None,
@@ -6182,7 +6408,7 @@ mod tool_result_tests {
         let done = |item: Value, state: &mut CodexTurnState| {
             parse_codex_notification(&json!({"method":"item/completed","params":{"threadId":"t","item":item}}), state).into_iter().find_map(
                 |e| match e {
-                    EngineEvent::ToolResult { ok, .. } => Some(ok),
+                    EngineEvent::ToolResult(crate::events::ToolResult { ok, .. }) => Some(ok),
                     _ => None,
                 },
             )
@@ -6246,7 +6472,7 @@ mod tool_result_tests {
             let msg = json!({"method":"item/completed", "params":{"threadId":"thread", "item":item}});
             let events = parse_codex_notification(&msg, &mut CodexTurnState::default());
             let result = events.iter().find_map(|event| match event {
-                EngineEvent::ToolResult { ok, text, .. } => Some((*ok, text.as_str())),
+                EngineEvent::ToolResult(crate::events::ToolResult { ok, text, .. }) => Some((*ok, text.as_str())),
                 _ => None,
             });
             assert_eq!(result, Some((expected_ok, expected_text)), "{item}");
@@ -6292,11 +6518,13 @@ mod tool_result_tests {
             assert!(events.iter().any(|event| matches!(event, EngineEvent::ToolDetached { id } if id == "cmd")));
             assert!(!events.iter().any(|event| matches!(
                 event,
-                EngineEvent::ToolResult { .. } | EngineEvent::Background(crate::background::Update::End { .. })
+                EngineEvent::ToolResult(crate::events::ToolResult { .. }) | EngineEvent::Background(crate::background::Update::End { .. })
             )));
         }
         let events = parse_codex_notification(&note(json!(23), Value::Null), &mut state);
-        assert!(events.iter().any(|event| matches!(event, EngineEvent::ToolResult { ok: false, text, .. } if text == "completed (23)")));
+        assert!(events.iter().any(
+            |event| matches!(event, EngineEvent::ToolResult(crate::events::ToolResult { ok: false, text, .. }) if text == "completed (23)")
+        ));
         assert!(events.iter().any(|event| matches!(
             event,
             EngineEvent::Background(crate::background::Update::End { state: crate::background::State::Failed, .. })
@@ -6311,7 +6539,7 @@ mod tool_result_tests {
             let event = json!({"method":"item/completed", "params":{"threadId":"thread", "item":item}});
             let events = parse_codex_notification(&event, &mut CodexTurnState::default());
             assert!(events.iter().any(|event| matches!(event,
-                EngineEvent::ToolResult { exit_code, text, .. } if *exit_code == expected && text == "Command output"
+                EngineEvent::ToolResult(crate::events::ToolResult { exit_code, text, .. }) if *exit_code == expected && text == "Command output"
             )));
         }
     }
@@ -6332,7 +6560,7 @@ mod tool_result_tests {
             let events = parse_codex_notification(&note, &mut CodexTurnState::default());
             assert!(
                 events.iter().any(|event| matches!(event,
-                    EngineEvent::ToolResult { ok: false, exit_code: code, text, .. } if *code == exit_code && text == expected_text
+                    EngineEvent::ToolResult(crate::events::ToolResult { ok: false, exit_code: code, text, .. }) if *code == exit_code && text == expected_text
                 )),
                 "{tool} {trailing:?}: {events:?}"
             );

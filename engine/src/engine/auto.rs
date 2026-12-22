@@ -12,12 +12,9 @@ use crate::router::pinned;
 use crate::usage::UsagePart;
 use tokio::sync::oneshot;
 
-/// How long a sent message may wait before the last choice or the usual model of its area answers.
-pub(super) const ROUTE_BUDGET: Duration = Duration::from_millis(2500);
-/// How long the first message of a conversation may wait for the router to read it: its model stays for the whole
-/// conversation and its answer runs for minutes, so the choice takes the time it needs (Erick, 2026-11-12). The router's
-/// measured median, its start-up included, is 2.7 s to 3.3 s and its slow answers 9 s and more (2026-11-10).
-pub(super) const FIRST_BUDGET: Duration = Duration::from_secs(12);
+/// How long a sent message may wait for the router to read it, the first of a conversation too: past it the answer starts
+/// on the usual model of its area (or the one the conversation has) and a late verdict is dropped.
+pub(super) const ROUTE_BUDGET: Duration = Duration::from_secs(1);
 /// Draft work includes CLI startup and inference (recorded medians exceed the send budget).
 const ASK_LIMIT: Duration = Duration::from_secs(30);
 
@@ -33,7 +30,7 @@ pub(super) fn ready(verdict: Asked) -> oneshot::Receiver<RouteAnswer> {
     rx
 }
 
-/// Whether a sent message waits for the classifier (the caller bounds it, `FIRST_BUDGET`) instead of starting at once. A
+/// Whether a sent message waits for the classifier (the caller bounds it, `ROUTE_BUDGET`) instead of starting at once. A
 /// route finished while typing is always used. A conversation's first message always waits, in Chat as in a project:
 /// pasted text, a fast sender and a brief nobody typed have no draft route, and on 2026-11-11 a pasted request for the
 /// strongest model started on the everyday one because nobody read it. A later message keeps its model and never waits.
@@ -210,7 +207,7 @@ impl Core {
 
     /// A later Auto turn's model by what the turn does (`turn_role`), and the lighter model it wants, to record. Returns no
     /// pick when the held model stays. When a change is worth it: at once for the first Auto turn after a hand pick, a model
-    /// the person names, a cheaper one they ask for, and a raise for planning; a lighter model for conducting only on the
+    /// the person names and a raise for planning; a lighter model for conducting only on the
     /// second turn in a row that wants it, because a model change makes the CLI read the whole conversation again. Never
     /// over the agent's own background commands, which a restart would end.
     pub(super) fn by_role(&self, id: &str, reply_id: &str, held: &Pick, routed: Option<&Routed>) -> (Option<Pick>, Option<&'static str>) {
@@ -231,7 +228,6 @@ impl Core {
         let role = crate::route::turn_role(&turn, held.vendor);
         let (verdict, reason) = match role {
             Some(TurnRole::Named(_)) => (crate::route::usual(project), "reason.autoNamed"),
-            Some(TurnRole::Cheaper) => (crate::route::usual(project), "reason.autoCheaper"),
             Some(TurnRole::Planning) => (crate::route::PLANNING, "reason.autoPlanning"),
             Some(TurnRole::Conducting) => (crate::route::usual(project), "reason.autoConducting"),
             None if switched => (crate::route::usual(project), "reason.autoTookOver"),
@@ -254,10 +250,10 @@ impl Core {
         let Some(target) = target.filter(|t| Some(t) != current || switched) else { return (None, None) };
         let rank = |p: &Profile| (p.iq, p.agent);
         let lighter = current.is_some_and(|c| rank(&target) < rank(c));
-        let at_once = switched || matches!(role, Some(TurnRole::Named(_) | TurnRole::Cheaper));
-        // A cheaper ask never raises; planning never lowers. Conducting goes to the everyday model either way: a building
+        let at_once = switched || matches!(role, Some(TurnRole::Named(_)));
+        // Planning never lowers. Conducting goes to the everyday model either way: a building
         // turn never stays below it (a small model the person named holds only until the plan's work goes on).
-        if (!lighter && role == Some(TurnRole::Cheaper)) || (lighter && role == Some(TurnRole::Planning)) {
+        if lighter && role == Some(TurnRole::Planning) {
             return (None, None);
         }
         let wanted = c.messages[..at]
@@ -493,7 +489,7 @@ impl Core {
     /// While the user types in Auto.
     pub(super) fn route_draft(&mut self, req: WarmRequest, text: String) {
         let text = text.trim().to_string();
-        if req.choice.vendor != "auto" || text.is_empty() {
+        if req.choice.vendor != "auto" || text.is_empty() || !self.automatic(crate::automations::Automation::ReadDraft) {
             return;
         }
         let id = self.draft_for(&req);
@@ -559,7 +555,7 @@ impl Core {
     }
 
     /// A sent message uses a finished draft route. A conversation's first message otherwise waits (the caller bounds it,
-    /// `FIRST_BUDGET`) for a classifier already reading this text, or starts one on send (`waits`). A later message never
+    /// `ROUTE_BUDGET`) for a classifier already reading this text, or starts one on send (`waits`). A later message never
     /// waits.
     pub(super) fn route_for(&mut self, id: &str, request: &str, attached: usize, only: Option<Vendor>) -> oneshot::Receiver<RouteAnswer> {
         self.sent_draft(id);
@@ -952,7 +948,7 @@ impl Core {
             pick.reason = reason;
         }
         let effort_only = previous.as_ref().is_some_and(|(vendor, model, _)| *vendor == Some(pick.vendor) && *model == pick.model);
-        if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply_id)) {
+        if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.find_mut(|m| m.id == reply_id)) {
             m.vendor = Some(pick.vendor);
             m.model = pick.model.clone();
             m.reason = Some(pick.reason.clone());
@@ -1289,6 +1285,7 @@ mod tests {
                 choice: auto_send("").choice,
                 at: now(),
                 sending: false,
+                held: false,
                 wake: None,
             });
             c.live.get_mut(id).unwrap().turn = None;
@@ -1729,7 +1726,7 @@ mod tests {
         assert!(asked_router.lock().unwrap()[0].contains("strongest model"));
         let line = r#"{"kind":"writing","difficulty":"hard","check":"glance","scope":"open","best":true,"confidence":0.9}"#;
         verdict_tx.send(Some(line.to_string())).unwrap();
-        let (verdict, _) = tokio::time::timeout(FIRST_BUDGET, &mut cold).await.unwrap().unwrap().unwrap();
+        let (verdict, _) = tokio::time::timeout(ROUTE_BUDGET, &mut cold).await.unwrap().unwrap().unwrap();
         assert_eq!(verdict.unwrap().asked.scope, "open best");
         engine.with(|c| {
             assert!(waits(true, true), "a finished route is always used");
@@ -2348,7 +2345,17 @@ mod tests {
     }
 
     fn queued(id: &str, text: &str, choice: Choice, wake: Option<Wake>) -> QueuedTurn {
-        QueuedTurn { id: id.into(), text: text.into(), images: None, attachments: None, choice, at: now(), sending: false, wake }
+        QueuedTurn {
+            id: id.into(),
+            text: text.into(),
+            images: None,
+            attachments: None,
+            choice,
+            at: now(),
+            sending: false,
+            held: false,
+            wake,
+        }
     }
 
     #[tokio::test]

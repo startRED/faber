@@ -28,12 +28,12 @@ pub fn start(c: &Conversation) -> Option<usize> {
     start_in(&c.messages)
 }
 
-pub fn start_in(messages: &[Message]) -> Option<usize> {
+pub fn start_in(messages: &[crate::messages::Shared]) -> Option<usize> {
     messages.iter().rposition(|m| m.role == Role::User && m.wake.is_none() && !m.joins)
 }
 
 /// The replies of the request under way, after the message that started it.
-pub fn request(c: &Conversation) -> &[Message] {
+pub fn request(c: &Conversation) -> &[crate::messages::Shared] {
     &c.messages[start(c).map_or(0, |i| i + 1)..]
 }
 
@@ -43,7 +43,7 @@ pub fn asked(c: &Conversation) -> String {
 }
 
 /// [`asked`] for the request that ended the given messages.
-pub fn asked_in(messages: &[Message]) -> String {
+pub fn asked_in(messages: &[crate::messages::Shared]) -> String {
     let said: Vec<&str> = messages[start_in(messages).unwrap_or(0)..]
         .iter()
         .filter(|m| m.role == Role::User && m.wake.is_none())

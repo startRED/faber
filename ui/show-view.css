@@ -1,0 +1,13 @@
+/* A view the AI drew in a reply (docs/design/visual-answers.md): no card around it, only its name over it. */
+.show-view { margin: 4px 0 16px; }
+.show-view-head { display: flex; align-items: center; gap: 8px; min-height: var(--h-sm); }
+.show-view-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: var(--fs-sm); }
+.show-view-head .iconbtn { opacity: 0; transition: opacity var(--dur-fast); }
+.show-view:hover .show-view-head .iconbtn, .show-view-head .iconbtn:focus-visible { opacity: 1; }
+.show-view-stage { position: relative; }
+.show-view-frame { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
+.show-view-line { margin: 0 0 12px; color: var(--ink-3); font-size: var(--fs-sm); }
+.show-view-draw { position: sticky; top: 8px; display: block; margin: 0 auto; }
+.btn.show-view-use { display: flex; align-items: flex-start; gap: 8px; max-width: 100%; height: auto; min-height: var(--h-sm); margin-top: 8px; padding-block: 4px; text-align: left; }
+/* The whole of what a click adds, so nothing is hidden past an edge. */
+.show-view-use span { min-width: 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-3); }

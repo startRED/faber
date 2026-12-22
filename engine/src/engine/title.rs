@@ -66,12 +66,13 @@ impl Core {
     }
 
     pub(super) fn title_after_answer(&mut self, id: &str, ok: bool) {
+        let named = self.automatic(crate::automations::Automation::Title);
         let Some(pending) = self.titles.get_mut(id).filter(|p| !p.asked) else { return };
         pending.asked = true;
         let Some(c) = self
             .convs
             .get(id)
-            .filter(|c| ok && c.title == pending.expected && c.messages.get(1).is_some_and(|m| m.status == Some(Status::Done)))
+            .filter(|c| ok && named && c.title == pending.expected && c.messages.get(1).is_some_and(|m| m.status == Some(Status::Done)))
         else {
             self.titles.remove(id);
             return;
@@ -144,7 +145,7 @@ impl Core {
 
     /// Apply a title already returned by Faber's unified one-read call (R602) so no separate title model call is needed.
     pub(super) fn apply_one_read_title(&mut self, id: &str, raw: &str) {
-        if self.bench.off(BenchPart::Title) {
+        if self.bench.off(BenchPart::Title) || !self.automatic(crate::automations::Automation::Title) {
             return;
         }
         let cleaned = clean(raw);
@@ -175,7 +176,11 @@ impl Core {
     /// call), unless the person named it or the first title is still being made.
     pub(super) fn retitle_on_new_subject(&mut self, id: &str, raw: &str) {
         let title = clean(raw);
-        if self.bench.off(BenchPart::Title) || title.is_empty() || self.titles.contains_key(id) {
+        if self.bench.off(BenchPart::Title)
+            || !self.automatic(crate::automations::Automation::Title)
+            || title.is_empty()
+            || self.titles.contains_key(id)
+        {
             return;
         }
         let Some(c) = self.load(id).filter(|c| c.titled_by_faber && c.title != title) else { return };

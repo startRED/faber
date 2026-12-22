@@ -2,7 +2,6 @@ import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { api, type Message, type Plan } from '../../ui/api.ts';
 import { DetailsPane } from '../../ui/Details.tsx';
-import { heardViews } from '../../ui/LivingViews.tsx';
 import { Thread } from '../../ui/Thread.tsx';
 import { statusOf } from '../../ui/livework.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
@@ -23,7 +22,9 @@ function mount(initial: Plan, running = false, onPlanComparison?: (selection: { 
   const [plan, setPlan] = createSignal(initial);
   const messages: Message[] = [
     { id: 'u1', role: 'user', text: 'Improve search', at: 1 },
-    { id: 'a1', role: 'assistant', text: 'Search update.', at: 2, ...(running ? { status: 'streaming' } : {}) },
+    // The map shows where the agent asked for it.
+    { id: 'a1', role: 'assistant', text: 'Search update.', at: 2, ...(running ? { status: 'streaming' } : {}),
+      tools: [{ id: 'view-plan', name: 'ShowView', input: { id: 'plan', title: 'Plan', source: 'plan' }, ok: true, at: 14 }] },
   ];
   const dispose = render(() => createComponent(Thread, {
     messages, area: 'project', conversationId: 'plan-map-test', from: 0, options: [], onBranch: () => {},
@@ -37,10 +38,6 @@ check('plan-map: the newest reply shows current work, missing work and proof in 
   const requested: string[] = [];
   api.sitePicture = async (_id, call) => { requested.push(call); return picture; };
   const comparisons: Array<{ before: string; after: string }> = [];
-  heardViews('plan-map-test', [{
-    id: 'search-status', messageId: 'a1', at: Date.now(),
-    root: { kind: 'Piece', data: { type: 'checklist', title: 'Search update', items: ['Search works'] } },
-  }]);
   const view = mount(shared(), true, (comparison) => comparisons.push(comparison));
   try {
     equal(view.root.querySelector('.plan-map-part[data-state="now"] strong')?.textContent, 'Abrir a conversa');
@@ -51,9 +48,6 @@ check('plan-map: the newest reply shows current work, missing work and proof in 
     equal(list?.querySelector('.plan-head')?.getAttribute('aria-expanded'), 'false', 'the steps are one folded line');
     ok(list?.querySelector('.plan-head')?.textContent?.includes('Internal work'));
     equal(list.querySelector('li'), null, 'internal plan steps start folded');
-    const living = view.root.querySelector('.living-view');
-    ok(living && living.textContent?.includes('Search works'), 'the living view remains under the same reply');
-    ok(list.compareDocumentPosition(living) & Node.DOCUMENT_POSITION_FOLLOWING, 'the living view follows the folded steps');
     view.root.querySelector<HTMLButtonElement>('.plan-map-proof-toggle')!.click();
     equal(view.root.querySelector('.plan-map-proof p')?.textContent, 'Typed pizza, list showed 3 results');
     await Promise.resolve();
@@ -73,7 +67,6 @@ check('plan-map: the newest reply shows current work, missing work and proof in 
     equal(comparisons[1]?.after, 'new');
   } finally {
     view.close();
-    heardViews('plan-map-test', []);
     api.sitePicture = original;
   }
 });

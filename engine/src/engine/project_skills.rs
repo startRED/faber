@@ -200,6 +200,15 @@ pub(super) mod tests {
         }
     }
 
+    impl Fixture {
+        /// The value after `flag` in the last Claude Code start.
+        pub(in crate::engine) fn last(&self, flag: &str) -> String {
+            let args = self.args.lock().unwrap();
+            let (_, argv) = args.iter().rev().find(|(bin, _)| bin == "claude").expect("Claude Code was started");
+            argv[argv.iter().position(|arg| arg == flag).expect("flag") + 1].clone()
+        }
+    }
+
     /// The skills in the plugin folder the last Claude Code process was started with.
     pub(in crate::engine) fn copied(fixture: &Fixture) -> Vec<String> {
         let args = fixture.args.lock().unwrap();

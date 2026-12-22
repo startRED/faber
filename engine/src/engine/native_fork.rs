@@ -2,7 +2,7 @@ use super::*;
 pub(super) fn available(c: &Conversation, vendor: Vendor) -> bool {
     c.native_fork.as_ref().is_some_and(|f| f.vendor == vendor && f.point.valid(vendor))
 }
-pub(super) fn selected(history: &[Message], vendor: Vendor) -> Option<NativeFork> {
+pub(super) fn selected(history: &[crate::messages::Shared], vendor: Vendor) -> Option<NativeFork> {
     let last = history.last()?;
     if last.role != Role::Assistant || last.vendor != Some(vendor) || last.status != Some(Status::Done) {
         return None;
@@ -45,7 +45,7 @@ impl Core {
         let c = self.convs.get_mut(id).expect("conversation exists");
         c.native_fork = None;
         c.rewind_notice = Some("note.rewind.savedMessages".into());
-        if let Some(m) = c.messages.iter_mut().find(|m| m.id == reply) {
+        if let Some(m) = c.messages.find_mut(|m| m.id == reply) {
             m.note = Some("note.rewind.savedMessages".into());
         }
         let history = c.context_messages();
@@ -61,7 +61,7 @@ impl Core {
             if let (Some(session), Some(reply)) = (session, reply.as_ref()) {
                 let point = NativePoint { session, cursor: crate::rewind::Cursor { entry: entry.clone(), turn: turn.clone() } };
                 if point.valid(vendor)
-                    && let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.iter_mut().find(|m| &m.id == reply))
+                    && let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.find_mut(|m| &m.id == reply))
                 {
                     m.native_point = Some(point);
                 }
@@ -102,13 +102,13 @@ mod tests {
         m.vendor = Some(Vendor::Codex);
         m.status = Some(Status::Done);
         m.native_point = Some(NativePoint { session: "source".into(), cursor: Cursor { entry: None, turn: Some("kept".into()) } });
-        let chosen = selected(&[m.clone()], Vendor::Codex).expect("native prefix");
+        let chosen = selected(&[m.clone().into()], Vendor::Codex).expect("native prefix");
         assert_eq!(chosen.point.cursor.turn.as_deref(), Some("kept"));
         let saved = serde_json::to_vec(&chosen).unwrap();
         assert_eq!(serde_json::from_slice::<NativeFork>(&saved).unwrap(), chosen);
-        assert!(selected(&[m.clone()], Vendor::Claude).is_none());
-        assert!(selected(&[Message { status: Some(Status::Streaming), ..m.clone() }], Vendor::Codex).is_none());
-        assert!(selected(&[m, Message::new("q".into(), Role::User, "later".into(), 0)], Vendor::Codex).is_none());
+        assert!(selected(&[m.clone().into()], Vendor::Claude).is_none());
+        assert!(selected(&[Message { status: Some(Status::Streaming), ..m.clone() }.into()], Vendor::Codex).is_none());
+        assert!(selected(&[m.into(), Message::new("q".into(), Role::User, "later".into(), 0).into()], Vendor::Codex).is_none());
     }
     #[test]
     fn native_branch_inherits_plan_state_but_never_source_sessions_or_grants() {

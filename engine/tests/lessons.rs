@@ -67,7 +67,7 @@ fn finished_in(engine: &Engine, project: &str, folder: &Path, asked: &str, check
             .unwrap(),
         );
         let conversation = c.convs.get_mut(&id).unwrap();
-        conversation.messages = vec![Message::new("asked".into(), Role::User, asked.into(), now()), reply];
+        conversation.messages = vec![Message::new("asked".into(), Role::User, asked.into(), now()), reply].into();
         id
     })
 }
@@ -406,7 +406,7 @@ async fn the_button_keeps_on_the_persons_word_and_says_when_there_is_nothing() {
         let id = c.blank(Area::Project, Some(f.project.clone()));
         let mut reply = Message::new("answer".into(), Role::Assistant, "Here is the plan.".into(), now());
         reply.status = Some(Status::Done);
-        c.convs.get_mut(&id).unwrap().messages = vec![Message::new("asked".into(), Role::User, "Plan it".into(), now()), reply];
+        c.convs.get_mut(&id).unwrap().messages = vec![Message::new("asked".into(), Role::User, "Plan it".into(), now()), reply].into();
         id
     });
     let calls = answers(&f, "none");
@@ -776,4 +776,21 @@ async fn a_text_approved_for_a_skill_faber_writes_or_a_lessons_name_is_the_only_
     std::fs::write(folder.join("SKILL.md"), text("Write short notes.")).unwrap();
     assert_eq!(state("learned-notes").state, crate::project_skills::State::Changed);
     r.engine.shutdown();
+}
+
+#[tokio::test]
+async fn learning_turned_off_asks_nothing_by_itself() {
+    let f = fixture();
+    let calls = answers(&f, CHECKED);
+    f.engine.save_settings(Settings { automations_off: Some(vec!["lessons".into()]), ..Default::default() }).unwrap();
+    let id = finished(&f, "Fix", &[("npm test", true)], vec![]);
+    f.engine.with(|c| c.turn_ended(&id));
+    settle().await;
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    f.engine.save_settings(Settings { automations_off: Some(vec![]), ..Default::default() }).unwrap();
+    let id = finished(&f, "Fix", &[("npm test", true)], vec![]);
+    f.engine.with(|c| c.turn_ended(&id));
+    settle().await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "turned on again, it learns again");
+    f.engine.shutdown();
 }

@@ -36,7 +36,7 @@ impl Core {
     fn read_conv(&self, id: &str) -> Option<Conversation> {
         self.convs.get(id).cloned().or_else(|| {
             let mut c = Conversation { keep_going: None, ..self.store.get(id)? };
-            c.messages.iter_mut().for_each(settle);
+            c.messages.change(unsettled, settle);
             Some(c)
         })
     }
@@ -76,7 +76,7 @@ impl Core {
     }
 
     fn archive_plan(&self, now: u64, only: Option<&str>) -> Vec<Due> {
-        if self.closing {
+        if self.closing || !self.automatic(crate::automations::Automation::Archive) {
             return vec![];
         }
         let ids: Vec<String> = match only {

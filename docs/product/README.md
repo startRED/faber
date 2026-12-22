@@ -13,8 +13,7 @@ be built, in the order of [Phases](#phases).
 Codex and Antigravity CLIs on the user's own subscriptions so a layperson writing their own way reaches what an expert
 gets from the plain CLI, for the same tokens or fewer.
 
-- The person says what they want and judges the result. Choosing the model and effort, planning big work, starting fresh
-  on a new subject, loading only matching guides and memory, finding checks, reviewing by risk and keeping lessons is
+- The person says what they want and judges the result. Choosing the model and effort, planning big work, loading only matching guides and memory, finding checks, reviewing by risk and keeping lessons is
   Faber's job — each running only when it pays.
 - It aims to beat every harness and meta-harness we know, in orchestration, quality, optimization and token economy.
 - It does anything AI can do, at commercial quality, so the user never needs another AI app. It has everything Claude

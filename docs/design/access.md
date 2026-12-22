@@ -5,6 +5,9 @@ around the chip is in [composer.md](composer.md).
 
 ## The chip
 
+While the person has pressed Always allow here, a count sits beside the chip and opens the list, each with Take back
+(`forget_grant`): the next request for that tool asks again.
+
 The access chip sits beside the model chip with the level's icon and name, and is this conversation's own access (board
 F08, R617). Ctrl Shift A opens it, as Ctrl M opens the model menu. It uses Settings' `PickMenu`: each level shows its name and
 plain line while choosing; the bounded, scrollable list opens beside the box and wraps long translations. The four levels,

@@ -217,7 +217,10 @@ impl Core {
     /// stand. Returns `true` when an async verification run was started (the completion tail runs in [`finish_done_gate`]).
     /// When the project declares no checks and no check command ran after edits, marks `proof.no_check = true` and returns `false`.
     pub(super) fn start_done_gate(&mut self, conv: &str, turn_id: Option<&str>) -> bool {
-        if self.bench.off(BenchPart::Checks) || self.waiting_command(conv).is_some() {
+        if self.bench.off(BenchPart::Checks)
+            || !self.automatic(crate::automations::Automation::Checks)
+            || self.waiting_command(conv).is_some()
+        {
             return false;
         }
         let Some(reply_id) = turn_id else { return false };
@@ -261,18 +264,15 @@ impl Core {
         if prepared.request.commands.is_empty() {
             let ran_check = self.convs.get(conv).is_some_and(|c| crate::proof::has_check_receipt_after_last_edit(c, &root));
             if !ran_check
-                && let Some(w) = self
-                    .convs
-                    .get_mut(conv)
-                    .and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id))
-                    .and_then(|m| m.wrap_up.as_mut())
+                && let Some(w) =
+                    self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id)).and_then(|m| m.wrap_up.as_mut())
             {
                 let proof = w.proof.get_or_insert_with(Default::default);
                 proof.no_check = true;
             }
             return false;
         }
-        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
+        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id)) {
             m.checks = Some(Checks { state: ChecksState::Running, passed: 0, failed: vec![] });
         }
         let pending = prepared.start(&self.opts.runtime);
@@ -295,13 +295,13 @@ impl Core {
                 && c.messages.last().is_some_and(|m| m.id == reply_id && m.role == Role::Assistant)
         });
         if !still_current {
-            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id))
+            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id))
                 && m.checks.as_ref().is_some_and(|k| k.state == ChecksState::Running)
             {
-                m.checks = None;
+                unverified(m);
                 self.save(conv);
                 self.push(conv, Some(reply_id), true);
-                self.refresh_running();
+                self.list_changed();
             }
             if self.convs.get(conv).is_some_and(|c| c.archived_at.is_none())
                 && let Some(requested) = self.convs.get_mut(conv).and_then(|c| c.send_after_stop.take())
@@ -312,13 +312,8 @@ impl Core {
         }
         if outcome.reason.as_deref() == Some("reason.verify.stopped") {
             // Aborted by another run on the same folder or an internal stop: never leave unverified `done` or wedge Keep going.
-            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
-                m.checks = None;
-                if let Some(w) = m.wrap_up.as_mut() {
-                    w.done = false;
-                    w.outcome = Some(crate::model::Outcome::NeedsYou);
-                    w.proof.get_or_insert_with(Default::default).labelled = true;
-                }
+            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id)) {
+                unverified(m);
             }
             if self.convs.get(conv).is_some_and(|c| c.keep_going.is_some()) {
                 self.halt(conv, reply_id, "reason.keepGoing.checks");
@@ -333,7 +328,7 @@ impl Core {
             return;
         }
         if outcome.reason.as_deref() == Some("reason.verify.noChecks") {
-            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
+            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id)) {
                 m.checks = None;
                 if let Some(w) = m.wrap_up.as_mut() {
                     w.proof.get_or_insert_with(Default::default).no_check = true;
@@ -345,7 +340,7 @@ impl Core {
         let passed =
             outcome.checks.iter().filter(|c| matches!(c.verdict, verify::Verdict::Passed | verify::Verdict::Unchanged)).count() as u32;
         if outcome.ok() {
-            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
+            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id)) {
                 m.checks = Some(Checks { state: ChecksState::Passed, passed, failed: vec![] });
             }
             self.finish_done_gate_pass(conv, reply_id);
@@ -368,7 +363,7 @@ impl Core {
             .collect();
         let failed_commands: Vec<String> = failed.iter().map(|f| f.command.clone()).collect();
         let refusals_before = self.convs.get(conv).map_or(crate::proof::MAX_ASKS, crate::proof::refusals);
-        let has_queued = self.convs.get(conv).is_some_and(|c| c.queued.iter().any(|q| !wait::needs_send(q)));
+        let has_queued = self.convs.get(conv).is_some_and(|c| c.queued.iter().any(|q| !q.held && !wait::needs_send(q)));
         let can_repair = refusals_before < crate::proof::MAX_ASKS && !has_queued && self.room_refusal(conv).is_none();
         let repair_text = format!(
             "{}: Faber ran the project's checks and they failed.\n\n{}\n\nFix these failures, re-run the checks until they exit 0, then conclude again with the <|faber-wrap-up|> JSON block. After {} failed attempts, Faber stops the task as needs_you (never done).",
@@ -377,13 +372,12 @@ impl Core {
             crate::proof::MAX_ASKS,
         );
         if can_repair {
-            let saved_wrap_up =
-                self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)).and_then(|m| {
-                    m.proof_asks = m.proof_asks.saturating_add(1);
-                    m.checks = Some(Checks { state: ChecksState::Failed, passed, failed: failed.clone() });
-                    m.conclusion_error = Some(repair_text.clone());
-                    m.wrap_up.take()
-                });
+            let saved_wrap_up = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id)).and_then(|m| {
+                m.proof_asks = m.proof_asks.saturating_add(1);
+                m.checks = Some(Checks { state: ChecksState::Failed, passed, failed: failed.clone() });
+                m.conclusion_error = Some(repair_text.clone());
+                m.wrap_up.take()
+            });
             self.save(conv);
             self.push(conv, Some(reply_id), true);
             self.refresh_running();
@@ -392,12 +386,12 @@ impl Core {
                 return;
             }
             // Repair dispatch failed: restore `reply_id`'s box (never a newly pushed error reply) and downgrade below.
-            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
+            if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id)) {
                 m.wrap_up = saved_wrap_up;
             }
         }
         // Repair budget exhausted, user queued a follow-up, or no AI room: downgrade `reply_id` to needs_you, never done.
-        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.id == reply_id)) {
+        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id)) {
             m.checks = Some(Checks { state: ChecksState::NeedsYou, passed, failed });
             if let Some(w) = m.wrap_up.as_mut() {
                 w.done = false;
@@ -407,7 +401,6 @@ impl Core {
                 proof.labelled = true;
             }
         }
-        self.note_turn_outcome_action_plan(conv, Some(reply_id));
         if self.convs.get(conv).is_some_and(|c| c.keep_going.is_some()) {
             self.halt(conv, reply_id, "reason.keepGoing.checks");
         } else {
@@ -422,7 +415,6 @@ impl Core {
 
     fn finish_done_gate_pass(&mut self, conv: &str, reply_id: &str) {
         let keep_going = self.keep_going_ended(conv, Some(reply_id));
-        self.note_turn_outcome_action_plan(conv, Some(reply_id));
         self.save(conv);
         self.push(conv, Some(reply_id), true);
         self.list_changed();
@@ -434,6 +426,16 @@ impl Core {
         }
         self.turn_ended(conv);
         self.try_seal_rewind(conv);
+    }
+}
+
+/// Faber's check run did not finish: the reply says it is not verified, never a plain done.
+fn unverified(m: &mut Message) {
+    m.checks = None;
+    if let Some(w) = m.wrap_up.as_mut() {
+        w.done = false;
+        w.outcome = Some(crate::model::Outcome::NeedsYou);
+        w.proof.get_or_insert_with(Default::default).labelled = true;
     }
 }
 
@@ -636,7 +638,9 @@ mod tests {
             live.cwd = cwd;
             live.cli = core.opts.clis[&Vendor::Claude].clone();
             live.model = Some(crate::router::default_model(Vendor::Claude, None, &[]));
-            live.tuning = core.store.settings().tuning();
+            let (vendor, cwd) = (live.vendor, live.cwd.clone());
+            let tuning = core.session_tuning(&id, vendor, Some(&cwd));
+            core.live.get_mut(&id).unwrap().tuning = tuning;
             let c = core.convs.get_mut(&id).unwrap();
             let reply = c.messages.last_mut().unwrap();
             reply.status = Some(Status::Done);
@@ -790,6 +794,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stop_during_fabers_own_check_leaves_the_reply_marked_as_not_verified() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let id = super::super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("r1", &[])]);
+        engine.with(|core| {
+            let c = core.convs.get_mut(&id).unwrap();
+            c.area = Area::Project;
+            c.stopped = true;
+            let reply = c.messages.last_mut().unwrap();
+            reply.status = Some(Status::Done);
+            reply.checks = Some(Checks { state: ChecksState::Running, passed: 0, failed: vec![] });
+            reply.wrap_up = Some(
+                crate::progress::wrap_up(&serde_json::json!({
+                    "outcome": "done", "did": "Edited code.", "result": "Fixed.", "verified": "Checked."
+                }))
+                .unwrap(),
+            );
+            core.live.get_mut(&id).unwrap().turn = None;
+            core.finish_done_gate(&id, "r1", Outcome { level: verify::Level::Fast, checks: vec![], millis: 0, log: None, reason: None });
+            let last = core.convs[&id].messages.last().unwrap();
+            let w = last.wrap_up.as_ref().unwrap();
+            assert!(last.checks.is_none() && !w.done && w.outcome() == Some(crate::model::Outcome::NeedsYou));
+            assert!(w.proof.as_ref().is_some_and(|p| p.labelled), "never a plain done");
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
     async fn done_gate_marks_no_check_when_project_declares_no_executable_checks() {
         let dir = crate::workspace::TestRoot::new();
         let (engine, _) = super::super::answer::tests::engine(&dir);
@@ -825,6 +857,12 @@ mod tests {
                 }))
                 .unwrap(),
             );
+            let settings = |off: Vec<String>| Settings { automations_off: Some(off), ..Default::default() };
+            core.save_settings(settings(vec!["checks".into()])).unwrap();
+            assert!(!core.start_done_gate(&id, Some("r1")));
+            let untouched = core.convs[&id].messages.last().unwrap().wrap_up.as_ref().unwrap().proof.is_none();
+            assert!(untouched, "turned off, Faber neither runs checks nor marks the conclusion");
+            core.save_settings(settings(vec![])).unwrap();
             assert!(!core.start_done_gate(&id, Some("r1")));
             let proof = core.convs[&id].messages.last().unwrap().wrap_up.as_ref().unwrap().proof.as_ref().unwrap();
             assert!(proof.no_check, "projects with no executable checks must be marked explicitly");

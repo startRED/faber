@@ -17,14 +17,14 @@ fn temporary_chat_cli_session_does_not_persist() {
 }
 
 #[test]
-fn a_chat_gets_faber_s_own_server_for_its_commands_only_when_the_engine_holds_the_table() {
-    // R585: the `faber` tool is the only one of Faber's tools a Chat holds; without it a guarded Chat names no server at all.
+fn a_chat_gets_faber_s_own_server_in_every_mode_and_faber_s_own_requests_none() {
+    // The drawing tools go to the person's own agent; `faber` (R585) joins them only when the engine holds the table.
     for mode in [Permissions::Ask, Permissions::Plan, Permissions::FullAccess] {
-        let without = claude_args(&ClaudeLaunch { permissions: mode, ..launch(Area::Chat) });
-        assert!(!without.iter().any(|a| a == faber_engine::helper::CLAUDE_MCP_CONFIG), "{mode:?}: {without:?}");
-        let with = claude_args(&ClaudeLaunch { permissions: mode, faber: true, ..launch(Area::Chat) });
-        let at = with.iter().position(|a| a == "--mcp-config").unwrap_or_else(|| panic!("{mode:?}: {with:?}"));
-        assert_eq!(with[at + 1], faber_engine::helper::CLAUDE_MCP_CONFIG, "{mode:?}");
+        let args = claude_args(&ClaudeLaunch { permissions: mode, ..launch(Area::Chat) });
+        let at = args.iter().position(|a| a == "--mcp-config").unwrap_or_else(|| panic!("{mode:?}: {args:?}"));
+        assert_eq!(args[at + 1], faber_engine::helper::CLAUDE_MCP_CONFIG, "{mode:?}");
+        let own = claude_args(&ClaudeLaunch { permissions: mode, instructions: Some("route".into()), ..launch(Area::Chat) });
+        assert!(!own.iter().any(|a| a == faber_engine::helper::CLAUDE_MCP_CONFIG), "{mode:?}: {own:?}");
     }
 }
 
@@ -66,6 +66,19 @@ fn slash_init_keeps_skills_and_safe_builtins_in_the_advertised_order() {
     );
     assert!(commands.iter().all(|c| c.note.is_none()));
     assert!(matches!(&events[0], EngineEvent::Started { session_id, .. } if session_id == "slash-session"));
+}
+
+/// A built-in or a plugin's command Faber has never heard of is offered; the ones that need a terminal or would change
+/// what Faber controls are not.
+#[test]
+fn a_new_claude_command_appears_by_itself_and_the_denied_ones_do_not() {
+    let mut init = fixture("claude", "slash-init")[1].msg.clone();
+    init["slash_commands"] = json!(["goal", "newplugin:ship", "clear", "model", "doctor", "__internal", "usage-credits"]);
+    init["terminal_slash_commands"] = json!(["doctor"]);
+    init["skills"] = json!([]);
+    let events = parse_claude_message(&init);
+    let commands = events.iter().find_map(|e| if let EngineEvent::Commands(c) = e { Some(c) } else { None }).unwrap();
+    assert_eq!(commands.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["goal", "newplugin:ship"]);
 }
 
 fn launch(area: Area) -> ClaudeLaunch {
@@ -513,7 +526,13 @@ async fn permissions_the_first_write_is_allowed_and_the_second_denied() {
     assert_eq!(asks, ["Write", "Write"]);
     let results: Vec<(bool, bool)> = events
         .iter()
-        .filter_map(|e| if let EngineEvent::ToolResult { ok, declined, .. } = e { Some((*ok, *declined)) } else { None })
+        .filter_map(|e| {
+            if let EngineEvent::ToolResult(faber_engine::events::ToolResult { ok, declined, .. }) = e {
+                Some((*ok, *declined))
+            } else {
+                None
+            }
+        })
         .collect();
     assert_eq!(results, [(true, false), (false, true)], "a refused approval is declined, not a failure");
     // The recorded result lists the refusal in `permission_denials`; with the host answering that is the person's own No, not a
@@ -651,6 +670,28 @@ fn chat_is_lean_and_guarded_projects_keep_only_user_settings_without_hooks() {
     let on = settings_of(&claude_args(&ClaudeLaunch { user_hooks: true, ..launch(Area::Project) }));
     assert_eq!(on["disableAllHooks"], true);
     assert!(on["permissions"]["deny"].is_array());
+}
+
+#[test]
+fn a_projects_own_settings_load_only_in_the_persons_project_sessions_that_are_cleared_to() {
+    use faber_engine::model::Tuning;
+    let cleared = Tuning { project_settings: true, ..Default::default() };
+    let sources = |args: &[String]| args[args.iter().position(|a| a == "--setting-sources").unwrap() + 1].clone();
+    for permissions in [Permissions::Ask, Permissions::AcceptEdits, Permissions::Plan, Permissions::Auto, Permissions::FullAccess] {
+        let project = ClaudeLaunch { permissions, tuning: cleared.clone(), ..launch(Area::Project) };
+        let args = claude_args(&project);
+        assert_eq!(sources(&args), "user,project,local", "{permissions:?}");
+        if permissions != Permissions::FullAccess {
+            assert_eq!(settings_of(&args)["disableAllHooks"], true, "{permissions:?}: guarded stays guarded");
+            assert!(args.contains(&"--strict-mcp-config".into()), "{permissions:?}");
+        }
+        assert_eq!(sources(&claude_args(&ClaudeLaunch { area: Area::Chat, ..project.clone() })), "user");
+        assert_eq!(sources(&claude_args(&ClaudeLaunch { instructions: Some("Route.".into()), ..project.clone() })), "");
+        let aside = ClaudeLaunch { helper: faber_engine::helper::Helper::Aside, ..project };
+        assert_eq!(sources(&claude_args(&aside)), "");
+    }
+    let isolated = ClaudeLaunch { permissions: Permissions::Isolated, tuning: cleared, ..launch(Area::Project) };
+    assert_eq!(sources(&claude_args(&isolated)), "user");
 }
 
 /// Task 455: a project session registers Faber's own hook, after Bash or PowerShell only, as a callback the driver answers.
@@ -909,7 +950,9 @@ fn r121_full_access_bypasses_approvals_keeps_integrations_and_denies_only_the_si
             assert!(!args.contains(&"--disallowedTools".into()), "the rules travel in the settings JSON");
             // Nothing that isolates: no sandbox, ask rules, folder confinement or scrubbed environment ...
             let config = settings_of(&args);
-            assert!(config.get("sandbox").is_none() && config.get("env").is_none(), "{area:?}: {config}");
+            // The environment only says that a folder nobody trusted starts no scheduled request.
+            assert_eq!(config["env"], json!({"CLAUDE_CODE_DISABLE_CRON":"1"}), "{area:?}: {config}");
+            assert!(config.get("sandbox").is_none(), "{area:?}: {config}");
             assert!(
                 config["permissions"].get("ask").is_none() && config["permissions"].get("blockReadsOutsideWorkingDirectories").is_none()
             );
@@ -1216,8 +1259,8 @@ fn the_largest_prompt_faber_appends_stays_within_its_byte_budget() {
     eprintln!("lead prompt {} bytes, chat prompt {} bytes", lead.len(), chat.len());
     assert!(lead.len() <= LEAD_BUDGET, "the lead's prompt grew to {} bytes (budget {LEAD_BUDGET})", lead.len());
     assert!(chat.len() <= CHAT_BUDGET, "the chat prompt grew to {} bytes (budget {CHAT_BUDGET})", chat.len());
-    // The view tool comes with the progress tools only, and its sentence with it.
-    assert!(lead.contains(faber_engine::persona::LIVING_VIEWS) && !chat.contains("view tool"));
+    // Both areas draw, and the sentence says when.
+    assert!(lead.contains(faber_engine::persona::VIEWS) && chat.contains(faber_engine::persona::VIEWS));
 }
 
 /// E6: the assumptions list reaches a project's own agent only when the person turned it on; Chat, a helper and the default
@@ -1686,7 +1729,7 @@ async fn deny_wins_in_the_no_stdio_path_a_real_recording_of_a_denied_credential_
     let denied: Vec<_> = events
         .iter()
         .filter_map(|e| match e {
-            EngineEvent::ToolResult { ok: false, text, .. } => Some(text.as_str()),
+            EngineEvent::ToolResult(faber_engine::events::ToolResult { ok: false, text, .. }) => Some(text.as_str()),
             _ => None,
         })
         .collect();
@@ -1942,7 +1985,7 @@ fn r161_the_helper_tool_reaches_only_the_project_agent() {
     };
     let has = |a: &[String], pair: [&str; 2]| a.windows(2).any(|w| w == pair);
     assert!(has(&args(Helper::Offers, None), ["--mcp-config", CLAUDE_MCP_CONFIG]));
-    assert!(!args(Helper::Off, None).iter().any(|a| a == CLAUDE_MCP_CONFIG));
+    assert!(has(&args(Helper::Off, None), ["--mcp-config", CLAUDE_MCP_CONFIG]), "the drawing tools need the server");
     assert!(!args(Helper::Offers, Some("Route.")).iter().any(|a| a == CLAUDE_MCP_CONFIG), "a side question has no tools at all");
     let helper = args(Helper::Is, None);
     assert!(
@@ -2001,7 +2044,7 @@ fn r161_the_browser_rides_faber_s_mcp_server_with_or_without_the_helper() {
     let has = |a: &[String], pair: [&str; 2]| a.windows(2).any(|w| w == pair);
     assert!(has(&args(Helper::Off, true, None), ["--mcp-config", CLAUDE_MCP_CONFIG]), "the browser alone needs the server");
     assert_eq!(args(Helper::Offers, true, None).iter().filter(|a| *a == CLAUDE_MCP_CONFIG).count(), 1, "one server for both");
-    assert!(!args(Helper::Off, false, None).iter().any(|a| a == CLAUDE_MCP_CONFIG));
+    assert!(has(&args(Helper::Off, false, None), ["--mcp-config", CLAUDE_MCP_CONFIG]), "the drawing tools need the server");
     assert!(!args(Helper::Off, true, Some("Route.")).iter().any(|a| a == CLAUDE_MCP_CONFIG), "a side question has no tools");
 }
 
@@ -2082,6 +2125,7 @@ fn the_catalog_s_servers_join_faber_s_own_in_one_config_only_in_full_access() {
             command: "C:/node/node.exe".into(),
             args: vec!["C:/data/tools/servers/measure/run.js".into(), "--headless".into()],
             env: [("NO_STATS".to_string(), "1".to_string())].into(),
+            remote: None,
         }],
         ..Default::default()
     };
@@ -2366,4 +2410,44 @@ async fn the_first_start_report_reaches_the_engine_once_with_what_was_passed() {
     let mut checks = faber_engine::sentinels::ToolChecks::default();
     assert!(checks.note(seen), "the version is new");
     assert!(checks.broken(faber_engine::model::Vendor::Claude).is_empty(), "no false alarm");
+}
+
+/// A request of the CLI's that Faber has no answer for is refused in its own shape, and a card it withdraws goes.
+#[tokio::test]
+async fn an_unknown_claude_request_is_refused_and_a_withdrawn_one_takes_its_card() {
+    let (spawn, mut input, mut output) = support::controlled();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let session = start_claude(
+        ClaudeOptions { bin: "fake".into(), cwd: ".".into(), launch: launch(Area::Chat), spawn, sandbox: None },
+        Arc::new(move |event| drop(tx.send(event))),
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        session.send(UserTurn::text("hello"));
+        support::read_message(&mut input).await;
+        support::emit(&mut output, json!({"type":"control_request","request_id":"new-1","request":{"subtype":"something_new"}})).await;
+        let refused = support::read_message(&mut input).await;
+        assert_eq!(refused["type"], "control_response");
+        assert_eq!((&refused["response"]["subtype"], &refused["response"]["request_id"]), (&json!("error"), &json!("new-1")));
+        assert!(refused["response"]["error"].as_str().unwrap().contains("something_new"));
+        support::emit(
+            &mut output,
+            json!({"type":"control_request","request_id":"card-1","request":{"subtype":"can_use_tool","tool_name":"Write","input":{}}}),
+        )
+        .await;
+        support::emit(&mut output, json!({"type":"control_cancel_request","request_id":"card-1"})).await;
+        let mut seen = Vec::new();
+        while let Some(event) = rx.recv().await {
+            match event {
+                EngineEvent::Permission { request_id, .. } => seen.push(format!("asked {request_id}")),
+                EngineEvent::PermissionWithdrawn { request_id } => {
+                    seen.push(format!("withdrawn {request_id}"));
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(seen, ["asked card-1", "withdrawn card-1"]);
+    })
+    .await
+    .expect("both requests are dealt with");
 }

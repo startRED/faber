@@ -5,6 +5,9 @@ import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import { Markdown, referenceLinks } from './markdown.tsx';
 import runtime from './visual-page-runtime.js?raw';
+import { themeCss, themeFonts, viewSource } from './view-document.ts';
+import { viewChannel } from './view-channel.ts';
+import { Offered, viewHtml } from './ShowView.tsx';
 import { mermaidDocument } from './visual-mermaid.ts';
 
 export interface OpenVisual {
@@ -14,13 +17,18 @@ export interface OpenVisual {
   block?: number;
   file?: string;
   inline?: boolean;
+  /** The id of a `show_view` drawing expanded from its reply: the pane follows that view's latest call. */
+  view?: string;
 }
+const sameVisual = (a: OpenVisual, b: OpenVisual) => a.conversationId === b.conversationId && a.answerId === b.answerId
+  && a.messageId === b.messageId && a.block === b.block && a.file === b.file && a.view === b.view;
 const [openedVisual, showVisual] = createSignal<OpenVisual>();
 export { openedVisual, showVisual };
 
 export const visualName = (answer: VisualAnswer) => answer.name || t(answer.kind === 'html' ? 'visual.page' : 'visual.drawing');
 
 async function versionSource(conversationId: string, version: VisualVersion): Promise<string> {
+  if (version.call) return viewHtml(conversationId, version.call);
   if (!version.file || version.source) return version.source;
   const answers = await api.visualAnswers(conversationId, version.messageId, version.block);
   const found = answers.flatMap((a) => a.versions).find((v) => v.messageId === version.messageId && v.block === version.block && v.file === version.file);
@@ -127,8 +135,11 @@ export function visualDocument(source: string, live = false): string {
   const clean = (root: Document | DocumentFragment) => {
     for (const el of query(root)) {
       const tag = name.call(el) as string;
+      // Only a stylesheet link and the declared type stay: every other link and pragma can reach the network (DNS hints,
+      // prefetch, preconnect, refresh).
+      const pragma = tag === 'meta' ? get.call(el, 'http-equiv')?.trim().toLowerCase() : undefined;
       if ((tag === 'link' && (!live || get.call(el, 'rel')?.trim().toLowerCase() !== 'stylesheet'))
-        || (tag === 'meta' && get.call(el, 'http-equiv')?.trim().toLowerCase() === 'refresh')
+        || (pragma !== undefined && pragma !== 'content-type')
         || ['iframe', 'frame', 'object', 'embed', 'noscript'].includes(tag) || (tag === 'script' && get.call(el, 'type')?.trim().toLowerCase() === 'speculationrules')) {
         // noscript changes parsing when scripting becomes enabled in the real frame.
         Node.prototype.removeChild.call(parent.call(el), el);
@@ -288,7 +299,14 @@ export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual; prev
     else if (e.data.type === 'faber-visual-contextmenu') closeMenu();
   };
   window.addEventListener('message', fromFrame);
+  const drawing = () => props.answer.versions.some((v) => v.call);
+  const [offered, setOffered] = createSignal<string>();
+  const unheard = viewChannel(() => (drawing() ? frame : undefined), {
+    words: setOffered,
+    flood: () => failed(),
+  });
   onCleanup(() => {
+    unheard();
     disposed = true;
     void lease.then((id) => api.visualClose(id)).catch(() => {});
     window.removeEventListener('message', fromFrame);
@@ -296,17 +314,24 @@ export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual; prev
   });
   const initial = () => props.answer.versions.findIndex((v) => v.messageId === props.open.messageId && v.block === props.open.block && v.file === props.open.file);
   const [picked, setPicked] = createSignal(initial() < 0 ? props.answer.versions.length - 1 : initial());
-  createEffect(on(() => props.open, () => setPicked(initial() < 0 ? props.answer.versions.length - 1 : initial()), { defer: true }));
+  // The screen hands the same selection in a new object on every update of the conversation: only another selection moves.
+  const open = createMemo(() => props.open, undefined, { equals: sameVisual });
+  createEffect(on(open, () => setPicked(initial() < 0 ? props.answer.versions.length - 1 : initial()), { defer: true }));
   const at = () => Math.min(picked(), props.answer.versions.length - 1);
-  const version = createMemo(() => props.answer.versions[at()]!, undefined, { equals: (a, b) => a?.messageId === b.messageId && a?.block === b.block && a?.source === b.source });
+  const version = createMemo(() => props.answer.versions[at()]!, undefined, { equals: (a, b) => a?.messageId === b.messageId && a?.block === b.block && a?.source === b.source && a?.call?.id === b.call?.id });
+  createEffect(on(version, () => setOffered(undefined), { defer: true }));
   // Snapshot the saved permission only on opening/switching; changing Settings never discards a page's input.
-  const [page, { refetch }] = createResource(() => ({ version: version(), open: props.open }), async ({ version }) => {
+  const wantedPage = createMemo(() => ({ version: version(), open: open() }), undefined, { equals: (a, b) => a?.version === b.version && a.open === b.open });
+  const [page, { refetch }] = createResource(wantedPage, async ({ version }) => {
     const requested = ++revision;
     const id = await lease;
     if (disposed) return undefined;
     // The native response headers choose offline/live from saved Settings; the screen cannot grant it.
     const source = await versionSource(props.open.conversationId, version);
     if (disposed) return undefined;
+    if (version.kind === 'view') {
+      return api.visualPage(id, requested, visualDocument(viewSource(source, themeCss(), await themeFonts(), false)), true);
+    }
     return api.visualPage(id, requested, visualDocument(version.kind === 'mermaid' ? mermaidDocument(source, t('visual.mermaidWeb')) : source, true));
   });
   createEffect(() => { if (page.error) { retried = false; retire(); } });
@@ -370,7 +395,7 @@ export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual; prev
       <h2 id="running-title" class="display" title={visualName(props.answer)}>{visualName(props.answer)}</h2>
       <button class="iconbtn pane-close" aria-label={t('run.close')} title={t('run.close')} onClick={props.onClose}><Icon name="close" /></button>
     </div></Show>
-    <div class="visual-toolbar" role={props.preview ? undefined : 'group'} aria-label={props.preview ? undefined : t('visual.versions')} onKeyDown={(e) => {
+    <Show when={!drawing()}><div class="visual-toolbar" role={props.preview ? undefined : 'group'} aria-label={props.preview ? undefined : t('visual.versions')} onKeyDown={(e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault(); move(e.key === 'ArrowLeft' ? -1 : 1);
     }}>
@@ -378,9 +403,10 @@ export function VisualPane(props: { answer: VisualAnswer; open: OpenVisual; prev
       <span class="visual-version num" aria-live="polite">{t('visual.version', { at: at() + 1, count: props.answer.versions.length })}</span>
       <button class="iconbtn visual-next" aria-label={t('visual.next')} title={t('visual.next')} disabled={at() === props.answer.versions.length - 1} onClick={() => move(1)}><Icon name="right" /></button></Show>
       <span class="side-meta">{t(!page.error && !navigationFailed() && page()?.live ? 'visual.live' : 'visual.offline')}</span>
-    </div>
+    </div></Show>
     <Show when={!page.error && !navigationFailed()} fallback={<p class="side-meta" role="alert">{t('visual.failed')}</p>}>
       <Show when={page() && !rebuilding()}><iframe ref={created} onLoad={loaded} class="visual-frame" title={visualName(props.answer)} sandbox="allow-scripts" allow="microphone 'none'; camera 'none'" referrerPolicy="no-referrer" inert={props.preview} tabIndex={props.preview ? -1 : undefined} src={untrack(() => page()!.url)} /></Show>
     </Show>
+    <Offered conversationId={props.open.conversationId} text={offered()} />
   </div>;
 }

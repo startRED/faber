@@ -1,10 +1,10 @@
 //! Selected messages and the small amount of metadata needed to describe the whole conversation.
 
+use crate::messages::Messages;
 use crate::model::{Area, Conversation, Message, Role, Status, WaitingOn, WrapUp};
 use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use std::borrow::Cow;
 use std::fmt;
 use std::io::Read;
 
@@ -195,7 +195,7 @@ impl Headers {
 }
 
 #[derive(Debug, Default)]
-pub struct Page<'a> {
+pub struct Page {
     pub id: String,
     pub title: String,
     pub temporary: bool,
@@ -203,14 +203,14 @@ pub struct Page<'a> {
     pub started_by: Option<String>,
     pub waiting_on: Option<WaitingOn>,
     pub count: usize,
-    pub messages: Cow<'a, [Message]>,
+    pub messages: Messages,
     pub last_reply: Option<ReplyEnd>,
     pub conclusion: Option<Conclusion>,
     pub(crate) saved_version: Option<(u64, std::time::SystemTime)>,
     headers: Headers,
 }
 
-impl<'a> Page<'a> {
+impl Page {
     pub fn in_project(&self, project: &str) -> bool {
         !self.temporary && self.project_id.as_deref() == Some(project)
     }
@@ -220,7 +220,7 @@ impl<'a> Page<'a> {
         self.headers
     }
 
-    pub fn borrowed(c: &'a Conversation, start: usize, limit: usize) -> Self {
+    pub fn borrowed(c: &Conversation, start: usize, limit: usize) -> Self {
         let end = start.saturating_add(limit).min(c.messages.len());
         let mut page = Self {
             id: c.id.clone(),
@@ -230,7 +230,7 @@ impl<'a> Page<'a> {
             started_by: c.started_by.clone(),
             waiting_on: c.waiting_on.clone(),
             count: c.messages.len(),
-            messages: Cow::Borrowed(c.messages.get(start..end).unwrap_or_default()),
+            messages: c.messages.part(start.min(end)..end),
             ..Self::default()
         };
         if let Some(m) = c.messages.last() {
@@ -276,15 +276,15 @@ enum ReadMessages {
     Headers(Option<Role>),
 }
 
-pub(crate) fn read(input: impl Read, start: usize, limit: usize) -> serde_json::Result<Page<'static>> {
+pub(crate) fn read(input: impl Read, start: usize, limit: usize) -> serde_json::Result<Page> {
     read_with(input, Selection { start, end: start.saturating_add(limit), read: ReadMessages::Body })
 }
 
-pub(crate) fn read_headers(input: impl Read, start: usize, limit: usize, role: Option<Role>) -> serde_json::Result<Page<'static>> {
+pub(crate) fn read_headers(input: impl Read, start: usize, limit: usize, role: Option<Role>) -> serde_json::Result<Page> {
     read_with(input, Selection { start, end: start.saturating_add(limit), read: ReadMessages::Headers(role) })
 }
 
-fn read_with(input: impl Read, selection: Selection) -> serde_json::Result<Page<'static>> {
+fn read_with(input: impl Read, selection: Selection) -> serde_json::Result<Page> {
     let mut json = serde_json::Deserializer::from_reader(input);
     let page = selection.deserialize(&mut json)?;
     json.end()?;
@@ -309,7 +309,7 @@ enum Field {
 }
 
 impl<'de> DeserializeSeed<'de> for Selection {
-    type Value = Page<'static>;
+    type Value = Page;
 
     fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
         d.deserialize_map(self)
@@ -317,7 +317,7 @@ impl<'de> DeserializeSeed<'de> for Selection {
 }
 
 impl<'de> Visitor<'de> for Selection {
-    type Value = Page<'static>;
+    type Value = Page;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("a saved conversation")
@@ -346,7 +346,7 @@ impl<'de> Visitor<'de> for Selection {
                 Field::StartedBy => page.started_by = map.next_value()?,
                 Field::WaitingOn => page.waiting_on = map.next_value()?,
                 Field::Messages => {
-                    let history = map.next_value_seed(Messages(self))?;
+                    let history = map.next_value_seed(Saved(self))?;
                     page.messages = history.messages;
                     page.count = history.count;
                     page.last_reply = history.last_reply;
@@ -374,18 +374,18 @@ impl<'de> Visitor<'de> for Selection {
     }
 }
 
-struct Messages(Selection);
+struct Saved(Selection);
 
-impl<'de> DeserializeSeed<'de> for Messages {
-    type Value = Page<'static>;
+impl<'de> DeserializeSeed<'de> for Saved {
+    type Value = Page;
 
     fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
         d.deserialize_seq(self)
     }
 }
 
-impl<'de> Visitor<'de> for Messages {
-    type Value = Page<'static>;
+impl<'de> Visitor<'de> for Saved {
+    type Value = Page;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("saved messages")
@@ -418,7 +418,7 @@ impl<'de> Visitor<'de> for Messages {
             page.record(facts);
             page.count += 1;
         }
-        page.messages = Cow::Owned(selected);
+        page.messages = selected.into();
         Ok(page)
     }
 }

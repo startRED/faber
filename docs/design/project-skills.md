@@ -13,7 +13,9 @@ and stays out of every session Faber starts in the project until the person turn
 protects a project's own setup (R598): what a repository brings is the repository's word, not the person's.
 
 `.agents/skills/` is the one folder the makers agree on: Codex and Antigravity read it themselves and Claude Code gets it
-from Faber. Faber reads nothing from `.claude/skills/`, and no session Faber starts gets it (see below).
+from Faber. Faber records nothing about `.claude/skills/`: Claude Code reads it itself, only when the session loads the
+project's own settings (once the person trusted them;
+`engine-projects/src/project_settings.rs`). A skill found there is then not copied a second time.
 
 ## What each tool gets
 
@@ -21,7 +23,7 @@ What a Projects session received before this rule, from the makers' own pages (r
 
 | Tool | `.agents/skills/` of the project | `.claude/skills/` of the project |
 |---|---|---|
-| Claude Code | Nothing: it never reads that folder. | Nothing: Faber starts it with the person's own settings only (`--setting-sources user`, R598), which leaves project skills out. |
+| Claude Code | Nothing: it never reads that folder. | Nothing under the person's own settings only (`--setting-sources user`). |
 | Codex | Everything, with no question asked: it scans the working folder and each parent up to the repository root. | Nothing. |
 | Antigravity | Everything, with no question asked, in the working folder and its parents. A read-only helper works in an empty folder and gets nothing. | Nothing. |
 

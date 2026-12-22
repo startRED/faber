@@ -12,7 +12,7 @@ import { caretOnFirstLine, resizeComposer } from './composer-size.ts';
 import { animateList, keepForExit } from './motion.ts';
 import { Thumb } from './Thumbs.tsx';
 import { appendAttachments, attachmentDiscardVersion, attachmentSaveFailed, hasKeptAttachments, keep, keepAttachments, kept, keptAttachments, release, retainAttachments, setDirty, useDraft, watchAttachments, type DraftAttachments } from './unsent.ts';
-import { pressed } from './keys.ts';
+import { cap, pressed } from './keys.ts';
 import { PALETTE_COMMANDS } from './Palette.tsx';
 import { PickMenu } from './controls.tsx';
 
@@ -53,6 +53,9 @@ interface Props {
   /** The helper the message will be about (task 130), named above the empty field; the screen adds its words on send. */
   about?: string;
   onDropAbout?: () => void;
+  /** The tools the person always allows in this conversation, and the way to take one back. */
+  always?: string[];
+  onForget?: (tool: string) => void;
   onStop: () => void;
   /** Stop was pressed and the engine has not answered yet. */
   stopping?: boolean;
@@ -236,6 +239,56 @@ export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: Per
         )}
       </Show>
     </div>
+  );
+}
+
+/** What is always allowed in this conversation: a count beside the access chip, and a list where each one can be taken back.
+ * It is there only while something is allowed. */
+function AlwaysAllowed(props: { tools: string[]; onForget: (tool: string) => void }) {
+  const [open, setOpen] = createSignal(false);
+  const id = createUniqueId();
+  let root: HTMLSpanElement | undefined;
+  let button: HTMLButtonElement | undefined;
+  const close = () => { setOpen(false); button?.focus(); };
+  createEffect(() => {
+    if (!open()) return;
+    // A click elsewhere closes it, and Escape does from anywhere, before the message box takes that key as Stop.
+    const outside = (e: PointerEvent) => { if (!root?.contains(e.target as Node | null)) setOpen(false); };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', escape, true);
+    onCleanup(() => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', escape, true);
+    });
+  });
+  // The row taken back goes away under the keyboard: its place passes to the next one, or to the message box after the last.
+  const forget = (tool: string, row: HTMLElement) => {
+    const next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector('button') ?? root?.closest('.composer')?.querySelector<HTMLElement>('textarea');
+    props.onForget(tool);
+    next?.focus();
+  };
+  return (
+    <span class="always" ref={(el) => (root = el)}>
+      <button type="button" class="chip" ref={(el) => (button = el)} aria-expanded={open()} aria-controls={id} onClick={() => setOpen(!open())}>
+        {t('access.always', { n: props.tools.length })}
+      </button>
+      <Show when={open()}>
+        <div class="stop-ask always-list" id={id} role="group" aria-label={t('access.alwaysTitle')}>
+          <span>{t('access.alwaysTitle')}</span>
+          <ul>
+            <For each={props.tools}>{(tool) => (
+              <li><code>{tool}</code><button type="button" class="more" aria-label={t('access.alwaysForgetLabel', { tool })} onClick={(e) => forget(tool, e.currentTarget.parentElement!)}>{t('access.alwaysForget')}</button></li>
+            )}</For>
+          </ul>
+        </div>
+      </Show>
+    </span>
   );
 }
 
@@ -871,6 +924,8 @@ export function Composer(props: Props) {
   // Stop with helpers at work says what it ends and offers to let them work; it closes by itself once they are done.
   const [stopping, setStopping] = createSignal(false);
   let stopButton: HTMLButtonElement | undefined;
+  /** Helpers at work go with the reply, so Stop asks first. */
+  const stop = () => (props.helpers ? setStopping(true) : props.onStop());
   createEffect(() => {
     if (!props.busy || !props.helpers) setStopping(false);
   });
@@ -1053,6 +1108,13 @@ export function Composer(props: Props) {
             browseHistory(e.key === 'ArrowUp' ? 1 : -1);
             return;
           }
+          // Esc with nothing else to close stops the reply, the way the Stop button does: helpers at work ask first.
+          if (e.key === 'Escape' && props.busy && !props.stopping && !attachmentsOpen()) {
+            e.preventDefault();
+            e.stopPropagation();
+            stop();
+            return;
+          }
           if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
             e.preventDefault();
             send();
@@ -1137,6 +1199,7 @@ export function Composer(props: Props) {
         }} />
         <Show when={props.mode && props.onMode}>
           <PermissionChip mode={props.mode!} onMode={props.onMode!} onSettings={props.onSettings} defaultMode={props.defaultMode} note={props.accessNote} disabled={props.savingMode} />
+          <Show when={props.always?.length && props.onForget}><AlwaysAllowed tools={props.always!} onForget={props.onForget!} /></Show>
           <Show when={props.savingMode}><span class="note" role="status">{t('feedback.saving')}</span></Show>
         </Show>
         {/* The boards' composer (4-11) has no keep-going chip: it is turned on from the command palette and shows here while on. */}
@@ -1166,7 +1229,7 @@ export function Composer(props: Props) {
           }} onKeep={() => setStopping(false)} back={() => (stopButton?.isConnected ? stopButton : field)} />
         </Show>
         <Show when={props.busy && !stopping()}>
-          <button ref={(el) => (stopButton = el)} type="button" class="send stop" disabled={props.stopping} onClick={() => (props.helpers ? setStopping(true) : props.onStop())} aria-label={t(props.stopping ? 'commands.stopping' : 'composer.stop')}>
+          <button ref={(el) => (stopButton = el)} type="button" class="send stop" disabled={props.stopping} onClick={stop} aria-label={t(props.stopping ? 'commands.stopping' : 'composer.stop')} title={props.stopping ? undefined : `${t('composer.stop')} (${cap('esc')})`}>
             <svg class="i sm" viewBox="0 0 24 24" aria-hidden="true" style={{ fill: 'currentColor', stroke: 'none' }}>
               <rect width="12" height="12" x="6" y="6" rx="2" />
             </svg>

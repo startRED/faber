@@ -24,12 +24,11 @@ export const teamFixture = (): Message => ({ id: 'team-reply', role: 'assistant'
 const members = (message: Message) => agentSteps(message.tools, '', undefined, [], message.acts);
 const ended = (message: Message): Message => ({ ...message, status: 'done', tools: message.tools!.map((tool, i) => ({ ...tool, ok: i !== 1, ended: 5000 + i * 1000, team: tool.team ? { ...tool.team, state: 'ended' } : undefined })) });
 
-check('team block: pure run, mirrored tells, answers, counts and last end', () => {
+check('team block: rows in the reply, mirrored tells, answers, counts and last end', () => {
   const message = teamFixture();
   const steps = members(message);
   const parts = timeline(message, '');
-  equal(parts.length, 1);
-  equal(parts[0]!.kind, 'team');
+  deepEqual(parts.map((part) => part.kind), ['agent', 'agent', 'agent'], 'each helper is one plain row in the reply');
   equal(keepParts(parts, timeline(message, '')), parts, 'unchanged runs keep their place');
   deepEqual(teamCounts(steps, true), { working: 2, waiting: 1, done: 0, ended: false });
   const answer: TeamMessage = { id: 'a', from: 'lead', to: 'h1', fromName: 'lead', toName: 'Read config', kind: 'answer', text: 'Keep it compatible.', at: 1300, question: 'q' };
@@ -39,18 +38,13 @@ check('team block: pure run, mirrored tells, answers, counts and last end', () =
   deepEqual(wire[1]!.replies.map((reply) => reply.id), ['a']);
   deepEqual(teamTime(members(ended(message))), { start: 1000, end: 7000 });
   equal(teamCounts(members(ended(message)), false).ended, true);
-  const cli = { id: 'cli', name: 'Agent', input: { description: 'Read tests' } };
-  const mixed = timeline({ ...message, tools: [cli, message.tools![0]!] }, '');
-  equal(mixed[0]!.kind, 'team', 'CLI members join a Faber helper run');
-  equal(timeline({ ...message, tools: [cli] }, '')[0]!.kind, 'agent', 'CLI-only replies keep rows');
-  deepEqual(timeline({ ...message, tools: [{ ...message.tools![0]!, at: 0 }, { ...message.tools![1]!, at: 5 }] }, 'hello').map((part) => part.kind), ['team', 'text', 'team'], 'words stay between separate runs');
-  equal(timeline({ ...message, tools: [{ ...message.tools![0]!, ended: 1100 }, { ...message.tools![1]!, started: 1200 }] }, '').length, 2, 'a later completed batch is a separate run');
+  deepEqual(timeline({ ...message, tools: [{ ...message.tools![0]!, at: 0 }, { ...message.tools![1]!, at: 5 }] }, 'hello').map((part) => part.kind), ['agent', 'text', 'agent'], 'words stay between separate runs');
 });
 
 check('team block: one helper carries model, effort, job and piece title, opens its own view', () => {
   const root = document.createElement('div'); document.body.append(root);
   const message = teamFixture(); message.tools = message.tools!.slice(0, 1);
-  const dispose = render(() => createComponent(Thread, { messages: [message], from: 0, conversationId: 'team', options: [], onBranch: () => {} }), root);
+  const dispose = render(() => createComponent(Team, { members: members(message), streaming: true, lead: 'claude', conversationId: 'team', messageId: message.id }), root);
   try {
     equal(root.querySelectorAll('.team').length, 1);
     const card = root.querySelector<HTMLButtonElement>('.team-member')!;
@@ -63,7 +57,6 @@ check('team block: one helper carries model, effort, job and piece title, opens 
     card.focus(); equal(document.activeElement, card);
     card.click(); deepEqual(openedAgent(), { conversationId: 'team', messageId: 'team-reply', callId: 'h1' });
     equal(card.getAttribute('aria-current'), 'true');
-    equal(root.querySelectorAll('.agents').length, 0);
     equal(root.querySelector('.team')?.getAttribute('role'), 'group');
   } finally { dispose(); root.remove(); showAgent(); }
 });
@@ -75,7 +68,7 @@ check('team block: adviser job is drawn and named in every locale and helper vie
   message.tools[0]!.input = { title: 'Plan', brief: 'Recommend an approach', job: 'advise' };
   message.tools[0]!.team!.job = 'advise';
   message.acts![0]!.params!.job = 'advise';
-  const dispose = render(() => createComponent(Thread, { messages: [message], from: 0, conversationId: 'team', options: [], onBranch: () => {} }), root);
+  const dispose = render(() => createComponent(Team, { members: members(message), streaming: true, lead: 'claude', conversationId: 'team', messageId: message.id }), root);
   try {
     for (const [language, word] of [['en', 'Advice'], ['pt-BR', 'Conselho'], ['es', 'Consejo'], ['fr', 'Conseil'], ['de', 'Rat']]) {
       useLanguage(language!);
@@ -114,7 +107,7 @@ check('team block: question, answer, lapsed question, earlier wire and distinct 
   const restore = keepRoot(); applyLook(sala({ motion: 'none' }));
   const root = document.createElement('div'); root.style.width = '660px'; document.body.append(root);
   const [message, setMessage] = createSignal(teamFixture());
-  const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'team', options: [], onBranch: () => {} }), root);
+  const dispose = render(() => createComponent(Team, { get members() { return members(message()); }, get streaming() { return message().status === 'streaming'; }, lead: 'claude', conversationId: 'team', messageId: 'team-reply' }), root);
   try {
     const card = () => root.querySelector<HTMLButtonElement>('[data-call=h1]')!;
     const wire = () => root.querySelector<HTMLButtonElement>('[data-message=q] .team-wire')!;
@@ -136,11 +129,6 @@ check('team block: question, answer, lapsed question, earlier wire and distinct 
     setMessage({ ...message(), tools: message().tools!.map((tool, i) => i ? tool : { ...tool, team: { ...tool.team!, state: 'running', messages: [{ ...ask, state: 'answered' }, answer] } }) });
     equal(document.activeElement, focus, 'streaming keeps focused member');
     equal(root.querySelector('[data-message=q] .team-answer')?.textContent?.includes(answer.text), true);
-    ok(root.querySelector('.tally-live')!.textContent!.includes('Read config: working'));
-    equal(root.querySelectorAll('.tally-live[aria-live=polite]').length, 1, 'reuse reply announcements');
-    const announcement = root.querySelector('.tally-live .sr-only')!.textContent;
-    setMessage({ ...message(), text: 'More words.' });
-    equal(root.querySelector('.tally-live .sr-only')!.textContent, announcement, 'no announcement per token');
     wire().focus(); wire().click(); equal(wire().getAttribute('aria-expanded'), 'true');
     equal(getComputedStyle(wire().querySelector('.team-wire-text')!).whiteSpace, 'pre-wrap');
     const notes = Array.from({ length: 4 }, (_, i): TeamMessage => ({ ...tell, id: `note${i}`, at: 1500 + i, text: `Note ${i}` }));
@@ -154,7 +142,7 @@ check('team block: question, answer, lapsed question, earlier wire and distinct 
   } finally { dispose(); root.remove(); restore(); }
 });
 
-check('team block: tally updates do not repeat a helper transition', () => {
+check('team rows: tally updates do not repeat a helper transition', () => {
   const root = document.createElement('div'); document.body.append(root);
   const [message, setMessage] = createSignal(teamFixture());
   const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'team', area: 'project', options: [], onBranch: () => {} }), root);
@@ -189,7 +177,7 @@ check('team block: folds once its members end, even while the reply goes on, and
   const restore = keepRoot(); applyLook(sala({ motion: 'none' }));
   const root = document.createElement('div'); document.body.append(root);
   const [message, setMessage] = createSignal(teamFixture());
-  const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'team', options: [], onBranch: () => {} }), root);
+  const dispose = render(() => createComponent(Team, { get members() { return members(message()); }, get streaming() { return message().status === 'streaming'; }, lead: 'claude', conversationId: 'team', messageId: 'team-reply' }), root);
   try {
     equal(root.querySelectorAll('.team-member').length, 3, 'members still working');
     const firstCard = root.querySelector<HTMLButtonElement>('.team-member')!;
@@ -243,7 +231,7 @@ check('team block: a reopened reply with background members still gives new wire
   } finally { dispose(); root.remove(); }
 });
 
-check('team block: CLI-only nested rows stay rows and known CLI members join the helper run', () => {
+check('team rows: CLI subagents and helpers keep plain rows with no team block', () => {
   const root = document.createElement('div'); document.body.append(root);
   const cli: ToolUse = { id: 'cli', name: 'Agent', input: { description: 'Read tests', subagent_type: 'Explore' } };
   const [tools, setTools] = createSignal<ToolUse[]>([cli, { ...cli, id: 'nested', parent: 'cli' }]);
@@ -252,21 +240,19 @@ check('team block: CLI-only nested rows stay rows and known CLI members join the
     equal(root.querySelector('.team'), null); equal(root.querySelectorAll('.agents .agent').length, 2);
     ok(root.querySelector('[data-parent=cli]'));
     setTools([cli, teamFixture().tools![0]!]);
-    equal(root.querySelectorAll('.team-member').length, 2);
-    // The table column may name the vendor, but a CLI kind is never shown as a model, and no model line (with its effort) is invented.
-    const named = root.querySelector('[data-call=cli] .team-model')?.textContent ?? '';
-    ok(!named.includes('Explore') && !named.includes('·'), `a CLI kind is not a known model (${named})`);
-    equal(root.querySelectorAll('.agents .agent').length, 0);
+    equal(root.querySelector('.team'), null); equal(root.querySelectorAll('.agents .agent').length, 2);
   } finally { dispose(); root.remove(); }
 });
 check('team block: a CLI subagent names the model Faber set for its role', () => {
   const root = document.createElement('div'); document.body.append(root);
   const cli: ToolUse = { id: 'cli', name: 'Agent', input: { description: 'Read tests', subagent_type: 'Explore' }, runsOn: { model: 'claude-haiku-5-5', effort: 'medium' } };
-  const dispose = render(() => createComponent(Thread, { messages: [{ ...teamFixture(), tools: [cli, teamFixture().tools![0]!] }], from: 0, conversationId: 'team', options: [], onBranch: () => {} }), root);
+  const message = { ...teamFixture(), tools: [cli, teamFixture().tools![0]!] };
+  const dispose = render(() => createComponent(Team, { members: members(message), streaming: true, conversationId: 'team', messageId: message.id }), root);
   try {
     equal(root.querySelector('[data-call=cli] .team-model')!.textContent, 'Haiku 5.5 · Medium');
   } finally { dispose(); root.remove(); }
 });
+
 check('team block: second and third ink contrast on darkest and lightest card surfaces', async () => {
   const luminance = (color: string) => {
     const channels = color.match(/[\d.]+/g)!.map(Number);
@@ -715,7 +701,7 @@ check('team block: lead facts have middle dots and the sentence uses the stronge
   } finally { dispose(); root.remove(); restore(); }
 });
 
-check('team block: conversations the reply started sit in the block, stay under the fold and leave their step rows', () => {
+check('team rows: conversations the reply started keep one row each and leave their step rows', () => {
   useLanguage('en');
   const root = document.createElement('div');
   document.body.append(root);
@@ -726,11 +712,11 @@ check('team block: conversations the reply started sit in the block, stay under 
   const dispose = render(() => createComponent(Thread, { messages: [message], from: 0, conversationId: 'lead', options: [], onBranch: () => {}, get conversations() { return [child()]; }, onOpenChild: (c) => { opened = c.id; } }), root);
   try {
     const cards = () => [...root.querySelectorAll<HTMLButtonElement>('.child-conversation')];
-    equal(cards().length, 1, 'one card for the conversation, not one in the block and one under its step');
-    ok(cards()[0]!.closest('.team > .team-started'), 'the card sits in the team block');
+    equal(cards().length, 1, 'one row for the conversation, not one after the steps and one under its step');
+    ok(cards()[0]!.closest('.team-started'), 'the row sits after the steps');
+    equal(root.querySelector('.team'), null, 'no team block until the agent asks for one');
     equal(root.querySelector('.team-started')!.getAttribute('aria-label'), t('team.conversations'));
     ok(cards()[0]!.textContent!.includes('Part A') && cards()[0]!.textContent!.includes('Working'));
-    equal(root.querySelector('.team-fold')?.getAttribute('aria-expanded'), 'false', 'the helpers ended and folded while the conversation still works');
     setChild({ ...child(), childState: 'done' });
     ok(cards()[0]!.textContent!.includes('Done'));
     cards()[0]!.click();
@@ -740,7 +726,7 @@ check('team block: conversations the reply started sit in the block, stay under 
   } finally { dispose(); root.remove(); }
 });
 
-check('team block: a reply that only started conversations draws its team, counts it and keeps one card each', () => {
+check('team rows: a reply that only started conversations keeps one row each and draws no diagram', () => {
   useLanguage('en');
   const root = document.createElement('div');
   document.body.append(root);
@@ -753,20 +739,14 @@ check('team block: a reply that only started conversations draws its team, count
   const dispose = render(() => createComponent(Thread, { messages: [message], from: 0, conversationId: 'lead', options: [], onBranch: () => {}, get conversations() { return children(); }, onOpenChild: (c) => { opened = c.id; } }), root);
   try {
     const cards = () => [...root.querySelectorAll<HTMLButtonElement>('.child-conversation')];
-    ok(root.querySelector('.team'), 'no helper ran, and the reply still shows its team');
-    equal(root.querySelectorAll('.team').length, 1);
-    equal(root.querySelector('.team-head > span')!.textContent, t('team.label'));
-    equal(root.querySelector('.team-count')!.textContent, `${t('team.working', { n: 1 })} · ${t('team.waiting', { n: 1 })}`);
-    equal(root.querySelector('.team-lead-sentence')!.textContent, t('team.handed', { n: 2 }));
-    equal(root.querySelectorAll('.team-segments i').length, 2);
-    equal(cards().length, 2, 'one card each: in the block, not under the start steps too');
-    ok(cards().every((card) => card.closest('.team > .team-started')), 'the cards sit in the team block');
+    equal(root.querySelector('.team'), null, 'no diagram unless the agent draws it');
+    equal(cards().length, 2, 'one row each, not under the start steps too');
+    ok(cards().every((card) => card.closest('.team-started')), 'the rows sit after the steps');
     ok(root.querySelector('.steps, .step'), 'the steps of the reply stay');
     setChildren([child('a', 'Part A', 'done'), child('b', 'Part B', 'done')]);
-    equal(root.querySelector('.team-count')!.textContent, t('team.done', { n: 2 }));
     cards()[1]!.click();
     equal(opened, 'b');
     setChildren([{ ...child('a', 'Part A', 'done'), startedBy: 'another-lead' }]);
-    equal(root.querySelector('.team'), null, 'a conversation another lead started makes no team here');
+    equal(cards().length, 0, 'a conversation another lead started has no row here');
   } finally { dispose(); root.remove(); }
 });

@@ -70,7 +70,7 @@ name. Auto aims to pick a model that does the task well, without waste and quick
   needed more, the conversation stays with that model. One usable model/effort profile needs no classifier. Otherwise,
   the native router runs while the person types, with up to 30 s for CLI startup and inference. Sending reuses a finished,
   still-matching draft verdict; a first message with none (pasted, sent at once, a brief nobody typed), in Chat or a project, asks on send and
-  waits up to 12 s. With no verdict a first message runs the table's row for its area's usual work (hard code, medium
+  waits at most 1 s. With no verdict a first message runs the table's row for its area's usual work (hard code, medium
   chat); a later one keeps its choice. Reusing an easy route preserves its eligibility for later drafts, even
   after an immediate send or a temporary single-profile limit; the displayed explanation is separate from that marker.
   Later sends only read finished verdicts. The first answer shows the chosen model and why. While the person types, the

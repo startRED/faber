@@ -429,6 +429,11 @@ fn check_words(words: &[String], depth: u8, proven: bool) -> bool {
     }
 }
 
+/// True when some command of the line is a check or a build: something that ends (`command_wait.rs`).
+pub fn ends_by_itself(line: &str) -> bool {
+    is_check_line(line, 0)
+}
+
 /// True when some command of the line runs a verification (see `runs_check`).
 fn is_check_line(line: &str, depth: u8) -> bool {
     segments(line).is_some_and(|all| all.iter().any(|words| runs_check(words, depth)))
@@ -648,34 +653,7 @@ mod tests {
     }
 
     fn tool(name: &str, input: Value, ok: Option<bool>) -> ToolUse {
-        ToolUse {
-            id: format!("t{name}{input}"),
-            name: name.into(),
-            input,
-            ok,
-            output: None,
-            verify_checks: None,
-            failure_tail: None,
-            exit_code: None,
-            declined: false,
-            interrupted: false,
-            parent: None,
-            sign: None,
-            facts: None,
-            told: vec![],
-            team: None,
-            runs_on: None,
-            words: vec![],
-            words_cut: false,
-            words_chars: None,
-            at: None,
-            transcript: None,
-            detail: None,
-            change: None,
-            check: false,
-            started: None,
-            ended: None,
-        }
+        ToolUse { id: format!("t{name}{input}"), name: name.into(), input, ok, told: vec![], words: vec![], ..Default::default() }
     }
 
     fn bash(command: &str, ok: bool) -> ToolUse {

@@ -121,7 +121,7 @@ impl Core {
         else {
             return;
         };
-        let seen = self.convs.get(conv).map(|c| c.messages.as_slice()).unwrap_or_default();
+        let seen = self.convs.get(conv).map(|c| &c.messages[..]).unwrap_or_default();
         // land.mjs prints only the number: its address is the one this conversation follows or followed, or one its own
         // `gh pr create` printed. An address any other step showed (a file read, a page) proves nothing.
         let opened = |t: &&ToolUse| t.ok == Some(true) && nudge::command(t).and_then(follow::kind) == Some(Kind::Opens);
@@ -161,7 +161,7 @@ impl Core {
 
     /// Puts a follow under a reply, saves, and tells the screen about both replies.
     fn place_follow(&mut self, conv: &str, from: Option<String>, to: &str, follow: Follow) {
-        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == to)) {
+        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == to)) {
             m.follow = Some(follow);
         }
         self.save(conv);
@@ -248,7 +248,7 @@ impl Core {
     fn idle(&self, conv: &str) -> bool {
         let running = self.live.get(conv).is_some_and(|l| l.turn.is_some());
         let c = self.convs.get(conv);
-        !running && c.is_some_and(|c| c.queued.is_empty() && c.messages.last().is_none_or(|m| m.status != Some(Status::Streaming)))
+        !running && c.is_some_and(|c| !c.queue_waits() && c.messages.last().is_none_or(|m| m.status != Some(Status::Streaming)))
     }
 
     fn read_pr(&mut self, conv: &str, read: Result<Look, &'static str>) {

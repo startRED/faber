@@ -13,12 +13,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 fn words() -> Words {
-    Words { you: "You".into(), auto: "Auto".into(), attachments: "Attachments".into(), files: "Files changed".into() }
+    Words {
+        you: "You".into(),
+        auto: "Auto".into(),
+        attachments: "Attachments".into(),
+        files: "Files changed".into(),
+        view: "View: {name}".into(),
+    }
 }
 
 fn conversation(text: String) -> Conversation {
     let mut conversation: Conversation = serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
-    conversation.messages = vec![Message::new("answer".into(), Role::Assistant, text, 2)];
+    conversation.messages = vec![Message::new("answer".into(), Role::Assistant, text, 2)].into();
     conversation.piece_values.clear();
     conversation
 }
@@ -155,4 +161,21 @@ fn conversation_export_piece_snapshots_respect_the_utf16_final_answer_boundary()
     assert_eq!(snapshot["piece"]["title"], json!("Final"));
     assert_eq!(snapshot["piece"]["items"], json!(["Read <this>"]));
     assert_eq!(snapshot["value"], json!([true]));
+}
+
+#[test]
+fn a_reply_that_is_only_a_drawing_leaves_its_title() {
+    let conversation = serde_json::from_value(serde_json::json!({
+        "id":"c", "title":"Views", "area":"chat", "createdAt":1, "updatedAt":1, "messages":[{
+            "id":"m", "role":"assistant", "text":"", "at":1, "status":"done", "tools":[
+                {"id":"1", "name":"ShowView", "input":{"id":"a","title":"Plan"}, "ok":true},
+                {"id":"2", "name":"ShowView", "input":{"id":"a","title":"Final <plan>"}, "ok":true},
+                {"id":"3", "name":"ShowView", "input":{"id":"b","title":"Gone"}, "ok":true},
+                {"id":"4", "name":"ShowView", "input":{"id":"b","remove":true}, "ok":true},
+                {"id":"5", "name":"ShowView", "input":{"id":"c","title":"Refused"}, "ok":false}]}]
+    }))
+    .unwrap();
+    let text = faber_engine::export::markdown(&conversation, &words(), &chrono::Utc, &Paths::new("", "", true)).unwrap();
+    assert!(text.trim_end().ends_with("View: Final &lt;plan&gt;"), "{text}");
+    assert!(!text.contains("Gone") && !text.contains("Refused"));
 }

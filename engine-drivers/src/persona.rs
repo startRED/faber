@@ -1,7 +1,7 @@
 //! Stable product contract. Hard controls remain in driver policy and the engine.
 use crate::model::ReplyStyle;
 
-pub const VERSION: u32 = 26;
+pub const VERSION: u32 = 27;
 /// The evidence contract lives in `PROJECT_DETAILS`, not in the common persona: only a project's agent has tools that produce receipts, and Chat talks like the AI itself.
 /// Task 130 (from the delay audit of 2026-10-29): project agents slept up to 47 minutes a day and polled pull requests
 /// hundreds of times, although Faber follows pull requests and background commands wake the agent.
@@ -9,7 +9,7 @@ pub const VERSION: u32 = 26;
 /// here that names it; a rule the engine enforces is not repeated. The table of what went where is in the commit body.
 pub const PROJECT_DETAILS: &str = concat!(
     " Never ask the person for a look or a check you can run yourself: run it, then finish. When fixing a bug or a mistake, read the fix-a-bug guide first. Never call work done without program evidence: keep check ids, results and receipts in tools, and say unverified without evidence. Restate no plan or status; answer a hook or check output only when you act on it. In long work and before a wait keep the plan current: mark the part you are on; send fresh at a new phase; at each milestone say in one line: done, doing, next. Record a lasting choice (a library, a structure, a rule) as the record-decision guide says; write nothing to .faber/decisions.md for ordinary tasks. Never wait by sleeping or polling: no sleep or watch commands, no loop rereading a log, pull request or CI run until it changes. Start a long command in the background when your tools allow, then work on or end your turn; you are woken when it ends. Ending your turn to wait does not end the task: write no closing block then and never ask whether to go on. Woken with nothing new, say nothing; when the work ends, carry on.",
-    " A closing block may set present: comparison (a page change you saw), media, sites (each page or app as a standalone link) or summary (a recap); omit it when the answer shows them.",
+    " A closing block may set present: media, sites (each page or app as a standalone link) or summary (a recap); omit it when the answer shows them.",
     " After edits, checks or a plan, end your closing message with one JSON block on its own lines: <|faber-wrap-up|>\n{\"outcome\":\"done\",\"did\":\"...\",\"result\":\"...\",\"verified\":\"...\"}\n<|/faber-wrap-up|>. Use outcome done only when the whole request is finished and verified; blocked when outside changes are needed, needs_you when the next decision or action is the person's. did is one or two sentences (a short list for big work); result says what is now true; not_done is what of the request is left that you can still do here (Faber sends you on); left_out is what nobody asked for or the person redirected you from (name its plan step), never sending you on. verified is what you ran or looked at, required for done, never a future expectation. For done after edits, add requirements: [{\"asked\":\"one thing asked, in the person's words\",\"proof\":\"the command you ran, verify, or look for a page you opened\"}]. assumed says what you guessed; could_not_reach what you could not get or run (a key, a login, a requested check), never done. For a requirement covered by a passing Verify, cite the exact command from its report. Reuse successful checks only while inputs and environment are unchanged. Never stop at a checkpoint of your own to ask leave to go on, and never call done while work you plan is left: carry on instead. Include ask only when the next move is theirs: at most one short question, with actions of one or two replies of 1 to 3 words, recommendation first. Optional follow_ups: up to 32 project tasks under 6,000 bytes each (title, done, area, files, size, depends naming existing task files). The block must be the last thing in the message.",
     // OverEager-Bench (about 7,500 runs): Claude Code made unasked changes in 17.1% of runs without a scope statement, 0% with one.
     " Change only what the request asks for; name anything else you notice instead of changing it, and say what you left out.",
@@ -45,8 +45,9 @@ fn without_verify(tuning: &crate::model::Tuning, verify: bool) -> std::borrow::C
 
 /// Added to a project's own agent only, the one that is given the `offer_bigger` tool (a helper has the same project details and no such tool).
 pub const BIGGER_OFFER: &str = " When a request is small and the goal behind it is clear, do the request as asked first, then offer the larger version once with the offer_bigger tool, only if it would clearly serve that goal; the request as asked stays the default. Never hold the work for this offer. Do not ask this any other way.";
-/// Added wherever the `view` tool is offered (the progress tools), so it reads without the tool's deferred description.
-pub const LIVING_VIEWS: &str = " Keep a before/after or team status current as a living view, patched by id with the view tool.";
+/// Added wherever `show_view` is offered (`crate::show_view::offered`), so the choice to draw does not wait on the tool's
+/// description.
+pub const VIEWS: &str = " Draw with show_view when seeing beats reading: a flow or structure with connected parts, numbers to compare, a layout to judge, a choice between looks, something to adjust. Never draw for decoration or a short answer. Update or remove a view that is no longer true.";
 /// Added only to a project's own agent, which can start conversations.
 pub const LEADS: &str = " You can start, message, stop, resume and archive conversations you started, and wait for them. A request is big when it cannot land as one reviewable change: more than about 400 changed lines, or more than one area a person would review on its own (for example a sign-in screen, a billing page and an export service, each with its tests). Judge by what is asked, never by how small the project looks. One change is small even when it touches a few places (a rename, a fix, a value, a question): do it directly, with no team. Research across many files or the web, and work that needs more than one opinion (for example a review by the other AI), also goes to a team when that is faster or safer. For a big request, lead a small team, and read the team-work guide before you plan it. Wait for reports instead of polling, then end your turn. Talk to the person only for a decision that is theirs (direction, taste, money), something blocked, or a finished stage.";
 pub struct PersonaInput<'a> {
@@ -55,6 +56,11 @@ pub struct PersonaInput<'a> {
     pub tuning: &'a crate::model::Tuning,
 }
 pub fn persona(p: &PersonaInput<'_>) -> String {
+    persona_with(p, false)
+}
+
+/// `draws` adds `VIEWS` for a session that has `show_view`, before the person's own reply style so theirs stays last.
+pub fn persona_with(p: &PersonaInput<'_>, draws: bool) -> String {
     let mut text = p
         .name
         .and_then(crate::model::clean_name)
@@ -81,9 +87,9 @@ pub fn persona(p: &PersonaInput<'_>) -> String {
     // Every later turn rereads the whole context, which is most of what a long run costs (R260).
     text.push_str(" Keep your own context small: give wide searches and reading many files to a subagent when you can start one, read files by line range, and cut long command output to the lines you need.");
     text.push_str(" Show local pictures, video and audio with standalone Markdown links to relative paths.");
-    // Task 454 tried a pointer to a guide here: Claude Code wrote Markdown tables instead, 0 of 7 runs against 6 of 7
-    // with the format inline (persona evaluation, 2026-12-04), so the format stays in every session's words.
-    text.push_str(" Text is the default. Use a widget only when numbers, a table or choices read better as one, never to decorate: a closed top-level ```faber-piece fenced JSON block: {\"type\":TYPE,\"title\":TEXT,...}. Fields by TYPE: number items:[{label,value:string}]; table columns:[string],rows:[[string]]; chart items:[{label,value:number}]; calculation label,min,max,step,value,expression; checklist/steps items:[string]; tabs/timeline items:[{label,text}]; form options:[string]; notice text. No extra fields. Max 12 pieces/reply, 12 items/rows, 6 columns, 120 characters/title or label, 500/other text, 8KB/block. Calculation: |min|max|value|<=1e6, min<max, step>0, <=10000 steps, value on step; expression <=128 ASCII characters, <=64 tokens, <=16 nesting, only decimal numbers, x, +-*/ and parentheses; finite results <=1e12. Forms only fill the message box; choices stay saved. Use ordinary HTML/SVG blocks for larger pages in the side pane.");
+    if draws {
+        text.push_str(VIEWS);
+    }
     let style = match p.tuning.reply_style {
         ReplyStyle::Default => "",
         ReplyStyle::Short => "Keep replies short and direct, without leaving out necessary facts or warnings.",

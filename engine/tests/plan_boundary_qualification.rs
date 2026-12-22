@@ -79,7 +79,11 @@ fn size_boundary_qualification_native_notifications_do_not_qualify_as_universal_
     let mut state = CodexTurnState::default();
     let events: Vec<_> = rows.iter().filter(|e| !e.input).flat_map(|e| parse_codex_notification(&e.msg, &mut state)).collect();
     let id = started.msg["params"]["item"]["id"].as_str().unwrap();
-    assert!(events.iter().any(|e| matches!(e, EngineEvent::ToolResult { id: result, ok: true, .. } if result == id)));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, EngineEvent::ToolResult(faber_engine::events::ToolResult { id: result, ok: true, .. }) if result == id))
+    );
     assert!(!events.iter().any(|e| matches!(e, EngineEvent::Permission { .. })));
 
     let rows = support::fixture("claude", "queued-midturn");
@@ -93,7 +97,11 @@ fn size_boundary_qualification_native_notifications_do_not_qualify_as_universal_
             _ => None,
         })
         .unwrap();
-    assert!(events.iter().any(|e| matches!(e, EngineEvent::ToolResult { id: result, ok: true, .. } if result == id)));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, EngineEvent::ToolResult(faber_engine::events::ToolResult { id: result, ok: true, .. }) if result == id))
+    );
     assert!(!events.iter().any(|e| matches!(e, EngineEvent::Permission { .. })));
 }
 

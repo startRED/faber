@@ -430,7 +430,7 @@ export function Sidebar(props: Props) {
             label: t(row.c.pinnedAt === undefined ? 'menu.pin' : 'menu.unpin'),
             run: () => void mutate(opt.pinned(row.c.id, row.c.pinnedAt === undefined), () => api.pin(row.c.id, row.c.pinnedAt === undefined)).catch((err) => props.onError?.(err)),
           }] : []),
-          { id: 'export', key: 'e', label: t('menu.export'), run: () => void api.exportConversation(row.c.id, { you: t('export.you'), auto: t('model.auto'), attachments: t('export.attachments'), files: t('export.files') }).catch((err) => props.onError?.(err)) },
+          { id: 'export', key: 'e', label: t('menu.export'), run: () => void api.exportConversation(row.c.id, { you: t('export.you'), auto: t('model.auto'), attachments: t('export.attachments'), files: t('export.files'), view: t('view.copied', { name: '{name}' }) }).catch((err) => props.onError?.(err)) },
           ...(row.c.area === 'chat' ? [
             { id: 'move-group', key: 'g', label: t('menu.moveToGroup'), disabled: groups().filter((g) => g.id !== membership(row.c.id)?.id).length === 0, run: () => setMoving(row.c.id) },
             ...(membership(row.c.id) ? [{ id: 'ungroup', key: 'u', label: t('menu.removeFromGroup'), run: () => changeGroup(mutate(opt.movedToGroup(row.c.id), () => api.moveChatToGroup(row.c.id))) }] : []),

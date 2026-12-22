@@ -386,7 +386,7 @@ fn carried(thread: &[Aside]) -> String {
 }
 
 /// Faber's record of the conversation, the reply under way included, its end kept when it is long.
-pub fn record(messages: &[Message]) -> String {
+pub fn record(messages: &[crate::messages::Shared]) -> String {
     let all = crate::handover::transcript(messages);
     let count = all.chars().count();
     let kept: String = all.chars().skip(count.saturating_sub(RECORD_LIMIT)).collect();

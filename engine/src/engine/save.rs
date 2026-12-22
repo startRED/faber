@@ -1,11 +1,21 @@
-//! Only explicit engine entries and the transcript timer defer writes; direct Core locks stay synchronous.
+//! Nothing here writes while the engine's lock is held, but a save that has to be acknowledged (`try_save`). An engine
+//! entry (`Engine::with`) and the transcript timer write what they changed right after they let go of it. Everything else
+//! that takes the lock by itself, a CLI's event or a timer, leaves a snapshot to a writer behind it (`save_behind`): those
+//! used to write a whole conversation under the lock, up to 9 seconds with every click waiting (2026-12-21).
 use super::*;
 use crate::store::Fault;
 use std::sync::Condvar;
 
+/// How long a save that nobody waits for may wait for the next one.
+const BEHIND: Duration = Duration::from_millis(100);
+
 #[derive(Default)]
 pub(super) struct Saves {
     pub(super) deferred: Option<Mutex<Vec<Requested>>>,
+    /// This entry reads the files it saves, so its saves are done when they return.
+    pub(super) at_once: bool,
+    /// A writer is on its way for what `save_behind` left.
+    behind: Arc<std::sync::atomic::AtomicBool>,
     pub(super) flights: Arc<Flights>,
     pub(super) pending: Mutex<HashMap<String, u64>>,
     pub(super) completed: Mutex<HashMap<String, (u64, bool)>>,
@@ -43,7 +53,22 @@ struct Finished {
     result: Result<(), Fault>,
 }
 
+/// A write off the lock that `Flights::wait` waits for, until it is dropped.
+pub(super) struct Flight(Arc<Flights>);
+
+impl Drop for Flight {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap_or_else(|e| e.into_inner()).0 -= 1;
+        self.0.done.notify_all();
+    }
+}
+
 impl Flights {
+    pub(super) fn begin(self: &Arc<Self>) -> Flight {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).0 += 1;
+        Flight(self.clone())
+    }
+
     pub(super) fn wait(&self) {
         let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         drop(self.done.wait_while(state, |s| s.0 != 0).unwrap_or_else(|e| e.into_inner()));
@@ -131,6 +156,38 @@ impl Core {
         // Register before releasing Core: shutdown also sees batches waiting for a blocking-pool worker.
         self.saves.flights.state.lock().unwrap_or_else(|e| e.into_inner()).0 += 1;
         Batch { store: self.store.clone(), flights: self.saves.flights.clone(), current: None, started: false, writing: false }
+    }
+
+    /// Leaves the conversation as it is now to be written in a moment, away from the lock. Not when the caller needs the
+    /// file, nor while Faber closes.
+    pub(super) fn save_behind(&self, id: &str) -> bool {
+        use std::sync::atomic::Ordering::{AcqRel, Release};
+        if self.saves.at_once || self.closing {
+            return false;
+        }
+        let Some(snapshot) = self.saved_conversation(id, Store::prepare_snapshot) else { return false };
+        let patient = !self.save_failed.lock().unwrap_or_else(|e| e.into_inner()).contains(id);
+        let generation = self.store.next_generation(id);
+        self.saves.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), generation);
+        let pending = Pending { id: id.to_string(), generation, snapshot, patient };
+        self.saves.flights.queue.lock().unwrap_or_else(|e| e.into_inner()).pending.insert(id.to_string(), pending);
+        if self.saves.behind.swap(true, AcqRel) {
+            return true;
+        }
+        self.saves.flights.state.lock().unwrap_or_else(|e| e.into_inner()).0 += 1;
+        let batch = Batch { store: self.store.clone(), flights: self.saves.flights.clone(), current: None, started: false, writing: false };
+        let (me, behind) = (self.me.clone(), self.saves.behind.clone());
+        // The wait is on its own thread too: `shutdown` waits for this batch, maybe on the only thread that runs timers.
+        self.opts.runtime.spawn_blocking(move || {
+            // Events come in bursts: one write for each burst.
+            std::thread::sleep(BEHIND);
+            behind.store(false, Release);
+            batch.write();
+            if let Some(core) = me.upgrade() {
+                core.lock().unwrap_or_else(|e| e.into_inner()).finish_saves();
+            }
+        });
+        true
     }
 
     pub(super) fn finish_saves(&mut self) {
@@ -548,6 +605,8 @@ mod tests {
             c.convs.insert("save-check".into(), conversation());
             c.save("save-check");
         }
+        let flights = engine.with(|c| c.saves.flights.clone());
+        flights.wait();
         assert!(Store::new(data.as_path()).get("save-check").is_some());
         engine.shutdown();
     }
@@ -917,7 +976,7 @@ mod tests {
             let cpu_inline = system.process(pid).unwrap().accumulated_cpu_time();
             let memory_inline = system.process(pid).unwrap().memory();
             let started = std::time::Instant::now();
-            let (batch, after, bytes, capacity) = {
+            let (batch, after) = {
                 let mut c = engine.core.lock().unwrap();
                 c.finish_saves();
                 c.saves.deferred = Some(Mutex::new(Vec::new()));
@@ -925,16 +984,14 @@ mod tests {
                 c.save("save-check");
                 let batch = c.take_saves();
                 let hold = started.elapsed();
-                let queue = c.saves.flights.queue.lock().unwrap();
-                let bytes = &queue.pending["save-check"].snapshot.bytes;
-                (batch, hold, bytes.len(), bytes.capacity())
+                (batch, hold)
             };
             batch.write();
             let total = started.elapsed();
             system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
             let process = system.process(pid).unwrap();
             eprintln!(
-                "{mb} MB: lock before {before:?}, lock after {after:?}, total after {total:?}; snapshot {bytes} bytes / {capacity} capacity; CPU inline {} ms, deferred {} ms; resident before {memory_inline}, after {} bytes",
+                "{mb} MB: lock before {before:?}, lock after {after:?}, total after {total:?}; CPU inline {} ms, deferred {} ms; resident before {memory_inline}, after {} bytes",
                 cpu_inline - cpu_before,
                 process.accumulated_cpu_time() - cpu_inline,
                 process.memory()

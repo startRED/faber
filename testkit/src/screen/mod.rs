@@ -16,7 +16,6 @@ pub mod first_run;
 pub mod helper_both;
 pub mod homes;
 pub mod killed;
-mod living_views;
 mod local_media;
 pub mod long_session;
 pub mod mcp_servers;
@@ -35,6 +34,7 @@ pub mod sentinel;
 pub mod settings;
 pub mod setup;
 pub mod shell;
+mod show_view;
 pub mod streaming;
 #[cfg(windows)]
 pub mod terminal;
@@ -73,6 +73,7 @@ pub fn all() -> Vec<Scenario> {
         .chain(performance::scenarios())
         .chain(approve_plan::scenarios())
         .chain(plan_map::scenarios())
+        .chain(show_view::scenarios())
         .chain(projects::scenarios())
         .chain(shell::scenarios())
         .chain(review::scenarios())
@@ -95,7 +96,7 @@ pub fn all() -> Vec<Scenario> {
         .chain(sentinel::scenarios());
     #[cfg(windows)]
     let all = all.chain(terminal::scenarios());
-    let all = all.chain(visual_network::scenarios()).chain([local_media::scenario(), reply_media::scenario(), living_views::scenario()]);
+    let all = all.chain(visual_network::scenarios()).chain([local_media::scenario(), reply_media::scenario()]);
     #[cfg(windows)]
     let all = all.chain(browser_pane::scenarios());
     #[cfg(windows)]

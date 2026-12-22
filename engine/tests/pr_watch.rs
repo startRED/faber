@@ -5,7 +5,7 @@ use crate::support;
 
 use faber_engine::cli::Cli;
 use faber_engine::events::EngineEvent;
-use faber_engine::model::{Area, FollowState, Message, RunState, Status, Vendor};
+use faber_engine::model::{Area, FollowState, RunState, Status, Vendor};
 use faber_engine::proc::Spawner;
 use faber_engine::project::remote::{Ci, CiState, Failure, Look, PrState};
 use faber_engine::router::Choice;
@@ -67,8 +67,13 @@ fn done() -> Value {
     json!({ "type": "result", "subtype": "success", "is_error": false, "total_cost_usd": 0.0, "usage": {} })
 }
 
-async fn until(engine: &Engine, id: &str, what: &str, ok: impl Fn(&[Message]) -> bool) -> Vec<Message> {
-    let mut messages = vec![];
+async fn until(
+    engine: &Engine,
+    id: &str,
+    what: &str,
+    ok: impl Fn(&[faber_engine::messages::Shared]) -> bool,
+) -> faber_engine::messages::Messages {
+    let mut messages = faber_engine::messages::Messages::new();
     support::until(what, || {
         messages = engine.open(id).unwrap().messages;
         ok(&messages)
@@ -77,7 +82,7 @@ async fn until(engine: &Engine, id: &str, what: &str, ok: impl Fn(&[Message]) ->
     messages
 }
 
-fn follow_of(messages: &[Message]) -> Option<&faber_engine::model::Follow> {
+fn follow_of(messages: &[faber_engine::messages::Shared]) -> Option<&faber_engine::model::Follow> {
     messages.iter().rev().find_map(|m| m.follow.as_ref())
 }
 

@@ -428,6 +428,7 @@ impl Delivery {
             .and_then(|text| text.server_identity.clone())
             .or_else(|| self.lease.as_ref().map(|lease| lease.server_identity.clone()))
             .or_else(|| self.servers.is_empty().then(|| "servers:none".into()))
+            .map(|catalog| crate::own_launch::joined(catalog, self.own.identity.as_deref()))
     }
     /// Per-thread role definitions never reach Chat or Faber internal requests.
     pub fn codex_agent_overrides(&self) -> Vec<(String, serde_json::Value)> {
@@ -1611,6 +1612,7 @@ impl Store {
                             .chain(server.args.iter().cloned())
                             .collect(),
                         env: server.env.clone(),
+                        remote: None,
                     });
                 }
             } else {

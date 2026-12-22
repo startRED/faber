@@ -216,7 +216,7 @@ impl Core {
             return Ok(());
         }
         let turn = self.live.get(conv).is_some_and(|l| l.turn.is_some());
-        if turn || c.compacting || !c.queued.is_empty() || c.messages.last().is_none_or(|m| m.status != Some(Status::Done)) {
+        if turn || c.compacting || c.queue_waits() || c.messages.last().is_none_or(|m| m.status != Some(Status::Done)) {
             return Err("error.compact.busy".into());
         }
         if let Err(error) = self.resume_compaction(conv) {
@@ -476,6 +476,7 @@ impl Core {
             choice,
             at: now(),
             sending: false,
+            held: false,
             wake: Some(Wake::of("wake.cleared")),
         });
         c.updated_at = now();
@@ -556,10 +557,15 @@ impl Core {
         let plan = self.compacts.remove(conv);
         let Some(c) = self.convs.get_mut(conv) else { return };
         c.compacting = false;
-        // No plan left: Stop took it (`interrupt`). Nothing goes out by itself after a Stop, as after a stopped turn.
+        // No plan left: Stop took it (`interrupt`). Nothing goes out by itself after a Stop, as after a stopped turn, but
+        // what the person sent since.
         let Some(plan) = plan else {
             c.updated_at = now();
+            let requested = c.send_after_stop.take();
             self.save(conv);
+            if let Some(requested) = requested {
+                let _ = self.send_queued(conv, &requested);
+            }
             self.list_changed();
             return;
         };
@@ -573,7 +579,7 @@ impl Core {
         // The turn that scheduled this compaction completed. If a racing goal reply was interrupted,
         // its status must not hold the plan. A reported failure still uses the ordinary queue rules.
         if can_continue {
-            self.drain_queued(conv, |c| c.queued.iter().position(|q| !wait::needs_send(q)));
+            self.drain_queued(conv, |c| c.queued.iter().position(|q| !q.held && !wait::needs_send(q)));
         } else {
             self.drain(conv);
         }
@@ -634,6 +640,7 @@ impl Core {
                 choice,
                 at: now(),
                 sending: false,
+                held: false,
                 wake: Some(Wake::of(why)),
             });
         }

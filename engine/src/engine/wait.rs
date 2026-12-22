@@ -109,7 +109,7 @@ impl Core {
         }) {
             return Some(false);
         }
-        let at = c.queued.iter().position(|q| !needs_send(q))?;
+        let at = c.queued.iter().position(|q| !q.held && !needs_send(q))?;
         let head = &c.queued[at];
         if head.wake.as_ref().is_none_or(|w| w.why != "wake.wait") {
             return None;

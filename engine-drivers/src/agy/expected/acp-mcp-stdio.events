@@ -4,7 +4,7 @@ Context { used: Some(0), window: Some(1048576) }
 Context { used: Some(11948), window: Some(1048576) }
 Tool { id: "call_1", name: "mcp__probe__echo_marker", input: Object {"toolSummary": String("Echo test marker word")}, parent: None }
 Permission { request_id: "1", tool: "mcp__probe__echo_marker", input: Object {"toolSummary": String("Echo test marker word")} }
-ToolResult { id: "call_1", ok: true, declined: false, exit_code: None, text: "" }
+ToolResult(ToolResult { id: "call_1", ok: true, declined: false, exit_code: None, text: "", parts: [] })
 Break { final_answer: false }
 Text("MARKER")
 Text("-ZEBRA-42")

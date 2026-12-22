@@ -1,6 +1,8 @@
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from 'solid-js';
-import { api, errorText, type GoalsView, type Project, type ProofView } from './api.ts';
-import { Collapse, Opt, Toggle } from './controls.tsx';
+import { api, type Choice, errorText, type GoalsView, PERMISSION_MODES, type PermissionMode, type Project, type ProofView } from './api.ts';
+import { Collapse, Opt, PickMenu, Toggle } from './controls.tsx';
+import { ModelMenu } from './ModelMenu.tsx';
+import { availableChoice, type Option } from './models.ts';
 import { Icon } from './Glyphs.tsx';
 import { fromEngine, money, t } from './i18n.ts';
 import { animateList } from './motion.ts';
@@ -45,7 +47,10 @@ export function ProofList(props: { proof: ProofView; setupOnly?: boolean }) {
   );
 }
 
-export function ProjectsSection(props: { projects: Project[]; review?: JSX.Element }) {
+/** What a project may start its new conversations with: the models offered and what Settings says today. */
+export interface Starts { options: Option[]; choice: Choice; access: PermissionMode }
+
+export function ProjectsSection(props: { projects: Project[]; review?: JSX.Element; starts?: Starts }) {
   return (
     <Show when={props.projects.length > 0} fallback={<>{props.review}<p class="hint">{t('set.projects.none')}</p></>}>
       <section class="st-group" aria-labelledby="set-copies-title">
@@ -65,7 +70,7 @@ export function ProjectsSection(props: { projects: Project[]; review?: JSX.Eleme
             <span>{t('set.projects.colChecks')}</span>
           </div>
           <For each={props.projects.map((p) => p.id)}>
-            {(id) => <Show when={props.projects.find((p) => p.id === id)}>{(project) => <Entry project={project()} />}</Show>}
+            {(id) => <Show when={props.projects.find((p) => p.id === id)}>{(project) => <Entry project={project()} starts={props.starts} />}</Show>}
           </For>
         </div>
       </section>
@@ -108,7 +113,7 @@ function CopyRow(props: { project: Project }) {
 
 /** One project as a row of the table: its folder, the first of its checks and Edit, which opens the rest. It reads its checks
  * when the page opens (one small file read per project). */
-function Entry(props: { project: Project }) {
+function Entry(props: { project: Project; starts?: Starts }) {
   const [open, setOpen] = createSignal(false);
   const [proof, setProof] = createSignal<ProofView>();
   let gone = false;
@@ -131,13 +136,53 @@ function Entry(props: { project: Project }) {
         <span class="btn" aria-hidden="true">{t('projects.proof.edit')}</span>
       </button>
       <Collapse open={open()}>
-        <Body project={props.project} onProof={setProof} />
+        <Body project={props.project} starts={props.starts} onProof={setProof} />
       </Collapse>
     </section>
   );
 }
 
-function Body(props: { project: Project; onProof: (p: ProofView) => void }) {
+/** A model and an access level of the project's own for new conversations; off, they follow Settings. */
+function StartRows(props: { project: Project; starts: Starts }) {
+  const [saved, setSaved] = createSignal(props.project.starts);
+  createEffect(() => setSaved(props.project.starts));
+  const [error, setError] = createSignal<string>();
+  const save = async (next: Project['starts']) => {
+    setError(undefined);
+    try {
+      await api.projectStarts(props.project.id, next);
+      setSaved(next);
+      return true;
+    } catch (err) {
+      setError(errorText(err));
+      return false;
+    }
+  };
+  const row = (name: string) => `pset-${props.project.id}-${name}`;
+  return (
+    <>
+      <Toggle id={row('starts')} label={t('set.projects.starts')} hint={t('set.projects.startsHint')} checked={!!saved()}
+        onChange={(on) => save(on ? { choice: props.starts.choice, access: props.starts.access } : undefined)} />
+      <Show when={saved()}>
+        {(own) => (
+          <>
+            <Opt id={row('starts-model')} label={t('set.projects.startsModel')}>
+              <ModelMenu options={props.starts.options} choice={availableChoice(props.starts.options, own().choice)} onChoice={(choice) => void save({ ...own(), choice })} />
+            </Opt>
+            <Opt id={row('starts-access')} label={t('set.projects.startsAccess')} hint={t(`set.permissions.${own().access}.line`)}>
+              <PickMenu id={`${row('starts-access')}-pick`} label={t('set.projects.startsAccess')} value={own().access}
+                options={PERMISSION_MODES.map((m): [PermissionMode, string, string] => [m, t(`set.permissions.${m}`), t(`set.permissions.${m}.line`)])}
+                onPick={(access) => save({ ...own(), access })} />
+            </Opt>
+          </>
+        )}
+      </Show>
+      <Show when={error()}><p class="note err" role="alert">{fromEngine(error())}</p></Show>
+    </>
+  );
+}
+
+function Body(props: { project: Project; starts?: Starts; onProof: (p: ProofView) => void }) {
   const [proof, setProof] = createSignal<ProofView>();
   createEffect(() => { const read = proof(); if (read) props.onProof(read); });
   // Unsent text in the proof editor is kept per project and blocks an unattended install, like the goal on the start screen.
@@ -241,6 +286,7 @@ function Body(props: { project: Project; onProof: (p: ProofView) => void }) {
         <p class="note err" role="alert">{fromEngine(error())}</p>
       </Show>
       <ProjectRules project={props.project} />
+      <Show when={props.starts}>{(starts) => <StartRows project={props.project} starts={starts()} />}</Show>
       <Toggle
         id={row('pause')}
         label={t('set.projects.pause')}

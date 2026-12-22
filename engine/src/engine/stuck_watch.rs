@@ -73,7 +73,7 @@ impl Core {
         let now = self.secs();
         let Some(watched) = self.watched.get_mut(conv) else { return };
         let Some(tools) =
-            self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == watched.turn)).and_then(|m| m.tools.as_mut())
+            self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == watched.turn)).and_then(|m| m.tools.as_mut())
         else {
             return;
         };
@@ -110,7 +110,7 @@ impl Core {
             return self.unwatch(conv);
         }
         let Some(watched) = self.watched.get_mut(conv) else { return };
-        let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == watched.turn)) else { return };
+        let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == watched.turn)) else { return };
         let questions = m.permissions.as_deref().unwrap_or_default();
         let tools = m.tools.as_deref().unwrap_or_default();
         // The step a question is about is the open step it names (`asks_about`); one of the main agent's own steps belongs to
@@ -167,7 +167,7 @@ impl Core {
             .and_then(Child::main_sign)
             .map(|sign| Stall { kind: if sign == Sign::Failing { StallKind::Failing } else { StallKind::Repeat }, minutes: None });
         let stall = own.or_else(|| self.quiet_for(conv, &turn).map(|minutes| Stall { kind: StallKind::Quiet, minutes: Some(minutes) }));
-        let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == turn)) else { return false };
+        let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == turn)) else { return false };
         if m.stall == stall {
             return false;
         }
@@ -183,7 +183,7 @@ impl Core {
     pub(super) fn unwatch(&mut self, conv: &str) {
         let turn = self.watched.remove(conv).map(|w| w.turn).or_else(|| self.live.get(conv).and_then(|l| l.turn.clone()));
         let Some(turn) = turn else { return };
-        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == turn)) {
+        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == turn)) {
             m.tools.iter_mut().flatten().for_each(|t| t.sign = None);
             m.stall = None;
         }
@@ -234,28 +234,10 @@ mod tests {
             name: name.into(),
             input: line.clone(),
             ok,
-            output: None,
-            verify_checks: None,
-            failure_tail: None,
-            exit_code: None,
-            declined: false,
-            interrupted: false,
             parent: Some("call".into()),
-            sign: None,
-            facts: None,
             told: vec![],
-            team: None,
-            runs_on: None,
             words: vec![],
-            words_cut: false,
-            words_chars: None,
-            at: None,
-            transcript: None,
-            detail: None,
-            change: None,
-            check: false,
-            started: None,
-            ended: None,
+            ..Default::default()
         };
         let ask = |tool: &str, input: serde_json::Value| Permission {
             request_id: "0".into(),

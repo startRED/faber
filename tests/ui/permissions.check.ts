@@ -1,6 +1,7 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
 import { Asks } from '../../ui/Ask.tsx';
+import { visible } from '../../ui/PermissionDetails.tsx';
 import { check, equal, ok } from './check.ts';
 import { t } from '../../ui/i18n.ts';
 
@@ -151,4 +152,16 @@ check('permission cards: a retry without the sandbox says so and never offers to
       equal([...root.querySelectorAll('.permission-actions button')].some((b) => b.textContent === t('ask.always')), !marked);
     } finally { dispose(); root.remove(); }
   }
+});
+
+check('permission cards: more permissions and a server\'s own question never offer to always allow, and hidden characters show in a question', () => {
+  for (const tool of ['permissions', 'mcp__files__elicitation', 'Edit']) {
+    const root = document.createElement('div'); document.body.append(root);
+    const dispose = render(() => createComponent(Asks, { conversationId:'c', turnId:'t', permissions:[{requestId:'r',tool,input:{message:'Go on?',file_path:'C:\\repo\\.claude\\settings.json'}}] }), root);
+    try {
+      ok(![...root.querySelectorAll('.permission-actions button')].some((b) => b.textContent === t('ask.always')), tool);
+    } finally { dispose(); root.remove(); }
+  }
+  equal(visible('Delete\u202E all'), 'Delete<U+202E> all');
+  equal(visible('Ready \u26A0\uFE0F \u{1F468}\u200D\u{1F4BB}'), 'Ready \u26A0\uFE0F \u{1F468}\u200D\u{1F4BB}', 'an emoji made of several parts is one emoji');
 });

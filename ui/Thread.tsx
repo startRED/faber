@@ -1,5 +1,5 @@
 import { FaberActs } from './FaberAct.tsx';
-import { createEffect, createMemo, createResource, createSignal, createUniqueId, For, Index, Match, on, onCleanup, Show, Switch, type Accessor, type JSX } from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, Index, Match, on, onCleanup, Show, Switch, useContext, type Accessor, type JSX } from 'solid-js';
 import {
   api,
   errorText,
@@ -21,6 +21,7 @@ import { copyItem, openBesideItem, openMenu } from './contextmenu.ts';
 import { keep, kept, recoverQueuedDraft, release, useDraft } from './unsent.ts';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { ActorMark, StateGlyph, ToolGlyph, stateKind, toolKind } from './icons/kinds.tsx';
+import { ResultParts } from './Parts.tsx';
 import { QuotaCard } from './QuotaCard.tsx';
 import { SignInCard } from './SignInCard.tsx';
 import { StallNote } from './StallNote.tsx';
@@ -30,7 +31,8 @@ import { closingBlocker, ReplyChecks, ReplyWait } from './ReplyCards.tsx';
 import { PlanList, PlanNotice, WrapUpBox } from './Plan.tsx';
 import { LessonUnder, useLearn } from './Lesson.tsx';
 import { PlanMap, type PlanComparison } from './PlanMap.tsx';
-import { LivingViews, withoutViews } from './LivingViews.tsx';
+import { Asking, ShowViewPlace, Views } from './ShowView.tsx';
+import { foldViews, sameViews, viewTitles, withoutOldViews } from './view-places.ts';
 import { PlanBeforeAfter } from './PlanBeforeAfter.tsx';
 import { Rewind } from './Rewind.tsx';
 import { AnswerChanges } from './AnswerChanges.tsx';
@@ -58,7 +60,8 @@ import { statusOf } from './livework.ts';
 import { agePending, ageNow, footText, tickWhile } from './foot.ts';
 import { quotaPending } from './QuotaCard.tsx';
 import { teamCounts } from './team.ts';
-import { agentState, agentWord, agentSteps, changeOf, filesOf, isAgentCall, isProgressCall, middle, reviewStop, sameTools, sourcesOf, stepsSummary, testsPassed, thinkingParts, toolLine, toolRow, type AgentStep } from './worklog.ts';
+import { StopAsk } from './Composer.tsx';
+import { agentState, agentWord, agentSteps, changeOf, filesOf, helpersAtWork, isAgentCall, isProgressCall, middle, reviewStop, sameTools, sourcesOf, stepsSummary, testsPassed, thinkingParts, toolLine, toolRow, type AgentStep } from './worklog.ts';
 import { keepParts, timeline, type Item, type Part } from './timeline.ts';
 import { Team } from './Team.tsx';
 
@@ -315,33 +318,6 @@ export function ChildCard(props: { child: Summary; running?: RunningItem[]; onOp
   </div>;
 }
 
-/** The team of a reply that handed its work only to conversations. A lead told to delegate starts conversations, not
- * helpers, and its reply used to show no team at all, only a card under each start step (the owner's project, 2026-11-11).
- * The same block as a helper run: a head that counts where each member stands, the lead's line, the members' cards. It
- * keeps no clock and polls nothing: the counts come from the list the sidebar already holds. */
-function Crew(props: { ids: string[]; conversations?: Summary[]; running?: RunningItem[]; lead?: Message['vendor']; leadModel?: string; onOpen: (c: Summary) => void }) {
-  const heading = createUniqueId();
-  const members = createMemo(() => props.ids.flatMap((id) => { const child = props.conversations?.find((c) => c.id === id); return child ? [child] : []; }));
-  const stateOf = (child: Summary) => childStateOf(child, props.running?.find((r) => r.conversationId === child.id));
-  const count = (...states: string[]) => members().filter((child) => states.includes(stateOf(child))).length;
-  const segment = (child: Summary) => ({ working: 'running', waiting: 'waiting', failed: 'failed', stopped: 'stopped', done: 'done', archived: 'done' })[stateOf(child)];
-  return <section class="team" role="group" aria-labelledby={heading} data-crew>
-    <div class="team-head" id={heading}>
-      <span>{t('team.label')}</span>
-      <span class="team-segments" aria-hidden="true"><For each={props.ids}>{(id) => <Show when={members().find((c) => c.id === id)}>{(child) => <i data-state={segment(child())} />}</Show>}</For></span>
-      <span class="team-count">{[count('working') && t('team.working', { n: count('working') }), count('waiting') && t('team.waiting', { n: count('waiting') }), count('done', 'archived') && t('team.done', { n: count('done', 'archived') })].filter(Boolean).join(' · ')}</span>
-    </div>
-    <div class="team-lead">
-      <Show when={props.lead === 'claude' || props.lead === 'codex' ? props.lead : undefined} fallback={<ToolGlyph kind="helper" small />}>{(vendor) => <ActorMark actor={vendor()} />}</Show>
-      <span>{t('agent.team.lead')}</span><span class="team-dot" aria-hidden="true">·</span><Show when={props.leadModel}><span class="team-model" title={prettyModel(props.leadModel!)}>{prettyModel(props.leadModel!)}</span><span class="team-dot" aria-hidden="true">·</span></Show>
-      <span class="team-lead-sentence">{t('team.handed', { n: members().length })}</span>
-    </div>
-    <div class="team-started" role="group" aria-label={t('team.conversations')}>
-      <For each={props.ids}>{(id) => <Show when={members().find((c) => c.id === id)}>{(child) => <ChildCard child={child()} running={props.running} onOpen={props.onOpen} />}</Show>}</For>
-    </div>
-  </section>;
-}
-
 /** One step the agent took, as a thin row: what it did ("Read", "Running" while it works), what it acted on, the lines it
  * changed. A click opens what it ran and what came back, and closes it again; nothing else moves. */
 function Step(props: { conversationId: string; conversations?: Summary[]; running?: RunningItem[]; onOpenChild?: (c: Summary) => void; tool: Accessor<ToolUse>; working: boolean; long?: string; workingFolder?: string; preview?: boolean }) {
@@ -394,6 +370,7 @@ function Step(props: { conversationId: string; conversations?: Summary[]; runnin
             <pre class="step-out" aria-label={t('step.output')}>{output().shown}</pre>
             <Show when={output().more}><p class="note">{t('tool.moreLines', { n: output().more })}</p></Show>
           </Show>
+          <Show when={props.tool().parts}>{(parts) => <ResultParts conversationId={props.conversationId} call={props.tool().id} parts={parts()} />}</Show>
         </div>
       </Show>
     </div>
@@ -549,6 +526,69 @@ interface Shared {
   onOpenConversation?: (id: string) => void;
 }
 
+/** One of Faber's own facts, drawn where the agent called `show_view` with `source`: read from the conversation as it
+ * stands now, never from what the AI typed. */
+function SourceView(props: {
+  source: string; conversationId: string; messageId: string; messages: Message[]; plan?: Plan; requestAt: number; running: boolean; now?: string;
+  names?: Record<string, string>; onOpen?: (id: string) => void; onCompare?: (comparison: PlanComparison, opener: HTMLButtonElement) => void;
+  conversations?: Summary[]; live?: RunningItem[]; onOpenChild?: (c: Summary) => void;
+}) {
+  const nothing = () => <p class="show-view-line">{t('view.empty')}</p>;
+  const team = createMemo(() => {
+    const reply = props.messages.findLast((m) => m.tools?.some((tool) => tool.name === 'Helper' && !tool.parent));
+    if (!reply) return undefined;
+    const members = agentSteps(reply.tools ?? [], reply.vendor ? vendorName(reply.vendor === 'claude' ? 'codex' : 'claude') : '', undefined, reply.review?.rounds, reply.acts)
+      .filter((step) => step.helper);
+    return { reply, members };
+  });
+  const children = () => (props.conversations ?? []).filter((c) => c.startedBy === props.conversationId);
+  const asked = () => props.messages.findLast((m) => m.role === 'user' && m.rewind);
+  const checked = () => props.messages.findLast((m) => m.replyChecks?.length || m.checks);
+  const pictured = useContext(AnswerPictures);
+  const paired = () => {
+    const has = (id: string) => pictured()?.[id]?.some((page) => page.before && page.after);
+    return has(props.messageId) ? props.messageId : props.messages.findLast((m) => has(m.id))?.id;
+  };
+  return <Switch>
+    <Match when={props.source === 'plan'}>
+      <Show when={props.plan?.steps.length || props.plan?.parts?.length ? props.plan : undefined} fallback={nothing()}>{(plan) => <>
+        <Show when={plan().parts?.length}>
+          <PlanNotice plan={plan()} />
+          <PlanMap conversationId={props.conversationId} plan={plan()} requestAt={props.requestAt} running={props.running} onCompare={props.onCompare} />
+        </Show>
+        <Show when={plan().steps.length}>
+          <PlanList plan={plan().parts?.length ? { ...plan(), raisedBecause: undefined } : plan()} now={props.now} names={props.names} onOpen={props.onOpen} />
+        </Show>
+      </>}</Show>
+    </Match>
+    <Match when={props.source === 'team'}>
+      <Show when={team()?.members.length || children().length} fallback={nothing()}>
+        <Show when={team()?.members.length ? team() : undefined}>{(run) =>
+          <Team members={run().members} streaming={run().reply.status === 'streaming'} lead={run().reply.vendor} leadModel={run().reply.model} conversationId={props.conversationId} messageId={run().reply.id} />
+        }</Show>
+        <Show when={props.onOpenChild}>
+          <div class="team-started" role="group" aria-label={t('team.conversations')}>
+            <For each={children().map((c) => c.id)}>{(id) => <Show when={children().find((c) => c.id === id)}>{(child) => <ChildCard child={child()} running={props.live} onOpen={props.onOpenChild!} />}</Show>}</For>
+          </div>
+        </Show>
+      </Show>
+    </Match>
+    <Match when={props.source === 'changes'}>
+      <Show when={asked()?.rewind ? asked() : undefined} fallback={nothing()}>{(prompt) =>
+        <AnswerChanges conversationId={props.conversationId} messageId={prompt().id} point={prompt().rewind!} />
+      }</Show>
+    </Match>
+    <Match when={props.source === 'checks'}>
+      <Show when={checked()} fallback={nothing()}>{(reply) =>
+        <Show when={reply().checks} fallback={<ReplyChecks results={reply().replyChecks!} />}>{(checks) => <ChecksLine c={checks()} />}</Show>
+      }</Show>
+    </Match>
+    <Match when={props.source === 'before_after'}>
+      <Show when={paired()} fallback={nothing()}>{(id) => <BeforeAfter conversationId={props.conversationId} messageId={id()} />}</Show>
+    </Match>
+  </Switch>;
+}
+
 function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; prompt?: Message; reviewable?: boolean; last?: boolean; answered?: Answered[]; messageIndex?: number }) {
   // Older automatic messages without acts keep their loop mark in the reply header.
   const woke = () => props.prompt?.acts?.length || props.prompt?.wake?.why === 'wake.conclusion' ? undefined : props.prompt?.wake;
@@ -619,7 +659,6 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
     if (!props.last) return undefined;
     return waiting().length ? waiting()[0]?.askedAt : blockedClosing() ? m().finishedAt : undefined;
   });
-  const approval = () => waiting()[0]?.tool === 'ExitPlanMode';
   // Its own memo, so a tick that adds only words never parses the thinking again.
   const thinkingText = createMemo(() => m().thinking ?? '');
   const thinking = createMemo(() => thinkingParts(thinkingText()));
@@ -668,21 +707,18 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   // a tick of the stream redraws only the part that grew.
   let before: Part[] | undefined;
   const parts = createMemo(() => (before = keepParts(before, timeline(m(), text()))));
-  // The conversations this reply started belong to its team: a lead that hands two parts to conversations and one to a
-  // helper has a team of three, not of one (the owner's project, 2026-11-11). They show in the reply's first team block,
-  // which then replaces the card under each start step. A reply with no helper gets a block of its own (`Crew`) after the
-  // steps that hold its first start.
+  // The conversations this reply started keep a plain row each, with their open and stop controls, after the steps that hold
+  // the first start: they go on after the steps fold.
   const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
   // The recorded output identifies the conversation a step started.
   const starts = createMemo(() => (m().tools ?? []).flatMap((tool) => { const id = startedChild(tool); return id ? [{ id, tool: tool.id }] : []; }), [], { equals: (a, b) => sameIds(a.map((s) => s.id + s.tool), b.map((s) => s.id + s.tool)) });
-  const hasTeam = createMemo(() => parts().some((part) => part.kind === 'team'));
   const mine = (id: string) => !!props.conversations?.some((c) => c.id === id && c.startedBy === props.conversationId);
   const crewAt = createMemo(() => {
-    if (hasTeam() || !props.onOpenChild) return -1;
+    if (!props.onOpenChild) return -1;
     const first = starts().find((start) => mine(start.id))?.tool;
     return first ? parts().findIndex((part) => part.kind === 'steps' && part.items.some((item) => item.kind === 'tool' && item.tool.id === first)) : -1;
   });
-  const startedIds = createMemo(() => (hasTeam() || crewAt() >= 0) && props.onOpenChild
+  const startedIds = createMemo(() => crewAt() >= 0
     ? [...new Set(starts().map((start) => start.id))].filter(mine)
     : [], [] as string[], { equals: sameIds });
   const agentOf = (id: string) => agents().find((step) => step.call.id === id);
@@ -851,7 +887,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
         if (replyHostBlocked(url.hostname.replace(/\.$/, ''), web.blocked)) return web.onError?.('error.browser.blockedHost');
         void web.open(url.href, link.textContent?.trim() || url.href).then((opened) => { if (opened === false) web.onError?.('media.webPaneUnavailable'); }, (err: unknown) => web.onError?.(err));
       })] : []),
-      copyItem(withoutViews(m().text)),
+      copyItem(copied(m())),
       ...(!working() && props.prompt ? [{ id: 'redo', label: retry(), run: () => props.onBranch(props.prompt!.id, props.prompt!.text) }] : []),
       ...(!working() && props.onBranchHere ? [{ id: 'branch', label: t('answer.branchHere'), run: () => props.onBranchHere!(m().id) }] : []),
       ...(!working() && props.onContinueSummary ? [{ id: 'continue-summary', label: t('requestWork.continue'), run: () => props.onContinueSummary!(m().id) }] : []),
@@ -885,7 +921,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
         </Show>
         {/* Copy and more stay in the header while the reply works (board 4-12): what it wrote so far, and its menu. */}
         <span class="answer-header-actions">
-          <CopyButton text={() => withoutViews(m().text)} />
+          <CopyButton text={() => copied(m())} />
           <button type="button" class="iconbtn answer-more" aria-haspopup="menu" aria-label={t('answer.more')} title={t('answer.more')}
             onClick={(e) => replyMenu(e, e.currentTarget)}><Icon name="more" small /></button>
         </span>
@@ -944,10 +980,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
           const agentRun = (from: number) => { const run: AgentStep[] = []; for (let j = from; parts()[j]?.kind === 'agent'; j++) { const p = parts()[j]!; const s = p.kind === 'agent' ? agentOf(p.tool.id) : undefined; if (s) run.push(s); } return run; };
           const words = () => { const p = part(); return p.kind === 'text' ? p : undefined; };
           const block = () => { const p = part(); return p.kind === 'steps' ? p.items : []; };
-          const team = () => {
-            const p = part();
-            return p.kind === 'team' ? p.tools.flatMap((tool) => { const member = agentOf(tool.id); return member ? [member] : []; }) : [];
-          };
+          const viewTool = () => { const p = part(); return p.kind === 'view' ? p.tool : undefined; };
           const step = createMemo(() => { const p = part(); return p.kind === 'agent' ? agentOf(p.tool.id) : undefined; });
           // The row keeps the last step it showed while its place changes kind, so it never reads an empty one.
           let seen: AgentStep | undefined;
@@ -968,17 +1001,17 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
                   <Show when={props.last && props.area === 'project' && i === lastSteps()}><ResultsNote conversationId={props.conversationId} message={m()} /></Show>
                 </Steps>
                 <Show when={crewAt() === i}>
-                  <Crew ids={startedIds()} conversations={props.conversations} running={props.running} lead={m().vendor} leadModel={m().model} onOpen={props.onOpenChild!} />
+                  <div class="team-started" role="group" aria-label={t('team.conversations')}>
+                    <For each={startedIds()}>{(id) => <Show when={props.conversations?.find((c) => c.id === id)}>{(child) => <ChildCard child={child()} running={props.running} onOpen={props.onOpenChild!} />}</Show>}</For>
+                  </div>
                 </Show>
               </Match>
-              <Match when={part().kind === 'team'}>
-                <Team members={team()} streaming={working()} lead={m().vendor} leadModel={m().model} conversationId={props.conversationId} messageId={m().id}>
-                  <Show when={startedIds().length && i === parts().findIndex((p) => p.kind === 'team')}>
-                    <div class="team-started" role="group" aria-label={t('team.conversations')}>
-                      <For each={startedIds()}>{(id) => <Show when={props.conversations?.find((c) => c.id === id)}>{(child) => <ChildCard child={child()} running={props.running} onOpen={props.onOpenChild!} />}</Show>}</For>
-                    </div>
-                  </Show>
-                </Team>
+              <Match when={viewTool()?.id} keyed>
+                {(_call) => <ShowViewPlace conversationId={props.conversationId} message={m()} tool={viewTool()!}
+                  source={(source) => <SourceView source={source} conversationId={props.conversationId} messageId={m().id} messages={props.messages ?? [m()]}
+                    plan={props.plan} requestAt={requestAt()} running={working()} now={planNow()} names={props.conversationNames}
+                    onOpen={props.onOpenConversation} onCompare={props.onPlanComparison}
+                    conversations={props.conversations} live={props.running} onOpenChild={props.onOpenChild} />} />}
               </Match>
               <Match when={step()}>
                 {/* A run of helpers is one step of the work with a table under it (board 4-12): how many run and how many are done,
@@ -1044,15 +1077,6 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       <StallNote conversationId={props.conversationId} m={m()} />
       {/* Always read, so the foot says what the reply delivered and cost; its note shows here only when no steps hold it. */}
       <Show when={props.last && props.area === 'project'}><div style={{ display: lastSteps() < 0 ? 'contents' : 'none' }}><ResultsNote conversationId={props.conversationId} message={m()} onResults={setDelivered} /></div></Show>
-      {/* Keep the map before the folded steps, and the other living views beside them. */}
-      <Show when={props.last && props.plan?.parts?.length ? props.plan : undefined}>{(plan) => <>
-        <Show when={!approval() || !plan().steps.length}><PlanNotice plan={plan()} /></Show>
-        <PlanMap conversationId={props.conversationId} plan={plan()} requestAt={requestAt()} running={working()} onCompare={props.onPlanComparison} />
-      </>}</Show>
-      <Show when={props.last && !approval() && (props.plan?.steps.length || (!props.plan?.parts?.length && props.plan?.raisedBecause)) ? props.plan : undefined}>
-        {(plan) => <PlanList plan={plan().parts?.length ? { ...plan(), raisedBecause: undefined } : plan()} now={planNow()} names={props.conversationNames} onOpen={props.onOpenConversation} />}
-      </Show>
-      <Show when={props.last}><LivingViews conversationId={props.conversationId} /></Show>
       <Show when={m().files?.length}>
         <div class="files" aria-label={t('files.label')} ref={animateList}>
           <For each={m().files}>{(f) => <FileCard conversationId={props.conversationId} file={f} inline={inlineMedia()?.has(localMedia(f.path)?.path ?? '') ?? false} />}</For>
@@ -1071,10 +1095,6 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
         </Show>
         <Show when={!streaming() && props.reviewable !== false && props.prompt?.rewind}>{(point) => <AnswerChanges conversationId={props.conversationId} messageId={props.prompt!.id} point={point()} />}</Show>
       </div>
-      {/* The app's pages before and after a finished project answer, when Faber pictured them. */}
-      <Show when={props.area === 'project' && !streaming() && (!m().wrapUp?.present || m().wrapUp?.present === 'comparison')}>
-        <BeforeAfter conversationId={props.conversationId} messageId={m().id} />
-      </Show>
       <Show when={props.area !== 'project' && m().checks}>{(c) => <ChecksLine c={c()} />}</Show>
       <Show when={props.area !== 'project' && m().follow}>{(f) => <FollowLine conversationId={props.conversationId} f={f()} />}</Show>
       {/* Only the person's own Stop is said: a turn Faber started and cut needs no word, and one that ended on a reason says that. */}
@@ -1311,14 +1331,17 @@ function Mine(props: {
   );
 }
 
+/** What Copy takes: the reply's words, or the names of its views when it is only a drawing. */
+const copied = (m: Message) => withoutOldViews(m.text).trim() || viewTitles(m).map((title) => t('view.copied', { name: title })).join('\n');
+
 /** A reply with nothing for the person: no words, no steps, nothing waiting on them. One that answered a message Faber sent by
  * itself is not drawn at all, even if the model only thought to itself or updated its progress. */
 const empty = (m: Message) =>
-  !m.text.trim() && !m.tools?.some((t) => !isProgressCall(t)) && !m.wrapUp && !m.error && !m.checks && !m.follow && !m.halt && !m.permissions?.length && !m.parked?.length && !m.files?.length;
+  !m.text.trim() && !m.tools?.some((t) => !isProgressCall(t)) && !viewTitles(m).length && !m.wrapUp && !m.error && !m.checks && !m.follow && !m.halt && !m.permissions?.length && !m.parked?.length && !m.files?.length;
 
 // A message written while an answer was running. The person can take it back until it is sent; one already handed to the
 // running answer (`sending`) cannot be and says so, with no buttons, and one that waits can be sent by hand.
-function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedTurn; busy: boolean; stepRunning?: boolean; onRecovered?: (id: string, text: string) => void; onError?: (err: unknown) => void }) {
+function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedTurn; busy: boolean; streaming?: boolean; helpers?: number; stepRunning?: boolean; onRecovered?: (id: string, text: string) => void; onError?: (err: unknown) => void }) {
   const editKey = `queued-edit.${props.conversationId}.${props.q.id}`;
   const [editing, setEditing] = createSignal<string | undefined>(props.temporary ? undefined : kept(editKey) || undefined);
   const [saving, setSaving] = createSignal(false);
@@ -1330,6 +1353,21 @@ function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedT
   const write = (text: string) => {
     setEditing(text);
     if (!props.temporary) keep(editKey, text);
+  };
+  // "Interrupt and send" while a reply runs: the reply stops where it is and this message is the next turn.
+  const [cutting, setCutting] = createSignal(false);
+  const [asking, setAsking] = createSignal(false);
+  let cutButton: HTMLButtonElement | undefined;
+  const cutIn = async () => {
+    if (cutting()) return;
+    setCutting(true);
+    try {
+      await api.sendQueued(props.conversationId, props.q.id, true);
+    } catch (err) {
+      props.onError?.(err);
+    } finally {
+      setCutting(false);
+    }
   };
   const restoreFocus = () => queueMicrotask(() => {
     const target = editButton?.isConnected && !editButton.disabled ? editButton
@@ -1374,7 +1412,7 @@ function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedT
     <div class="mine queued">
       <div class="you queued" classList={{ editing: editing() !== undefined }}>
         <Strip images={props.q.images} files={props.q.attachments} />
-        <span class="queue-badge">{props.q.sending ? t('queue.handed') : t(props.stepRunning ? 'queue.waitsStep' : 'queue.label')}</span>
+        <span class="queue-badge">{t(props.q.sending ? 'queue.handed' : props.q.held ? 'queue.held' : props.stepRunning ? 'queue.waitsStep' : 'queue.label')}</span>
         <Show
           when={editing() !== undefined}
           fallback={
@@ -1394,6 +1432,13 @@ function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedT
                     <button type="button" onClick={() => api.sendQueued(props.conversationId, props.q.id).catch((err) => props.onError?.(err))} aria-label={t('queue.sendNowLabel')}>
                       {t('queue.sendNow')}
                     </button>
+                  </Show>
+                  <Show when={props.busy || props.streaming}>
+                    <Show when={asking() && props.helpers} fallback={
+                      <button type="button" ref={(el) => (cutButton = el)} disabled={cutting()} aria-label={t('queue.cutInLabel')} onClick={() => (props.helpers ? setAsking(true) : void cutIn())}>{t('queue.cutIn')}</button>
+                    }>
+                      <StopAsk helpers={props.helpers!} onStop={() => { setAsking(false); void cutIn(); }} onKeep={() => setAsking(false)} back={() => cutButton} />
+                    </Show>
                   </Show>
                 </div>
               </Show>
@@ -1457,6 +1502,8 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
   });
   // The before and after pictures of every answer on screen, in one read for the whole thread.
   const pictured = answerPicturesOf(props);
+  const views = createMemo(() => foldViews(props.messages), new Map(), { equals: sameViews });
+  const asking = createMemo(() => props.messages.some((m) => !!m.permissions?.length));
   const closingCard = () => {
     const last = props.messages.at(-1);
     return last?.role === 'assistant' && last.status !== 'streaming' && !last.permissions?.length && closingBlocker(last.wrapUp);
@@ -1535,7 +1582,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
   );
   return (
     <ReplyMediaContext.Provider value={media}>
-    <AnswerPictures.Provider value={pictured}>
+    <Views.Provider value={views}><Asking.Provider value={asking}><AnswerPictures.Provider value={pictured}>
       <Show when={props.rewindNotice}>
         <p class="woke" classList={{ 'rewind-empty': !props.messages.length }} tabindex={props.messages.length ? undefined : 0} onContextMenu={(e) => { const available = redo(); if (!props.messages.length && available) openMenu(e, [{ id: 'rewind-redo', label: t(available.recovery ? 'rewind.recover' : 'rewind.redo'), run: () => showRestore({ id: available.messageId, role: 'user', text: '', at: 0 }, available) }], e.currentTarget); }}>
           {fromEngine(props.rewindNotice)}
@@ -1608,7 +1655,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
         </Show>
         <DetailsLine conversationId={props.conversationId} messages={props.messages} busy={props.busy} background={props.background} quiet={replyWorking()} />
       </Show>
-      <Show when={props.messages.at(-1)?.status === 'streaming' && props.queued?.some((q) => !q.sending && !q.wake)}>
+      <Show when={props.messages.at(-1)?.status === 'streaming' && props.queued?.some((q) => !q.sending && !q.held && !q.wake)}>
         <p class="note" role="status">{t('feedback.queued')}</p>
       </Show>
       <Show when={props.conversationId} keyed>{(conversationId) =>
@@ -1620,7 +1667,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
           const reconnect = () => childReport() && props.noConnectedAccounts ? props.onOpenWaitAccounts : undefined;
           const restoreKey = `queue-action:${conversationId}:${id}`;
           return <Show when={origin()} fallback={<Queued conversationId={conversationId} q={queued()}
-            temporary={props.temporary} busy={props.busy ?? false} stepRunning={stepRunning()} onRecovered={props.onQueuedRecovered} onError={props.onError} />}>
+            temporary={props.temporary} busy={props.busy ?? false} streaming={props.messages.at(-1)?.status === 'streaming'} helpers={helpersAtWork(props.messages)} stepRunning={stepRunning()} onRecovered={props.onQueuedRecovered} onError={props.onError} />}>
             {(wake) => <p class="woke" classList={{ 'wait-attention': !!reconnect() && !queued().sending }}><Icon name="loop" small />
               <span>{childReport() ? t(queued().sending ? 'queue.handed' : 'wake.childQueued') : fromEngine(wakeKey(wake()))}</span>
               <Show when={!queued().sending && !props.busy && props.messages.at(-1)?.status !== 'streaming'}>
@@ -1642,7 +1689,7 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
         {(target) => <PlanBeforeAfter {...target} messages={props.messages} onClose={() => setComparison(undefined)} />}
       </Show>
       <Quote />
-    </AnswerPictures.Provider>
+    </AnswerPictures.Provider></Asking.Provider></Views.Provider>
     </ReplyMediaContext.Provider>
   );
 }

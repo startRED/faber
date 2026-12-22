@@ -36,7 +36,6 @@ import { Composer, keepRefusedDraft, type Draft } from './Composer.tsx';
 import { attachmentDiscardVersion, dirtyCount, forgetDraft, queuedDrafts, recoverQueuedDraft, retryDraftRemovals } from './unsent.ts';
 import { ContextMeter } from './Context.tsx';
 import { heardParts } from './context.ts';
-import { heardViews } from './LivingViews.tsx';
 import { Empty } from './Empty.tsx';
 import { Find } from './Find.tsx';
 import { FirstReceipt, FirstStart, StorageQuestion } from './FirstRun.tsx';
@@ -62,6 +61,7 @@ import { openedDetails, showDetails } from './Details.tsx';
 import { openedMap, showMap } from './ProjectMap.tsx';
 import { agentWide, dropHelperTarget, helperTarget, openedAgent, showAgent, startMessage, toggleAgentWide } from './AgentChat.tsx';
 import { openedVisual, showVisual } from './VisualAnswer.tsx';
+import { foldViews } from './view-places.ts';
 import { announcedApp, openedSite, showSite, siteWide, sitesOf, toggleSiteWide } from './Site.tsx';
 import { setExtensionMode } from './Extensions.tsx';
 import { openedFile, showFile } from './fileref.ts';
@@ -85,6 +85,7 @@ import { tutorialDue } from './tour.ts';
 import { Tutorial } from './Tutorial.tsx';
 import { Welcome } from './Welcome.tsx';
 import { CrashNote, MissingFolder } from './RecoveryNotes.tsx';
+import { ProjectRulesCard } from './ProjectRulesCard.tsx';
 import { ProjectGoals } from './ProjectGoals.tsx';
 import { ProjectMemory } from './ProjectMemory.tsx';
 import { WhatsNew } from './WhatsNew.tsx';
@@ -889,7 +890,11 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const sideVisual = createMemo(() => {
     const open = openedVisual();
     if (!open || open.inline || current()?.id !== open.conversationId) return undefined;
-    const answer = visualAnswers().find((a) => a.id === open.answerId);
+    const view = open.view === undefined ? undefined : foldViews(current()!.messages).get(open.view);
+    // A view the AI took away closes its pane.
+    const answer = open.view === undefined ? visualAnswers().find((a) => a.id === open.answerId)
+      : view && !view.removed ? { id: open.answerId, name: view.title, kind: 'html' as const, versions: [{ messageId: view.messageId, block: 0, start: 0, end: 0, kind: 'view' as const, source: '', call: view.draw }] }
+      : undefined;
     return answer && { answer, open };
   });
   // The quick question on the side (R250), of the conversation on screen, or of none yet (it says to ask once it has started).
@@ -1364,8 +1369,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         setCurrent((c) => (c?.id === e.conversationId ? { ...c, context: e.context ?? undefined } : c));
       }
       if (e.type === 'contextParts') heardParts(e.conversationId, e.parts);
-      if (e.type === 'views') heardViews(e.conversationId, e.views);
-      if (e.type === 'access') setCurrent((c) => (c?.id === e.conversationId ? { ...c, access: e.own ? { level: e.level } : undefined } : c));
+      if (e.type === 'access') setCurrent((c) => (c?.id === e.conversationId ? { ...c, access: e.own ? { level: e.level } : undefined, allowAlways: e.always } : c));
       if (e.type === 'plan') {
         if (opening.id === e.conversationId) planHeard.plan = { id: e.conversationId, plan: e.plan ?? undefined };
         setCurrent((c) => (c?.id === e.conversationId ? { ...c, plan: e.plan ?? undefined } : c));
@@ -1620,7 +1624,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
 
   // A saved choice that is no longer in the list (a model the account dropped, or the old generic ChatGPT entry)
   // falls back to Auto without forgetting it, so it comes back if the model does.
-  const picked = (): Choice => availableChoice(options(), choice() ?? (!current()?.messages.length ? state().settings.defaultModel : undefined));
+  // A project may start its new conversations with a model and access of its own.
+  const projectStart = () => (area() === 'project' && !place().id ? state().projects.find((p) => p.id === projectId())?.starts : undefined);
+  const picked = (): Choice => availableChoice(options(), choice() ?? (!current()?.messages.length ? projectStart()?.choice ?? state().settings.defaultModel : undefined));
 
   // The model the person saved that is no longer offered: the chip shows Auto, so the engine is told Auto too and Faber's own turns
   // never run the missing one. The line beside the chip says why, until the conversation is opened again.
@@ -1693,7 +1699,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     try {
       if (echo) setCurrent(echoed(open, outgoing.text, draft.images));
       const draftKey = composerKey();
-      const access = !current()?.id && draftAccess()?.key === draftKey ? draftAccess()!.mode : undefined;
+      const access = current()?.id ? undefined : draftAccess()?.key === draftKey ? draftAccess()!.mode : projectStart()?.access;
       const id = await api.send({
         conversationId: before?.id,
         area: at.area,
@@ -2026,7 +2032,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const openConversation = () => (place().id && current()?.id === place().id ? current() : undefined);
   const accessMode = (): PermissionMode => place().id
     ? openConversation()?.access?.level ?? defaultMode()
-    : draftAccess()?.key === composerKey() ? draftAccess()!.mode : defaultMode();
+    : draftAccess()?.key === composerKey() ? draftAccess()!.mode : projectStart()?.access ?? defaultMode();
   const pickAccess = async (mode: PermissionMode): Promise<boolean> => {
     if (!place().id) {
       setDraftAccess({ key: composerKey(), mode });
@@ -2070,6 +2076,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         onChoice={pickChoice}
         mode={accessMode()}
         onMode={pickAccess}
+        always={openConversation()?.allowAlways}
+        onForget={(tool) => { const open = openConversation(); if (open) void api.forgetGrant(open.id, tool).catch((err) => setSaveError(failureText(err))); }}
         defaultMode={defaultMode()}
         accessNote={picked().vendor === 'gemini' && accessMode() !== 'ask' && accessMode() !== 'dontAsk' ? t('access.antigravity') : undefined}
         onSettings={() => openSettings('access')}
@@ -2404,7 +2412,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       }}
       onClose={closeColumn}
       details={sideDetails() ? { conversationId: sideDetails()!.id, messages: sideDetails()!.messages, copy: current()?.id === place().id ? sideDetails()!.copy : undefined,
-        plan: sideDetails()!.plan?.parts?.length ? sideDetails()!.plan : undefined, conversationNames: conversationNames(), onOpenConversation: openPlanConversation,
+        plan: sideDetails()!.plan, conversationNames: conversationNames(), onOpenConversation: openPlanConversation,
         background: state().background?.items ?? [], changes: { id: sideDetails()!.id, files: changeList()?.files ?? [], loading: changes.loading,
           incomplete: changeList()?.incomplete, failed: changeList()?.failed, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges() } } : undefined}
       map={sideMap() ? {
@@ -2984,6 +2992,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                         <div class="dock" inert={trapped()} onInput={() => setQueuedNotice(undefined)}>
                           <Show when={queuedNotice() && queuedNotice() === current()?.id}>
                             <p class="note" role="status">{t('queue.editRecovered')}</p>
+                          </Show>
+                          <Show when={current() ? current()!.projectId : area() === 'project' ? projectId() : undefined}>
+                            {(id) => <ProjectRulesCard projectId={id()} worksIn={current()?.id} vendor={picked().vendor} conversationId={current() && !current()!.copy && !current()!.workingFolder ? current()!.id : undefined} turn={busy()} onError={fail} />}
                           </Show>
                           <KeepGoingNote
                             warning={keepGoingWarn()}

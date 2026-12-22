@@ -55,7 +55,8 @@ fn conversation(now: u64) -> Value {
         "sessions": {}, "queued": [],
         "messages": [
             { "id": "q1", "role": "user", "text": "Melhore as configurações e a janela.", "at": now - 7_200_000 },
-            { "id": "a1", "role": "assistant", "text": "Seguindo com a janela.", "at": now - 7_100_000, "status": "done", "vendor": "claude" }
+            { "id": "a1", "role": "assistant", "text": "Seguindo com a janela.", "at": now - 7_100_000, "status": "done", "vendor": "claude",
+              "tools": [{ "id": "view-plan", "name": "ShowView", "ok": true, "at": 22, "input": { "id": "plan", "title": "Plano", "source": "plan" } }] }
         ],
         "plan": { "at": now - 60_000, "partsAt": now - 60_000, "earlier": 15, "parts": parts,
             "steps": [{ "text": "Ajustar os botões da janela", "state": "done", "evidence": "ok" },

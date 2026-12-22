@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// A wait or a hold this long is a frozen screen for the person, and gets a line.
-pub(super) const SLOW: Duration = Duration::from_secs(1);
+/// A person notices a click this late, so a wait or a hold this long gets a line.
+pub(super) const SLOW: Duration = Duration::from_millis(200);
 /// The file starts over past this size, its older lines kept once in `engine-slow.old.log`.
 const MAX_BYTES: u64 = 64 * 1024;
 pub(super) const FILE: &str = "engine-slow.log";

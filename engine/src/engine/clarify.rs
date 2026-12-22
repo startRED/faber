@@ -86,7 +86,7 @@ impl Core {
     /// Starts the judge for a conversation's first request; None when it does not apply or cannot run. The answer is the
     /// judge's raw line, or None when it failed.
     pub(super) fn ask_judge(&mut self, id: &str, text: &str, from_person: bool) -> Option<tokio::sync::oneshot::Receiver<Option<String>>> {
-        if self.bench.off(BenchPart::AskJudge) {
+        if self.bench.off(BenchPart::AskJudge) || !self.automatic(crate::automations::Automation::AskFirst) {
             return None;
         }
         if !self.convs.get(id).is_some_and(|c| wanted(c, text, from_person)) {
@@ -159,7 +159,7 @@ impl Core {
         from_person: bool,
         decision: &crate::route::ClarifyDecision,
     ) {
-        if self.bench.off(BenchPart::AskJudge) || !self.judge_on {
+        if self.bench.off(BenchPart::AskJudge) || !self.judge_on || !self.automatic(crate::automations::Automation::AskFirst) {
             return;
         }
         if !self.convs.get(id).is_some_and(|c| wanted(c, text, from_person)) {

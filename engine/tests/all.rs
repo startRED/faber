@@ -156,6 +156,8 @@ mod route_pacing;
 mod running;
 #[path = "search.rs"]
 mod search;
+#[path = "sent_as_written.rs"]
+mod sent_as_written;
 #[path = "session_control.rs"]
 mod session_control;
 #[path = "session_resume.rs"]

@@ -157,21 +157,51 @@ pub(super) fn outside_sandbox(tool: &str, input: &serde_json::Value) -> bool {
     tool == "command" && input["outsideSandbox"] == true
 }
 
+/// A request no "Always allow" ever answers, because the tool's name does not say what it asks for: a command outside the
+/// sandbox, more permissions for Codex (any path, any host) and a server's own yes or no.
+pub(super) fn asked_every_time(tool: &str, input: &serde_json::Value) -> bool {
+    outside_sandbox(tool, input) || tool == "permissions" || tool.ends_with(crate::events::FORM_TOOL) || project_source(tool, input)
+}
+
+/// An edit of what a CLI loads by itself (`crate::project_settings`): Claude Code reads these files again while it runs.
+fn project_source(tool: &str, input: &serde_json::Value) -> bool {
+    let mut paths: Vec<&str> = Vec::new();
+    match tool {
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => {
+            paths.extend(["file_path", "path", "notebook_path"].iter().filter_map(|key| input[*key].as_str()));
+        }
+        "fileChange" => {
+            paths.extend(input["grantRoot"].as_str());
+            let changes = input.get("changes").unwrap_or(input);
+            paths.extend(changes.as_object().into_iter().flatten().map(|(path, _)| path.as_str()));
+            let each = changes.as_array().into_iter().flatten().chain(changes.as_object().into_iter().flat_map(|all| all.values()));
+            for change in each {
+                paths.extend([&change["path"], &change["move_path"], &change["kind"]["move_path"]].into_iter().filter_map(|p| p.as_str()));
+            }
+        }
+        _ => {}
+    }
+    paths.into_iter().any(|path| {
+        // Windows opens `.Claude` and `.claude.` as the same folder.
+        let part = |part: &str| part.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+        path.split(['/', '\\']).map(part).any(|part| [".claude", ".mcp.json", ".codex", ".agents"].contains(&part.as_str()))
+    })
+}
+
 impl Core {
     /// Once another turn starts, an earlier Codex plan is no longer waiting for approval, including after restart.
     pub(super) fn clear_older_plan_cards(&mut self, conv: &str, reply: &str) {
         self.clear_older_child_proposal(conv, reply);
         let Some(c) = self.convs.get_mut(conv) else { return };
         let mut changed = Vec::new();
-        for m in c.messages.iter_mut().filter(|m| m.id != reply && m.vendor == Some(Vendor::Codex)) {
-            if let Some(waiting) = m.permissions.as_mut() {
-                let before = waiting.len();
-                waiting.retain(|p| p.tool != "ExitPlanMode");
-                if waiting.len() != before {
-                    changed.push(m.id.clone());
-                }
-            }
-        }
+        let waits = |m: &Message| m.permissions.iter().flatten().any(|p| p.tool == "ExitPlanMode");
+        c.messages.change(
+            |m| m.id != reply && m.vendor == Some(Vendor::Codex) && waits(m),
+            |m| {
+                m.permissions.iter_mut().for_each(|waiting| waiting.retain(|p| p.tool != "ExitPlanMode"));
+                changed.push(m.id.clone());
+            },
+        );
         if !changed.is_empty() {
             self.save(conv);
             for id in changed {
@@ -187,7 +217,7 @@ impl Core {
     }
 
     fn remove_plan_card(&mut self, conv: &str, turn: &str, request: &str) {
-        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == turn))
+        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == turn))
             && let Some(waiting) = m.permissions.as_mut()
         {
             waiting.retain(|p| p.request_id != request);
@@ -249,7 +279,7 @@ impl Core {
         if faber_card && !self.bigger.get(conv).is_some_and(|(call, sid)| call == request_id && *sid == live.sid) {
             // Stop, a restart or another process spent it: the agent was told already or is gone, so nothing is written to it.
             if let Some(waiting) =
-                self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == turn_id)).and_then(|m| m.permissions.as_mut())
+                self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == turn_id)).and_then(|m| m.permissions.as_mut())
             {
                 waiting.retain(|p| p.request_id != request_id);
             }
@@ -273,7 +303,7 @@ impl Core {
             && tool != "AskUserQuestion"
             && tool != "ExitPlanMode"
             && clicked.input["projectPublishApproval"] != true
-            && !outside_sandbox(&tool, &clicked.input)
+            && !asked_every_time(&tool, &clicked.input)
             && !self.publication_requires_approval(conv, &tool, &clicked.input)
             && live.permissions != Permissions::Plan
             && epoch == self.grants_epoch(conv);
@@ -283,7 +313,7 @@ impl Core {
                 && p.tool == tool
                 && p.request_id != request_id
                 && p.input["projectPublishApproval"] != true
-                && !outside_sandbox(&p.tool, &p.input)
+                && !asked_every_time(&p.tool, &p.input)
                 && !self.publication_requires_approval(conv, &p.tool, &p.input)
                 && self.plan_allows(conv, &p.tool, &p.input)
         });
@@ -313,7 +343,7 @@ impl Core {
         let current = self.grants_epoch(conv);
         let require_publish_approval = remember.is_some() && self.project_requires_publish_approval(conv);
         let c = self.convs.get_mut(conv).ok_or(STALE)?;
-        let reply = c.messages.iter_mut().find(|m| m.id == turn_id).ok_or(STALE)?;
+        let reply = c.messages.find_mut(|m| m.id == turn_id).ok_or(STALE)?;
         let clicked = results.first().and_then(|r| r.1);
         let over = |id: &str| results.iter().any(|(r, d)| r == id && matches!(d, Some(Delivery::Delivered | Delivery::Unknown)));
         let (mut changed, mut late) = (false, Vec::new());
@@ -331,7 +361,7 @@ impl Core {
                 (late, *waiting) = std::mem::take(waiting).into_iter().partition(|p| {
                     p.tool == tool
                         && p.input["projectPublishApproval"] != true
-                        && !outside_sandbox(&p.tool, &p.input)
+                        && !asked_every_time(&p.tool, &p.input)
                         && !(require_publish_approval && super::parked::publication(&p.tool, &p.input))
                 });
             }
@@ -350,6 +380,9 @@ impl Core {
             self.save(conv);
             self.weigh(conv);
             self.push(conv, Some(turn_id), true);
+        }
+        if remember && clicked == Some(Delivery::Delivered) {
+            self.tell_access(conv);
         }
         self.auto_answer(conv, late);
         match clicked {
@@ -444,7 +477,7 @@ impl Core {
     fn restore_questions(&mut self, conv: &str, sid: u64, turn: Option<String>, asks: Vec<Permission>) {
         let live = self.live.get(conv).is_some_and(|l| l.sid == sid && l.turn == turn);
         let Some(turn) = turn.filter(|_| live && !asks.is_empty()) else { return };
-        let Some(reply) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == turn)) else { return };
+        let Some(reply) = self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == turn)) else { return };
         let waiting = reply.permissions.get_or_insert_default();
         for p in asks {
             if !waiting.iter().any(|w| w.request_id == p.request_id) {
@@ -464,7 +497,7 @@ pub(super) mod tests {
     use std::collections::VecDeque;
 
     /// What a stand-in session does with the next answer it is given.
-    enum Reply {
+    pub(in crate::engine) enum Reply {
         Say(Delivery),
         /// The queue is closed: the command, and the acknowledgement in it, are dropped.
         Closed,
@@ -473,14 +506,14 @@ pub(super) mod tests {
     }
 
     /// A session the test controls, and what it was asked.
-    struct Stub {
-        session: Session,
+    pub(in crate::engine) struct Stub {
+        pub(in crate::engine) session: Session,
         asked: Arc<Mutex<Vec<String>>>,
         held: Arc<Mutex<Vec<oneshot::Sender<Delivery>>>>,
     }
 
     /// A stand-in that follows `script`, one reply per answer, and then says `Delivered`.
-    fn stub(script: Vec<Reply>) -> Stub {
+    pub(in crate::engine) fn stub(script: Vec<Reply>) -> Stub {
         let (asked, held) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
         let (log, keep, script) = (asked.clone(), held.clone(), Mutex::new(VecDeque::from(script)));
         let session = Session::from_fn(move |cmd| {
@@ -558,6 +591,47 @@ pub(super) mod tests {
         engine.shutdown();
     }
 
+    #[test]
+    fn an_edit_of_what_the_session_loads_by_itself_is_asked_every_time() {
+        for path in ["C:\\repo\\.claude\\skills\\x\\SKILL.md", "/repo/.Claude/settings.json", "../.mcp.json", ".claude./agents/a.md"] {
+            assert!(asked_every_time("Edit", &json!({ "file_path": path })), "{path}");
+        }
+        for path in ["src/a.ts", "docs/claude/settings.json", "my.claude/x"] {
+            assert!(!asked_every_time("Write", &json!({ "file_path": path })), "{path}");
+        }
+        assert!(!asked_every_time("Read", &json!({ "file_path": ".claude/settings.json" })));
+        for changes in [
+            json!({ "changes": [{ "path": "a.rs" }, { "path": "x/.claude/skills/a/SKILL.md", "kind": { "type": "add" } }] }),
+            json!({ "changes": [{ "path": "a.rs", "kind": { "type": "update", "move_path": ".codex/config.toml" } }] }),
+            json!({ "changes": { "C:\\p\\.mcp.json": { "type": "add" } } }),
+            json!({ "changes": { "a.rs": { "type": "update", "move_path": ".agents/skills/a.md" } } }),
+        ] {
+            assert!(asked_every_time("fileChange", &changes), "{changes}");
+        }
+        assert!(!asked_every_time("fileChange", &json!({ "changes": [{ "path": "src/a.rs", "kind": { "type": "update" } }] })));
+    }
+
+    #[tokio::test]
+    async fn an_always_answer_is_never_kept_for_more_permissions_or_a_servers_own_question() {
+        for tool in ["permissions", "mcp__files__elicitation"] {
+            let dir = crate::workspace::TestRoot::new();
+            let (engine, _) = engine(&dir);
+            let id = seed(&engine, Session::from_fn(|_| {}), &[("turn", &[("clicked", tool), ("other", tool)])]);
+            engine.with(|c| {
+                let handed = c.prepare_answer(&id, "turn", "clicked", true, true, None).unwrap();
+                assert!(!handed.always, "{tool}");
+                assert_eq!(handed.requests.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["clicked"], "{tool}");
+                // A grant an older Faber kept for the name answers nothing.
+                let epoch = c.grants_epoch(&id).unwrap_or_default();
+                let conv = c.convs.get_mut(&id).unwrap();
+                conv.allow_always = Some(vec![tool.into()]);
+                conv.allow_always_epochs.insert(tool.into(), epoch);
+                assert!(asked_every_time(tool, &json!({})), "{tool}");
+            });
+            engine.shutdown();
+        }
+    }
+
     /// A chat whose replies are `turns`, each a message id with the (request id, tool) pairs it waits on. The last is
     /// the turn in flight, on a live `session`.
     pub(in crate::engine) fn seed(engine: &Engine, session: Session, turns: &[(&str, &[(&str, &str)])]) -> String {
@@ -595,6 +669,7 @@ pub(super) mod tests {
                 kit_index_in_input: false,
                 project_stacks: Vec::new(),
                 kit_disabled_servers: Vec::new(),
+                own_identity: None,
                 group_files: None,
                 group_context: None,
                 cwd: PathBuf::new(),
@@ -673,7 +748,13 @@ pub(super) mod tests {
                     1,
                     EngineEvent::Tool { id: call.into(), name: "Bash".into(), input: json!({ "command": command }), parent: None },
                 );
-                let result = EngineEvent::ToolResult { id: call.into(), ok, declined, exit_code: None, text: String::new() };
+                let result = EngineEvent::ToolResult(crate::events::ToolResult {
+                    id: call.into(),
+                    ok,
+                    declined,
+                    text: String::new(),
+                    ..Default::default()
+                });
                 c.handle(&id, 1, result.clone());
                 c.handle(&id, 1, result);
             });
@@ -746,7 +827,12 @@ pub(super) mod tests {
             c.handle(
                 &id,
                 1,
-                EngineEvent::ToolResult { id: "save".into(), ok: true, declined: false, exit_code: None, text: String::new() },
+                EngineEvent::ToolResult(crate::events::ToolResult {
+                    id: "save".into(),
+                    ok: true,
+                    text: String::new(),
+                    ..Default::default()
+                }),
             );
         });
         let c = engine.open(&id).unwrap();
@@ -857,6 +943,7 @@ pub(super) mod tests {
                     choice: Choice { vendor: "claude".into(), model: None, effort: None },
                     at: 4,
                     sending: false,
+                    held: false,
                     wake: None,
                 });
             });
@@ -942,6 +1029,73 @@ pub(super) mod tests {
         assert_eq!(ended.messages[2].text, "Start after Stop.");
         assert!(ended.queued.is_empty());
         engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_message_that_cuts_in_goes_next_and_leaves_the_others_waiting_as_they_were() {
+        for removed in [false, true] {
+            let dir = crate::workspace::TestRoot::new();
+            let (engine, _) = engine(&dir);
+            let steered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let calls = steered.clone();
+            let session = Session::from_fn(move |cmd| {
+                if matches!(cmd, SessionCommand::Steer { .. }) {
+                    calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            });
+            let id = seed(&engine, session, &[("ordinary-turn", &[])]);
+            engine.with(|c| {
+                c.opts.clis.insert(Vendor::Claude, Cli { command: "fake".into(), prefix: vec![] });
+                let queued = [("free", false), ("mine", false), ("kept", true)].map(|(name, held)| QueuedTurn {
+                    id: name.into(),
+                    text: name.into(),
+                    images: None,
+                    attachments: None,
+                    choice: Choice { vendor: "claude".into(), model: None, effort: None },
+                    at: 1,
+                    sending: false,
+                    held,
+                    wake: None,
+                });
+                c.convs.get_mut(&id).unwrap().queued = queued.into();
+            });
+            assert_eq!(engine.cut_in(&id, "gone"), Err("error.messageGone".into()));
+            assert!(!engine.open(&id).unwrap().stopped, "a message that already went out stops nothing");
+            engine.cut_in(&id, "mine").unwrap();
+            assert_eq!(steered.load(std::sync::atomic::Ordering::SeqCst), 0, "the stopped CLI must receive no more input");
+            let now = engine.open(&id).unwrap();
+            assert!(now.stopped);
+            assert_eq!(
+                now.queued.iter().map(|q| (q.id.as_str(), q.held)).collect::<Vec<_>>(),
+                [("mine", false), ("free", false), ("kept", true)]
+            );
+            if removed {
+                engine.remove_queued(&id, "mine");
+                let now = engine.open(&id).unwrap();
+                assert!(now.send_after_stop.is_none());
+                assert!(now.queued.iter().all(|q| q.held), "with it gone nothing sends the others, so they wait for the person");
+            }
+            engine.with(|c| {
+                c.handle(
+                    &id,
+                    1,
+                    EngineEvent::Done {
+                        ok: false,
+                        reason: "interrupted".into(),
+                        cost_total_usd: None,
+                        input_tokens: 0,
+                        output_tokens: 0,
+                        cache_read_tokens: 0,
+                        cache_write_tokens: 0,
+                        cache_write_1h_tokens: 0,
+                        incomplete: false,
+                    },
+                )
+            });
+            let ended = engine.open(&id).unwrap();
+            assert_eq!(ended.messages.get(2).map(|m| m.text.as_str()), (!removed).then_some("mine"));
+            engine.shutdown();
+        }
     }
 
     #[tokio::test]
@@ -1071,6 +1225,53 @@ pub(super) mod tests {
     enum Resume {
         NewMessage,
         SendNow,
+    }
+
+    #[tokio::test]
+    async fn a_message_left_waiting_by_stop_or_a_failure_goes_only_when_the_person_sends_it() {
+        for failed in [false, true] {
+            let dir = crate::workspace::TestRoot::new();
+            let (engine, _) = engine(&dir);
+            let id = seed(&engine, Session::from_fn(|_| {}), &[("turn", &[])]);
+            engine.with(|c| {
+                c.opts.clis = Vendor::RUNNABLE.into_iter().map(|v| (v, Cli { command: v.name().into(), prefix: vec![] })).collect();
+                c.convs.get_mut(&id).unwrap().queued.push(QueuedTurn {
+                    id: "mine".into(),
+                    text: "now deploy it".into(),
+                    images: None,
+                    attachments: None,
+                    choice: Choice { vendor: "claude".into(), model: None, effort: None },
+                    at: 3,
+                    sending: false,
+                    held: false,
+                    wake: None,
+                });
+            });
+            if failed {
+                engine.with(|c| {
+                    c.live.get_mut(&id).unwrap().turn = None;
+                    c.convs.get_mut(&id).unwrap().messages.last_mut().unwrap().status = Some(Status::Error);
+                    c.drain(&id);
+                });
+            } else {
+                engine.interrupt(&id);
+            }
+            // The person's next request ends well.
+            engine.with(|c| {
+                c.live.get_mut(&id).unwrap().turn = None;
+                let conv = c.convs.get_mut(&id).unwrap();
+                conv.stopped = false;
+                conv.messages.last_mut().unwrap().status = Some(Status::Done);
+                c.drain(&id);
+                let queued = &c.convs[&id].queued;
+                assert!(queued.len() == 1 && queued[0].held, "failed={failed}: {queued:?}");
+                assert_eq!(c.convs[&id].messages.len(), 2, "nothing went out by itself");
+                let _ = c.send_queued(&id, "mine");
+                assert!(c.convs[&id].queued.iter().all(|q| !q.held), "the person sent it: it is no longer held");
+                assert!(c.convs[&id].messages.iter().any(|m| m.text == "now deploy it") || !c.convs[&id].queued.is_empty());
+            });
+            engine.shutdown();
+        }
     }
 
     #[tokio::test]
@@ -1630,6 +1831,27 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
+    async fn a_request_the_cli_withdrew_takes_its_card_with_it() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = engine(&dir);
+        let s = stub(vec![]);
+        let id = seed(&engine, s.session.clone(), &[("t1", &[("0", "Write"), ("1", "Bash")])]);
+        engine.with(|c| c.handle(&id, 1, EngineEvent::PermissionWithdrawn { request_id: "0".into() }));
+        assert_eq!(waiting(&engine, &id, "t1"), ["1"]);
+    }
+
+    #[tokio::test]
+    async fn a_request_withdrawn_from_an_earlier_reply_takes_its_card_too() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = engine(&dir);
+        let s = stub(vec![]);
+        let id = seed(&engine, s.session.clone(), &[("t1", &[("0", "Write")]), ("t2", &[("1", "Bash")])]);
+        engine.with(|c| c.handle(&id, 1, EngineEvent::PermissionWithdrawn { request_id: "0".into() }));
+        assert_eq!(waiting(&engine, &id, "t1"), Vec::<String>::new());
+        assert_eq!(waiting(&engine, &id, "t2"), ["1"]);
+    }
+
+    #[tokio::test]
     async fn a_question_of_the_tool_that_comes_in_while_always_waits_is_answered_too() {
         let dir = crate::workspace::TestRoot::new();
         let (engine, _) = engine(&dir);
@@ -2089,6 +2311,7 @@ pub(super) mod tests {
                 choice: Choice { vendor: "claude".into(), model: None, effort: None },
                 at: 3,
                 sending: true,
+                held: false,
                 wake: None,
             });
             c.live.get_mut(&id).unwrap().steering.push("q".into());
@@ -2223,7 +2446,11 @@ pub(super) mod tests {
         assert_eq!(settled(&engine, &id).await, (None, Some(false)), "a helper is still at work for the agent");
 
         engine.with(|c| {
-            c.handle(&id, 1, EngineEvent::ToolResult { id: "bg".into(), ok: true, declined: false, exit_code: None, text: String::new() })
+            c.handle(
+                &id,
+                1,
+                EngineEvent::ToolResult(crate::events::ToolResult { id: "bg".into(), ok: true, text: String::new(), ..Default::default() }),
+            )
         });
         engine.with(|c| c.handle(&id, 1, EngineEvent::Settled));
         assert_eq!(settled(&engine, &id).await.1, Some(true));
@@ -2245,6 +2472,7 @@ pub(super) mod tests {
                 choice: crate::router::Choice { vendor: "auto".into(), model: None, effort: None },
                 at: 3,
                 sending: false,
+                held: false,
                 wake: None,
             });
             c.refresh_running();
@@ -2307,7 +2535,7 @@ pub(super) mod tests {
     }
 
     fn result(id: &str) -> EngineEvent {
-        EngineEvent::ToolResult { id: id.into(), ok: true, declined: false, exit_code: None, text: String::new() }
+        EngineEvent::ToolResult(crate::events::ToolResult { id: id.into(), ok: true, text: String::new(), ..Default::default() })
     }
 
     #[tokio::test]

@@ -75,7 +75,12 @@ export function Shortcuts(props: { enabled: boolean }) {
   const rows = (group: Shortcut['group']) => Object.values(SHORTCUTS as Record<string, Shortcut>).filter((s) => s.group === group);
   return (
     <Show when={shown()}>
-      <div class="pal-scrim" classList={{ leaving: !open() }} inert={!open()} onPointerDown={(e) => e.target === e.currentTarget && hide(true)}>
+      <div class="pal-scrim" classList={{ leaving: !open() }} inert={!open()} onMouseDown={(e) => {
+        // On the mouse press, not the pointer's: see Palette.tsx.
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        hide(true);
+      }}>
         <div class="pal keys-sheet" role="dialog" aria-modal="true" aria-labelledby="keys-title" ref={(el) => (dialog = el)}>
           <div class="keys-top">
             <h2 id="keys-title">{t('keys.title')}</h2>

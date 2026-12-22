@@ -1,0 +1,22 @@
+# Your own servers
+
+The Tool servers filter ends with "Your servers": "Add server" opens a small form in place, with a name and either a
+program (arguments one per line, `NAME=value` variables) or a web address (`Name: value` headers). A row says "Yours", has a
+switch for the project picked above, "Edit" and "Remove" (which asks once, in place).
+
+- Only the person adds, edits or removes one (`Write Person`); no agent command does, and none reads the list.
+- The values of variables and headers never come back from the engine: an edit shows their names, and an empty value keeps
+  the saved one. The form says they are kept as plain text in Faber's data.
+- They are kept in `faber-trust/own-mcp/servers.json`, in a folder of their own so no read of the settings carries them.
+  Claude Code's file tools may neither read nor change it in any mode, and Faber's own file checks treat it as a secret.
+  Codex and Antigravity have no such rule for their own tools, and **a shell in Full access can reach it** with any of
+  the three: Full access reaches the whole computer.
+- Claude Code reads them from a config file of that session in the same folder, never from its command line. The file is
+  removed with the session, and what a crash left is removed at the next start.
+- npm and npx leave the project for an empty folder there before they read anything, so nothing in a repository's
+  `node_modules` or `.npmrc` can stand in for the package or for `node`. Other programs start in the project's folder, and the form says so.
+- At most 20 servers and 16 KiB together.
+- Sessions get them in Projects in Full access only, listed as `own-<name>`, never through a shell (`npx` resolves to
+  `node` and its script).
+- A web address is https, or http for this computer only. Antigravity gets programs only, and a web row says so.
+- A change starts the session again with the next message, never during a reply.

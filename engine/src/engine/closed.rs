@@ -63,7 +63,7 @@ impl Core {
         // Only a turn that goes out now: one that would wait in the queue leaves this reply last, and a second click would
         // queue another.
         let lost = conv.messages.last().map(vanished).unwrap_or_default();
-        let waits = conv.stopped || conv.queued.iter().any(|q| !wait::needs_send(q)) || conv.compacting;
+        let waits = conv.stopped || conv.queued.iter().any(|q| !q.held && !wait::needs_send(q)) || conv.compacting;
         if !conv.messages.last().is_some_and(|m| m.id == turn_id && m.closed)
             || waits
             || self.live.get(id).is_some_and(|l| l.turn.is_some())
@@ -93,7 +93,7 @@ impl Core {
         }
         let woken = members.iter().any(|m| {
             self.live.get(m).is_some_and(|l| l.turn.is_some())
-                || self.convs.get(m).is_some_and(|c| c.pending_parent_report || c.keep_going.is_some() || !c.queued.is_empty())
+                || self.convs.get(m).is_some_and(|c| c.pending_parent_report || c.keep_going.is_some() || c.queue_waits())
         });
         if woken || self.parent_reports.contains_key(id) {
             return;

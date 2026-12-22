@@ -65,16 +65,19 @@ that only mentions the name, as in a commit message, is refused too.
   missing or prefixed runner, missing shell or unresolved root is refused. A failed native start never retries the
   original command. Monitor is denied because it has no checked replacement protocol. Isolated keeps its existing
   command policy. Full access is unchanged; its five warnings name conversations and settings.
-  The Store link check reads file metadata only, so the engine holding its own budget lock does not refuse the shell.
   This is the owner-authorized fail-closed fallback (R554), with limits: native Auto classification and automatic
   plain-read approvals now reach Faber's cards unless a host grant matches; approval choices and mode flags remain.
   Literal native project entrypoints (Node, npm, Cargo and the existing build tools) run directly inside the sandbox. Shell syntax requires a supported native shell; a shell that cannot start is refused. Read-only sandbox rules cover CLI configuration, Git metadata and check settings. Native missing-path rules do not prevent every directory rename, so guarded launches additionally disable hooks even after opt-in, load only user settings and use strict Faber MCP configuration; project/local settings and servers cannot plant a host startup command. The existing hook hint and help disclose this in all five languages. Commands start in the project folder, so a change of directory does not persist across calls, and background
   execution stays off. An installed native Codex sandbox is required; shell syntax additionally needs a native shell. None is downloaded or bundled.
   Outside the registered-copy case below, a working folder inside a Store is refused. Before every guarded approval,
   including a remembered one, a metadata-only scan of every Store refuses symbolic
-  links, multiply linked files, unknown or unreadable entries, and more than 10,000 entries. No file contents are read.
-  This conservative fallback also refuses commands when catalog snapshots legitimately contain hardlinks; it does
-  not silently exempt those files. A Store nested in the workspace denies its entire first workspace child, so
+  links, multiply linked files, unreadable entries and more than 100,000 entries, without holding a file against Faber's own
+  saves. `look` in `engine-store/src/permissions.rs` leaves bulk to the path rule: pages of old tool output (a linked page is
+  refused when read), `reports`, catalog files (digest-checked at launch) and project files in working copies. A copy or
+  report that is a link has its real place denied, a copy's checked too. Rules at the top of a copy and any other folder
+  are checked. What remains: a file whose second name an unsandboxed program or package cache left in a
+  project is within reach.
+  A Store nested in the workspace denies its entire first workspace child, so
   renaming an allowed ancestor cannot reopen it; other files under that child become unavailable too. A separate
   unsandboxed process mutating links after preflight is outside this boundary. Full access is unchanged.
   A protected Claude Code session on Windows whose project is in its own registered copy can run approved shell commands
@@ -126,8 +129,8 @@ that only mentions the name, as in a commit message, is refused too.
   also sets `model_verbosity` to low for Short and high for Explained, otherwise leaving the model's own length.
 - R121 (it replaces the next item for the two choices on screen): "Don't ask" is full access. No approval cards, commands
   run without Faber's sandbox and with network, WebFetch and WebSearch work, any folder can be the working folder, and the
-  person's own MCP servers, plugins and hooks stay on, as in the CLI itself; a folder's own `.claude/settings*.json` (the person's own repos too), its hooks
-  included, does not load (R598). Claude Code runs in bypass mode. Since R564 its
+  person's own MCP servers, plugins and hooks stay on, as in the CLI itself; what a folder brings that can run by itself loads only after
+  the person's yes (R598, [what counts](../product-map.md#project-instruction-discovery)). Claude Code runs in bypass mode. Since R564 its
   file tools reach every folder, the person's key folders (`.ssh`, cloud and GitHub sign-ins), the tools' own settings
   folders and `.git` included, as commands and Codex already did. The deny rules it keeps (`claude::full_access_deny`) close
   only the AI tools' own sign-in files (`.credentials.json`, `.claude.json`, Codex `auth.json`, Antigravity `oauth_creds.json`,
@@ -136,7 +139,8 @@ that only mentions the name, as in a commit message, is refused too.
   the rules bind the file tools, not arbitrary commands. Codex runs with `danger-full-access` and `never` approvals and blocks
   nothing (see the R121 section of [the R97 security review](../security-r97-review.md)). Ask names its modes (Claude
   `default`, Codex `untrusted`), keeps the folder-wide credential denies and refuses a forwarded request that names a
-  credential folder; it asks except for what the person pre-allowed in the tool's own settings. The system and credential folders are refused as working folders, judged
+  credential folder; it asks except for what the person pre-allowed in the tool's own settings. "Always allow" never answers more
+  permissions or a server's own question. The system and credential folders are refused as working folders, judged
   by their resolved path (R124, R124b), and Faber's own requests never run the person's hooks. A CLI and everything it started
   end together (R124b, R124c). On Windows the CLI is created inside its kill-on-close job before it runs, failing
   closed if creation or assignment fails. A reaped CLI keeps its exit status and no longer supplies a PID for repeated

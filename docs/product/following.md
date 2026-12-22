@@ -50,14 +50,14 @@ and Projects.
   tabs, steps, options form, notice and timeline (R348). Large pages keep the shared pane beside the chat.
 - HTML/SVG/Mermaid replies and snapshots of edited files share the pane and saved versions. Mermaid needs Live;
   offline it stays code. See [visual-answers](../design/visual-answers.md) for file rules, isolation and costs.
-- Every CLI learns the same short `faber-piece` JSON fence format through Faber's persona instructions. The
-  engine accepts only known fields and bounded values in closed blocks; Faber's components draw them, never AI HTML.
+- The AI draws free HTML or SVG inside the reply when seeing beats reading ([views](../design/show-view.md)); older
+  `faber-piece` blocks still draw through Faber's components.
 - What the user checks or moves stays saved with the conversation in the engine, bound to that piece's source, even
   after the conversation closes. Branches retain choices for their copied messages, and rewind/Redo snapshots retain
   choices with the messages they restore. Export includes the validated content, current choices and calculation result.
   Browser storage is not their source of truth: its existing unsent journal only recovers failed or pending writes,
   preserving the choice and warning across navigation until saved or explicitly discarded.
-- Text is the default; a piece appears only when it saves the reader effort.
+- Text is the default; a view appears only when it saves the reader effort.
 - A form never sends on its own. It only fills the composer.
 - A broken, unfinished or unknown piece stays a normal code block, with its source available to read and copy.
 - Only root-level fences become pieces; blocks inside lists or quotes stay code so the surrounding text keeps its

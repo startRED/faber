@@ -17,7 +17,7 @@ fn conversation(id: &str, project: Option<&str>, messages: Vec<Message>) -> Conv
     .unwrap();
     c.project_id = project.map(Into::into);
     c.area = if project.is_some() { Area::Project } else { Area::Chat };
-    c.messages = messages;
+    c.messages = messages.into();
     c
 }
 

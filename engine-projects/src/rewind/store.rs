@@ -1246,7 +1246,7 @@ mod tests {
         let pack = format!("{:064x}", history.points.len() + 1);
         let saved = SavedConversation {
             native: None,
-            messages: Vec::new(),
+            messages: Default::default(),
             piece_values: Vec::new(),
             sessions: BTreeMap::new(),
             tentative: BTreeMap::new(),

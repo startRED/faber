@@ -330,6 +330,10 @@ table! {
     Write Person fn set_access(h, id: String, level: faber_engine::model::Permissions) -> faber_engine::model::Permissions {
         h.engine.set_access(&id, level)
     }
+    /// The person took back one "Always allow" of this conversation.
+    Write Person fn forget_grant(h, id: String, tool: String) -> () {
+        h.engine.forget_grant(&id, &tool)
+    }
     /// The person changed the conversation's model chip: every later turn uses it, whoever starts it.
     Write Person fn set_choice(h, id: String, choice: faber_engine::router::Choice) -> () {
         h.engine.set_choice(&id, choice)
@@ -474,6 +478,11 @@ table! {
         let engine = h.engine.clone();
         off("error.messageGone", move || engine.visual_pieces(&id, &message_id)).await
     }
+    /// A call's whole input, including one kept apart from its reply (a large view).
+    Read Screen fn tool_detail(h, id: String, call_id: String) -> Value {
+        let engine = h.engine.clone();
+        off("error.messageGone", move || engine.tool_detail(&id, &call_id)).await?
+    }
     Write Own("/id") fn save_piece_value(h, id: String, message_id: String, block: usize, value: Value) -> () {
         let engine = h.engine.clone();
         off("error.store.write", move || engine.save_piece_value(&id, &message_id, block, value)).await?
@@ -588,8 +597,9 @@ table! {
         h.engine.edit_queued(&id, &turn_id, &text)
     }
     /// Person reach (R585): it starts a turn outside the conversation's own, which spends the person's quota or money.
-    StartsTurn Person fn send_queued(h, id: String, turn_id: String) -> () {
-        h.engine.send_queued(&id, &turn_id)
+    /// With `cut`, the reply under way stops first and this message is the next turn.
+    StartsTurn Person fn send_queued(h, id: String, turn_id: String, cut: Option<bool>) -> () {
+        if cut == Some(true) { h.engine.cut_in(&id, &turn_id) } else { h.engine.send_queued(&id, &turn_id) }
     }
     /// What a subagent wrote between its steps (R161 step 3), for its side chat while it is open. The screen's copy of a message
     /// carries only their length, so this is the one place they are read.
@@ -601,6 +611,10 @@ table! {
     }
     Write Own("/id") fn tell_helper(h, id: String, call_id: String, text: String) -> () {
         h.engine.tell_helper(&id, &call_id, &text)
+    }
+    /// The person stops one helper at work; the agent and its other helpers go on.
+    Write Person fn stop_helper(h, id: String, call_id: String) -> () {
+        h.engine.stop_helper(&id, &call_id)
     }
     /// `@` in the composer (parity T4): the entries of the working folder that match `query`, at most 50. Git may run, off the async
     /// threads. One listing runs at a time, and a query that a newer one replaced while it waited gives up, so typing fast in a
@@ -868,7 +882,7 @@ table! {
             let quote = value.chars().next().ok_or("error.export.read")?;
             Ok(value.strip_prefix(quote).and_then(|v| v.strip_suffix(quote)).ok_or("error.export.read")?.to_string())
         };
-        let words = faber_engine::export::Words { you: word("export.you")?, auto: word("model.auto")?, attachments: word("export.attachments")?, files: word("export.files")? };
+        let words = faber_engine::export::Words { you: word("export.you")?, auto: word("model.auto")?, attachments: word("export.attachments")?, files: word("export.files")?, view: word("view.copied")? };
         let (_, markdown) = off("error.export.read", move || engine.export_conversation(&id, &words)).await??;
         Ok(json!({"markdown": markdown}))
     }
@@ -1045,6 +1059,11 @@ table! {
         let Some(source) = h.engine.site_picture(&id, &call) else { return Ok(None) };
         Ok(data_url(&source, "image/jpeg", 2_000_000))
     }
+    /// A picture a tool returned (part `n` of the call), as base64; `pages` and `bytes` are the part's own.
+    Read Own("/id") fn tool_image(h, id: String, call: String, n: usize, pages: u64, bytes: usize, hash: String) -> Option<String> {
+        let engine = h.engine.clone();
+        off("error.conversationGone", move || engine.tool_image(&id, &call, n, pages, bytes, &hash)).await
+    }
     /// The conversation's browser captures in time order, with just their call ids and times.
     Read Screen fn site_pictures(h, id: String) -> Vec<faber_engine::engine::SitePicture> {
         let engine = h.engine.clone();
@@ -1131,6 +1150,15 @@ table! {
         updated.separate_copies = on;
         h.engine.update_project(&project, &updated)
     }
+    /// Settings > Projects: the model and access this project's new conversations start with; none follows Settings. Person
+    /// reach: it may raise the access level.
+    Write Person fn project_starts(h, project_id: String, starts: Option<faber_engine::model::ProjectStart>) -> () {
+        project_commands::id(&project_id)?;
+        let project = h.engine.project(&project_id)?;
+        let mut updated = project.clone();
+        updated.starts = starts;
+        h.engine.update_project(&project, &updated)
+    }
     /// Durably pauses or resumes a whole project (R615): persists pause first, interrupts active work, and blocks
     /// schedules, standing goals, quota-reset resumes, PR fixes, helpers and child starts until resumed. Person reach.
     Write Person fn project_pause(h, project_id: String, paused: bool) -> Project {
@@ -1202,6 +1230,19 @@ table! {
         project_commands::id(&project_id)?;
         let engine = h.engine.clone();
         off("error.skills.read", move || engine.project_skills(&project_id)).await?
+    }
+    /// The project folder's files that can run commands by themselves, and whether sessions load the project's settings.
+    /// `conversationId` reads the folder that conversation works in, which a separate copy of the project may hold apart.
+    Read Free fn project_settings(h, project_id: String, conversation_id: Option<String>) -> faber_engine::project_settings::State {
+        project_commands::id(&project_id)?;
+        let engine = h.engine.clone();
+        off("error.projectSettings.read", move || engine.project_settings(&project_id, conversation_id.as_deref())).await?
+    }
+    /// Trusts those files as they were listed (`revision`). The person's alone: they run with the person's rights.
+    Write Person fn trust_project_rules(h, project_id: String, conversation_id: Option<String>, revision: String) -> () {
+        project_commands::id(&project_id)?;
+        let engine = h.engine.clone();
+        off("error.projectSettings.write", move || engine.trust_project_rules(&project_id, conversation_id.as_deref(), &revision)).await?
     }
     /// Turns one of the project's skills on or off. The person's alone: a skill in use is instructions for every AI in the
     /// project, so no agent turns on what a repository brought or what it wrote itself (R598).
@@ -1346,6 +1387,17 @@ table! {
     }
     Write Person fn set_mcp_server(h, project_id: String, name: String, enabled: bool) -> () {
         tools::set_mcp_server(h, project_id, name, enabled).await
+    }
+    /// The MCP servers you added, without the values of their variables and headers.
+    Read Person fn own_mcp_servers(h, project_id: Option<String>) -> Vec<faber_engine::own_servers::OwnServerView> {
+        tools::own_mcp_servers(h, project_id).await
+    }
+    /// Add your own MCP server, or with `edit` change the one of that name. An empty value keeps the saved one.
+    Write Person fn save_own_mcp_server(h, server: faber_engine::own_servers::OwnServer, edit: bool) -> () {
+        tools::save_own_mcp_server(h, server, edit).await
+    }
+    Write Person fn remove_own_mcp_server(h, name: String) -> () {
+        tools::remove_own_mcp_server(h, name).await
     }
     /// Voice input: whether the speech kit and each model are here, which one Faber would load on this computer, and what is loaded now.
     Read Person fn dictation_status(h, app_language: String) -> dictation::Status {
@@ -1580,6 +1632,29 @@ mod revoke_tests {
         };
         let engine = Engine::new(opts, wiring.emitter()).unwrap();
         (wiring.host(engine, data, true, Handle::current()), dir)
+    }
+
+    #[tokio::test]
+    async fn only_the_person_touches_their_own_servers_and_no_read_returns_a_value() {
+        let (host, _dir) = host().await;
+        let server = json!({"server":{"name":"docs","url":"https://example.com/mcp","headers":{"X-Key":"s3cret"}},"edit":false});
+        let agent = Caller::Agent { conversation: Some("saved".into()) };
+        // Only the window: neither an agent nor a command line.
+        for caller in [agent, Caller::Person] {
+            for (command, args) in
+                [("save_own_mcp_server", server.clone()), ("remove_own_mcp_server", json!({"name":"docs"})), ("own_mcp_servers", json!({}))]
+            {
+                let refused = host.dispatch_as(&caller, command, args).await.unwrap_err();
+                assert_eq!(refused.key, crate::reach::PERSON_ONLY, "{caller:?} {command}");
+            }
+        }
+        host.dispatch_as(&Caller::Screen, "save_own_mcp_server", server).await.unwrap();
+        let listed = host.dispatch_as(&Caller::Screen, "own_mcp_servers", json!({})).await.unwrap();
+        assert_eq!(listed[0]["headers"], json!(["X-Key"]));
+        for command in ["own_mcp_servers", "settings", "state", "app_control_state"] {
+            let read = host.dispatch_as(&Caller::Screen, command, json!({})).await;
+            assert!(!format!("{read:?}").contains("s3cret"), "{command}");
+        }
     }
 
     #[tokio::test]

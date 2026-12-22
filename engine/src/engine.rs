@@ -80,14 +80,15 @@ mod look;
 mod mcp_servers;
 mod memory_search;
 mod native_fork;
+mod own_servers;
 pub use crate::rewind::{NativeFork, NativePoint};
-mod action_plan;
 mod agy;
 mod deliveries;
 mod move_chat;
 pub use deliveries::Delivery;
 mod overload;
 mod parked;
+mod parts;
 mod pick_up;
 mod pictures;
 pub use browse::{SitePicture, is_live_picture};
@@ -98,6 +99,7 @@ mod plan;
 mod pr_view;
 mod pr_watch;
 mod project_guard;
+mod project_settings;
 mod project_skills;
 mod quiet_child;
 mod quota_watch;
@@ -182,11 +184,6 @@ pub enum AppEvent {
         conversation_id: String,
         plan: Option<Plan>,
     },
-    /// The conversation's living views, all of them, when one changed or the conversation was opened.
-    Views {
-        conversation_id: String,
-        views: Vec<crate::views::Living>,
-    },
     /// A browse or live capture was kept; the open pane can refresh its picture history.
     SitePictures {
         conversation_id: String,
@@ -197,6 +194,8 @@ pub enum AppEvent {
         level: Permissions,
         /// False: it follows the default again, and `level` is the default.
         own: bool,
+        /// The tools the person always allows here, as they stand now.
+        always: Vec<String>,
     },
     /// How full a conversation's own agent's context is now (None: not known).
     Settings {
@@ -354,6 +353,8 @@ struct Live {
     kit_index_in_input: bool,
     project_stacks: Vec<&'static str>,
     kit_disabled_servers: Vec<String>,
+    /// The person's own servers as this process got them: a change starts a new one with the next message.
+    own_identity: Option<String>,
     group_files: Option<(Vec<String>, Vec<Image>)>,
     group_context: Option<(String, Vec<String>)>,
     vendor: Vendor,
@@ -433,11 +434,11 @@ pub fn is_cli_command(vendor: Vendor, text: &str) -> bool {
     vendor == Vendor::Claude && text.strip_prefix('/').is_some_and(|rest| rest.starts_with(|c: char| c.is_alphanumeric()))
 }
 
-pub fn with_history(history: &[Message], text: &str, place: &dyn Fn(&str) -> String) -> String {
+pub fn with_history(history: &[crate::messages::Shared], text: &str, place: &dyn Fn(&str) -> String) -> String {
     with_history_intro(history, text, place, "Earlier in this conversation, with another assistant:")
 }
 
-fn with_history_intro(history: &[Message], text: &str, place: &dyn Fn(&str) -> String, intro: &str) -> String {
+fn with_history_intro(history: &[crate::messages::Shared], text: &str, place: &dyn Fn(&str) -> String, intro: &str) -> String {
     let lines = history
         .iter()
         .map(|m| {
@@ -454,7 +455,7 @@ fn with_history_intro(history: &[Message], text: &str, place: &dyn Fn(&str) -> S
     format!("{intro}\n\n{lines}\n\nNow the user says:\n{text}")
 }
 
-pub(super) fn attachment_notes(history: &[Message], place: &dyn Fn(&str) -> String) -> String {
+pub(super) fn attachment_notes(history: &[crate::messages::Shared], place: &dyn Fn(&str) -> String) -> String {
     history.iter().flat_map(|m| m.attachments.iter().flatten()).map(|file| format!("\n[attached file: {}]", place(file))).collect()
 }
 
@@ -472,7 +473,7 @@ pub(crate) fn attachment_place(area: Area, data_dir: &Path, conversation: &str, 
 fn next_queued(c: &Conversation) -> Option<usize> {
     let last = c.messages.last()?;
     match last.status {
-        Some(Status::Done) => c.queued.iter().position(|q| !wait::needs_send(q)),
+        Some(Status::Done) => c.queued.iter().position(|q| !q.held && !wait::needs_send(q)),
         Some(Status::Error) if c.keep_going.is_none() && last.error.as_deref() != Some(silence::SHARED_DELIVERY_UNKNOWN) => {
             c.queued.iter().position(|q| q.wake.is_some() && !wait::needs_send(q))
         }
@@ -546,6 +547,30 @@ fn new_id() -> String {
 }
 
 /// A message no running CLI owns: streaming and unfinished agents stop, and native requests go. A completed Codex plan remains a decision.
+/// Whether [`settle`] would change this message. A long conversation is thousands of settled ones, and one left alone is
+/// neither copied nor written again.
+fn unsettled(m: &Message) -> bool {
+    use crate::model::{QuestionState, TeamState};
+    let open = |tool: &ToolUse| {
+        tool.ok.is_none()
+            && matches!(tool.name.as_str(), "Agent" | "Task" | "Helper" | "Review")
+            && (!tool.interrupted
+                || tool.sign.is_some()
+                || tool.team.as_ref().is_some_and(|team| {
+                    team.state != TeamState::Ended || team.messages.iter().any(|m| m.state == Some(QuestionState::Waiting))
+                }))
+    };
+    m.status == Some(Status::Streaming)
+        || match &m.permissions {
+            None => false,
+            Some(waiting) if m.vendor == Some(Vendor::Codex) && m.status == Some(Status::Done) => {
+                waiting.iter().any(|p| p.tool != "ExitPlanMode")
+            }
+            Some(_) => true,
+        }
+        || m.tools.iter().flatten().any(open)
+}
+
 fn settle(m: &mut Message) {
     for tool in m.tools.iter_mut().flatten() {
         if tool.ok.is_none() && matches!(tool.name.as_str(), "Agent" | "Task" | "Helper" | "Review") {
@@ -605,6 +630,8 @@ struct Core {
     bench: bench_switches::BenchSwitches,
     store: Arc<Store>,
     saves: save::Saves,
+    /// Tool pictures on their way to disk (`parts`).
+    part_writes: parts::Waiting,
     emit: Emit,
     me: Weak<slow_lock::Timed<Core>>,
     /// Conversations in use, the source of truth while the app runs.
@@ -612,6 +639,8 @@ struct Core {
     /// The conversations whose helper transcript activity is not in their record yet. Any successful save of a conversation,
     /// or its leaving memory, takes it out; `transcript_timer` says a save is already waiting for them.
     dirty_transcripts: Mutex<HashMap<String, u64>>,
+    /// The conversation `Engine::preload` read, until the entry it was read for takes it.
+    preloaded: Option<(Conversation, crate::store::Version)>,
     old_inputs_pending: HashSet<String>,
     old_inputs_active: HashSet<String>,
     old_inputs_checked: HashSet<String>,
@@ -800,18 +829,10 @@ struct Core {
     protected_seen: HashMap<String, Vec<String>>,
     /// The ask judge's note for a conversation's first reply, read once when that turn goes out (`clarify.rs`).
     judge_notes: HashMap<String, (String, String)>,
-    /// Latest unified one-read result per conversation (R602): size, risk, subject switch and request contract.
+    /// Latest unified one-read result per conversation (R602), until the turn it judged is dispatched.
     last_reads: HashMap<String, crate::route::OneRead>,
-    /// Latest declarative plan-of-action decision per conversation (R602–R605).
-    last_plans: HashMap<String, crate::action_plan::ActionPlan>,
-    /// Consecutive failed check/fix attempts on a project conversation's current bug-fix request.
-    debug_failures: HashMap<String, u32>,
-    /// Reply id for which a cross-maker second opinion was already requested, preventing duplicates.
-    second_opinion_sent: HashMap<String, String>,
-    /// Reply id already prepared by `prepare_turn_action_plan`, preventing duplicate preparation on retries.
-    prepared_replies: HashMap<String, String>,
-    /// In-flight read-only second-opinion sessions, cancelled on stop, remove, evict, or shutdown.
-    second_opinions: HashMap<String, auto::Stop>,
+    /// The review depth of each conversation's newest request, with the reply it was set on (`review.rs`).
+    review_depths: HashMap<String, (String, crate::review::ReviewDepth)>,
     #[cfg(test)]
     title_ask: Option<Ask>,
     /// The subagents of each running reply, followed for signs of being stuck.
@@ -899,6 +920,8 @@ impl Engine {
         crate::startup::mark("catalog");
         let mut store = Store::new(&opts.data_dir);
         crate::startup::mark("store");
+        // Config files a crash left behind (`own_servers::FOLDER`): each holds keys and no session of this run reads it.
+        let _ = std::fs::remove_dir_all(opts.data_dir.join(crate::own_servers::FOLDER).join("launch"));
         let catalog_prepare = catalog_store.clone();
         let permissions = store.settings().permissions();
         opts.runtime.spawn_blocking(move || {
@@ -964,10 +987,12 @@ impl Engine {
                     chat_dir,
                     store: Arc::new(store),
                     saves: Default::default(),
+                    part_writes: Default::default(),
                     emit,
                     me: me.clone(),
                     convs: HashMap::new(),
                     dirty_transcripts: Mutex::new(HashMap::new()),
+                    preloaded: None,
                     old_inputs_pending: HashSet::new(),
                     old_inputs_active: HashSet::new(),
                     old_inputs_checked: HashSet::new(),
@@ -1056,11 +1081,7 @@ impl Engine {
                     protected_seen: HashMap::new(),
                     judge_notes: HashMap::new(),
                     last_reads: HashMap::new(),
-                    last_plans: HashMap::new(),
-                    debug_failures: HashMap::new(),
-                    second_opinion_sent: HashMap::new(),
-                    prepared_replies: HashMap::new(),
-                    second_opinions: HashMap::new(),
+                    review_depths: HashMap::new(),
                     watched: HashMap::new(),
                     goals: Default::default(),
                     expiring_quota: Default::default(),
@@ -1193,8 +1214,11 @@ impl Engine {
             let mut core = self.core.lock().unwrap_or_else(|e| e.into_inner());
             core.finish_saves();
             core.saves.deferred = deferred.then(|| Mutex::new(Vec::new()));
+            core.saves.at_once = !deferred;
             let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut core)));
-            (answer, core.take_saves())
+            let batch = core.take_saves();
+            core.saves.at_once = false;
+            (answer, batch)
         };
         batch.write();
         self.core.lock().unwrap_or_else(|e| e.into_inner()).finish_saves();
@@ -1455,7 +1479,7 @@ impl Engine {
         id: &str,
         start: Option<usize>,
         limit: usize,
-        view: impl FnOnce(crate::history::Page<'_>, Option<RunState>, bool) -> T,
+        view: impl FnOnce(crate::history::Page, Option<RunState>, bool) -> T,
     ) -> Option<T> {
         let (store, view) = match self.with(|core| {
             let Some(c) = core.convs.get(id) else { return Err((core.store.clone(), view)) };
@@ -1475,10 +1499,10 @@ impl Engine {
             reply.closed = true;
             reply.status = Some(Status::Stopped);
         }
-        for m in page.messages.to_mut() {
+        page.messages.change(unsettled, |m| {
             m.closed |= m.status == Some(Status::Streaming);
             settle(m);
-        }
+        });
         Some(view(page, None, false))
     }
     /// A role-filtered index of message positions, using the saved record off the engine lock when closed.
@@ -1550,30 +1574,33 @@ impl Engine {
     }
     /// Reads a call's complete input, including inputs stored in pages.
     pub fn tool_detail(&self, id: &str, call_id: &str) -> Result<serde_json::Value, String> {
-        self.with(|core| {
+        let (pages, detail) = {
+            let mut core = self.core.lock().unwrap_or_else(|e| e.into_inner());
             let tool = core
                 .load(id)
                 .and_then(|c| c.messages.iter().flat_map(|m| m.tools.iter().flatten()).find(|t| t.id == call_id))
                 .ok_or("error.messageGone")?;
             let Some(detail) = tool.detail.clone() else { return Ok(tool.input.clone()) };
-            let text = core.store.transcripts.read_detail(id, call_id, detail.pages, detail.bytes).map_err(|e| e.key().to_string())?;
-            let input = serde_json::from_str(&text).map_err(|_| "error.store.corrupt")?;
-            if crate::model::input_hash(&input) != detail.hash {
-                return Err("error.store.corrupt".into());
-            }
-            Ok(input)
-        })
+            (core.store.transcripts.clone(), detail)
+        };
+        // The disk is read off the engine's lock: a large view never makes a turn wait.
+        let text = pages.read_detail(id, call_id, detail.pages, detail.bytes).map_err(|e| e.key().to_string())?;
+        let input = serde_json::from_str(&text).map_err(|_| "error.store.corrupt")?;
+        if crate::model::input_hash(&input) != detail.hash {
+            return Err("error.store.corrupt".into());
+        }
+        Ok(input)
     }
     pub fn open_for_screen(&self, id: &str) -> Option<Conversation> {
+        self.preload(id);
         // One lock for both: an opening in between must not let this conversation leave memory before it is marked shown.
-        self.with(|core| {
+        let (opened, plan) = self.with(|core| {
             let opened = core.opened(id)?;
             core.close_other_temporary(id);
             core.shown(id);
-            core.emit_views(id, false);
-            let plan = core.shown_plan(id);
-            Some(Conversation { plan, ..opened.for_screen() })
-        })
+            Some((opened, core.shown_plan(id)))
+        })?;
+        Some(Conversation { plan, ..opened.for_screen() })
     }
     /// What a conversation delivered and what it cost, from its stored messages (`crate::results`).
     pub fn results(&self, id: &str) -> Option<crate::results::Results> {
@@ -1594,22 +1621,39 @@ impl Engine {
     }
     /// Like `open_for_screen`, with only the newest `newest` messages; `earlier` says how many came before them.
     pub fn open_for_screen_window(&self, id: &str, newest: usize) -> Option<Conversation> {
-        self.with(|core| {
+        self.preload(id);
+        let opened = self.with(|core| {
             let opened = core.opened_window(id, newest)?;
             core.close_other_temporary(id);
             core.shown(id);
-            core.emit_views(id, false);
-            Some(opened.for_screen())
-        })
+            Some(opened)
+        })?;
+        Some(opened.for_screen())
+    }
+
+    /// Reads a conversation that is not in memory before taking the engine's lock: a long one takes a moment, and nothing
+    /// else has to wait for it.
+    fn preload(&self, id: &str) {
+        let store = {
+            let core = self.core.lock().unwrap_or_else(|e| e.into_inner());
+            if core.convs.contains_key(id) {
+                return;
+            }
+            core.store.clone()
+        };
+        if let Some((c, Some(version))) = store.get_as_of(id) {
+            self.core.lock().unwrap_or_else(|e| e.into_inner()).preloaded = Some((c, version));
+        }
     }
     /// The `n` messages just before `message_id`, oldest first, as the screen gets them. None when the conversation or that
     /// message is gone.
     pub fn messages_before(&self, id: &str, message_id: &str, n: usize) -> Option<Vec<Message>> {
-        self.with(|core| {
+        let before = self.with(|core| {
             let messages = &core.load(id)?.messages;
             let at = messages.iter().position(|m| m.id == message_id)?;
-            Some(messages[at.saturating_sub(n)..at].iter().cloned().map(Message::for_screen).collect())
-        })
+            Some(messages.part(at.saturating_sub(n)..at))
+        })?;
+        Some(before.into_iter().map(Message::for_screen).collect())
     }
     pub fn visual_answers_for_screen(&self, id: &str, message_id: Option<&str>, block: Option<usize>) -> Vec<crate::visual::VisualAnswer> {
         self.with(|c| c.load(id).map(|conversation| crate::visual::list(&conversation.messages, message_id.zip(block))).unwrap_or_default())
@@ -1655,15 +1699,13 @@ impl Engine {
     }
     pub fn export_conversation(&self, id: &str, words: &crate::export::Words) -> Result<(String, String), &'static str> {
         // Export a saved snapshot without retaining another conversation in the engine's live cache.
-        let (conversation, folder) = self
-            .with(|c| {
-                // The file is what is exported, so helper activity the record lacks is written first.
-                let _ = c.flush_transcript(id);
-                let conversation = c.store.get(id)?;
-                let folder = c.folder_of(&conversation).unwrap_or_default();
-                Some((conversation, folder))
-            })
-            .ok_or("error.export.read")?;
+        // The file is what is exported, so helper activity the record lacks is written first. It is read off the lock.
+        let store = self.with(|c| {
+            let _ = c.flush_transcript(id);
+            c.store.clone()
+        });
+        let conversation = store.get(id).ok_or("error.export.read")?;
+        let folder = self.with(|c| c.folder_of(&conversation)).unwrap_or_default();
         let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default();
         let paths = crate::export::Paths::new(&folder.to_string_lossy(), &home.to_string_lossy(), cfg!(windows));
         let markdown = crate::export::markdown(&conversation, words, &chrono::Local, &paths)?;
@@ -1681,6 +1723,10 @@ impl Engine {
     /// Writes to a helper at work (R161 step 5): `call_id` is the agent's helper call in conversation `id`.
     pub fn tell_helper(&self, id: &str, call_id: &str, text: &str) -> Result<(), String> {
         self.with(|c| c.tell_helper(id, call_id, text))
+    }
+    /// Stops one helper at work and leaves the agent and its other helpers going.
+    pub fn stop_helper(&self, id: &str, call_id: &str) -> Result<(), String> {
+        self.with(|c| c.stop_helper(id, call_id))
     }
     /// A quick question on the side of conversation `id` (R250): the question's id, or why it cannot be asked (a key).
     pub fn ask_aside(&self, id: &str, question: &str, model: Option<String>) -> Result<String, String> {
@@ -1701,14 +1747,12 @@ impl Engine {
     }
     pub fn interrupt(&self, id: &str) {
         // One lock for all of it: no completion can send a turn in between.
-        self.with(|core| {
-            let current = core.live.get(id).filter(|l| l.vendor == Vendor::Codex).and_then(|l| l.unsaved_session.clone());
-            if let Some(c) = core.load(id) {
-                c.codex_goal_intent =
-                    current.or_else(|| c.resumable(Vendor::Codex).cloned()).map(|thread| NativeGoalIntent { thread, hold: true });
-            }
-            core.interrupt(id, true);
-        })
+        self.with(|core| core.person_stops(id));
+    }
+    /// "Interrupt and send": the reply stops and this waiting message is the next turn. The others go on waiting as they
+    /// were, since the person only put one of them first.
+    pub fn cut_in(&self, id: &str, turn_id: &str) -> Result<(), String> {
+        self.with(|core| core.cut_in(id, turn_id))
     }
     /// Opens a session started in a terminal as a project conversation (parity F5). Gives the conversation's id.
     pub fn pick_up(&self, project_id: &str, session: crate::model::CliSession) -> Result<String, String> {
@@ -1942,10 +1986,10 @@ impl Engine {
     pub fn workspace_root(&self, id: &str) -> Option<PathBuf> {
         self.with(|c| c.store.get(id).is_some().then(|| c.workspace_of(id)))
     }
-    /// A file in the folder any conversation works in (a chat's workspace, a project or its copy), only to be shown in the
+    /// A file or folder in the folder any conversation works in (a chat's workspace, a project or its copy), only to be shown in the
     /// file manager: nothing reads or copies through this path, which a link swapped in afterwards could redirect.
     pub fn folder_file(&self, id: &str, path: &str) -> Option<PathBuf> {
-        self.with(|c| inside_folder(&c.conversation_folder(id)?, path)).filter(|p| p.is_file())
+        self.with(|c| inside_folder(&c.conversation_folder(id)?, path)).filter(|p| p.exists())
     }
     pub fn add_project(&self, path: &str) -> Result<Project, String> {
         self.with(|c| c.add_project(path))
@@ -2249,13 +2293,7 @@ impl Engine {
             core.apps.clear();
             core.after_pictures.clear();
             core.last_reads.clear();
-            core.last_plans.clear();
-            core.debug_failures.clear();
-            core.second_opinion_sent.clear();
-            core.prepared_replies.clear();
-            for (_, stop) in core.second_opinions.drain() {
-                auto::stop_router(Some(stop));
-            }
+            core.review_depths.clear();
             core.expiring_quota.stop();
             for heard in core.heard.values_mut() {
                 heard.pictures = None;
@@ -2452,46 +2490,31 @@ impl Core {
 
     fn page_old_inputs(me: Weak<slow_lock::Timed<Core>>, id: String) {
         let Some(shared) = me.upgrade() else { return };
-        let (pages, positions) = {
+        let (pages, messages) = {
             let core = shared.lock().unwrap_or_else(|e| e.into_inner());
             let Some(conversation) = core.convs.get(&id) else { return };
-            let positions = conversation
-                .messages
-                .iter()
-                .enumerate()
-                .flat_map(|(m, message)| {
-                    message.tools.iter().flatten().enumerate().filter_map(move |(t, tool)| tool.detail.is_none().then_some((m, t)))
-                })
-                .collect::<Vec<_>>();
-            (core.store.transcripts.clone(), positions)
+            (core.store.transcripts.clone(), conversation.messages.clone())
         };
+        let tools = messages
+            .iter()
+            .enumerate()
+            .flat_map(|(m, message)| message.tools.iter().flatten().enumerate().map(move |(t, tool)| (m, t, tool)));
         let mut saved = 0usize;
         let mut changed = false;
-        for (m, t) in positions {
-            let candidate = {
-                let core = shared.lock().unwrap_or_else(|e| e.into_inner());
-                if core.closing {
-                    return;
-                }
-                core.convs
-                    .get(&id)
-                    .and_then(|c| c.messages.get(m))
-                    .and_then(|m| m.tools.as_ref())
-                    .and_then(|tools| tools.get(t))
-                    .filter(|tool| tool.detail.is_none())
-                    .map(|tool| (tool.id.clone(), tool.name.clone(), tool.input.clone()))
-            };
-            let Some((call, name, mut preview)) = candidate else { continue };
+        for (m, t, tool) in tools.filter(|(_, _, tool)| tool.detail.is_none()) {
+            let (call, name, mut preview) = (tool.id.clone(), tool.name.clone(), tool.input.clone());
             let Some(detail) = pages.keep_input(&id, &call, &name, &mut preview) else { continue };
             let reduction =
                 detail.bytes.saturating_sub(preview.to_string().len() + serde_json::to_string(&detail).map_or(0, |s| s.len()) + 10);
             let mut core = shared.lock().unwrap_or_else(|e| e.into_inner());
-            if core.closing {
+            // Deleted or let go meanwhile: nothing would read the pages still to write.
+            if core.closing || !core.convs.contains_key(&id) {
                 return;
             }
             let Some(tool) = core
                 .convs
                 .get_mut(&id)
+                // Still the message that was read, or a newer one: the checks below say whether the call is the same.
                 .and_then(|c| c.messages.get_mut(m))
                 .and_then(|m| m.tools.as_mut())
                 .and_then(|tools| tools.get_mut(t))
@@ -2866,32 +2889,40 @@ impl Core {
         }
         let needs = self.reply_needs_you(self.convs.get(id)?);
         let conv = self.convs.get_mut(id)?;
-        // The other messages never leave the loaded conversation, so a window of a huge one costs only its own messages.
-        let all = std::mem::take(&mut conv.messages);
         let mut c = conv.clone();
-        let start = all.len().saturating_sub(newest);
-        c.messages = all[start..].to_vec();
-        c.earlier = start;
-        conv.messages = all;
+        c.earlier = c.messages.len().saturating_sub(newest);
+        c.messages = c.messages.part(c.earlier..);
         if let Some(reply) = c.messages.last_mut().filter(|m| m.role == Role::Assistant) {
             reply.needs_you = needs;
         }
         Some(c)
     }
 
+    /// Whether the person leaves this to Faber (Settings > What Faber does alone).
+    fn automatic(&self, automation: crate::automations::Automation) -> bool {
+        self.store.settings().automatic(automation)
+    }
+
     fn load(&mut self, id: &str) -> Option<&mut Conversation> {
+        // Taken by whoever loads next: it holds a whole conversation, so it never stays behind.
+        let read = self.preloaded.take();
         if !self.convs.contains_key(id) {
-            let mut c = self.store.get(id)?;
+            // One read just before, away from the lock (`Engine::preload`), counts while its file is still the same.
+            let read = read.filter(|(c, version)| c.id == id && self.store.still(id, *version)).map(|(c, _)| c);
+            let mut c = read.or_else(|| self.store.get(id))?;
             // Losing a request with its process is not approval to send a saved automatic return on the next start.
             if c.messages.last().is_some_and(|m| m.closed || m.status == Some(Status::Streaming)) && wait::has_open_permission(&c) {
                 wait::hold_queued_returns(&mut c);
             }
+            if c.messages.last().is_some_and(|m| m.closed || m.status == Some(Status::Streaming)) {
+                c.hold_queue();
+            }
             // Read from disk, so no CLI runs it: an answer cut off by a crash shows as stopped, not typing forever.
-            c.messages.iter_mut().for_each(|m| {
+            c.messages.change(unsettled, |m| {
                 m.closed |= m.status == Some(Status::Streaming);
                 settle(m);
-                m.refresh_commits();
             });
+            c.messages.change(|m| m.found_commits() != m.commits, |m| m.commits = m.found_commits());
             c.queued.iter_mut().for_each(|q| q.sending = false);
             self.restore_recovery(&mut c);
             self.restore_evicted(&mut c);
@@ -2913,7 +2944,7 @@ impl Core {
     /// it whole and `shutdown` tries once more) and is never silent: the screen's save-error toast says it when the first
     /// conversation starts failing, and again only after every failed one has been saved.
     fn save(&self, id: &str) {
-        if !self.defer_save(id, None, true) {
+        if !self.defer_save(id, None, true) && !self.save_behind(id) {
             let _ = self.try_save(id);
         }
     }
@@ -3184,6 +3215,7 @@ impl Core {
             keep_awake: patch.keep_awake.or(before.keep_awake),
             resume_interrupted: patch.resume_interrupted.or(before.resume_interrupted),
             stronger_when_stuck: patch.stronger_when_stuck.or(before.stronger_when_stuck),
+            automations_off: patch.automations_off.map(|names| crate::automations::clean(&names)).or(before.automations_off),
             autostart: patch.autostart.or(before.autostart),
             grants_epoch: before.grants_epoch,
             before_plan: before.before_plan,
@@ -3362,6 +3394,35 @@ impl Core {
         }
     }
 
+    fn person_stops(&mut self, id: &str) {
+        let current = self.live.get(id).filter(|l| l.vendor == Vendor::Codex).and_then(|l| l.unsaved_session.clone());
+        if let Some(c) = self.load(id) {
+            c.codex_goal_intent =
+                current.or_else(|| c.resumable(Vendor::Codex).cloned()).map(|thread| NativeGoalIntent { thread, hold: true });
+        }
+        self.interrupt(id, true);
+    }
+
+    fn cut_in(&mut self, id: &str, turn_id: &str) -> Result<(), String> {
+        let queued = &self.load(id).ok_or("error.conversationGone")?.queued;
+        // Already gone out, or taken by the reply: that reply is not the one the person wanted to stop.
+        let Some(q) = queued.iter().find(|q| q.id == turn_id) else { return Err("error.messageGone".into()) };
+        if q.sending {
+            return Ok(());
+        }
+        let free: Vec<String> = queued.iter().filter(|q| !q.held).map(|q| q.id.clone()).collect();
+        self.person_stops(id);
+        self.send_queued(id, turn_id)?;
+        if let Some(c) = self.convs.get_mut(id) {
+            for q in c.queued.iter_mut().filter(|q| free.contains(&q.id)) {
+                q.held = false;
+            }
+        }
+        self.save(id);
+        self.emit_queue(id);
+        Ok(())
+    }
+
     /// The person's Stop (`by_person`), and Faber's own when a reply goes silent (`silence.rs`): the CLI is stopped the same
     /// way, but nobody pressed Stop, so the conversation is not marked stopped, its waiting messages stay, and Keep going sees a
     /// turn that failed.
@@ -3390,6 +3451,7 @@ impl Core {
         }
         if by_person && let Some(conv) = self.convs.get_mut(id) {
             conv.stopped = true;
+            conv.hold_queue();
             wait::hold_queued_returns(conv);
             if let Some(wait) = conv.waiting_on.as_mut() {
                 wait.problem = Some("reason.wait.stopped".into());
@@ -3438,7 +3500,6 @@ impl Core {
             "the engine interrupted the calling conversation"
         };
         self.stop_helpers_because(id, false, helper_stop);
-        self.stop_second_opinion(id);
         if waiting {
             let reply = self.live.get(id).and_then(|l| l.turn.clone());
             if let Some(m) = self.turn(id) {
@@ -3456,7 +3517,7 @@ impl Core {
 
     fn turn(&mut self, conv: &str) -> Option<&mut Message> {
         let id = self.live.get(conv)?.turn.clone()?;
-        self.convs.get_mut(conv)?.messages.iter_mut().find(|m| m.id == id)
+        self.convs.get_mut(conv)?.messages.find_mut(|m| m.id == id)
     }
 
     fn append_stream_text(&mut self, conv: &str, delta: &str) {
@@ -3903,29 +3964,13 @@ impl Core {
                         id: id.clone(),
                         name,
                         input,
-                        ok: None,
-                        output: None,
-                        verify_checks: None,
-                        failure_tail: None,
-                        exit_code: None,
-                        declined: false,
-                        interrupted: false,
                         parent,
-                        sign: None,
-                        facts: None,
                         told: vec![],
-                        team: None,
                         runs_on,
                         words: vec![],
-                        words_cut: false,
-                        words_chars: None,
-                        transcript: None,
                         detail,
-                        change: None,
-                        check: false,
                         started: Some(now()),
-                        ended: None,
-                        at: None,
+                        ..Default::default()
                     };
                     if tool.parent.is_none() {
                         tool.at = Some(m.text.encode_utf16().count());
@@ -3969,7 +4014,7 @@ impl Core {
                 self.start_team_timers(conv);
                 self.hand_over_at_step(conv);
             }
-            EngineEvent::ToolResult { id, ok, declined, exit_code, text } => {
+            EngineEvent::ToolResult(crate::events::ToolResult { id, ok, declined, exit_code, text, parts }) => {
                 if self.helper_call_released(conv, &id) {
                     if let Some(live) = self.live.get_mut(conv) {
                         live.open_tools.retain(|open| *open != id);
@@ -3986,6 +4031,7 @@ impl Core {
                 });
                 // The selected output was delivered to the caller. Its echo need not enter the saved work log.
                 let text = if private_read && ok { String::new() } else { text };
+                let parts = if private_read && ok { Vec::new() } else { parts };
                 if let Some((tool, owner)) = self.child_tool(conv, &id) {
                     // Long connector failures reach the masker, but their raw helper journal keeps its previous preview.
                     let end = if !ok && tool.name == "mcpToolCall" {
@@ -4005,6 +4051,7 @@ impl Core {
                     return self.hand_over_at_step(conv);
                 }
                 let keep_failure_tail = !ok && !declined && self.convs.get(conv).is_some_and(|c| c.area == Area::Project && !c.temporary);
+                let parts = self.keep_parts(conv, &id, parts);
                 let mut edited = false;
                 if let Some(m) = self.convs.get_mut(conv).and_then(|c| message_with_tool(&mut c.messages, current.as_deref(), &id)) {
                     let tool = m.tools.as_mut().unwrap().iter_mut().find(|t| t.id == id).unwrap();
@@ -4015,6 +4062,7 @@ impl Core {
                     tool.exit_code = if declined { None } else { exit_code.or(tool.exit_code) };
                     tool.failure_tail = failure_tail.filter(|_| keep_failure_tail && !tool.interrupted);
                     tool.output = Some(text.chars().take(TOOL_OUTPUT_CHARS).collect());
+                    tool.parts = parts;
                     let committed = ok
                         && !declined
                         && crate::nudge::command(tool).is_some_and(|c| crate::follow::committed(c, tool.output.as_deref().unwrap_or("")));
@@ -4043,7 +4091,6 @@ impl Core {
                     crate::visual::capture(&mut conversation.messages, &root, &id);
                 }
                 self.settle_facts(conv, &id);
-                self.step_views(conv, &id);
                 self.watch_ended(conv, &id);
                 self.pr_seen(conv, &id, &text);
                 self.hand_over_at_step(conv);
@@ -4057,7 +4104,6 @@ impl Core {
                     tool.output = Some(text.chars().take(TOOL_OUTPUT_CHARS).collect());
                 }
                 self.settle_facts(conv, &id);
-                self.step_views(conv, &id);
                 self.watch_ended(conv, &id);
             }
             EngineEvent::TeamCall { id, .. } => {
@@ -4074,6 +4120,27 @@ impl Core {
             EngineEvent::FaberCall { id, input } => return self.faber_call(conv, id, input),
             EngineEvent::ProgressCall { id, tool, input } => return self.progress_call(conv, id, tool, input),
             EngineEvent::ToolboxCall { id, tool, input } => return self.toolbox_call(conv, id, tool, input),
+            EngineEvent::Native { vendor, kind, call, payload } => {
+                return self.note_native(conv, turn_id.as_deref(), vendor, &kind, call.as_deref(), payload);
+            }
+            EngineEvent::PermissionWithdrawn { request_id } => {
+                // A helper left at work asks on the reply that started it, which may not be the newest.
+                let Some(c) = self.convs.get_mut(conv) else { return };
+                let asked = |m: &Message| m.permissions.iter().flatten().any(|card| card.request_id == request_id);
+                let Some(m) = c.messages.find_mut(asked) else { return };
+                let cards = m.permissions.as_mut().expect("the card was just found");
+                cards.retain(|card| card.request_id != request_id);
+                if cards.is_empty() {
+                    m.permissions = None;
+                }
+                let owner = m.id.clone();
+                self.weigh(conv);
+                if turn_id.as_ref() == Some(&owner) {
+                    return self.push(conv, turn_id.as_deref(), true);
+                }
+                self.save(conv);
+                return self.emit_message(conv, &owner);
+            }
             EngineEvent::Permission { request_id, tool, mut input } => {
                 // `bigger` marks the card of `offer_bigger`, which only Faber makes: a CLI's request never carries it.
                 if let Some(fields) = input.as_object_mut() {
@@ -4177,7 +4244,9 @@ impl Core {
                 if publish_approval {
                     input["projectPublishApproval"] = true.into();
                 }
-                if !question && full && !publish_approval {
+                // A server's own yes or no is a question to the person; only Codex's approval of a tool call is not.
+                let asks = tool.ends_with(crate::events::FORM_TOOL) && input[crate::events::TOOL_CALL].is_null();
+                if !question && !asks && full && !publish_approval {
                     // Full access is full (R564): what bypass mode still holds back (protected paths, a delete it finds risky,
                     // the person's own ask rules) is answered yes at once, on every CLI. Refusing it left the work undone behind
                     // a note with nothing to allow (five times in the owner's projects up to 2026-11-04).
@@ -4186,8 +4255,9 @@ impl Core {
                 // Plan never takes a remembered grant: nothing may change under it without a card.
                 let plan = self.live.get(conv).is_some_and(|l| l.permissions == Permissions::Plan);
                 // Codex asks again before it repeats, without its sandbox, a command the sandbox stopped: no grant answers that.
-                let unprotected = answer::outside_sandbox(&tool, &input);
-                let allowed = !question && !plan && !publish_approval && !unprotected && self.grant_stands(conv, &tool);
+                // Nor a grant of more permissions or a server's own question.
+                let each = answer::asked_every_time(&tool, &input);
+                let allowed = !question && !plan && !publish_approval && !each && self.grant_stands(conv, &tool);
                 if allowed {
                     return self.auto_answer(conv, vec![Permission { request_id, tool, input, asked_at: None, epoch: None }]);
                 }
@@ -4294,6 +4364,7 @@ impl Core {
                 });
                 let before = nudge::Before { self_check: check_asked, model_bar: model_bar_offered };
                 let checks = !self.bench.off(BenchPart::Checks);
+                let offers = self.automatic(crate::automations::Automation::Offers);
                 let mut looked = None;
                 let mut offered = None;
                 if let Some(m) = self.turn(conv) {
@@ -4325,13 +4396,13 @@ impl Core {
                     if !ok || (vendor != Vendor::Codex && m.permissions.as_ref().is_some_and(Vec::is_empty)) {
                         m.permissions = None;
                     }
-                    (m.nudge, m.self_check) = match nudge::of(m, area, &can_run, before) {
+                    (m.nudge, m.self_check) = match nudge::of(m, area, &can_run, before).filter(|_| offers) {
                         Some(nudge::Offer::Rung(rung)) => (Some(rung), false),
                         Some(nudge::Offer::SelfCheck) if checks => (None, true),
                         Some(nudge::Offer::SelfCheck) => (None, false),
                         None => (None, false),
                     };
-                    m.look = crate::look::of(m);
+                    m.look = crate::look::of(m).filter(|_| offers);
                     looked = ok.then(|| m.id.clone());
                     offered = m.look.as_ref().map(|l| l.reason.clone());
                 }
@@ -4346,8 +4417,6 @@ impl Core {
                     self.goal_spent(&project, crate::project::goals::DAILY_CAP_USD);
                 }
                 self.check_estimate(conv);
-                // Every turn end: a new block, and facts the turn's steps changed (nothing is sent when there are no views).
-                self.emit_views(conv, false);
                 if let Some(sign) = offered {
                     self.count_look("offered", &sign, area);
                 }
@@ -4550,7 +4619,7 @@ impl Core {
 
     /// The rest of a turn's end, with the keep-going reading `finish` already made when it held the turn.
     fn end_turn(&mut self, conv: &str, turn_id: Option<String>, read: Option<Option<String>>) {
-        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| Some(&m.id) == turn_id.as_ref())) {
+        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| Some(&m.id) == turn_id.as_ref())) {
             m.overload_retry = None;
         }
         if let Some(l) = self.live.get_mut(conv) {
@@ -4587,7 +4656,7 @@ impl Core {
             crate::permissions::clean_tmp(&workspace);
         }
         let completed_ok = if let Some(c) = self.convs.get_mut(conv) {
-            if let Some(m) = turn_id.as_ref().and_then(|id| c.messages.iter_mut().find(|m| &m.id == id))
+            if let Some(m) = turn_id.as_ref().and_then(|id| c.messages.find_mut(|m| &m.id == id))
                 && c.area == Area::Chat
             {
                 let files = new_files(&workspace, m.at);
@@ -4666,7 +4735,6 @@ impl Core {
             self.keep_going_unless_compacting(conv, keep_going);
         }
         // A reply that stopped short of the job with no real question for the person goes on by itself (`carry_on.rs`).
-        self.note_turn_outcome_action_plan(conv, turn_id.as_deref());
         if !self.carry_on(conv) {
             self.request_conclusion(conv);
         }
@@ -4859,6 +4927,7 @@ impl Core {
             choice: req.choice,
             at,
             sending: false,
+            held: false,
             wake: None,
         };
         let c = self.convs.get(id).ok_or("error.conversationGone")?;
@@ -4929,7 +4998,7 @@ impl Core {
         while let Some(c) = self.convs.get_mut(conv) {
             // A reply whose agent already finished takes nothing in: the message goes out as the next turn.
             let finished = c.messages.last().is_some_and(|m| m.role == Role::Assistant && m.finished_at.is_some());
-            let Some(pos) = c.queued.iter().position(|q| !q.sending && !wait::needs_send(q)) else { break };
+            let Some(pos) = c.queued.iter().position(|q| !q.sending && !q.held && !wait::needs_send(q)) else { break };
             let next = &c.queued[pos];
             // Agent coordination can join this turn; other continuations still need their own turn.
             if finished
@@ -5036,7 +5105,7 @@ impl Core {
         let item = c.queued.remove(pos);
         let unattended = item.wake.as_ref().is_some_and(|w| w.why != "wake.approvedPlan");
         // A reply the person stopped keeps saying so; Claude Code still answers the line it was handed (fixture `steer-stopped`).
-        if let Some(m) = before.as_ref().and_then(|b| c.messages.iter_mut().find(|m| &m.id == b && m.status == Some(Status::Streaming))) {
+        if let Some(m) = before.as_ref().and_then(|b| c.messages.find_mut(|m| &m.id == b && m.status == Some(Status::Streaming))) {
             m.status = Some(Status::Done);
         }
         let now = now();
@@ -5134,6 +5203,12 @@ impl Core {
             return;
         }
         let idle = !self.live.get(conv).is_some_and(|l| l.turn.is_some()) && !self.checks_running(conv);
+        // A turn that failed holds what the person queued behind it (Keep going retries by itself, so it holds nothing).
+        let failed = |c: &&mut Conversation| c.keep_going.is_none() && c.messages.last().is_some_and(|m| m.status == Some(Status::Error));
+        if idle && self.convs.get_mut(conv).filter(failed).is_some_and(Conversation::hold_queue) {
+            self.save(conv);
+            self.emit_queue(conv);
+        }
         let Some(c) = self.convs.get(conv) else { return };
         let Some(next) = next_queued(c) else { return };
         // An unanswered permission can arrive on the older reply after a wait was accepted into the queue.
@@ -5199,6 +5274,11 @@ impl Core {
             // One already handed to the running turn cannot be taken back.
             c.queued.retain(|q| q.id != turn_id || q.sending);
             if c.queued.len() != before {
+                // It was to go out once the reply stops: with it gone nothing sends the others, so they wait for the person.
+                if c.send_after_stop.as_deref() == Some(turn_id) {
+                    c.send_after_stop = None;
+                    c.hold_queue();
+                }
                 self.save(id);
                 self.emit_queue(id);
             }
@@ -5219,6 +5299,7 @@ impl Core {
             }
             let previous = c.send_after_stop.clone();
             let mut item = c.queued.remove(pos);
+            let was_held = std::mem::take(&mut item.held);
             let hold = wait::release_hold(&mut item);
             let at = c.queued.iter().rposition(|q| q.sending).map_or(0, |p| p + 1);
             // A stopped turn accepts no steering, even when its final result has not arrived yet.
@@ -5242,6 +5323,7 @@ impl Core {
                     wake.wait_restart = Some(hold);
                 }
                 item.sending = false;
+                item.held = was_held;
                 c.queued.insert(pos, item);
                 c.send_after_stop = previous;
                 return Err(error);
@@ -5260,6 +5342,7 @@ impl Core {
         let Some(c) = self.convs.get_mut(id) else { return Err("error.conversationGone".into()) };
         let pos = c.queued.iter().position(|q| q.id == turn_id).ok_or("error.messageGone")?;
         let mut item = c.queued.remove(pos);
+        let was_held = std::mem::take(&mut item.held);
         // Something with no turn to take it runs (compaction, a wait for quota, the pick of an AI): it goes first.
         if busy {
             let at = c.queued.iter().rposition(|q| q.sending).map_or(0, |p| p + 1);
@@ -5275,6 +5358,7 @@ impl Core {
                 if let (Some(wake), Some(hold)) = (item.wake.as_mut(), hold) {
                     wake.wait_restart = Some(hold);
                 }
+                item.held = was_held;
                 c.queued.insert(pos, item);
                 c.send_after_stop = previous;
                 return Err(error);
@@ -5621,7 +5705,7 @@ impl Core {
         if let Some(t) = self.transfers.get_mut(id).filter(|t| t.reply == reply_id) {
             t.approved = None;
         }
-        if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply_id)) {
+        if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.find_mut(|m| m.id == reply_id)) {
             m.status = Some(Status::Error);
             m.opening_session = false;
             m.error = Some(error.clone());
@@ -5712,7 +5796,7 @@ impl Core {
         self.note_away(id, reply_id);
         let approved = self.transfers.get(id).is_some_and(|t| t.reply == reply_id && t.approved == Some(pick.vendor));
         self.gate_turn_approved(pick, by_hand, approved)?;
-        if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply_id)) {
+        if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.find_mut(|m| m.id == reply_id)) {
             m.vendor = Some(pick.vendor);
             m.model = pick.model.clone();
             m.effort = Some(pick.effort.clone());
@@ -5777,7 +5861,7 @@ impl Core {
         {
             live.session.close();
         }
-        if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply_id)) {
+        if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.find_mut(|m| m.id == reply_id)) {
             m.opening_session = true;
         }
         self.push(id, Some(reply_id), true);
@@ -5849,7 +5933,7 @@ impl Core {
         let rewind_notice = self.convs.get_mut(id).and_then(|c| c.rewind_notice.take());
         let tool_kit = self.live.get_mut(id).and_then(|l| std::mem::replace(&mut l.kit_pending, false).then(|| l.tool_kit.clone()));
         let tool_kit = tool_kit.and_then(|kit| self.session_tool_report(id, reply_id, kit));
-        if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply_id)) {
+        if let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.find_mut(|m| m.id == reply_id)) {
             m.mode = self.live.get(id).and_then(|l| l.permissions.fallback_note(l.runs));
             if let Some(kit) = &tool_kit
                 && !kit.ids.is_empty()
@@ -5862,7 +5946,7 @@ impl Core {
             }
         }
         if let Some(running) = self.live.get(id).and_then(|l| l.running.clone())
-            && let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply_id))
+            && let Some(m) = self.convs.get_mut(id).and_then(|c| c.messages.find_mut(|m| m.id == reply_id))
         {
             m.model = Some(running);
             m.opening_session = false;
@@ -5941,7 +6025,6 @@ impl Core {
         let settings = self.store.settings();
         let publish_protected = self.project_requires_publish_approval(conv);
         let permissions = project_guard::publication_mode(self.access(conv), publish_protected);
-        let tuning = settings.tuning();
         if pick.vendor == Vendor::Gemini {
             // ACP's default mode does not guarantee a permission request for every command.
             if publish_protected {
@@ -5969,6 +6052,8 @@ impl Core {
                 return Err(error);
             }
         };
+        // Read at every turn: a settings file that appeared or changed since the process started starts a new one.
+        let tuning = self.session_tuning(conv, pick.vendor, Some(&cwd));
         // The asynchronous check retries launch; keep its original snapshot instead of reading again.
         let facts = if mode == kits::SessionStart::Turn && !self.kit_checks.get(conv).is_some_and(|check| check.rules_refreshed) {
             self.refresh_rules(conv)
@@ -5984,6 +6069,10 @@ impl Core {
             .and_then(|c| c.codex_goal_intent.as_ref().filter(|intent| c.resumable(Vendor::Codex) == Some(&intent.thread)))
             .map_or(NativeGoalOpen::Ordinary, |intent| if intent.hold { NativeGoalOpen::CheckStopped } else { NativeGoalOpen::Rearm });
         let codex_goal_held = native_goal == NativeGoalOpen::CheckStopped;
+        let own_identity = {
+            let c = self.convs.get(conv).ok_or("error.conversationGone")?;
+            self.own_identity(c.area, permissions, &self.project_disabled_servers(c.project_id.as_deref()))
+        };
         let prepared_tools = if mode == kits::SessionStart::Turn && self.live.get(conv).is_some_and(|l| l.prepared) {
             let (mut delivery, report) = self.choose_session_tools(conv, pick.vendor, permissions, &cwd);
             if pick.vendor == Vendor::Claude && !flags.plugin_dir {
@@ -6006,6 +6095,7 @@ impl Core {
                 && l.runs == runs
                 && l.cwd == cwd
                 && l.group_context == group_context
+                && l.own_identity == own_identity
                 && prepared_tools.as_ref().is_none_or(|(delivery, _)| {
                     pick.vendor != Vendor::Codex && kits::session_tool_identity(pick.vendor, delivery) == l.kit_identity
                 })
@@ -6107,7 +6197,7 @@ impl Core {
         let sink: EventSink = Arc::new(move |e| {
             if let Some(core) = end.me.upgrade() {
                 let failure_tail = match &e {
-                    EngineEvent::ToolResult { ok: false, declined: false, text, .. } if prepare_failures => {
+                    EngineEvent::ToolResult(crate::events::ToolResult { ok: false, declined: false, text, .. }) if prepare_failures => {
                         siblings::retained_failure_tail(text)
                     }
                     _ => None,
@@ -6156,7 +6246,10 @@ impl Core {
         let disabled_servers = self.project_disabled_servers(project_id.as_deref());
         let saved_ids = previous_kit.as_ref().map(|kit| kit.ids.as_slice()).unwrap_or_default();
         // Retaining a native server also verifies its files and can discover a new revocation.
-        let current_servers = self.catalog_store().server_identity_for(saved_ids, area, permissions, &disabled_servers);
+        let current_servers = crate::own_launch::joined(
+            self.catalog_store().server_identity_for(saved_ids, area, permissions, &disabled_servers),
+            own_identity.as_deref(),
+        );
         if tool_kit.error.is_none() {
             let catalog = self.catalog_store();
             tool_kit.error = catalog.preparation_error().or_else(|| saved_ids.iter().find_map(|id| catalog.item_status(id)));
@@ -6260,7 +6353,7 @@ impl Core {
                 .cloned();
         }
         if let Some(project) = project_id.as_deref().and_then(|id| self.store.projects().into_iter().find(|p| p.id == id)) {
-            let added = project_tools.servers.iter().map(|s| s.name.clone()).collect();
+            let added = project_tools.launches().map(|s| s.name.clone()).collect();
             self.mcp_servers.insert(
                 (project.id, pick.vendor),
                 mcp_servers::Reading { sid, conversation: conv.into(), added, servers: vec![], read_at: None, cwd: cwd.clone() },
@@ -6292,10 +6385,10 @@ impl Core {
                     effort: pick.effort.clone(),
                     resume,
                     permissions,
-                    builtin: if area == Area::Project {
-                        std::env::current_exe().ok().map(|command| {
-                            (
-                                command,
+                    builtin: std::env::current_exe().ok().map(|command| {
+                        (
+                            command,
+                            if area == Area::Project {
                                 crate::helper::Tools {
                                     helper: helper == crate::helper::Helper::Offers,
                                     browse,
@@ -6304,14 +6397,15 @@ impl Core {
                                     map: verify,
                                     progress,
                                     faber,
+                                    views: true,
                                     // The team tool belongs to Faber helpers. Antigravity is not a helper target yet.
                                     ..Default::default()
-                                },
-                            )
-                        })
-                    } else {
-                        None
-                    },
+                                }
+                            } else {
+                                crate::helper::Tools { views: true, ..Default::default() }
+                            },
+                        )
+                    }),
                     leads,
                     // The same persona and chat-group instructions Claude and Codex get (2026-11-30 audit: Antigravity got none).
                     persona: (!launch_tuning.bench_persona_off).then(|| {
@@ -6327,9 +6421,10 @@ impl Core {
                         words
                     }),
                     skills_off: project_tools.project_skills.as_ref().map(|skills| skills.off_names.clone()).unwrap_or_default(),
+                    own_config: project_tools.own_config,
                     spawn,
                 },
-                &project_tools.servers,
+                &project_tools.launches().cloned().collect::<Vec<_>>(),
                 sink,
             )?,
             Vendor::Claude => start_conversation_claude_native(
@@ -6439,6 +6534,7 @@ impl Core {
                 kit_index_in_input,
                 project_stacks,
                 kit_disabled_servers,
+                own_identity,
                 group_files: Some(group_files),
                 group_context,
                 vendor: pick.vendor,
@@ -6559,7 +6655,7 @@ impl Core {
             stuck: None,
             context: None,
             fresh_after: None,
-            messages: vec![],
+            messages: Default::default(),
             piece_values: vec![],
             browser: None,
             rewind_notice: None,
@@ -6834,7 +6930,7 @@ impl Core {
             self.push(&id, Some(&reply_id), true);
             let (me, conv, images) = (self.me.clone(), id.clone(), req.images);
             tokio::spawn(async move {
-                let (result, judged) = tokio::join!(tokio::time::timeout(auto::FIRST_BUDGET, route), clarify::wait(judge));
+                let (result, judged) = tokio::join!(tokio::time::timeout(auto::ROUTE_BUDGET, route), clarify::wait(judge));
                 let failed = !matches!(&result, Ok(Ok(None)) | Ok(Ok(Some((Some(_), _)))));
                 let verdict = result.ok().and_then(|r| r.ok()).flatten().and_then(|(v, actor)| v.map(|v| (v, actor)));
                 if let Some(core) = me.upgrade() {
@@ -6919,6 +7015,7 @@ impl Core {
             let _ = self.store.transcripts.remove_conversation(&id);
             return Err(fault.key().into());
         }
+        self.copy_pictures(&source.id, &id, retained);
         if source.area == Area::Project
             && let Err(error) = self.copy_project_attachments(&source, &id, &source.messages[..at])
         {
@@ -6941,20 +7038,19 @@ impl Core {
         c.bigger_offered = source.bigger_offered;
         // A branch keeps the source's own level, never its grants (board F08).
         c.access = source.access.as_ref().map(|a| crate::model::Access::own(a.level));
-        c.messages = source.messages[..if here { at + 1 } else { at }]
-            .iter()
-            .cloned()
-            .map(|mut m| {
-                settle(&mut m);
+        c.messages = source.messages.part(..if here { at + 1 } else { at });
+        c.messages.change(unsettled, settle);
+        c.messages.change(
+            |m| m.closed || m.follow.is_some() || m.lesson.is_some(),
+            |m| {
                 // A copy never ran, so nothing in it was cut by a close: only the source offers to continue.
                 m.closed = false;
                 // The pull request stays the source's to follow: two conversations never wake on the same one.
                 m.follow = None;
                 // The lesson's line and card stay under the answer they came from: its Undo and its buttons act there.
                 m.lesson = None;
-                m
-            })
-            .collect();
+            },
+        );
         let native_vendor = match req.choice.vendor.as_str() {
             "claude" => Some(Vendor::Claude),
             "codex" => Some(Vendor::Codex),
@@ -7225,7 +7321,8 @@ impl Core {
         if let Some(l) = &retired {
             l.session.close();
         }
-        let stored = self.store.get(id);
+        // The main file says all of this; a long conversation's earlier messages are not read to delete them.
+        let stored = self.store.head(id);
         let temporary = self.convs.get(id).or(stored.as_ref()).is_some_and(|c| c.temporary);
         let existed = stored.is_some() || self.convs.contains_key(id);
         let heir = self.convs.get(id).map_or_else(|| stored.and_then(|c| c.branch_of), |c| c.branch_of.clone());
@@ -7251,9 +7348,7 @@ impl Core {
             // The answer that was live was stopped: its reply ends as a stopped one, as when a settings change stops it, so
             // the chat that stays is usable and nothing is left typing.
             if let Some(live) = retired {
-                if let Some(message) =
-                    live.turn.as_ref().and_then(|turn| self.convs.get_mut(id)?.messages.iter_mut().find(|m| &m.id == turn))
-                {
+                if let Some(message) = live.turn.as_ref().and_then(|turn| self.convs.get_mut(id)?.messages.find_mut(|m| &m.id == turn)) {
                     settle(message);
                 }
                 self.finish(id, live.turn);
@@ -7267,11 +7362,7 @@ impl Core {
         self.after_pictures.remove(id);
         self.titles.remove(id);
         self.last_reads.remove(id);
-        self.last_plans.remove(id);
-        self.debug_failures.remove(id);
-        self.second_opinion_sent.remove(id);
-        self.prepared_replies.remove(id);
-        self.stop_second_opinion(id);
+        self.review_depths.remove(id);
         self.lessons.remove(id);
         self.lesson_seen.remove(id);
         self.kit_checks.retain(|_, check| check.owner != id);
@@ -7300,6 +7391,7 @@ impl Core {
             self.try_seal_rewind(id);
             // Clearing leftovers is best-effort: the conversation is already gone and nothing reads these folders again.
             if !temporary {
+                self.forget_pictures(id);
                 let _ = std::fs::remove_dir_all(self.scratch_of(id));
                 let _ = std::fs::remove_dir_all(self.opts.data_dir.join("attachments").join(id));
                 let _ = self.store.transcripts.remove_conversation(id);
@@ -7580,7 +7672,7 @@ fn running_item(
         && !c.compacting
         && c.keep_going.is_none()
         && c.waiting_on.is_none()
-        && c.queued.is_empty()
+        && !c.queue_waits()
         && checks != Some(ChecksState::Running);
     let mut item = RunningItem {
         conversation_id: c.id.clone(),
@@ -7638,11 +7730,11 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 /// The tool `id` of the conversation's replies: the current reply first, then the others from the newest.
-fn tool_in<'a>(messages: &'a mut [Message], current: Option<&str>, id: &str) -> Option<&'a mut ToolUse> {
+fn tool_in<'a>(messages: &'a mut crate::messages::Messages, current: Option<&str>, id: &str) -> Option<&'a mut ToolUse> {
     message_with_tool(messages, current, id)?.tools.as_mut()?.iter_mut().find(|t| t.id == id)
 }
 
-fn message_with_tool<'a>(messages: &'a mut [Message], current: Option<&str>, id: &str) -> Option<&'a mut Message> {
+fn message_with_tool<'a>(messages: &'a mut crate::messages::Messages, current: Option<&str>, id: &str) -> Option<&'a mut Message> {
     let has = |m: &Message| m.role == Role::Assistant && m.tools.iter().flatten().any(|t| t.id == id);
     let at = messages.iter().rposition(|m| Some(m.id.as_str()) == current && has(m)).or_else(|| messages.iter().rposition(has))?;
     Some(&mut messages[at])
@@ -7935,6 +8027,7 @@ mod tool_in_tests {
             kit_index_in_input: false,
             project_stacks: Vec::new(),
             kit_disabled_servers: Vec::new(),
+            own_identity: None,
             group_files: None,
             group_context: None,
             vendor: Vendor::Claude,
@@ -8036,6 +8129,7 @@ mod tool_in_tests {
                         kit_index_in_input: false,
                         project_stacks: Vec::new(),
                         kit_disabled_servers: Vec::new(),
+                        own_identity: None,
                         group_files: None,
                         group_context: None,
                         vendor,
@@ -8238,11 +8332,12 @@ mod tool_in_tests {
 
     #[test]
     fn a_helper_that_ends_after_many_messages_ends_on_its_own_call() {
-        let mut messages = vec![reply("a1", &["helper"]), reply("a2", &[]), reply("a3", &[]), reply("a4", &[]), reply("a5", &["late"])];
+        let mut messages: crate::messages::Messages =
+            vec![reply("a1", &["helper"]), reply("a2", &[]), reply("a3", &[]), reply("a4", &[]), reply("a5", &["late"])].into();
         tool_in(&mut messages, Some("a5"), "helper").unwrap().ok = Some(true);
         assert_eq!(messages[0].tools.as_ref().unwrap()[0].ok, Some(true), "four replies later, the call is still found");
         assert!(tool_in(&mut messages, Some("a5"), "nobody").is_none());
-        let mut twice = vec![reply("a1", &["t"]), reply("a2", &["t"])];
+        let mut twice: crate::messages::Messages = vec![reply("a1", &["t"]), reply("a2", &["t"])].into();
         tool_in(&mut twice, Some("a1"), "t").unwrap().ok = Some(false);
         assert_eq!(twice[0].tools.as_ref().unwrap()[0].ok, Some(false), "the current reply is looked at first");
     }

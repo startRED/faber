@@ -3,7 +3,7 @@
 //! every module here, so callers keep one path (`faber_engine::model`). Nothing here knows about windows or screens.
 
 pub mod act;
-pub mod action_plan;
+pub mod automations;
 pub mod background;
 pub mod batch;
 pub mod browser;
@@ -11,6 +11,7 @@ pub mod budget;
 pub mod cadence;
 pub mod change;
 pub mod commands;
+pub mod content;
 pub mod conversation_state;
 pub mod events;
 pub mod facts;
@@ -21,8 +22,10 @@ pub mod handover;
 pub mod learn;
 pub mod look;
 pub mod map;
+pub mod messages;
 pub mod model;
 pub mod nudge;
+pub mod own_servers;
 pub mod pieces;
 pub mod points;
 pub mod proc;
@@ -40,7 +43,6 @@ pub mod stuck;
 pub mod tls;
 pub mod usage;
 pub mod usage_history;
-pub mod views;
 
 /// Lowercase hex of a digest or any bytes, the form every stored and compared hash uses.
 pub fn hex(bytes: &[u8]) -> String {

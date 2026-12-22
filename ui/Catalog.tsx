@@ -8,7 +8,7 @@ import { catalogLicenseNotices, catalogName, failureText, fromEngine, t } from '
 import { en, type Key } from './locales/en.ts';
 import { CatalogInventory } from './CatalogInventory.tsx';
 import { CatalogPipelineCards, CatalogPipelineDetail, catalogPipeline, matchingPipelines } from './CatalogPipelines.tsx';
-import { McpServers } from './McpServers.tsx';
+import { McpServers, OwnServers } from './McpServers.tsx';
 import { keysOf, pressed } from './keys.ts';
 import { Peek } from './Mark.tsx';
 import { animateList } from './motion.ts';
@@ -496,6 +496,7 @@ export function Catalog(props: { projects: Project[]; projectId?: string; vendor
               </Show>}
             </Show>
           </section>}</Show>
+          <Show when={filter() === 'servers'}><OwnServers projects={props.projects ?? []} projectId={projectId()} query={query()} /></Show>
           <Show when={filter() === 'installed'}><CatalogInventory query={query()} catalogMatches={matching().length} status={status} serverStatus={serverStatus} available={available} revision={revision()} projectId={projectId()} projects={props.projects} onProject={setProjectChoice} onOpen={(id) => { if (rows.some((row) => row.id === id)) open(id, search!); }} /></Show>
           <Show when={(chosen().length || progress()) && filter() !== 'pipelines'}><div class="catalog-batch" role="region" aria-label={t('catalog.selection')} data-catalog-batch>
             <Show when={batchError()}>{(failure) => <span class="catalog-batch-error" role="alert">{failure().text}<button class="btn" onClick={() => void runBatch(failure().action)}>{t('catalog.retry')}</button></span>}</Show>

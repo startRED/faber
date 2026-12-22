@@ -285,7 +285,7 @@ impl Directory {
         }
     }
 
-    fn under(&self, relative: &Path) -> std::io::Result<Self> {
+    pub(crate) fn under(&self, relative: &Path) -> std::io::Result<Self> {
         #[cfg(windows)]
         return Ok(Self { dir: self.dir.under(relative)? });
         #[cfg(unix)]
@@ -329,6 +329,15 @@ impl Directory {
         return self.dir.replacement_file(name);
         #[cfg(unix)]
         self.file(name)
+    }
+
+    /// Like [`Directory::replacement_file`], for a file here or in a folder of this one.
+    pub(crate) fn beside(&self, path: &Path) -> std::io::Result<File> {
+        let name = path.file_name().and_then(|n| n.to_str()).ok_or(std::io::ErrorKind::InvalidInput)?;
+        match path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            Some(parent) => self.under(parent)?.replacement_file(name),
+            None => self.replacement_file(name),
+        }
     }
 
     fn names(&self) -> std::io::Result<Vec<String>> {

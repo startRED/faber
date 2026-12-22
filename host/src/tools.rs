@@ -67,6 +67,21 @@ pub(crate) async fn set_mcp_server(h: &Host, project_id: String, name: String, e
         .map_err(|_| "error.tools.toggle".to_string())?
 }
 
+pub(crate) async fn own_mcp_servers(h: &Host, project_id: Option<String>) -> Res<Vec<faber_engine::own_servers::OwnServerView>> {
+    let engine = h.engine.clone();
+    tokio::task::spawn_blocking(move || engine.own_mcp_servers(project_id.as_deref())).await.map_err(|_| "error.store.write".to_string())?
+}
+
+pub(crate) async fn save_own_mcp_server(h: &Host, server: faber_engine::own_servers::OwnServer, edit: bool) -> Res<()> {
+    let engine = h.engine.clone();
+    tokio::task::spawn_blocking(move || engine.save_own_mcp_server(server, edit)).await.map_err(|_| "error.store.write".to_string())?
+}
+
+pub(crate) async fn remove_own_mcp_server(h: &Host, name: String) -> Res<()> {
+    let engine = h.engine.clone();
+    tokio::task::spawn_blocking(move || engine.remove_own_mcp_server(&name)).await.map_err(|_| "error.store.write".to_string())?
+}
+
 /// One row of the list: the catalog's entry and whether this computer has it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

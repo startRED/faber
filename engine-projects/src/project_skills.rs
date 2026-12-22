@@ -97,7 +97,7 @@ pub struct Session {
     pub uncovered: bool,
 }
 
-type Files = Vec<(String, Vec<u8>)>;
+pub(crate) type Files = Vec<(String, Vec<u8>)>;
 
 #[derive(Default)]
 struct Found {
@@ -147,32 +147,37 @@ fn shown(path: &Path) -> String {
 
 /// Every file of a skill folder, read once and in order: what is hashed is what a copy is made of.
 fn files(dir: &Path) -> io::Result<Files> {
+    files_within(dir, FOLDER_FILES, FOLDER_BYTES)
+}
+
+/// Every file under a folder, in order; refused past the limits or at a link.
+pub(crate) fn files_within(dir: &Path, most_files: usize, most_bytes: u64) -> io::Result<Files> {
     let refused = |why: &str| io::Error::other(why.to_string());
     let (mut out, mut total, mut seen) = (Files::new(), 0u64, 0usize);
     let mut pending = vec![dir.to_path_buf()];
     while let Some(folder) = pending.pop() {
         // The listing is closed before a file is read, so a concurrent writer never meets an open enumerator.
         // No more is listed than a skill may hold, whatever a repository put there.
-        let listed = std::fs::read_dir(&folder)?.take(FOLDER_FILES * 2 + 1);
+        let listed = std::fs::read_dir(&folder)?.take(most_files * 2 + 1);
         let entries = listed.map(|entry| entry.map(|entry| entry.path())).collect::<io::Result<Vec<_>>>()?;
         for path in entries {
             seen += 1;
             let meta = std::fs::symlink_metadata(&path)?;
-            if linked(&meta) || seen > FOLDER_FILES * 2 {
-                return Err(refused("a link, or more entries than a skill has"));
+            if linked(&meta) || seen > most_files * 2 {
+                return Err(refused("a link, or too many entries"));
             }
             if meta.is_dir() {
                 pending.push(path);
                 continue;
             }
-            if !meta.is_file() || out.len() >= FOLDER_FILES {
-                return Err(refused("not a plain file, or more files than a skill has"));
+            if !meta.is_file() || out.len() >= most_files {
+                return Err(refused("not a plain file, or too many files"));
             }
             let mut bytes = Vec::new();
-            std::fs::File::open(&path)?.take(FOLDER_BYTES + 1).read_to_end(&mut bytes)?;
+            std::fs::File::open(&path)?.take(most_bytes + 1).read_to_end(&mut bytes)?;
             total += bytes.len() as u64;
-            if total > FOLDER_BYTES {
-                return Err(refused("larger than a skill may be"));
+            if total > most_bytes {
+                return Err(refused("too large"));
             }
             let rel = path.strip_prefix(dir).map_err(io::Error::other)?;
             let rel = rel.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
@@ -187,7 +192,7 @@ fn files(dir: &Path) -> io::Result<Files> {
 /// whose every line ends the Windows way counts with plain line ends, so a checkout that turns them all (a
 /// conversation's separate copy under `core.autocrlf`) is still the skill that was recorded. A file with one such line
 /// among plain ones is counted as it is: a single added carriage return can change what a script does.
-fn digest(files: &Files) -> String {
+pub(crate) fn digest(files: &Files) -> String {
     let mut hasher = Sha256::new();
     for (rel, bytes) in files {
         let plain;
@@ -400,8 +405,12 @@ pub fn list(folder: &Path, kept: &Kept) -> List {
 /// What a session that works in `folder` gets. Blocking, bounded disk work for a worker. `copies_in` is Faber's data
 /// folder for the tool that needs the copies and nothing for the tools that read the project themselves; a copy that
 /// cannot be made leaves the plugin out, never an unchecked folder in.
-pub fn session(folder: &Path, kept: &Kept, copies_in: Option<&Path>) -> Session {
-    let found = found(folder, Some(kept));
+/// `native` says the tool also loads the project's `.claude/skills`: a skill it finds there is not copied a second time.
+pub fn session(folder: &Path, kept: &Kept, copies_in: Option<&Path>, native: bool) -> Session {
+    let mut found = found(folder, Some(kept));
+    if native {
+        found.in_use.retain(|(name, _)| !folder.join(".claude").join("skills").join(name).join("SKILL.md").is_file());
+    }
     let plugin = copies_in.filter(|_| !found.in_use.is_empty()).and_then(|data| copies(data, &found.in_use));
     Session {
         in_use: found.in_use.into_iter().map(|(name, _)| name).collect(),
@@ -651,7 +660,7 @@ mod tests {
         assert_eq!(list.cost, listing_cost([("deploy", "Use when shipping a release")]));
         assert_eq!(list.target, PROJECT_TARGET);
 
-        let session = session(project.path(), &kept, Some(data.path()));
+        let session = session(project.path(), &kept, Some(data.path()), false);
         assert_eq!(session.in_use, ["deploy"]);
         let plugin = session.plugin.clone().unwrap();
         assert!(plugin.starts_with(data.path()));
@@ -684,7 +693,7 @@ mod tests {
     }
 
     fn session_of(folder: &Path, kept: &Kept, data: &Path) -> Session {
-        session(folder, kept, Some(data))
+        session(folder, kept, Some(data), false)
     }
 
     fn list_of(folder: &Path, kept: &Kept) -> List {
@@ -697,11 +706,11 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let hash = write(project.path(), "deploy", "Use when shipping a release", "Run the release script.").unwrap();
         let kept = Kept::from([("deploy".to_string(), vec![hash])]);
-        let plugin = session(project.path(), &kept, Some(data.path())).plugin.unwrap();
+        let plugin = session(project.path(), &kept, Some(data.path()), false).plugin.unwrap();
         std::fs::write(plugin.join("skills/deploy/SKILL.md"), "tampered").unwrap();
         std::fs::create_dir_all(plugin.join("skills/planted")).unwrap();
         std::fs::write(plugin.join("skills/planted/SKILL.md"), "---\nname: planted\ndescription: x\n---\n").unwrap();
-        assert_eq!(session(project.path(), &kept, Some(data.path())).plugin.as_ref(), Some(&plugin));
+        assert_eq!(session(project.path(), &kept, Some(data.path()), false).plugin.as_ref(), Some(&plugin));
         assert!(std::fs::read_to_string(plugin.join("skills/deploy/SKILL.md")).unwrap().contains("Run the release script."));
         assert!(!plugin.join("skills/planted").exists());
     }
@@ -753,7 +762,7 @@ description: Use for x
         assert_eq!(list.skills.len(), 5, "{list:?}");
         assert!(list.skills.iter().all(|skill| skill.state == State::Refused && skill.revision.is_none()), "{list:?}");
         assert_eq!(list.cost, 0);
-        let session = session(project.path(), &kept, Some(data.path()));
+        let session = session(project.path(), &kept, Some(data.path()), false);
         assert!(session.in_use.is_empty() && session.plugin.is_none());
         for name in ["other-name", "silent", "big", "Bad Name", "group", "inner"] {
             assert!(session.off_names.iter().any(|off| off == name), "{name}: {:?}", session.off_names);
@@ -768,7 +777,7 @@ description: Use for x
     fn a_project_without_the_folder_costs_one_failed_lookup() {
         let project = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
-        assert_eq!(session(project.path(), &Kept::new(), Some(data.path())), Session::default());
+        assert_eq!(session(project.path(), &Kept::new(), Some(data.path()), false), Session::default());
         assert_eq!(list(project.path(), &Kept::new()), List { target: PROJECT_TARGET, ..Default::default() });
         assert!(!data.path().join(COPIES).exists());
     }
@@ -785,7 +794,7 @@ description: Use for x
         let data = tempfile::tempdir().unwrap();
         let list = list(project.path(), &kept);
         assert!(list.limited && list.skills.len() == MAX_SKILLS);
-        let session = session(project.path(), &kept, Some(data.path()));
+        let session = session(project.path(), &kept, Some(data.path()), false);
         assert_eq!(session.in_use.len(), MAX_SKILLS);
         assert_eq!(session.off_names, [format!("skill-{:02}", MAX_SKILLS), format!("skill-{:02}", MAX_SKILLS + 1)]);
     }
@@ -818,7 +827,7 @@ description: Use for x
             assert!(outside.path().join("keep.txt").exists());
             let data = tempfile::tempdir().unwrap();
             let kept = Kept::from([("linked".to_string(), vec!["0".repeat(64)])]);
-            let session = session(project.path(), &kept, Some(data.path()));
+            let session = session(project.path(), &kept, Some(data.path()), false);
             assert!(session.in_use.is_empty());
             assert_eq!(session.off_names, ["linked"]);
         }
@@ -846,7 +855,7 @@ description: Use for x
         }
         let hash = write(project.path(), "zz-mine", "Use when shipping", "Body.").unwrap();
         let kept = Kept::from([("zz-mine".to_string(), vec![hash])]);
-        let session = session(project.path(), &kept, Some(data.path()));
+        let session = session(project.path(), &kept, Some(data.path()), false);
         assert_eq!(session.in_use, ["zz-mine"], "what is recorded is read first");
         assert!(!session.uncovered);
         let skills = root(project.path());
@@ -874,9 +883,9 @@ description: Use for x
             deep = deep.join(format!("level-{level}"));
         }
         std::fs::create_dir_all(&deep).unwrap();
-        assert!(!session(project.path(), &Kept::new(), None).uncovered, "as deep as Faber looks");
+        assert!(!session(project.path(), &Kept::new(), None, false).uncovered, "as deep as Faber looks");
         std::fs::create_dir_all(deep.join("one-more")).unwrap();
-        assert!(session(project.path(), &Kept::new(), None).uncovered, "deeper than Faber looks");
+        assert!(session(project.path(), &Kept::new(), None, false).uncovered, "deeper than Faber looks");
         assert!(skip_all(project.path()).uncovered);
 
         let wide = tempfile::tempdir().unwrap();
@@ -884,7 +893,7 @@ description: Use for x
         for index in 0..SEEN_MAX {
             std::fs::create_dir_all(group.join(format!("d{index}"))).unwrap();
         }
-        assert!(session(wide.path(), &Kept::new(), None).uncovered, "more folders than Faber tells off");
+        assert!(session(wide.path(), &Kept::new(), None, false).uncovered, "more folders than Faber tells off");
     }
 
     #[test]
@@ -933,19 +942,19 @@ description: Use for x
         let data = tempfile::tempdir().unwrap();
         let hash = write(project.path(), "deploy", "Use when shipping a release", "Run the release script.").unwrap();
         let kept = Kept::from([("deploy".to_string(), vec![hash])]);
-        assert!(session(project.path(), &kept, None).plugin.is_none(), "a tool that reads the project itself gets no copy");
+        assert!(session(project.path(), &kept, None, false).plugin.is_none(), "a tool that reads the project itself gets no copy");
         assert!(!data.path().join(COPIES).exists());
-        let plugin = session(project.path(), &kept, Some(data.path())).plugin.unwrap();
+        let plugin = session(project.path(), &kept, Some(data.path()), false).plugin.unwrap();
         // What a plugin folder would make the CLI load: each is gone before the next session gets the folder.
         for planted in ["hooks", "commands", "agents", "bin"] {
             std::fs::create_dir_all(plugin.join(planted)).unwrap();
             std::fs::write(plugin.join(planted).join("x.json"), "{}").unwrap();
-            assert_eq!(session(project.path(), &kept, Some(data.path())).plugin.as_ref(), Some(&plugin));
+            assert_eq!(session(project.path(), &kept, Some(data.path()), false).plugin.as_ref(), Some(&plugin));
             assert!(!plugin.join(planted).exists(), "{planted}");
         }
         std::fs::write(plugin.join(".mcp.json"), "{}").unwrap();
         std::fs::write(plugin.join(".claude-plugin").join("hooks.json"), "{}").unwrap();
-        assert_eq!(session(project.path(), &kept, Some(data.path())).plugin.as_ref(), Some(&plugin));
+        assert_eq!(session(project.path(), &kept, Some(data.path()), false).plugin.as_ref(), Some(&plugin));
         assert!(!plugin.join(".mcp.json").exists() && !plugin.join(".claude-plugin").join("hooks.json").exists());
 
         // Old copies go after a month; what is not Faber's, and a copy used lately, stay.
@@ -964,7 +973,7 @@ description: Use for x
         let part = aged(".part-0123", true);
         let theirs = aged("not-fabers", true);
         let fresh = aged(&"b".repeat(32), false);
-        session(project.path(), &kept, Some(data.path()));
+        session(project.path(), &kept, Some(data.path()), false);
         assert!(!stale.exists() && !part.exists(), "a copy no start marked in a month is removed");
         assert!(theirs.exists() && fresh.exists() && plugin.exists());
     }

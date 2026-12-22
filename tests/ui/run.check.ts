@@ -146,7 +146,7 @@ check('run: trailing wake turns with only thinking keep the last reply with cont
   const root = document.createElement('div');
   document.body.append(root);
   const trailing: Message[] = [
-    ...messages,
+    ...messages.map((m, i) => (i === messages.length - 1 ? { ...m, tools: [...(m.tools ?? []), { id: 'view-plan', name: 'ShowView', input: { id: 'plan', title: 'Plan', source: 'plan' }, ok: true }] } : m)),
     { id: 'w6', role: 'user', text: 'Keep going on your own.', at: 1792007200000, wake: { why: 'wake.keepGoing' } },
     { id: 'a6', role: 'assistant', text: '', thinking: '**Reviewing stopped question status**', at: 1792007201000, finishedAt: 1792007205000, status: 'done', vendor: 'claude', model: 'claude-sonnet-5-5' },
   ];
@@ -156,7 +156,7 @@ check('run: trailing wake turns with only thinking keep the last reply with cont
     const shown = [...root.querySelectorAll(':scope > .ai')];
     equal(shown.length, 2, 'only the first reply and the last reply with content are shown');
     ok([...shown[1]!.querySelectorAll(':scope > .md')].some((part) => part.textContent!.includes('All the pages work.')), 'the conclusion stays visible');
-    ok(shown[1]!.querySelector('.plan'), 'the plan stays attached to the visible reply');
+    ok(shown[1]!.querySelector('.plan'), 'the plan it drew stays with the visible reply');
   } finally {
     dispose();
     root.remove();

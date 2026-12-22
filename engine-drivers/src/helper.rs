@@ -188,11 +188,13 @@ pub struct Tools {
     pub progress: bool,
     /// Faber's own commands (`crate::faber_tool`), in Chat and Projects wherever the engine holds the table.
     pub faber: bool,
+    /// `show_view` and `view_guide` (`crate::show_view`): the person's own agent, in Chat and Projects.
+    pub views: bool,
 }
 
 impl Tools {
     pub fn any(self) -> bool {
-        self.helper || self.team || self.browse || self.conversation || self.verify || self.map || self.progress || self.faber
+        self.helper || self.team || self.browse || self.conversation || self.verify || self.map || self.progress || self.faber || self.views
     }
 }
 
@@ -241,6 +243,9 @@ pub(crate) fn mcp_with(message: &Value, tools: Tools, tuning: &crate::model::Tun
                 list.extend(crate::progress::mcp_tools());
                 list.extend(crate::toolbox::mcp_tools());
             }
+            if tools.views {
+                list.extend(crate::show_view::mcp_tools());
+            }
             if tools.faber {
                 list.push(crate::faber_tool::mcp_tool());
             }
@@ -272,7 +277,8 @@ pub(crate) fn called(name: &Value, tools: Tools) -> Option<&'static str> {
         crate::map::NAME if tools.map => Some(crate::map::NAME),
         crate::progress::PLAN if tools.progress => Some(crate::progress::PLAN),
         crate::progress::STATUS if tools.progress => Some(crate::progress::STATUS),
-        crate::progress::VIEW if tools.progress => Some(crate::progress::VIEW),
+        crate::show_view::NAME if tools.views => Some(crate::show_view::NAME),
+        crate::show_view::GUIDE_NAME if tools.views => Some(crate::show_view::GUIDE_NAME),
         crate::progress::WRAP_UP if tools.progress => Some(crate::progress::WRAP_UP),
         crate::toolbox::SETTINGS if tools.progress => Some(crate::toolbox::SETTINGS),
         crate::toolbox::QUOTA if tools.progress => Some(crate::toolbox::QUOTA),
@@ -295,7 +301,9 @@ pub(crate) fn tool_event(tool: &str, id: String, input: Value) -> crate::events:
         crate::verify::NAME => EngineEvent::VerifyCall { id, input },
         crate::map::NAME => EngineEvent::MapCall { id, input },
         crate::faber_tool::NAME => EngineEvent::FaberCall { id, input },
-        name if let Some(tool) = crate::progress::tool_of(name) => EngineEvent::ProgressCall { id, tool, input },
+        name if let Some(tool) = crate::progress::tool_of(name).or_else(|| crate::show_view::tool_of(name)) => {
+            EngineEvent::ProgressCall { id, tool, input }
+        }
         name if let Some(tool) = crate::toolbox::tool_of(name) => EngineEvent::ToolboxCall { id, tool, input },
         _ => EngineEvent::HelperCall { id, input },
     }
@@ -310,7 +318,7 @@ pub(crate) fn tool_label(name: &str) -> Option<&'static str> {
         crate::verify::NAME => Some(crate::verify::TOOL),
         crate::map::NAME => Some(crate::map::TOOL),
         crate::faber_tool::NAME => Some(crate::faber_tool::TOOL),
-        tool => crate::progress::tool_of(tool).or_else(|| crate::toolbox::tool_of(tool)),
+        tool => crate::progress::tool_of(tool).or_else(|| crate::show_view::tool_of(tool)).or_else(|| crate::toolbox::tool_of(tool)),
     }
 }
 
@@ -787,6 +795,7 @@ mod tests {
                     map: false,
                     progress: false,
                     faber: false,
+                    views: false,
                 },
             )
         };
@@ -851,7 +860,8 @@ mod tests {
                 verify: false,
                 map: false,
                 progress: false,
-                faber: false
+                faber: false,
+                views: false
             }),
             ["helper", "browse"]
         );
@@ -864,7 +874,8 @@ mod tests {
                 verify: false,
                 map: false,
                 progress: false,
-                faber: false
+                faber: false,
+                views: false
             }),
             ["browse"]
         );
@@ -877,7 +888,8 @@ mod tests {
                 verify: true,
                 map: true,
                 progress: false,
-                faber: false
+                faber: false,
+                views: false
             }),
             ["verify", "map"]
         );
@@ -897,7 +909,8 @@ mod tests {
                     verify: false,
                     map: false,
                     progress: false,
-                    faber: false
+                    faber: false,
+                    views: false
                 }
             ),
             Mcp::Call { tool: crate::browser::NAME, id: "toolu_2".into(), rpc: json!(4), input: json!({"url":"https://a.org"}) }
@@ -913,6 +926,7 @@ mod tests {
                 map: false,
                 progress: false,
                 faber: false,
+                views: false,
             },
         ) else {
             panic!("a tool not offered is never called")
@@ -944,7 +958,7 @@ mod tests {
         let call =
             |name: &str, tools| mcp(&json!({"method":"tools/call","params":{"name":name,"arguments":{}},"jsonrpc":"2.0","id":9}), tools);
         let offered = Tools { progress: true, ..Tools::default() };
-        for name in ["view", "settings", "quota", "catalog", "memory_search", "offer_bigger", "judge_creative"] {
+        for name in ["settings", "quota", "catalog", "memory_search", "offer_bigger", "judge_creative"] {
             assert!(matches!(call(name, offered), Mcp::Call { tool, .. } if tool == name), "{name} is offered with the progress tools");
             assert!(
                 matches!(call(name, Tools { verify: true, map: true, ..Tools::default() }), Mcp::Answer(_)),
@@ -952,12 +966,15 @@ mod tests {
             );
         }
         assert!(matches!(call("wrap_up", offered), Mcp::Call { tool, .. } if tool == "wrap_up"), "legacy calls remain available");
+        // The drawing tools go with the person's own agent, progress tools or not, and are called only where offered.
+        let drawing = Tools { views: true, ..Tools::default() };
+        for name in ["show_view", "view_guide"] {
+            assert!(matches!(call(name, drawing), Mcp::Call { tool, .. } if tool == name));
+            assert!(matches!(call(name, offered), Mcp::Answer(_)), "not offered, never called");
+        }
         let Mcp::Answer(list) = mcp(&json!({"method":"tools/list","jsonrpc":"2.0","id":1}), offered) else { panic!() };
         let names: Vec<_> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(
-            names,
-            ["review", "plan", "status", "view", "judge_creative", "settings", "quota", "catalog", "memory_search", "offer_bigger"]
-        );
+        assert_eq!(names, ["review", "plan", "status", "judge_creative", "settings", "quota", "catalog", "memory_search", "offer_bigger"]);
     }
 
     #[test]
@@ -1302,7 +1319,17 @@ mod schema_tests {
     fn team_tool_schemas_have_no_top_level_composition() {
         let Mcp::Answer(list) = mcp(
             &json!({"id":1,"method":"tools/list"}),
-            Tools { team: true, helper: true, browse: true, conversation: true, verify: true, map: true, progress: true, faber: true },
+            Tools {
+                team: true,
+                helper: true,
+                browse: true,
+                conversation: true,
+                verify: true,
+                map: true,
+                progress: true,
+                faber: true,
+                views: true,
+            },
         ) else {
             panic!()
         };

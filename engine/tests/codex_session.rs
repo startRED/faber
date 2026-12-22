@@ -1169,7 +1169,7 @@ async fn idle_release_preserves_unattributed_children_and_retires_a_proven_empty
     emit(&mut wire.output, json!({"method":"item/completed","params":{"threadId":"owner","item":{"id":"shell","type":"commandExecution","status":"completed","exitCode":0}}})).await;
     tokio::time::timeout(support::DEADLINE, async {
         while let Some(event) = observed.recv().await {
-            if matches!(event, EngineEvent::ToolResult { .. }) {
+            if matches!(event, EngineEvent::ToolResult(faber_engine::events::ToolResult { .. })) {
                 return;
             }
         }
@@ -3194,7 +3194,13 @@ async fn codex_permissions_the_first_command_is_allowed_and_the_second_declined(
     assert_eq!(asks, ["command", "command"]);
     let results: Vec<(bool, bool)> = events
         .iter()
-        .filter_map(|e| if let EngineEvent::ToolResult { ok, declined, .. } = e { Some((*ok, *declined)) } else { None })
+        .filter_map(|e| {
+            if let EngineEvent::ToolResult(faber_engine::events::ToolResult { ok, declined, .. }) = e {
+                Some((*ok, *declined))
+            } else {
+                None
+            }
+        })
         .collect();
     assert_eq!(results, [(true, false), (false, true)], "a refused approval is declined, not a failure");
 }
@@ -3278,6 +3284,30 @@ async fn a_skipped_codex_question_goes_back_unanswered() {
     assert_eq!(asked, 1);
 }
 
+/// A request the service closed by itself takes its card away, and no answer is written for it.
+#[tokio::test]
+async fn a_request_codex_resolved_itself_takes_its_card_away() {
+    let mut entries = fixture("codex", "question");
+    let ask = entries.iter().position(|e| e.msg["method"] == "item/tool/requestUserInput").unwrap();
+    let (id, thread) = (entries[ask].msg["id"].clone(), entries[ask].msg["params"]["threadId"].clone());
+    entries[ask + 1].input = false;
+    entries[ask + 1].msg = json!({ "method": "serverRequest/resolved", "params": { "threadId": thread, "requestId": id } });
+    let first =
+        entries.iter().find(|e| e.msg["method"] == "turn/start").unwrap().msg["params"]["input"][0]["text"].as_str().unwrap().to_string();
+    let (mut asked, mut withdrawn) = (Vec::new(), Vec::new());
+    let (_, mismatches) = run(entries, &first, None, |e, _| {
+        match e {
+            EngineEvent::Permission { request_id, .. } => asked.push(request_id.clone()),
+            EngineEvent::PermissionWithdrawn { request_id } => withdrawn.push(request_id.clone()),
+            _ => {}
+        }
+        matches!(e, EngineEvent::Done { .. })
+    })
+    .await;
+    assert_eq!(mismatches, Vec::<String>::new());
+    assert_eq!((asked.len(), &withdrawn), (1, &asked));
+}
+
 /// Faber takes no passwords or keys: a secret question never becomes a card and goes back unanswered at once.
 #[tokio::test]
 async fn a_secret_codex_question_is_never_shown() {
@@ -3347,7 +3377,7 @@ async fn r161_a_codex_subagent_is_a_step_of_the_reply_and_its_approval_is_the_co
     assert_eq!((tools[1].1, tools[1].2), ("commandExecution", Some(call)));
     assert!(events.iter().any(|e| matches!(e, EngineEvent::Tool { input, .. } if input["description"] == "copier")));
     assert!(
-        events.iter().any(|e| matches!(e, EngineEvent::ToolResult { id, ok: true, text, .. } if id == call && text == "done")),
+        events.iter().any(|e| matches!(e, EngineEvent::ToolResult(faber_engine::events::ToolResult { id, ok: true, text, .. }) if id == call && text == "done")),
         "the subagent's last words settle its step"
     );
     assert_eq!(text_of(&events), "done", "the subagent's own words never join the answer");
@@ -3640,7 +3670,9 @@ async fn codex_resume_a_new_process_continues_the_same_thread() {
         })
         .await;
     assert_eq!(mismatches, Vec::<String>::new());
-    assert!(matches!(&events[0], EngineEvent::Started { session_id, .. } if session_id == id));
+    // The recording's CLI warns before it answers; that is shown, not dropped.
+    let first = events.iter().find(|e| !matches!(e, EngineEvent::Native { .. })).unwrap();
+    assert!(matches!(first, EngineEvent::Started { session_id, .. } if session_id == id), "{events:?}");
     assert_eq!(text_of(&events).trim(), "pong");
 }
 
@@ -4143,7 +4175,7 @@ fn permissions_keep_the_workspace_sandbox_and_disable_project_network_without_ap
                 } else if permissions == Permissions::FullAccess {
                     assert_eq!((&params["sandbox"], &params["approvalPolicy"]), (&"danger-full-access".into(), &"never".into()));
                     assert!(
-                        params["config"] == json!({"web_search": "disabled"}) && params.get("dynamicTools").is_none(),
+                        params["config"] == json!({"web_search": "disabled"}) && only_drawing(&params),
                         "full access sends only the web search setting"
                     );
                 } else {
@@ -4477,7 +4509,11 @@ fn review3_dynamic_command_failures_keep_their_output_and_failed_status() {
     );
     assert_eq!(
         events,
-        vec![EngineEvent::ToolResult { id: "tool".into(), ok: false, declined: false, exit_code: None, text: "sandbox refused".into() }]
+        vec![EngineEvent::ToolResult(faber_engine::events::ToolResult {
+            id: "tool".into(),
+            text: "sandbox refused".into(),
+            ..Default::default()
+        })]
     );
 }
 
@@ -4646,9 +4682,11 @@ fn r121_codex_full_access_has_no_sandbox_no_approvals_and_no_host_command_tool()
             };
             let (_, params) = thread_params(area, &t);
             assert_eq!((&params["sandbox"], &params["approvalPolicy"]), (&"danger-full-access".into(), &"never".into()), "{area:?}");
-            for key in ["dynamicTools", "runtimeWorkspaceRoots"] {
-                assert!(params.get(key).is_none(), "{area:?} {key}: full access sends no profile, no tool override and no workspace roots");
-            }
+            assert!(only_drawing(&params), "{area:?}");
+            assert!(
+                params.get("runtimeWorkspaceRoots").is_none(),
+                "{area:?}: full access sends no profile, no tool override and no workspace roots"
+            );
             // R140: the only thing sent is the web search setting; no permission profile, no shell override.
             assert_eq!(params["config"], json!({"web_search": "disabled"}), "{area:?}");
         }
@@ -5124,8 +5162,12 @@ fn r161_only_a_project_agent_gets_the_helper_tool_and_a_helper_keeps_no_history(
         p["dynamicTools"].as_array().into_iter().flatten().map(|t| t["name"].as_str().unwrap().to_string()).collect()
     };
     use faber_engine::helper::Helper;
-    assert_eq!(names(&with(Helper::Offers, None, None)), ["run_command", "helper"], "beside the tool the mode gives");
-    assert_eq!(names(&with(Helper::Off, None, None)), ["run_command"]);
+    assert_eq!(
+        names(&with(Helper::Offers, None, None)),
+        ["run_command", "helper", "show_view", "view_guide"],
+        "beside the tool the mode gives"
+    );
+    assert_eq!(names(&with(Helper::Off, None, None)), ["run_command", "show_view", "view_guide"]);
     assert!(names(&with(Helper::Offers, Some("Route."), None)).is_empty(), "a side question never gets it");
     assert!(with(Helper::Offers, None, Some("t1")).get("dynamicTools").is_none(), "a resumed thread keeps the tools it started with");
     assert_eq!(with(Helper::Is, None, None)["ephemeral"], true);
@@ -5181,9 +5223,9 @@ fn r161_the_browser_is_a_dynamic_tool_where_it_is_offered() {
         let p = thread_params(Area::Project, &t).1;
         p["dynamicTools"].as_array().into_iter().flatten().map(|t| t["name"].as_str().unwrap().to_string()).collect()
     };
-    assert_eq!(names(Helper::Offers, true, None), ["helper", "browse"]);
-    assert_eq!(names(Helper::Off, true, None), ["browse"]);
-    assert!(names(Helper::Off, false, None).is_empty());
+    assert_eq!(names(Helper::Offers, true, None), ["helper", "browse", "show_view", "view_guide"]);
+    assert_eq!(names(Helper::Off, true, None), ["browse", "show_view", "view_guide"]);
+    assert_eq!(names(Helper::Off, false, None), ["show_view", "view_guide"]);
     assert!(names(Helper::Off, true, Some("Route.")).is_empty(), "a side question never gets it");
 }
 
@@ -5314,6 +5356,10 @@ fn tools(skills: Option<&str>) -> faber_engine::tools::Delivery {
         catalog_root: None,
         plugin: None,
         project_skills: None,
+        project_instructions: None,
+        own: Default::default(),
+        codex_instructions: Default::default(),
+        own_config: Default::default(),
         skills: skills.map(Into::into),
         skill_ids: None,
         servers: vec![faber_engine::tools::Launch {
@@ -5321,6 +5367,7 @@ fn tools(skills: Option<&str>) -> faber_engine::tools::Delivery {
             command: "C:/node/node.exe".into(),
             args: vec!["C:/data/tools/servers/measure/run.js".into(), "--headless".into()],
             env: [("NO_STATS".to_string(), "1".to_string())].into(),
+            remote: None,
         }],
         disabled_servers: vec![],
         guide: Default::default(),
@@ -5691,4 +5738,77 @@ async fn helper_write_case(case: HelperWriteCase) {
         drop(output);
         loop { if matches!(events.recv().await.unwrap(), ("peer", EngineEvent::WriterExit { .. })) { break; } }
     }).await.expect("torn helper reply must end the shared server");
+}
+
+#[test]
+fn a_successful_codex_tool_keeps_what_it_returned() {
+    let done = |item: serde_json::Value| {
+        let mut state = CodexTurnState::default();
+        let msg = json!({ "method": "item/completed", "params": { "item": item } });
+        match parse_codex_notification(&msg, &mut state).pop() {
+            Some(EngineEvent::ToolResult(faber_engine::events::ToolResult { text, .. })) => text,
+            other => panic!("{other:?}"),
+        }
+    };
+    let mcp = |result: serde_json::Value| done(json!({ "type": "mcpToolCall", "id": "m", "status": "completed", "result": result }));
+    assert_eq!(mcp(json!({ "content": [{ "type": "text", "text": "3 rows" }] })), "3 rows");
+    assert_eq!(mcp(json!({ "content": [], "structuredContent": { "rows": 3 } })), "{\n  \"rows\": 3\n}");
+    assert_eq!(mcp(json!({ "content": [{ "type": "text", "text": "{\"rows\":3}" }], "structuredContent": { "rows": 3 } })), "{\"rows\":3}");
+    assert_eq!(
+        done(json!({ "type": "imageGeneration", "id": "i", "status": "completed", "result": "AAAA", "savedPath": "C:/p.png" })),
+        "C:/p.png"
+    );
+    assert_eq!(
+        done(json!({ "type": "fileChange", "id": "f", "status": "completed",
+            "changes": [{ "path": "a.rs", "kind": { "type": "add" }, "diff": "+x" }] })),
+        "add a.rs"
+    );
+}
+
+/// A grant of more permissions and an MCP server's form are cards, each answered in the shape Codex reads for it.
+#[tokio::test]
+async fn codex_permission_grants_and_mcp_forms_are_answered_in_their_own_shapes() {
+    let cases = [
+        (
+            "item/permissions/requestApproval",
+            json!({ "permissions": { "network": { "enabled": true }, "fileSystem": null } }),
+            "permissions",
+            json!({ "permissions": { "network": { "enabled": true } }, "scope": "turn" }),
+        ),
+        (
+            "mcpServer/elicitation/request",
+            json!({ "serverName": "db", "mode": "form", "message": "Run it?", "requestedSchema": { "type": "object", "properties": {} } }),
+            "mcp__db__elicitation",
+            json!({ "action": "accept", "content": {}, "_meta": null }),
+        ),
+    ];
+    for (method, extra, tool, answer) in cases {
+        let mut entries = fixture("codex", "question");
+        let at = entries.iter().position(|e| e.msg["method"] == "item/tool/requestUserInput").unwrap();
+        entries[at].msg["method"] = method.into();
+        let params = entries[at].msg["params"].as_object_mut().unwrap();
+        params.remove("questions");
+        params.extend(extra.as_object().unwrap().clone());
+        entries[at + 1].msg["result"] = answer;
+        let first = entries.iter().find(|e| e.msg["method"] == "turn/start").unwrap().msg["params"]["input"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut cards = Vec::new();
+        let (_, mismatches) = run(entries, &first, None, |e, s| {
+            if let EngineEvent::Permission { request_id, tool, .. } = e {
+                cards.push(tool.clone());
+                drop(s.answer(request_id, true));
+            }
+            matches!(e, EngineEvent::Done { .. })
+        })
+        .await;
+        assert_eq!(mismatches, Vec::<String>::new(), "{method}");
+        assert_eq!(cards, [tool], "{method}");
+    }
+}
+
+/// A full-access thread adds no tool of its own beyond the two that draw, which touch nothing.
+fn only_drawing(params: &serde_json::Value) -> bool {
+    params["dynamicTools"].as_array().into_iter().flatten().all(|t| t["name"] == "show_view" || t["name"] == "view_guide")
 }

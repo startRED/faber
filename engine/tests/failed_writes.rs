@@ -594,7 +594,7 @@ async fn move_copies_attachments_from_the_latest_saved_folder() {
     let fixture: faber_engine::model::Conversation =
         serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
     latest.messages = fixture.messages;
-    for message in &mut latest.messages {
+    for message in latest.messages.iter_mut() {
         message.attachments = None;
     }
     latest.messages[0].attachments = Some(vec!["latest.txt".into()]);

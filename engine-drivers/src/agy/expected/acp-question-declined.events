@@ -3,8 +3,8 @@ Started { session_id: "00000000-0000-4000-8000-000000000124", model: "gemini-3.8
 Context { used: Some(0), window: Some(1048576) }
 Context { used: Some(11726), window: Some(1048576) }
 Tool { id: "call_1", name: "AskUserQuestion", input: Object {"questions": Array [Object {"header": String(""), "multiSelect": Bool(false), "options": Array [Object {"description": String(""), "label": String("red")}, Object {"description": String(""), "label": String("blue")}], "question": String("Which color do you prefer?")}]}, parent: None }
-Permission { request_id: "1", tool: "AskUserQuestion", input: Object {"questions": Array [Object {"header": String(""), "multiSelect": Bool(false), "options": Array [Object {"description": String(""), "label": String("red")}, Object {"description": String(""), "label": String("blue")}], "question": String("Which color do you prefer?")}]} }
-ToolResult { id: "call_1", ok: true, declined: false, exit_code: None, text: "" }
+Permission { request_id: "1", tool: "AskUserQuestion", input: Object {"questions": Array [Object {"header": String(""), "multiSelect": Bool(false), "only": Bool(false), "options": Array [Object {"description": String(""), "label": String("red")}, Object {"description": String(""), "label": String("blue")}], "question": String("Which color do you prefer?")}]} }
+ToolResult(ToolResult { id: "call_1", ok: true, declined: false, exit_code: None, text: "", parts: [] })
 Break { final_answer: false }
 Text("You declined")
 Text(" or skipped selecting an option.")

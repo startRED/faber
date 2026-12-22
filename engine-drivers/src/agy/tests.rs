@@ -80,6 +80,7 @@ fn launch(server: &Value) -> Launch {
         command: PathBuf::from(text(&server["command"])),
         args: server["args"].as_array().unwrap().iter().map(text).collect(),
         env: server["env"].as_array().unwrap().iter().map(|e| (text(&e["name"]), text(&e["value"]))).collect(),
+        remote: None,
     }
 }
 
@@ -190,7 +191,9 @@ fn a_long_command_output_is_cut_at_the_preview_limit() {
         "name": "run_command", "kind": "execute", "status": "completed", "rawInput": { "CommandLine": "dir" },
         "rawOutput": { "output": format!("Command exited with code 0.\n\nCommand output:\n{out}"), "exit_code": 0 } } } });
     let events = r.read_value(&update);
-    let [EngineEvent::Tool { name, .. }, EngineEvent::ToolResult { ok: true, exit_code: Some(0), text, .. }] = &events[..] else {
+    let [EngineEvent::Tool { name, .. }, EngineEvent::ToolResult(crate::events::ToolResult { ok: true, exit_code: Some(0), text, .. })] =
+        &events[..]
+    else {
         panic!("{events:?}")
     };
     assert_eq!((name.as_str(), text.chars().count()), ("Bash", TOOL_OUTPUT_CHARS));
@@ -224,4 +227,17 @@ fn a_new_session_hears_the_persona_and_a_resumed_one_only_the_new_tool_names() {
     assert!(!fresh.contains("verify fast"), "no verify tool, no verify rule");
     let checked = first_turn_text(None, Some("faber3"), &crate::helper::Tools { verify: true, ..tools }, false, false, "Build it");
     assert!(checked.contains("verify fast"));
+}
+
+#[test]
+fn a_request_faber_does_not_know_is_answered_as_not_found() {
+    let refused = AcpReader::unknown_request(&serde_json::json!({ "id": 7, "method": "fs/read_text_file", "params": {} })).unwrap();
+    assert_eq!((&refused["id"], &refused["error"]["code"]), (&serde_json::json!(7), &serde_json::json!(-32601)));
+    for known in [
+        serde_json::json!({ "id": 1, "method": "session/request_permission" }),
+        serde_json::json!({ "method": "session/update" }),
+        serde_json::json!({ "id": 2, "result": {} }),
+    ] {
+        assert!(AcpReader::unknown_request(&known).is_none(), "{known}");
+    }
 }

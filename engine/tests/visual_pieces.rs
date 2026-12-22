@@ -32,7 +32,7 @@ fn conversation(message: Message, area: Area) -> Conversation {
     let mut conversation: Conversation = serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
     conversation.id = "pieces".into();
     conversation.area = area;
-    conversation.messages = vec![message];
+    conversation.messages = vec![message].into();
     conversation.piece_values.clear();
     conversation
 }

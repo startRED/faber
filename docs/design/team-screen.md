@@ -1,6 +1,7 @@
 # Team in the reply
 
-A run containing a Faber helper stays in its place among the reply's words and steps (`ui/timeline.ts`), even with
+A helper shows as one plain row in its place among the reply's words and steps (`ui/timeline.ts`). The team block below,
+with its cards and exchanges, draws where the agent asks for it ([views](show-view.md), `source: team`), even with
 one member. Adjacent CLI subagents join with the metadata known; CLI-only runs keep their nested rows. Review rounds
 keep their existing row. There is no setting or extra command. Cards open the existing helper view.
 

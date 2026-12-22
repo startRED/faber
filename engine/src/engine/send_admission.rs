@@ -233,6 +233,7 @@ async fn edited_queue_waits_for_durable_save(mode: &str) {
             choice: request(None, "").choice,
             at: 1,
             sending: false,
+            held: false,
             wake: None,
         };
         c.convs.get_mut(&id).unwrap().queued.push(item);
@@ -466,6 +467,7 @@ async fn research_failure_halts_keep_going() {
             choice: request(None, "").choice,
             at: 1,
             sending: false,
+            held: false,
             wake: None,
         });
         let mut research = conv.queued[0].clone();

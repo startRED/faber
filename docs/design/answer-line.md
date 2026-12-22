@@ -111,11 +111,11 @@ The assistant writes the answer in Markdown. Inline media links, visual pieces, 
 
 ## Before and after
 
-Under a finished project answer that has pictures from both sides, unless its closing block chose another `present` than `comparison` (`engine/src/engine/pictures.rs`),
-one quiet row sits below the reply's files and pages (`ui/BeforeAfter.tsx`): a small label in the third ink, then for
+Where the agent shows it ([views](show-view.md), `source: before_after`), for the latest finished project answer that has
+pictures from both sides (`engine/src/engine/pictures.rs`), one quiet row draws (`ui/BeforeAfter.tsx`): a small label in the third ink, then for
 each page its before and after thumbnails side by side, 96 × 60 px, each captioned "Before" or "After" in the small
 size. A thumbnail opens the shared picture viewer, whose arrows move through that answer's pictures only, in the row's
-order. A page missing either picture, an answer with none, or one still running shows nothing. The thread reads every
+order. A page missing either picture, an answer with none, or one still running adds nothing to the row. The thread reads every
 answer's pictures in one call when it opens and when its newest answer finishes, and reads again at growing gaps for
 about 30 seconds while that answer waits for an after picture; another conversation on screen starts over and never
 shows the last one's pictures. Nothing moves. A row's pictures load once it scrolls into view, as data URLs through

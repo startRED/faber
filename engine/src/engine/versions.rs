@@ -33,7 +33,8 @@ impl Core {
             if heir.is_none() {
                 heir = own.map(|own| BranchOf { conversation_id: child.clone(), message_id: own.message_id });
             }
-            self.save(child);
+            // Written before the answer: the chat they branched from is gone already.
+            let _ = self.try_save(child);
         }
         // Read again from the files at the next look.
         self.links = None;

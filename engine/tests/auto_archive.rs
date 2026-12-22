@@ -383,3 +383,19 @@ async fn a_quiet_project_without_a_confirmed_conclusion_is_not_archived() {
     assert!(!archived(&engine, &id));
     engine.shutdown();
 }
+
+#[tokio::test]
+async fn archiving_turned_off_leaves_every_conversation_in_the_list() {
+    let dir = support::DataFolder::new();
+    let (spawn, made) = pipes();
+    let (engine, _reads) = boot(&dir, spawn);
+    let project = engine.add_project(&dir.path().to_string_lossy()).unwrap();
+    let (id, _a) = answered(&engine, &made, ask(Area::Project, &project.id, None, "look around")).await;
+    engine.save_settings(Settings { automations_off: Some(vec!["archive".into()]), ..Default::default() }).unwrap();
+    engine.archive_at(now() + 8 * DAY, None);
+    assert!(!archived(&engine, &id));
+    engine.save_settings(Settings { automations_off: Some(vec![]), ..Default::default() }).unwrap();
+    engine.archive_at(now() + 8 * DAY, None);
+    assert!(archived(&engine, &id));
+    engine.shutdown();
+}

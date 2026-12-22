@@ -36,7 +36,8 @@ fn exchange(e: &Engine, text: &str) -> String {
         conversation.messages = vec![
             Message::new("user".into(), Role::User, text.into(), now()),
             Message::new("answer".into(), Role::Assistant, "Vamos resolver isso.".into(), now()),
-        ];
+        ]
+        .into();
         conversation.messages[1].status = Some(Status::Done);
         c.track_title(&id);
         id
@@ -262,4 +263,54 @@ async fn title_follows_a_clearly_new_subject_only_while_it_is_fabers_own() {
     e.rename(&id, "My own name");
     e.with(|c| c.retitle_on_new_subject(&id, "Something else entirely"));
     assert_eq!(title(&e, &id), "My own name");
+}
+
+#[tokio::test]
+async fn title_turned_off_keeps_the_start_of_the_message_and_asks_nobody() {
+    let root = crate::workspace::TestRoot::new();
+    let e = engine(&root);
+    e.with(|c| c.title_ask = Some(Arc::new(|_| panic!("no model names it"))));
+    e.save_settings(Settings { automations_off: Some(vec!["title".into()]), ..Default::default() }).unwrap();
+    let id = exchange(&e, "Why is the sky blue?");
+    let before = e.open(&id).unwrap().title;
+    e.with(|c| c.end_turn(&id, Some("answer".into()), None));
+    settle().await;
+    assert_eq!(e.open(&id).unwrap().title, before);
+    e.shutdown();
+}
+
+#[tokio::test]
+async fn the_switches_hold_when_the_one_read_already_brought_a_title_and_a_question() {
+    let root = crate::workspace::TestRoot::new();
+    let engine = engine(&root);
+    let off = |names: &[&str]| crate::model::Settings {
+        automations_off: Some(names.iter().map(|n| n.to_string()).collect()),
+        ..Default::default()
+    };
+    engine.save_settings(off(&["title", "askFirst"])).unwrap();
+    let id = engine.with(|c| {
+        let id = c.blank(Area::Project, None);
+        let conv = c.convs.get_mut(&id).unwrap();
+        (conv.title, conv.titled_by_faber) = ("Old".into(), true);
+        for n in ["one", "two"] {
+            conv.messages.push(Message::new(n.into(), Role::User, "Build something".into(), 1));
+        }
+        c.judge_on = true;
+        id
+    });
+    let read = |title: &str| {
+        engine.with(|c| {
+            c.retitle_on_new_subject(&id, title);
+            c.convs[&id].title.clone()
+        })
+    };
+    let asked = || {
+        engine.with(|c| {
+            c.judged_from_one_read(&id, "two", "Build something", true, &crate::route::ClarifyDecision::Ask("For whom?".into()));
+            c.judge_notes.contains_key(&id)
+        })
+    };
+    assert_eq!((read("New subject"), asked()), ("Old".to_string(), false));
+    engine.save_settings(off(&[])).unwrap();
+    assert_eq!((read("New subject"), asked()), ("New subject".to_string(), true));
 }

@@ -224,7 +224,7 @@ mod tests {
             core.handle(
                 &kid,
                 1,
-                EngineEvent::ToolResult { id: "e".into(), ok: true, declined: false, exit_code: None, text: String::new() },
+                EngineEvent::ToolResult(crate::events::ToolResult { id: "e".into(), ok: true, text: String::new(), ..Default::default() }),
             );
         });
         walk(&engine, &clock, 1000.0 + BARREN + 60.0, Some(&kid));

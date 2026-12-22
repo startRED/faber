@@ -178,7 +178,7 @@ impl Core {
     /// A turn Faber would have sent by itself was refused for lack of the day's money: the person is told on the latest reply
     /// (`reason.goal.cap`), and checks that asked for the fix are theirs to decide.
     pub(super) fn goal_capped(&mut self, conv: &str) {
-        let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.role == Role::Assistant)) else {
+        let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.role == Role::Assistant)) else {
             return;
         };
         m.halt = Some(CAP.into());
@@ -232,7 +232,7 @@ impl Core {
             || self
                 .convs
                 .get(id)
-                .is_some_and(|c| self.running_item(c).is_some() || c.messages.is_empty() || !c.queued.is_empty() || c.compacting)
+                .is_some_and(|c| self.running_item(c).is_some() || c.messages.is_empty() || c.queue_waits() || c.compacting)
     }
 
     /// Whether anything of the project is at work now.

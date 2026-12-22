@@ -1,5 +1,5 @@
 import { createContext, createEffect, createMemo, createResource, createSignal, createUniqueId, For, on, onCleanup, Show, untrack, useContext, type Accessor } from 'solid-js';
-import { api, type AnswerPage, type Message } from './api.ts';
+import { api, type AnswerPage, type Message, type ToolUse } from './api.ts';
 import { ReplyMediaContext } from './Media.tsx';
 import { t } from './i18n.ts';
 import { openViewer } from './Viewer.tsx';
@@ -20,12 +20,16 @@ type Pictured = Record<string, AnswerPage[]>;
 /** Every pictured answer of the thread on screen, by message id (`answerPicturesOf`). */
 export const AnswerPictures = createContext<Accessor<Pictured | undefined>>(() => undefined);
 
-/** One read per project thread: when it opens and each time its newest answer finishes, never per answer. While that answer
+/** A `show_view` call that asks for the comparison (`source: before_after`). */
+const comparison = (tool: ToolUse) => tool.name === 'ShowView' && tool.ok === true && (tool.input as { source?: string } | undefined)?.source === 'before_after';
+
+/** One read per project thread that shows the comparison: when it opens and each time its newest answer finishes, never per
+ * answer. While that answer
  * has a page with a before picture and no after one yet, the whole thread is read again, at growing gaps, then no more.
  * The map, its reads again and their timer belong to one conversation: another one on screen starts them over. */
 export function answerPicturesOf(props: { conversationId: string; area?: 'chat' | 'project'; messages: Message[] }): Accessor<Pictured | undefined> {
-  const newest = createMemo(() => props.area === 'project' && props.messages.findLast((m) =>
-    m.role === 'assistant' && m.status !== 'streaming' && (!m.wrapUp?.present || m.wrapUp.present === 'comparison'))?.id);
+  const newest = createMemo(() => props.area === 'project' && props.messages.some((m) => m.tools?.some(comparison))
+    && props.messages.findLast((m) => m.role === 'assistant' && m.status !== 'streaming')?.id);
   const key = createMemo(() => { const id = newest(); return id ? `${props.conversationId}|${id}` : false; });
   const [pictured, { refetch }] = createResource(key, async (at) => {
     const conversation = at.split('|')[0]!;
@@ -38,7 +42,6 @@ export function answerPicturesOf(props: { conversationId: string; area?: 'chat' 
   createEffect(() => {
     const now = pictured();
     const id = newest();
-    // Waiting for an after picture is only for an answer that chose to show the comparison.
     if (pictured.loading || !id || now?.conversation !== props.conversationId || asked >= AGAIN_MS.length) return;
     if (!now.map[id]?.some((page) => page.before && !page.after)) return;
     clearTimeout(timer);

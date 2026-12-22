@@ -9,12 +9,13 @@ import { isAgentCall, isProgressCall } from './worklog.ts';
 export type Item = { kind: 'tool'; tool: ToolUse; key: string } | { kind: 'thought'; text: string; key: string };
 
 /** A stretch of words (`from`..`to` in the reply's text, UTF-16 units), the steps and thinking that came together between
- * two stretches, a CLI subagent row, or a run containing Faber helpers. */
+ * two stretches, a helper's row, or a view the agent drew. */
 export type Part =
   | { kind: 'text'; from: number; to: number; key: string }
   | { kind: 'steps'; items: Item[]; key: string }
-  | { kind: 'team'; tools: ToolUse[]; key: string }
-  | { kind: 'agent'; tool: ToolUse; key: string };
+  | { kind: 'agent'; tool: ToolUse; key: string }
+  /** A `show_view` call: its view draws where the agent made it. */
+  | { kind: 'view'; tool: ToolUse; key: string };
 
 /** The pieces of a reply's thinking, each with where it falls: before the agent's step number `steps`, `at` units into the
  * words. A reply recorded before the marks existed has one piece, at the start. */
@@ -33,9 +34,10 @@ export function timeline(m: Message, text: string): Part[] {
   const own = (m.tools ?? []).filter((tool) => !tool.parent);
   const legacy = Number.isInteger(m.activityEnd) ? m.activityEnd! : 0;
   const clamp = (at: number) => Math.max(0, Math.min(text.length, at));
-  type Event = { at: number; order: number; item?: Item; agent?: ToolUse };
+  type Event = { at: number; order: number; item?: Item; agent?: ToolUse; view?: ToolUse };
   const events: Event[] = [];
   own.forEach((tool, i) => {
+    if (tool.name === 'ShowView') events.push({ at: clamp(tool.at ?? legacy), order: 2 * i + 1, view: tool });
     if (isProgressCall(tool)) return;
     const at = clamp(tool.at ?? legacy);
     // A thought "before step n" comes before the step with index n, so a step's order is 2n + 1 and a thought's is 2n.
@@ -64,6 +66,10 @@ export function timeline(m: Message, text: string): Part[] {
   };
   for (const event of events) {
     words(event.at);
+    if (event.view) {
+      parts.push({ kind: 'view', tool: event.view, key: event.view.id });
+      continue;
+    }
     if (event.agent) {
       parts.push({ kind: 'agent', tool: event.agent, key: event.agent.id });
       continue;
@@ -73,32 +79,14 @@ export function timeline(m: Message, text: string): Part[] {
     else parts.push({ kind: 'steps', items: [event.item!], key: event.item!.key });
   }
   words(text.length);
-  // Adjacent helper starts are one run. Prose and the lead's own work keep their place between runs.
-  const grouped: Part[] = [];
-  for (let i = 0; i < parts.length;) {
-    const part = parts[i]!;
-    if (part.kind !== 'agent' || part.tool.name === 'Review') { grouped.push(part); i++; continue; }
-    const run: ToolUse[] = [];
-    while (i < parts.length) {
-      const next = parts[i]!;
-      if (next.kind !== 'agent' || next.tool.name === 'Review') break;
-      const started = next.tool.started;
-      if (run.length && started !== undefined && run.every((tool) => tool.ended !== undefined && tool.ended <= started)) break;
-      run.push(next.tool);
-      i++;
-    }
-    if (run.some((tool) => tool.name === 'Helper')) grouped.push({ kind: 'team', tools: run, key: `team:${run[0]!.id}` });
-    else grouped.push(...run.map((tool): Part => ({ kind: 'agent', tool, key: tool.id })));
-  }
-  return grouped;
+  return parts;
 }
 
 /** Whether two parts draw the same thing. */
 function samePart(part: Part, other: Part): boolean {
   if (part.kind !== other.kind || part.key !== other.key) return false;
   if (part.kind === 'text') return other.kind === 'text' && part.to === other.to;
-  if (part.kind === 'agent') return other.kind === 'agent' && part.tool === other.tool;
-  if (part.kind === 'team') return other.kind === 'team' && part.tools.length === other.tools.length && part.tools.every((tool, i) => tool === other.tools[i]);
+  if (part.kind === 'agent' || part.kind === 'view') return (other.kind === 'agent' || other.kind === 'view') && part.tool === other.tool;
   return (
     other.kind === 'steps' &&
     part.items.length === other.items.length &&

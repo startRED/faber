@@ -50,8 +50,8 @@ costs no model call.
 
 - **Faber's own browser**, on Windows today. A pane with tabs beside the conversation. In Projects with Full access
   (the default) the AI can read, click and type in it; sign-ins, captchas and payments stay "Your turn".
-- **Before and after pictures.** On Windows, a finished project answer shows each known local page of your app before
-  and after, up to three pages.
+- **Before and after pictures.** On Windows, Faber keeps each known local page of your app before and after a finished
+  project answer, up to three pages, and the AI shows them when the change is worth seeing.
 - **What changed, listed.** Changed files under each answer, a Changes pane in Projects that shows the exact lines,
   and a work log in plain words, with the AI asked to answer without commit hashes or jargon.
 - **Go back.** Return to before a message of yours with its saved files restored (kept 30 days, up to 1 GB), and Redo

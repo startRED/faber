@@ -153,6 +153,7 @@ mod tests {
                     kit_index_in_input: false,
                     project_stacks: Vec::new(),
                     kit_disabled_servers: Vec::new(),
+                    own_identity: None,
                     group_files: None,
                     group_context: None,
                     vendor: Vendor::Codex,

@@ -28,6 +28,7 @@ struct CheckKey {
     disabled: Vec<String>,
     native: Option<String>,
     previous: Vec<String>,
+    own: Option<String>,
 }
 
 pub(super) struct LaunchCheck {
@@ -38,6 +39,32 @@ pub(super) struct LaunchCheck {
     after: Option<AfterCheck>,
     pub(super) owner: String,
     owner_sid: Option<u64>,
+}
+
+fn own_session(saved: &[crate::own_servers::OwnServer], key: &CheckKey, data_dir: &Path) -> crate::own_launch::Session {
+    let folder = data_dir.join(crate::own_servers::FOLDER);
+    crate::own_launch::session(saved, &key.disabled, key.area, key.permissions, folder, &crate::own_launch::resolve)
+}
+
+/// What the project itself brings to this launch, read on the launch worker. `trust` is what the person trusted, given for the
+/// CLIs that take no list of sources: whether this one may load what the folder brings, and the written instructions Codex
+/// skips when it may not.
+fn project_sources(
+    delivery: &mut crate::tools::Delivery,
+    key: &CheckKey,
+    data: Option<&Path>,
+    trust: Option<crate::project_settings::Trusted>,
+) {
+    let home = crate::project_settings::home();
+    delivery.project_instructions = data.and_then(|data| crate::project_instructions::file(&key.cwd, home.as_deref(), data));
+    if let Some(record) = trust {
+        let found = crate::project_settings::found_by(key.vendor, &key.cwd, home.as_deref());
+        delivery.own_config =
+            found.is_empty() || (key.permissions != Permissions::Isolated && crate::project_settings::loads(&found, &record, key.vendor));
+        if key.vendor == Vendor::Codex && !delivery.own_config {
+            delivery.codex_instructions = crate::project_instructions::text_for_codex(&key.cwd, home.as_deref());
+        }
+    }
 }
 
 fn verify_kit(store: crate::tools::Store, key: CheckKey, (delivery, mut report): CheckedKit) -> CheckedKit {
@@ -131,7 +158,9 @@ impl Engine {
     }
 
     pub fn set_mcp_server(&self, project_id: &str, name: &str, enabled: bool) -> Result<(), String> {
-        if !crate::tools::plugins::resources().iter().any(|i| i.server.is_some() && name == format!("faber-{}", i.id)) {
+        let own =
+            || self.own_mcp_servers(None).is_ok_and(|all| all.iter().any(|s| name == format!("{}{}", crate::own_servers::PREFIX, s.name)));
+        if !crate::tools::plugins::resources().iter().any(|i| i.server.is_some() && name == format!("faber-{}", i.id)) && !own() {
             return Err("error.tools.unknown".into());
         }
         let before = self.project(project_id)?;
@@ -281,6 +310,9 @@ impl Core {
         filter: KitFilter,
     ) -> Result<CheckedKit, String> {
         let store = self.catalog_store();
+        // The person's own servers: what is saved is read here, the programs are looked up on the check's worker.
+        let own = self.store.own_servers().unwrap_or_default();
+        let own_identity = crate::own_launch::identity(&own, &disabled, area, permissions);
         let key = CheckKey {
             vendor,
             area,
@@ -296,6 +328,7 @@ impl Core {
             disabled,
             native,
             previous,
+            own: own_identity,
         };
         // Excluding damaged resources changes the pick; keep this launch's diagnosis across that retry only.
         if let Some(check) = self.kit_checks.get(name) {
@@ -319,13 +352,19 @@ impl Core {
         // the tool that does not read the folder itself gets copies.
         let project_skills = (area == Area::Project).then(|| {
             let project = self.convs.get(owner).and_then(|c| c.project_id.clone()).unwrap_or_default();
-            (self.store.kept_skills_reader(&project), (vendor == Vendor::Claude).then(|| self.opts.data_dir.clone()))
+            let native = vendor == Vendor::Claude
+                && permissions != Permissions::Isolated
+                && self.loads_project_settings(Some(&project), cwd, vendor);
+            let trust = (vendor != Vendor::Claude).then(|| self.store.settings_trust_reader(&project));
+            (self.store.kept_skills_reader(&project), (vendor == Vendor::Claude).then(|| self.opts.data_dir.clone()), native, trust)
         });
         #[cfg(test)]
         if self.synchronous_kit_checks {
-            if let Some((kept, data)) = project_skills {
-                raw.0.project_skills = Some(Arc::new(crate::project_skills::session(&key.cwd, &kept(), data.as_deref())));
+            if let Some((kept, data, native, trust)) = project_skills {
+                project_sources(&mut raw.0, &key, data.as_deref(), trust.map(|read| read()));
+                raw.0.project_skills = Some(Arc::new(crate::project_skills::session(&key.cwd, &kept(), data.as_deref(), native)));
             }
+            raw.0.own = own_session(&own, &key, &self.opts.data_dir);
             return Ok(verify_kit(store, key, raw));
         }
         if let Some(check) = self.kit_checks.get_mut(name).filter(|check| check.key == key && (facts.is_none() || check.rules_refreshed)) {
@@ -411,9 +450,11 @@ impl Core {
                         &global_prefs.iter().map(String::as_str).collect::<Vec<_>>(),
                     ));
                 }
-                if let Some((kept, data)) = project_skills {
-                    raw.0.project_skills = Some(Arc::new(crate::project_skills::session(&key.cwd, &kept(), data.as_deref())));
+                if let Some((kept, data, native, trust)) = project_skills {
+                    project_sources(&mut raw.0, &key, data.as_deref(), trust.map(|read| read()));
+                    raw.0.project_skills = Some(Arc::new(crate::project_skills::session(&key.cwd, &kept(), data.as_deref(), native)));
                 }
+                raw.0.own = own_session(&own, &key, &data_dir);
                 let checked = verify_kit(store, key, raw);
                 #[cfg(test)]
                 if let Some((_, _, finished)) = hook {

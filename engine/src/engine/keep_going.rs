@@ -474,10 +474,10 @@ impl Core {
         if busy {
             return;
         }
-        if c.queued.is_empty() {
+        if !c.queue_waits() {
             return self.send_next(conv, &reply_id);
         }
-        let Some(next) = c.queued.iter().position(|q| !wait::needs_send(q)) else { return };
+        let Some(next) = c.queued.iter().position(|q| !q.held && !wait::needs_send(q)) else { return };
         if wait::permission_holds_return(c, &c.queued[next]) {
             return;
         }
@@ -915,7 +915,7 @@ impl Core {
         let cleared = set_away(c, reply_id, away);
         let title = c.title.clone();
         let mut vendor = None;
-        if let Some(m) = c.messages.iter_mut().find(|m| m.id == reply_id) {
+        if let Some(m) = c.messages.find_mut(|m| m.id == reply_id) {
             m.halt = Some(why.into());
             vendor = m.vendor;
         }
@@ -960,13 +960,16 @@ fn static_why(why: &str) -> &'static str {
 fn set_away(c: &mut Conversation, reply_id: &str, away: Option<Away>) -> Vec<String> {
     let Some(away) = away else { return vec![] };
     let mut cleared = vec![];
-    for m in c.messages.iter_mut().filter(|m| m.role == Role::Assistant) {
-        if m.id == reply_id {
-            m.away = Some(away.clone());
-        } else if m.away.take().is_some() {
-            cleared.push(m.id.clone());
-        }
-    }
+    c.messages.change(
+        |m| m.role == Role::Assistant && (m.id == reply_id || m.away.is_some()),
+        |m| {
+            if m.id == reply_id {
+                m.away = Some(away.clone());
+            } else if m.away.take().is_some() {
+                cleared.push(m.id.clone());
+            }
+        },
+    );
     cleared
 }
 
@@ -1280,20 +1283,20 @@ fim", 2
 
     #[test]
     fn the_last_progress_line_is_plain_short_and_taken_from_the_latest_reply_with_words() {
-        let messages = [reply("Fixed the login page.\n\n- [x] Tests pass\n## Next: the **settings** page\n"), reply("")];
+        let messages = [reply("Fixed the login page.\n\n- [x] Tests pass\n## Next: the **settings** page\n").into(), reply("").into()];
         assert_eq!(
             progress_line(&messages).as_deref(),
             Some("Next: the **settings** page"),
             "markup at the start goes, an empty reply is skipped"
         );
         let long = reply(&"word ".repeat(100));
-        let line = progress_line(&[long]).unwrap();
+        let line = progress_line(&[long.into()]).unwrap();
         assert!(line.ends_with('…') && line.chars().count() <= LINE_CHARS + 1, "{line}");
-        assert_eq!(progress_line(&[reply("   \n")]), None);
+        assert_eq!(progress_line(&[reply("   \n").into()]), None);
         assert_eq!(progress_line(&[]), None);
         // A view or a piece at the end is code, never the line; a shorter fence inside a longer one does not close it.
         let view = reply("The map is up.\n\n````faber-view map\nroot = Map([p1])\n```\np1 = Part(\"A\", \"B\", now)\n````\n");
-        assert_eq!(progress_line(&[view]).as_deref(), Some("The map is up."));
+        assert_eq!(progress_line(&[view.into()]).as_deref(), Some("The map is up."));
     }
 
     #[test]
@@ -1345,7 +1348,9 @@ fim", 2
             live.cwd = cwd;
             live.cli = core.opts.clis[&Vendor::Claude].clone();
             live.model = Some(crate::router::default_model(Vendor::Claude, None, &[]));
-            live.tuning = core.store.settings().tuning();
+            let (vendor, cwd) = (live.vendor, live.cwd.clone());
+            let tuning = core.session_tuning(&id, vendor, Some(&cwd));
+            core.live.get_mut(&id).unwrap().tuning = tuning;
             let c = core.convs.get_mut(&id).unwrap();
             let reply = c.messages.last_mut().unwrap();
             reply.status = Some(Status::Done);

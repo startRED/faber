@@ -152,7 +152,7 @@ fn is_verify(tool: &ToolUse) -> bool {
 }
 
 /// The agent explicitly called verify and its last check passed after its last edit.
-fn expect_checks(report: &mut Report, messages: &[Message]) {
+fn expect_checks(report: &mut Report, messages: &[faber_engine::messages::Shared]) {
     let tools: Vec<&ToolUse> = messages.iter().flat_map(|m| m.tools.iter().flatten()).collect();
     let verified = tools.iter().filter(|t| is_verify(t));
     let answered = verified.clone().any(|t| t.ok == Some(true));
@@ -219,7 +219,7 @@ async fn wait_settled(engine: &Engine, id: &str, assistants_before: usize, repor
     None
 }
 
-fn tokens(messages: &[Message]) -> u64 {
+fn tokens(messages: &[faber_engine::messages::Shared]) -> u64 {
     messages
         .iter()
         .map(|m| {

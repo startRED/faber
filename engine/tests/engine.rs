@@ -1087,7 +1087,7 @@ fn visual_answers_keep_the_screen_resource_policy_closed_and_authorize_only_the_
     assert!(!base.contains(&digest), "the visual loader never gains authority in the screen");
 }
 
-fn visual_fixture(vendor: Vendor) -> Vec<Message> {
+fn visual_fixture(vendor: Vendor) -> faber_engine::messages::Messages {
     let text = match vendor {
         Vendor::Gemini => unreachable!("the tests run Claude and Codex"),
         Vendor::Claude => include_str!("../../tests/fixtures/visual-answers/claude.json"),
@@ -1180,7 +1180,13 @@ async fn visual_answers_read_saved_messages_in_chat_and_projects_without_another
 }
 
 fn export_words() -> faber_engine::export::Words {
-    faber_engine::export::Words { you: "You".into(), auto: "Auto".into(), attachments: "Attachments".into(), files: "Files changed".into() }
+    faber_engine::export::Words {
+        you: "You".into(),
+        auto: "Auto".into(),
+        attachments: "Attachments".into(),
+        files: "Files changed".into(),
+        view: "View: {name}".into(),
+    }
 }
 
 fn export_paths(conversation: &faber_engine::model::Conversation) -> faber_engine::export::Paths {
@@ -1221,7 +1227,7 @@ fn conversation_export_fallbacks() {
 fn export_sample(text: &str) -> faber_engine::model::Conversation {
     let mut conversation: faber_engine::model::Conversation =
         serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
-    conversation.messages = vec![conversation.messages[3].clone(), conversation.messages[0].clone()];
+    conversation.messages = vec![conversation.messages[3].clone(), conversation.messages[0].clone()].into();
     conversation.messages[0].text = text.into();
     conversation.messages[0].status = Some(Status::Stopped);
     conversation.messages[1].text = "Visible next turn".into();
@@ -1595,7 +1601,7 @@ async fn move_chat_to_project_edit_keeps_default_folder_file_cards_in_the_new_co
     let mut record: faber_engine::model::Conversation =
         serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
     record.working_folder = None;
-    for m in &mut record.messages {
+    for m in record.messages.iter_mut() {
         m.attachments = None;
     }
     record.messages[1].files = Some(vec![
@@ -1721,7 +1727,7 @@ async fn move_chat_to_project_edit_copies_every_inherited_attachment_before_publ
         let mut record: faber_engine::model::Conversation =
             serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
         record.working_folder = None;
-        for m in &mut record.messages {
+        for m in record.messages.iter_mut() {
             m.attachments = None;
         }
         record.messages[0].attachments = Some(vec!["notes.txt".into()]);
@@ -3554,7 +3560,8 @@ async fn attachments_are_saved_in_the_workspace_and_named_in_the_turn() {
 
 #[test]
 fn a_model_joining_midway_gets_the_earlier_conversation_as_text() {
-    let history = [Message::new("1".into(), Role::User, "hi".into(), 0), Message::new("2".into(), Role::Assistant, "hello".into(), 0)];
+    let history: faber_engine::messages::Messages =
+        vec![Message::new("1".into(), Role::User, "hi".into(), 0), Message::new("2".into(), Role::Assistant, "hello".into(), 0)].into();
     let text = faber_engine::engine::with_history(&history, "and now?", &|n| n.to_string());
     assert!(text.ends_with("User: hi\n\nAssistant: hello\n\nNow the user says:\nand now?"));
     // A command of Claude Code runs only from the start of the message, so it never gets the record in front of it.

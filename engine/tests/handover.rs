@@ -16,7 +16,7 @@ fn an_interrupted_helpers_brief_reaches_both_history_and_partial_handover() {
             }))
             .unwrap(),
         ]);
-        let history = handover::transcript(std::slice::from_ref(&reply));
+        let history = handover::transcript(&[reply.clone().into()]);
         let partial = Partial::of(&reply);
         let continued = handover::with_summary("Earlier work", "Continue", &partial);
         for carried in [history, continued] {
@@ -38,7 +38,7 @@ fn completed_helpers_and_other_tool_inputs_do_not_expand_the_handover() {
             }))
             .unwrap(),
         ]);
-        let history = handover::transcript(std::slice::from_ref(&reply));
+        let history = handover::transcript(&[reply.clone().into()]);
         let partial = Partial::of(&reply);
         for carried in [history, handover::with_full("Earlier work", "Continue", &partial)] {
             assert!(carried.contains("recorded result"));
@@ -49,11 +49,12 @@ fn completed_helpers_and_other_tool_inputs_do_not_expand_the_handover() {
 
 #[test]
 fn short_history_goes_whole_and_long_history_keeps_the_first_and_last_turns() {
-    let short = vec![message(Role::User, &"a".repeat(10_000))];
+    let short = [message(Role::User, &"a".repeat(10_000)).into()];
     let Plan::Full(all) = handover::plan(&short) else { panic!("short history was summarised") };
     assert!(all.starts_with("User: ") && all.ends_with(&"a".repeat(10_000)));
-    let long =
-        vec![message(Role::User, "First requirement"), message(Role::Assistant, &"b".repeat(30_000)), message(Role::User, "Last turn")];
+    let long: faber_engine::messages::Messages =
+        vec![message(Role::User, "First requirement"), message(Role::Assistant, &"b".repeat(30_000)), message(Role::User, "Last turn")]
+            .into();
     let Plan::Summarise(input) = handover::plan(&long) else { panic!("long history was not summarised") };
     assert!(input.starts_with("User: First requirement"));
     assert!(input.ends_with("User: Last turn"));
@@ -68,27 +69,9 @@ fn a_partial_answer_keeps_tool_effects_and_explicitly_continues_instead_of_repea
         input: serde_json::json!({"file_path":"done.txt"}),
         ok: Some(true),
         output: Some("x".repeat(1000)),
-        verify_checks: None,
-        failure_tail: None,
-        exit_code: None,
-        declined: false,
-        interrupted: false,
-        parent: None,
-        sign: None,
-        facts: None,
         told: vec![],
-        team: None,
-        runs_on: None,
         words: vec![],
-        words_cut: false,
-        words_chars: None,
-        at: None,
-        transcript: None,
-        detail: None,
-        change: None,
-        check: false,
-        started: None,
-        ended: None,
+        ..Default::default()
     }]);
     let partial = Partial::of(&reply);
     assert!(!partial.is_empty());

@@ -241,6 +241,32 @@ check('composer: access for this conversation shows four levels, the current one
   } finally { useLanguage('en'); }
 });
 
+check('composer: the access menu opens where there is room, whole inside the window', async () => {
+  const root = document.createElement('div');
+  root.dataset.motion = 'none';
+  document.body.append(root);
+  const dispose = render(() => createComponent(Composer, {
+    vendors: ['codex'], options: [], choice: { vendor: 'auto' }, busy: false, placeholder: '', mode: 'ask', onMode: () => {}, defaultMode: 'ask',
+    onSettings: () => {}, onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => {},
+  }), root);
+  try {
+    const composer = root.querySelector<HTMLElement>('.composer')!;
+    const button = root.querySelector<HTMLButtonElement>('.permission-chip [role="combobox"]')!;
+    // High in the window, as on the home of a short one, then low, as under a conversation.
+    for (const [top, bottom, down] of [['60px', 'auto', true], ['auto', '0px', false]] as const) {
+      Object.assign(composer.style, { position: 'fixed', left: '0', right: '0', top, bottom });
+      button.click();
+      await frames(2);
+      const menu = root.querySelector('.permission-chip .st-menu')!.getBoundingClientRect();
+      const box = composer.getBoundingClientRect();
+      equal(down ? menu.top >= box.bottom : menu.bottom <= box.top, true, `the menu opens ${down ? 'down' : 'up'}`);
+      ok(menu.top >= 0 && menu.bottom <= innerHeight, 'and stays inside the window');
+      button.click();
+      await frames(2);
+    }
+  } finally { dispose(); root.remove(); }
+});
+
 check('composer: a stored Accept edits stays listed while chosen, and Ctrl Shift A is the access menu key', async () => {
   const root = document.createElement('div');
   document.body.append(root);

@@ -434,10 +434,10 @@ impl Core {
         match self.convs.get(id) {
             Some(c) => siblings::member_state(self.live_sibling_state(c)),
             None => self.store.get(id).map_or(MemberState::Stopped, |mut c| {
-                for message in &mut c.messages {
+                c.messages.change(unsettled, |message| {
                     message.closed |= message.status == Some(Status::Streaming);
                     settle(message);
-                }
+                });
                 siblings::member_state(siblings::state_of(false, &c))
             }),
         }
@@ -495,7 +495,14 @@ impl Core {
 
     pub(super) fn progress_call(&mut self, conv: &str, call: String, tool: &'static str, input: serde_json::Value) {
         let Some(sid) = self.live.get(conv).map(|l| l.sid) else { return };
-        let (ok, text) = match self.write_progress(conv, tool, &input) {
+        // A CLI's own subagent inherits Faber's tools, but only the person's own agent's calls are drawn.
+        let inherited = tool == crate::show_view::TOOL && self.tool_of(conv, &call).is_some_and(|t| t.parent.is_some());
+        let written = if inherited {
+            Err("Only the main agent can show a view: describe it in your report.".into())
+        } else {
+            self.write_progress(conv, tool, &input)
+        };
+        let (ok, text) = match written {
             Ok(text) => (true, text),
             Err(why) => (false, why),
         };
@@ -522,7 +529,7 @@ impl Core {
     /// no reading of its words (a thanks counts too); classify it if the number turns out too noisy.
     pub(super) fn count_correction(&self, conv: &str) {
         let Some((project, c)) = self.method_project(conv) else { return };
-        let [.., closing, question, reply] = c.messages.as_slice() else { return };
+        let [.., closing, question, reply] = &c.messages[..] else { return };
         let done = closing.role == Role::Assistant && closing.wrap_up.as_ref().is_some_and(|w| w.done);
         if !done || question.role != Role::User || question.wake.is_some() || reply.role != Role::Assistant {
             return;
@@ -537,60 +544,29 @@ impl Core {
         Some((c.project_id.clone()?, c))
     }
 
-    /// The screen's living views of a conversation, folded from its stored messages (`views::living`); `always` also sends none.
-    pub(super) fn emit_views(&self, conv: &str, always: bool) {
-        let Some(c) = self.convs.get(conv) else { return };
-        let mut views = crate::views::living(&c.messages);
-        self.see_views(conv, &mut views);
-        if always || !views.is_empty() {
-            (self.emit)(AppEvent::Views { conversation_id: conv.to_string(), views });
-        }
-    }
-
-    /// After a step that can change what a fact says (a check, an edit, Verify, a helper), the views go again with fresh
-    /// facts. A conversation with no views costs one scan of its stored text and sends nothing.
-    pub(super) fn step_views(&self, conv: &str, call: &str) {
-        let Some(c) = self.convs.get(conv) else { return };
-        let step = c.messages.iter().rev().flat_map(|m| m.tools.iter().flatten()).find(|t| t.id == call);
-        if step.is_some_and(|t| t.check || t.name == crate::nudge::TOOL || t.name == "Helper" || !crate::nudge::edited(t).is_empty()) {
-            self.emit_views(conv, false);
-        }
-    }
-
-    /// Faber's own facts for the views (`views::see`): the stored steps, and the browser captures kept on disk.
-    fn see_views(&self, conv: &str, views: &mut [crate::views::Living]) {
-        let Some(c) = self.convs.get(conv).filter(|_| !views.is_empty()) else { return };
-        crate::views::see(views, &c.messages, &super::browse::kept_pictures(&self.opts.data_dir, c));
-    }
-
-    /// The `view` tool: patches a view by id and answers its problems, or with no source answers its current source. The
-    /// call is stored with the reply like any tool call, and the views are folded from there; applying it here as well
-    /// changes nothing when it is already stored, since a patch merged twice gives the same view.
-    fn view_call(&mut self, conv: &str, input: &serde_json::Value) -> Result<String, String> {
-        use crate::views;
-        let id = input["id"].as_str().unwrap_or(views::MAIN);
-        let mut living = views::living(&self.convs.get(conv).ok_or("The conversation is gone.")?.messages);
-        let Some(source) = input["source"].as_str() else {
-            return Ok(living
-                .iter()
-                .find(|view| view.id == id)
-                .map_or(format!("There is no view {id} yet."), |view| view.program.to_string()));
-        };
-        let message = self.turn(conv).map(|m| m.id.clone()).unwrap_or_default();
-        let mut issues = views::apply(&mut living, id, source, &message, now());
-        let Some(view) = living.iter_mut().find(|view| view.id == id) else {
-            return Ok(serde_json::to_string(&issues).unwrap_or_default());
-        };
-        let (root, more) = views::resolve(&view.program);
-        view.root = root;
-        issues.extend(more);
-        let count = view.program.statements.len();
-        self.see_views(conv, &mut living);
-        (self.emit)(AppEvent::Views { conversation_id: conv.to_string(), views: living });
-        if issues.is_empty() {
-            Ok(format!("OK: the person sees view {id}, {count} statements."))
-        } else {
-            Ok(format!("View {id} shows what it can; fix these: {}", serde_json::to_string(&issues).unwrap_or_default()))
+    /// `show_view`: checks the call against the views the conversation shows. The call is stored with the reply like any tool
+    /// call, and the screen draws from it; nothing else is kept here.
+    fn show_view(&self, conv: &str, input: &serde_json::Value) -> Result<String, String> {
+        use crate::show_view::{self, Call};
+        let c = self.convs.get(conv).ok_or("The conversation is gone.")?;
+        let calls = c.messages.iter().flat_map(|m| m.tools.iter().flatten());
+        let shown =
+            show_view::shown(calls.filter(|t| t.name == show_view::TOOL && t.ok == Some(true) && t.parent.is_none()).map(|t| &t.input));
+        match show_view::check(input, &shown)? {
+            Call::Remove { id } => Ok(format!("Removed view {id}.")),
+            Call::Draw { id, source } => {
+                let in_project = c.area == Area::Project;
+                match source.as_deref() {
+                    Some("plan" | "team" | "before_after") if !in_project => {
+                        return Err("This source exists only in a Project: draw it with html.".into());
+                    }
+                    Some("plan") if !c.plan.as_ref().is_some_and(|p| !p.steps.is_empty() || !p.parts.is_empty()) => {
+                        return Err("There is no plan to show yet: call plan first.".into());
+                    }
+                    _ => {}
+                }
+                Ok(format!("The person sees view {id}."))
+            }
         }
     }
 
@@ -704,7 +680,8 @@ impl Core {
                 self.refresh_running();
                 Ok(shown)
             }
-            progress::VIEW_TOOL => self.view_call(conv, input),
+            crate::show_view::TOOL => self.show_view(conv, input),
+            crate::show_view::GUIDE_TOOL => Ok(crate::show_view::GUIDE.into()),
             progress::STATUS_TOOL => {
                 let now_line = progress::status(input)?;
                 let m = self.turn(conv).ok_or("No reply is under way.")?;
@@ -1108,66 +1085,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_view_tool_patches_by_id_answers_problems_reads_back_and_reaches_the_screen() {
+    async fn show_view_updates_and_removes_by_id_and_refuses_what_cannot_be_drawn() {
+        use crate::show_view::{GUIDE, GUIDE_TOOL, TOOL};
         use serde_json::json;
         let dir = crate::workspace::TestRoot::new();
-        let (app, events) = crate::engine::answer::tests::engine(&dir);
+        let (app, _) = crate::engine::answer::tests::engine(&dir);
         let id = crate::engine::answer::tests::seed(&app, crate::events::Session::from_fn(|_| {}), &[("reply", &[])]);
-        let map = "root = Map([p1, p2])
-p1 = Part(\"Site\", \"Login page\", \"now\")
-p2 = Part(\"Site\", \"Booking\", \"missing\")";
         app.with(|c| {
-            // The driver stores each call with the reply before Faber answers it, as it does every tool call.
-            let call = |c: &mut Core, input: serde_json::Value| {
-                let stored = json!({ "id": format!("call-{}", input), "name": crate::views::TOOL, "input": input });
+            // The driver stores each call with the reply before Faber answers it, and its result marks it accepted.
+            let call = |c: &mut Core, at: &str, input: serde_json::Value| {
+                let stored = json!({ "id": at, "name": TOOL, "input": input });
                 c.turn(&id).unwrap().tools.get_or_insert_default().push(serde_json::from_value(stored).unwrap());
-                c.write_progress(&id, progress::VIEW_TOOL, &input).unwrap()
+                let answer = c.write_progress(&id, TOOL, &input);
+                c.turn(&id).unwrap().tools.as_mut().unwrap().last_mut().unwrap().ok = Some(answer.is_ok());
+                answer
             };
-            assert_eq!(call(c, json!({ "id": "map" })), "There is no view map yet.");
-            assert_eq!(call(c, json!({ "id": "map", "source": map })), "OK: the person sees view map, 3 statements.");
-            let answer = call(c, json!({ "id": "map", "source": "p2 = Part(\"Site\", \"Booking\", \"later\")" }));
-            assert!(answer.contains("\"code\":\"type-mismatch\"") && answer.contains("\"statement\":\"p2\""), "{answer}");
-            assert!(call(c, json!({ "id": "map" })).contains("p2 = Part(\"Site\", \"Booking\", \"later\")"));
-            assert!(call(c, json!({ "id": "bad id", "source": map })).contains("over-limit"));
+            let draw = json!({ "id": "flow", "title": "Flow", "html": "<p>a</p>" });
+            assert_eq!(call(c, "a", draw.clone()).unwrap(), "The person sees view flow.");
+            assert_eq!(call(c, "b", draw).unwrap(), "The person sees view flow.", "the same id updates");
+            assert!(call(c, "c", json!({ "id": "p", "title": "Plan", "source": "plan" })).is_err(), "Chat has no plan");
+            assert_eq!(call(c, "d", json!({ "id": "flow", "remove": true })).unwrap(), "Removed view flow.");
+            assert!(call(c, "e", json!({ "id": "flow", "remove": true })).unwrap_err().contains("none is shown"));
+            assert_eq!(c.write_progress(&id, GUIDE_TOOL, &json!({})).unwrap(), GUIDE);
         });
-        let sent = events.lock().unwrap().iter().rev().find_map(|event| match event {
-            AppEvent::Views { conversation_id, views } if *conversation_id == id => Some(views.clone()),
-            _ => None,
-        });
-        let views = sent.expect("the screen gets the views");
-        assert_eq!((views.len(), views[0].id.as_str(), views[0].message_id.as_str()), (1, "map", "reply"));
-        let json = serde_json::to_value(&views[0]).unwrap();
-        assert_eq!(json["root"]["parts"].as_array().unwrap().len(), 1, "p2 is dropped, p1 still shows: {json}");
-        app.shutdown();
-    }
-
-    #[tokio::test]
-    async fn a_step_that_changes_a_fact_sends_the_views_again_and_others_do_not() {
-        use crate::events::EngineEvent;
-        use serde_json::json;
-        let dir = crate::workspace::TestRoot::new();
-        let (app, events) = crate::engine::answer::tests::engine(&dir);
-        let id = crate::engine::answer::tests::seed(&app, crate::events::Session::from_fn(|_| {}), &[("reply", &[])]);
-        let sent = || {
-            events.lock().unwrap().iter().rev().find_map(|event| match event {
-                AppEvent::Views { conversation_id, views } if *conversation_id == id => Some(views.clone()),
-                _ => None,
-            })
-        };
-        let step = |c: &mut Core, call: &str, name: &str, input: serde_json::Value| {
-            c.handle(&id, 1, EngineEvent::Tool { id: call.into(), name: name.into(), input, parent: None });
-            events.lock().unwrap().clear();
-            c.handle(&id, 1, EngineEvent::ToolResult { id: call.into(), ok: true, declined: false, exit_code: None, text: String::new() });
-        };
-        app.with(|c| {
-            c.turn(&id).unwrap().text =
-                "```faber-view\nroot = Part(\"Site\", \"Login\", now, null, null, null, @files(\"src/*\"))\n```".into();
-            step(c, "r1", "Read", json!({ "file_path": "src/a.ts" }));
-        });
-        assert!(sent().is_none(), "a read changes no fact");
-        app.with(|c| step(c, "e1", "Edit", json!({ "file_path": "src/a.ts" })));
-        let views = sent().expect("an edit sends the views again");
-        assert_eq!(views[0].facts["files:src/*"], crate::views::Seen::Files { changed: 1 });
         app.shutdown();
     }
 }

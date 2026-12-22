@@ -234,3 +234,20 @@ async fn a_pure_decision_is_never_sent_on() {
     engine.shutdown();
     assert_eq!(turns(&pipe).len(), 1, "a real choice is the person's");
 }
+
+#[tokio::test]
+async fn carrying_on_turned_off_leaves_the_next_step_to_the_person() {
+    let dir = support::DataFolder::new();
+    let (spawn, made) = pipes();
+    let engine = boot(&dir, spawn);
+    engine.save_settings(faber_engine::model::Settings { automations_off: Some(vec!["carryOn".into()]), ..Default::default() }).unwrap();
+    let (id, mut pipe) = start(&engine, &made, &dir).await;
+    writes(&mut pipe, "w1", "storyboard.md").await;
+    pipe.say(said("The sound designer is done. Rendering a draft for the independent review now.")).await;
+    closes(&engine, &id, &mut pipe, 1, checkpoint()).await;
+    pipe.say(done()).await;
+    until(&engine, &id, "the turn ends", ended).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    engine.shutdown();
+    assert_eq!(turns(&pipe).len(), 1, "nothing is sent by itself");
+}

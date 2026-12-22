@@ -112,16 +112,27 @@ export interface TranscriptEntry {
   text: string;
 }
 
+/** What a tool returned besides words; a picture's bytes are read with `toolImage`. */
+export type Part =
+  | { type: 'text'; text: string }
+  | { type: 'image'; mime: string; stored?: { pages: number; bytes: number; hash: string } }
+  | { type: 'resource'; uri: string; mime?: string; text?: string }
+  | { type: 'json'; value: unknown }
+  | { type: 'ui'; uri: string; mime: string };
+
 export interface ToolUse {
   id: string;
   name: string;
   input: unknown;
+  /** The whole input is kept apart from the reply (`input` is then a preview): read it with `toolDetail`. */
+  detail?: unknown;
   ok?: boolean;
   /** Where the reply's words stood when the agent's own call started, in UTF-16 units (`ui/timeline.ts`). */
   at?: number;
   /** No running CLI owns this unfinished agent call after restore or copy. */
   interrupted?: boolean;
   output?: string;
+  parts?: Part[];
   /** The agent call that started the subagent which ran this tool; absent for the agent's own tools. */
   parent?: string;
   /** Refused before it ran: not a failure of the work. */
@@ -460,6 +471,8 @@ export interface QueuedTurn {
   at: number;
   /** Handed to the running turn and not yet taken in: it can no longer be removed. */
   sending?: boolean;
+  /** Stop, an error or a close left it waiting: it goes only when the person sends it. */
+  held?: boolean;
   wake?: Message['wake'];
 }
 /** One version of a message: the conversation that shows it and the message there (parity T7). */
@@ -479,9 +492,12 @@ export interface VisualVersion {
   block: number;
   start: number;
   end: number;
-  kind: 'html' | 'svg' | 'mermaid';
+  /** `view` is a `show_view` drawing opened in the pane; nothing is stored for it. */
+  kind: 'html' | 'svg' | 'mermaid' | 'view';
   source: string;
   file?: string;
+  /** Screen only: the `show_view` call a drawing opened in the pane is read from. */
+  call?: ToolUse;
 }
 export interface VisualAnswer {
   id: string;
@@ -489,46 +505,6 @@ export interface VisualAnswer {
   kind: 'html' | 'svg' | 'mermaid';
   versions: VisualVersion[];
 }
-/** A fact a view points at (engine `views::Fact`); Faber, not the AI, says what it holds. Not resolved yet. */
-export interface ViewFact {
-  kind: 'check' | 'files' | 'helper' | 'picture';
-  id: string;
-}
-
-/** One node of a living view's tree (engine `views::Node`); `id` is the statement's name, absent for an inline call. */
-export type ViewNode = { id?: string } & (
-  | { kind: 'Stack'; children: ViewNode[] }
-  | { kind: 'Map'; parts: ViewNode[] }
-  | {
-      kind: 'Part'; area: string; name: string; state: 'missing' | 'now' | 'done' | 'redo';
-      why?: string; example?: string; check?: ViewFact; files?: ViewFact; picture?: ViewFact;
-    }
-  | { kind: 'Compare'; title: string; before: ViewFact; after: ViewFact; note?: string }
-  | { kind: 'Team'; members: ViewNode[] }
-  | { kind: 'Member'; name: string; task: string; helper?: ViewFact }
-  | { kind: 'Piece'; data: PieceData }
-);
-
-/** A conversation's living view (engine `views::Living`), folded from its stored messages; no root when nothing can show. */
-export interface LivingView {
-  id: string;
-  root?: ViewNode;
-  /** The message that last changed it, and when (milliseconds since the Unix epoch). */
-  messageId: string;
-  at: number;
-  /** The messages whose patch changed it, oldest first; only their blocks leave a quiet line. */
-  changedBy?: string[];
-  /** What Faber itself saw for each fact, by `kind:id` (engine `views::Seen`); a missing key reads as not found. */
-  facts?: Record<string, ViewSeen>;
-}
-
-/** A fact as Faber saw it, never as the AI said it. */
-export type ViewSeen =
-  | { seen: 'check'; passed?: boolean | null; at?: number | null; changedAfter: boolean }
-  | { seen: 'files'; changed: number }
-  | { seen: 'helper'; state: 'running' | 'finished' | 'stopped'; title: string }
-  | { seen: 'picture'; call: string; at: number }
-  | { seen: 'notFound' };
 
 export type PieceData =
   | { type: 'number'; title: string; items: { label: string; value: string }[] }
@@ -701,6 +677,8 @@ export interface Project {
   paused?: boolean;
   /** Engine-enforced project limits (R615). */
   limits?: ProjectLimits;
+  /** What its new conversations start with, instead of the choices in Settings. */
+  starts?: { choice: Choice; access: PermissionMode };
 }
 
 export interface ChatGroup {
@@ -880,6 +858,8 @@ export interface Settings {
   resumeInterrupted?: boolean;
   /** A piece that ended twice with nothing changed moves to the stronger model by itself (off by default). */
   strongerWhenStuck?: boolean;
+  /** What Faber no longer does by itself, by name (`Automatic.tsx`); absent when everything is on. */
+  automationsOff?: string[];
   autostart?: boolean;
   /** Receive previews: update checks read the preview channel. Off by default; turning it off never downgrades. */
   previews?: boolean;
@@ -1123,9 +1103,29 @@ export interface ToolInventoryList {
 
 export interface McpServerRow {
   name: string;
-  source: 'catalog' | 'project' | 'user';
+  source: 'catalog' | 'project' | 'user' | 'own';
   status?: string;
   enabled?: boolean;
+}
+/** One of the person's own MCP servers as the screen reads it: variables and headers by name, never their values. */
+export interface OwnServer {
+  name: string;
+  command: string;
+  args: string[];
+  url: string;
+  env: string[];
+  headers: string[];
+  /** Switched off for the project asked about. */
+  off: boolean;
+}
+/** What the form saves: a program (`command`) or a web address (`url`). An empty value keeps the saved one. */
+export interface OwnServerDraft {
+  name: string;
+  command: string;
+  args: string[];
+  url: string;
+  env: Record<string, string>;
+  headers: Record<string, string>;
 }
 export interface McpServerList {
   vendor: Vendor;
@@ -1318,8 +1318,7 @@ export type AppEvent =
   | { type: 'context'; conversationId: string; context?: ContextFill }
   | { type: 'contextParts'; conversationId: string; parts: ContextPart[] }
   | { type: 'plan'; conversationId: string; plan?: Plan }
-  | { type: 'access'; conversationId: string; level: PermissionMode; own: boolean }
-  | { type: 'views'; conversationId: string; views: LivingView[] }
+  | { type: 'access'; conversationId: string; level: PermissionMode; own: boolean; always?: string[] }
   | { type: 'sitePictures'; conversationId: string }
   | { type: 'halted'; conversationId: string; title: string; why: string; vendor?: Vendor }
   /** A conversation could not be written to disk and no command was waiting to say so; `key` is an `error.chat.*` key (or `error.store.read` or `error.store.corrupt`). */
@@ -1423,6 +1422,11 @@ export interface ProjectSkillList {
   target: number;
   limited: boolean;
 }
+export interface ProjectSettingsState {
+  files: string[];
+  trusted: boolean;
+  revision?: string | null;
+}
 export interface MemoryEdit {
   path: string;
   revision: string;
@@ -1520,6 +1524,7 @@ export const api = {
   messagesBefore: (id: string, messageId: string) => invoke<Message[] | null>('messages_before', { id, messageId }),
   /** `access` is the level a new conversation starts with (board F08). */
   send: (req: SendRequest, access?: PermissionMode) => invoke<string>('send', { req, access: access ?? null }),
+  forgetGrant: (id: string, tool: string) => invoke<void>('forget_grant', { id, tool }),
   setAccess: (id: string, level: PermissionMode) => invoke<PermissionMode>('set_access', { id, level }),
   branch: (req: { conversationId: string; messageId: string; text: string; choice: Choice }) => invoke<string>('branch', { req }),
   cliSessions: (projectId: string) => invoke<CliSession[]>('cli_sessions', { projectId }),
@@ -1529,7 +1534,8 @@ export const api = {
   visualAnswers: (id: string, messageId?: string, block?: number) => invoke<VisualAnswer[]>('visual_answers', { id, messageId, block }),
   visualPolicy: () => invoke<boolean>('visual_policy'),
   visualOpen: () => invoke<string>('visual_open'),
-  visualPage: (id: string, revision: number, document: string) => invoke<{ url: string; live: boolean }>('visual_page', { id, revision, document }),
+  visualPage: (id: string, revision: number, document: string, offline?: boolean) => invoke<{ url: string; live: boolean }>('visual_page', { id, revision, document, offline }),
+  toolDetail: (id: string, callId: string) => invoke<unknown>('tool_detail', { id, callId }),
   visualClose: (id: string) => invoke<void>('visual_close', { id }),
   visualPieces: (id: string, messageId: string) => invoke<VisualPiece[]>('visual_pieces', { id, messageId }),
   savePieceValue: (id: string, messageId: string, block: number, value: PieceValue) => invoke<void>('save_piece_value', { id, messageId, block, value }),
@@ -1571,16 +1577,18 @@ export const api = {
     return invoke<string[]>('prompt_history', args).finally(() => signal?.removeEventListener('abort', cancel));
   },
   rename: (id: string, title: string) => invoke<void>('rename', { id, title }),
-  exportConversation: (id: string, words: { you: string; auto: string; attachments: string; files: string }) => invoke<boolean>('export_conversation', { id, words }),
+  exportConversation: (id: string, words: { you: string; auto: string; attachments: string; files: string; view: string }) => invoke<boolean>('export_conversation', { id, words }),
   showDamagedConversation: (id: string) => invoke<void>('show_damaged_conversation', { id }),
   removeDamagedConversation: (id: string) => invoke<void>('remove_damaged_conversation', { id }),
   /** Pending rewind recovery always refuses deletion; `discard` only overrides `error.copy.unsaved`. */
   remove: (id: string, discard = false) => invoke<void>('remove', { id, discard }),
   removeQueued: (id: string, turnId: string) => invoke<void>('remove_queued', { id, turnId }),
   editQueued: (id: string, turnId: string, text: string) => invoke<void>('edit_queued', { id, turnId, text }),
-  sendQueued: (id: string, turnId: string) => invoke<void>('send_queued', { id, turnId }),
+  /** `cut` stops the reply under way first; the other waiting messages stay as they were. */
+  sendQueued: (id: string, turnId: string, cut?: boolean) => invoke<void>('send_queued', { id, turnId, cut }),
   childWords: (id: string, callId: string) => invoke<ChildWords[]>('child_words', { id, callId }),
   childTranscript: (id: string, callId: string, page: number) => invoke<TranscriptEntry[]>('child_transcript', { id, callId, page }),
+  stopHelper: (id: string, callId: string) => invoke<void>('stop_helper', { id, callId }),
   tellHelper: (id: string, callId: string, text: string) => invoke<void>('tell_helper', { id, callId, text }),
   /** `@` in the composer: the working folder's entries that match `query`, at most 50; a new chat has none. */
   mentions: (id: string | undefined, projectId: string | undefined, query: string) => invoke<Mention[]>('mentions', { id, projectId, query }),
@@ -1698,6 +1706,8 @@ export const api = {
   onSiteKey: (listener: (key: string) => void) => listen<string>('faber:site-key', (e) => listener(e.payload)),
   onSiteLoading: (listener: (loading: boolean) => void) => listen<boolean>('faber:site-loading', (e) => listener(e.payload)),
   sitePicture: (id: string, call: string) => invoke<string | null>('site_picture', { id, call }),
+  toolImage: (id: string, call: string, n: number, pages: number, bytes: number, hash: string) =>
+    invoke<string | null>('tool_image', { id, call, n, pages, bytes, hash }),
   sitePictures: (id: string) => invoke<{ call: string; at: number }[]>('site_pictures', { id }),
   /** Each project answer of a conversation that pictured its pages before and after it ran, by message id, in one read;
    * `sitePicture` shows each picture by its name. */
@@ -1740,6 +1750,9 @@ export const api = {
   toolsRemove: (id: string) => invoke<void>('tools_remove', { id }),
   mcpServers: (projectId: string) => invoke<McpServerList[]>('mcp_servers', { projectId }),
   setMcpServer: (projectId: string, name: string, enabled: boolean) => invoke<void>('set_mcp_server', { projectId, name, enabled }),
+  ownMcpServers: (projectId?: string) => invoke<OwnServer[]>('own_mcp_servers', { projectId }),
+  saveOwnMcpServer: (server: OwnServerDraft, edit: boolean) => invoke<void>('save_own_mcp_server', { server, edit }),
+  removeOwnMcpServer: (name: string) => invoke<void>('remove_own_mcp_server', { name }),
   updateStatus: () => invoke<UpdateStatus>('update_status'),
   /** The first frame is painted: the shell may show the window (it stays hidden until then). */
   screenReady: () => invoke<string | null>('screen_ready'),
@@ -1753,6 +1766,7 @@ export const api = {
   onUpdate: (listener: (status: UpdateStatus) => void) => listen<UpdateStatus>('faber:update', (e) => listener(e.payload)),
   notesSeen: () => invoke<number | null>('notes_seen').then((id) => id ?? undefined),
   saveNotesSeen: (id: number) => invoke<void>('save_notes_seen', { id }),
+  projectStarts: (projectId: string, starts?: Project['starts']) => invoke<void>('project_starts', { projectId, starts: starts ?? null }),
   projectCopies: (projectId: string, on: boolean) => invoke<void>('project_copies', { projectId, on }),
   projectPause: (projectId: string, paused: boolean) => invoke<Project>('project_pause', { projectId, paused }),
   projectLimits: (projectId: string, limits: ProjectLimits | string) =>
@@ -1781,6 +1795,8 @@ export const api = {
   setProjectSkill: (projectId: string, name: string, on: boolean, revision?: string) =>
     invoke<void>('set_project_skill', { projectId, name, on, revision }),
   removeProjectSkill: (projectId: string, name: string) => invoke<void>('remove_project_skill', { projectId, name }),
+  projectSettings: (projectId: string, conversationId?: string) => invoke<ProjectSettingsState>('project_settings', { projectId, conversationId }),
+  trustProjectRules: (projectId: string, conversationId: string | undefined, revision: string) => invoke<void>('trust_project_rules', { projectId, conversationId, revision }),
   projectLessons: (projectId: string) => invoke<LessonList>('project_lessons', { projectId }),
   changeLesson: (projectId: string, id: string, change: LessonChange) => invoke<void>('change_lesson', { projectId, id, change }),
   answerLesson: (id: string, lessonId: string, keep: boolean) => invoke<void>('answer_lesson', { id, lessonId, keep }),

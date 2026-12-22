@@ -387,7 +387,7 @@ mod tests {
             "id": "c", "title": "t", "area": "project", "createdAt": 0, "updatedAt": 0, "messages": []
         }))
         .unwrap();
-        c.messages = messages;
+        c.messages = messages.into();
         c
     }
 

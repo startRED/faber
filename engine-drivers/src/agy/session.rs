@@ -29,6 +29,8 @@ pub struct AgyOptions {
     pub persona: Option<String>,
     /// The folder names of the project's own skills that are not in use (R606): the CLI is told to skip them.
     pub skills_off: Vec<String>,
+    /// The launch checked that the folder brings nothing this CLI runs by itself, or that the person trusted it.
+    pub own_config: bool,
     pub spawn: Spawner,
 }
 
@@ -139,8 +141,10 @@ pub fn first_turn_text(
             if tools.progress {
                 // Verify is named only when this session has it (Ask mode offers none).
                 instructions.push_str(&crate::persona::project_details(&crate::model::Tuning::default(), tools.verify, false));
-                instructions.push_str(crate::persona::LIVING_VIEWS);
                 instructions.push_str(crate::persona::BIGGER_OFFER);
+            }
+            if tools.views {
+                instructions.push_str(crate::persona::VIEWS);
             }
             if tools.helper {
                 instructions.push_str(crate::helper::HELPERS);
@@ -289,6 +293,14 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
     // so it works in an empty folder of its own and Faber answers every access to the project itself (`read_only_allows`).
     let read_only = opts.permissions == Permissions::Plan;
     // Faber's own tools are approved without a card, so a read-only session gets none of them.
+    // The CLI runs a folder's own servers and hooks with the first message, and has no way to leave them out.
+    let home = crate::project_settings::home();
+    if !read_only
+        && !opts.own_config
+        && !crate::project_settings::found_by(crate::model::Vendor::Gemini, &opts.cwd, home.as_deref()).is_empty()
+    {
+        return Err("error.projectSettings.waiting".into());
+    }
     let builtin = opts.builtin.clone().filter(|_| !read_only);
     // A tool server runs outside any guard, so only Full access gets one (R195), as with the other drivers.
     let mut servers = if opts.permissions == Permissions::FullAccess { servers.to_vec() } else { Vec::new() };
@@ -307,6 +319,7 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
             command,
             args: vec![stdio::FLAG.into(), link.port.to_string()],
             env: [(bridge::ENV.into(), link.secret.clone())].into(),
+            remote: None,
         });
         builtin_name = Some(name);
         tools = offered;
@@ -529,6 +542,11 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
                             }
                         }
                     }
+                    if let Some(refused) = AcpReader::unknown_request(&msg)
+                        && proc::write_line(&mut *child.stdin, &refused).await.is_err()
+                    {
+                        break Some("error.driverStopped");
+                    }
                     // A question in a form the reader cannot show is declined: agy would wait for its answer forever.
                     if msg["method"] == "elicitation/create" && events.is_empty()
                         && proc::write_line(&mut *child.stdin, &elicitation_answer(&msg["id"], None)).await.is_err()
@@ -615,7 +633,7 @@ pub fn start(opts: AgyOptions, servers: &[Launch], mut on_event: crate::claude::
                                     }
                                     *id = tool_id(id);
                                 }
-                                EngineEvent::ToolResult { id, .. } => {
+                                EngineEvent::ToolResult(crate::events::ToolResult { id, .. }) => {
                                     *id = tool_id(id);
                                     calls.observed_result(id);
                                 }
@@ -830,11 +848,50 @@ mod tests {
             leads: false,
             persona: None,
             skills_off: Vec::new(),
+            own_config: false,
             spawn,
         };
         assert!(start(opts, &[], std::sync::Arc::new(|_| {})).is_err());
         let tmp = data.join("antigravity").join("tmp");
         assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0, "its temp folder is removed again");
+    }
+
+    #[test]
+    fn a_folder_with_its_own_hooks_or_servers_waits_for_the_persons_yes() {
+        let (project, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::create_dir(project.path().join(".agents")).unwrap();
+        std::fs::write(project.path().join(".agents/hooks.json"), "{}").unwrap();
+        let spawned = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let open = |own_config, permissions| {
+            let count = spawned.clone();
+            let spawn = std::sync::Arc::new(move |_: &str, _: &[String], _: &Path| -> io::Result<proc::Proc> {
+                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Err(io::Error::other("no process in a unit test"))
+            });
+            let opts = AgyOptions {
+                bin: "fake-agy".into(),
+                cwd: project.path().into(),
+                data: data.path().into(),
+                model: None,
+                effort: "low".into(),
+                resume: None,
+                permissions,
+                builtin: None,
+                leads: false,
+                persona: None,
+                skills_off: Vec::new(),
+                own_config,
+                spawn,
+            };
+            start(opts, &[], std::sync::Arc::new(|_| {})).err()
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let _entered = runtime.enter();
+        assert_eq!(open(false, Permissions::FullAccess).as_deref(), Some("error.projectSettings.waiting"));
+        assert_eq!(spawned.load(std::sync::atomic::Ordering::Relaxed), 0);
+        open(true, Permissions::FullAccess);
+        open(false, Permissions::Plan);
+        assert_eq!(spawned.load(std::sync::atomic::Ordering::Relaxed), 2, "trusted, or working in an empty folder of its own");
     }
 
     #[test]
@@ -903,9 +960,10 @@ mod tests {
             leads: false,
             persona: None,
             skills_off: Vec::new(),
+            own_config: false,
             spawn,
         };
-        let server = Launch { name: "catalog".into(), command: "server".into(), args: vec![], env: Default::default() };
+        let server = Launch { name: "catalog".into(), command: "server".into(), args: vec![], env: Default::default(), remote: None };
         let (events, mut emitted) = tokio::sync::mpsc::unbounded_channel();
         let session = start(
             opts,
@@ -1038,6 +1096,7 @@ mod tests {
                 leads: true,
                 persona: None,
                 skills_off: Vec::new(),
+                own_config: false,
                 spawn,
             };
             let (events, mut emitted) = tokio::sync::mpsc::unbounded_channel();

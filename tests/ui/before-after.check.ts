@@ -12,7 +12,9 @@ import { check, equal, frames, ok } from './check.ts';
 const picture = (name: string) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><title>${name}</title><rect width="160" height="100" fill="${name.startsWith('before') ? '#c33' : '#3c3'}"/></svg>`)}`;
 
-const answer = (id = 'reply-1', status: Message['status'] = 'done'): Message => ({ id, role: 'assistant', at: 1, text: 'The header is fixed.', wrapUp: { recap: 'Fixed.', present: 'comparison' }, status });
+// The comparison draws where the agent asks for it.
+const shows = (id: string) => ({ id: `view-${id}`, name: 'ShowView', input: { id: `ba-${id}`, title: 'Before and after', source: 'before_after' }, ok: true });
+const answer = (id = 'reply-1', status: Message['status'] = 'done'): Message => ({ id, role: 'assistant', at: 1, text: 'The header is fixed.', wrapUp: { recap: 'Fixed.' }, status, tools: [shows(id)] });
 
 /** Draws a project thread over a fake host whose answers kept `pictured` (each read of a conversation gives the next map,
  * the last one stays; a conversation with no list never answers), and records what it asked for. */
@@ -123,13 +125,13 @@ check('before-after: an answer with no pair, or still running, shows nothing', a
 const pair = { 'reply-1': [{ page: 1, before: 'before-reply-1-1.jpg', after: 'after-reply-1-1.jpg' }] };
 const closed = (present?: NonNullable<Message['wrapUp']>['present']): Message => ({ ...answer(), wrapUp: { recap: 'Done.', done: true, present } });
 
-check('before-after: no choice or the comparison shows the pictures; another choice reads none', async () => {
-  for (const [message, shows] of [[{ ...answer(), wrapUp: undefined }, true], [closed(), true], [closed('comparison'), true], [closed('summary'), false], [closed('media'), false]] as const) {
+check('before-after: only a thread whose agent showed the comparison reads pictures', async () => {
+  for (const [message, asked] of [[answer(), true], [closed(), true], [{ ...answer(), tools: undefined }, false]] as const) {
     const view = await thread([pair], [message]);
     try {
       await frames(4);
-      equal(view.asked.length, shows ? 1 : 0, shows ? 'the pictures are read' : 'a declined comparison reads nothing');
-      equal(!!view.host.querySelector('.before-after'), shows);
+      equal(view.asked.length, asked ? 1 : 0, asked ? 'the pictures are read' : 'nothing to draw reads nothing');
+      equal(!!view.host.querySelector('.before-after'), asked);
     } finally { view.close(); }
   }
 });
@@ -143,7 +145,7 @@ check('before-after: written pictures and opened pages show only when chosen', a
   ];
   try {
     for (const [present, media, sites] of [[undefined, false, false], ['media', true, false], ['sites', false, true], ['summary', false, false]] as const) {
-      const view = await thread([{}], [{ ...closed(present), tools }]);
+      const view = await thread([{}], [{ ...closed(present), tools: [shows('reply-1'), ...tools] }]);
       try {
         await frames(3);
         equal(!!view.host.querySelector('.reply-media-shell'), media, `media with ${present}`);
@@ -151,7 +153,7 @@ check('before-after: written pictures and opened pages show only when chosen', a
       } finally { view.close(); }
     }
     const login = { ...tools[1]!, output: "Opened https://example.org/ in Faber's browser\nTitle: Example\nYour turn: the page asks for a login, which only the person does." };
-    const view = await thread([{}], [{ ...closed(), tools: [login] }]);
+    const view = await thread([{}], [{ ...closed(), tools: [shows('reply-1'), login] }]);
     try {
       ok(view.host.querySelector('.files .site'), 'a page needing the person stays available');
     } finally { view.close(); }
@@ -248,7 +250,7 @@ const mount = (
   }));
   const messages: Message[] = [
     { id: 'u', role: 'user', text: 'Improve the cart', at },
-    { id: 'a', role: 'assistant', text: 'The cart is ready.', at, tools },
+    { id: 'a', role: 'assistant', text: 'The cart is ready.', at, tools: [...tools, { id: 'view-plan', name: 'ShowView', input: { id: 'plan', title: 'Plan', source: 'plan' }, ok: true }] },
   ];
   const dispose = render(() => createComponent(Thread, {
     messages, area: 'project', conversationId: 'before-after-test', from: 0, options: [], onBranch: () => {},

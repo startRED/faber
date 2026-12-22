@@ -128,7 +128,7 @@ impl Core {
         let asked = self.settings_changes.remove(conv).filter(|a| {
             a.call == call && a.turn == turn && card.epoch == a.epoch && card.input == serde_json::json!({ "from": a.from, "to": a.to })
         });
-        if let Some(message) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == turn)) {
+        if let Some(message) = self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == turn)) {
             message.permissions.get_or_insert_default().retain(|p| !(p.request_id == call && p.tool == api::SELF_WEB_SEARCH));
         }
         self.save(conv);
@@ -275,7 +275,7 @@ impl Core {
         self.handle(
             &receipt.conv,
             receipt.sid,
-            EngineEvent::ToolResult { id: receipt.call, ok: true, declined: false, exit_code: None, text },
+            EngineEvent::ToolResult(crate::events::ToolResult { id: receipt.call, ok: true, text, ..Default::default() }),
         );
     }
 }

@@ -201,7 +201,7 @@ fn guarded_commands_refuse_preexisting_hardlinks_to_either_approval_record() {
 }
 
 #[test]
-fn guarded_commands_refuse_an_incomplete_store_scan() {
+fn guarded_commands_run_in_a_store_with_many_files() {
     let _fixture = STORE_FIXTURES.blocking_lock();
     use faber_engine::cli::Cli;
     let project = tempfile::tempdir().unwrap();
@@ -220,8 +220,8 @@ fn guarded_commands_refuse_an_incomplete_store_scan() {
             Some(&native),
             &|_| Some(native.clone()),
         )
-        .is_none(),
-        "the Store also has a conversations directory, exceeding the entry budget"
+        .is_some(),
+        "a long-used Store must not refuse every approved command"
     );
 }
 
@@ -240,6 +240,14 @@ fn guarded_commands_deny_the_exact_store_even_inside_the_workspace_and_preserve_
     std::fs::write(&native.command, "fake shell, never executed").unwrap();
     let resolve = |_: &str| Some(native.clone());
     let data_text = data.canonicalize().unwrap().to_string_lossy().replace("\\\\?\\", "").replace('\\', "/");
+    // A working copy kept on another drive: its real place is closed as well.
+    #[cfg(windows)]
+    let drive = tempfile::tempdir().unwrap();
+    #[cfg(windows)]
+    {
+        std::fs::create_dir_all(data.join("copies")).unwrap();
+        junction::create(drive.path(), data.join("copies/moved")).unwrap();
+    }
     for mode in [Permissions::Ask, Permissions::AcceptEdits, Permissions::Auto, Permissions::Plan] {
         for cwd in [project.path(), nested.as_path()] {
             for tool in ["Bash", "PowerShell"] {
@@ -264,6 +272,11 @@ fn guarded_commands_deny_the_exact_store_even_inside_the_workspace_and_preserve_
                 let id = config["default_permissions"].as_str().unwrap();
                 let profile = &config["permissions"][id];
                 assert_eq!(profile["filesystem"][&data_text].as_str(), Some("deny"));
+                #[cfg(windows)]
+                {
+                    let moved = drive.path().canonicalize().unwrap().to_string_lossy().replace("\\\\?\\", "").replace('\\', "/");
+                    assert_eq!(profile["filesystem"][&moved].as_str(), Some("deny"), "a linked copy's real place");
+                }
                 assert_eq!(profile["network"]["enabled"].as_bool(), Some(true));
                 let fs = &profile["filesystem"][":workspace_roots"];
                 for metadata in [".claude", ".codex", ".mcp.json", ".git", ".faber/verify.local.json"] {

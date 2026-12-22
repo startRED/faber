@@ -59,7 +59,13 @@ async fn the_last_page_of_a_conversation_comes_back_after_a_restart_and_never_in
     assert_eq!(tabs.tabs.len(), 1);
     assert_eq!(again.browser_tabs("gone"), None);
 
-    let words = Words { you: "You".into(), auto: "Auto".into(), attachments: "Attachments".into(), files: "Files changed".into() };
+    let words = Words {
+        you: "You".into(),
+        auto: "Auto".into(),
+        attachments: "Attachments".into(),
+        files: "Files changed".into(),
+        view: "View: {name}".into(),
+    };
     let (_, exported) = again.export_conversation(&id, &words).unwrap();
     assert!(!exported.contains("docs.example.org") && !exported.contains("Getting started"), "{exported}");
 

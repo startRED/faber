@@ -80,7 +80,7 @@ impl Core {
 /// How the conversation's run ended, or None when it has not ended for the person: they put it away, or Keep going or a
 /// waiting message goes on with it.
 pub(super) fn end_kind(c: &Conversation) -> Option<EndKind> {
-    if c.archived_at.is_some() || c.keep_going.is_some() || !c.queued.is_empty() {
+    if c.archived_at.is_some() || c.keep_going.is_some() || c.queue_waits() {
         return None;
     }
     result_kind(c)
@@ -143,7 +143,11 @@ impl Core {
         }
         let Some(c) = self.convs.get(conv).filter(|c| c.area == Area::Project) else { return };
         let pending = c.messages.iter().any(|m| !m.fold_kept.is_empty());
-        if !pending && !self.can_request_conclusion(conv) {
+        // A fold already asked for is still checked for what it lost.
+        if !pending
+            && (!self.can_request_conclusion(conv)
+                || !(self.automatic(crate::automations::Automation::Conclude) || self.automatic(crate::automations::Automation::FoldNotes)))
+        {
             return;
         }
         let Some(reply) = c.messages.last().map(|m| m.id.clone()) else { return };
@@ -185,7 +189,7 @@ impl Core {
                 && c.keep_going.is_none()
                 // It ended its turn to wait for conversations it started: their reports wake it, and the request is not over.
                 && c.waiting_on.is_none()
-                && c.queued.is_empty()
+                && !c.queue_waits()
                 && !c.compacting
                 && matches!(result_kind(c), Some(EndKind::Done | EndKind::Unconcluded))
                 && c.messages.last().is_some_and(|m| m.status == Some(Status::Done))
@@ -204,15 +208,16 @@ impl Core {
             let c = self.convs.get_mut(conv).unwrap();
             let mut lost = false;
             let mut checked = false;
-            for message in &mut c.messages {
-                if !message.fold_kept.is_empty()
-                    && let Some(present) = present_kept(memory, &message.fold_kept)
-                {
-                    lost |= present.len() != message.fold_kept.len();
-                    message.fold_kept.clear();
-                    checked = true;
-                }
-            }
+            c.messages.change(
+                |message| !message.fold_kept.is_empty(),
+                |message| {
+                    if let Some(present) = present_kept(memory, &message.fold_kept) {
+                        lost |= present.len() != message.fold_kept.len();
+                        message.fold_kept.clear();
+                        checked = true;
+                    }
+                },
+            );
             if lost && let Some(reply) = c.messages.last_mut() {
                 reply.fold_lost = true;
             }
@@ -224,7 +229,9 @@ impl Core {
             return;
         }
         let c = &self.convs[conv];
-        let conclude = result_kind(c) == Some(EndKind::Unconcluded) && needs_conclusion(c);
+        let asks = self.automatic(crate::automations::Automation::Conclude);
+        let memory = memory.filter(|_| self.automatic(crate::automations::Automation::FoldNotes));
+        let conclude = asks && result_kind(c) == Some(EndKind::Unconcluded) && needs_conclusion(c);
         let base = if conclude {
             CONCLUDE
         } else {
@@ -232,12 +239,13 @@ impl Core {
         };
         let mut text = memory.as_ref().map_or_else(|| base.into(), |memory| closing_input(base, memory));
         let fold = text != base;
-        if let Some(error) = c.messages.last().and_then(|m| m.conclusion_error.as_deref()) {
+        let refused = c.messages.last().and_then(|m| m.conclusion_error.as_deref()).filter(|_| asks);
+        if let Some(error) = refused {
             text.push_str("\nThe previous conclusion was rejected: ");
             text.extend(error.chars().take(2000));
             text.push_str(". Correct it in the closing block.");
         }
-        if !conclude && !fold && c.messages.last().is_none_or(|m| m.conclusion_error.is_none()) {
+        if !conclude && !fold && refused.is_none() {
             return;
         }
         let reply = self.convs.get_mut(conv).unwrap().messages.last_mut().unwrap();
@@ -268,17 +276,21 @@ impl Core {
         let root = self.live.get(conv).map(|l| l.cwd.to_string_lossy().into_owned()).unwrap_or_default();
         let Some(mut a) = crate::proof::assess(c, summary, &root) else { return Ok(()) };
         if !a.problems.is_empty() {
+            let asks = self.automatic(crate::automations::Automation::Conclude);
             let refusals = crate::proof::refusals(c);
-            if refusals < crate::proof::MAX_ASKS {
+            if asks && refusals < crate::proof::MAX_ASKS {
                 let refused = crate::proof::refusal(&a.problems);
-                let reply = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().rev().find(|m| m.role == Role::Assistant));
+                let reply = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.role == Role::Assistant));
                 if let Some(m) = reply {
                     m.proof_asks = m.proof_asks.saturating_add(1);
                 }
                 return Err(refused);
             }
-            box_.done = false;
-            box_.outcome = Some(crate::model::Outcome::NeedsYou);
+            // Left to the person, the conclusion stands and the screen says it is not proven.
+            if asks {
+                box_.done = false;
+                box_.outcome = Some(crate::model::Outcome::NeedsYou);
+            }
             a.proof.labelled = true;
         }
         for (r, ok) in summary.requirements.iter_mut().zip(&a.requirements) {
@@ -291,9 +303,7 @@ impl Core {
     pub(super) fn fold_notice_input(&mut self, conv: &str, text: String) -> String {
         let Some(c) = self.convs.get_mut(conv) else { return text };
         let mut lost = false;
-        for message in &mut c.messages {
-            lost |= std::mem::take(&mut message.fold_lost);
-        }
+        c.messages.change(|message| message.fold_lost, |message| lost |= std::mem::take(&mut message.fold_lost));
         if !lost {
             return text;
         }
@@ -344,7 +354,9 @@ mod tests {
             live.cwd = cwd;
             live.cli = core.opts.clis[&Vendor::Claude].clone();
             live.model = Some(crate::router::default_model(Vendor::Claude, None, &[]));
-            live.tuning = core.store.settings().tuning();
+            let (vendor, cwd) = (live.vendor, live.cwd.clone());
+            let tuning = core.session_tuning(&id, vendor, Some(&cwd));
+            core.live.get_mut(&id).unwrap().tuning = tuning;
             core.conclusion_memory_ready(&id, None, &[]);
         });
         let input = tokio::time::timeout(Duration::from_secs(10), receive.recv()).await.unwrap().unwrap();
@@ -441,10 +453,11 @@ mod tests {
 
     #[tokio::test]
     async fn t495_normal_close_folds_once_for_both_vendors() {
-        for vendor in [Vendor::Claude, Vendor::Codex] {
+        for (vendor, folds) in [(Vendor::Claude, true), (Vendor::Codex, true), (Vendor::Claude, false)] {
             let dir = crate::workspace::TestRoot::new();
             let (engine, _) = super::super::answer::tests::engine(&dir);
-            engine.save_settings(Settings { permissions: Some(Permissions::Ask), ..Default::default() }).unwrap();
+            let automations_off = (!folds).then(|| vec!["foldNotes".to_string()]);
+            engine.save_settings(Settings { permissions: Some(Permissions::Ask), automations_off, ..Default::default() }).unwrap();
             let folder = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
             std::fs::create_dir(folder.path().join(".faber")).unwrap();
             let notes = folder.path().join(".faber/decisions.md");
@@ -476,7 +489,9 @@ mod tests {
                 live.cli = core.opts.clis[&vendor].clone();
                 live.cwd = cwd;
                 live.model = Some(crate::router::default_model(vendor, None, &[]));
-                live.tuning = core.store.settings().tuning();
+                let (vendor, cwd) = (live.vendor, live.cwd.clone());
+                let tuning = core.session_tuning(&id, vendor, Some(&cwd));
+                core.live.get_mut(&id).unwrap().tuning = tuning;
                 let c = core.convs.get_mut(&id).unwrap();
                 c.choice = Some(Choice { vendor: name.into(), model: None, effort: None });
                 let reply = c.messages.last_mut().unwrap();
@@ -486,6 +501,12 @@ mod tests {
                 reply.wrap_up = Some(concluded("done"));
                 core.end_turn(&id, Some("reply".into()), None);
             });
+            if !folds {
+                let sent = tokio::time::timeout(Duration::from_millis(500), receive.recv()).await;
+                assert!(sent.is_err(), "turned off, nobody is asked to shorten the notes");
+                engine.shutdown();
+                continue;
+            }
             let input = tokio::time::timeout(Duration::from_secs(10), receive.recv())
                 .await
                 .expect("a normal conclusion must fold")
@@ -565,7 +586,9 @@ mod tests {
             let live = core.live.get_mut(&id).unwrap();
             live.cwd = cwd;
             live.model = Some(crate::router::default_model(Vendor::Claude, None, &[]));
-            live.tuning = core.store.settings().tuning();
+            let (vendor, cwd) = (live.vendor, live.cwd.clone());
+            let tuning = core.session_tuning(&id, vendor, Some(&cwd));
+            core.live.get_mut(&id).unwrap().tuning = tuning;
             let choice = Choice { vendor: "claude".into(), model: None, effort: None };
             let c = core.convs.get_mut(&id).unwrap();
             c.choice = Some(choice.clone());
@@ -578,6 +601,7 @@ mod tests {
                 choice,
                 at: now(),
                 sending: false,
+                held: false,
                 wake: None,
             });
             core.end_turn(&id, Some("reply".into()), None);
@@ -748,6 +772,14 @@ mod tests {
             c.messages.push(r);
             id
         });
+        // Left to the person, the conclusion stands, marked as not proven, and nobody is asked again.
+        engine.save_settings(Settings { automations_off: Some(vec!["conclude".into()]), ..Default::default() }).unwrap();
+        engine.with(|core| {
+            let mut box_ = closing();
+            core.weigh_proof(&id, &mut box_).unwrap();
+            assert!(box_.done && box_.proof.as_ref().is_some_and(|proof| proof.labelled && proof.confirmed == 0));
+        });
+        engine.save_settings(Settings { automations_off: Some(vec![]), ..Default::default() }).unwrap();
         for n in 0..crate::proof::MAX_ASKS {
             let refused = engine.with(|core| {
                 let mut box_ = closing();
@@ -792,7 +824,7 @@ mod tests {
         let mut c = conv(vec![person(), worked()]);
         assert!(conclusion_wake_left(&c));
         c.messages.push(
-            serde_json::from_value(json!({
+            serde_json::from_value::<Message>(json!({
                 "id":"wake", "role":"user", "text":"", "at":3, "wake":{"why":"wake.conclusion"}
             }))
             .unwrap(),
@@ -821,7 +853,7 @@ mod tests {
         assert!(conclusion_wake_left(&c), "the first proof refusal after the missing-conclusion reminder");
         let refused = |c: &mut Conversation, n: usize| {
             c.messages.push(
-                serde_json::from_value(
+                serde_json::from_value::<Message>(
                     json!({"id": format!("w{n}"), "role": "user", "text": "", "at": 5, "wake": {"why": "wake.conclusion"}}),
                 )
                 .unwrap(),
@@ -843,7 +875,7 @@ mod tests {
             "id": "c", "title": "Fix the login page", "area": "project", "createdAt": 0, "updatedAt": 0, "messages": []
         }))
         .unwrap();
-        c.messages = messages;
+        c.messages = messages.into();
         c
     }
 

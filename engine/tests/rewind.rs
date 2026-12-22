@@ -259,7 +259,8 @@ fn rewind_conversation_only_works_without_file_history_and_redo_preserves_grants
     let mut s = Setup::new();
     s.write("file", b"never change");
     s.conversation.messages =
-        vec![Message::new("earlier".into(), Role::User, "earlier".into(), 1), Message::new("cut".into(), Role::User, "later".into(), 2)];
+        vec![Message::new("earlier".into(), Role::User, "earlier".into(), 1), Message::new("cut".into(), Role::User, "later".into(), 2)]
+            .into();
     s.conversation.sessions.insert(Vendor::Claude, "old-native-session".into());
     s.conversation.allow_always = Some(vec!["Read".into()]);
     s.conversation.cost_base.insert(Vendor::Claude, faber_engine::usage::CostBase { session: "charged-session".into(), total: 4.25 });
@@ -380,7 +381,7 @@ fn rewind_redo_preview_uses_the_mutations_conflict_checks_and_counts() {
 fn rewind_both_without_a_file_point_cuts_messages_and_reports_partial_with_redo() {
     let mut s = Setup::new();
     s.write("file", b"keep this version");
-    s.conversation.messages = vec![Message::new("cut".into(), Role::User, "later".into(), 1)];
+    s.conversation.messages = vec![Message::new("cut".into(), Role::User, "later".into(), 1)].into();
     let request = s.request("cut", Mode::Both);
     let preview = s.history.preview(&request).unwrap();
     assert!(preview.coverage.unavailable && preview.coverage.incomplete);

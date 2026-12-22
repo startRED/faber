@@ -248,9 +248,13 @@ export function Palette(props: Props) {
         class="pal-scrim"
         classList={{ leaving: !open() }}
         inert={!open()}
-        onPointerDown={(e) => e.target === e.currentTarget && hide(true)}
-        // Closing gives focus back to where it was; the press itself would take it away again (a click on nothing blurs).
-        onMouseDown={(e) => e.target === e.currentTarget && e.preventDefault()}
+        // Closing gives focus back to where it was. It closes on the mouse press and not on the pointer's, which comes first:
+        // the mouse press would then land on the page below, and a click on nothing takes the focus away again.
+        onMouseDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          e.preventDefault();
+          hide(true);
+        }}
       >
         <div class="pal" role="dialog" aria-modal="true" aria-label={t('palette.label')} ref={(el) => (dialog = el)}>
           <label class="field search">

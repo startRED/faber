@@ -340,3 +340,21 @@ check('steer: a message queued while a tool runs says it waits for the step to e
     root.remove();
   }
 });
+
+check('steer: a message Stop left waiting says it is held and offers to send it', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const queued: QueuedTurn[] = [{ id: 'mine', at: 1, text: 'now deploy it', choice: { vendor: 'claude' }, held: true }];
+  const dispose = render(() => createComponent(Thread, {
+    conversationId: 'held-by-stop', messages: [{ id: 'answer', at: 0, role: 'assistant', text: 'Stopped', status: 'stopped', vendor: 'claude' } as Message], queued, from: 0, options: [], onBranch: () => {},
+  }), root);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    equal(root.querySelector('.queue-badge')?.textContent, t('queue.held'));
+    ok(root.querySelector(`[aria-label="${t('queue.sendNowLabel')}"]`), 'the person can send it');
+    ok(root.querySelector(`[aria-label="${t('queue.removeLabel')}"]`), 'or remove it');
+  } finally {
+    dispose();
+    root.remove();
+  }
+});

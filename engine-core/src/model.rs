@@ -154,7 +154,7 @@ pub struct VerifyChecks {
     pub failed: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ToolUse {
     pub id: String,
     pub name: String,
@@ -169,6 +169,9 @@ pub struct ToolUse {
     pub interrupted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// Pictures, resources and structured data the result held besides `output`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<crate::content::Part>,
     /// Command verdicts taken from the verifier before the CLI shortens its report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify_checks: Option<Arc<VerifyChecks>>,
@@ -1283,15 +1286,15 @@ pub struct AutoAnswer {
 }
 
 impl Message {
-    pub fn refresh_commits(&mut self) {
-        self.commits = self
-            .tools
+    /// The successful commit calls among this reply's tools: what `commits` holds.
+    pub fn found_commits(&self) -> Vec<String> {
+        self.tools
             .iter()
             .flatten()
             .filter(|tool| tool.ok == Some(true) && !tool.declined)
             .filter(|tool| crate::nudge::command(tool).is_some_and(|c| crate::follow::committed(c, tool.output.as_deref().unwrap_or(""))))
             .map(|tool| tool.id.clone())
-            .collect();
+            .collect()
     }
 
     pub fn for_screen(mut self) -> Self {
@@ -1446,9 +1449,28 @@ pub struct QueuedTurn {
     /// its way after a restart, so loading a conversation clears it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sending: bool,
+    /// The person's own message that Stop, an error or a close left waiting: it goes only when the person sends it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
     /// Faber queued it by itself: the message it becomes carries this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wake: Option<Wake>,
+}
+
+impl Conversation {
+    /// Holds the person's waiting messages: none of them goes until the person sends it.
+    pub fn hold_queue(&mut self) -> bool {
+        let mut held = false;
+        for q in self.queued.iter_mut().filter(|q| q.wake.is_none() && !q.held) {
+            (q.held, held) = (true, true);
+        }
+        held
+    }
+
+    /// A queued message will still go out by itself.
+    pub fn queue_waits(&self) -> bool {
+        self.queued.iter().any(|q| !q.held)
+    }
 }
 
 /// The background work a finished reply waits for (`RunningItem::background`).
@@ -1686,7 +1708,7 @@ pub struct Conversation {
     /// The watchdog found this conversation delivering nothing for a long run of turns (`crate::results::Stuck`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stuck: Option<crate::results::Stuck>,
-    pub messages: Vec<Message>,
+    pub messages: crate::messages::Messages,
     /// Only on a copy for the screen that holds the newest messages (`Engine::open_for_screen_window`): how many came before
     /// them, read with `Engine::messages_before`. Never saved with a value: a stored conversation keeps every message.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -1822,9 +1844,19 @@ pub struct Project {
     /// Structured engine-enforced project limits (R615: concurrency cap, propose-before-start, review queue cap).
     #[serde(default, skip_serializing_if = "crate::project_guard::ProjectLimits::is_default")]
     pub limits: crate::project_guard::ProjectLimits,
+    /// What a new conversation of this project starts with instead of the choices in Settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts: Option<ProjectStart>,
     /// Fields written by a newer Faber, kept as they were so this version never drops them.
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// The model and the access level the person chose for a project's new conversations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectStart {
+    pub choice: crate::router::Choice,
+    pub access: Permissions,
 }
 
 fn separate_by_default() -> bool {
@@ -1841,6 +1873,7 @@ impl Project {
             disabled_mcp_servers: Default::default(),
             paused: false,
             limits: Default::default(),
+            starts: None,
             extra: Default::default(),
         }
     }
@@ -2125,6 +2158,9 @@ pub struct Settings {
     /// same AI, with a narrower instruction (off by default: the lead is told the step up and its quota cost, and decides).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stronger_when_stuck: Option<bool>,
+    /// What Faber no longer does by itself, by name (`automations.rs`). Absent: everything it can do is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automations_off: Option<Vec<String>>,
     /// A random token that every stricter mode replaces, in the same save that changes the mode. A remembered "Always allow"
     /// stands only if it was made under the current token, wherever it is still stored, so a conversation file that failed to
     /// update cannot bring it back, and no clock is involved. A grant with no token stands only while the settings have never
@@ -2358,6 +2394,7 @@ impl Settings {
             resume_interrupted: Some(self.resume_interrupted()),
             autostart: Some(self.autostart()),
             stronger_when_stuck: Some(self.stronger_when_stuck()),
+            automations_off: self.automations_off.clone(),
             see_other_windows: Some(self.see_other_windows()),
             programs_out_of_reach: Some(self.programs_out_of_reach()),
             terminal_shell: Some(self.terminal_shell()),
@@ -2516,6 +2553,9 @@ pub struct Tuning {
     pub protected: Vec<std::path::PathBuf>,
     /// The project requires approval for publication. Native subagents cannot choose their own access.
     pub publish_approval: bool,
+    /// Not a setting: the session's folder has no file that runs by itself, or the person trusted the ones it has, so Claude
+    /// Code loads the project's own settings, rules, commands, skills and agents. Set by the engine at each start.
+    pub project_settings: bool,
     pub bench_persona_off: bool,
     pub bench_review_off: bool,
     pub bench_creative_off: bool,
@@ -2593,7 +2633,7 @@ impl Conversation {
 
     /// The messages the agent's current context holds: all of them, or those after its last `clear`. A message it names that
     /// is gone (an edit cut the conversation there) gives them all back, so an AI joining late never misses one.
-    pub fn context_messages(&self) -> &[Message] {
+    pub fn context_messages(&self) -> &[crate::messages::Shared] {
         let start = self.fresh_after.as_ref().and_then(|id| self.messages.iter().position(|m| &m.id == id)).map_or(0, |at| at + 1);
         &self.messages[start..]
     }
@@ -2841,7 +2881,7 @@ mod tests {
             "id": "c", "title": "", "area": "project", "createdAt": 0, "updatedAt": 0, "messages": []
         }))
         .unwrap();
-        c.messages = ["a", "b", "c"].map(|id| Message::new(id.into(), Role::User, id.into(), 0)).to_vec();
+        c.messages = ["a", "b", "c"].map(|id| Message::new(id.into(), Role::User, id.into(), 0)).into_iter().collect();
         assert_eq!(c.context_messages().len(), 3);
         c.fresh_after = Some("b".into());
         assert_eq!(c.context_messages().iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["c"]);

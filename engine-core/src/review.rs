@@ -1,6 +1,40 @@
 //! Score read-only reviews and decide whether another round is useful.
 
+use crate::route::{WorkRisk, WorkSize};
 use serde::{Deserialize, Serialize};
+
+/// How much independent review a change gets (R604). Ordered from lightest to strongest so caller-supplied
+/// hints can only raise (`max`), never downgrade below the engine's assessed risk depth.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewDepth {
+    /// Small and low-risk work (or Chat): skip independent review.
+    #[default]
+    None,
+    /// Medium risk or medium/large non-high-risk work: one independent reviewer (other maker if available, else skeptic).
+    Single,
+    /// High-risk work (auth, payments, stored data, permissions, security): two reviewers (cross-maker + skeptical).
+    CrossMaker,
+}
+
+impl ReviewDepth {
+    pub fn from_risk(risk: WorkRisk, size: WorkSize) -> Self {
+        match (risk, size) {
+            (WorkRisk::High, _) => Self::CrossMaker,
+            (WorkRisk::Medium, _) => Self::Single,
+            (WorkRisk::Low, WorkSize::Small) => Self::None,
+            (WorkRisk::Low, WorkSize::Medium | WorkSize::Large) => Self::Single,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Single => "single",
+            Self::CrossMaker => "crossMaker",
+        }
+    }
+}
 
 pub const TOOL: &str = "Review";
 pub const NAME: &str = "review";

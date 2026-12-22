@@ -118,7 +118,7 @@ impl Candidate {
     }
 }
 
-fn candidates(root: &Path, messages: &[Message]) -> Vec<Candidate> {
+fn candidates(root: &Path, messages: &[crate::messages::Shared]) -> Vec<Candidate> {
     let mut records: Vec<Candidate> = vec![];
     let mut selected = true;
     let mut check_tools = vec![];
@@ -217,7 +217,7 @@ mod tests {
         ]);
         let question = Message::new("later".into(), Role::User, "Another request".into(), at + 2_000);
         let other = output("other", "[Unrelated](unrelated.txt)", at + 3_000);
-        let messages = [first, question, other];
+        let messages: crate::messages::Messages = vec![first, question, other].into();
         let read = || candidates(root, &messages).into_iter().map(|entry| entry.resolve(root, Some(&opened))).collect::<Vec<_>>();
         let rows = read();
         assert_eq!(rows.iter().map(|row| row.path.as_str()).collect::<Vec<_>>(), ["clip.mp4", "report.pdf", "sources.md"]);

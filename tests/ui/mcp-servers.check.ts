@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
-import { api, type AppEvent, type McpServerList } from '../../ui/api.ts';
+import { api, type AppEvent, type McpServerList, type OwnServer, type OwnServerDraft } from '../../ui/api.ts';
 import { Catalog, forgetCatalogView } from '../../ui/Catalog.tsx';
 import { t } from '../../ui/i18n.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
@@ -24,6 +24,7 @@ async function panel(read: (id: string) => Promise<McpServerList[]>) {
   const projects = [{ id: 'first', name: 'First project', path: 'C:/first' }, { id: 'second', name: 'Second project', path: 'C:/second' }];
   api.toolsList = async () => [{ id: 'chrome-devtools', job: 'measure', license: 'Apache-2.0', repo: 'ChromeDevTools/chrome-devtools-mcp', home: '', installed: true, enabled: true, nodeAvailable: true, server: true }];
   api.toolsInventory = async () => [];
+  api.ownMcpServers = async () => [];
   api.toolsSetEnabled = async () => {};
   api.toolsClearRemoved = async () => {};
   let listener: ((event: AppEvent) => void) | undefined;
@@ -272,5 +273,57 @@ check('mcp-servers: removal disables a reported catalog server in Installed and 
     equal(toggle('claude').disabled, false); equal(toggle('claude').checked, true);
     equal(toggle('codex').disabled, false); equal(toggle('codex').checked, false, 'Undo preserves each saved choice');
     deepEqual(saved, []);
+  } finally { view.close(); }
+});
+
+check('mcp-servers: the person adds, edits, switches and removes their own server, and no value comes back', async () => {
+  const view = await panel(async () => reported);
+  let saved: OwnServer[] = [];
+  const writes: [OwnServerDraft, boolean][] = [];
+  const flips: [string, string, boolean][] = [];
+  api.ownMcpServers = async () => structuredClone(saved);
+  api.saveOwnMcpServer = async (server, edit) => {
+    writes.push([server, edit]);
+    saved = [{ name: server.name, command: server.command, args: server.args, url: server.url, env: Object.keys(server.env), headers: Object.keys(server.headers), off: false }];
+  };
+  api.setMcpServer = async (id, name, enabled) => { flips.push([id, name, enabled]); };
+  api.removeOwnMcpServer = async () => { saved = []; };
+  const one = <T extends HTMLElement>(selector: string) => {
+    const found = view.root.querySelector<T>(selector);
+    ok(found, selector);
+    return found;
+  };
+  const type = (key: string, value: string) => {
+    const input = one<HTMLInputElement>(`[data-own-field="${key}"]`);
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const submit = async () => { one<HTMLFormElement>('.own-server-form').requestSubmit(); await tick(); };
+  try {
+    [...view.root.querySelectorAll<HTMLButtonElement>('button')].find((el) => el.textContent === t('catalog.servers'))!.click();
+    await tick();
+    one('[data-own-add]').click(); await tick();
+    ok(view.root.textContent?.includes(t('set.mcp.own.where')), 'the form says where they are used');
+    ok(view.root.textContent?.includes(t('set.mcp.own.plainText')), 'the form says values are plain text');
+    type('name', 'files');
+    type('command', 'npx');
+    type('args', '-y\nsome server');
+    type('env', 'TOKEN=s3cret\nMODE=a=b');
+    await submit();
+    deepEqual(writes[0], [{ name: 'files', command: 'npx', args: ['-y', 'some server'], env: { TOKEN: 's3cret', MODE: 'a=b' }, url: '', headers: {} }, false]);
+    const row = one('[data-own-server="files"]');
+    ok(row.textContent?.includes(t('set.mcp.source.own')), 'marked as theirs');
+    ok(!view.root.innerHTML.includes('s3cret'), 'the value is gone from the screen');
+    one<HTMLInputElement>('[data-own-server="files"] [role="switch"]').click(); await tick();
+    deepEqual(flips, [['first', 'own-files', false]]);
+    one('[data-own-edit]').click(); await tick();
+    equal(one<HTMLInputElement>('[data-own-field="env"]').value, 'TOKEN=\nMODE=');
+    ok(one<HTMLInputElement>('[data-own-field="name"]').disabled);
+    await submit();
+    deepEqual([writes[1][0].env, writes[1][1]], [{ TOKEN: '', MODE: '' }, true], 'empty keeps the saved value');
+    one('[data-own-remove]').click(); await tick();
+    equal(saved.length, 1, 'removing asks first');
+    one('[data-own-confirm]').click(); await tick();
+    equal(view.root.querySelector('[data-own-server]'), null);
   } finally { view.close(); }
 });

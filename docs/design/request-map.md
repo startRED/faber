@@ -1,6 +1,7 @@
 # Request map (R589)
 
-Below the newest answer, the request map counts working, current, redone and missing parts. It stays visible on reopening,
+Where the agent shows it ([views](show-view.md), `source: plan`) and in Technical details, the request map counts working,
+current, redone and missing parts. It stays visible on reopening,
 including when all parts work or the plan has no technical steps. While work is left or the reply works, the agent's steps
 follow the map as one folded line that opens; Technical details holds them too. A map whose parts last changed before
 the person's newest message is from an earlier phase: it folds into one line ("Before: 15 parts working") that opens it.

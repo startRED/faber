@@ -68,7 +68,12 @@ impl Engine {
 
 impl Core {
     /// Copy referenced attachments before a move or branch publishes their new project locations.
-    pub(super) fn copy_project_attachments(&self, source: &Conversation, id: &str, messages: &[Message]) -> Result<(), String> {
+    pub(super) fn copy_project_attachments(
+        &self,
+        source: &Conversation,
+        id: &str,
+        messages: &[crate::messages::Shared],
+    ) -> Result<(), String> {
         let data = PathBuf::from(crate::project::git::native_path(&self.opts.data_dir));
         let root = if source.area == Area::Chat {
             PathBuf::from(crate::project::git::native_path(&self.workspace_of(&source.id)))

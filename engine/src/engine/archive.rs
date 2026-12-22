@@ -13,7 +13,7 @@ pub(super) struct Reopened {
 pub(super) fn reopen(c: &mut Conversation) -> Option<Reopened> {
     let at = c.archived_at.take()?;
     let updated = std::mem::replace(&mut c.updated_at, now());
-    let kept = c.messages.iter_mut().rev().find_map(|m| m.follow.as_mut()).map(|f| std::mem::replace(&mut f.kept, true));
+    let kept = c.messages.rfind_mut(|m| m.follow.is_some()).and_then(|m| m.follow.as_mut()).map(|f| std::mem::replace(&mut f.kept, true));
     Some(Reopened { at, updated, kept })
 }
 
@@ -22,7 +22,7 @@ pub(super) fn restore(c: &mut Conversation, reopened: Option<Reopened>) {
         c.archived_at = Some(before.at);
         c.updated_at = before.updated;
         if let Some(kept) = before.kept
-            && let Some(follow) = c.messages.iter_mut().rev().find_map(|m| m.follow.as_mut())
+            && let Some(follow) = c.messages.rfind_mut(|m| m.follow.is_some()).and_then(|m| m.follow.as_mut())
         {
             follow.kept = kept;
         }

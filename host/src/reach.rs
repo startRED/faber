@@ -62,6 +62,7 @@ impl Reach {
 /// it, the sites the agent's browser must not open, hooks that run commands, full trust, updates from the preview channel,
 /// starting with the system, and the key that lets the AI see other windows with the programs it keeps out of reach.
 pub const PERSON_SETTINGS: &[&str] = &[
+    "automationsOff",
     "permissions",
     "userHooks",
     "faberTrust",

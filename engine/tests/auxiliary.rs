@@ -65,7 +65,7 @@ fn send(engine: &Engine) -> String {
 #[tokio::test]
 async fn router_cold_send_asks_the_router_on_send_and_uses_its_verdict() {
     let dir = support::DataFolder::new();
-    let router = fake(verdict_after(1200));
+    let router = fake(verdict_after(300));
     let engine = routed_engine(&dir, &router);
     let id = send(&engine);
     engine.rename(&id, "Router test");
@@ -83,7 +83,7 @@ async fn router_cold_send_asks_the_router_on_send_and_uses_its_verdict() {
 async fn router_pending_draft_holds_a_first_send_only_for_its_budget() {
     let dir = support::DataFolder::new();
     let mut recording = fixture("codex", "chat");
-    recording.insert(0, support::Entry { input: false, msg: serde_json::json!({"faber_hold": 13_000}) });
+    recording.insert(0, support::Entry { input: false, msg: serde_json::json!({"faber_hold": 2_000}) });
     let f = fake(recording);
     let engine = engine(&dir, f.spawn.clone(), Vendor::Codex);
     engine.route_draft(WarmRequest { conversation_id: None, area: Area::Chat, project_id: None, choice: choice() }, QUESTION.into());
@@ -92,7 +92,7 @@ async fn router_pending_draft_holds_a_first_send_only_for_its_budget() {
     engine.rename(&id, "Router test");
     support::until("the pending draft held the send", || engine.open(&id).unwrap().messages[1].model.is_some()).await;
     let waited = start.elapsed();
-    assert!(waited >= Duration::from_secs(12) && waited < Duration::from_secs(13), "{waited:?}");
+    assert!(waited >= Duration::from_secs(1) && waited < Duration::from_secs(2), "{waited:?}");
     let reply = engine.open(&id).unwrap().messages[1].clone();
     assert_eq!(reply.reason.as_deref(), Some("reason.autoImmediate"));
     assert_eq!(reply.acts[0].why.as_deref(), Some("act.why.routerTimeout"));
@@ -133,7 +133,7 @@ fn routed_engine(dir: &support::DataFolder, router: &support::Fake) -> Engine {
 #[tokio::test]
 async fn router_pending_draft_answers_a_first_send_inside_the_budget() {
     let dir = support::DataFolder::new();
-    let router = fake(verdict_after(1200));
+    let router = fake(verdict_after(300));
     let engine = routed_engine(&dir, &router);
     engine.route_draft(WarmRequest { conversation_id: None, area: Area::Chat, project_id: None, choice: choice() }, QUESTION.into());
     support::until("the draft question was not sent", || router.wire.lines_with("turn/start") == 1).await;

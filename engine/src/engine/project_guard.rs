@@ -47,8 +47,7 @@ impl Core {
     }
 
     fn remove_child_card(&mut self, by: &str, turn: &str, request: &str) -> bool {
-        let Some(waiting) =
-            self.convs.get_mut(by).and_then(|c| c.messages.iter_mut().find(|m| m.id == turn)).and_then(|m| m.permissions.as_mut())
+        let Some(waiting) = self.convs.get_mut(by).and_then(|c| c.messages.find_mut(|m| m.id == turn)).and_then(|m| m.permissions.as_mut())
         else {
             return false;
         };
@@ -283,7 +282,7 @@ impl Core {
             live.session.close();
         }
         if let Some(turn) = turn
-            && let Some(reply) = self.convs.get_mut(id).and_then(|c| c.messages.iter_mut().find(|m| m.id == turn))
+            && let Some(reply) = self.convs.get_mut(id).and_then(|c| c.messages.find_mut(|m| m.id == turn))
             && reply.status == Some(Status::Streaming)
         {
             settle(reply);

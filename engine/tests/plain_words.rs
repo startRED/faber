@@ -113,7 +113,11 @@ async fn plain_words_recordings_keep_technical_work_out_of_the_reply_for_both_cl
         .await;
         assert!(mismatches.is_empty(), "{vendor}: {mismatches:?}");
         assert!(events.iter().any(|e| matches!(e, EngineEvent::Tool { id, .. } if id == "save")));
-        assert!(events.iter().any(|e| matches!(e, EngineEvent::ToolResult { id, ok: true, .. } if id == "save")));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, EngineEvent::ToolResult(faber_engine::events::ToolResult { id, ok: true, .. }) if id == "save"))
+        );
         assert_eq!(support::text_of(&events), "The greeting is fixed and saved. It was checked and works.");
         assert!(events.iter().any(|e| matches!(e, EngineEvent::Done { ok: true, .. })));
     }

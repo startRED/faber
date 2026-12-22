@@ -502,6 +502,10 @@ impl Core {
         if asked || source.noted || !source.passed || !source.edited || self.opts.ask.is_some() || self.bench.benchmark() {
             return;
         }
+        // The lessons there already are stay counted; only learning new ones by itself stops.
+        if !self.automatic(crate::automations::Automation::Lessons) {
+            return;
+        }
         #[cfg(test)]
         if self.lesson_ask.is_none() {
             return;
@@ -724,7 +728,7 @@ impl Core {
     }
 
     fn set_lesson_note(&mut self, conv: &str, reply: &str, note: Option<LessonNote>) {
-        let Some(m) = self.load(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply)) else { return };
+        let Some(m) = self.load(conv).and_then(|c| c.messages.find_mut(|m| m.id == reply)) else { return };
         if m.lesson == note {
             return;
         }

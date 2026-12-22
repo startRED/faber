@@ -402,8 +402,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let recording = dir.path().join("acp-faber-tools.jsonl");
         std::fs::write(&recording, recorded.replace("mcp_probe_echo_marker", "mcp_faber_status")).unwrap();
-        let servers =
-            [faber_engine::tools::Launch { name: "faber".into(), command: "fake-faber".into(), args: vec![], env: Default::default() }];
+        let servers = [faber_engine::tools::Launch {
+            name: "faber".into(),
+            command: "fake-faber".into(),
+            args: vec![],
+            env: Default::default(),
+            remote: None,
+        }];
         let open = session_new(2, "<work>", &servers);
         let input = [
             initialize(1, "0"),

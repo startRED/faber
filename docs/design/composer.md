@@ -10,6 +10,7 @@ reply placeholder. In a new Chat, the prompt is both the placeholder and the fir
 immediately below the box.
 File attachments use pills; images retain their preview and removal controls.
 A microphone before Send dictates into the draft ([voice.md](voice.md)).
+Esc in the box stops the reply like the Stop button, once no list or panel is open to close.
 
 From 660 px wide through heights of 540 px, the conversation box uses a 26 px minimum field and replaces the attachment
 strip with a localized count beside Send or Stop. Opening the count reserves a row for the attachment panel above the
@@ -149,6 +150,8 @@ It removes only that empty blocker; copied attachments and GPU cache cleanup rem
   A long path ends in an ellipsis. `/` at the start opens the same list for the agent's commands and skills (`/btw` and
   `/recap` first in an open conversation); a pick inserts the CLI's spelling without sending. Faber's `/recap` is
   labelled "Recap" and instead opens the quick question and asks at once, inserting nothing (R266).
+  Claude Code's list is every skill and built-in it reports, less those that need a terminal, manage the CLI, spend
+  money or would change what Faber controls (the model, effort, clearing), so a new one appears by itself.
   Both lists follow the caret and ignore
   older answers and non-main mouse buttons. A pending request or populated list keeps its arrow keys; a completed
   file or command request with no results releases Up to history, even while its unmatched token remains in the box.

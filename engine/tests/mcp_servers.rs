@@ -59,6 +59,7 @@ fn mcp_servers_launch_choice_filters_only_catalog_servers_without_strict_claude_
             command: "node".into(),
             args: vec!["server.js".into()],
             env: Default::default(),
+            remote: None,
         }],
         ..Default::default()
     };

@@ -1013,7 +1013,7 @@ check('shell: the tray, the pills, the sidebar rows and the palette count the sa
   useLanguage('en');
   // One conversation waiting with nothing running (its run stopped on a question), one waiting through a live run, one at work
   // and one only done: the number in the tray is the number of rows marked, whatever way each one came to wait.
-  const quiet = (id: string, title: string, state?: 'waiting' | 'concluded'): AppState['conversations'][number] => ({ id, title, area: 'chat', updatedAt: 5, ...(state ? { state } : {}) });
+  const quiet = (id: string, title: string, state?: 'waiting' | 'concluded'): AppState['conversations'][number] => ({ id, title, area: 'chat', updatedAt: Date.now(), ...(state ? { state } : {}) });
   const live = (conversationId: string, state: 'needsYou' | 'working') => ({ conversationId, turnId: 't', title: conversationId, area: 'chat' as const, state, since: 0, permissions: [] });
   await shell(['claude'], 'none', async (root) => {
     const marked = root.querySelectorAll('.side .item.needs-you').length;

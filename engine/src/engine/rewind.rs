@@ -520,7 +520,6 @@ impl Engine {
             c.pending.remove(id);
             c.list_changed();
             c.refresh_running();
-            c.emit_views(id, true);
             Ok::<_, String>(())
         });
         if let Err(error) = saved {
@@ -959,7 +958,8 @@ impl Core {
         let Some(at) = c.messages.iter().position(|m| m.id == reply_id) else {
             return;
         };
-        let Some(question) = c.messages[..at].iter_mut().rev().find(|m| m.role == Role::User) else {
+        let asked = c.messages[..at].iter().rposition(|m| m.role == Role::User);
+        let Some(question) = asked.and_then(|at| c.messages.get_mut(at)) else {
             return;
         };
         let info = result.unwrap_or_else(|_| PointInfo {
@@ -1040,7 +1040,7 @@ impl Core {
             });
             if stopped {
                 core.finish_worker_admission(&Self::turn_admission_key(&id, &reply_id));
-                if let Some(reply) = core.convs.get_mut(&id).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply_id)) {
+                if let Some(reply) = core.convs.get_mut(&id).and_then(|c| c.messages.find_mut(|m| m.id == reply_id)) {
                     reply.status = Some(Status::Stopped);
                 }
                 core.save(&id);
@@ -1195,8 +1195,7 @@ impl Core {
                 self.convs.insert(id.clone(), conversation);
             }
             let changed = self.convs.get_mut(&id).and_then(|conversation| {
-                let message =
-                    conversation.messages.iter_mut().find(|message| message.rewind.as_ref().is_some_and(|point| point.id == info.id))?;
+                let message = conversation.messages.find_mut(|message| message.rewind.as_ref().is_some_and(|point| point.id == info.id))?;
                 if message.rewind.as_ref() == Some(&info) {
                     return None;
                 }
@@ -1547,6 +1546,7 @@ mod tests {
                     kit_index_in_input: false,
                     project_stacks: Vec::new(),
                     kit_disabled_servers: Vec::new(),
+                    own_identity: None,
                     group_files: None,
                     group_context: None,
                     vendor: Vendor::Claude,

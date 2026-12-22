@@ -27,6 +27,9 @@ impl Core {
     /// After a reply ended: look for what its changes removed. A reply that removed nothing, or a conversation with no
     /// folder that passes the launch's check, starts no read.
     pub(super) fn look_around(&mut self, conv: &str, reply: &str) {
+        if !self.automatic(crate::automations::Automation::Offers) {
+            return;
+        }
         let Some(m) = self.convs.get(conv).and_then(|c| c.messages.iter().find(|m| m.id == reply)) else { return };
         let mut message = m.clone();
         let pages = self.store.transcripts.clone();
@@ -59,7 +62,7 @@ impl Core {
     /// The places are known: the reply's offer names them, or they make one, unless the reply changed meanwhile so that it
     /// offers something else.
     fn looked_around(&mut self, conv: &str, reply: &str, places: Vec<String>) {
-        let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == reply)) else { return };
+        let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == reply)) else { return };
         let offer = look::with_places(m, places);
         if offer == m.look {
             return;

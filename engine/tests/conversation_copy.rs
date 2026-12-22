@@ -262,7 +262,7 @@ async fn automatic_first_project_turn(asked: bool) {
         serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
     record.working_folder = None;
     record.choice = Some(ask(&project, "").choice);
-    for m in &mut record.messages {
+    for m in record.messages.iter_mut() {
         m.attachments = None;
     }
     let id = record.id.clone();
@@ -305,7 +305,7 @@ async fn move_chat_to_project_resolves_a_stale_chat_send_before_copies_and_attac
         let mut record: faber_engine::model::Conversation =
             serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
         record.working_folder = None;
-        for m in &mut record.messages {
+        for m in record.messages.iter_mut() {
             m.attachments = None;
         }
         let id = record.id.clone();
@@ -351,7 +351,7 @@ async fn move_chat_to_project_uses_the_current_copy_rule_at_its_first_project_tu
         let mut record: faber_engine::model::Conversation =
             serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
         record.working_folder = None;
-        for m in &mut record.messages {
+        for m in record.messages.iter_mut() {
             m.attachments = None;
         }
         let id = record.id.clone();
@@ -398,7 +398,7 @@ async fn move_chat_to_project_makes_its_separate_copy_only_at_the_next_turn_even
     record.queued.clear();
     record.keep_going = None;
     record.archived_at = None;
-    for m in &mut record.messages {
+    for m in record.messages.iter_mut() {
         m.attachments = None;
         m.permissions = None;
     }
@@ -810,7 +810,7 @@ async fn move_chat_to_project_paid_consent_waits_for_its_copy_and_cancel_revokes
         let mut record: faber_engine::model::Conversation =
             serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
         record.working_folder = None;
-        for m in &mut record.messages {
+        for m in record.messages.iter_mut() {
             m.attachments = None;
         }
         faber_engine::store::Store::new(s.data.path()).save_checked(&record).unwrap();

@@ -418,6 +418,7 @@ async fn markdown_read_matches_file_export_builder() {
         auto: "Auto".into(),
         attachments: "Attachments".into(),
         files: "Files changed".into(),
+        view: "View: {name}".into(),
     };
     let (_, expected) = host.engine.export_conversation(&conversation.id, &words).unwrap();
     let value = host.dispatch("conversation_markdown", json!({"id":conversation.id})).await.unwrap();
@@ -984,7 +985,10 @@ mod faber_tool {
         // A project's own switches: opening an environment, separate copies, fixes that start by themselves.
         assert_eq!(run("start_environment", json!({"id": "e1"})).await, person);
         assert_eq!(run("project_copies", json!({"projectId": "p1", "on": true})).await, person);
+        assert_eq!(run("project_starts", json!({"projectId": "p1", "starts": null})).await, person);
         assert_eq!(run("project_goals_auto", json!({"projectId": "p1", "on": true})).await, person);
+        assert_eq!(run("stop_helper", json!({"id": "c1", "callId": "x"})).await, person);
+        assert_eq!(run("forget_grant", json!({"id": "c1", "tool": "Bash"})).await, person);
         // Its own permissions: a card's answer, the mode, a blocked site, a kept "never touch" rule.
         let card = json!({"id": "c1", "turnId": "t1", "requestId": "r1", "allow": true, "always": true});
         assert_eq!(run("answer", card).await, person);
@@ -995,6 +999,8 @@ mod faber_tool {
         // A project's skill is instructions for every AI: turning one on, or removing one, is never an agent's call.
         assert_eq!(run("set_project_skill", json!({"projectId": "p1", "name": "deploy", "on": true, "revision": "r"})).await, person);
         assert_eq!(run("remove_project_skill", json!({"projectId": "p1", "name": "deploy"})).await, person);
+        // Trusting a project's own settings lets its hooks and servers run: the person's alone.
+        assert_eq!(run("trust_project_rules", json!({"projectId": "p1", "revision": "r"})).await, person);
         // What Faber learned: an AI can neither read a lesson that waits for a yes, nor approve, reword or ask for one.
         assert_eq!(run("project_lessons", json!({"projectId": "p1"})).await, person);
         assert_eq!(run("change_lesson", json!({"projectId": "p1", "id": "l1", "change": {"state": "kept"}})).await, person);

@@ -1814,6 +1814,15 @@ fn visual_answers_memory(ctx: &mut Ctx) -> Result {
         app.page.wait_for("the next Tab to reach the new version's input", "document.body.dataset.visualFocused==='1:INPUT'")?;
         app.page.press("Space")?;
         app.page.wait_for("the new document to receive the Space key as text", "document.body.dataset.visualTyped==='1: '")?;
+        // A press on a page that came by a version switch keeps the keyboard there (`ui/frame-focus.ts`).
+        app.page.eval("document.querySelector('.visual-next').focus()")?;
+        app.page.click(&css(".visual-frame"))?;
+        pause(0.4);
+        same(
+            app.page.eval("document.activeElement===document.querySelector('.visual-frame')")?,
+            json!(true),
+            "the pressed page keeps the keyboard",
+        )?;
         app.page.eval("delete document.body.dataset.visualMenuBlocked")?;
         app.page.right_click(&css(".visual-frame"))?;
         app.page.wait_for(

@@ -307,7 +307,7 @@ impl Search {
                 let id = index.pending.pop_first().unwrap();
                 let revision = index.documents[&id].revision;
                 drop(index);
-                let doc = crate::store::read_checked::<SearchRecord>(&search.directory.join(format!("{id}.json")))
+                let doc = crate::records::parse::<SearchRecord>(&search.directory, &id)
                     .ok()
                     .flatten()
                     .filter(|c| c.id == id && !c.temporary)
@@ -337,7 +337,9 @@ impl Search {
             if self.state.lock().unwrap_or_else(|e| e.into_inner()).stopped {
                 return;
             }
-            let Some(c) = crate::store::read_checked::<SearchRecord>(&file.path()).ok().flatten() else { continue };
+            let path = file.path();
+            let Some(id) = path.file_stem().and_then(|id| id.to_str()) else { continue };
+            let Some(c) = crate::records::parse::<SearchRecord>(&self.directory, id).ok().flatten() else { continue };
             if c.temporary {
                 continue;
             }
@@ -458,7 +460,7 @@ impl Search {
             if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
                 continue;
             }
-            let Some(c) = crate::store::read_checked::<SearchRecord>(&self.directory.join(format!("{id}.json"))).ok().flatten() else {
+            let Some(c) = crate::records::parse::<SearchRecord>(&self.directory, &id).ok().flatten() else {
                 continue;
             };
             if c.temporary || c.id != id || c.area != area || project.is_some_and(|p| c.project_id.as_deref() != Some(p)) {

@@ -58,7 +58,7 @@ fn tool_result(tool: &ToolUse) -> String {
 }
 
 /// Every message as `User: ...` / `Assistant: ...`, tool results shortened.
-pub fn transcript(history: &[Message]) -> String {
+pub fn transcript(history: &[crate::messages::Shared]) -> String {
     history
         .iter()
         .map(|m| {
@@ -79,7 +79,7 @@ pub enum Plan {
     Summarise(String),
 }
 
-pub fn plan(history: &[Message]) -> Plan {
+pub fn plan(history: &[crate::messages::Shared]) -> Plan {
     let all = transcript(history);
     if all.chars().count() <= FULL_LIMIT {
         return Plan::Full(all);

@@ -136,7 +136,7 @@ impl Core {
         let (area, data_dir) = (c.area, self.opts.data_dir.clone());
         let resent = !history.is_empty();
         let text = if resent { with_history(history, &t.request, &|n| attachment_place(area, &data_dir, conv, n)) } else { t.text.clone() };
-        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == t.reply)) {
+        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == t.reply)) {
             m.note = resent.then(|| "note.historyResent".to_string());
         }
         if let Some(l) = self.retire(conv) {
@@ -231,7 +231,7 @@ impl Core {
         images: Vec<Image>,
         by_hand: bool,
     ) -> Result<(), String> {
-        let text = self.prepare_turn_action_plan(id, reply, text);
+        self.note_review_depth(id, reply);
         if let Some(t) = self.transfers.get_mut(id) {
             t.pick = pick.clone();
             t.text = text.clone();
@@ -641,6 +641,7 @@ mod tests {
                     kit_index_in_input: false,
                     project_stacks: Vec::new(),
                     kit_disabled_servers: Vec::new(),
+                    own_identity: None,
                     group_files: None,
                     group_context: None,
                     cwd: PathBuf::new(),
@@ -743,27 +744,9 @@ mod tests {
                 input: json!({ "command": "git push" }),
                 ok: Some(true),
                 output: Some("pushed".into()),
-                verify_checks: None,
-                failure_tail: None,
-                exit_code: None,
-                declined: false,
-                interrupted: false,
-                parent: None,
-                sign: None,
-                facts: None,
                 told: vec![],
-                team: None,
-                runs_on: None,
                 words: vec![],
-                words_cut: false,
-                words_chars: None,
-                at: None,
-                transcript: None,
-                detail: None,
-                change: None,
-                check: false,
-                started: None,
-                ended: None,
+                ..Default::default()
             }]);
         };
         let (reply, spawns) = lost(tool, false);

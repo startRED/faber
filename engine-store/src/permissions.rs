@@ -516,10 +516,34 @@ pub fn names_protected(tool: &str, input: &Value, cwd: Option<&str>, paths: &[Pa
         if input.is_string() || input.is_array() { input.clone() } else { input["command"].clone() }
     } else if tool == "item/fileChange/requestApproval" {
         input.clone()
+    } else if ["permissions", "item/permissions/requestApproval"].contains(&tool) {
+        return grants(&input["permissions"], cwd.as_deref(), &roots);
     } else {
         path_fields(input)
     };
     names(&targets, cwd.as_deref(), &roots)
+}
+
+/// Whether Codex's request for more permissions would let it write one of these paths: the path itself, a folder inside or
+/// around it, or a form of grant Faber does not know (the whole disk by name, a pattern). Reading is not touching.
+fn grants(asked: &Value, cwd: Option<&str>, roots: &[String]) -> bool {
+    let opens = |path: &Value| {
+        let Some(path) = path.as_str().map(unified).filter(|path| absolute(path)) else { return true };
+        let real = std::fs::canonicalize(&path).map_or_else(|_| path.clone(), |real| real.to_string_lossy().into_owned());
+        // A `..` in a path that does not exist cannot be resolved, so nobody knows what it opens.
+        let unsure = real == path && path.split('/').any(|part| part == "..");
+        let around = |folder: &str| roots.iter().any(|root| inside(root, &normal(folder)));
+        unsure || around(&path) || around(&real) || names(&Value::String(real), cwd, roots)
+    };
+    let Some(files) = asked["fileSystem"].as_object() else { return !asked["fileSystem"].is_null() };
+    files.iter().filter(|(kind, value)| *kind != "read" && !value.is_null()).any(|(kind, value)| match (kind.as_str(), value.as_array()) {
+        ("write", Some(paths)) => paths.iter().any(opens),
+        ("entries", Some(entries)) => entries
+            .iter()
+            .filter(|entry| entry["access"] != "read")
+            .any(|entry| entry["path"]["type"] != "path" || opens(&entry["path"]["path"])),
+        _ => true,
+    })
 }
 
 /// The values under path-shaped keys (`file_path`, `path`, `notebook_path`, `paths`, `source`, `destination`, ... and inside
@@ -754,38 +778,157 @@ fn quoted(value: &str, powershell: bool) -> String {
     format!("'{}'", if powershell { value.replace('\'', "''") } else { value.replace('\'', "'\\''") })
 }
 
-// Path rules cannot protect a preexisting hardlink outside the Store. An incomplete scan grants nothing.
-fn unlinked_store(data: &Path) -> Option<()> {
-    unlinked_tree(data, 10_000, |_, _| {})
+/// What the check for linked files does with one entry of the Store.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    /// A linked file, a link or a junction refuses the command.
+    Check,
+    /// In a working copy: the person's own files, where links and junctions are ordinary. Only a linked file refuses.
+    CheckFiles,
+    /// A working copy, which may be a link to a folder on another drive. The place it leads to is denied and checked too.
+    Copy,
+    /// One piece of evidence, which may be a link as well: only the place a link leads to is denied.
+    Evidence,
+    /// Not looked at. The path rule still denies it.
+    Skip,
 }
 
-fn unlinked_tree(data: &Path, mut left: usize, mut inspect: impl FnMut(&Path, &Path)) -> Option<()> {
-    let held = faber_winproc::rewind::Root::open(data).ok()?;
+/// The parts of `tools` that hold downloaded files, linked to each other by design. Each launch checks their digests; a
+/// second name an unsandboxed program planted in a project before could still change one while a session uses it. The
+/// records beside them (where a tool lives, what is on) are checked like the rest of the Store.
+const CATALOG_FILES: [&str; 7] = ["kits", "plugin", "plugins", "servers", "runtimes", "runtime-pins", "disabled"];
+/// What a CLI, git or a package manager obeys at the top of a working copy.
+const COPY_RULES: [&str; 21] = [
+    ".git",
+    ".claude",
+    ".codex",
+    ".agents",
+    ".agent",
+    "_agents",
+    "_agent",
+    ".gemini",
+    ".faber",
+    ".cargo",
+    ".mcp.json",
+    "claude.md",
+    "claude.local.md",
+    "agents.md",
+    "agents.override.md",
+    "gemini.md",
+    ".npmrc",
+    ".yarnrc",
+    ".yarnrc.yml",
+    "bunfig.toml",
+    "pnpm-workspace.yaml",
+];
+
+/// A long-used Store holds hundreds of thousands of files, nearly all of them project files in working copies, pages of old
+/// tool output (which refuse a linked file when read) and catalog downloads. Looking at each one refused every approved
+/// command, so only what holds a say is looked at, and any folder not named here.
+fn look(relative: &Path) -> Look {
+    let parts: Vec<String> = relative.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect();
+    match parts.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        // Evidence that agents and people leave there. Faber only counts its size.
+        ["reports", _] => Look::Evidence,
+        ["child-transcripts" | "reports", _, ..] => Look::Skip,
+        ["copies", _] => Look::Copy,
+        ["tools", folder, _, ..] if CATALOG_FILES.contains(&folder) => Look::Skip,
+        // Snapshots being built and folders being thrown away, and the old place of tools moved to another drive.
+        ["tools", folder, _, ..] if [".kit-staging-", ".staging-", ".trash-"].iter().any(|start| folder.starts_with(start)) => Look::Skip,
+        ["storage-move", folder, _, ..] if folder == "old" || folder.starts_with(".removing-") => Look::Skip,
+        // Check logs and evidence, not rules.
+        ["copies", _, ".faber", "verify" | "tmp", ..] => Look::Skip,
+        // A tool put aside keeps its record beside its files.
+        ["tools", "removed" | "replacements", _, name, ..] if name != "state.json" => Look::Skip,
+        ["copies", _, name, ..] if !COPY_RULES.contains(&name) => Look::Skip,
+        ["copies", _, _, ..] => Look::CheckFiles,
+        _ => Look::Check,
+    }
+}
+
+// Path rules cannot protect a preexisting hardlink outside the Store. An incomplete scan grants nothing.
+/// Returns the real places of the working copies and evidence that are links: the path rule must deny those as well.
+fn unlinked_store(data: &Path) -> Option<Vec<PathBuf>> {
+    let mut linked = vec![];
+    scan_unlinked(data, 100_000, look, &mut linked, |_, _| {})?;
+    for (name, place) in &linked {
+        scan_unlinked(place, 100_000, |relative| look(&name.join(relative)), &mut vec![], |_, _| {})?;
+    }
+    Some(linked.into_iter().map(|(_, place)| place).collect())
+}
+
+fn unlinked_tree(data: &Path, left: usize, inspect: impl FnMut(&Path, &Path)) -> Option<()> {
+    scan_unlinked(data, left, |_| Look::Check, &mut vec![], inspect)
+}
+
+fn scan_unlinked(
+    data: &Path,
+    mut left: usize,
+    look: impl Fn(&Path) -> Look,
+    linked: &mut Vec<(PathBuf, PathBuf)>,
+    mut inspect: impl FnMut(&Path, &Path),
+) -> Option<()> {
+    use std::io::ErrorKind::NotFound;
     let mut pending = vec![data.to_path_buf()];
     while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(dir).ok()? {
-            left = left.checked_sub(1)?;
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            // Gone since it was listed: Faber and the webview replace their files at any moment.
+            Err(error) if error.kind() == NotFound && dir != data => continue,
+            Err(_) => return None,
+        };
+        for entry in entries {
             let entry = entry.ok()?;
-            let kind = entry.file_type().ok()?;
-            if kind.is_symlink() {
-                return None;
-            }
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::MetadataExt;
-                if entry.metadata().ok()?.file_attributes() & 0x400 != 0 {
-                    return None;
-                }
-            }
             let path = entry.path();
             let relative = path.strip_prefix(data).ok()?;
+            let look = look(relative);
+            if look == Look::Skip {
+                continue;
+            }
+            left = left.checked_sub(1)?;
+            let meta = match entry.metadata() {
+                Ok(meta) => meta,
+                Err(error) if error.kind() == NotFound => continue,
+                Err(_) => return None,
+            };
+            #[cfg(windows)]
+            let junction = std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0;
+            #[cfg(not(windows))]
+            let junction = false;
+            if meta.is_symlink() || junction {
+                match look {
+                    Look::CheckFiles => continue,
+                    Look::Copy | Look::Evidence => {
+                        // A share that does not answer would hold the conversation; its Stop too.
+                        #[cfg(windows)]
+                        if !local_links(&path, &probe_link, 40) {
+                            return None;
+                        }
+                        match path.canonicalize() {
+                            // The profile reads these as patterns, which would not deny the place itself.
+                            Ok(place) if place.to_str().is_none_or(|text| text.contains(['*', '[', ']', '{', '}'])) => return None,
+                            Ok(place) => linked.push((relative.to_path_buf(), place)),
+                            // Evidence that is gone matters to nothing. A copy could be put there later, so it refuses.
+                            Err(error) if error.kind() == NotFound && look == Look::Evidence => {}
+                            Err(_) => return None,
+                        }
+                        continue;
+                    }
+                    _ => return None,
+                }
+            }
+            if look == Look::Evidence {
+                continue;
+            }
             inspect(&path, relative);
-            if kind.is_dir() {
+            if meta.is_dir() {
                 pending.push(path);
-            } else if kind.is_file() {
-                held.check_unlinked_file(relative.to_str()?).ok()?;
-            } else {
-                return None;
+                continue;
+            }
+            match faber_winproc::unlinked(&path) {
+                Ok(true) => {}
+                Err(error) if error.kind() == NotFound => {}
+                _ => return None,
             }
         }
     }
@@ -871,22 +1014,27 @@ fn guarded_argv(
         let external = connected_external_roots().map(|path| (path, false));
         for (data, profile_store) in profiles.chain(external) {
             // A missing, replaced or unresolvable Store never authorizes an unprotected command.
+            let mut denied = vec![];
             let data = if profile_store {
                 let resolved = data.canonicalize().ok()?;
-                unlinked_store(&resolved)?;
+                denied = unlinked_store(&resolved)?;
                 resolved
             } else {
                 // MXC needs a present object to check for aliases to a denied path; the resolved path (case, junctions, a
                 // root swapped for a link) is what the workspace prefix below is compared with.
                 data.canonicalize().unwrap_or(data)
             };
-            let data_text = unified(data.to_str()?);
-            profile["filesystem"][&data_text] = "deny".into();
-            if inside(&normal(&root_text), &normal(&data_text)) {
-                return None;
-            } else if let Ok(relative) = data.strip_prefix(&root) {
-                // Deny its first workspace ancestor too: renaming an allowed parent bypasses a deeper path rule.
-                profile["filesystem"][":workspace_roots"][unified(relative.components().next()?.as_os_str().to_str()?)] = "deny".into();
+            denied.push(data);
+            for data in denied {
+                let data_text = unified(data.to_str()?);
+                profile["filesystem"][&data_text] = "deny".into();
+                if inside(&normal(&root_text), &normal(&data_text)) {
+                    return None;
+                } else if let Ok(relative) = data.strip_prefix(&root) {
+                    // Deny its first workspace ancestor too: renaming an allowed parent bypasses a deeper path rule.
+                    let first = unified(relative.components().next()?.as_os_str().to_str()?);
+                    profile["filesystem"][":workspace_roots"][first] = "deny".into();
+                }
             }
         }
     }
@@ -1492,6 +1640,8 @@ pub fn secret(path: &Path, reading: bool) -> bool {
         path.components().map(|p| p.as_os_str().to_string_lossy().trim_end_matches(['.', ' ']).to_ascii_lowercase()).collect();
     let Some(name) = names.last() else { return true };
     if name.contains("updater.key")
+        // The person's own MCP servers hold their keys (`own_servers::FOLDER`).
+        || names.windows(2).any(|parts| parts[0] == "faber-trust" && parts[1] == "own-mcp")
         || [".claude.json", ".credentials.json", "credentials.json", "auth.json", ".git-credentials", ".npmrc", "hosts.yml"]
             .contains(&name.as_str())
         || names.windows(2).any(|parts| parts[0] == ".git" && parts[1] == "config")
@@ -1908,10 +2058,88 @@ mod tests {
         let mut store = crate::store::Store::new(dir.path());
         store.claim_budget().unwrap();
         assert!(super::unlinked_store(dir.path()).is_some(), "a live Store's held budget lock is a regular file");
-        let record = dir.path().join("settings.json");
-        std::fs::write(&record, "sample").unwrap();
-        std::fs::hard_link(&record, dir.path().join("alias.json")).unwrap();
-        assert!(super::unlinked_store(dir.path()).is_none(), "a linked record still refuses the whole grant");
+        for bulk in
+            ["child-transcripts/c/call", "tools/kits/one", "tools/runtimes/a/packages", "copies/one/node_modules/a", "copies/one/src"]
+        {
+            let folder = dir.path().join(bulk);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("a"), "sample").unwrap();
+            std::fs::hard_link(folder.join("a"), folder.join("b")).unwrap();
+        }
+        std::fs::write(dir.path().join("copies/one/.git"), "gitdir: x").unwrap();
+        assert!(super::unlinked_store(dir.path()).is_some(), "a catalog or a working copy that links its own files refuses nothing");
+        // The first name sits where nothing looks, so only the place of the second one decides.
+        let first = dir.path().join("copies/one/src/a");
+        for (place, refused) in [
+            ("alias.json", true),
+            ("conversations/alias.json", true),
+            ("attachments/c/alias.png", true),
+            ("faber-trust/tools/alias.json", true),
+            ("something-new/alias", true),
+            ("tools/alias.json", true),
+            ("tools/locations/alias.json", true),
+            ("tools/something-new/alias", true),
+            ("tools/removed/x/state.json", true),
+            ("tools/removed/x/files/alias", false),
+            ("tools/kits/x/alias", false),
+            ("tools/.kit-staging-1/alias", false),
+            ("storage-move/old/1/kits/alias", false),
+            ("storage-move/journal.json", true),
+            ("copies/one/.faber/verify/run/alias", false),
+            ("copies/one/.faber/verify.local.json", true),
+            ("copies/alias", true),
+            ("copies/one/AGENTS.md", true),
+            ("copies/one/.claude/hooks/alias", true),
+            ("copies/two/.git/hooks/alias", true),
+            ("copies/one/README.md", false),
+            ("reports/x/alias", false),
+        ] {
+            let alias = dir.path().join(place);
+            std::fs::create_dir_all(alias.parent().unwrap()).unwrap();
+            std::fs::hard_link(&first, &alias).unwrap();
+            assert_eq!(super::unlinked_store(dir.path()).is_none(), refused, "{place}");
+            std::fs::remove_file(alias).unwrap();
+        }
+        assert!(super::unlinked_store(dir.path()).is_some());
+    }
+    #[test]
+    #[cfg(windows)]
+    fn a_working_copy_on_another_drive_is_allowed_and_its_real_place_is_denied() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let (data, drive) = (base.join("Faber"), base.join("drive"));
+        for folder in [data.join("copies"), data.join("reports/run"), drive.join("one/src"), drive.join("one/.claude")] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        junction::create(&drive, data.join("reports/run/node_modules")).unwrap();
+        assert_eq!(super::unlinked_store(&data), Some(vec![]), "evidence with links refuses nothing");
+        junction::create(drive.join("one"), data.join("reports/kept")).unwrap();
+        assert_eq!(super::unlinked_store(&data), Some(vec![drive.join("one")]), "evidence kept elsewhere is denied there");
+        junction::delete(data.join("reports/kept")).unwrap();
+        std::fs::remove_dir(data.join("reports/kept")).unwrap();
+        junction::create(drive.join("one"), data.join("copies/one")).unwrap();
+        assert_eq!(super::unlinked_store(&data), Some(vec![drive.join("one")]), "its real place is handed on to be denied");
+        std::fs::write(drive.join("rule"), "sample").unwrap();
+        std::fs::hard_link(drive.join("rule"), drive.join("one/src/a")).unwrap();
+        assert!(super::unlinked_store(&data).is_some());
+        std::fs::hard_link(drive.join("rule"), drive.join("one/.claude/settings.json")).unwrap();
+        assert!(super::unlinked_store(&data).is_none(), "a linked rule file there refuses");
+        std::fs::remove_file(drive.join("one/.claude/settings.json")).unwrap();
+        junction::create(&drive, data.join("conversations")).unwrap();
+        assert!(super::unlinked_store(&data).is_none(), "any other linked folder still refuses");
+        std::fs::remove_dir(data.join("conversations")).unwrap();
+        std::fs::rename(drive.join("one"), drive.join("two")).unwrap();
+        assert!(super::unlinked_store(&data).is_none(), "a copy whose place is gone refuses");
+    }
+    #[test]
+    fn an_incomplete_scan_grants_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a", "b", "c"] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        assert!(super::unlinked_tree(dir.path(), 3, |_, _| {}).is_some());
+        assert!(super::unlinked_tree(dir.path(), 2, |_, _| {}).is_none(), "past its budget the scan refuses");
+        assert!(super::unlinked_tree(&dir.path().join("gone"), 3, |_, _| {}).is_none(), "a Store that cannot be read refuses");
     }
     #[test]
     fn a_never_touch_path_is_refused_to_writes_and_commands_but_not_to_reads() {
@@ -1940,6 +2168,21 @@ mod tests {
         let inside_folder = root.join("legacy").to_string_lossy().into_owned();
         assert!(super::names_protected("Bash", &json!({"command": "rm -rf ."}), Some(&inside_folder), &kept), "a command run inside it");
         assert!(!super::names_protected("Bash", &json!({"command": "rm -rf legacy"}), cwd, &[]));
+        // More permissions, under the name the driver passes: the path itself, whatever holds it, and nothing beside it.
+        const ASK: &str = "item/permissions/requestApproval";
+        let grant = |at: &std::path::Path| json!({"permissions": {"fileSystem": {"write": [at.to_string_lossy()]}}});
+        assert!(refused(ASK, grant(&root.join("legacy"))));
+        assert!(refused(ASK, grant(&root.join("legacy/old.rs"))));
+        assert!(refused(ASK, grant(&root)), "the folder around it opens it too");
+        assert!(refused(ASK, grant(root.ancestors().last().unwrap())), "the whole drive");
+        assert!(refused(ASK, grant(&root.join("gone/../legacy"))), "a way round that cannot be resolved");
+        assert!(refused(
+            ASK,
+            json!({"permissions": {"fileSystem": {"entries": [{"path": {"type": "special", "value": {"kind": "root"}}, "access": "write"}]}}})
+        ));
+        assert!(!refused(ASK, grant(&root.join("src"))));
+        assert!(!refused(ASK, json!({"permissions": {"fileSystem": {"read": [inside], "write": null}}})), "reading is not touching");
+        assert!(!refused(ASK, json!({"permissions": {"network": {"enabled": true}, "fileSystem": null}})));
     }
 
     #[test]

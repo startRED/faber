@@ -3,6 +3,12 @@
 use crate::model::Image;
 use serde_json::Value;
 
+/// How the card of a server's own yes or no is named: `mcp__<server>` and this.
+pub const FORM_TOOL: &str = "__elicitation";
+/// On such a card, the tool call Codex asks to approve, when that is what the form is.
+pub const TOOL_CALL: &str = "toolCall";
+/// The most of an unknown event's payload that is kept.
+pub const NATIVE_PAYLOAD_BYTES: usize = 16 * 1024;
 /// The persisted tool preview, measured in characters.
 pub const TOOL_OUTPUT_CHARS: usize = 4000;
 /// The largest complete failed result to pass through the diagnostic masker.
@@ -110,6 +116,21 @@ mod tests {
     }
 }
 
+/// How a tool call ended. A new field goes here with a default, so the drivers that have it set it and nothing else changes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ToolResult {
+    pub id: String,
+    pub ok: bool,
+    /// The tool was refused before it ran (a declined approval), which is not a failure of the work.
+    pub declined: bool,
+    /// Exit code observed by the driver for a command process.
+    pub exit_code: Option<i32>,
+    /// The result as words.
+    pub text: String,
+    /// What it held besides words (`content::parts`); empty when it was only words.
+    pub parts: Vec<crate::content::Part>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineEvent {
     McpServers(Vec<Reported>),
@@ -177,15 +198,7 @@ pub enum EngineEvent {
     ToolDetached {
         id: String,
     },
-    ToolResult {
-        id: String,
-        ok: bool,
-        /// The tool was refused before it ran (a declined approval), which is not a failure of the work.
-        declined: bool,
-        /// Exit code observed by the driver for a command process.
-        exit_code: Option<i32>,
-        text: String,
-    },
+    ToolResult(ToolResult),
     /// A subagent finished (Claude Code's `task_notification`): `id` is the agent call that started it. It settles a
     /// helper that ran in the background, whose call returned as soon as it started.
     HelperDone {
@@ -253,6 +266,18 @@ pub enum EngineEvent {
         request_id: String,
         tool: String,
         input: Value,
+    },
+    /// Something the CLI said that Faber has no name for yet. It is logged with the conversation and shown as a plain step,
+    /// so a new feature of a CLI is seen instead of vanishing. Made with `EngineEvent::native`.
+    Native {
+        vendor: crate::model::Vendor,
+        kind: String,
+        call: Option<String>,
+        payload: Value,
+    },
+    /// The CLI no longer waits for that `Permission` (Claude Code's `control_cancel_request`): its card goes.
+    PermissionWithdrawn {
+        request_id: String,
     },
     Quota {
         window: String,
@@ -338,13 +363,25 @@ pub enum EngineEvent {
 impl EngineEvent {
     /// Whether the event is the reply's own words or work, which move it: `Some(true)` from the main thread (it also undoes a
     /// finish), `Some(false)` from a subagent's tool call or a tool's result.
+    /// An event Faber does not interpret, its payload held to `NATIVE_PAYLOAD_BYTES`.
+    pub fn native(vendor: crate::model::Vendor, kind: &str, call: Option<&str>, payload: &Value) -> EngineEvent {
+        let text = payload.to_string();
+        let payload = if text.len() <= NATIVE_PAYLOAD_BYTES {
+            payload.clone()
+        } else {
+            Value::String(text.chars().take(NATIVE_PAYLOAD_BYTES).collect())
+        };
+        let kind = kind.chars().take(80).collect();
+        EngineEvent::Native { vendor, kind, call: call.map(String::from), payload }
+    }
+
     pub fn moves_reply(&self) -> Option<bool> {
         match self {
             EngineEvent::Text(_) | EngineEvent::Thinking(_) => Some(true),
             EngineEvent::Tool { parent, .. } => Some(parent.is_none()),
             EngineEvent::ChildWords { .. }
             | EngineEvent::ToolDetached { .. }
-            | EngineEvent::ToolResult { .. }
+            | EngineEvent::ToolResult(ToolResult { .. })
             | EngineEvent::HelperDone { .. } => Some(false),
             _ => None,
         }

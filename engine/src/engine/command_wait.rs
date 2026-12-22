@@ -6,7 +6,7 @@
 //! stays in the running list ("waiting for its command to finish"), it does not count as needing the person, its lead gets
 //! no report yet, and its process is not closed under the command. When the last command ends, Claude Code wakes its agent
 //! itself (`own_turn`) and Faber's own turn is only the net under it; for a CLI that does not (Codex) Faber sends the turn.
-//! A command that never ends (a dev server) holds it for `COMMAND_LIMIT` at most; then the reply ends as it said.
+//! A server never holds it (`serves`); any other command that never ends holds it for `COMMAND_LIMIT` at most.
 //! It belongs to the reply, even when its driver retires before its commands are known to have ended. Never saved.
 
 use super::*;
@@ -49,6 +49,15 @@ impl CommandWait {
     pub(super) fn running(&self) -> bool {
         self.grace.is_none()
     }
+}
+
+/// A command that runs until someone stops it: a dev server, a preview, a watcher.
+fn serves(command: &str) -> bool {
+    let line = command.to_lowercase();
+    let words: Vec<&str> = line.split(|c: char| c.is_whitespace() || matches!(c, ':' | '"' | '\'')).collect();
+    let is = |word: &str| words.contains(&word);
+    ["dev", "serve", "server", "runserver", "http.server", "start", "preview", "watch", "--watch"].into_iter().any(is)
+        || (is("vite") && !is("build"))
 }
 
 impl Core {
@@ -109,10 +118,18 @@ impl Core {
             return;
         }
         let Some(m) = c.messages.last().filter(|m| m.id == reply_id && m.status == Some(Status::Done)) else { return };
-        // Only a reply that says work is left waits: no closing box yet, or one with `not_done` that is not blocked. A box with
-        // nothing left (a finished job, a question only the person can answer) is theirs even while a dev server runs.
+        // The reply waits when the agent said so (its closing box leaves work and is not blocked), or, with no box, for a check
+        // or a build, which ends. A box with nothing left (a finished job, a question only the person can answer) is theirs, and
+        // a server that runs until stopped never holds a reply.
         let left = |w: &WrapUp| w.summary.as_ref().is_some_and(|s| !s.not_done.trim().is_empty());
         if m.wrap_up.as_ref().is_some_and(|w| w.outcome() == Some(Outcome::Blocked) || !left(w)) {
+            return;
+        }
+        let said = m.wrap_up.is_some();
+        let helpers = self.background_wait(c).is_some_and(|w| w.agents > 0);
+        let holds =
+            self.background.running_rows(conv).any(|run| !serves(&run.command) && (said || crate::nudge::ends_by_itself(&run.command)));
+        if !helpers && !holds {
             return;
         }
         let secs = COMMAND_LIMIT * self.keep_pace;
@@ -260,6 +277,11 @@ pub(super) mod tests {
     }
 
     fn turn_ends_with_render_on(engine: &Engine, vendor: Vendor, text: &str, session: Session) -> String {
+        turn_ends_while(engine, vendor, render("render"), text, session)
+    }
+
+    /// The same turn with any background command started in it.
+    fn turn_ends_while(engine: &Engine, vendor: Vendor, started: EngineEvent, text: &str, session: Session) -> String {
         let conv = super::super::answer::tests::seed(engine, session, &[("r1", &[])]);
         engine.with_saves(false, |core| {
             let conversation = core.convs.get_mut(&conv).unwrap();
@@ -270,7 +292,7 @@ pub(super) mod tests {
             // The session runs the CLI Faber has for it, so the end of the turn keeps it.
             let cli = l.cli.clone();
             core.opts.clis.insert(vendor, cli);
-            core.handle(&conv, 1, render("render"));
+            core.handle(&conv, 1, started);
             core.handle(&conv, 1, EngineEvent::Text(text.into()));
             core.handle(&conv, 1, done());
         });
@@ -687,6 +709,29 @@ pub(super) mod tests {
         }
         assert!(needs_you(&engine, &conv), "past the limit the reply ends as its closing box said");
         assert!(row(&engine, &conv).is_none_or(|i| i.keep_wait.is_none()));
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_server_never_holds_a_reply_and_a_check_or_a_build_does() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        for (command, text, held) in [
+            ("npm run dev", WAITING, false),
+            ("python -m http.server 8000", WAITING, false),
+            ("npx vite", "The app is up.", false),
+            ("npm run dev", "The dev server is running.", false),
+            ("hyperframes render .", "The render is running.", false),
+            ("cargo test", "The tests are running.", true),
+            ("npm run build", "Building.", true),
+            ("hyperframes render .", WAITING, true),
+        ] {
+            let started =
+                EngineEvent::Background(Update::Start { id: "run".into(), command: command.into(), stoppable: true, turn_ended: false });
+            let conv = turn_ends_while(&engine, Vendor::Claude, started, text, Session::from_fn(|_| {}));
+            let waits = row(&engine, &conv).is_some_and(|i| i.keep_wait.is_some());
+            assert_eq!(waits, held, "{command} / {text}");
+        }
         engine.shutdown();
     }
 

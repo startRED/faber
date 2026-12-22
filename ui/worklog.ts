@@ -254,9 +254,9 @@ export function stepLine(groups: StepGroup[], tool: ToolUse, folder?: string): s
 
 /** A piece of work the agent handed on: a subagent of its own CLI (`Agent`, `Task`), or a helper from the other AI (`Helper`,
  * Faber's own tool, R161). */
-/** A call of the plan, the now line, the closing box (task 017) or a living view: drawn as themselves, never as a step (a
- * view's source is the AI's code, never shown). */
-export const isProgressCall = (tool: ToolUse): boolean => ['Plan', 'Status', 'WrapUp', 'FaberView'].includes(tool.name);
+/** A call of the plan, the now line, the closing box (task 017) or a view: drawn as themselves, never as a step (a view's
+ * source is the AI's code, never shown; `FaberView` is the view tool of older conversations). */
+export const isProgressCall = (tool: ToolUse): boolean => ['Plan', 'Status', 'WrapUp', 'ShowView', 'ViewGuide', 'FaberView'].includes(tool.name);
 
 export const isAgentCall = (tool: ToolUse): boolean => SUBAGENT.has(tool.name) || tool.name === 'Helper' || tool.name === 'Review';
 

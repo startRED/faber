@@ -127,7 +127,9 @@ async fn handshake(wire: &mut Wire, recording: &[(String, Value)], resume: Optio
     support::emit(&mut wire.1, response(recording, 1)).await;
     let open = support::expect_method(&mut wire.0, if resume.is_some() { "session/resume" } else { "session/new" }).await;
     assert_eq!(open["params"]["sessionId"].as_str(), resume);
-    assert_eq!(open["params"]["mcpServers"], json!([]));
+    // Faber's own local server alone, for the drawing tools.
+    let servers = open["params"]["mcpServers"].as_array().unwrap();
+    assert!(servers.len() == 1 && servers[0]["args"][0] == "--faber-conversation-mcp", "{servers:?}");
     let mut opened = opened;
     opened["id"] = open["id"].clone();
     support::emit(&mut wire.1, opened).await;
@@ -586,6 +588,7 @@ async fn agy_tools_offered_in_full_access_only() {
             command: "C:/node/node.exe".into(),
             args: vec!["run.js".into()],
             env: [("NO_STATS".to_string(), "1".to_string())].into(),
+            remote: None,
         };
         let options = faber_engine::agy::session::AgyOptions {
             bin: "fake-agy".into(),
@@ -599,6 +602,7 @@ async fn agy_tools_offered_in_full_access_only() {
             leads: false,
             persona: None,
             skills_off: Vec::new(),
+            own_config: false,
             spawn,
         };
         let session = faber_engine::agy::session::start(options, &[server], Arc::new(|_| {})).unwrap();

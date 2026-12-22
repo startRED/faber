@@ -38,7 +38,7 @@ fn check(provider: &str, version: &str, recording: &str, required: &[&str]) -> R
                 EngineEvent::Started { session_id, model } if !session_id.is_empty() && !model.is_empty() => "started",
                 EngineEvent::Text(text) if !text.is_empty() => "text",
                 EngineEvent::Tool { id, name, .. } if !id.is_empty() && !name.is_empty() => "tool",
-                EngineEvent::ToolResult { id, .. } if !id.is_empty() => "tool_result",
+                EngineEvent::ToolResult(faber_engine::events::ToolResult { id, .. }) if !id.is_empty() => "tool_result",
                 EngineEvent::Permission { request_id, tool, .. } if !request_id.is_empty() && !tool.is_empty() => "permission",
                 EngineEvent::Done { ok: true, .. } => "done",
                 EngineEvent::Error { message, .. } => return Err(message),

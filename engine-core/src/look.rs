@@ -248,34 +248,7 @@ mod tests {
     }
 
     fn tool(name: &str, input: Value, ok: Option<bool>) -> ToolUse {
-        ToolUse {
-            id: format!("t{name}{input}"),
-            name: name.into(),
-            input,
-            ok,
-            output: None,
-            verify_checks: None,
-            failure_tail: None,
-            exit_code: None,
-            declined: false,
-            interrupted: false,
-            parent: None,
-            sign: None,
-            facts: None,
-            told: vec![],
-            team: None,
-            runs_on: None,
-            words: vec![],
-            words_cut: false,
-            words_chars: None,
-            at: None,
-            transcript: None,
-            detail: None,
-            change: None,
-            check: false,
-            started: None,
-            ended: None,
-        }
+        ToolUse { id: format!("t{name}{input}"), name: name.into(), input, ok, told: vec![], words: vec![], ..Default::default() }
     }
 
     fn bash(command: &str, ok: bool) -> ToolUse {

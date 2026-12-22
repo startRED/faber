@@ -22,6 +22,7 @@ pub mod project_memory;
 pub mod project_rules;
 mod prompt_history;
 pub mod recents;
+mod records;
 pub mod search;
 pub mod storage;
 pub mod store;

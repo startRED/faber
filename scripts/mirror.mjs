@@ -18,6 +18,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readConversation } from './conversation-file.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const EXE = process.platform === 'win32' ? '.exe' : '';
@@ -85,20 +86,15 @@ export function stageCopy(from, to) {
   let copied = 0;
   for (const rel of ['settings.json', 'projects.json', ...listNames(join(from, 'conversations')).map((n) => `conversations/${n}`)]) {
     if (!copyAllowed(rel)) continue;
-    let text;
+    const id = /^conversations\/(.+)\.json$/.exec(rel)?.[1];
+    let value;
     try {
-      text = readFileSync(join(from, rel), 'utf8');
+      value = id ? readConversation(join(from, 'conversations'), id) : JSON.parse(readFileSync(join(from, rel), 'utf8'));
     } catch (error) {
-      if (error.code === 'ENOENT') continue;
+      if (error.code === 'ENOENT' || error instanceof SyntaxError) continue; // Gone, or a record the app could not read either.
       throw error;
     }
     mkdirSync(dirname(join(to, rel)), { recursive: true });
-    let value;
-    try {
-      value = JSON.parse(text);
-    } catch {
-      continue; // A record the app could not read either.
-    }
     writeFileSync(join(to, rel), JSON.stringify(Array.isArray(value) ? value : cleanCopied(rel, value)));
     copied++;
   }

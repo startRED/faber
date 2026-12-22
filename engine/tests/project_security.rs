@@ -907,7 +907,7 @@ fn m6_sandbox_failures_are_intended_and_writable_roots_must_not_expand_into_user
     );
     assert!(
         error.iter().any(
-            |e| matches!(e, faber_engine::events::EngineEvent::ToolResult { ok: false, text, .. } if text.contains("Permission denied"))
+            |e| matches!(e, faber_engine::events::EngineEvent::ToolResult(faber_engine::events::ToolResult { ok: false, text, .. }) if text.contains("Permission denied"))
         )
     );
 }
@@ -1105,7 +1105,8 @@ fn r121_full_access_does_not_scrub_the_environment_so_git_and_the_github_cli_can
         assert_eq!(isolated["env"]["GH_TOKEN"], "");
         let full = claude_args(&launch(area, Permissions::FullAccess));
         let config = settings(&full);
-        assert!(config.get("env").is_none() && config.get("sandbox").is_none(), "no env override, no sandbox block");
+        let only_the_scheduler = json!({"CLAUDE_CODE_DISABLE_CRON":"1"});
+        assert!(config["env"] == only_the_scheduler && config.get("sandbox").is_none(), "nothing scrubbed, no sandbox block");
         assert!(config["permissions"].get("ask").is_none(), "no ask rules");
         assert!(!full.iter().any(|a| a.contains("GIT_ALLOW_PROTOCOL") || a.contains("GH_TOKEN") || a.contains("sandbox")));
     }
@@ -1349,7 +1350,10 @@ fn an_agent_can_never_change_fabers_approval_records() {
     let rules = tool_deny(&none);
     assert!(rules.contains(&"Edit(//**/decisions-kept.json)".to_string()), "{rules:?}");
     assert!(rules.contains(&"Edit(//**/faber-trust/**)".to_string()), "{rules:?}");
-    assert!(!rules.iter().any(|r| r.starts_with("Read(") && (r.contains("decisions-kept") || r.contains("faber-trust"))));
+    // The one folder under it that holds keys, the person's own MCP servers, is closed to reads as well.
+    let closed: Vec<_> =
+        rules.iter().filter(|r| r.starts_with("Read(") && (r.contains("decisions-kept") || r.contains("faber-trust"))).collect();
+    assert_eq!(closed, ["Read(//**/faber-trust/own-mcp/**)"]);
     let data = "C:/Users/me/AppData/Roaming/Faber";
     let attempts = [
         // Claude's Write and Edit tools.

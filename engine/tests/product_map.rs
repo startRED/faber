@@ -34,6 +34,7 @@ fn settings_keys() -> Vec<String> {
         resume_interrupted: Some(true),
         autostart: Some(true),
         stronger_when_stuck: Some(true),
+        automations_off: Some(Vec::new()),
         web_search: Some(Default::default()),
         reasoning_summary: Some(Default::default()),
         reply_style: Some(Default::default()),

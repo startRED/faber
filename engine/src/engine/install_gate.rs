@@ -153,6 +153,7 @@ mod tests {
                 choice: conv.choice.clone().unwrap(),
                 at: now(),
                 sending: false,
+                held: false,
                 wake: None,
             });
             c.try_save(&id).unwrap();
@@ -259,6 +260,7 @@ mod tests {
             choice: crate::router::Choice { vendor: "auto".into(), model: None, effort: None },
             at: now(),
             sending: false,
+            held: false,
             wake: None,
         };
         let (waiting, going) = e.with(|core| {

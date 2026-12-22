@@ -213,17 +213,55 @@ pub struct Delivery {
     /// The project's own skills this session may get and the ones it is told to skip (`crate::project_skills`), read on
     /// the launch worker. `None` outside Projects.
     pub project_skills: Option<std::sync::Arc<crate::project_skills::Session>>,
+    /// The project's written instructions as one file (`crate::project_instructions`), for Claude Code while the project's own
+    /// sources stay out; read on the launch worker with the skills.
+    pub project_instructions: Option<PathBuf>,
+    /// Codex may load the folder's `.codex` and Antigravity run what its `.agents` holds: there is none, or the person
+    /// trusted it. False until a launch checked it (`crate::project_settings`).
+    pub own_config: bool,
+    /// The project's `AGENTS.md` files as text, which Codex does not read while `own_config` is false.
+    pub codex_instructions: Option<String>,
+    /// The person's own servers for this launch, apart from the catalog's: nothing here is checked against a digest.
+    pub own: crate::own_launch::Session,
 }
 
-/// One server as both CLIs start it: Node, the package's script and Faber's arguments, and the environment Faber sets.
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl Delivery {
+    /// Every server this launch starts: the catalog's, then the person's own.
+    pub fn launches(&self) -> impl Iterator<Item = &Launch> {
+        self.servers.iter().chain(&self.own.servers)
+    }
+}
+
+/// One server as the CLIs start it: a program, its arguments and its environment, or a web address (`remote`). A catalog
+/// server is Node with the package's script.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Launch {
-    /// The name both CLIs list it under, `faber-<id>`: never the name of a server the person set up, so neither merges into
-    /// the other.
+    /// The name the CLIs list it under, `faber-<id>` or `own-<name>`: never the name of a server set up in a CLI, so neither
+    /// merges into the other.
     pub name: String,
     pub command: PathBuf,
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
+    pub remote: Option<Remote>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Remote {
+    pub url: String,
+    pub headers: BTreeMap<String, String>,
+}
+
+/// The values of `env` and `headers` may be keys of the person's: no log or error message gets them.
+impl std::fmt::Debug for Launch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Launch")
+            .field("name", &self.name)
+            .field("command", &self.command)
+            .field("args", &self.args)
+            .field("env", &self.env.keys().collect::<Vec<_>>())
+            .field("remote", &self.remote.as_ref().map(|remote| &remote.url))
+            .finish()
+    }
 }
 
 /// Faber's tool store: `<data>/tools/plugin/skills/<id>/` with the plugin's manifest beside them, `<data>/tools/servers/<id>/`,
@@ -514,7 +552,13 @@ impl Store {
             .filter_map(|(i, s)| {
                 let script = s.entry.split('/').fold(self.dir(i), |path, part| path.join(part));
                 let args = std::iter::once(script.to_string_lossy().into_owned()).chain(s.args.iter().cloned());
-                Some(Launch { name: format!("faber-{}", i.id), command: node.clone()?, args: args.collect(), env: s.env.clone() })
+                Some(Launch {
+                    name: format!("faber-{}", i.id),
+                    command: node.clone()?,
+                    args: args.collect(),
+                    env: s.env.clone(),
+                    remote: None,
+                })
             })
             .collect();
         if !skill && servers.is_empty() {
@@ -534,6 +578,10 @@ impl Store {
             prepared: None,
             guide: Default::default(),
             project_skills: None,
+            project_instructions: None,
+            own_config: false,
+            codex_instructions: None,
+            own: Default::default(),
         }
     }
 
@@ -2144,6 +2192,7 @@ mod tests {
                 command: "C:/node.exe".into(),
                 args: vec![dir.join("bin").join("run.js").to_string_lossy().into_owned(), "--headless".into()],
                 env: [("NO_STATS".to_string(), "1".to_string())].into(),
+                remote: None,
             }]
         );
         assert_eq!(server_item().archive_url(), "https://registry.npmjs.org/measure/-/measure-1.0.0.tgz");

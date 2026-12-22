@@ -7,7 +7,7 @@ mod test_runs;
 use crate::events::{Capabilities, Delivery, EngineEvent, QuietSearchInterrupt, Session, SessionCommand, UserTurn, failure_reason};
 pub use crate::model::ClaudeFlags;
 use crate::model::{Area, Permissions, Tuning, Vendor, WebSearch};
-use crate::persona::{PersonaInput, persona};
+use crate::persona::{PersonaInput, persona_with};
 use crate::proc::{self, Spawner};
 use crate::router::{EFFORT, default_model};
 use crate::signals::claude_signals;
@@ -73,7 +73,13 @@ fn mcp_tools(launch: &ClaudeLaunch) -> crate::helper::Tools {
         map: launch.verify,
         progress: launch.progress,
         faber: launch.faber,
+        views: draws(launch),
     }
+}
+
+/// The person's own agent draws with `show_view`.
+fn draws(launch: &ClaudeLaunch) -> bool {
+    crate::show_view::offered(launch.instructions.is_some(), launch.helper)
 }
 
 /// The subagents' models of a project's own agent; no other session sets them.
@@ -164,11 +170,13 @@ pub fn tool_deny(var: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
 }
 
 /// Faber's approval records may be read but never changed (`permissions::FABER_RECORDS`); an Edit rule covers Write too.
+/// The person's own MCP servers are under them and may not be read either: they hold keys.
 fn record_rules() -> Vec<String> {
     let [kept, trust, storage] = crate::permissions::FABER_RECORDS;
     [format!("Edit(//**/{kept})"), format!("Edit(//**/{trust}/**)"), format!("Edit(//**/{storage})"), format!("Write(//**/{storage})")]
         .into_iter()
         .chain(crate::permissions::ENGINE_NOTES.map(|name| format!("Edit(//**/{name})")))
+        .chain([format!("Read(//**/{}/**)", crate::own_servers::FOLDER)])
         .collect()
 }
 
@@ -282,6 +290,13 @@ pub fn autocompact_tokens(model: &str) -> Option<u64> {
         .map(|(_, tokens)| tokens)
 }
 
+/// Which settings files a session of the person's loads. A project's own bring its commands, skills and agents, and with them
+/// whatever its settings run: a headless run skips Claude Code's trust prompt, so the engine asks for that trust itself and
+/// until then only the person's own load (R598), with the project's written instructions as text.
+fn setting_sources(launch: &ClaudeLaunch) -> &'static str {
+    if launch.area == Area::Project && launch.tuning.project_settings { "user,project,local" } else { "user" }
+}
+
 /// Arguments for one long-lived Claude Code process that takes many turns over stdin.
 /// Every guarded mode names its permission mode (Ask: `default`, ask before file changes and commands that are not plain
 /// reading; Accept edits: `acceptEdits`; Plan: `plan`; Auto: `auto`, or accept edits when the CLI does not list it), so neither
@@ -311,11 +326,8 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
     let aside = launch.helper == crate::helper::Helper::Aside;
     // The caller verifies the used folders once, immediately before this launch.
     let tools = &launch.tools;
-    let servers: Vec<_> = tools
-        .servers
-        .iter()
-        .filter(|s| offers_servers(launch.area, launch.permissions) && !tools.disabled_servers.contains(&s.name))
-        .collect();
+    let servers: Vec<_> =
+        tools.launches().filter(|s| offers_servers(launch.area, launch.permissions) && !tools.disabled_servers.contains(&s.name)).collect();
     if aside {
         // A quick question on the side (R250): only reads in the working folder, none of the person's integrations, and no
         // history: a fork of the conversation's session leaves that session as it was. Every read asks, so the driver checks it with
@@ -429,10 +441,8 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
             // bypassPermissions, so the few it keeps (`full_access_deny`) hold for the file tools.
             Permissions::FullAccess => {
                 args.extend(["--permission-mode".into(), "bypassPermissions".into()]);
-                // The person's own settings, hooks and servers stay on; a folder's `.claude/settings*.json` does not load
-                // (R598). A headless run skips Claude Code's trust prompt, so a cloned repo's hook would otherwise run on
-                // the first message, before the model reads anything.
-                args.extend(["--setting-sources".into(), "user".into()]);
+                // The person's own settings, hooks and servers stay on; the project's load as `setting_sources` says.
+                args.extend(["--setting-sources".into(), setting_sources(launch).into()]);
                 settings["permissions"] = json!({ "deny": with_own(full_access_deny(&env)) });
                 if !servers.is_empty() {
                     // Scope the process-wide allowlist to catalog sessions; inline settings beat user env overrides.
@@ -451,10 +461,20 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
                     // Custom native agents can have their own permission mode.
                     rules.extend(["Agent", "Task", "TeamCreate", "Workflow"].map(String::from));
                 }
-                settings["permissions"] = json!({ "deny": rules, "ask": ["Bash", "PowerShell"] });
+                let mut asks: Vec<String> = ["Bash", "PowerShell"].map(String::from).to_vec();
+                if launch.tuning.project_settings {
+                    // The CLI reads these again while it runs, so a skill the AI wrote could allow itself tools: the person sees
+                    // each such edit, whatever the mode allows. Another copy's files were never trusted.
+                    asks.extend(
+                        ["Edit(//**/.claude/**)", "Write(//**/.claude/**)", "Edit(//**/.mcp.json)", "Write(//**/.mcp.json)"]
+                            .map(String::from),
+                    );
+                    rules.push("EnterWorktree".into());
+                }
+                settings["permissions"] = json!({ "deny": rules, "ask": asks });
                 settings["sandbox"] = json!({ "autoAllowBashIfSandboxed": false });
-                // A sandboxed script must not plant project settings, hooks or servers for the next host launch.
-                args.extend(["--setting-sources".into(), "user".into()]);
+                // A settings file a sandboxed script plants is asked about before the next launch loads it.
+                args.extend(["--setting-sources".into(), setting_sources(launch).into()]);
                 if launch.area == Area::Project {
                     args.push("--strict-mcp-config".into());
                 }
@@ -476,6 +496,11 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         if hooks_off {
             settings["disableAllHooks"] = true.into();
         }
+        // A folder's `.claude/scheduled_tasks.json` starts requests by itself, whatever the setting sources say: with those out,
+        // so is the scheduler. It comes back with them, when the person trusted the file (`crate::project_settings`).
+        if setting_sources(launch) == "user" {
+            settings["env"]["CLAUDE_CODE_DISABLE_CRON"] = "1".into();
+        }
         // The documented default model of every subagent the session starts without naming one (general-purpose and the
         // person's own agents); the reading one is replaced below. Not forced: a model the agent names on its call still wins.
         if let Some(team) = subagents_of(launch) {
@@ -489,7 +514,8 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
     if launch.instructions.is_none() && !aside {
         let mut words = String::new();
         if !launch.tuning.bench_persona_off {
-            words = persona(&PersonaInput { name: launch.user_name.as_deref(), tuning: &launch.tuning, research: launch.research });
+            let input = PersonaInput { name: launch.user_name.as_deref(), tuning: &launch.tuning, research: launch.research };
+            words = persona_with(&input, draws(launch));
             if launch.area == Area::Project {
                 let helps = matches!(launch.helper, crate::helper::Helper::Is | crate::helper::Helper::Reviewer);
                 words.push_str(&crate::persona::project_details(&launch.tuning, launch.verify, helps));
@@ -501,7 +527,6 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
                     words.push_str(crate::helper::HELPERS);
                 }
                 if launch.progress {
-                    words.push_str(crate::persona::LIVING_VIEWS);
                     words.push_str(crate::persona::BIGGER_OFFER);
                 }
                 if launch.progress && launch.tuning.assumptions {
@@ -520,6 +545,19 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         {
             words.push_str(card);
         }
+        // The project's written instructions, while its own sources stay out: with them the CLI reads the files itself.
+        if let Some(rules) = &tools.project_instructions
+            && launch.area == Area::Project
+            && launch.permissions != Permissions::Isolated
+            && setting_sources(launch) == "user"
+        {
+            // The two flags together need 2.1.283; `--autocompact` came later, so a CLI that lists it takes both.
+            if launch.flags.autocompact {
+                args.extend(["--append-system-prompt-file".into(), rules.to_string_lossy().into_owned()]);
+            } else {
+                words.push_str("\n\nBefore working, read the project's own instructions: CLAUDE.md, or AGENTS.md without one.");
+            }
+        }
         // Catalog context travels in the current user turn: resumed CLIs can retain the original system prompt.
         if !words.is_empty() {
             args.extend(["--append-system-prompt".into(), words]);
@@ -531,7 +569,10 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
                 serde_json::from_str(if mcp_tools(launch).any() { crate::helper::CLAUDE_MCP_CONFIG } else { r#"{"mcpServers":{}}"# })
                     .unwrap_or_default();
             for s in servers {
-                config["mcpServers"][&s.name] = json!({ "type": "stdio", "command": s.command, "args": s.args, "env": s.env });
+                config["mcpServers"][&s.name] = match &s.remote {
+                    Some(remote) => json!({ "type": "http", "url": remote.url, "headers": remote.headers }),
+                    None => json!({ "type": "stdio", "command": s.command, "args": s.args, "env": s.env }),
+                };
             }
             args.extend(["--mcp-config".into(), config.to_string()]);
         } else if mcp_tools(launch).any() {
@@ -651,8 +692,35 @@ pub fn parse_claude_message(msg: &Value) -> Vec<EngineEvent> {
                 _ => vec![EngineEvent::Error { message: "Claude Code started without a session id.".into(), fatal: false }],
             };
             if let Some(names) = msg["slash_commands"].as_array() {
-                // Other built-ins change Faber's controls, need the terminal, manage the CLI or can spend money.
-                const ALLOWED: &[&str] = &["compact", "context", "init", "review", "security-review", "recap", "insights"];
+                // Skills are always offered. A built-in is offered unless it needs a terminal (the CLI names those) or is one
+                // of the few that would change what Faber controls, manage the CLI or spend money, so a new built-in or a
+                // plugin's command appears by itself.
+                const DENIED: &[&str] = &[
+                    "agents",
+                    "auto-mode-setup",
+                    "autocompact",
+                    "clear",
+                    "color",
+                    "config",
+                    "design-consent",
+                    "design-revoke",
+                    "doctor",
+                    "effort",
+                    "extra-usage",
+                    "fast",
+                    "focus",
+                    "heapdump",
+                    "import",
+                    "mcp",
+                    "model",
+                    "output-style",
+                    "reload-plugins",
+                    "reload-skills",
+                    "rename",
+                    "ultrareview",
+                    "usage-credits",
+                    "workflow-launch-exec",
+                ];
                 let skills = msg["skills"].as_array();
                 let terminal = msg["terminal_slash_commands"].as_array();
                 let commands = names
@@ -661,7 +729,7 @@ pub fn parse_claude_message(msg: &Value) -> Vec<EngineEvent> {
                         let name = name.as_str()?;
                         let skill = skills.is_some_and(|skills| skills.iter().any(|s| s == name));
                         (!name.starts_with('_')
-                            && (skill || (ALLOWED.contains(&name) && !terminal.is_some_and(|t| t.iter().any(|s| s == name)))))
+                            && (skill || (!DENIED.contains(&name) && !terminal.is_some_and(|t| t.iter().any(|s| s == name)))))
                         .then(|| crate::model::Command { name: name.into(), skill, note: None })
                     })
                     .collect();
@@ -718,7 +786,13 @@ pub fn parse_claude_message(msg: &Value) -> Vec<EngineEvent> {
                     .filter(|c| c["type"] == "text" && c["text"].as_str().is_some_and(|t| !t.trim().is_empty()))
                     .map(|c| EngineEvent::ChildWords { parent: parent.clone(), text: s(&c["text"]) })
             });
+            // A block of a kind Faber has no name for, such as a tool the model's server ran.
+            let unknown = items(&msg["message"]["content"]).filter_map(|c| {
+                let kind = c["type"].as_str().filter(|kind| !["text", "thinking", "redacted_thinking", "tool_use"].contains(kind))?;
+                Some(EngineEvent::native(Vendor::Claude, &format!("assistant/{kind}"), c["id"].as_str(), c))
+            });
             words
+                .chain(unknown)
                 .chain(context)
                 .chain(items(&msg["message"]["content"]).filter(|c| c["type"] == "tool_use").map(|c| {
                     let name = c["name"].as_str().and_then(crate::helper::tool_label).map_or_else(|| s(&c["name"]), str::to_owned);
@@ -734,13 +808,14 @@ pub fn parse_claude_message(msg: &Value) -> Vec<EngineEvent> {
             .filter(|c| c["type"] == "tool_result")
             .map(|c| {
                 let (ok, text) = (c["is_error"] != true, block_text(&c["content"]));
-                EngineEvent::ToolResult {
+                EngineEvent::ToolResult(crate::events::ToolResult {
                     id: s(&c["tool_use_id"]),
                     ok,
                     declined: !ok && DECLINED.iter().any(|d| text.starts_with(d)),
-                    exit_code: None,
                     text,
-                }
+                    parts: crate::content::parts(&c["content"], crate::content::Part::json(&msg["tool_use_result"]["structuredContent"])),
+                    ..Default::default()
+                })
             })
             .collect(),
         "system" if msg["subtype"] == "task_notification" && msg["tool_use_id"].is_string() => {
@@ -758,9 +833,45 @@ pub fn parse_claude_message(msg: &Value) -> Vec<EngineEvent> {
             windows.chain(Some(claude_signals(msg)).filter(|s| !s.is_empty()).map(EngineEvent::Signals)).collect()
         }
         "result" => result_events(msg),
-        _ => vec![],
+        kind => {
+            let kind = match msg["subtype"].as_str() {
+                Some(subtype) => format!("{kind}/{subtype}"),
+                None => kind.to_string(),
+            };
+            if QUIET.contains(&kind.as_str()) {
+                return vec![];
+            }
+            vec![EngineEvent::native(Vendor::Claude, &kind, None, msg)]
+        }
     }
 }
+
+/// What Claude Code says that is no news to the person: status pings, counters and bookkeeping Faber reads elsewhere.
+const QUIET: &[&str] = &[
+    "control_request",
+    "control_response",
+    "keep_alive",
+    "auth_status",
+    "prompt_suggestion",
+    "tool_progress",
+    "tool_use_summary",
+    "system/api_retry",
+    "system/background_tasks_changed",
+    "system/commands_changed",
+    "system/files_persisted",
+    "system/hook_progress",
+    "system/hook_response",
+    "system/hook_started",
+    "system/post_turn_summary",
+    "system/session_state_changed",
+    "system/status",
+    "system/task_notification",
+    "system/task_progress",
+    "system/task_started",
+    "system/task_summary",
+    "system/task_updated",
+    "system/thinking_tokens",
+];
 
 /// A finished turn. `usage` describes the main response only, while `modelUsage` adds the sub-model work of the same turn
 /// (web fetches and the like), so a turn whose `modelUsage` prompt is larger is marked incomplete; its cost stays valid.
@@ -954,6 +1065,47 @@ pub fn start_claude_in_copy(
     Ok(start_configured(opts, on_event, args, copy))
 }
 
+/// A launch's `--mcp-config` file, removed with the session.
+struct ConfigFile(PathBuf);
+
+impl Drop for ConfigFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The values of the person's own servers never go on a command line, which other programs can read: their config goes in
+/// a file of its own. Should that file not be written, the session starts without them.
+fn private_config(mut args: Vec<String>, own: &crate::own_launch::Session) -> (Vec<String>, Option<ConfigFile>) {
+    if own.servers.is_empty() {
+        return (args, None);
+    }
+    let Some(at) = args.windows(2).position(|a| a[0] == "--mcp-config").map(|at| at + 1) else { return (args, None) };
+    let Ok(mut config) = serde_json::from_str::<Value>(&args[at]) else { return (args, None) };
+    let Some(servers) = config["mcpServers"].as_object_mut() else { return (args, None) };
+    if !own.servers.iter().any(|server| servers.contains_key(&server.name)) {
+        return (args, None);
+    }
+    let folder = own.folder.join("launch");
+    let file = ConfigFile(folder.join(format!("{}.json", uuid::Uuid::new_v4())));
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    let written = std::fs::create_dir_all(&folder)
+        .and_then(|()| open.open(&file.0))
+        .and_then(|mut opened| std::io::Write::write_all(&mut opened, args[at].as_bytes()));
+    if written.is_ok() {
+        args[at] = file.0.to_string_lossy().into_owned();
+        return (args, Some(file));
+    }
+    for server in &own.servers {
+        servers.remove(&server.name);
+    }
+    args[at] = config.to_string();
+    (args, None)
+}
+
 /// What this start passed of the parts the update sentinels read (`crate::sentinels`): the guide as a plugin and Faber's own
 /// tool server. Read from the arguments themselves, so a fork or an aside judges what it really got.
 fn start_asked(args: &[String], guide: &crate::guide::Guide) -> (bool, bool) {
@@ -970,6 +1122,8 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     // Read once from the first start report of this process; later turns repeat it and are not read again.
     let mut asked = Some(start_asked(&args, &opts.launch.tools.guide));
+    // After `start_asked`, which reads the config's words; the file lives as long as the driver below.
+    let (args, config_file) = private_config(args, &opts.launch.tools.own);
     // The process starts right away, so a warmed-up session is already booting while the user types.
     // A denial in the result only means "nobody could answer" when the CLI ran with no prompts; with the host answering, a denial is
     // the person's own refusal (or the engine's), which is no request to keep.
@@ -977,6 +1131,7 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
     let started = (opts.spawn)(&opts.bin, &args, &opts.cwd);
     let tree = started.as_ref().ok().and_then(|p| p.contained.as_ref()).and_then(proc::Containment::owned_tree);
     tokio::spawn(async move {
+        let _config_file = config_file;
         let mut p = match started {
             Ok(p) => p,
             Err(err) => {
@@ -1292,13 +1447,30 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                                 }
                                 continue;
                             }
+                            // A request Faber has no answer for is refused in the CLI's own shape: silence would leave it waiting.
+                            if msg["type"] == "control_request" && msg["request"]["subtype"] != "can_use_tool" {
+                                let why = format!("Faber does not handle {} yet.", msg["request"]["subtype"].as_str().unwrap_or("this request"));
+                                let _ = write_checked!(&json!({ "type": "control_response",
+                                    "response": { "subtype": "error", "request_id": msg["request_id"], "error": why } }));
+                                continue;
+                            }
+                            // The CLI withdrew a request of its own: its card goes, and no answer is owed.
+                            if msg["type"] == "control_cancel_request" {
+                                let id = s(&msg["request_id"]);
+                                preparing.remove(&id);
+                                helpers.retain(|_, (request, _)| *request != id);
+                                if pending.remove(&id).is_some() {
+                                    on_event(EngineEvent::PermissionWithdrawn { request_id: id });
+                                }
+                                continue;
+                            }
                             if msg["type"] == "system" && msg["subtype"] == "init" && let Some((guide, tools)) = asked.take() {
                                 on_event(EngineEvent::StartReport(Box::new(crate::sentinels::Seen::claude(&msg, guide, tools))));
                             }
                             for mut event in parse_claude_message(&msg) {
                                 if search_stop.as_ref().is_some_and(|(_, request, _)| match &event {
                                     EngineEvent::Tool { id, .. } => id != &request.tool,
-                                    EngineEvent::ToolResult { id, ok: true, .. } => id == &request.tool,
+                                    EngineEvent::ToolResult(crate::events::ToolResult { id, ok: true, .. }) => id == &request.tool,
                                     EngineEvent::Text(_) | EngineEvent::Thinking(_) => true,
                                     _ => false,
                                 }) {
@@ -1356,6 +1528,7 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                                         || (tool == crate::sibling::CLAUDE_NAME && opts.launch.conversations)
                                         || ((tool == crate::verify::CLAUDE_NAME || tool == crate::map::CLAUDE_NAME) && opts.launch.verify)
                                         || ((crate::progress::claude_tool(tool).is_some() || crate::toolbox::claude_tool(tool).is_some()) && opts.launch.progress)
+                                        || (mcp_tools(&opts.launch).views && tool.strip_prefix("mcp__faber__").and_then(crate::show_view::tool_of).is_some())
                                         // Faber's commands keep their own reach in the host (R499), whatever the mode.
                                         || (tool == crate::faber_tool::CLAUDE_NAME && opts.launch.faber)
                                     {
@@ -1703,6 +1876,67 @@ mod allow_tests {
             faber: false,
             tools: Default::default(),
         }
+    }
+
+    #[test]
+    fn every_driver_gets_the_persons_own_servers_in_the_form_it_takes() {
+        use crate::tools::{Launch, Remote};
+        let program = Launch {
+            name: "own-files".into(),
+            command: "node".into(),
+            args: vec!["server.js".into(), "a b & c".into()],
+            env: [("TOKEN".into(), "t".into())].into(),
+            remote: None,
+        };
+        let web = Launch {
+            name: "own-docs".into(),
+            command: Default::default(),
+            args: vec![],
+            env: Default::default(),
+            remote: Some(Remote { url: "https://example.com/mcp".into(), headers: [("X-Key".into(), "k".into())].into() }),
+        };
+        let mut launch = project_launch();
+        launch.tools.own.servers = vec![program.clone(), web.clone()];
+        let config = |launch: &ClaudeLaunch| {
+            claude_args(launch).windows(2).find(|a| a[0] == "--mcp-config").map(|a| serde_json::from_str::<Value>(&a[1]).unwrap())
+        };
+        assert!(!claude_args(&launch).iter().any(|a| a.contains("own-docs")), "no server outside Full access");
+        launch.permissions = Permissions::FullAccess;
+        let servers = config(&launch).unwrap()["mcpServers"].take();
+        assert_eq!(servers["own-files"], json!({"type":"stdio","command":"node","args":["server.js","a b & c"],"env":{"TOKEN":"t"}}));
+        assert_eq!(servers["own-docs"], json!({"type":"http","url":"https://example.com/mcp","headers":{"X-Key":"k"}}));
+
+        let mut params = json!({"config":{}});
+        crate::codex::add_servers(&mut params, launch.tools.launches());
+        assert_eq!(params["config"]["mcp_servers.own-files"]["args"], json!(["server.js", "a b & c"]));
+        assert_eq!(
+            params["config"]["mcp_servers.own-docs"],
+            json!({"url":"https://example.com/mcp","http_headers":{"X-Key":"k"},"enabled":true})
+        );
+
+        // With values in it the config goes in a file, never on the command line, and the file leaves with the session.
+        let data = tempfile::tempdir().unwrap();
+        launch.tools.own.folder = data.path().into();
+        let plain = claude_args(&launch);
+        let (args, file) = private_config(plain.clone(), &launch.tools.own);
+        assert!(!args.iter().any(|a| a.contains("own-docs") || a.contains("\"TOKEN\"")), "{args:?}");
+        let path = PathBuf::from(&args[args.iter().position(|a| a == "--mcp-config").unwrap() + 1]);
+        assert!(path.starts_with(data.path().join("launch")));
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(written["mcpServers"]["own-files"]["env"]["TOKEN"], "t");
+        drop(file);
+        assert!(!path.exists());
+        launch.tools.own.folder = data.path().join("taken");
+        std::fs::write(&launch.tools.own.folder, "a file where the folder should be").unwrap();
+        let (args, file) = private_config(plain, &launch.tools.own);
+        assert!(file.is_none() && !args.iter().any(|a| a.contains("own-docs")), "left out rather than shown");
+        for rules in [full_access_deny(&|_| None), tool_deny(&|_| None)] {
+            assert!(rules.contains(&"Read(//**/faber-trust/own-mcp/**)".to_string()));
+        }
+
+        let open = crate::agy::session_new(1, "C:/p", &[program, web]);
+        assert_eq!(open["params"]["mcpServers"].as_array().unwrap().len(), 1, "Antigravity gets programs only");
+        assert_eq!(open["params"]["mcpServers"][0]["name"], "own-files");
     }
 
     #[test]

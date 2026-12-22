@@ -175,8 +175,7 @@ async fn claude_code_reads_the_limits_and_searches_the_catalog_in_any_permission
 async fn claude_code_in_chat_is_not_offered_the_limits_or_the_catalog() {
     let (app, mut pipe, _dir, _folder) = claude_agent(Area::Chat).await;
     let list = claude_list(&mut pipe, "list").await;
-    assert!(names(&list).is_empty(), "{list}");
-    assert_eq!(list["error"]["code"], -32601, "{list}");
+    assert_eq!(names(&list), ["show_view", "view_guide"], "{list}");
     app.shutdown();
 }
 

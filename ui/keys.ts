@@ -53,6 +53,7 @@ export const SHORTCUTS = {
   sheet: { group: 'anywhere', label: 'keys.title', caps: ['?'] },
   close: { group: 'anywhere', label: 'keys.close', caps: ['esc'] },
   send: { group: 'message', label: 'keys.send', caps: ['enter'] },
+  stop: { group: 'message', label: 'keys.stop', caps: ['esc'] },
   line: { group: 'message', label: 'keys.line', caps: ['shift', 'enter'] },
   earlier: { group: 'message', label: 'keys.earlier', caps: ['up'], also: ['down'] },
   pick: { group: 'message', label: 'keys.pick', caps: ['tab'], also: ['enter'] },

@@ -207,7 +207,7 @@ impl Engine {
         self.with(|c| {
             let m = c
                 .load(id)
-                .and_then(|conv| conv.messages.iter_mut().find(|m| m.id == turn_id))
+                .and_then(|conv| conv.messages.find_mut(|m| m.id == turn_id))
                 .filter(|m| m.parked.as_ref().is_some_and(|p| !p.is_empty()) || m.parked_more.unwrap_or(0) > 0)
                 .ok_or("error.permission.stale")?;
             m.parked_seen = Some(true);
@@ -307,6 +307,7 @@ mod tests {
                     kit_index_in_input: false,
                     project_stacks: Vec::new(),
                     kit_disabled_servers: Vec::new(),
+                    own_identity: None,
                     group_files: None,
                     group_context: None,
                     cwd: PathBuf::new(),

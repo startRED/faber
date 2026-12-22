@@ -163,34 +163,7 @@ mod tests {
     use serde_json::{Value, json};
 
     fn step(id: &str, name: &str, input: Value) -> ToolUse {
-        ToolUse {
-            id: id.into(),
-            name: name.into(),
-            input,
-            ok: None,
-            output: None,
-            verify_checks: None,
-            failure_tail: None,
-            exit_code: None,
-            declined: false,
-            interrupted: false,
-            parent: Some("call".into()),
-            sign: None,
-            facts: None,
-            told: vec![],
-            team: None,
-            runs_on: None,
-            words: vec![],
-            words_cut: false,
-            words_chars: None,
-            at: None,
-            transcript: None,
-            detail: None,
-            change: None,
-            check: false,
-            started: None,
-            ended: None,
-        }
+        ToolUse { id: id.into(), name: name.into(), input, parent: Some("call".into()), told: vec![], words: vec![], ..Default::default() }
     }
 
     fn ended(mut tool: ToolUse, ok: bool) -> ToolUse {

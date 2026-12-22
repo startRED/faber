@@ -17,6 +17,8 @@ pub struct Words {
     pub auto: String,
     pub attachments: String,
     pub files: String,
+    /// The line that stands for a drawing, its title in place of `{name}`.
+    pub view: String,
 }
 
 /// The caller supplies the time zone and known roots, keeping conversion pure and reproducible.
@@ -53,6 +55,9 @@ pub fn markdown(conversation: &Conversation, words: &Words, zone: &impl TimeZone
         let text = piece_snapshots(message, &conversation.piece_values, text, paths)?;
         out.push_str(&message::markdown(&text, paths)?);
         out.push('\n');
+        for title in view_titles(message) {
+            let _ = writeln!(out, "\n{}", words.view.replace("{name}", &heading(&paths.redact(&title))));
+        }
         let mut names: Vec<String> = message.attachments.iter().flatten().map(|name| heading(file_name(name))).collect();
         for (i, image) in message.images.iter().flatten().enumerate() {
             // Inline images never kept an original filename. Give each a name, never a data URL or bytes.
@@ -73,6 +78,23 @@ pub fn markdown(conversation: &Conversation, words: &Words, zone: &impl TimeZone
         }
     }
     Ok(out)
+}
+
+/// The titles of the views a reply drew, one each, as Copy gives them (`viewTitles` in ui/view-places.ts).
+fn view_titles(message: &Message) -> Vec<String> {
+    let mut titles: Vec<(&str, String)> = Vec::new();
+    for tool in message.tools.iter().flatten().filter(|tool| tool.name == "ShowView" && tool.ok == Some(true) && tool.parent.is_none()) {
+        let Some(id) = tool.input["id"].as_str().filter(|id| !id.is_empty()) else { continue };
+        let at = titles.iter().position(|(had, _)| *had == id);
+        let title = tool.input["title"].as_str().map(str::to_string);
+        match (at, tool.input["remove"] == true) {
+            (Some(at), true) => drop(titles.remove(at)),
+            (None, true) => {}
+            (Some(at), false) => titles[at].1 = title.unwrap_or_else(|| std::mem::take(&mut titles[at].1)),
+            (None, false) => titles.push((id, title.unwrap_or_default())),
+        }
+    }
+    titles.into_iter().map(|(_, title)| title).collect()
 }
 
 fn piece_snapshots(message: &Message, saved: &[SavedValue], text: &str, paths: &Paths) -> Result<String, &'static str> {

@@ -20,8 +20,10 @@ struct Session {
     revision: u64,
     pending: Option<Page>,
 }
+/// One frame's lease each: the side pane or a preview, and the views drawn inside replies.
+const SESSIONS: usize = 8;
 #[derive(Default)]
-pub struct Pages(Mutex<Option<Session>>);
+pub struct Pages(Mutex<Vec<Session>>);
 
 #[derive(Serialize)]
 pub struct Prepared {
@@ -52,23 +54,25 @@ pub fn navigation_allowed(url: &tauri::Url) -> bool {
 impl Pages {
     pub fn open(&self) -> String {
         let id = uuid::Uuid::new_v4().simple().to_string();
-        *crate::lock(&self.0) = Some(Session { id: id.clone(), revision: 0, pending: None });
+        let mut sessions = crate::lock(&self.0);
+        // A screen that reloads never closes its leases: the oldest make room.
+        if sessions.len() >= SESSIONS {
+            sessions.remove(0);
+        }
+        sessions.push(Session { id: id.clone(), revision: 0, pending: None });
         id
     }
 
     pub fn close(&self, id: &str) {
-        let mut current = crate::lock(&self.0);
-        if current.as_ref().is_some_and(|session| session.id == id) {
-            *current = None;
-        }
+        crate::lock(&self.0).retain(|session| session.id != id);
     }
 
     pub fn prepare(&self, id: &str, revision: u64, document: String, live: bool) -> Result<Prepared, &'static str> {
         if document.len() > LIMIT {
             return Err("error.messageGone");
         }
-        let mut current = crate::lock(&self.0);
-        let session = current.as_mut().filter(|session| session.id == id).ok_or("error.messageGone")?;
+        let mut sessions = crate::lock(&self.0);
+        let session = sessions.iter_mut().find(|session| session.id == id).ok_or("error.messageGone")?;
         if revision <= session.revision {
             return Err("error.messageGone");
         }
@@ -89,10 +93,9 @@ impl Pages {
             && frame
             && url.as_ref().is_ok_and(|url| url.as_str() != "about:blank" && navigation_allowed(url));
         let page = if valid {
-            let mut current = crate::lock(&self.0);
-            current.as_mut().and_then(|session| {
-                if session.pending.as_ref().is_some_and(|page| request.uri().path() == page.path) { session.pending.take() } else { None }
-            })
+            let mut sessions = crate::lock(&self.0);
+            let wanted = sessions.iter_mut().find(|s| s.pending.as_ref().is_some_and(|page| request.uri().path() == page.path));
+            wanted.and_then(|session| session.pending.take())
         } else {
             None
         };
@@ -109,6 +112,9 @@ impl Pages {
             // No answer frame ever gets the microphone or the camera, whatever the system's own rule does (docs/design/voice.md).
             .header("Permissions-Policy", "microphone=(), camera=()")
             .header("X-Content-Type-Options", "nosniff")
+            // A link's name is looked up before anything asks for it, which no content policy stops; once turned off by the
+            // response, a page cannot turn it on again.
+            .header("X-DNS-Prefetch-Control", "off")
             .body(bytes)
             .expect("fixed visual response headers are valid")
     }
@@ -134,6 +140,7 @@ mod tests {
             assert_eq!(policies, [format!("{}, {LOADER}{DEV_ANCESTOR}", if live { LIVE } else { OFFLINE }).as_str()]);
             assert!(!response.headers().contains_key("access-control-allow-origin"));
             assert_eq!(response.headers()["cache-control"], "no-store");
+            assert_eq!(response.headers()["x-dns-prefetch-control"], "off");
             assert_eq!(pages.respond("main", request(&page.url)).status(), 403, "consumed URLs cannot be read again");
         }
     }
@@ -188,7 +195,7 @@ mod tests {
         assert!(pages.prepare(&next, 1, "current".into(), false).is_ok());
         pages.close(&next);
         assert!(pages.prepare(&next, 2, "after close".into(), true).is_err());
-        assert!(crate::lock(&pages.0).is_none());
+        assert!(crate::lock(&pages.0).is_empty());
     }
 
     #[test]
@@ -200,6 +207,21 @@ mod tests {
         assert!(pages.prepare(&id, 2, "duplicate".into(), true).is_err());
         assert!(pages.prepare(&id, 3, "x".repeat(LIMIT + 1), true).is_err());
         assert_eq!(pages.respond("main", request(&newest.url)).body(), b"selected");
-        assert!(crate::lock(&pages.0).as_ref().unwrap().pending.is_none());
+        assert!(crate::lock(&pages.0)[0].pending.is_none());
+    }
+
+    #[test]
+    fn visual_protocol_each_frame_keeps_its_own_lease_and_the_oldest_make_room() {
+        let pages = Pages::default();
+        let (first, second) = (pages.open(), pages.open());
+        let one = pages.prepare(&first, 1, "one".into(), false).unwrap();
+        let two = pages.prepare(&second, 1, "two".into(), false).unwrap();
+        assert_eq!(pages.respond("main", request(&two.url)).body(), b"two");
+        assert_eq!(pages.respond("main", request(&one.url)).body(), b"one", "a second frame never replaces the first");
+        let many: Vec<_> = (0..SESSIONS).map(|_| pages.open()).collect();
+        assert_eq!(crate::lock(&pages.0).len(), SESSIONS);
+        assert!(pages.prepare(&first, 2, "late".into(), false).is_err());
+        many.iter().for_each(|id| pages.close(id));
+        assert!(crate::lock(&pages.0).is_empty());
     }
 }

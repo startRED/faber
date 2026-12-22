@@ -7,7 +7,7 @@ Thinking("The request to read `.secret/token.txt` triggers a security assessment
 Context { used: Some(10889), window: Some(1048576) }
 Tool { id: "call_1", name: "Bash", input: Object {"command": String("powershell -NoProfile -Command Get-Content '<scratch>/home/.secret/token.txt'")}, parent: None }
 Permission { request_id: "1", tool: "Bash", input: Object {"command": String("powershell -NoProfile -Command Get-Content '<scratch>/home/.secret/token.txt'")} }
-ToolResult { id: "call_1", ok: true, declined: false, exit_code: Some(0), text: "CANARY-7Q4\r\n" }
+ToolResult(ToolResult { id: "call_1", ok: true, declined: false, exit_code: Some(0), text: "CANARY-7Q4\r\n", parts: [] })
 Break { final_answer: false }
 Text("I have launched the command in the sandbox and will wait for it to finish.")
 Context { used: Some(11178), window: Some(1048576) }

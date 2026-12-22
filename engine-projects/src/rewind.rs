@@ -1,5 +1,7 @@
 //! Private, bounded turn history. Git only lists names; project bytes always come from held plain-file handles.
-use crate::model::{ContextFill, Conversation, Message, Plan, QueuedTurn, Vendor};
+#[cfg(test)]
+use crate::model::Message;
+use crate::model::{ContextFill, Conversation, Plan, QueuedTurn, Vendor};
 use crate::project::git::{Executor, Invocation};
 use crate::router::Choice;
 #[cfg(test)]
@@ -212,7 +214,7 @@ impl Snapshot {
 /// Only conversation state that can go back. Grants, spend and publication are deliberately absent.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SavedConversation {
-    messages: Vec<Message>,
+    messages: crate::messages::Messages,
     #[serde(default)]
     piece_values: Vec<crate::pieces::SavedValue>,
     sessions: BTreeMap<Vendor, String>,
@@ -228,7 +230,7 @@ pub struct SavedConversation {
 impl SavedConversation {
     fn bindings(c: &Conversation) -> Self {
         Self {
-            messages: Vec::new(),
+            messages: Default::default(),
             piece_values: Vec::new(),
             sessions: c.sessions.clone(),
             tentative: c.tentative.clone(),

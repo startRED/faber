@@ -75,7 +75,7 @@ impl Engine {
                     reply.id.clone()
                 }
                 None => {
-                    let Some(reply) = c.load(conv).and_then(|cv| cv.messages.iter_mut().rev().find(|m| m.role == Role::Assistant)) else {
+                    let Some(reply) = c.load(conv).and_then(|cv| cv.messages.rfind_mut(|m| m.role == Role::Assistant)) else {
                         return;
                     };
                     reply.acts.push(act);

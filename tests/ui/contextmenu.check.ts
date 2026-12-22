@@ -308,7 +308,7 @@ check('conversation export: both areas save their own row, cancel silently and s
           button.click();
           await settle();
           equal(calls.length, before + 1, 'each activation exports exactly once');
-          deepEqual(calls.at(-1), [place === 'chat' ? 'c1' : 'pc', { you: t('export.you'), auto: t('model.auto'), attachments: t('export.attachments'), files: t('export.files') }]);
+          deepEqual(calls.at(-1), [place === 'chat' ? 'c1' : 'pc', { you: t('export.you'), auto: t('model.auto'), attachments: t('export.attachments'), files: t('export.files'), view: t('view.copied', { name: '{name}' }) }]);
           equal(menus().length, 0, 'the menu closes after Export');
         }
       } finally {

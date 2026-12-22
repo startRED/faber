@@ -119,7 +119,7 @@ async fn move_chat_to_project_quota_wait_keeps_history_and_attachment_locations_
             let folder = support::work_folder();
             let mut before: Conversation = serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
             before.working_folder = None;
-            for m in &mut before.messages {
+            for m in before.messages.iter_mut() {
                 m.attachments = None;
             }
             before.messages[0].attachments = Some(vec!["notes.txt".into()]);
@@ -429,7 +429,9 @@ async fn a_partial_plan_limit_continues_once_and_the_chat_stays_on_the_new_vendo
         let ledger = r.engine.ledger();
         let own: f64 = ledger.claude.own_spend.values().chain(ledger.codex.own_spend.values()).sum();
         assert!((m.cost_usd.unwrap() - own).abs() < 1e-9, "both vendors' own turn costs are kept");
-        assert_eq!(m.tools.unwrap().len(), usize::from(tool) + usize::from(!narration.is_empty() || !tool));
+        // The recording's CLI warns once, which is a step of its own.
+        let ran = m.tools.unwrap().into_iter().filter(|t| !t.id.starts_with("native:")).count();
+        assert_eq!(ran, usize::from(tool) + usize::from(!narration.is_empty() || !tool));
         assert_eq!(r.codex.wire.lines_with("Continue from there."), 1);
         assert_eq!(r.claude.wire.lines_with("\"type\":\"user\""), 1);
         assert!(r.codex.mismatches.lock().unwrap().is_empty());
@@ -631,7 +633,8 @@ fn seed(dir: &Path, long: bool) -> Conversation {
         messages: vec![
             Message::new("first".into(), Role::User, if long { "x".repeat(30_000) } else { "Original question".into() }, 1),
             answer,
-        ],
+        ]
+        .into(),
     };
     Store::new(dir).save(&c);
     c

@@ -16,6 +16,7 @@ pub mod faber_tool;
 pub mod helper;
 pub mod persona;
 pub mod progress;
+pub mod show_view;
 pub mod sibling;
 
 pub use account::AccountStatus;

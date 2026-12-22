@@ -9,7 +9,7 @@ import { catalogLicenseNotices, catalogName, fromEngine, t } from './i18n.ts';
 import { en, type Key } from './locales/en.ts';
 import { millis } from './motion.ts';
 import { answerOutcome } from './running.ts';
-import { PermissionDetails, permissionDescription } from './PermissionDetails.tsx';
+import { PermissionDetails, permissionDescription, visible } from './PermissionDetails.tsx';
 
 /** Faber's own self-change card (the agent installing from the catalog): the engine sends ids and facts, and every word here is the
  * screen's own, from the Catalog's names and purposes, so the agent cannot write any of them. Any other tool is not one. */
@@ -47,6 +47,10 @@ interface AskedQuestion {
   header?: string;
   multiSelect?: boolean;
   options: { label: string; description?: string; preview?: string }[];
+  /** A server's form: only a listed option answers, the field may be left empty, or it takes a number. */
+  only?: boolean;
+  optional?: boolean;
+  number?: 'number' | 'integer';
 }
 
 /** The questions the assistant put to the person (the `AskUserQuestion` tool), read defensively: anything malformed is dropped. */
@@ -63,7 +67,8 @@ export function askedQuestions(input: unknown): AskedQuestion[] {
       const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
       return [{ label: words(option.label), description: text(option.description) ? words(text(option.description)!) : undefined, preview: text(option.preview) }];
     });
-    return [{ question: words(q.question), header: typeof q.header === 'string' ? words(q.header) : undefined, multiSelect: q.multiSelect === true, options }];
+    return [{ question: words(q.question), header: typeof q.header === 'string' ? words(q.header) : undefined, multiSelect: q.multiSelect === true, options,
+      only: q.only === true && options.length > 0, optional: q.optional === true, number: q.number === 'integer' || q.number === 'number' ? q.number : undefined }];
   });
 }
 
@@ -85,11 +90,13 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
   const asAsked = (props.permission.input as { bigger?: unknown } | null)?.bigger === true ? questions()[0]?.options[0]?.label : undefined;
   const [picked, setPicked] = createSignal<string[][]>(asAsked ? [[asAsked]] : []);
   // One single-choice question with no drawings and no pre-picked tile is answered by the click itself (the board's "click an option to answer").
-  const instant = () => { const [q] = questions(); return questions().length === 1 && !!q && !q.multiSelect && !asAsked && !q.options.some((o) => o.preview); };
+  const instant = () => { const [q] = questions(); return questions().length === 1 && !!q && !q.multiSelect && !q.optional && !asAsked && !q.options.some((o) => o.preview); };
   const [other, setOther] = createSignal<string[]>([]);
   const [writing, setWriting] = createSignal<boolean[]>([]);
   const [peek, setPeek] = createSignal<(number | undefined)[]>([]);
   const [active, setActive] = createSignal(0);
+  // A number field holding something else: it keeps the form from being sent instead of being dropped.
+  const [bad, setBad] = createSignal<boolean[]>([]);
   const at = <T,>(list: T[], i: number, value: T) => {
     const next = [...list];
     next[i] = value;
@@ -104,7 +111,9 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
   const answered = (i: number) => answerOf(i) !== '';
   const total = () => questions().length;
   const done = () => questions().filter((_, i) => answered(i)).length;
-  const ready = () => total() > 0 && done() === total();
+  const ready = () => total() > 0 && questions().every((q, i) => !bad()[i] && (q.optional || answered(i)));
+  // Required ones are marked only where some may be left empty.
+  const mixed = () => questions().some((q) => q.optional);
   const panels: HTMLElement[] = [];
   const steps: HTMLElement[] = [];
   const fields: HTMLInputElement[] = [];
@@ -184,7 +193,7 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
     }
   };
   const submit = () =>
-    finish(() => api.answerQuestion(props.conversationId, props.turnId, props.permission.requestId, Object.fromEntries(questions().map((q, i) => [q.question, answerOf(i)]))));
+    finish(() => api.answerQuestion(props.conversationId, props.turnId, props.permission.requestId, Object.fromEntries(questions().flatMap((q, i) => (answered(i) ? [[q.question, answerOf(i)]] : [])))));
   const skip = () => finish(() => api.answer(props.conversationId, props.turnId, props.permission.requestId, false));
   return (
     <Show when={!dropped()}>
@@ -236,9 +245,12 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
                   >
                     <p class="q-text" id={`${uid}-t${i()}`}><Icon name="ask" small />
                       <Show when={q.header && total() < 2}>
-                        <span class="q-head">{q.header}</span>
+                        <span class="q-head">{visible(q.header!)}</span>
                       </Show>
-                      {q.question}
+                      {visible(q.question)}
+                      <Show when={mixed() && !q.optional}>
+                        {' '}<em class="q-rec">{t('ask.question.required')}</em>
+                      </Show>
                     </p>
                     <Show when={q.multiSelect}>
                       <span class="note">{t('ask.question.many')}</span>
@@ -283,13 +295,13 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
                               </span>
                               <span class="q-txt">
                                 <span class="q-label">
-                                  {titleOf(o.label)}
+                                  {visible(titleOf(o.label))}
                                   <Show when={RECOMMENDED.test(o.label)}>
                                     <em class="q-rec">{t('ask.question.recommended')}</em>
                                   </Show>
                                 </span>
                                 <Show when={o.description}>
-                                  <small title={o.description}>{o.description}</small>
+                                  <small title={o.description}>{visible(o.description!)}</small>
                                 </Show>
                               </span>
                             </button>
@@ -306,6 +318,7 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
                         )}
                       </Show>
                     </div>
+                    <Show when={!q.only}>
                     <div class="q-other">
                       <button
                         type="button"
@@ -323,13 +336,16 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
                           <input
                             ref={(el) => (fields[i()] = el)}
                             class="field q-field"
-                            type="text"
+                            type={q.number ? 'number' : 'text'}
+                            step={q.number === 'integer' ? '1' : 'any'}
+                            aria-invalid={bad()[i()] ?? false}
                             aria-label={t('ask.question.otherPlaceholder')}
                             placeholder={t('ask.question.otherPlaceholder')}
                             value={other()[i()] ?? ''}
                             onInput={(e) => {
                               stay();
                               const text = e.currentTarget.value;
+                              setBad((now) => at(now, i(), !e.currentTarget.validity.valid));
                               setOther((now) => at(now, i(), text));
                               if (text && !q.multiSelect) setPicked((now) => at(now, i(), []));
                             }}
@@ -345,7 +361,11 @@ function QuestionCard(props: { conversationId: string; turnId: string; permissio
                           />
                         </div>
                       </div>
+                      <Show when={bad()[i()]}>
+                        <p class="note err" role="alert">{t(q.number === 'integer' ? 'ask.question.whole' : 'ask.question.number')}</p>
+                      </Show>
                     </div>
+                    </Show>
                   </div>
                 )}
               </For>
@@ -443,7 +463,7 @@ function Card(props: { conversationId: string; turnId: string; permission: Permi
   const details = () => props.permission.input as { title?: string; brief?: string; projectPublishApproval?: boolean } | null;
   const publishing = () => details()?.projectPublishApproval === true;
   // A command Codex wants to run again without its sandbox is asked about every time.
-  const unprotected = () => permissionDescription(props.permission).unprotected;
+  const everyTime = () => permissionDescription(props.permission).everyTime;
   const answer = async (allow: boolean, always = false) => {
     if (sending()) return;
     setProblem(undefined);
@@ -497,7 +517,7 @@ function Card(props: { conversationId: string; turnId: string; permission: Permi
           <button class="btn primary" disabled={sending()} onClick={() => void answer(true)}>
             {own() ? t('ask.self.once') : t('ask.allow')}
           </button>
-          <Show when={!proposal() && !publishing() && !unprotected()}>
+          <Show when={!proposal() && !publishing() && !everyTime()}>
           <button class="btn" disabled={sending()} onClick={() => void answer(true, true)}>
             {own() ? t(props.permission.tool === `${SELF}.settings.web_search` ? 'ask.self.alwaysWebSearch' : props.permission.tool === `${SELF}.tools.update` ? 'ask.self.alwaysUpdate' : props.permission.tool === `${SELF}.tools.repair` ? 'ask.self.alwaysRepair' : props.permission.tool === `${SELF}.tools.remove` ? 'ask.self.alwaysRemove' : props.permission.tool === `${SELF}.tools.switch` ? 'ask.self.alwaysSwitch' : 'ask.self.always') : t('ask.always')}
           </button>

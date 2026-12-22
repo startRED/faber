@@ -998,7 +998,7 @@ async fn a_codex_command_disconnect_resumes_once(keep_going: bool) {
     support::emit(
         &mut output,
         json!({"method":"item/started","params":{"threadId":"build","turnId":"start",
-        "item":{"type":"commandExecution","id":"cmd","command":"build-sample","status":"inProgress","processId":"terminal"}}}),
+        "item":{"type":"commandExecution","id":"cmd","command":"cargo build","status":"inProgress","processId":"terminal"}}}),
     )
     .await;
     support::emit(

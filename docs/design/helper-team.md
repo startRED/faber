@@ -1,5 +1,8 @@
 # Helper team channel
 
+An open helper has Stop this helper beside its message box (`stop_helper`): the others and the lead go on, and the lead
+hears that the person stopped it.
+
 Pieces declare read, build, review or advise, their kind, difficulty and tight/open scope. Selection follows the
 [mixed team contract](../product/building.md#building-software-one-voice-a-team-behind-it): the first qualifying piece
 uses the other connected, allowed maker, then the mixed team returns to quota-priced selection. Economy does not force
@@ -12,15 +15,11 @@ process or timer is introduced: a backward scan of the current request's acts an
 Cards and their accessible names use the job word Advice (hand-written in all five locales), with the same maker mark,
 model, effort and state as other members. The helper view also names the advice job. No new screen or control.
 
-The conversations the same reply started (the conversation tool's `start`, or the command line's marker) show in its
-first team block, under the helpers: title, AI, model, state and current line, each opening its conversation. They stay
-in view when the helpers end and the block folds, because a conversation goes on after them, and the card under each
-start step leaves so the conversation shows once. A reply with no helper that started conversations gets the same block
-after the steps that hold its first start: the Team head with one segment per conversation and the count of those
-working, waiting and done, the lead's line ("Handed out 2 pieces") and the cards; before 2026-11-11 such a reply showed
-no team at all, which is what a lead told to delegate through conversations produces. It does not fold. No new state,
-clock or request: the block reads the conversation list the screen already holds (`tests/ui/team.check.ts`,
-"conversations the reply started" and "only started conversations").
+The conversations a reply started (the conversation tool's `start`, or the command line's marker) show as plain rows after
+the steps that hold the first start: title, AI, model, state and current line, each opening its conversation, with Stop
+while one runs. They stay in view when the steps fold, because a conversation goes on after them, and the card under each
+start step leaves so the conversation shows once. No new state, clock or request: the rows read the conversation list
+the screen already holds (`tests/ui/team.check.ts`).
 
 Completed-reply coverage in `engine/tests/engine.rs` exercises a Codex lead with each of read and build, checks the
 first helper uses Claude, and verifies both makers and the successful helper report remain after the reply ends.

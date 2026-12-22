@@ -59,6 +59,13 @@ Engine (Rust crates inside the app)
   stay until Faber closed: 707 MB in the engine after three hours (2026-10-27). The sidebar's list reads only the files
   that changed since it last read them (`Store::list`), instead of decoding all of them (202 MB) twice a turn. The
   screen check `long session` opens twelve big conversations in turn and fails if the app keeps them.
+- **One lock, and nothing heavy under it.** Every click, CLI event and timer takes the engine's lock, so whatever holds
+  it freezes the screen. A conversation's messages are shared pointers (`engine-core/src/messages.rs`): a snapshot
+  copies pointers and a change copies one message. Reading, writing and preparing a conversation for the screen happen
+  on a snapshot, after the lock is released (`Engine::preload`, `engine/src/engine/save.rs`). Saves made close together
+  become one, about 100 ms later, and a save writes only the part of a long conversation that changed
+  (`engine-store/src/records.rs`). A wait or a hold of 200 ms or more is written to `engine-slow.log`. Before
+  (2026-12-21), each event of a 101 MB conversation wrote the whole file with the lock held.
 - **CLIs that cost almost nothing while idle.** A Claude Code process takes about 120 MB just waiting (more in long
   sessions, and each session starts its own copies of the user's MCP servers), and it has no way to serve two
   conversations. So Faber starts it on the first keystroke, not when the window opens, and closes it after two idle

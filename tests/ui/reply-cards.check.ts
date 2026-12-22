@@ -88,6 +88,7 @@ check('reply-cards: the verdict keeps commands inside details and plan evidence 
   const [reply, setReply] = createSignal<Message>({
     id: 'reply', role: 'assistant', text: 'The page opens.', at: 2, status: 'done',
     replyChecks: [['npm run lint', true], ['npm run typecheck', true], ['npm test', false]],
+    tools: [{ id: 'view-plan', name: 'ShowView', input: { id: 'plan', title: 'Plan', source: 'plan' }, ok: true }],
   });
   const beforeLanguage = lang();
   const root = document.createElement('div');

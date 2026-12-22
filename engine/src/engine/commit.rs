@@ -60,7 +60,7 @@ impl Core {
 
     /// The quiet line in the conversation's work log: Faber saved a local commit.
     fn note_committed(&mut self, id: &str) {
-        let Some(reply) = self.load(id).and_then(|c| c.messages.iter_mut().rev().find(|m| m.role == Role::Assistant)) else { return };
+        let Some(reply) = self.load(id).and_then(|c| c.messages.rfind_mut(|m| m.role == Role::Assistant)) else { return };
         reply.acts.push(crate::act::FaberAct::committed());
         let reply = reply.id.clone();
         self.save(id);

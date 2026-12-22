@@ -10,7 +10,7 @@ pub(super) fn question(text: &str) -> Option<&str> {
 }
 
 /// Existing messages identify the phase after restart too; edits stay in Plan, a later ordinary question ends research.
-pub(super) fn phase(messages: &[Message], permissions: Permissions) -> Option<Research> {
+pub(super) fn phase(messages: &[crate::messages::Shared], permissions: Permissions) -> Option<Research> {
     let start = messages.iter().rposition(|m| m.role == Role::User && m.wake.is_none() && question(&m.text).is_some())?;
     let last = messages.iter().rposition(|m| m.role == Role::User)?;
     let approved = messages[start..].iter().position(|m| m.wake.as_ref().is_some_and(|w| w.why == "wake.approvedPlan"));
@@ -67,7 +67,7 @@ impl Core {
             if let Some(l) = self.live.get_mut(conv) {
                 l.retiring = true;
             }
-            (self.emit)(AppEvent::Access { conversation_id: conv.into(), level: Permissions::Plan, own: true });
+            (self.emit)(AppEvent::Access { conversation_id: conv.into(), level: Permissions::Plan, own: true, always: self.always(conv) });
         }
         Ok(())
     }

@@ -147,7 +147,7 @@ impl Core {
                 && asked.input == card.input
                 && self.live.get(conv).is_some_and(|l| l.sid == asked.sid && l.turn.as_deref() == Some(turn))
         });
-        if let Some(message) = self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == turn)) {
+        if let Some(message) = self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == turn)) {
             message
                 .permissions
                 .get_or_insert_default()

@@ -231,7 +231,7 @@ impl Core {
         let (turn, epoch) = (reply.id.clone(), self.grants_epoch(conv));
         if let Some(c) = self.convs.get_mut(conv) {
             c.bigger_offered = true;
-            if let Some(m) = c.messages.iter_mut().find(|m| m.id == turn) {
+            if let Some(m) = c.messages.find_mut(|m| m.id == turn) {
                 let ask =
                     Permission { request_id: call.clone(), tool: "AskUserQuestion".into(), input: card, asked_at: Some(now()), epoch };
                 m.permissions.get_or_insert_default().push(ask);
@@ -411,7 +411,7 @@ impl Core {
         });
         // Either way the card is spent: an answer to one that belonged to another process or turn does nothing.
         if let Some(waiting) =
-            self.convs.get_mut(conv).and_then(|c| c.messages.iter_mut().find(|m| m.id == turn_id)).and_then(|m| m.permissions.as_mut())
+            self.convs.get_mut(conv).and_then(|c| c.messages.find_mut(|m| m.id == turn_id)).and_then(|m| m.permissions.as_mut())
         {
             waiting.retain(|p| {
                 !(p.request_id == request_id

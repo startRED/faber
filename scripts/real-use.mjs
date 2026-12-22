@@ -14,6 +14,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { readConversation } from './conversation-file.mjs';
 
 /** The first assistant reasons that mean nobody judged the request. */
 const UNJUDGED = new Set(['reason.autoImmediate', 'reason.autoDefault', 'reason.autoOnly']);
@@ -100,7 +101,7 @@ export function load(data) {
   for (const name of readdirSync(folder)) {
     if (!name.endsWith('.json')) continue;
     try {
-      found.push(JSON.parse(readFileSync(join(folder, name), 'utf8')));
+      found.push(readConversation(folder, name.slice(0, -'.json'.length)));
     } catch {
       // A file being written or damaged says nothing about how a turn went.
     }

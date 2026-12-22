@@ -128,6 +128,8 @@ project preference. A server must be installed and globally on for its project s
 shows that switch off and disabled while preserving both its saved project preference and last reported session state;
 turning it on or undoing removal shows that same preference again.
 
+"Your servers", under Tool servers, is in [own-servers.md](own-servers.md).
+
 ## Installed sources and limits
 
 Installed includes the catalog plus each CLI's known personal/project skill folders and plugin installation records,

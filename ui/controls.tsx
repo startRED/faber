@@ -218,6 +218,8 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
     if (props.disabled) return;
     setActive(at());
     setOpen(true);
+    // Opened again before its exit ended, the menu is the same one: the button may have moved meanwhile.
+    if (props.header && menu?.isConnected) alignToButton(menu);
   };
   // A pick that starts a save disables the button before focus can go back to it (a click on an option leaves focus on the page):
   // the focus is owed, and goes to the button when it is enabled again, unless the person has moved on by then.
@@ -279,7 +281,13 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
     const room = root?.closest('.composer')?.getBoundingClientRect();
     const from = button?.getBoundingClientRect();
     if (!room || !from) return;
-    const edge = (root?.closest('.work')?.getBoundingClientRect().right ?? room.right) - 12;
+    const stage = root?.closest('.work')?.getBoundingClientRect();
+    // It opens where there is more room, and never past the stage's edge: the home's box sits high in a short window.
+    const above = room.top - (stage?.top ?? 0) - 16;
+    const below = (stage?.bottom ?? innerHeight) - room.bottom - 16;
+    el.classList.toggle('below', below > above);
+    el.style.setProperty('--menu-room', `${Math.max(120, above, below)}px`);
+    const edge = (stage?.right ?? room.right) - 12;
     el.style.left = `${Math.max(0, Math.min(from.left - room.left, edge - room.left - el.offsetWidth))}px`;
     el.style.right = 'auto';
   };

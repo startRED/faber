@@ -123,12 +123,13 @@ impl Core {
         let approved_plan = wake.why == "wake.approvedPlan";
         // Recovery picks up the cut reply before waiting messages, keeping those messages in every admission save.
         let recovery = matches!(wake.why.as_str(), "wake.updated" | "wake.resumed");
-        let item = QueuedTurn { id, text, images: None, attachments: None, choice, at: now(), sending: false, wake: Some(wake) };
+        let item =
+            QueuedTurn { id, text, images: None, attachments: None, choice, at: now(), sending: false, held: false, wake: Some(wake) };
         // Compaction owns the session until its continuation can start.
         if busy
             || collecting
             || c.stopped
-            || (!recovery && c.queued.iter().any(|q| !wait::needs_send(q)))
+            || (!recovery && c.queued.iter().any(|q| !q.held && !wait::needs_send(q)))
             || c.compacting
             || c.messages.last().is_some_and(|m| m.status == Some(Status::Streaming))
         {
@@ -335,6 +336,7 @@ mod tests {
                     choice: Choice { vendor: "auto".into(), model: None, effort: None },
                     at: now(),
                     sending: false,
+                    held: false,
                     wake: None,
                 });
             }
@@ -533,6 +535,7 @@ mod tests {
                     choice: Choice { vendor: "auto".into(), model: None, effort: None },
                     at: now(),
                     sending: false,
+                    held: false,
                     wake: None,
                 };
                 core.convs.get_mut(&held).unwrap().queued.push(mine);
@@ -649,6 +652,7 @@ mod tests {
                         attachments: None,
                         at: 1,
                         sending: false,
+                        held: false,
                         wake: Some(Wake::of("wake.compacted")),
                     }),
                     "save" => std::fs::create_dir(dir.path().join("conversations").join(format!("{id}.json.tmp"))).unwrap(),
@@ -782,6 +786,7 @@ mod tests {
                 choice: Choice { vendor: "claude".into(), model: None, effort: None },
                 at: 3,
                 sending: false,
+                held: false,
                 wake: None,
             });
             core.hand_over_at_step(&id);
@@ -810,6 +815,7 @@ mod tests {
                 choice: Choice { vendor: "claude".into(), model: None, effort: None },
                 at: 3,
                 sending: false,
+                held: false,
                 wake: None,
             });
             core.hand_over_at_step(&id);

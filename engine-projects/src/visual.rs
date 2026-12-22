@@ -74,9 +74,9 @@ pub fn pin(root: &std::path::Path) -> Option<Root> {
 }
 
 /// Read only the editing call's named outputs through the existing pinned, no-link file reader.
-pub fn capture(messages: &mut [Message], root: &Root, id: &str) {
+pub fn capture(messages: &mut crate::messages::Messages, root: &Root, id: &str) {
     let remaining = CONVERSATION_BYTES.saturating_sub(messages.iter().flat_map(|m| &m.visual_files).map(|f| f.source.len()).sum());
-    let Some(message) = messages.iter_mut().rev().find(|m| m.tools.iter().flatten().any(|tool| tool.id == id)) else { return };
+    let Some(message) = messages.rfind_mut(|m| m.tools.iter().flatten().any(|tool| tool.id == id)) else { return };
     capture_message(message, root, id, remaining);
 }
 
@@ -143,16 +143,16 @@ pub struct VisualAnswer {
 }
 
 /// Pure detection shared by both CLI drivers, in the conversation's message order.
-pub fn detect(messages: &[Message]) -> Vec<VisualAnswer> {
+pub fn detect(messages: &[crate::messages::Shared]) -> Vec<VisualAnswer> {
     project(messages, true, None)
 }
 
 /// Discovery sends locators, not captured bytes. Only the requested version supplies its saved source.
-pub fn list(messages: &[Message], selected: Option<(&str, usize)>) -> Vec<VisualAnswer> {
+pub fn list(messages: &[crate::messages::Shared], selected: Option<(&str, usize)>) -> Vec<VisualAnswer> {
     project(messages, false, selected)
 }
 
-fn project(messages: &[Message], all: bool, selected: Option<(&str, usize)>) -> Vec<VisualAnswer> {
+fn project(messages: &[crate::messages::Shared], all: bool, selected: Option<(&str, usize)>) -> Vec<VisualAnswer> {
     let mut answers: Vec<VisualAnswer> = Vec::new();
     let mut named = HashMap::new();
     let mut files: HashMap<String, usize> = HashMap::new();

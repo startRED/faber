@@ -141,9 +141,7 @@ impl TranscriptStore {
         input: &mut serde_json::Value,
     ) -> Option<crate::model::ToolDetail> {
         let text = input.to_string();
-        // A view's patches stay in the message: its views are folded from the stored calls (`views::living`). A source past
-        // the view's own limit is refused anyway; the bound leaves room for JSON escapes.
-        if text.len() <= 4096 || (name == crate::views::TOOL && text.len() <= 2 * crate::views::PROGRAM_BYTES + 256) {
+        if text.len() <= 4096 {
             return None;
         }
         let pages = self.append_detail(conversation, call, &text).ok()?;
@@ -249,6 +247,7 @@ impl TranscriptStore {
         let Some(directory) = self.existing_call_dir(conversation, call)? else { return Ok(None) };
         let path = directory.join(format!("{page:020}.tool.json"));
         reject_symlink(&path)?;
+        reject_second_name(&path)?;
         store::read_checked(&path)
     }
 
@@ -257,7 +256,7 @@ impl TranscriptStore {
     /// never got, the contiguous pages after each call's saved count, and the child steps those pages describe. A page that
     /// cannot be read back marks its call failed instead of hiding it. The normal case costs one directory listing for the
     /// conversation and one missing-page check per helper call.
-    pub fn recover(&self, conversation: &str, messages: &mut [crate::model::Message]) {
+    pub fn recover(&self, conversation: &str, messages: &mut crate::messages::Messages) {
         // A conversation no helper ever kept a page for has nothing to find.
         if !self.may_have_recovery_data(conversation) {
             return;
@@ -270,7 +269,7 @@ impl TranscriptStore {
         }
         let unrecorded = self.unrecorded_calls(conversation, &recorded, |id| messages.iter().any(|m| m.id == id));
         for (message, tool) in unrecorded {
-            if let Some(message) = messages.iter_mut().find(|m| m.id == message) {
+            if let Some(message) = messages.find_mut(|m| m.id == message) {
                 message.tools.get_or_insert_default().push(tool);
                 helpers = true;
             }
@@ -278,8 +277,17 @@ impl TranscriptStore {
         if !helpers {
             return;
         }
-        for message in messages.iter_mut() {
-            let Some(tools) = &mut message.tools else { continue };
+        // Only a message with something new changes: the others stay as they were read, and are not written again.
+        let behind = |message: &crate::model::Message| {
+            message.tools.iter().flatten().any(|tool| {
+                tool.transcript.as_ref().is_some_and(|known| {
+                    let (status, found) = self.pages_after(conversation, &tool.id, known.clone());
+                    status != *known || !found.is_empty()
+                })
+            })
+        };
+        messages.change(behind, |message| {
+            let tools = message.tools.as_mut().expect("just seen");
             let mut index = 0;
             while index < tools.len() {
                 let call = tools[index].id.clone();
@@ -294,7 +302,7 @@ impl TranscriptStore {
                 }
                 index += 1;
             }
-        }
+        });
     }
 
     fn may_have_recovery_data(&self, conversation: &str) -> bool {
@@ -302,7 +310,7 @@ impl TranscriptStore {
     }
 
     /// The first page each saved reader has not seen. Only helpers with a journal add an entry.
-    pub(crate) fn page_positions(messages: &[crate::model::Message]) -> BTreeMap<String, u64> {
+    pub(crate) fn page_positions(messages: &[crate::messages::Shared]) -> BTreeMap<String, u64> {
         let mut positions: BTreeMap<String, u64> = BTreeMap::new();
         for tool in messages.iter().flat_map(|message| message.tools.iter().flatten()) {
             if let Some(transcript) = &tool.transcript {
@@ -400,6 +408,7 @@ impl TranscriptStore {
             .filter_map(|entry| {
                 let path = entry.path().join(CALL_FILE);
                 reject_symlink(&path).ok()?;
+                reject_second_name(&path).ok()?;
                 let record: CallRecord = store::read_checked(&path).ok()??;
                 (belongs(&record.message) && entry.file_name().to_string_lossy() == call_component(&record.tool.id))
                     .then_some((record.message, record.tool))
@@ -657,6 +666,16 @@ fn reject_symlink(path: &Path) -> Result<(), Fault> {
     }
 }
 
+/// A second name outside the data folder would let a project's command write what is read here (`permissions::look`).
+fn reject_second_name(path: &Path) -> Result<(), Fault> {
+    match faber_winproc::unlinked(path) {
+        Ok(true) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Ok(false) => Err(Fault::Corrupt),
+        Err(_) => Err(Fault::Read),
+    }
+}
+
 fn read_bounded(path: &Path) -> Result<Option<Vec<u8>>, Fault> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
@@ -667,6 +686,9 @@ fn read_bounded(path: &Path) -> Result<Option<Vec<u8>>, Fault> {
         return Err(Fault::Corrupt);
     }
     let file = fs::File::open(path).map_err(|_| Fault::Read)?;
+    if !faber_winproc::single_name(&file) {
+        return Err(Fault::Corrupt);
+    }
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
     file.take((MAX_PAGE_BYTES + 1) as u64).read_to_end(&mut bytes).map_err(|_| Fault::Read)?;
     if bytes.len() > MAX_PAGE_BYTES {

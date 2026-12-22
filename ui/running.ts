@@ -158,15 +158,18 @@ export function pickUp<T extends { id: string; archived?: boolean }>(all: T[], i
   return [...recent.filter(needs), ...recent.filter((c) => !needs(c))].slice(0, limit);
 }
 
+const STALE_QUESTION_MS = 7 * 86_400_000;
+
 /** The one rule for "needs you": the conversations that wait for the person. A reply at work is not waiting for them, whatever
  * its saved state says; one with no reply at work is waiting when its run stopped on a question (`state: 'waiting'`), and a
  * question from a helper agent counts for the conversation it was asked in. The sidebar rows and tray, the pills, the home
- * lists and the palette all read this set, so no two of them can say a different number. */
-export function needsYouSet(conversations: Summary[], items: RunningItem[], asked: readonly string[] = []): Set<string> {
+ * lists and the palette all read this set, so no two of them can say a different number. A saved question nobody touched for
+ * more than a week is no longer waiting on anyone: the question stays in its conversation. */
+export function needsYouSet(conversations: Summary[], items: RunningItem[], asked: readonly string[] = [], now = Date.now()): Set<string> {
   const ids = new Set(asked);
   for (const item of items) if (item.state === 'needsYou') ids.add(item.conversationId);
   const live = new Set(items.map((i) => i.conversationId));
-  for (const c of conversations) if (!c.archived && !live.has(c.id) && c.state === 'waiting') ids.add(c.id);
+  for (const c of conversations) if (!c.archived && !live.has(c.id) && c.state === 'waiting' && now - c.updatedAt <= STALE_QUESTION_MS) ids.add(c.id);
   return ids;
 }
 

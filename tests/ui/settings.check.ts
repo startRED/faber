@@ -1,3 +1,4 @@
+import { AUTOMATIONS } from '../../ui/Automatic.tsx';
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
@@ -629,6 +630,43 @@ check('settings: receive previews defaults off, saves on its own and is restored
   } finally { view.stop(); }
 });
 
+check('settings: everything Faber does alone has its own switch, on by default, and only the ones turned off are saved', async () => {
+  const [saved, setSaved] = createSignal<Saved>({});
+  const patches: Saved[] = [];
+  let accept = true;
+  const view = mount(() => createComponent(Settings, {
+    look: look(), get saved() { return saved(); }, vendors: [], quotas: {}, now: 0,
+    start: 'automatic', onClose: () => {}, onOpenSetup: () => {},
+    onSave: async (patch) => {
+      patches.push(patch);
+      if (accept) setSaved({ ...saved(), ...patch });
+      return accept;
+    },
+  }));
+  try {
+    const names = AUTOMATIONS.flatMap(([, list]) => [...list]);
+    const toggle = (name: string) => view.host.querySelector<HTMLInputElement>(`[data-opt="set-automatic-${name}"] input[role="switch"]`)!;
+    equal(view.host.querySelectorAll('.s-main input[role="switch"]').length, names.length, 'one switch each');
+    for (const name of names) ok(toggle(name)?.checked, `${name} starts on`);
+    toggle('title').click();
+    await tick();
+    toggle('checks').click();
+    await tick();
+    equal(toggle('title').checked, false);
+    equal(toggle('checks').checked, false);
+    ok(toggle('watch').checked, 'the others stay on');
+    accept = false;
+    toggle('title').click();
+    await tick();
+    equal(toggle('title').checked, false, 'a refused save restores the switch');
+    accept = true;
+    toggle('title').click();
+    await tick();
+    equal(toggle('title').checked, true);
+    deepEqual(patches, [{ automationsOff: ['title'] }, { automationsOff: ['title', 'checks'] }, { automationsOff: ['checks'] }, { automationsOff: ['checks'] }]);
+  } finally { view.stop(); }
+});
+
 check('settings: full trust for Faber\u2019s own setup is one switch under How the AI works, off by default, saved on its own', async () => {
   const [saved, setSaved] = createSignal<Saved>(SHOWN);
   const patches: Saved[] = [];
@@ -912,7 +950,7 @@ check('R140: every mode has a name, a line and, for the three new ones, details,
 
 // ---- the calm grammar (calm screens, delivery 2) ----
 
-const SECTION_IDS = ['set.general', 'set.appearance', 'set.subscriptions', 'set.nav.access', 'set.nav.browser', 'set.nav.terminal', 'set.projects', 'set.voice', 'set.nav.notifications', 'set.privacy', 'set.nav.about'] as const;
+const SECTION_IDS = ['set.general', 'set.appearance', 'set.subscriptions', 'set.nav.access', 'set.nav.automatic', 'set.nav.browser', 'set.nav.terminal', 'set.projects', 'set.voice', 'set.nav.notifications', 'set.privacy', 'set.nav.about'] as const;
 // The cards of the AIs are one compact row each; the usage and notes open from View account.
 const viewAccounts = (host: HTMLElement) => host.querySelectorAll<HTMLButtonElement>('.acct-head button[aria-expanded]').forEach((b) => b.click());
 const navButton = (host: HTMLElement, key: (typeof SECTION_IDS)[number]) => [...host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].find((b) => b.textContent!.includes(en[key]))!;
@@ -925,10 +963,10 @@ check('settings: the list of sections is the boards\' (6-20 to 6-25), and the ve
   try {
     const items = [...view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].slice(1).map((b) => b.textContent!.trim());
     const expected: string[] = SECTION_IDS.map((key) => en[key]);
-    expected.splice(9, 0, en['set.nav.shortcuts']);
+    expected.splice(10, 0, en['set.nav.shortcuts']);
     deepEqual(items, expected);
     ok(!items.includes(en['area.catalog']), 'the Catalog is the sidebar\'s, not a section of Settings');
-    // The icons of the boards: gear, palette, spark, shield; globe, terminal, branch, mic; bell, keyboard, lock, box.
+    // The icons of the boards: gear, palette, spark, shield, wand; globe, terminal, branch, mic; bell, keyboard, lock, box.
     const drawn = (label: string) => [...view.host.querySelectorAll<HTMLButtonElement>('.s-nav .item')].find((b) => b.textContent!.trim() === label)!.querySelector('path')!.getAttribute('d');
     ok(drawn(en['set.general']) !== drawn(en['set.privacy']) && drawn(en['set.nav.access']) !== drawn(en['set.privacy']), 'the lock is not the shield');
     equal(new Set(items.map((label) => drawn(label))).size, items.length, 'every entry has its own drawing');

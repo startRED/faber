@@ -7,6 +7,7 @@ import { t, useLanguage } from '../../ui/i18n.ts';
 import { AgentChat, dropHelperTarget, helperTarget, openedAgent, showAgent } from '../../ui/AgentChat.tsx';
 import { Running } from '../../ui/Running.tsx';
 import { Thread } from '../../ui/Thread.tsx';
+import { Team } from '../../ui/Team.tsx';
 import { workStatus } from '../../ui/background.ts';
 import { agentReport, agentState, agentSteps, helperNumbers, helpersAtWork, sameTools } from '../../ui/worklog.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
@@ -363,7 +364,7 @@ check('helper row shows the selected model and effort', () => {
   const root = document.createElement('div');
   document.body.append(root);
   const message: Message = { id: 'help', role: 'assistant', at: 0, status: 'done', vendor: 'claude', text: 'Done.', tools: [HELPER], acts };
-  const dispose = render(() => createComponent(Thread, { messages: [message], from: 0, conversationId: 'help', options: [], onBranch: () => {} }), root);
+  const dispose = render(() => createComponent(Team, { members: agentSteps(message.tools, 'Codex', undefined, undefined, acts), streaming: false, lead: 'claude', conversationId: 'help', messageId: 'help' }), root);
   try {
     root.querySelector<HTMLButtonElement>('.team-fold')!.click();
     ok(root.querySelector('.team-model')!.textContent!.includes('Haiku 5.5 · Medium'));
@@ -381,7 +382,7 @@ check('helper step: in a reply on Claude Code the helper row names Codex, and it
   document.body.append(root);
   const tools = [OWN, { ...HELPER, ok: true, output: 'Two mistakes in parser.rs.' }, HELPER_RUN];
   const [message, setMessage] = createSignal<Message>({ id: 'help', role: 'assistant', at: 0, status: 'done', vendor: 'claude', text: 'Done.', tools });
-  const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'help', options: [], onBranch: () => {} }), root);
+  const dispose = render(() => createComponent(Team, { get members() { return agentSteps(message().tools, 'Codex').filter((step) => step.helper); }, streaming: false, lead: 'claude', conversationId: 'help', messageId: 'help' }), root);
   try {
     root.querySelector<HTMLButtonElement>('.team-fold')!.click();
     const row = root.querySelector<HTMLButtonElement>('.team-member')!;
@@ -892,11 +893,9 @@ check('review rounds: two scored rows, nested reviewers and the final line', () 
   ], review: { rounds: [{ ...round, call: 'r1' }, { ...round, call: 'r2', lines: [5, 4, 5, 4, 4], total: 22 }], stop: 'review.stop.target' } };
   const dispose = render(() => createComponent(Thread, { messages: [message], from: 0, conversationId: 'review', options: [], onBranch: () => {} }), root);
   try {
-    root.querySelector<HTMLButtonElement>('.team-fold')!.click();
-    const rows = [...root.querySelectorAll('.agents .agent b, .team-member b')].map((el) => el.textContent);
+    const rows = [...root.querySelectorAll('.agents .agent b')].map((el) => el.textContent);
     deepEqual(rows, ['Round 1: 17 of 25', 'Check changes', 'Round 2: 22 of 25']);
     ok(root.textContent!.includes('Review: 22 of 25 · good enough'));
-    equal(root.querySelector('.team-member')?.getAttribute('data-call'), 'h1');
   } finally { dispose(); root.remove(); }
   const detail = document.createElement('div'); document.body.append(detail);
   const steps = agentSteps(message.tools, '', undefined, message.review!.rounds);
@@ -922,9 +921,8 @@ check('team messages: helper row waits for the lead and the running view keeps e
   showAgent({ conversationId: 'team', messageId: 'team-reply', callId: HELPER.id });
   const detail = document.createElement('div'); root.append(detail);
   const rows = document.createElement('div'); root.append(rows);
-  const dispose = render(() => createComponent(Thread, {
-    get messages(): Message[] { return [{ id: 'team-reply', role: 'assistant', at: 0, status: 'streaming', vendor: 'claude', text: '', tools: [tool()] }]; },
-    from: 0, conversationId: 'team', options: [], onBranch: () => {},
+  const dispose = render(() => createComponent(Team, {
+    get members() { return agentSteps([tool()]); }, streaming: true, lead: 'claude', conversationId: 'team', messageId: 'team-reply',
   }), rows);
   const close = render(() => createComponent(AgentChat, {
     get step() { return agentSteps([tool()])[0]!; }, streaming: true, onBack: () => {}, onClose: () => {},

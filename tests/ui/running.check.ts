@@ -187,12 +187,21 @@ check('new conversation: a conversation that waits is offered however old it is'
 });
 
 check('needs you: one set says which conversations wait, however each came to wait', () => {
-  const c = (id: string, over: Partial<Summary> = {}): Summary => ({ id, title: id, area: 'chat', updatedAt: 1, ...over });
+  const c = (id: string, over: Partial<Summary> = {}): Summary => ({ id, title: id, area: 'chat', updatedAt: Date.now(), ...over });
   const all = [c('stopped', { state: 'waiting' }), c('live', { state: 'waiting' }), c('asked'), c('working', { state: 'waiting' }), c('away', { state: 'waiting', archived: true }), c('done', { state: 'concluded' })];
   const items = [item({ conversationId: 'live', state: 'needsYou' }), item({ conversationId: 'working', state: 'working' })];
   deepEqual([...needsYouSet(all, items, ['asked', 'helper'])].sort(), ['asked', 'helper', 'live', 'stopped'], 'a stopped run, a live question and a helper question count; work in progress, an archived and a finished one do not');
   deepEqual([...needsYouSet(all, [])].sort(), ['live', 'stopped', 'working'], 'with nothing running a saved waiting state is what counts');
   deepEqual(pickUp(all, items, 3, needsYouSet(all, items, ['asked'])).map((x) => x.id), ['stopped', 'live', 'asked'], 'the home list offers every waiting one first');
+});
+
+check('needs you: a question nobody touched for over a week stops counting, a live one never does', () => {
+  const day = 86_400_000;
+  const now = 100 * day;
+  const c = (id: string, updatedAt: number): Summary => ({ id, title: id, area: 'chat', updatedAt, state: 'waiting' });
+  const all = [c('recent', now - 6 * day), c('stale', now - 8 * day), c('live', now - 30 * day)];
+  const items = [item({ conversationId: 'live', state: 'needsYou' })];
+  deepEqual([...needsYouSet(all, items, [], now)].sort(), ['live', 'recent']);
 });
 
 check('cache warmth: shown while the lifetime lasts, hidden when unknown or cold', () => {

@@ -458,6 +458,34 @@ async fn stop_during_a_compaction_interrupts_it_and_nothing_goes_out_after_it() 
     engine.shutdown();
 }
 
+/// What the person sends by hand after that Stop, while the CLI is still compacting, goes out when it ends.
+#[tokio::test]
+async fn a_message_sent_by_hand_after_stopping_a_compaction_goes_when_it_ends() {
+    let (dir, project) = (crate::support::DataFolder::new(), crate::support::work_folder());
+    let (engine, _rx, mut agent, id) = started(&dir, project.path()).await;
+    let (ok, _) = tool(&mut agent, 1, json!({ "action": "compact", "next": "Go on with the footer." })).await;
+    assert!(ok);
+    answers(&mut agent, "The header is done.", true).await;
+    until_turns(&agent, 2).await;
+    engine
+        .send(SendRequest {
+            conversation_id: Some(id.clone()),
+            area: Area::Project,
+            project_id: None,
+            text: "Also the sidebar".into(),
+            images: vec![],
+            files: vec![],
+            choice: Choice { vendor: "claude".into(), model: Some("haiku".into()), effort: None },
+        })
+        .unwrap();
+    let queued = engine.open(&id).unwrap().queued[0].id.clone();
+    engine.cut_in(&id, &queued).unwrap();
+    compacts(&mut agent, 900).await;
+    until_turns(&agent, 3).await;
+    assert!(engine.open(&id).unwrap().queued.is_empty());
+    engine.shutdown();
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CompactReplay {
     Ordinary,

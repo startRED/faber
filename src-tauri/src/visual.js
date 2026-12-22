@@ -79,8 +79,14 @@
   const isSpeculation = (value) => normalize(value) === 'speculationrules';
   const deniedName = (name) => name === 'iframe' || name === 'frame' || name === 'object' || name === 'embed' || name === 'noscript';
   const safeRel = (value) => normalize(value) === 'stylesheet' ? 'stylesheet' : '';
+  // A page keeps its declared type and a content policy, which can only narrow it (the screen's own arrives this way): the
+  // other pragmas can reach the network.
+  const safeEquiv = (value) => {
+    const name = normalize(value);
+    return name === 'content-type' || name === 'content-security-policy' ? name : '';
+  };
   const deniedNode = (node) => isElement(node) && (deniedName(nameOf(node))
-    || (nameOf(node) === 'meta' && normalize(apply(nativeGetAttribute, node, ['http-equiv']) ?? '') === 'refresh')
+    || (nameOf(node) === 'meta' && apply(nativeGetAttribute, node, ['http-equiv']) !== null && !safeEquiv(apply(nativeGetAttribute, node, ['http-equiv'])))
     || (nameOf(node) === 'link' && !safeRel(apply(nativeGetAttribute, node, ['rel']) ?? '')));
   const inertNode = () => apply(nativeCreateText, document, ['']);
 
@@ -351,6 +357,12 @@
     return apply(native, this, [position, safe]);
   });
 
+  lockSetter(HTMLMetaElement.prototype, 'httpEquiv', (native) => function (value) {
+    return apply(native, this, [safeEquiv(value)]);
+  });
+  // The webview's own message channel is not part of a page's surface.
+  try { if (window.chrome) define(window.chrome, 'webview', { value: undefined, writable: false, configurable: false }); } catch { /* not ours to redefine */ }
+
   // A connected ordinary script must not become speculation rules through another attribute API.
   lockSetter(HTMLScriptElement.prototype, 'type', (native) => function (value) {
     const text = stringify(value);
@@ -359,7 +371,8 @@
   lockMethod(Element.prototype, 'setAttribute', (native) => function (name, value) {
     const attribute = stringify(name);
     const text = stringify(value);
-    const safe = nameOf(this) === 'link' && normalize(attribute) === 'rel' ? safeRel(text) : text;
+    const safe = nameOf(this) === 'link' && normalize(attribute) === 'rel' ? safeRel(text)
+      : nameOf(this) === 'meta' && normalize(attribute) === 'http-equiv' ? safeEquiv(text) : text;
     return apply(native, this, [attribute, isScript(this) && normalize(attribute) === 'type' && isSpeculation(text) ? scriptType : safe]);
   });
   lockMethod(Element.prototype, 'setAttributeNS', (native) => function (ns, name, value) {
@@ -413,9 +426,28 @@
     });
   }
 
+  // The keyboard is the person's: a page's own focus() works only while they are acting on it.
+  const activation = navigator.userActivation;
+  const activeGet = activation && descriptor(Object.getPrototypeOf(activation), 'isActive').get;
+  const gated = (native) => function (...values) {
+    if (!activeGet || apply(activeGet, activation, [])) return apply(native, this, values);
+  };
+  for (const prototype of [HTMLElement.prototype, SVGElement.prototype]) lockMethod(prototype, 'focus', gated);
+  define(window, 'focus', { value: gated(window.focus), writable: false, configurable: false });
+
   // Dismissal is the only cross-frame action. Capture listeners run before the authored ones.
   const parent = window.parent;
   const post = parent.postMessage;
+  // The screen lets a frame keep the keyboard only after a press on it (`ui/frame-focus.ts`): it hears of real presses
+  // here, under a token sent before any authored script runs and never readable by one.
+  if (parent === window.top && window.location.href !== 'about:blank') {
+    const token = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    apply(post, parent, [{ type: 'faber-visual-guard', token, page: window.location.href }, '*']);
+    apply(nativeAddListener, window, ['pointerdown', (event) => {
+      if (event.isTrusted) apply(post, parent, [{ type: 'faber-visual-pressed', token }, '*']);
+    }, true]);
+    apply(nativeAddListener, window, ['focus', () => apply(post, parent, [{ type: 'faber-visual-focused' }, '*']), true]);
+  }
   const key = descriptor(KeyboardEvent.prototype, 'key').get;
   const composing = descriptor(KeyboardEvent.prototype, 'isComposing').get;
   const ctrl = descriptor(KeyboardEvent.prototype, 'ctrlKey').get;

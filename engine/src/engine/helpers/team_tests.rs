@@ -181,7 +181,12 @@ async fn team_question_answer_and_report_for_both_leads() {
             core.handle(
                 &t.conv,
                 1,
-                EngineEvent::ToolResult { id: "h0".into(), ok: true, declined: false, exit_code: None, text: first[0].2.clone() },
+                EngineEvent::ToolResult(crate::events::ToolResult {
+                    id: "h0".into(),
+                    ok: true,
+                    text: first[0].2.clone(),
+                    ..Default::default()
+                }),
             );
             assert!(core.tool_of(&t.conv, "h0").unwrap().ok.is_none(), "a question is not a report");
             assert_eq!(core.team_of(&t.conv, "h0").unwrap().state, TeamState::WaitingLead);
@@ -201,7 +206,12 @@ async fn team_question_answer_and_report_for_both_leads() {
             core.handle(
                 &t.conv,
                 1,
-                EngineEvent::ToolResult { id: "h0".into(), ok: true, declined: false, exit_code: None, text: first[0].2.clone() },
+                EngineEvent::ToolResult(crate::events::ToolResult {
+                    id: "h0".into(),
+                    ok: true,
+                    text: first[0].2.clone(),
+                    ..Default::default()
+                }),
             );
             assert!(
                 core.tool_of(&t.conv, "h0").unwrap().output.as_deref().unwrap().contains("check passed"),
@@ -357,6 +367,26 @@ async fn team_stop_close_dead_process_and_reply_end_release_every_waiter() {
 }
 
 #[tokio::test]
+async fn the_person_stops_one_helper_and_the_other_goes_on() {
+    let t = Team::new(Vendor::Codex, 2);
+    // A helper with a question open has nothing left to finish, so its stop is immediate.
+    t.tool("h0", "ask1", json!({"do":"ask","text":"Which field?"}));
+    assert_eq!(t.engine.stop_helper("other", "h0"), Err("error.helperOver".into()), "only from its own conversation");
+    t.engine.stop_helper(&t.conv, "h0").unwrap();
+    t.engine.with(|core| {
+        assert!(!core.helpers.contains_key("h0"));
+        assert!(core.helpers["h1"].stopping.is_none(), "the other helper is not touched");
+        assert!(!core.convs[&t.conv].stopped, "the agent's own turn is not stopped");
+        let tool = core.convs[&t.conv].messages.iter().flat_map(|m| m.tools.iter().flatten()).find(|t| t.id == "h0").unwrap();
+        assert!(tool.output.as_ref().is_some_and(|text| text.contains("the person stopped this helper")), "the agent hears who stopped it");
+    });
+    assert_eq!(t.engine.stop_helper(&t.conv, "h0"), Err("error.helperOver".into()));
+    // One at work is interrupted and may still report.
+    t.engine.stop_helper(&t.conv, "h1").unwrap();
+    t.engine.with(|core| assert!(core.helpers["h1"].stopping.is_some()));
+}
+
+#[tokio::test]
 async fn team_delivery_fallback_preserves_peers_unless_the_person_stopped() {
     for stopped in [false, true] {
         let t = Team::new(Vendor::Codex, 2);
@@ -471,7 +501,12 @@ async fn team_five_minutes_start_after_the_leads_other_tools_return() {
             core.handle(
                 &t.conv,
                 1,
-                EngineEvent::ToolResult { id: "slow-check".into(), ok: true, declined: false, exit_code: None, text: "passed".into() },
+                EngineEvent::ToolResult(crate::events::ToolResult {
+                    id: "slow-check".into(),
+                    ok: true,
+                    text: "passed".into(),
+                    ..Default::default()
+                }),
             )
         });
         tokio::task::yield_now().await;
@@ -589,7 +624,12 @@ async fn team_question_releases_a_memory_deferred_helper_and_starts_the_timer() 
             core.handle(
                 &t.conv,
                 1,
-                EngineEvent::ToolResult { id: "h1".into(), ok: true, declined: false, exit_code: None, text: "Still queued".into() },
+                EngineEvent::ToolResult(crate::events::ToolResult {
+                    id: "h1".into(),
+                    ok: true,
+                    text: "Still queued".into(),
+                    ..Default::default()
+                }),
             );
             assert!(core.live[&t.conv].open_tools.is_empty());
             assert!(core.tool_of(&t.conv, "h1").unwrap().ok.is_none());
@@ -623,7 +663,12 @@ async fn team_question_has_a_fifteen_minute_cap_while_a_person_question_is_open(
         core.handle(
             &t.conv,
             1,
-            EngineEvent::ToolResult { id: "person-question".into(), ok: true, declined: false, exit_code: None, text: "Done".into() },
+            EngineEvent::ToolResult(crate::events::ToolResult {
+                id: "person-question".into(),
+                ok: true,
+                text: "Done".into(),
+                ..Default::default()
+            }),
         );
     });
     tokio::task::yield_now().await;
@@ -734,12 +779,13 @@ async fn team_helper_result_hands_over_the_persons_queued_message() {
                 choice: Choice { vendor: "claude".into(), model: None, effort: None },
                 at: 3,
                 sending: false,
+                held: false,
                 wake: None,
             });
             core.handle(
                 &t.conv,
                 1,
-                EngineEvent::ToolResult { id: "h0".into(), ok: true, declined: false, exit_code: None, text: "Done".into() },
+                EngineEvent::ToolResult(crate::events::ToolResult { id: "h0".into(), ok: true, text: "Done".into(), ..Default::default() }),
             );
             assert!(core.convs[&t.conv].queued[0].sending);
         });
@@ -759,7 +805,12 @@ async fn team_a_released_queued_helper_that_cannot_start_keeps_its_failure() {
         core.handle(
             &t.conv,
             1,
-            EngineEvent::ToolResult { id: "h1".into(), ok: true, declined: false, exit_code: None, text: "Still queued".into() },
+            EngineEvent::ToolResult(crate::events::ToolResult {
+                id: "h1".into(),
+                ok: true,
+                text: "Still queued".into(),
+                ..Default::default()
+            }),
         );
         assert_eq!(core.tool_of(&t.conv, "h1").unwrap().ok, Some(false));
     });
@@ -800,7 +851,12 @@ async fn team_question_releases_a_helper_deferred_by_a_launch_check() {
         core.handle(
             &t.conv,
             1,
-            EngineEvent::ToolResult { id: "h1".into(), ok: true, declined: false, exit_code: None, text: "Still queued".into() },
+            EngineEvent::ToolResult(crate::events::ToolResult {
+                id: "h1".into(),
+                ok: true,
+                text: "Still queued".into(),
+                ..Default::default()
+            }),
         );
         assert!(core.tool_of(&t.conv, "h1").unwrap().ok.is_none());
         assert!(core.live[&t.conv].open_tools.is_empty());

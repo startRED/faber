@@ -41,6 +41,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [product/growth.md](product/growth.md) | How Faber gets seen: why the first launch flopped, what spread in late 2026, the posts that fit Faber and what the product must make true first |
 | [design/app-control.md](design/app-control.md) | Named app targets, stable refs, hidden screens and preserved agent permissions |
 | [design/README.md](design/README.md) | Before any screen change: the design in short, rules for every screen, the first frame, the screen cards |
+| [design/own-servers.md](design/own-servers.md) | The MCP servers the person adds: the form, where they reach, how their values are kept |
 | [design/looks.md](design/looks.md) | Themes, presets, colour, type, motion, the one grammar, idle cost, effects |
 | [design/scenes.md](design/scenes.md) | Static drawings for empty screens and first run |
 | [design/brand.md](design/brand.md) | The mark, the app icon, empty states, brand rules |
@@ -87,7 +88,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/projects.md](design/projects.md) | The Projects screens, what a project stores, and how its checks run |
 | [design/meta-harness.md](design/meta-harness.md) | Declarative plan of action, risk-sized review, auto-discovered checks, project map and global preferences (R602–R605) |
 | [design/request-map.md](design/request-map.md) | The map below a project reply, its proof, and how saved captures compare |
-| [design/living-views.md](design/living-views.md) | The views the AI keeps current: their cards under the newest reply, the fixed header, fact chips, the hidden block |
+| [design/show-view.md](design/show-view.md) | The views the AI draws in a reply: the `show_view` and `view_guide` tools, where they show, the isolated frame, the three-frame cap |
 | [design/test-runs.md](design/test-runs.md) | What the AI reads after a test run, and which AI can get the short form of its own runs |
 | [dev/testing.md](dev/testing.md) | Tests: `cargo t`, screen tests, build folder and slots, what a run prints |
 | [dev/mirror.md](dev/mirror.md) | The real app in a browser: seeds, the loopback API and board comparison |

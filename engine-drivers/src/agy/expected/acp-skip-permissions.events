@@ -3,7 +3,7 @@ Started { session_id: "00000000-0000-4000-8000-000000000129", model: "gemini-3.8
 Context { used: Some(0), window: Some(1048576) }
 Context { used: Some(11721), window: Some(1048576) }
 Tool { id: "call_1", name: "Bash", input: Object {"command": String("cmd /c \"echo made> made.txt\"")}, parent: None }
-ToolResult { id: "call_1", ok: true, declined: false, exit_code: Some(0), text: "Created At: 2026-11-22T23:08:51-03:00\nCompleted At: 2026-11-22T23:08:53-03:00\nCommand exited with code 0.\n\nNo output from the command." }
+ToolResult(ToolResult { id: "call_1", ok: true, declined: false, exit_code: Some(0), text: "Created At: 2026-11-22T23:08:51-03:00\nCompleted At: 2026-11-22T23:08:53-03:00\nCommand exited with code 0.\n\nNo output from the command.", parts: [] })
 Break { final_answer: false }
 Text("done")
 Context { used: Some(11809), window: Some(1048576) }
