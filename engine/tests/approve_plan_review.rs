@@ -469,7 +469,8 @@ async fn r160_review_a_failed_level_write_keeps_the_mode_and_never_starts_work()
     let request_id = &reply.permissions.as_ref().unwrap()[0].request_id;
     // The approved level is the conversation's own (board F08), written in its own record.
     let temporary = dir.path().join("conversations").join(format!("{}.json.tmp", before.id));
-    std::fs::create_dir(&temporary).unwrap();
+    // The plan's own write, still finishing behind the reply, holds that name for a moment.
+    crate::support::until("the plan's write to end", || std::fs::create_dir(&temporary).is_ok()).await;
     assert_eq!(
         engine.approve_plan(&before.id, &reply.id, request_id, Some(Permissions::FullAccess)).await.unwrap_err(),
         "error.settings.saveFailed"

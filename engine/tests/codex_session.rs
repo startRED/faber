@@ -854,7 +854,11 @@ impl ContainedWire {
         // Read on every system, so macOS and Linux, where it is always `None`, keep the field in use.
         match self.born[index] {
             #[cfg(windows)]
-            Some(born) => faber_winproc::processes().unwrap_or_default().iter().any(|p| p.pid == pid && p.created == born),
+            // Windows may still list a process that has already ended, for as long as anything holds it open.
+            Some(born) => {
+                !faber_winproc::process_ended(pid)
+                    && faber_winproc::processes().unwrap_or_default().iter().any(|p| p.pid == pid && p.created == born)
+            }
             _ => process_alive(pid),
         }
     }
