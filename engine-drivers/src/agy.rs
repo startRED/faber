@@ -42,8 +42,9 @@ pub fn session_resume(id: u64, session: &str, cwd: &str, servers: &[Launch]) -> 
 }
 
 /// Models Antigravity no longer serves, and the one a conversation held on them moves to: Gemini 4 Argon left on
-/// 2026-11-30, and Neon is the closest model it still lists. Without this, a saved conversation on Argon fails at start.
-pub const RETIRED: [(&str, &str); 1] = [("gemini-4-argon", "gemini-4-neon")];
+/// 2026-11-30, and Neon is the closest model it still lists; Gemini 3.8 Flash was gone on 2026-12-21, and Helium is the
+/// fast one now. Without this, a saved conversation on Argon fails at start.
+pub const RETIRED: [(&str, &str); 2] = [("gemini-4-argon", "gemini-4-neon"), ("gemini-3.8-flash", "gemini-helium")];
 
 /// The model to ask for: the same id, or its successor's when the family left (`gemini-4-argon-high` → `gemini-4-neon-high`).
 pub fn successor(model: &str) -> std::borrow::Cow<'_, str> {

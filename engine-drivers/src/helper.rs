@@ -337,15 +337,12 @@ pub fn other(vendor: Vendor) -> Vendor {
     }
 }
 
-/// The cheapest profile that clears the hard coding bar (39), or the medium bar (32) in economy mode.
+/// Auto's own pick for hard project code on that vendor, or for medium code in economy mode: one set of bars, so a new
+/// model table never leaves reviews on an old floor.
 pub fn profile(candidates: &[Profile], vendor: Vendor, economy: bool) -> Option<Profile> {
-    let bar: u8 = if economy { 32 } else { 39 };
-    candidates
-        .iter()
-        .filter(|p| p.vendor == vendor && p.agent >= bar)
-        .min_by(|a, b| a.cost.total_cmp(&b.cost))
-        .or_else(|| candidates.iter().filter(|p| p.vendor == vendor).max_by_key(|p| p.agent))
-        .copied()
+    let own: Vec<_> = candidates.iter().filter(|p| p.vendor == vendor).copied().collect();
+    let level = if economy { "medium" } else { "hard" };
+    crate::route::choose_scoped("code", level, "machine", "tight", 1.0, true, &own).map(|r| r.profile)
 }
 
 /// Normalized at the tool boundary, shared by selection and permission checks.
@@ -400,7 +397,7 @@ pub fn select(
     // Economy already lowered the level, so an open scope raises nothing there.
     let scope = if economy { "tight" } else { scope };
     let rung = if job == "advise" { if economy { "hard" } else { "expert" } } else { crate::route::scoped(kind, level, scope) };
-    let bar = if job == "read" { (24, 15) } else { crate::route::bar(kind, rung, true) };
+    let bar = if job == "read" { crate::route::bar("code", "easy", true) } else { crate::route::bar(kind, rung, true) };
     let clearing: Vec<Profile> = candidates.iter().copied().filter(|p| p.iq >= bar.0 && p.agent >= bar.1).collect();
     let mut eligible: Vec<Profile> = clearing
         .iter()
@@ -967,10 +964,10 @@ mod tests {
     fn a_helper_runs_the_cheapest_model_of_the_other_vendor_that_is_good_at_agent_work() {
         let all = crate::route::PROFILES;
         assert_eq!(profile(&all, Vendor::Claude, false).map(|p| (p.model, p.effort)), Some(("claude-opus-5-6", "medium")));
-        assert_eq!(profile(&all, Vendor::Codex, false).map(|p| (p.model, p.effort)), Some(("gpt-6.1-terra", "high")));
+        assert_eq!(profile(&all, Vendor::Codex, false).map(|p| (p.model, p.effort)), Some(("gpt-6.2-sol", "xhigh")));
         // Economy mode (rule 7) lowers the bar, so support work runs one rung cheaper; Haiku and luna stay out.
-        assert_eq!(profile(&all, Vendor::Claude, true).map(|p| (p.model, p.effort)), Some(("claude-sonnet-5-6", "high")));
-        assert_eq!(profile(&all, Vendor::Codex, true).map(|p| (p.model, p.effort)), Some(("gpt-6.1-terra", "medium")));
+        assert_eq!(profile(&all, Vendor::Claude, true).map(|p| (p.model, p.effort)), Some(("claude-sonnet-5-6", "low")));
+        assert_eq!(profile(&all, Vendor::Codex, true).map(|p| (p.model, p.effort)), Some(("gpt-6.2-sol", "low")));
         let only_luna: Vec<_> = all.into_iter().filter(|p| p.model == "gpt-6-luna").collect();
         assert_eq!(profile(&only_luna, Vendor::Codex, false).map(|p| p.model), Some("gpt-6-luna"));
         assert_eq!(profile(&only_luna, Vendor::Claude, false), None);
@@ -1067,7 +1064,7 @@ mod mixing_tests {
             return profile(candidates, if candidates.iter().any(|p| p.vendor == other) { other } else { l.vendor }, economy);
         }
         let level = if economy { if task.difficulty == "hard" { "medium" } else { "easy" } } else { task.difficulty };
-        let bar = if task.job == "read" { (24, 15) } else { crate::route::bar(task.kind, level, true) };
+        let bar = if task.job == "read" { crate::route::bar("code", "easy", true) } else { crate::route::bar(task.kind, level, true) };
         let eligible: Vec<_> = candidates.iter().copied().filter(|p| p.iq >= bar.0 && p.agent >= bar.1).collect();
         let within: Vec<_> = eligible.iter().copied().filter(|p| p.iq <= l.iq && p.agent <= l.agent).collect();
         let pool = if task.job == "build" && !within.is_empty() { &within } else { &eligible };
@@ -1138,13 +1135,13 @@ mod mixing_tests {
         let l = lead(Vendor::Claude);
         let tight = select(piece("build", "hard", "tight"), Some(l), l.vendor, &PROFILES, BOTH, &neutral, false).unwrap();
         let open = select(piece("build", "hard", "open"), Some(l), l.vendor, &PROFILES, BOTH, &neutral, false).unwrap();
-        assert_eq!((tight.model, tight.effort), ("gpt-6.2-sol", "medium"));
-        assert!(open.iq >= 50 && open.agent >= 42);
+        assert_eq!((tight.model, tight.effort), ("gpt-6.2-sol", "xhigh"));
+        assert!(open.iq >= 53 && open.agent >= 48);
         // A well-defined medium piece runs on the smaller model; an open one gets the everyday model's bar, except in economy.
         let medium =
             |scope, economy| select(piece("build", "medium", scope), Some(l), l.vendor, &PROFILES, BOTH, &neutral, economy).unwrap();
-        assert_eq!((medium("tight", false).model, medium("tight", false).effort), ("gpt-6.1-terra", "medium"));
-        assert_eq!((medium("open", false).model, medium("open", false).effort), ("gpt-6.2-sol", "medium"));
+        assert_eq!((medium("tight", false).model, medium("tight", false).effort), ("gpt-6.2-sol", "low"));
+        assert_eq!((medium("open", false).model, medium("open", false).effort), ("gpt-6.2-sol", "xhigh"));
         assert_eq!(medium("open", true), medium("tight", true));
         assert_eq!(
             select(piece("build", "easy", "open"), Some(l), l.vendor, &PROFILES, BOTH, &neutral, false),
@@ -1153,9 +1150,9 @@ mod mixing_tests {
         let capped = PROFILES.into_iter().find(|p| p.model == "gpt-6.1-terra" && p.effort == "medium").unwrap();
         let above =
             select(piece("build", "hard", "open"), Some(capped), capped.vendor, &PROFILES, &[capped.vendor], &neutral, false).unwrap();
-        assert!(above.iq >= 50 && above.agent >= 42, "a piece above the lead still gets a model that can do it: {above:?}");
+        assert!(above.iq >= 53 && above.agent >= 48, "a piece above the lead still gets a model that can do it: {above:?}");
         let below_bar: Vec<_> =
-            PROFILES.into_iter().filter(|p| p.vendor == Vendor::Claude && p.iq < 46 || p.vendor == Vendor::Codex).collect();
+            PROFILES.into_iter().filter(|p| p.vendor == Vendor::Claude && p.iq < 50 || p.vendor == Vendor::Codex).collect();
         assert_eq!(
             select(
                 piece("build", "hard", "tight"),
@@ -1182,19 +1179,19 @@ mod mixing_tests {
         for vendor in BOTH {
             let l = PROFILES
                 .into_iter()
-                .find(|p| p.vendor == *vendor && p.effort == "medium" && matches!(p.model, "claude-opus-5-6" | "gpt-6.1-sol"))
+                .find(|p| p.vendor == *vendor && p.effort == "medium" && matches!(p.model, "claude-sonnet-5-6" | "gpt-6.2-sol"))
                 .unwrap();
             let p = select(task, Some(l), *vendor, &PROFILES, &[*vendor], &neutral, false).unwrap();
             assert_eq!(p.vendor, other(*vendor));
-            assert!(p.iq >= 50 && p.agent >= 42 && p.iq >= l.iq && p.agent >= l.agent && (p.iq > l.iq || p.agent > l.agent));
+            assert!(p.iq >= 53 && p.agent >= 48 && p.iq >= l.iq && p.agent >= l.agent && (p.iq > l.iq || p.agent > l.agent));
         }
         let l = PROFILES.into_iter().find(|p| p.model == "gpt-6.1-terra" && p.effort == "low").unwrap();
         let cheaper = |p: &Profile| Factor { m: if p.model == "claude-opus-5-6" { 0.01 } else { 1.0 }, ..Factor::NEUTRAL };
         assert_eq!(select(task, Some(l), l.vendor, &PROFILES, BOTH, &cheaper, false).unwrap().model, "claude-opus-5-6");
         let expert = select(task, Some(l), l.vendor, &PROFILES, BOTH, &neutral, false).unwrap();
         let hard = select(task, Some(l), l.vendor, &PROFILES, BOTH, &neutral, true).unwrap();
-        assert_eq!((expert.model, expert.effort), ("gpt-6.2-sol", "medium"));
-        assert_eq!((hard.model, hard.effort), ("gpt-6.2-sol", "medium"));
+        assert_eq!((expert.model, expert.effort), ("gpt-6.3-astra", "medium"));
+        assert_eq!((hard.model, hard.effort), ("gpt-6.2-sol", "high"));
         let strongest = PROFILES.into_iter().max_by_key(|p| (p.iq, p.agent)).unwrap();
         assert!(select(task, Some(strongest), strongest.vendor, &PROFILES, BOTH, &neutral, false).is_none());
         assert!(select(task, None, Vendor::Claude, &PROFILES, BOTH, &neutral, false).is_none());

@@ -202,6 +202,8 @@ fn a_retired_model_starts_on_its_successor() {
     assert_eq!(successor("gemini-4-argon"), "gemini-4-neon");
     assert_eq!(successor("gemini-4-argon-high"), "gemini-4-neon-high");
     assert_eq!(successor("gemini-4-neon-low"), "gemini-4-neon-low");
+    assert_eq!(successor("gemini-3.8-flash"), "gemini-helium");
+    assert_eq!(successor("gemini-3.8-flash-medium"), "gemini-helium-medium");
     assert_eq!(successor("gemini-4-argonaut"), "gemini-4-argonaut", "only the whole family name moves");
 }
 

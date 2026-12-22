@@ -110,8 +110,14 @@ fn output(entry: &Value) -> Value {
     serde_json::from_str(entry.as_str().unwrap()).unwrap()
 }
 
+/// The recorded answer to a request. The recordings are older than Gemini Helium, which Antigravity lists since
+/// 2026-12-21, so a model list gains its rows here.
 fn response(recording: &[(String, Value)], id: i32) -> Value {
-    recording.iter().filter(|(dir, _)| dir == "stdout").map(|(_, msg)| output(msg)).find(|msg| msg["id"] == id).unwrap()
+    let mut msg = recording.iter().filter(|(dir, _)| dir == "stdout").map(|(_, msg)| output(msg)).find(|msg| msg["id"] == id).unwrap();
+    if let Some(models) = msg.pointer_mut("/result/models/availableModels").and_then(Value::as_array_mut) {
+        models.extend(["low", "medium", "high", "xhigh"].map(|e| json!({"modelId":format!("gemini-helium-{e}"),"name":"Gemini Helium"})));
+    }
+    msg
 }
 
 async fn handshake(wire: &mut Wire, recording: &[(String, Value)], resume: Option<&str>, opened: Value, mode: bool) {
@@ -140,7 +146,7 @@ async fn family_and_effort(wire: &mut Wire, model: &str, effort: &str) {
 }
 
 async fn default_startup(wire: &mut Wire) {
-    select_variant(wire, "gemini-4-hydrogen-medium").await;
+    select_variant(wire, "gemini-helium-medium").await;
     default_mode(wire).await;
 }
 
@@ -304,7 +310,7 @@ async fn auto_routes_to_antigravity(only_antigravity: bool) {
     let id = send_auto(&engine, prompt_text(&recording)).unwrap();
     let mut wire = (input, output);
     handshake(&mut wire, &recording, None, response(&recording, 2), false).await;
-    select_variant(&mut wire, "gemini-4-hydrogen-low").await;
+    select_variant(&mut wire, "gemini-helium-low").await;
     default_mode(&mut wire).await;
     replay_turn(&mut wire, &recording, None).await;
     let reply = settled(&engine, &id).await;
@@ -414,7 +420,7 @@ async fn claude_starts_an_antigravity_child_in_a_project_with_three_connected_ai
     let recording = entries("plain");
     lead.say(json!({"type":"control_request","request_id":"start-child","request":{"subtype":"mcp_message","server_name":"faber",
         "message":{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"conversation","arguments":{
-            "title":"Check the result","brief":prompt_text(&recording),"ai":"antigravity","model":"gemini-4-hydrogen"
+            "title":"Check the result","brief":prompt_text(&recording),"ai":"antigravity","model":"gemini-helium"
         },"_meta":{"claudecode/toolUseId":"child"}}}}}))
         .await;
     support::until("the lead received its child conversation", || {
@@ -836,7 +842,7 @@ async fn agy_refuses_credential_path_through_junction() {
 
 #[tokio::test]
 async fn agy_sets_listed_model_or_family_and_effort_before_prompt() {
-    for (model, listed) in [("gemini-3.8-flash-low", true), ("gemini-3.8-flash", true), ("gemini-3.8-flash", false)] {
+    for (model, listed) in [("gemini-4-hydrogen-low", true), ("gemini-4-hydrogen", true), ("gemini-4-hydrogen", false)] {
         let dir = DataFolder::new();
         let (engine, mut wire) = start(&dir, Permissions::Ask);
         let recording = entries("plain");
@@ -847,7 +853,7 @@ async fn agy_sets_listed_model_or_family_and_effort_before_prompt() {
         }
         handshake(&mut wire, &recording, None, opened, false).await;
         if listed {
-            select_variant(&mut wire, if model.ends_with("-low") { model } else { "gemini-3.8-flash-medium" }).await;
+            select_variant(&mut wire, if model.ends_with("-low") { model } else { "gemini-4-hydrogen-medium" }).await;
         } else {
             family_and_effort(&mut wire, model, "medium").await;
         }

@@ -57,7 +57,7 @@ async fn moved_attachment_handover(long: bool) {
     )
     .unwrap();
     engine.set_time_source(Arc::new(|| WHEN as f64));
-    engine.set_codex_models(vec!["gpt-6.1-sol".into(), "gpt-6-luna".into()], Some("gpt-6.1-sol".into()));
+    engine.set_codex_models(vec!["gpt-6.2-sol".into(), "gpt-6-luna".into()], Some("gpt-6.2-sol".into()));
     for v in Vendor::RUNNABLE {
         engine.note_account_events(
             v,
@@ -347,7 +347,7 @@ fn asking(dir: &support::DataFolder, vendors: &[Vendor], claude: Fake, codex: Fa
     let time = Arc::new(AtomicU64::new(WHEN));
     let clock = time.clone();
     engine.set_time_source(Arc::new(move || clock.load(Ordering::SeqCst) as f64));
-    engine.set_codex_models(vec!["gpt-6.1-sol".into(), "gpt-6-luna".into()], Some("gpt-6.1-sol".into()));
+    engine.set_codex_models(vec!["gpt-6.2-sol".into(), "gpt-6-luna".into()], Some("gpt-6.2-sol".into()));
     for v in vendors {
         engine.note_account_events(
             *v,
@@ -748,7 +748,7 @@ async fn a_lifted_pick_that_runs_out_of_quota_is_re_picked_and_the_answer_no_lon
         &Vendor::RUNNABLE,
         fake(fixture("claude", "chat")),
         fake(codex),
-        r#"{"kind":"code","difficulty":"medium","check":"blind","confidence":0.95}"#,
+        r#"{"kind":"code","difficulty":"medium","check":"glance","confidence":0.95}"#,
     );
     let id = r.engine.send(request(None, "auto")).unwrap();
     support::until("recovery never moved the turn to Claude", || !r.claude.args.lock().unwrap().is_empty()).await;

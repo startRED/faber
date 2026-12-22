@@ -61,7 +61,7 @@ impl Rig {
                 let args = self.claude.args.lock().unwrap().get(n).cloned().unwrap_or_default();
                 Went::Claude(flag(&args, "--model").unwrap_or_default(), flag(&args, "--effort").unwrap_or_default())
             }
-            _ => ["gpt-6.1-sol", "gpt-6-luna"]
+            _ => ["gpt-6.2-sol", "gpt-6-luna"]
                 .into_iter()
                 .find(|m| self.codex.wire.lines_with(&format!("\"model\":\"{m}\"")) > 0)
                 .map_or(Went::Nowhere, Went::Codex),
@@ -108,7 +108,7 @@ fn rig_env(dir: &crate::support::DataFolder, vendors: &[Vendor], ask: Ask, claud
         ask: Some(ask),
     };
     let engine = Engine::new(opts, Arc::new(move |e| drop(tx.send(e)))).unwrap();
-    engine.set_codex_models(vec!["gpt-6.1-sol".into(), "gpt-6-luna".into()], Some("gpt-6.1-sol".into()));
+    engine.set_codex_models(vec!["gpt-6.2-sol".into(), "gpt-6-luna".into()], Some("gpt-6.2-sol".into()));
     let time: Time = Arc::new(AtomicU64::new(WHEN));
     let clock = time.clone();
     engine.set_time_source(Arc::new(move || clock.load(Ordering::SeqCst) as f64));
@@ -224,15 +224,15 @@ async fn nothing_changes_for_an_easy_chat_or_when_there_is_no_reading() {
     spare_claude(&r.engine);
     let id = r.engine.send(auto(SKY)).unwrap();
     let (reply, went) = r.went(&id, 0).await;
-    assert_eq!((went, reply.pace), (claude("claude-haiku-5-5", "medium"), None), "easy chat stays on its cheapest sufficient row");
+    assert_eq!((went, reply.pace), (Went::Codex("gpt-6.2-sol"), None), "easy chat stays on its cheapest sufficient row");
     r.engine.shutdown();
 
     let dir = support::DataFolder::new();
     let r = both(&dir, verdicts(vec![("code", "medium")]));
     let id = r.engine.send(auto(CODE)).unwrap();
     let (reply, went) = r.went(&id, 0).await;
-    assert_eq!((went, reply.pace), (Went::Codex("gpt-6.1-sol"), None), "no reading, no news: today's pick");
-    assert_eq!(r.codex.wire.lines_with("\"effort\":\"medium\""), 1);
+    assert_eq!((went, reply.pace), (Went::Codex("gpt-6.2-sol"), None), "no reading, no news: today's pick");
+    assert_eq!(r.codex.wire.lines_with("\"effort\":\"low\""), 1);
     r.engine.shutdown();
 }
 
@@ -268,7 +268,7 @@ async fn a_reading_that_may_be_wrong_gives_no_discount() {
         spoil(&r.engine, &r.time);
         let id = r.engine.send(auto(CODE)).unwrap();
         let (reply, went) = r.went(&id, 0).await;
-        assert_eq!((went, reply.pace), (Went::Codex("gpt-6.1-sol"), None), "{name}");
+        assert_eq!((went, reply.pace), (Went::Codex("gpt-6.2-sol"), None), "{name}");
         r.engine.shutdown();
     }
 }
@@ -283,7 +283,7 @@ async fn a_clock_set_backwards_does_not_make_an_old_reading_look_new() {
     r.engine.note_account_events(Vendor::Claude, vec![plan("max")]);
     let id = r.engine.send(auto(CODE)).unwrap();
     let (reply, went) = r.went(&id, 0).await;
-    assert_eq!((went, reply.pace), (Went::Codex("gpt-6.1-sol"), None));
+    assert_eq!((went, reply.pace), (Went::Codex("gpt-6.2-sol"), None));
     r.engine.shutdown();
 }
 
@@ -294,7 +294,7 @@ async fn a_vendor_running_low_is_left_for_the_other_and_the_answer_says_so() {
     low_codex(&r.engine);
     let id = r.engine.send(auto(CODE)).unwrap();
     let (reply, went) = r.went(&id, 0).await;
-    assert_eq!(went, claude("claude-sonnet-5-6", "high"));
+    assert_eq!(went, claude("claude-sonnet-5-6", "low"));
     assert_eq!(reply.pace, Some(PaceNote { kind: "low".into(), vendor: Vendor::Codex }));
     r.engine.shutdown();
 }
@@ -306,7 +306,7 @@ async fn auto_keeps_its_usual_model_within_the_accrued_weekly_allowance() {
     r.engine.note_account_events(Vendor::Codex, vec![plan("pro"), quota("seven_day", 0.24, 6 * DAY)]);
     let id = r.engine.send(auto(CODE)).unwrap();
     let (reply, went) = r.went(&id, 0).await;
-    assert_eq!((went, reply.pace), (Went::Codex("gpt-6.1-sol"), None));
+    assert_eq!((went, reply.pace), (Went::Codex("gpt-6.2-sol"), None));
     r.engine.shutdown();
 }
 
@@ -318,7 +318,7 @@ async fn a_vendor_ahead_of_its_line_but_far_from_its_limit_is_left_without_an_al
     r.engine.note_account_events(Vendor::Codex, vec![plan("pro"), quota("seven_day", 0.30, 6 * DAY + DAY / 2)]);
     let id = r.engine.send(auto(CODE)).unwrap();
     let (reply, went) = r.went(&id, 0).await;
-    assert_eq!(went, claude("claude-sonnet-5-6", "high"));
+    assert_eq!(went, claude("claude-sonnet-5-6", "low"));
     assert_eq!(reply.pace, Some(PaceNote { kind: "fast".into(), vendor: Vendor::Codex }));
     r.engine.shutdown();
 }
@@ -339,7 +339,7 @@ async fn a_vendor_that_runs_out_between_the_question_and_the_dispatch_is_not_use
     // While the router thinks, the Claude week runs out.
     r.engine.note_account_events(Vendor::Claude, vec![quota("seven_day", 1.0, 2 * DAY)]);
     let (_, went) = r.went(&id, 0).await;
-    assert_eq!(went, Went::Codex("gpt-6.1-sol"));
+    assert_eq!(went, Went::Codex("gpt-6.2-sol"));
     assert!(r.claude.args.lock().unwrap().is_empty(), "no Claude process was started for it");
     r.engine.shutdown();
 }
@@ -365,7 +365,7 @@ async fn a_login_billed_by_use_is_never_picked_by_auto_but_the_user_can_pick_it(
     r.engine.note_account_events(Vendor::Claude, vec![billed_by_use()]);
     let id = r.engine.send(auto("Redesign the locking in the scheduler")).unwrap();
     let (reply, went) = r.went(&id, 0).await;
-    assert_eq!((reply.vendor, went), (Some(Vendor::Codex), Went::Codex("gpt-6.1-sol")));
+    assert_eq!((reply.vendor, went), (Some(Vendor::Codex), Went::Codex("gpt-6.2-sol")));
     assert!(r.claude.args.lock().unwrap().is_empty());
 
     let by_hand = SendRequest { choice: Choice { vendor: "claude".into(), model: Some("haiku".into()), effort: None }, ..auto(SKY) };
@@ -391,7 +391,6 @@ async fn with_only_a_login_billed_by_use_auto_ends_with_an_error_and_starts_noth
 async fn an_easy_start_still_moves_up_after_a_turn_that_carried_a_quota_reason() {
     let dir = support::DataFolder::new();
     let mut r = both(&dir, verdicts(vec![("chat", "easy"), ("code", "hard")]));
-    r.engine.set_codex_models(vec!["gpt-6.1-sol".into(), "gpt-6.1-terra".into(), "gpt-6-luna".into()], Some("gpt-6.1-sol".into()));
     low_codex(&r.engine);
     let id = r.engine.send(auto(SKY)).unwrap();
     let first = finished(&mut r.rx).await;

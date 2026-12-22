@@ -9,10 +9,13 @@ fn antigravity_profiles_match_the_recorded_model_efforts() {
     use faber_engine::route::PROFILES;
 
     let profiles = PROFILES.iter().filter(|p| p.vendor == Vendor::Gemini).collect::<Vec<_>>();
-    assert_eq!(profiles.len(), 11);
-    for (model, scores) in
-        [("gemini-4-neon", &[44, 55, 60, 61][..]), ("gemini-4-hydrogen", &[27, 41, 51, 54][..]), ("gemini-3.8-flash", &[23, 30, 31][..])]
-    {
+    assert_eq!(profiles.len(), 15);
+    for (model, scores) in [
+        ("gemini-4-neon", &[39, 51, 57, 59][..]),
+        ("gemini-4-hydrogen", &[22, 36, 47, 50][..]),
+        ("gemini-helium", &[25, 40, 50, 55][..]),
+        ("gemini-4-carbon", &[50, 53, 55][..]),
+    ] {
         for (effort, iq) in ["low", "medium", "high", "xhigh"].into_iter().zip(scores) {
             assert!(profiles.iter().any(|p| p.model == model && p.effort == effort && p.iq == *iq), "{model} {effort}");
         }
@@ -22,44 +25,34 @@ fn antigravity_profiles_match_the_recorded_model_efforts() {
 #[test]
 fn auto_profiles_include_all_three_connected_providers() {
     assert_eq!(Vendor::RUNNABLE, Vendor::ALL);
-    let profiles = candidates(&[Vendor::Claude, Vendor::Codex, Vendor::Gemini], &["gpt-6.1-sol".into()]);
+    let profiles = candidates(&[Vendor::Claude, Vendor::Codex, Vendor::Gemini], &["gpt-6.2-sol".into()]);
     assert!(profiles.iter().any(|p| p.vendor == Vendor::Claude));
     assert!(profiles.iter().any(|p| p.vendor == Vendor::Codex));
     assert!(profiles.iter().any(|p| p.vendor == Vendor::Gemini));
-    assert!(candidates(&BOTH, &["gpt-6.1-sol".into()]).iter().all(|p| p.vendor != Vendor::Gemini));
+    assert!(candidates(&BOTH, &["gpt-6.2-sol".into()]).iter().all(|p| p.vendor != Vendor::Gemini));
 }
 
 #[test]
 fn measured_picks_for_every_kind_level_and_connected_vendor() {
-    let models = ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
+    let models = ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
     let sets = [candidates(&[Vendor::Claude], &models), candidates(&[Vendor::Codex], &models), candidates(&BOTH, &models)];
     let levels = ["easy", "medium", "hard", "expert", "frontier"];
     let claude = [
         ("claude-haiku-5-5", "medium"),
-        ("claude-sonnet-5-6", "high"),
+        ("claude-sonnet-5-6", "low"),
         ("claude-opus-5-6", "medium"),
-        ("claude-fable-5-2", "medium"),
-        ("claude-fable-5-2", "medium"),
+        ("claude-opus-5-6", "medium"),
+        ("claude-opus-5-6", "medium"),
     ];
-    let codex = [
-        ("gpt-6.1-terra", "low"),
-        ("gpt-6.1-terra", "medium"),
-        ("gpt-6.1-sol", "medium"),
-        ("gpt-6.1-sol", "high"),
-        ("gpt-6.1-sol", "xhigh"),
-    ];
+    let codex =
+        [("gpt-6.1-terra", "low"), ("gpt-6.2-sol", "low"), ("gpt-6.2-sol", "xhigh"), ("gpt-6.2-sol", "xhigh"), ("gpt-6.2-sol", "xhigh")];
     // Visual work stops at hard; its picks are pinned in engine-core (`a_visual_build_asking_for_the_best_...`).
     for kind in KINDS.into_iter().filter(|k| *k != "visual") {
         for (i, level) in levels.into_iter().enumerate() {
             let at = if kind == "math" && level == "medium" { 2 } else { i };
-            let both = if at == 4 { claude[at] } else { codex[at] };
+            let both = if at >= 3 { claude[at] } else { codex[at] };
             for project in [false, true] {
-                for (vendor, (set, expected)) in sets.iter().zip([claude[at], codex[at], both]).enumerate() {
-                    let expected = if kind == "chat" && level == "medium" && !project {
-                        if vendor == 0 { ("claude-sonnet-5-6", "medium") } else { ("gpt-6.1-terra", "medium") }
-                    } else {
-                        expected
-                    };
+                for (set, expected) in sets.iter().zip([claude[at], codex[at], both]) {
                     let row = faber_engine::route::choose_scoped(kind, level, "glance", "tight", 0.9, project, set).unwrap();
                     assert_eq!((row.profile.model, row.profile.effort), expected, "{kind} {level} project={project} vendors={set:?}");
                 }
@@ -72,10 +65,10 @@ fn measured_picks_for_every_kind_level_and_connected_vendor() {
 fn measured_effort_ladder_inside_each_conversations_model() {
     use faber_engine::route::{Asked, PROFILES, choose_effort};
     let cases = [
-        ("claude-fable-5-2", ["medium", "medium", "medium", "medium", "medium"]),
-        ("claude-opus-5-6", ["low", "medium", "medium", "high", "xhigh"]),
-        ("claude-sonnet-5-6", ["low", "high", "xhigh", "xhigh", "xhigh"]),
-        ("gpt-6.1-sol", ["low", "medium", "medium", "high", "xhigh"]),
+        ("claude-fable-5-2", ["medium", "medium", "medium", "medium", "high"]),
+        ("claude-opus-5-6", ["medium", "medium", "medium", "medium", "medium"]),
+        ("claude-sonnet-5-6", ["low", "low", "high", "high", "xhigh"]),
+        ("gpt-6.2-sol", ["low", "low", "xhigh", "xhigh", "xhigh"]),
         ("gpt-6.1-terra", ["low", "medium", "xhigh", "xhigh", "xhigh"]),
     ];
     let tasks = [
@@ -113,7 +106,7 @@ fn measured_profiles_have_no_max_duplicate_or_dominated_effort() {
 #[test]
 fn effort_stays_in_the_model_and_only_confident_visible_work_can_lower_it() {
     use faber_engine::route::{Asked, PROFILES, choose_effort};
-    let current = PROFILES.iter().find(|p| p.model == "gpt-6.1-sol" && p.effort == "high").unwrap();
+    let current = PROFILES.iter().find(|p| p.model == "gpt-6.2-sol" && p.effort == "high").unwrap();
     let easy = Asked { kind: "chat", difficulty: "easy", check: "glance", scope: "tight", confidence: 0.9 };
     let selected = choose_effort(&easy, false, current).unwrap().profile;
     assert_eq!((selected.vendor, selected.model, selected.effort), (current.vendor, current.model, "low"));
@@ -123,7 +116,7 @@ fn effort_stays_in_the_model_and_only_confident_visible_work_can_lower_it() {
     assert_eq!(choose_effort(&Asked { confidence: 0.7, ..easy }, false, current).unwrap().profile, selected);
     let low = &selected;
     let hard = Asked { kind: "code", difficulty: "hard", scope: "open", ..easy };
-    assert_eq!(choose_effort(&hard, true, low).unwrap().profile.effort, "high");
+    assert_eq!(choose_effort(&hard, true, low).unwrap().profile.effort, "xhigh");
     let frontier = Asked { check: "blind", ..hard };
     assert_eq!(choose_effort(&frontier, true, low).unwrap().profile.effort, "xhigh");
 }
@@ -131,7 +124,7 @@ fn effort_stays_in_the_model_and_only_confident_visible_work_can_lower_it() {
 #[test]
 fn ten_mixed_effort_choices_keep_the_vendor_and_model() {
     use faber_engine::route::{Asked, PROFILES, choose_effort};
-    let mut current = *PROFILES.iter().find(|p| p.model == "gpt-6.1-sol" && p.effort == "medium").unwrap();
+    let mut current = *PROFILES.iter().find(|p| p.model == "gpt-6.2-sol" && p.effort == "medium").unwrap();
     let original = (current.vendor, current.model);
     for i in 0..10 {
         let verdict = if i % 2 == 0 {
@@ -154,14 +147,14 @@ fn effort_uses_the_strongest_row_of_the_same_model_when_no_row_meets_the_bar() {
 }
 
 fn all() -> Vec<Profile> {
-    candidates(&BOTH, &["gpt-6.1-sol".to_string(), "gpt-6-luna".to_string()])
+    candidates(&BOTH, &["gpt-6.2-sol".to_string(), "gpt-6-luna".to_string()])
 }
 
 #[test]
 fn an_account_that_lists_gpt_6_2_gets_it_and_one_that_does_not_keeps_gpt_6_1_sol() {
     let models = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
     let newer = candidates(&[Vendor::Codex], &models);
-    assert_eq!(picked("code", "hard", 0.9, &newer), ("gpt-6.2-sol", "medium"));
+    assert_eq!(picked("code", "hard", 0.9, &newer), ("gpt-6.2-sol", "xhigh"));
     assert!(newer.iter().any(|p| p.model == "gpt-6.2-astra"));
     let older = candidates(&[Vendor::Codex], &models[2..]);
     assert_eq!(picked("code", "hard", 0.9, &older).0, "gpt-6.1-sol");
@@ -262,30 +255,30 @@ fn only_connected_vendors_and_models_the_account_lists_are_candidates() {
 #[test]
 fn each_task_goes_to_the_cheapest_model_that_clears_its_bar() {
     let all = all();
-    assert_eq!(picked("chat", "easy", 0.9, &all), ("claude-haiku-5-5", "medium"));
-    assert_eq!(picked("code", "easy", 0.9, &all), ("claude-haiku-5-5", "medium"));
-    assert_eq!(picked("writing", "medium", 0.9, &all), ("gpt-6.1-sol", "medium"));
-    assert_eq!(picked("code", "medium", 0.9, &all), ("gpt-6.1-sol", "medium"));
-    assert_eq!(picked("math", "medium", 0.9, &all), ("gpt-6.1-sol", "medium"));
-    assert_eq!(picked("research", "hard", 0.9, &all), ("gpt-6.1-sol", "medium"));
-    assert_eq!(picked("code", "hard", 0.9, &all), ("gpt-6.1-sol", "medium"));
+    assert_eq!(picked("chat", "easy", 0.9, &all), ("gpt-6.2-sol", "low"));
+    assert_eq!(picked("code", "easy", 0.9, &all), ("gpt-6.2-sol", "low"));
+    assert_eq!(picked("writing", "medium", 0.9, &all), ("gpt-6.2-sol", "low"));
+    assert_eq!(picked("code", "medium", 0.9, &all), ("gpt-6.2-sol", "low"));
+    assert_eq!(picked("math", "medium", 0.9, &all), ("gpt-6.2-sol", "xhigh"));
+    assert_eq!(picked("research", "hard", 0.9, &all), ("gpt-6.2-sol", "xhigh"));
+    assert_eq!(picked("code", "hard", 0.9, &all), ("gpt-6.2-sol", "xhigh"));
 }
 
 #[test]
-fn an_account_that_lists_terra_sends_it_the_medium_work_sol_had() {
+fn an_account_without_the_newer_sol_sends_medium_work_to_terra_and_hard_work_to_opus() {
     let models = ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
     let all = candidates(&BOTH, &models);
     assert_eq!(picked("writing", "medium", 0.9, &all), ("gpt-6.1-terra", "medium"));
     assert_eq!(picked("code", "medium", 0.9, &all), ("gpt-6.1-terra", "medium"));
-    assert_eq!(picked("code", "hard", 0.9, &all), ("gpt-6.1-sol", "medium"));
+    assert_eq!(picked("code", "hard", 0.9, &all), ("claude-opus-5-6", "medium"));
     let codex = candidates(&[Vendor::Codex], &models);
     assert_eq!(picked("code", "easy", 0.9, &codex), ("gpt-6.1-terra", "low"));
 }
 
 #[test]
 fn an_unsure_verdict_gets_the_next_level() {
-    assert_eq!(picked("chat", "easy", 0.3, &all()), ("gpt-6.1-sol", "low"));
-    assert_eq!(picked("code", "medium", 0.3, &all()), ("gpt-6.1-sol", "medium"));
+    assert_eq!(picked("chat", "easy", 0.3, &all()), ("gpt-6.2-sol", "low"));
+    assert_eq!(picked("code", "medium", 0.3, &all()), ("gpt-6.2-sol", "xhigh"));
 }
 
 #[test]
@@ -303,7 +296,7 @@ fn the_answer_names_the_reason() {
     let pick = routed.pick();
     assert_eq!(
         (pick.vendor, pick.model.as_deref(), pick.reason.as_str()),
-        (Vendor::Claude, Some("claude-haiku-5-5"), "reason.route.writing.easy")
+        (Vendor::Codex, Some("gpt-6.2-sol"), "reason.route.writing.easy")
     );
 }
 
@@ -315,7 +308,7 @@ fn an_answer_without_a_verdict_is_no_route() {
 
 #[test]
 fn a_conversation_under_way_never_moves_down() {
-    let codex = candidates(&[Vendor::Codex], &["gpt-6.1-sol".to_string(), "gpt-6-luna".to_string()]);
+    let codex = candidates(&[Vendor::Codex], &["gpt-6.2-sol".to_string(), "gpt-6-luna".to_string()]);
     let current = |model: &str, effort: &str| Pick {
         vendor: Vendor::Codex,
         model: Some(model.into()),
@@ -324,7 +317,7 @@ fn a_conversation_under_way_never_moves_down() {
         pace: None,
     };
     let easy_chat = choose("chat", "easy", "glance", 0.9, &codex).unwrap();
-    assert!(easy_chat.weaker_than(&current("gpt-6.1-sol", "high")));
+    assert!(easy_chat.weaker_than(&current("gpt-6.2-sol", "high")));
     assert!(!easy_chat.weaker_than(&current("gpt-6-luna", "medium")));
     // A model with no profile is never treated as stronger.
     assert!(!easy_chat.weaker_than(&current("gpt-6.1-astra", "medium")));
@@ -339,8 +332,7 @@ fn a_blind_medium_request_where_quality_matters_gets_the_hard_bar() {
     for kind in ["code", "math", "research"] {
         assert_eq!(checked(kind, "medium", "blind", 0.9), checked(kind, "hard", "glance", 0.9), "{kind}");
     }
-    // Terra makes the distinction visible: Sol medium already clears both bars without Terra.
-    let models = ["gpt-6.1-sol", "gpt-6.1-terra"].map(String::from);
+    let models = ["gpt-6.2-sol", "gpt-6.1-terra"].map(String::from);
     let all = candidates(&BOTH, &models);
     assert_ne!(
         choose("code", "medium", "blind", 0.9, &all).unwrap().profile,
@@ -401,7 +393,7 @@ fn handoff_keeps_the_exhausted_model_and_loads_older_messages() {
     use faber_engine::model::{Message, Role};
     let mut message = Message::new("reply".into(), Role::Assistant, "Answer".into(), 1);
     message.vendor = Some(Vendor::Codex);
-    message.model = Some("gpt-6.1-sol".into());
+    message.model = Some("gpt-6.2-sol".into());
     message.moved_from = Some(Vendor::Claude);
     message.moved_from_model = Some("claude-sonnet-4-6".into());
     let mut saved = serde_json::to_value(&message).unwrap();
@@ -418,24 +410,24 @@ fn handoff_keeps_the_exhausted_model_and_loads_older_messages() {
 #[test]
 fn open_medium_work_starts_on_the_everyday_model_and_well_defined_work_on_the_smaller_one() {
     use faber_engine::route::{Asked, PROFILES, choose_effort, choose_scoped};
-    let models = ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
+    let models = ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
     let sets = [candidates(&BOTH, &models), candidates(&[Vendor::Claude], &models), candidates(&[Vendor::Codex], &models)];
-    let (sonnet, opus, fable) = (("claude-sonnet-5-6", "high"), ("claude-opus-5-6", "medium"), ("claude-fable-5-2", "medium"));
-    let (terra, sol, sol_high) = (("gpt-6.1-terra", "medium"), ("gpt-6.1-sol", "medium"), ("gpt-6.1-sol", "high"));
+    let (sonnet, opus) = (("claude-sonnet-5-6", "low"), ("claude-opus-5-6", "medium"));
+    let (sol_low, sol) = (("gpt-6.2-sol", "low"), ("gpt-6.2-sol", "xhigh"));
     // kind, scope, check, both, Claude only, Codex only (model and effort), all at medium difficulty
     let rows = [
-        ("writing", "tight", "glance", terra, sonnet, terra),
+        ("writing", "tight", "glance", sol_low, sonnet, sol_low),
         ("writing", "open", "glance", sol, opus, sol),
-        ("code", "tight", "machine", terra, sonnet, terra),
+        ("code", "tight", "machine", sol_low, sonnet, sol_low),
         ("code", "open", "machine", sol, opus, sol),
-        ("research", "tight", "glance", terra, sonnet, terra),
+        ("research", "tight", "glance", sol_low, sonnet, sol_low),
         ("research", "open", "glance", sol, opus, sol),
-        // Deep research nobody can check: the makers start it on their strongest model.
-        ("research", "open", "blind", sol_high, fable, sol_high),
+        // Deep research nobody can check: the expert bar, which Sol does not clear.
+        ("research", "open", "blind", opus, opus, sol),
         ("other", "open", "glance", sol, opus, sol),
         // A reply a person waits on keeps its level.
-        ("chat", "tight", "glance", terra, ("claude-sonnet-5-6", "medium"), terra),
-        ("chat", "open", "glance", terra, ("claude-sonnet-5-6", "medium"), terra),
+        ("chat", "tight", "glance", sol_low, sonnet, sol_low),
+        ("chat", "open", "glance", sol_low, sonnet, sol_low),
     ];
     for (kind, scope, check, both, claude, codex) in rows {
         for (set, expected) in sets.iter().zip([both, claude, codex]) {
@@ -456,15 +448,15 @@ fn open_medium_work_starts_on_the_everyday_model_and_well_defined_work_on_the_sm
             choose_scoped("math", "medium", "machine", "tight", 0.9, false, set).unwrap().profile
         );
     }
-    // Inside a conversation the model is already chosen. The everyday models clear the bar at medium; a smaller model does
-    // open medium work at high at most and says its bar is unmet, so the answer offers the bigger model once.
+    // Inside a conversation the model is already chosen. Open medium work runs at high at most; a
+    // smaller model whose bar is unmet there says so, and the answer offers the bigger model once.
     let open = Asked { kind: "writing", difficulty: "medium", check: "glance", scope: "open", confidence: 0.9 };
     let tight = Asked { scope: "tight", ..open };
     // model, effort for well-defined work, effort for open work, whether the open bar is cleared
     for (model, tight_effort, open_effort, cleared) in [
         ("claude-opus-5-6", "medium", "medium", true),
-        ("gpt-6.1-sol", "medium", "medium", true),
-        ("claude-sonnet-5-6", "high", "high", false),
+        ("gpt-6.2-sol", "low", "high", true),
+        ("claude-sonnet-5-6", "low", "high", true),
         ("gpt-6.1-terra", "medium", "high", false),
     ] {
         let now = PROFILES.iter().find(|p| p.model == model && p.effort == "low").unwrap();
@@ -472,20 +464,20 @@ fn open_medium_work_starts_on_the_everyday_model_and_well_defined_work_on_the_sm
         let routed = choose_effort(&open, false, now).unwrap();
         assert_eq!((routed.profile.effort, routed.clears_bar(), routed.scope), (open_effort, cleared, "open"), "{model} open");
     }
-    // From that high row the offer is the everyday model at medium, cheaper than one more effort of the smaller one.
+    // From a high row the offer is the cheaper of a stronger model and one more effort.
     for (vendor, model, to) in
-        [(Vendor::Claude, "claude-sonnet-5-6", ("claude-opus-5-6", "medium")), (Vendor::Codex, "gpt-6.1-terra", ("gpt-6.1-sol", "medium"))]
+        [(Vendor::Claude, "claude-sonnet-5-6", ("claude-opus-5-6", "low")), (Vendor::Codex, "gpt-6.1-terra", ("gpt-6.1-terra", "xhigh"))]
     {
         let now = Pick { vendor, model: Some(model.into()), effort: "high".into(), reason: String::new(), pace: None };
         let next = faber_engine::nudge::next_rung(&now, &sets[0]).unwrap();
         assert_eq!((next.model.as_deref().unwrap(), next.effort.as_str()), to);
     }
     // Work that already reached a model's top effort still does: nothing is lowered by the rule.
-    let sonnet = PROFILES.iter().find(|p| p.model == "claude-sonnet-5-6" && p.effort == "low").unwrap();
+    let terra = PROFILES.iter().find(|p| p.model == "gpt-6.1-terra" && p.effort == "low").unwrap();
     let haiku = PROFILES.iter().find(|p| p.model == "claude-haiku-5-5" && p.effort == "low").unwrap();
     for (now, verdict) in [
-        (sonnet, Asked { kind: "research", check: "blind", ..open }),
-        (sonnet, Asked { kind: "code", difficulty: "hard", scope: "tight", ..open }),
+        (terra, Asked { kind: "research", check: "blind", ..open }),
+        (terra, Asked { kind: "code", difficulty: "hard", scope: "tight", ..open }),
         (haiku, open),
     ] {
         assert_eq!(choose_effort(&verdict, false, now).unwrap().profile.effort, "xhigh", "{verdict:?}");
@@ -512,49 +504,40 @@ fn the_router_tells_well_defined_work_from_open_work_by_what_a_person_can_say_ab
 #[test]
 fn scoped_pick_table() {
     use faber_engine::route::choose_scoped;
-    let models = ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
+    let models = ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
     let sets = [candidates(&BOTH, &models), candidates(&[Vendor::Claude], &models), candidates(&[Vendor::Codex], &models)];
     // kind, difficulty, scope, check, project, both, Claude only, Codex only (model and effort)
     let rows = [
         ("chat", "easy", "tight", "glance", false, ("gpt-6.1-terra", "low"), ("claude-haiku-5-5", "medium"), ("gpt-6.1-terra", "low")),
-        (
-            "writing",
-            "medium",
-            "tight",
-            "glance",
-            false,
-            ("gpt-6.1-terra", "medium"),
-            ("claude-sonnet-5-6", "high"),
-            ("gpt-6.1-terra", "medium"),
-        ),
-        ("research", "hard", "tight", "glance", false, ("gpt-6.1-sol", "medium"), ("claude-opus-5-6", "medium"), ("gpt-6.1-sol", "medium")),
+        ("writing", "medium", "tight", "glance", false, ("gpt-6.2-sol", "low"), ("claude-sonnet-5-6", "low"), ("gpt-6.2-sol", "low")),
+        ("research", "hard", "tight", "glance", false, ("gpt-6.2-sol", "xhigh"), ("claude-opus-5-6", "medium"), ("gpt-6.2-sol", "xhigh")),
         (
             "research",
             "hard",
             "open",
             "blind",
             false,
-            ("claude-fable-5-2", "medium"),
-            ("claude-fable-5-2", "medium"),
-            ("gpt-6.1-sol", "xhigh"),
+            ("claude-opus-5-6", "medium"),
+            ("claude-opus-5-6", "medium"),
+            ("gpt-6.2-sol", "xhigh"),
         ),
         ("code", "easy", "tight", "machine", false, ("gpt-6.1-terra", "low"), ("claude-haiku-5-5", "medium"), ("gpt-6.1-terra", "low")),
+        ("code", "medium", "tight", "machine", false, ("gpt-6.2-sol", "low"), ("claude-sonnet-5-6", "low"), ("gpt-6.2-sol", "low")),
+        ("code", "hard", "tight", "machine", false, ("gpt-6.2-sol", "xhigh"), ("claude-opus-5-6", "medium"), ("gpt-6.2-sol", "xhigh")),
+        ("code", "hard", "tight", "blind", false, ("claude-opus-5-6", "medium"), ("claude-opus-5-6", "medium"), ("gpt-6.2-sol", "xhigh")),
+        ("code", "hard", "open", "machine", false, ("claude-opus-5-6", "medium"), ("claude-opus-5-6", "medium"), ("gpt-6.2-sol", "xhigh")),
+        ("code", "hard", "open", "blind", false, ("claude-opus-5-6", "medium"), ("claude-opus-5-6", "medium"), ("gpt-6.2-sol", "xhigh")),
+        ("math", "medium", "tight", "machine", false, ("gpt-6.2-sol", "xhigh"), ("claude-opus-5-6", "medium"), ("gpt-6.2-sol", "xhigh")),
         (
-            "code",
-            "medium",
-            "tight",
+            "research",
+            "hard",
+            "open",
             "machine",
-            false,
-            ("gpt-6.1-terra", "medium"),
-            ("claude-sonnet-5-6", "high"),
-            ("gpt-6.1-terra", "medium"),
+            true,
+            ("claude-opus-5-6", "medium"),
+            ("claude-opus-5-6", "medium"),
+            ("gpt-6.2-sol", "xhigh"),
         ),
-        ("code", "hard", "tight", "machine", false, ("gpt-6.1-sol", "medium"), ("claude-opus-5-6", "medium"), ("gpt-6.1-sol", "medium")),
-        ("code", "hard", "tight", "blind", false, ("gpt-6.1-sol", "high"), ("claude-fable-5-2", "medium"), ("gpt-6.1-sol", "high")),
-        ("code", "hard", "open", "machine", false, ("gpt-6.1-sol", "high"), ("claude-fable-5-2", "medium"), ("gpt-6.1-sol", "high")),
-        ("code", "hard", "open", "blind", false, ("claude-fable-5-2", "medium"), ("claude-fable-5-2", "medium"), ("gpt-6.1-sol", "xhigh")),
-        ("math", "medium", "tight", "machine", false, ("gpt-6.1-sol", "medium"), ("claude-opus-5-6", "medium"), ("gpt-6.1-sol", "medium")),
-        ("research", "hard", "open", "machine", true, ("gpt-6.1-sol", "high"), ("claude-fable-5-2", "medium"), ("gpt-6.1-sol", "high")),
     ];
     for (kind, difficulty, scope, check, project, both, claude, codex) in rows {
         for (set, expected) in sets.iter().zip([both, claude, codex]) {
@@ -579,17 +562,14 @@ fn scoped_pick_table() {
 #[test]
 fn makers_task_table_for_each_connected_vendor_set() {
     use faber_engine::route::choose_scoped;
-    let models = ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
+    let models = ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"].map(String::from);
     let sets = [candidates(&[Vendor::Claude], &models), candidates(&[Vendor::Codex], &models), candidates(&BOTH, &models)];
     let haiku = ("claude-haiku-5-5", "medium");
-    let sonnet = ("claude-sonnet-5-6", "high");
+    let sonnet = ("claude-sonnet-5-6", "low");
     let opus = ("claude-opus-5-6", "medium");
-    let fable = ("claude-fable-5-2", "medium");
     let terra_low = ("gpt-6.1-terra", "low");
-    let terra = ("gpt-6.1-terra", "medium");
-    let sol = ("gpt-6.1-sol", "medium");
-    let sol_high = ("gpt-6.1-sol", "high");
-    let sol_xhigh = ("gpt-6.1-sol", "xhigh");
+    let sol_low = ("gpt-6.2-sol", "low");
+    let sol = ("gpt-6.2-sol", "xhigh");
     // label, kind, difficulty, scope, check, [Claude only, Codex only, both]. No quota or learned lift.
     let rows = [
         (
@@ -609,54 +589,40 @@ fn makers_task_table_for_each_connected_vendor_set() {
             [haiku, terra_low, terra_low],
         ),
         ("simple chat", "chat", "easy", "tight", "glance", [haiku, terra_low, terra_low]),
-        ("interactive chat", "chat", "medium", "tight", "glance", [("claude-sonnet-5-6", "medium"), terra, terra]),
+        ("interactive chat", "chat", "medium", "tight", "glance", [sonnet, sol_low, sol_low]),
         (
             "named bug, spec-driven feature iteration and repeated scoped coding",
             "code",
             "medium",
             "tight",
             "machine",
-            [sonnet, terra, terra],
+            [sonnet, sol_low, sol_low],
         ),
-        ("repeated routine investigation, review or drafting", "research", "medium", "tight", "machine", [sonnet, terra, terra]),
-        ("everyday document, email, slide or spreadsheet", "writing", "medium", "tight", "glance", [sonnet, terra, terra]),
+        ("repeated routine investigation, review or drafting", "research", "medium", "tight", "machine", [sonnet, sol_low, sol_low]),
+        ("everyday document, email, slide or spreadsheet", "writing", "medium", "tight", "glance", [sonnet, sol_low, sol_low]),
         ("everyday engineering, unknown bug and multi-PR feature", "code", "hard", "tight", "machine", [opus, sol, sol]),
         ("many screenshots, vision and computer use", "image", "hard", "tight", "glance", [opus, sol, sol]),
         ("complex financial model and document from many sources", "writing", "hard", "tight", "blind", [opus, sol, sol]),
-        ("major refactor or migration", "code", "hard", "open", "machine", [fable, sol_high, sol_high]),
-        ("architecture planning and leading many subagents", "code", "hard", "open", "machine", [fable, sol_high, sol_high]),
-        ("deep research", "research", "hard", "open", "blind", [fable, sol_xhigh, fable]),
-        ("scientific or quantitative analysis", "math", "hard", "open", "blind", [fable, sol_xhigh, fable]),
-        ("Sol repeated long-running code and app work", "code", "hard", "open", "blind", [fable, sol_xhigh, fable]),
-        ("Sol repeated long-running document work", "writing", "hard", "open", "blind", [fable, sol_high, sol_high]),
-        ("Terra efficient clear writing", "writing", "medium", "tight", "glance", [sonnet, terra, terra]),
+        ("major refactor or migration", "code", "hard", "open", "machine", [opus, sol, opus]),
+        ("architecture planning and leading many subagents", "code", "hard", "open", "machine", [opus, sol, opus]),
+        ("deep research", "research", "hard", "open", "blind", [opus, sol, opus]),
+        ("scientific or quantitative analysis", "math", "hard", "open", "blind", [opus, sol, opus]),
+        ("Sol repeated long-running code and app work", "code", "hard", "open", "blind", [opus, sol, opus]),
+        ("Sol repeated long-running document work", "writing", "hard", "open", "blind", [opus, sol, opus]),
+        ("Terra efficient clear writing", "writing", "medium", "tight", "glance", [sonnet, sol_low, sol_low]),
         ("Terra visual understanding and computer use", "image", "hard", "tight", "glance", [opus, sol, sol]),
         ("Luna focused high-volume summarisation and extraction", "research", "easy", "tight", "machine", [haiku, terra_low, terra_low]),
-        ("Luna focused coding with a known good result", "code", "medium", "tight", "machine", [sonnet, terra, terra]),
-        (
-            "low effort: quick drafting and support chat",
-            "chat",
-            "medium",
-            "tight",
-            "glance",
-            [("claude-sonnet-5-6", "medium"), terra, terra],
-        ),
-        ("low effort: everyday drafting", "writing", "medium", "tight", "glance", [sonnet, terra, terra]),
-        ("low effort: scoped execution-oriented coding", "code", "medium", "tight", "machine", [sonnet, terra, terra]),
+        ("Luna focused coding with a known good result", "code", "medium", "tight", "machine", [sonnet, sol_low, sol_low]),
+        ("low effort: quick drafting and support chat", "chat", "medium", "tight", "glance", [sonnet, sol_low, sol_low]),
+        ("low effort: everyday drafting", "writing", "medium", "tight", "glance", [sonnet, sol_low, sol_low]),
+        ("low effort: scoped execution-oriented coding", "code", "medium", "tight", "machine", [sonnet, sol_low, sol_low]),
         ("medium effort: agentic coding", "code", "hard", "tight", "machine", [opus, sol, sol]),
         ("medium effort: research", "research", "medium", "tight", "blind", [opus, sol, sol]),
-        ("medium effort: spreadsheets and slides", "writing", "medium", "tight", "glance", [sonnet, terra, terra]),
-        (
-            "high effort: hard reasoning, complex debugging and deep planning",
-            "code",
-            "hard",
-            "open",
-            "machine",
-            [fable, sol_high, sol_high],
-        ),
-        ("extra high effort: deep research and long-running agents", "research", "hard", "open", "blind", [fable, sol_xhigh, fable]),
-        ("extra high effort: security and large code review", "code", "hard", "tight", "blind", [fable, sol_high, sol_high]),
-        ("extra high effort: challenging open coding", "code", "hard", "open", "blind", [fable, sol_xhigh, fable]),
+        ("medium effort: spreadsheets and slides", "writing", "medium", "tight", "glance", [sonnet, sol_low, sol_low]),
+        ("high effort: hard reasoning, complex debugging and deep planning", "code", "hard", "open", "machine", [opus, sol, opus]),
+        ("extra high effort: deep research and long-running agents", "research", "hard", "open", "blind", [opus, sol, opus]),
+        ("extra high effort: security and large code review", "code", "hard", "tight", "blind", [opus, sol, opus]),
+        ("extra high effort: challenging open coding", "code", "hard", "open", "blind", [opus, sol, opus]),
     ];
     for (label, kind, difficulty, scope, check, expected) in rows {
         for (set, expected) in sets.iter().zip(expected) {
@@ -667,16 +633,16 @@ fn makers_task_table_for_each_connected_vendor_set() {
     let luna = candidates(&[Vendor::Codex], &["gpt-6-luna".into()]);
     for kind in ["research", "code"] {
         let p = choose_scoped(kind, "medium", "machine", "tight", 0.9, false, &luna).unwrap().profile;
-        assert_eq!((p.model, p.effort, p.iq, p.agent, p.secs, p.cost), ("gpt-6-luna", "high", 21, 13, 336.0, 0.073));
+        assert_eq!((p.model, p.effort, p.iq, p.agent, p.secs, p.cost), ("gpt-6-luna", "high", 19, 12, 310.0, 0.106));
     }
 }
 
 #[test]
 fn frontier_steps_to_summit_only_with_spare_quota_or_learning_and_summit_stops() {
     use faber_engine::route::{Factor, choose_paced_scoped, choose_scoped, lifted};
-    let candidates = candidates(&BOTH, &["gpt-6.1-sol".into(), "gpt-6.1-terra".into(), "gpt-6-luna".into()]);
+    let candidates = candidates(&BOTH, &["gpt-6.2-sol".into(), "gpt-6.1-terra".into(), "gpt-6-luna".into()]);
     let base = choose_scoped("code", "hard", "blind", "open", 0.2, true, &candidates).unwrap();
-    assert_eq!(base.profile.model, "claude-fable-5-2");
+    assert_eq!(base.profile.model, "claude-opus-5-6");
     let factor = |_: &Profile| Factor { m: 0.01, ..Factor::NEUTRAL };
     let paced = choose_paced_scoped("code", "hard", "blind", "open", 0.2, true, &candidates, &factor).unwrap();
     assert_eq!(base.profile.effort, "medium");
@@ -691,7 +657,7 @@ fn frontier_steps_to_summit_only_with_spare_quota_or_learning_and_summit_stops()
     assert_eq!(lifted(base.clone(), &candidates, &no_step), base);
     for kind in ["code", "math", "research"] {
         let summit = choose_scoped(kind, "summit", "machine", "tight", 0.9, true, &candidates).unwrap();
-        assert_eq!((summit.profile.iq, summit.profile.agent), (62, 53));
+        assert_eq!((summit.profile.iq, summit.profile.agent), (61, 60));
         assert_eq!(
             choose_paced_scoped(kind, "summit", "machine", "tight", 0.9, true, &candidates, &factor).unwrap().profile,
             summit.profile
