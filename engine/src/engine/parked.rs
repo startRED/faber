@@ -54,7 +54,16 @@ struct Parts {
 /// heredoc or a PowerShell here-string and a comment are text, not commands, so they are left out.
 fn parts(command: &str, syntax: Syntax) -> Parts {
     let mut found = Parts::default();
-    split(&mut command.chars().peekable(), syntax, 0, &mut found);
+    // PowerShell takes the curly quotes for the straight ones, whichever opened the text.
+    let straight: String = command
+        .chars()
+        .map(|c| match c {
+            '\u{2018}'..='\u{201b}' if syntax == Syntax::PowerShell => '\'',
+            '\u{201c}'..='\u{201e}' if syntax == Syntax::PowerShell => '"',
+            _ => c,
+        })
+        .collect();
+    split(&mut straight.chars().peekable(), syntax, 0, &mut found);
     found
 }
 
@@ -62,7 +71,7 @@ fn parts(command: &str, syntax: Syntax) -> Parts {
 fn split(chars: &mut std::iter::Peekable<std::str::Chars>, syntax: Syntax, inside: u8, found: &mut Parts) {
     let (mut part, mut word) = (vec![], String::new());
     let (mut quote, mut ansi, mut heredocs, mut line) = (None, false, vec![], found.parts.len());
-    let (mut brackets, mut closed) = (0, inside == 0);
+    let (mut brackets, mut closed, mut expansion) = (0, inside == 0, 0u32);
     let escape = if syntax == Syntax::Posix { '\\' } else { '`' };
     let mut before = ' ';
     while let Some(ch) = chars.next() {
@@ -84,6 +93,11 @@ fn split(chars: &mut std::iter::Peekable<std::str::Chars>, syntax: Syntax, insid
                 Some(next @ ('\'' | '"' | '`' | '$')) => {
                     word.push(next);
                     before = next;
+                    chars.next();
+                    continue;
+                }
+                Some('}') if expansion > 0 => {
+                    word.push('}');
                     chars.next();
                     continue;
                 }
@@ -132,6 +146,9 @@ fn split(chars: &mut std::iter::Peekable<std::str::Chars>, syntax: Syntax, insid
                 break;
             }
             None if ch.is_whitespace() || matches!(ch, ';' | '&' | '|' | '(' | ')' | '{' | '}' | '`') => {
+                // `${a// #/_}`: no comment starts inside.
+                expansion += u32::from(ch == '{' && (last == '$' || expansion > 0));
+                expansion -= u32::from(ch == '}' && expansion > 0);
                 if !word.is_empty() {
                     part.push(std::mem::take(&mut word));
                 }
@@ -165,10 +182,12 @@ fn split(chars: &mut std::iter::Peekable<std::str::Chars>, syntax: Syntax, insid
                 }
                 line = found.parts.len();
             }
-            None if ch == '#' && word.is_empty() && (last.is_whitespace() || ";&|(".contains(last)) => {
+            None if ch == '#' && word.is_empty() && expansion == 0 && (last.is_whitespace() || ";&|(".contains(last)) => {
                 while chars.next_if(|c| *c != '\n').is_some() {}
             }
             None => {
+                // A shell that ends `${a:-{}` sooner than this count reads a comment here.
+                found.unread |= ch == '#' && word.is_empty() && last.is_whitespace();
                 if matches!(ch, '<' | '>') && !word.chars().all(|c| matches!(c, '<' | '>')) {
                     part.push(std::mem::take(&mut word));
                 }
@@ -691,6 +710,11 @@ mod tests {
             ("n=${#files[@]}; git push origin main", "publish"),
             ("if [ ${#d} -gt 0 ]; then rm -rf \"$d\"; fi", "delete"),
             ("echo ${a}#b; git push", "publish"),
+            ("echo ${a// #/_}; git push", "publish"),
+            ("echo ${a:-${b} #}; git push", "publish"),
+            ("echo ${a:-\\} #}; git push", "publish"),
+            ("${SUDO} rm -rf x", "delete"),
+            ("${DRY:-} git push", "publish"),
             ("git commit -m 'it'\\''s done' && git push", "publish"),
             ("git commit -m \"say \\\"hi; git push\\\"\"", ""),
             ("echo $'it\\'s'; rm a", "delete"),
@@ -731,6 +755,8 @@ mod tests {
             ("ls \"C:\\dir\\\"; Remove-Item a", "delete"),
             ("Write-Output \"say `\"hi; git push`\"\"", ""),
             ("Get-Content a.txt | Select-String 'rm b'", ""),
+            ("echo 'a\u{2019}; git push #'", "publish"),
+            ("echo \u{201c}a; git push\u{201d}", ""),
         ] {
             assert_eq!(classify("PowerShell", &json!({ "command": command })), word, "{command}");
         }

@@ -653,7 +653,8 @@ fn chat_is_lean_and_guarded_projects_keep_only_user_settings_without_hooks() {
     let after = |args: &[String], flag: &str| args[args.iter().position(|a| a == flag).unwrap() + 1].clone();
     let chat = claude_args(&ClaudeLaunch { resume: Some("abc".into()), model: Some("haiku".into()), flags: NEWER, ..launch(Area::Chat) });
     assert!(chat.contains(&"--restricted".into()) && chat.contains(&"--strict-mcp-config".into()));
-    assert_eq!(after(&chat, "--tools"), "Read,Write,Edit,Glob,Grep,Bash,WebSearch,WebFetch,AskUserQuestion");
+    let shell = if cfg!(windows) { "PowerShell" } else { "Bash" };
+    assert_eq!(after(&chat, "--tools"), format!("Read,Write,Edit,Glob,Grep,{shell},WebSearch,WebFetch,AskUserQuestion"));
     assert_eq!(after(&chat, "--permission-mode"), "default", "Ask names its mode, so a CLI default can never pick a looser one");
     assert_eq!(after(&chat, "--resume"), "abc");
     assert_eq!(after(&chat, "--model"), "haiku");
@@ -1452,8 +1453,8 @@ fn r124_the_deny_rules_travel_in_the_settings_json_each_one_intact_and_cover_edi
             assert!(deny.contains(&"Read(//**/*updater.key*)".to_string()) && deny.contains(&"Edit(//**/*updater.key*)".to_string()));
             assert_eq!(deny.contains(&"Edit(//**/.git/**)".to_string()), !full, "{permissions:?} {area:?}");
             for rule in &deny {
-                if rule == "Monitor" {
-                    assert!(permissions.guarded(), "only guarded modes deny this whole tool");
+                if rule == "Monitor" || rule == "Bash" && cfg!(windows) {
+                    assert!(permissions.guarded(), "only guarded modes deny this whole tool: {rule}");
                     continue;
                 }
                 let (tool, rest) = rule.split_once('(').unwrap();

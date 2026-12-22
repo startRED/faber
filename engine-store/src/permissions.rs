@@ -771,11 +771,34 @@ fn inline(value: &Value) -> String {
 
 fn literal(value: &str) -> String {
     // Single-quoted TOML survives legacy PowerShell's native argument forwarding.
-    if value.contains('\'') || value.contains(['\n', '\r']) { json!(value).to_string() } else { format!("'{value}'") }
+    if !value.contains(['\'', '\n', '\r']) {
+        return format!("'{value}'");
+    }
+    // It drops the double quotes this one needs; a space written so cannot split the option there (`shell_line`).
+    json!(value).to_string().replace(' ', "\\u0020")
 }
 
+/// One word of a command line. PowerShell also ends a quoted text at the curly quotes, which a file name may hold.
 fn quoted(value: &str, powershell: bool) -> String {
-    format!("'{}'", if powershell { value.replace('\'', "''") } else { value.replace('\'', "'\\''") })
+    if !powershell {
+        return format!("'{}'", value.replace('\'', "'\\''"));
+    }
+    let mut out = String::from("'");
+    for ch in value.chars() {
+        out.extend(std::iter::repeat_n(ch, if "'\u{2018}\u{2019}\u{201a}\u{201b}".contains(ch) { 2 } else { 1 }));
+    }
+    out + "'"
+}
+
+/// The line the CLI's own shell runs, outside the sandbox, to start `command` inside it. Windows PowerShell 5.1 passes a double
+/// quote on bare, so a sandbox option with a space inside such quotes would arrive as several; `literal` writes none.
+fn shell_line(command: &[String], powershell: bool) -> Option<String> {
+    let splits = |arg: &String| arg.split('"').skip(1).step_by(2).any(|quoted| quoted.contains(char::is_whitespace));
+    if powershell && command.iter().take_while(|arg| *arg != "--").any(splits) {
+        return None;
+    }
+    let line = command.iter().map(|arg| quoted(arg, powershell)).collect::<Vec<_>>().join(" ");
+    Some(format!("{}{line}", if powershell { "& " } else { "" }))
 }
 
 /// What the check for linked files does with one entry of the Store.
@@ -950,6 +973,75 @@ fn alone(files: &[PathBuf]) -> bool {
     })
 }
 
+/// The folders of `path` (the `PATH` variable) a command in a copy may read, so the person's Node or Python starts from wherever
+/// it is installed. A copy's sandbox reads nothing else beyond Windows and Program Files. Only a folder that holds programs
+/// counts: never a drive, a network share, one that lies in a repository or holds a secret, one that holds or lies in one of
+/// `keep_out`, or one that holds one of `homes` (the person's folder and where programs keep their data).
+fn program_folders(path: &std::ffi::OsStr, homes: &[String], keep_out: &[String]) -> Vec<String> {
+    let programs = |dir: &Path| {
+        let names: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+        names.iter().any(|file| file.extension().is_some_and(|ext| ["exe", "cmd", "bat"].iter().any(|kind| ext.eq_ignore_ascii_case(kind))))
+            // The public certificates PHP and others keep beside their program.
+            && !names.iter().any(|file| secret(file, true) && !file.ends_with("cacert.pem"))
+    };
+    let mut found: Vec<String> = vec![];
+    for folder in std::env::split_paths(path).filter(|folder| folder.is_absolute()).take(200) {
+        let Ok(real) = folder.canonicalize() else { continue };
+        let text = unified(&real.to_string_lossy());
+        let name = normal(&text);
+        if !name.starts_with("//")
+            && name.split('/').filter(|part| !part.is_empty()).count() > 1
+            && !text.contains('\'')
+            && !homes.iter().any(|home| inside(home, &name))
+            && !secret(&real, true)
+            && !keep_out.iter().any(|kept| inside(kept, &name) || inside(&name, kept))
+            && !found.iter().any(|known| inside(&name, &normal(known)))
+            && programs(&real)
+            // The person's own folder may be a repository of settings; what lies above it says nothing.
+            && !real.ancestors().take_while(|dir| !homes.contains(&normal(&dir.to_string_lossy()))).any(|dir| dir.join(".git").exists())
+        {
+            found.push(text);
+        }
+    }
+    found.truncate(64);
+    found
+}
+
+/// A place as it is written and as it resolves, for comparing with resolved paths.
+fn spellings(path: &str) -> Vec<String> {
+    std::iter::once(normal(path)).chain(std::fs::canonicalize(path).map(|real| normal(&real.to_string_lossy()))).collect()
+}
+
+/// What runs ahead of a guarded PowerShell script, on its first line: accents, plain error text and no progress records reach the
+/// agent as they are, since no console is there to set them.
+const POWERSHELL_OUTPUT: &str = "try{$OutputEncoding=[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)}catch{};\
+     $ProgressPreference='SilentlyContinue';if($PSStyle){$PSStyle.OutputRendering='PlainText'};";
+
+/// A script with that ahead of it, unless it opens with a statement PowerShell takes only as the first one.
+fn powershell_script(command: &str) -> String {
+    let mut code = command.trim_start();
+    while let Some(after) = if code.starts_with("<#") {
+        code.split_once("#>")
+    } else {
+        code.starts_with('#').then(|| code.split_once('\n').unwrap_or_default())
+    } {
+        code = after.1.trim_start();
+    }
+    let code: String = code.chars().take(200).filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
+    let must_lead =
+        ["param(", "usingnamespace", "usingmodule", "usingassembly", "[cmdletbinding"].iter().any(|word| code.starts_with(word));
+    if must_lead { command.into() } else { format!("{POWERSHELL_OUTPUT}{command}") }
+}
+
+/// The real place of a shell. The Microsoft Store's PowerShell is an alias Windows starts but does not open, so it stands for
+/// itself; a link that leads nowhere does not.
+fn shell_path(shell: &Path, powershell: bool) -> Option<PathBuf> {
+    match shell.canonicalize() {
+        Ok(real) => Some(plain(real)),
+        Err(_) => (powershell && shell.symlink_metadata().is_ok_and(|file| file.is_file())).then(|| shell.to_path_buf()),
+    }
+}
+
 /// A guarded command can read normal files and write its project, but cannot read or write any Store root.
 pub fn guarded_command_argv(
     root: &Path,
@@ -993,6 +1085,21 @@ fn guarded_argv(
             return None;
         }
         let mut config = managed_copy_config(&root, writable)?;
+        let sign_ins = relocated_credentials(&|name| std::env::var(name).ok()).into_iter().flat_map(|(path, _)| spellings(&path));
+        let keep_out: Vec<_> = stores.iter().flat_map(|store| spellings(store)).chain(sign_ins).collect();
+        let homes: Vec<_> = ["USERPROFILE", "APPDATA", "LOCALAPPDATA", "ProgramData", "TEMP"]
+            .iter()
+            .filter_map(|name| std::env::var(name).ok())
+            .flat_map(|home| spellings(&home))
+            .collect();
+        let programs = program_folders(&std::env::var_os("PATH").unwrap_or_default(), &homes, &keep_out);
+        if let Some(profile) =
+            config["default_permissions"].as_str().map(str::to_owned).and_then(|id| config.get_mut(&format!("permissions.{id}")))
+        {
+            for folder in programs {
+                profile["filesystem"][folder] = "read".into();
+            }
+        }
         let protected: Vec<_> = protected
             .iter()
             .filter_map(|path| {
@@ -1088,7 +1195,7 @@ fn guarded_argv(
         if !shell.prefix.is_empty() || !Path::new(&shell.command).is_absolute() {
             return None;
         }
-        plain(Path::new(&shell.command).canonicalize().ok()?).to_str().map(str::to_owned)
+        shell_path(Path::new(&shell.command), powershell)?.to_str().map(str::to_owned)
     })?;
     // The Windows bash in System32 is a WSL launcher, not the native shell whose filesystem is sandboxed.
     if cfg!(windows) && !powershell && normal(&shell).contains("/system32/") {
@@ -1100,8 +1207,9 @@ fn guarded_argv(
         if cfg!(windows) {
             command.extend(["-WindowStyle".into(), "Hidden".into()]);
         }
+        command.extend(["-OutputFormat".into(), "Text".into()]);
         use base64::Engine as _;
-        let script: Vec<_> = input["command"].as_str()?.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let script: Vec<_> = powershell_script(input["command"].as_str()?).encode_utf16().flat_map(u16::to_le_bytes).collect();
         command.extend(["-EncodedCommand".into(), base64::engine::general_purpose::STANDARD.encode(script)]);
     } else {
         command.extend(["--noprofile".into(), "--norc".into(), "-c".into()]);
@@ -1119,7 +1227,7 @@ pub fn guarded_input(
     resolve: &dyn Fn(&str) -> Option<crate::cli::Cli>,
 ) -> Option<Value> {
     let command = guarded_command_argv(root, mode, tool, input, sandbox, resolve)?;
-    Some(wrapped_guarded_input(tool, input, command))
+    wrapped_guarded_input(tool, input, command)
 }
 
 /// The caller must establish copy ownership before asking to wrap an approved command.
@@ -1133,20 +1241,18 @@ pub fn guarded_copy_input(
     copy: (&Path, &[PathBuf]),
 ) -> Option<Value> {
     let command = guarded_argv(root, mode, tool, input, sandbox, resolve, Some(copy))?;
-    let updated = wrapped_guarded_input(tool, input, command);
+    let updated = wrapped_guarded_input(tool, input, command)?;
     // Leave space for the launcher's quoting and arguments on Windows.
     (updated["command"].as_str()?.encode_utf16().take(24_001).count() <= 24_000).then_some(updated)
 }
 
-fn wrapped_guarded_input(tool: &str, input: &Value, command: Vec<String>) -> Value {
-    let powershell = tool == "PowerShell";
-    let command = command.iter().map(|arg| quoted(arg, powershell)).collect::<Vec<_>>().join(" ");
+fn wrapped_guarded_input(tool: &str, input: &Value, command: Vec<String>) -> Option<Value> {
     let mut updated = input.clone();
-    updated["command"] = format!("{}{command}", if powershell { "& " } else { "" }).into();
+    updated["command"] = shell_line(&command, tool == "PowerShell")?.into();
     if updated.get("run_in_background").is_some() {
         updated["run_in_background"] = false.into();
     }
-    updated
+    Some(updated)
 }
 
 /// Build tools execute project code only inside an OS sandbox; never approve the original command as a fallback.
@@ -1170,8 +1276,7 @@ pub fn checked_input(
     }
     let command = command_argv(root, tool, input, sandbox, resolve)?;
     let mut updated = input.clone();
-    let command = command.iter().map(|arg| quoted(arg, tool == "PowerShell")).collect::<Vec<_>>().join(" ");
-    updated["command"] = format!("{}{command}", if tool == "PowerShell" { "& " } else { "" }).into();
+    updated["command"] = shell_line(&command, tool == "PowerShell")?.into();
     if updated.get("run_in_background").is_some() {
         updated["run_in_background"] = false.into();
     }
@@ -2281,6 +2386,91 @@ mod tests {
         assert!(!refused(ASK, grant(&root.join("src"))));
         assert!(!refused(ASK, json!({"permissions": {"fileSystem": {"read": [inside], "write": null}}})), "reading is not touching");
         assert!(!refused(ASK, json!({"permissions": {"network": {"enabled": true}, "fileSystem": null}})));
+    }
+
+    #[test]
+    fn a_file_name_never_adds_a_word_to_the_line_that_starts_the_sandbox() {
+        let line =
+            |arg: &str, powershell| super::shell_line(&["run".into(), format!("p={}", super::literal(arg)), "--".into()], powershell);
+        assert_eq!(line("x\u{2019};calc#.pem", true).unwrap(), "& 'run' 'p=''x\u{2019}\u{2019};calc#.pem''' '--'");
+        for quote in ['\u{2018}', '\u{201a}', '\u{201b}'] {
+            assert!(line(&format!("a{quote}b"), true).unwrap().contains(&format!("a{quote}{quote}b")));
+        }
+        // PowerShell 5.1 would hand the runner more options for a space inside double quotes, and version 7 reads this one.
+        assert_eq!(line("Sean O'Brien", true).unwrap(), r#"& 'run' 'p="Sean\u0020O''Brien"' '--'"#);
+        assert!(super::shell_line(&["run".into(), "p=\"x' -s full\"".into(), "--".into()], true).is_none());
+    }
+
+    #[test]
+    fn a_script_that_must_open_with_its_own_statement_keeps_the_first_line() {
+        for script in
+            ["param($a)\n$a", "# note\nusing namespace System.IO\n[File]", "[CmdletBinding()]param()", "<# a\nb #>\nParam  (\n$a)"]
+        {
+            assert_eq!(super::powershell_script(script), script);
+        }
+        for script in ["npm test", "# only", "<# open", "[IO.File]::ReadAllText('a')", "# note\nnpm test"] {
+            assert!(super::powershell_script(script).strip_suffix(script).is_some_and(|start| !start.is_empty() && !start.contains('\n')));
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_stores_powershell_is_a_shell_and_a_link_to_nothing_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let (gone, link) = (dir.path().join("gone"), dir.path().join("pwsh.exe"));
+        std::fs::create_dir(&gone).unwrap();
+        junction::create(&gone, &link).unwrap();
+        std::fs::remove_dir(&gone).unwrap();
+        assert!(super::shell_path(&link, true).is_none() && super::shell_path(&gone, true).is_none());
+        let apps = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap()).join("Microsoft/WindowsApps");
+        for alias in std::fs::read_dir(apps).into_iter().flatten().flatten().map(|entry| entry.path()) {
+            if alias.extension().is_some_and(|ext| ext == "exe") && alias.canonicalize().is_err() {
+                assert_eq!(super::shell_path(&alias, true).as_ref(), Some(&alias));
+                assert!(super::shell_path(&alias, false).is_none(), "WSL's bash hides behind one too");
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_copys_command_reads_the_program_folders_of_the_path_and_nothing_wider() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let make = |name: &str| {
+            let path = base.join(name);
+            std::fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let program = |name: &str| {
+            let path = make(name);
+            std::fs::write(path.join("tool.EXE"), "").unwrap();
+            path
+        };
+        std::fs::write(program("Apps/nodejs").join("cacert.pem"), "").unwrap();
+        let (node, tool) = (program("Apps/nodejs"), program("home/tools/bin"));
+        program("Apps/nodejs/inner");
+        // The person's own folder may be a repository; any other one keeps what lies in it.
+        make("home/.git");
+        make("repo/.git");
+        let keys = program("keys");
+        std::fs::write(keys.join(".env"), "").unwrap();
+        let wide = [
+            program("home"),
+            program("data/copies"),
+            program("home/.ssh/bin"),
+            program("repo/node_modules/.bin"),
+            program("it's"),
+            make("notes"),
+            keys,
+            base.clone(),
+            base.ancestors().last().unwrap().into(),
+        ];
+        let gone = base.join("gone");
+        let path = std::env::join_paths([&node, &node.join("inner"), &tool, &gone].into_iter().chain(&wide)).unwrap();
+        let text = |path: &Path| super::unified(path.to_str().unwrap());
+        let (home, data) = (super::normal(&text(&base.join("home"))), super::normal(&text(&base.join("data"))));
+        assert_eq!(super::program_folders(&path, std::slice::from_ref(&home), &[data]), [text(&node), text(&tool)]);
+        assert!(super::program_folders(std::ffi::OsStr::new("bin;.;"), &[home], &[]).is_empty(), "a relative folder names no program");
     }
 
     #[test]

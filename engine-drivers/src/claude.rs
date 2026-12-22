@@ -114,6 +114,11 @@ const CHAT_TOOLS: &str = "Read,Write,Edit,Glob,Grep,Bash,WebSearch,WebFetch,AskU
 /// first word. No web search: the one built in runs on its maker's servers.
 const LOCAL_TOOLS: &str = "Read,Write,Edit,Glob,Grep,Bash,WebFetch";
 
+/// A fixed list of tools with the shell this mode can use: in a guarded one on Windows only PowerShell starts (`claude_args`).
+fn with_shell(tools: &str, permissions: Permissions) -> String {
+    if cfg!(windows) && permissions.guarded() { tools.replace("Bash", "PowerShell") } else { tools.into() }
+}
+
 /// A quick question on the side (R250) reads, searches and lists, and nothing else.
 pub const ASIDE_TOOLS: &str = "Read,Grep,Glob";
 
@@ -387,7 +392,7 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
                 "--tools".into(),
                 format!(
                     "{}{}",
-                    if local { LOCAL_TOOLS } else { CHAT_TOOLS },
+                    with_shell(if local { LOCAL_TOOLS } else { CHAT_TOOLS }, launch.permissions),
                     match launch.permissions {
                         Permissions::Plan => ",ExitPlanMode",
                         Permissions::FullAccess if !local => ",ToolSearch",
@@ -499,6 +504,13 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
                             .map(String::from),
                     );
                     rules.push("EnterWorktree".into());
+                }
+                if cfg!(windows) {
+                    // Every approved command runs in the Windows sandbox (`permissions::guarded_input`), where Git Bash cannot
+                    // start (git-for-windows/git#6576, fixed from 2.98) and PowerShell can. With both on offer the agent picks
+                    // the one that fails.
+                    rules.push("Bash".into());
+                    settings["env"]["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1".into();
                 }
                 settings["permissions"] = json!({ "deny": rules, "ask": asks });
                 settings["sandbox"] = json!({ "autoAllowBashIfSandboxed": false });
@@ -1558,7 +1570,10 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                                 if let EngineEvent::Permission { request_id, tool, input } = &event {
                                     let kept_out = crate::permissions::names_protected(tool, input, opts.cwd.to_str(), &opts.launch.tuning.protected);
                                     let scoped_shell = copy.is_some() && ["Bash", "PowerShell"].contains(&tool.as_str());
-                                    let store_denied = if scoped_shell {
+                                    // The copy lies in Faber's data, so every name a tool of Faber's own is given reads as a path there. The
+                                    // host answers those tools with its own checks.
+                                    let own_tool = copy.is_some() && tool.starts_with("mcp__faber__");
+                                    let store_denied = if scoped_shell || own_tool {
                                         crate::permissions::names_record(input) || input["dangerouslyDisableSandbox"].as_bool() == Some(true)
                                     } else {
                                         crate::permissions::denies_data_write(opts.launch.permissions, tool, input, opts.cwd.to_str())
@@ -2090,6 +2105,33 @@ mod allow_tests {
         }
     }
 
+    /// Found with a real project on 2026-12-22: every shell command in a guarded mode ended with exit code 127.
+    #[test]
+    fn a_guarded_session_on_windows_is_offered_the_shell_its_sandbox_can_start() {
+        for (mode, guarded) in [
+            (Permissions::Ask, true),
+            (Permissions::AcceptEdits, true),
+            (Permissions::Plan, true),
+            (Permissions::Auto, true),
+            (Permissions::FullAccess, false),
+            (Permissions::Isolated, false),
+        ] {
+            let mut launch = project_launch();
+            launch.permissions = mode;
+            let args = claude_args(&launch);
+            let settings: Value = serde_json::from_str(&args.windows(2).find(|a| a[0] == "--settings").unwrap()[1]).unwrap();
+            let no_bash = settings["permissions"]["deny"].as_array().unwrap().iter().any(|rule| rule == "Bash");
+            let powershell = settings["env"]["CLAUDE_CODE_USE_POWERSHELL_TOOL"] == "1";
+            assert_eq!((no_bash, powershell), (guarded && cfg!(windows), guarded && cfg!(windows)), "{mode:?}");
+            // Chat has a list of its own: a shell denied and not replaced there would leave it with none.
+            launch.area = Area::Chat;
+            let args = claude_args(&launch);
+            let tools = &args.windows(2).find(|a| a[0] == "--tools").unwrap()[1];
+            let has = |name: &str| tools.split(',').any(|tool| tool == name);
+            assert_eq!((has("Bash"), has("PowerShell")), (!powershell, powershell), "{mode:?}");
+        }
+    }
+
     #[cfg(windows)]
     #[tokio::test]
     async fn approved_copy_commands_are_wrapped_and_stop_discards_a_preparing_approval() {
@@ -2140,7 +2182,7 @@ mod allow_tests {
             ClaudeOptions {
                 bin: "scripted".into(),
                 cwd: root,
-                launch: project_launch(),
+                launch: ClaudeLaunch { progress: true, ..project_launch() },
                 spawn,
                 sandbox: Some(crate::cli::Cli { command: "C:/fixtures/sandbox.exe".into(), prefix: vec![] }),
             },
@@ -2162,6 +2204,18 @@ mod allow_tests {
             to_driver.write_all(format!("{refused}\n").as_bytes()).await.unwrap();
             let denied: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
             assert_eq!(denied["response"]["response"]["behavior"], "deny");
+
+            // Found with a real copy on 2026-12-22: a plan naming a file was refused, and every command waited for that plan.
+            for (tool, input, behavior) in [
+                (crate::progress::CLAUDE_PLAN, json!({"steps":[{"text":"Write a.txt","files":["a.txt"]}]}), "allow"),
+                (crate::progress::CLAUDE_PLAN, json!({"steps":[{"text":"Write","files":["faber-trust/a.json"]}]}), "deny"),
+                ("Write", json!({"file_path":"a.txt","content":"x"}), "deny"),
+            ] {
+                let plan = json!({"type":"control_request","request_id":"plan","request":{"subtype":"can_use_tool","tool_name":tool,"input":input}});
+                to_driver.write_all(format!("{plan}\n").as_bytes()).await.unwrap();
+                let answer: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+                assert_eq!(answer["response"]["response"]["behavior"], behavior, "{tool} {input}");
+            }
 
             for id in ["approved", "stopped"] {
                 let request = request(id, false);

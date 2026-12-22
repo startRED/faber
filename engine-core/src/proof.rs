@@ -572,7 +572,7 @@ fn written(tool: &ToolUse, root: &str) -> Vec<String> {
         };
         out.extend(target);
     }
-    let powershell = matches!(command, Cow::Owned(_));
+    let powershell = tool.name == "PowerShell" || matches!(command, Cow::Owned(_));
     let mut record_run = |run: &[&str]| {
         let args = || run[1..].iter().filter(|w| !w.starts_with('-'));
         let named =
@@ -583,7 +583,7 @@ fn written(tool: &ToolUse, root: &str) -> Vec<String> {
                 while let Some(arg) = words.next() {
                     match arg.to_ascii_lowercase().as_str() {
                         "-encoding" | "-erroraction" | "-warningaction" | "-path" | "-literalpath" | "-filepath" | "-destination"
-                        | "-newname" | "-value" | "-filter" | "-include" | "-exclude" | "-width" => {
+                        | "-newname" | "-itemtype" | "-value" | "-filter" | "-include" | "-exclude" | "-width" => {
                             words.next();
                         }
                         _ if !arg.starts_with('-') => return Some(arg),
@@ -1265,11 +1265,18 @@ mod tests {
             ("Set-Content -Value 'new content' invoice.mjs", false),
             (r#"(Get-Content source.mjs) -replace "x", "y" | Set-Content -Encoding utf8 invoice.mjs"#, false),
             ("Remove-Item -Force invoice.mjs", false),
+            ("New-Item -ItemType File invoice.mjs", false),
             ("node --test && Copy-Item b.mjs invoice.mjs", false),
             ("Copy-Item b.mjs invoice.mjs && node --test", true),
             ("Copy-Item b.mjs invoice.mjs; node --test; exit 0", false),
         ] {
             let c = conversation(vec![edit("invoice.mjs"), powershell("node --test", true), powershell(script, true)]);
+            assert_eq!(assess(&c, &summary, "/w").unwrap().requirements, [expected], "{script}");
+        }
+        // The other vendor's agent has a shell tool of that name, whose input is the script itself.
+        let direct = |script: &str| tool("PowerShell", json!({ "command": script }), true);
+        for (script, expected) in [("Set-Content -Path invoice.mjs -Value 'new content'", false), ("Get-Content invoice.mjs", true)] {
+            let c = conversation(vec![edit("invoice.mjs"), direct("node --test"), direct(script)]);
             assert_eq!(assess(&c, &summary, "/w").unwrap().requirements, [expected], "{script}");
         }
         assert_eq!(guard::deleted_by_command(&powershell("Remove-Item tests/invoice.test.mjs", true)), ["tests/invoice.test.mjs"]);

@@ -300,7 +300,8 @@ fn guarded_commands_deny_the_exact_store_even_inside_the_workspace_and_preserve_
                     assert!(argv.contains(&"-EncodedCommand".into()));
                     let bytes = base64::engine::general_purpose::STANDARD.decode(last).unwrap();
                     let units: Vec<_> = bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
-                    assert_eq!(String::from_utf16(&units).unwrap(), script);
+                    let sent = String::from_utf16(&units).unwrap();
+                    assert!(sent.ends_with(script) && !sent.contains('\n'), "{sent}");
                     if cfg!(windows) {
                         assert!(argv.windows(2).any(|pair| pair == ["-WindowStyle", "Hidden"]));
                         assert_eq!(config["windows"]["sandbox"].as_str(), Some("mxc"));

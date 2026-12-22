@@ -21,14 +21,11 @@ See the [Codex configuration reference](https://learn.chatgpt.com/docs/config-fi
 On Windows, before launching an isolated Codex `run_command` in MXC, Faber prepares the configured temporary directory inside the
 working folder without creating through junctions. A new command prepares it again if cleanup removed it. If the checked path
 cannot be prepared, the command fails before launch and later commands can try again. The direct Faber CLI route needs no sandbox
-temporary directory. A local response fixture with a fresh project reproduced the path error before the fix and verified the
-same command emitted its own output after the fix.
+temporary directory.
 
 Isolated conversations include instructions for using an explicit path with `rg`, since an empty piped input can otherwise be
 treated as its search source. If reading Git exclude metadata is denied, agents can retry with `--no-ignore-exclude`.
-That skips Git's local exclude metadata and keeps `.gitignore` rules. The local Windows response fixture reproduced the
-empty implicit search and the exclude-metadata error, and verified that the retry found a visible file and skipped an
-ignored one. See the [ripgrep maintainer's explanation of piped input](https://github.com/BurntSushi/ripgrep/discussions/2047).
+That skips Git's local exclude metadata and keeps `.gitignore` rules. See the [ripgrep maintainer's explanation of piped input](https://github.com/BurntSushi/ripgrep/discussions/2047).
 
 A decision the person wrote and kept as "never touch `path`" (R575) needs no card of its own: in every mode Claude Code's file
 tools are denied the path, a guarded Codex sandbox keeps it read-only, and an approval that names it is declined before any card,
@@ -63,12 +60,15 @@ that only mentions the name, as in a commit message, is refused too.
   project access; the other guarded modes permit project writes. Network remains enabled. PowerShell scripts use
   UTF-16LE encoded input so native argument forwarding preserves quotes. Windows requires MXC; a WSL bash launcher,
   missing or prefixed runner, missing shell or unresolved root is refused. A failed native start never retries the
-  original command. Monitor is denied because it has no checked replacement protocol. Isolated keeps its existing
+  original command. On Windows a guarded Claude Code session gets PowerShell and no Bash, since Git Bash
+  [cannot start inside MXC](https://github.com/git-for-windows/git/issues/6576) before Git 2.98 (exit code 127). The Microsoft
+  Store's PowerShell 7 is an alias used as it is; without version 7, 5.1 runs the command (no `&&`, errors as CLIXML).
+  Monitor is denied because it has no checked replacement protocol. Isolated keeps its existing
   command policy. Full access is unchanged; its five warnings name conversations and settings.
   This is the owner-authorized fail-closed fallback (R554), with limits: native Auto classification and automatic
   plain-read approvals now reach Faber's cards unless a host grant matches; approval choices and mode flags remain.
   Literal native project entrypoints (Node, npm, Cargo and the existing build tools) run directly inside the sandbox. Shell syntax requires a supported native shell; a shell that cannot start is refused. Read-only sandbox rules cover CLI configuration, Git metadata and check settings. Native missing-path rules do not prevent every directory rename, so guarded launches additionally disable hooks even after opt-in, load only user settings and use strict Faber MCP configuration; project/local settings and servers cannot plant a host startup command. The existing hook hint and help disclose this in all five languages. Commands start in the project folder, so a change of directory does not persist across calls, and background
-  execution stays off. An installed native Codex sandbox is required; shell syntax additionally needs a native shell. None is downloaded or bundled.
+  execution stays off. An installed native Codex sandbox is required; nothing is downloaded or bundled.
   Outside the registered-copy case below, a working folder inside a Store is refused. Before every guarded approval,
   including a remembered one, a metadata-only scan of every Store refuses symbolic
   links, multiply linked files, unreadable entries and more than 100,000 entries, without holding a file against Faber's own
@@ -81,19 +81,18 @@ that only mentions the name, as in a commit message, is refused too.
   renaming an allowed ancestor cannot reopen it; other files under that child become unavailable too. A separate
   unsandboxed process mutating links after preflight is outside this boundary. Full access is unchanged.
   A protected Claude Code session on Windows whose project is in its own registered copy can run approved shell commands
-  through MXC. The engine checks the attachment and grants only its project folder through a default-deny profile. Plan
-  gets a read grant. An incomplete scan of up to 100,000 entries, a link, a nested Store or a mismatched attachment refuses
+  through MXC. The engine checks the attachment and grants its project folder through a default-deny profile, plus reading the
+  program folders on `PATH` (`program_folders`: none inside a repository, beside a secret or holding the person's data). Faber's own tools stay usable
+  there. Plan gets a read grant. A partial scan of up to 100,000 entries, a link, a nested Store or a mismatched attachment refuses
   the command. This includes links made by dependency or build tools. The scan reads metadata on a bounded worker. Stop
   can discard an approval while the scan is running. Commands that exceed the Windows launch budget are refused.
   MXC supplies temporary storage inside its own container in either mode.
   A kept path makes the first workspace child on its path read-only. If that child does not exist yet, the copy is
   read-only for the command. Secret paths are also denied inside their read-only workspace child.
-  The source repository and other copies are outside the grant. The attached copy's Git state is available through the
+  The source repository and other copies are outside the grant, unless such a program folder holds them. The attached copy's Git state is available through the
   conversation workspace action, which uses a separate read-only host lookup. The shell cannot read the source Git
   configuration, which can hold credentials.
-  Fake-process checks prove replacement and refusal, not OS enforcement. Native qualification must separately show
-  a successful project command and denied computed-path reads/writes of both approval records through real aliases.
-  No control, layout or motion changes.
+  Fake-process checks prove replacement and refusal, not OS enforcement; native qualification does.
 
   Rules that hold in every mode: Plan never takes a remembered "Always allow" and remembers none. Moving a conversation to a
   stricter level stops that conversation's running turn and its helpers and revokes that conversation's grants, in the

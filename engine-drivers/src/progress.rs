@@ -237,7 +237,13 @@ impl Trailer {
         let tail = &pending[at + TRAILER_OPEN.len()..];
         let body = tail.strip_prefix("\r\n").or_else(|| tail.strip_prefix('\n')).unwrap_or(tail);
         // Words between the marks are the answer itself, never a broken block: only the marks go.
-        let words = !body.trim_start().is_empty() && !["{", "```"].iter().any(|block| body.trim_start().starts_with(block));
+        let start = body.trim_start();
+        let broken = start.strip_prefix("```").is_some_and(|fenced| {
+            let inner = fenced.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+            let language = fenced[..fenced.len() - inner.len()].to_ascii_lowercase();
+            (language.is_empty() || language.starts_with("json")) && (inner.trim().is_empty() || inner.trim_start().starts_with('{'))
+        });
+        let words = !start.is_empty() && !start.starts_with('{') && !broken;
         let Some(end) = body.find(TRAILER_CLOSE) else {
             let kept = if words { body } else { "" };
             return (format!("{}{kept}", &pending[..at]), Some(Err("missing closing delimiter".into())));
@@ -1402,6 +1408,9 @@ mod tests {
             ("<|faber-wrap-up|>\nAll good\n<|faber-wrap-up|>".to_string(), "All good\n", false),
             ("<|faber-wrap-up|>\nAll good\n<|/faber-wrap-up|>".to_string(), "All good\n", false),
             ("<|faber-wrap-up|>\n`parse()` is fixed".to_string(), "`parse()` is fixed", false),
+            ("<|faber-wrap-up|>\n`{a}` is fixed".to_string(), "`{a}` is fixed", false),
+            ("<|faber-wrap-up|>\n```JSON\n{\"outcome\":".to_string(), "", false),
+            ("<|faber-wrap-up|>\n```rust\nfn a() {}\n```\n<|/faber-wrap-up|>".to_string(), "```rust\nfn a() {}\n```\n", false),
         ] {
             let mut parser = Trailer::default();
             let prefix = parser.feed(&format!("Words.\n{block}"));

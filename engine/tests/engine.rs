@@ -3844,13 +3844,8 @@ async fn a_branched_resend_sends_the_images_and_files_of_the_selected_message_ag
         let sent = engine.open(&branch_id).unwrap().messages[0].clone();
         assert_eq!(sent.images, first.images, "{area:?}: the image goes with the resend");
         assert_eq!(sent.attachments, first.attachments, "{area:?}: the file keeps its name");
-        for _ in 0..100 {
-            if f.wire.lines_with("aW1hZ2U=") == 2 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert_eq!(f.wire.lines_with("aW1hZ2U="), 2, "{area:?}: both turns dispatched the image");
+        // Each turn starts behind the reply, which takes seconds on a loaded PC.
+        support::until("both turns to dispatch the image", || f.wire.lines_with("aW1hZ2U=") == 2).await;
         assert_eq!(f.wire.lines_with("notes.txt"), 2, "{area:?}: both turns name the attached file");
         engine.shutdown();
     }
@@ -3884,7 +3879,8 @@ fn claude_turns(turns: &[(&str, bool)]) -> Vec<Entry> {
 
 /// Waits (polling the saved state) until `done` holds for the conversation, then returns it.
 async fn until(engine: &Engine, id: &str, done: impl Fn(&faber_engine::model::Conversation) -> bool) -> faber_engine::model::Conversation {
-    for _ in 0..300 {
+    let start = std::time::Instant::now();
+    while start.elapsed() < support::DEADLINE {
         let c = engine.open(id).unwrap();
         if done(&c) {
             return c;
