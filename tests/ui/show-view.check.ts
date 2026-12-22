@@ -150,6 +150,12 @@ check('show view: a view in an earlier reply keeps its height too, and an animat
   } finally { view.close(); }
 });
 
+/** Moves the focus and says so: a window without the system's own focus, as on CI, moves it without a single event. */
+const focusOn = (el: HTMLElement) => {
+  el.focus();
+  el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+};
+
 check('show view: a frame the person neither pressed nor tabbed into does not keep the keyboard', async () => {
   const typing = document.createElement('input');
   typing.style.cssText = 'position:fixed;bottom:0;left:0';
@@ -158,11 +164,11 @@ check('show view: a frame the person neither pressed nor tabbed into does not ke
   const grabs = '<label for="i">x</label><input id="i"><script>setTimeout(() => document.querySelector(\'label\').click(), 200)</script>';
   const view = mount([reply('a', [draw('1', 'grabs', grabs)])]);
   try {
-    typing.focus();
+    focusOn(typing);
     await until(() => view.root.querySelector('.show-view-frame'), 'the view draws');
     await new Promise((done) => setTimeout(done, 900));
     equal(document.activeElement, typing, 'the page took no keyboard');
-    view.root.querySelector<HTMLIFrameElement>('.show-view-frame')!.focus();
+    focusOn(view.root.querySelector<HTMLIFrameElement>('.show-view-frame')!);
     await new Promise((done) => setTimeout(done, 300));
     equal(document.activeElement, typing, 'focus with no press and no Tab is given back');
   } finally { view.close(); typing.remove(); }
@@ -174,12 +180,12 @@ check('show view: a page that keeps taking the keyboard is shut out', async () =
   document.body.append(typing);
   const view = mount([reply('a', [draw('1', 'keeps', '<input>')])]);
   try {
-    typing.focus();
+    focusOn(typing);
     await until(() => view.root.querySelector('.show-view-frame'), 'the view draws');
     const frame = view.root.querySelector<HTMLIFrameElement>('.show-view-frame')!;
     for (let n = 1; n <= 5; n++) {
       equal(frame.inert, false, `take ${n} is only given back`);
-      frame.focus();
+      focusOn(frame);
       await until(() => document.activeElement === typing, 'the keyboard comes back');
     }
     equal(frame.inert, true, 'the fifth in a row shuts the page out');
