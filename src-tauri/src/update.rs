@@ -445,6 +445,13 @@ trait Release {
     async fn download(&self) -> Result<(), String>;
 }
 
+/// The release exists but has no file for this system: a Mac when GitHub had no Mac machine to build it
+/// (`scripts/channel.mjs`, `PLATFORMS`). That is no newer version for this person, not a failed check to retry and report.
+fn not_built_here(error: &tauri_plugin_updater::Error) -> bool {
+    use tauri_plugin_updater::Error::{TargetNotFound, TargetsNotFound};
+    matches!(error, TargetNotFound(_) | TargetsNotFound(_))
+}
+
 /// The real world: the plugin, the data folder and the process.
 struct Live {
     app: AppHandle,
@@ -477,7 +484,10 @@ impl Release for Live {
             builder = builder.endpoints(vec![feed]).map_err(|e| e.to_string()).inspect_err(|e| self.note("check-setup-failed", e))?;
         }
         let updater = builder.build().map_err(|e| e.to_string()).inspect_err(|e| self.note("check-setup-failed", e))?;
-        let found = updater.check().await.map_err(|e| e.to_string()).inspect_err(|e| self.note("check-failed", e))?;
+        let found = match updater.check().await {
+            Err(e) if not_built_here(&e) => None,
+            other => other.map_err(|e| e.to_string()).inspect_err(|e| self.note("check-failed", e))?,
+        };
         let version = found.as_ref().map(|update| update.version.clone());
         *lock(&self.found) = found;
         Ok(version)
@@ -753,6 +763,14 @@ mod tests {
 
     fn percent(n: u8) -> Status {
         Status { percent: Some(n), ..Status::of(Phase::Downloading) }
+    }
+
+    #[test]
+    fn a_release_without_a_file_for_this_system_is_no_update_and_other_errors_still_count() {
+        use tauri_plugin_updater::Error;
+        assert!(super::not_built_here(&Error::TargetsNotFound(vec!["darwin-aarch64".into()])));
+        assert!(super::not_built_here(&Error::TargetNotFound("darwin-aarch64".into())));
+        assert!(!super::not_built_here(&Error::ReleaseNotFound));
     }
 
     #[test]

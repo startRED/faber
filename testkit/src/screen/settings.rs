@@ -4,7 +4,7 @@
 use super::shell::chat_with_future_resets;
 use super::{Result, Scenario, ask, claude_chat, ensure, eventually, pause, same, start_settings};
 use crate::app::Ctx;
-use crate::page::{Page, css, role, role_any};
+use crate::page::{Page, css, role_any};
 use crate::sandbox::Launch;
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -617,7 +617,7 @@ fn default_model_persists(ctx: &mut Ctx) -> Result {
     page.wait_visible(&css(".model-menu"))?;
     ctx.shot(&mut app, "settings-default-model-desktop")?;
     let page = &mut app.page;
-    page.click(&role("button", "Claude Sonnet").exact())?;
+    page.click(&css(".model-menu .model-option").has_text("Claude Sonnet"))?;
     let file = ctx.sb.data.join("settings.json");
     eventually("the default model to reach settings.json", Duration::from_secs(15), || {
         std::fs::read_to_string(&file)

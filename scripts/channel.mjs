@@ -75,10 +75,13 @@ export function stableOf(previewTag) {
   return `v${p.major}.${p.minor}.${p.patch}`;
 }
 
-/** The platforms every release's latest.json names; release.yml's preview manifest step checks the same four. */
-export const PLATFORMS = ['darwin-aarch64', 'darwin-x86_64', 'linux-x86_64', 'windows-x86_64'];
+/**
+ * The platforms a release cannot go out without; release.yml's preview manifest step checks the same two. The Mac is not one:
+ * GitHub sometimes has no Mac machine for hours, and Windows, the primary platform (R608), does not wait for it.
+ */
+export const PLATFORMS = ['linux-x86_64', 'windows-x86_64'];
 
-/** Whether a latest.json is the one of `tag` and names every platform, which is what a finished build leaves behind. */
+/** Whether a latest.json is the one of `tag` and names every platform above, which is what a finished build leaves behind. */
 export function completeManifest(manifest, tag) {
   const platforms = manifest?.platforms;
   return manifest?.version === tag.slice(1) && !!platforms && typeof platforms === 'object' && PLATFORMS.every((name) => name in platforms);

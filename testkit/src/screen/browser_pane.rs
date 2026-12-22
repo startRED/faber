@@ -173,14 +173,14 @@ fn interrupt_width(ctx: &mut Ctx) -> Result {
               window.__interruptPreparation.native={shown:native.shown,x:native.x,t:performance.now()};
               const column=document.querySelector('.runcol');
               const button=column?.querySelector('.dock-close');
-              // The layered shell settles the column's width in one step: close once it has stopped moving sideways, while its entrance still runs.
+              // The layered shell settles the column's width in one step: close once it has stopped moving sideways, while its entrance still runs. The shell marks the transition a frame late on a slow machine: that one is not it yet.
               const x=column?.getBoundingClientRect().x,steady=window.__interruptX!==undefined&&Math.abs(x-window.__interruptX)<0.5;
               window.__interruptX=x;
               const moving=active(),rect=button?.getBoundingClientRect();
               window.__widthRecord?.('close-subject',{moving,shown:native.shown,nativeX:native.x,
                 connected:!!button?.isConnected,disabled:button?.disabled,inert:!!button?.closest('[inert]'),
                 buttonWidth:rect?.width,buttonHeight:rect?.height});
-              if(!steady || !native.shown || native.x<=-10000 || !moving.length || !button?.isConnected || button.disabled || button.closest('[inert]') || !rect?.width || !rect.height){
+              if(!steady || !shell.classList.contains('glide') || !native.shown || native.x<=-10000 || !moving.length || !button?.isConnected || button.disabled || button.closest('[inert]') || !rect?.width || !rect.height){
                 if(performance.now()<until)requestAnimationFrame(close);
                 else{watcher.disconnect();window.__interruptMissed=true;}
                 return;

@@ -84,6 +84,8 @@ When its checks pass, the queue status asks for `--finish` and keeps the checked
 it again; `--finish` still refuses an incompatible base or a changed pull request.
 If GitHub never acquired a runner, the gate stays red but the report retries the train once instead of splitting or
 blaming riders. Another capacity failure holds the train with an infrastructure summary; it never reports a code failure.
+A commit landed on `dev` asks for no Mac machine (R621): GitHub often has none, and the base waited for it. The daily run on
+`main`, the one before a stable, pull requests and the queue still check the Mac.
 Before the costly app builds and native suites, an Ubuntu preflight checks the combined tree's documentation and Rust
 formatting. A failure stops those jobs and leaves the gate red; the existing checks still run after a passing preflight.
 On run 41950963030, a formatting error had already failed while the gate waited another ten minutes for the other jobs.
