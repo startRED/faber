@@ -2526,11 +2526,13 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               <Match when={settingsOpen()}><b data-tauri-drag-region>{t('settings.open')}</b></Match>
               <Match when={catalogOpen()}><b data-tauri-drag-region>{t('area.catalog')}</b></Match>
               <Match when={area() === 'project'}>
-                <span data-tauri-drag-region>{t('crumb.project')}</span>
+                <Show when={project()} fallback={<span data-tauri-drag-region>{t('crumb.project')}</span>}>
+                  <button type="button" class="crumb-link" onClick={() => void fresh({ area: 'project', projectId: undefined }).catch(fail)}>{t('crumb.project')}</button>
+                </Show>
                 <Show when={project()?.name}>
                   <span class="sep" aria-hidden="true" data-tauri-drag-region>/</span>
                   <Show when={place().id} fallback={<b class="crumb-project" data-tauri-drag-region>{project()?.name}</b>}>
-                    <span class="crumb-project" data-tauri-drag-region>{project()?.name}</span>
+                    <button type="button" class="crumb-link crumb-project" onClick={() => void fresh({ area: 'project', projectId: project()?.id }).catch(fail)}>{project()?.name}</button>
                   </Show>
                 </Show>
                 <Show when={place().id}>
@@ -2735,6 +2737,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                 onAddProject={() => void addProject().catch(fail)}
                 onFindProjectFolder={(id) => void findProjectFolder(id)}
                 onRemoveProject={(id) => void removeProjectFromFaber(id)}
+                onProjectTerminal={(id) => openProjectTask(id, 'terminal')}
                 onOpen={openSummary}
                 onMoved={(c) => {
                   void refresh();

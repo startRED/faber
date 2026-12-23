@@ -856,6 +856,7 @@ export const ptBR: Messages = {
   'side.resize': 'Ajustar a largura da barra lateral',
   'side.projects': 'Projetos',
   'side.newIn': 'Nova conversa em {name}',
+  'side.actions': 'Ações de {name}',
   'side.noProjects': 'Nenhum projeto ainda',
   "side.commandSearch": "Buscar ou comando…",
   "side.messageSearch": "Buscar mensagens das conversas",
@@ -3098,6 +3099,7 @@ export const ptBR: Messages = {
   "archive.tag": "arquivada",
   "menu.newHere": "Nova conversa neste projeto",
   "menu.openFolder": "Abrir pasta",
+  "menu.openTerminal": "Abrir terminal",
   "menu.removeProject": "Remover do Faber",
   // Native speaker must translate (needs native review).
   "menu.removeConfirm": "Remover?",

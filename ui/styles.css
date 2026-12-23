@@ -138,13 +138,9 @@ img, svg, a { -webkit-user-drag: none; }
 .side-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 16px; }
 .group-h { position: relative; display: flex; align-items: center; margin: 0; padding: 0 10px 5px; font-size: var(--fs-xs); font-weight: inherit; color: var(--ink-3); }
 .plus { flex: none; width: var(--h-sm); height: var(--h-sm); display: grid; place-items: center; margin-left: auto; border-radius: var(--r-xs); color: var(--ink-3); }
-/* The "+" of a header shows when the pointer or the keyboard is near it, and takes no room otherwise. It hides with opacity,
-   never visibility: a hidden button leaves the tab order, so the keyboard could not reach it to reveal it. */
-.group-h .plus { position: absolute; right: 0; top: -7px; opacity: 0; }
-.projects:hover .group-h .plus, .chat-groups:hover .group-h .plus, .group-h:focus-within .plus, .group-h .plus:focus-visible { opacity: 1; }
-.projects:has(.side-empty) .group-h { min-height: var(--h-sm); padding-bottom: 0; }
-.projects:has(.side-empty) .group-h .plus { top: 0; opacity: 1; }
-.plus:hover { background: var(--s3); color: var(--ink); }
+/* The "+" of a header always shows: it is the only way on screen to add a project or a group. */
+.group-h .plus { position: absolute; right: 2px; top: 0; bottom: 0; margin: auto 0; width: 24px; height: 24px; }
+:is(.plus, .more):hover { background: var(--s3); color: var(--ink); }
 .list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
 .list > section, .proj, .crow { min-width: 0; }
 .prow { position: relative; display: flex; align-items: flex-start; }
@@ -180,6 +176,11 @@ img, svg, a { -webkit-user-drag: none; }
 .crow .x.confirm { color: var(--ink); font-weight: 580; }
 .side-scroll .crow:has(.x.confirm) > .item { padding-right: 104px; } /* the question is wider than the cross: the title ends before it, not under it; one class above the hover rule of the row, which comes later */
 .crow:hover .x, .crow:focus-within .x { opacity: 1; }
+/* The ⋯ of a row, left of its last button: the same list as the right-click. Like that button it hides with opacity, never
+   visibility, so the keyboard still reaches it. It leaves while the row asks "Delete?" or its name is being typed. */
+:is(.crow, .prow) > .more { position: absolute; right: 28px; top: 0; bottom: 0; margin: auto 0; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--r-xs); color: var(--ink-3); opacity: 0; }
+:is(.crow, .prow):is(:hover, :focus-within) > .more { opacity: 1; }
+.crow:has(> .x.confirm) > .more, :is(.crow, .prow):not(:has(> .item)) > .more { display: none; }
 .damaged-conversation { display: grid; gap: 6px; padding: 8px 10px; color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .damaged-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .side-empty { display: grid; gap: 6px; justify-items: start; padding: 4px 10px 0; color: var(--ink-3); font-size: var(--fs-sm); }
@@ -233,6 +234,8 @@ img, svg, a { -webkit-user-drag: none; }
 .crumb { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--ink-3); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; }
 .crumb b { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 500; }
 .crumb .sep { flex: none; }
+.crumb-link { flex: none; padding: 2px 4px; margin: 0 -4px; border-radius: var(--r-xs); color: inherit; font: inherit; }
+.crumb-link:hover { background: var(--s2); color: var(--ink); }
 .topbar .right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
 .work { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; min-height: 0; min-width: 0; }
 .thread { position: relative; z-index: 1; grid-column: 1; grid-row: 1; overflow-y: auto; overflow-x: hidden; padding: calc(22px * var(--dens)) clamp(16px, 4vw, 40px) var(--thread-tail); contain: strict; }
@@ -1864,7 +1867,7 @@ html[data-ambient='on'] .ambient.bare .amb-drift { display: block; }
 @keyframes theme-out { to { opacity: 0; } }
 @keyframes theme-in { from { opacity: 0; } }
 /* Short feedback shares the theme's curve; exits finish sooner. Native selects keep their keyboard behavior. */
-:is(button, select, .plus, .x) { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+:is(button, select, .plus, .more, .x) { transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 /* A press gives way on buttons, never on rows a person runs down (R246): a list that shrinks under each click flickers. */
 button:active:not(:disabled, .item, .rrow, .message-hit, .catalog-card, .thumb-x) { transform: translateY(1px) scale(.98); }
 [data-base='oficina'] button:active:not(:disabled, .item, .rrow, .message-hit, .catalog-card, .thumb-x) { transform: scale(.98); }
@@ -2852,7 +2855,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .top .side-toggle { flex: none; width: 28px; height: 28px; color: var(--ink); }
 .top .crumb { margin-inline-start: 16px; gap: 8px; font-size: var(--fs-sm); flex: 1; }
 .crumb-project { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.crumb span.crumb-project { flex-shrink: 0; max-width: 40%; } /* the project in front of the name keeps its own name (cut only when it is long itself): the conversation's name, the last, gives way first */
+.crumb :is(span, button).crumb-project { flex-shrink: 0; max-width: 40%; } /* the project in front of the name keeps its own name (cut only when it is long itself): the conversation's name, the last, gives way first */
 .top .caption { flex: none; }
 .caption button { width: 35px; }
 .caption .close { width: 36px; }
@@ -2883,8 +2886,8 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 
 .side-scroll { gap: 14px; }
 .side-scroll .group-h { gap: 6px; }
-.side-scroll .chat-groups > .group-h { height: 16px; min-height: 16px; padding: 3px 8px 0; font-size: var(--fs-note); font-weight: 580; line-height: 13px; color: var(--ink-2); }
-.side-scroll .chat-groups > .group-h .plus { top: -4px; right: 2px; }
+.side-scroll :is(.chat-groups, .projects) > .group-h { height: 24px; padding: 0 8px; font-size: var(--fs-note); font-weight: 580; line-height: 13px; color: var(--ink-2); }
+.group-h > h2 { margin: 0; font: inherit; color: inherit; }
 .list { gap: 14px; }
 .list > section, .projects .proj { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; align-content: start; }
 .list > section > .group-h { height: 26px; padding: 0 10px; gap: 6px; font-size: var(--fs-label); font-weight: 580; color: var(--ink-3); }
@@ -2893,7 +2896,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .side-scroll .crow > .item:hover { background: var(--s2); color: var(--ink); }
 .side-scroll .crow > .item[aria-current='true'] { background: var(--s2); color: var(--ink); }
 .list > section.dim .crow > .item { color: var(--ink-3); }
-.side-scroll :is(.crow, .prow):is(:hover, :focus-within) > .item { padding-right: 30px; }
+.side-scroll :is(.crow, .prow):is(:hover, :focus-within) > .item { padding-right: 56px; }
 .side-scroll .crow > .item.needs-you, .foot-status.needs-you { color: var(--amber-ink); }
 .item .row-status { display: grid; place-items: center; flex: 0 0 14px; order: -1; overflow: visible; }
 .activity-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-2); }
@@ -2909,8 +2912,10 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .side-scroll .prow > .item .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .side-scroll .item .project-count { flex: none; margin-left: auto; font: 400 var(--fs-label) var(--font-ui); color: var(--ink-3); }
 .prow > .plus { position: absolute; right: 2px; top: 0; bottom: 0; margin: auto 0; width: 24px; height: 24px; opacity: 0; }
-.prow:is(:hover, :focus-within) > .plus { opacity: 1; }
-.prow:is(:hover, :focus-within) .project-count { opacity: 0; }
+/* The project or group the person is in keeps its two buttons out, so its actions need no hunting. */
+.prow:is(:hover, :focus-within, :has(> .item[aria-current])) > :is(.plus, .more) { opacity: 1; }
+.prow:is(:hover, :focus-within, :has(> .item[aria-current])) .project-count { opacity: 0; }
+.side-scroll .prow:has(> .item[aria-current]) > .item { padding-right: 56px; }
 .proj-chats { display: grid; gap: 1px; }
 /* The tray: what runs, what waits for the person, the free share of each AI, the settings. */
 .side-foot { margin-top: auto; padding-top: 8px; gap: 2px; max-height: 50%; overflow: auto; }
