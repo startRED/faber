@@ -33,10 +33,9 @@ check('ambient: the promoted glow is bounded by its visible mask and keeps the b
   }
 });
 
-check('sidebar: a row hides its buttons by opacity, so the keyboard can still reach them; the "+" of a heading always shows', () => {
-  onPage('<section class="projects"><div class="group-h"><button class="plus">+</button></div><div class="prow"><button class="item">p</button><button class="more">⋯</button><button class="plus">+</button></div></section>', (root) => {
-    equal(getComputedStyle(root.querySelector('.group-h .plus')!).opacity, '1', 'adding needs no hover');
-    for (const plus of root.querySelectorAll<HTMLElement>('.prow > :is(.plus, .more)')) {
+check('sidebar: the "+" buttons are hidden by opacity, so the keyboard can still reach them', () => {
+  onPage('<section class="projects"><div class="group-h"><button class="plus">+</button></div><div class="prow"><button class="plus">+</button></div></section>', (root) => {
+    for (const plus of root.querySelectorAll<HTMLElement>('.plus')) {
       const style = getComputedStyle(plus);
       equal(style.visibility, 'visible', 'visibility:hidden would take it out of the tab order');
       equal(style.opacity, '0', 'it is only invisible until the pointer or the focus comes near');

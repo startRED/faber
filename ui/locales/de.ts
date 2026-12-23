@@ -691,7 +691,6 @@ export const de: Messages = {
   'side.resize': 'Breite der Seitenleiste ändern',
   'side.projects': 'Projekte',
   'side.newIn': 'Neue Unterhaltung in {name}',
-  'side.actions': 'Aktionen für {name}',
   'side.noProjects': 'Noch keine Projekte',
   "side.commandSearch": "Suchen oder Befehl eingeben…",
   "side.messageSearch": "Nachrichten in Unterhaltungen suchen",
@@ -3106,7 +3105,6 @@ export const de: Messages = {
   "menu.newHere": "Neue Unterhaltung in diesem Projekt",
   // Native speaker must translate (needs native review).
   "menu.openFolder": "Ordner öffnen",
-  "menu.openTerminal": "Terminal öffnen",
   // Native speaker must translate (needs native review).
   "menu.removeProject": "Aus Faber entfernen",
   // Native speaker must translate (needs native review).

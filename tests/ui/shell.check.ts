@@ -5,7 +5,6 @@ import { api, type AppState, type Conversation } from '../../ui/api.ts';
 import { agentWide, showAgent } from '../../ui/AgentChat.tsx';
 import { showSite } from '../../ui/Site.tsx';
 import { App } from '../../ui/App.tsx';
-import { closeMenu } from '../../ui/contextmenu.ts';
 import { LANGUAGES, t, useLanguage, type Lang } from '../../ui/i18n.ts';
 import { store } from '../../ui/running.ts';
 import { ASIDE_USUAL, autoRun, dockable, fit, KINDS, limitsOf, PANE_SHARE, paneUsual, RUN, savedWidths, SIDE, STAGE_MIN } from '../../ui/layout.ts';
@@ -365,59 +364,18 @@ check('shell: with projects in the list and none open, the home says to pick one
   }, undefined, talk, [{ id: 'p', name: 'bakery', path: 'X:/bakery' }]);
 });
 
-check('shell: with projects in the list, Add, the project menu and the way back to Projects are all on screen', async () => {
-  const originalAdd = api.addProject;
-  let additions = 0;
-  api.addProject = async () => { additions++; return null; };
-  try {
-    for (const { code } of LANGUAGES) await shell(['claude'], 'none', async (root) => {
-      root.querySelectorAll<HTMLButtonElement>('.side .areas .area')[1]!.click(); await settle();
-      const heading = root.querySelector<HTMLElement>('#side-projects')!;
-      ok(!heading.classList.contains('sr') && heading.textContent === t('side.projects'), `${code}: the list says what it is`);
-      const add = root.querySelector<HTMLButtonElement>('[data-action=add-project]')!;
-      equal(getComputedStyle(add).opacity, '1', 'Add needs no hover');
-      const before = additions;
-      add.click(); await settle();
-      equal(additions, before + 1, 'and opens the folder picker');
-      root.querySelector<HTMLButtonElement>('.prow > .item')!.click(); await settle();
-      const more = root.querySelector<HTMLButtonElement>('.prow > .more')!;
-      equal(getComputedStyle(more).opacity, '1', 'the open project keeps its menu button out');
-      more.click(); await settle();
-      const items = [...document.querySelectorAll('[role=menuitem]')].map((el) => el.textContent ?? '');
-      for (const key of ['menu.newHere', 'menu.openFolder', 'menu.removeProject'] as const) ok(items.some((text) => text.includes(t(key))), `the menu offers ${key}`);
-      ok(!items.some((text) => text.includes(t('menu.openTerminal'))), 'no terminal is offered before the first conversation');
-      closeMenu(); await settle();
-      const back = root.querySelector<HTMLButtonElement>('.crumb .crumb-link')!;
-      equal(back.textContent, t('crumb.project'));
-      back.click(); await settle();
-      ok(root.querySelector('.projects-stage.home'), 'the first crumb goes back to all projects');
-    }, undefined, talk, [{ id: 'p', name: 'bakery', path: 'X:/bakery' }], code);
-  } finally {
-    api.addProject = originalAdd;
-  }
-});
-
-check('shell: a conversation row has a button for its right-click menu, away from Delete', async () => {
-  await shell(['claude'], 'none', async (root) => {
-    const more = root.querySelector<HTMLButtonElement>('.crow > .more')!;
-    equal(more.getAttribute('aria-label'), t('side.actions', { name: talk.title }));
-    ok(more.getBoundingClientRect().right <= root.querySelector('.crow > .x')!.getBoundingClientRect().left + 1, 'it does not lie over Delete');
-    more.click(); await settle();
-    const items = [...document.querySelectorAll('[role=menuitem]')].map((el) => el.textContent ?? '');
-    for (const key of ['menu.rename', 'menu.pin', 'menu.archive', 'menu.delete'] as const) ok(items.some((text) => text.includes(t(key))), `the menu offers ${key}`);
-    closeMenu(); await settle();
-  }, undefined, talk);
-});
-
-check('shell: empty Chat names its list Chat history and always shows its creation button', async () => {
+check('shell: empty Chat names its list Chat history and shows its creation button when pointed at or focused (board 2-04)', async () => {
   await shell(['claude'], 'none', async (root) => {
     const section = root.querySelector<HTMLElement>('.chat-groups')!;
     const label = section.querySelector<HTMLElement>('#side-chat-groups')!;
     const add = section.querySelector<HTMLButtonElement>('[data-action=new-group]')!;
     ok(!section.classList.contains('empty'), 'the sidebar is not an empty-state container');
     ok(!label.classList.contains('sr') && label.textContent === t('side.chatHistory'), 'the list heading stays visible');
-    equal(getComputedStyle(add).opacity, '1', 'New group needs no hover to be found');
-    add.focus(); equal(document.activeElement, add, 'the keyboard reaches it');
+    equal(getComputedStyle(add).opacity, '0', 'at rest the list heading is as quiet as on the board');
+    add.focus();
+    // macOS WebKit does not match :focus-within for a programmatic focus while the page itself is unfocused; Faber's browser is Windows only.
+    if (navigator.userAgent.includes('Windows')) equal(getComputedStyle(add).opacity, '1', 'the keyboard brings the button out, so it is never out of reach');
+    // The board's heading is 16 px high and the 28 px button floats over its right end, on the heading's own line.
     const middle = (el: Element) => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
     ok(Math.abs(middle(add) - middle(label)) <= 4, 'the button sits on the heading line');
   });

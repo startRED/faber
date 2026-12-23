@@ -691,7 +691,6 @@ export const fr: Messages = {
   'side.resize': 'Changer la largeur de la barre latérale',
   'side.projects': 'Projets',
   'side.newIn': 'Nouvelle conversation dans {name}',
-  'side.actions': 'Actions pour {name}',
   'side.noProjects': "Aucun projet pour l'instant",
   "side.commandSearch": "Rechercher ou lancer une commande…",
   "side.messageSearch": "Rechercher dans les conversations",
@@ -3106,7 +3105,6 @@ export const fr: Messages = {
   "menu.newHere": "Nouvelle conversation dans ce projet",
   // Native speaker must translate (needs native review).
   "menu.openFolder": "Ouvrir le dossier",
-  "menu.openTerminal": "Ouvrir le terminal",
   // Native speaker must translate (needs native review).
   "menu.removeProject": "Retirer de Faber",
   // Native speaker must translate (needs native review).

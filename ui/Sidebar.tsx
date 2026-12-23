@@ -6,7 +6,7 @@ import { UpdateLine } from './UpdateStage.tsx';
 import { api, type Area, type ChatGroup, type Conversation, type MessageHit, type Project, type RunningItem, type Summary, type UpdateStatus, type Vendor, type VendorUsage } from './api.ts';
 import { windowHidden } from './appearance.ts';
 import * as opt from './optimistic.ts';
-import { openMenu, type MenuItem } from './contextmenu.ts';
+import { openMenu } from './contextmenu.ts';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { StateGlyph, stateKind } from './icons/kinds.tsx';
 import { percent, t } from './i18n.ts';
@@ -139,8 +139,6 @@ interface Props {
   onAddProject: () => void;
   onFindProjectFolder?: (id: string) => void;
   onRemoveProject?: (id: string) => void;
-  /** Opens the terminal of the project's latest conversation. */
-  onProjectTerminal?: (id: string) => void;
   onOpen: (conversation: Summary) => void;
   onMoved?: (conversation: Conversation) => void;
   onMessage?: (hit: MessageHit) => void;
@@ -407,35 +405,6 @@ export function Sidebar(props: Props) {
       const list = rowEl.closest('.side-scroll');
       if (list) followRowFocus(list, row.c.id);
     });
-    // One list for the right-click and the ⋯ button, so neither knows an action the other lacks.
-    const actions = (e: MouseEvent): MenuItem[] => [
-      { id: 'rename', key: 'r', label: t('menu.rename'), run: () => (renameDrafts.delete(row.c.id), setRenaming(row.c.id)) },
-      ...(!row.c.archived ? [{
-        key: 'p', id: row.c.pinnedAt === undefined ? 'pin' : 'unpin',
-        label: t(row.c.pinnedAt === undefined ? 'menu.pin' : 'menu.unpin'),
-        run: () => void mutate(opt.pinned(row.c.id, row.c.pinnedAt === undefined), () => api.pin(row.c.id, row.c.pinnedAt === undefined)).catch((err) => props.onError?.(err)),
-      }] : []),
-      { id: 'export', key: 'e', label: t('menu.export'), run: () => void api.exportConversation(row.c.id, { you: t('export.you'), auto: t('model.auto'), attachments: t('export.attachments'), files: t('export.files'), view: t('view.copied', { name: '{name}' }) }).catch((err) => props.onError?.(err)) },
-      ...(row.c.area === 'chat' ? [
-        { id: 'move-group', key: 'g', label: t('menu.moveToGroup'), disabled: groups().filter((g) => g.id !== membership(row.c.id)?.id).length === 0, run: () => setMoving(row.c.id) },
-        ...(membership(row.c.id) ? [{ id: 'ungroup', key: 'u', label: t('menu.removeFromGroup'), run: () => changeGroup(mutate(opt.movedToGroup(row.c.id), () => api.moveChatToGroup(row.c.id))) }] : []),
-      ] : []),
-      ...(row.c.area === 'chat' && !row.c.archived && props.projects.length ? [{
-        id: 'move', key: 'm', label: t('menu.moveToProject'),
-        run: () => openMenu(e, props.projects.map((p) => ({
-          id: p.id, label: p.name,
-          run: () => void mutate(opt.movedToProject(row.c.id, p.id), () => api.moveToProject(row.c.id, p.id)).then((c) => {
-            setQuery('');
-            toggle(p.id, true);
-            props.onMoved?.(c);
-          }, (err) => props.onError?.(err)),
-        })), rowEl?.querySelector('.item') ?? null),
-      }] : []),
-      row.c.archived
-        ? { id: 'unarchive', key: 'a', label: t('menu.unarchive'), run: () => void mutate(opt.archived(row.c.id, false), () => api.archive(row.c.id, false)).catch((err) => props.onError?.(err)) }
-        : { id: 'archive', key: 'a', label: t('menu.archive'), run: () => void mutate(opt.archived(row.c.id, true), () => api.archive(row.c.id, true)).catch((err) => props.onError?.(err)) },
-      { id: 'delete', key: 'd', label: t('menu.delete'), danger: true, confirm: t('side.confirmDelete'), run: () => void ask(row.c.id) },
-    ];
     return (
     <Show when={!row.c.reason} fallback={
       <div class="damaged-conversation" data-conversation-id={row.c.id} onMouseLeave={() => setConfirmDamaged(undefined)} onKeyDown={(e) => {
@@ -453,7 +422,36 @@ export function Sidebar(props: Props) {
       class="crow"
       classList={{ moving: moving() === row.c.id, child: row.child }}
       data-conversation-id={row.c.id}
-      onContextMenu={(e) => openMenu(e, actions(e))}
+      onContextMenu={(e) =>
+        openMenu(e, [
+          { id: 'rename', key: 'r', label: t('menu.rename'), run: () => (renameDrafts.delete(row.c.id), setRenaming(row.c.id)) },
+          ...(!row.c.archived ? [{
+            key: 'p', id: row.c.pinnedAt === undefined ? 'pin' : 'unpin',
+            label: t(row.c.pinnedAt === undefined ? 'menu.pin' : 'menu.unpin'),
+            run: () => void mutate(opt.pinned(row.c.id, row.c.pinnedAt === undefined), () => api.pin(row.c.id, row.c.pinnedAt === undefined)).catch((err) => props.onError?.(err)),
+          }] : []),
+          { id: 'export', key: 'e', label: t('menu.export'), run: () => void api.exportConversation(row.c.id, { you: t('export.you'), auto: t('model.auto'), attachments: t('export.attachments'), files: t('export.files'), view: t('view.copied', { name: '{name}' }) }).catch((err) => props.onError?.(err)) },
+          ...(row.c.area === 'chat' ? [
+            { id: 'move-group', key: 'g', label: t('menu.moveToGroup'), disabled: groups().filter((g) => g.id !== membership(row.c.id)?.id).length === 0, run: () => setMoving(row.c.id) },
+            ...(membership(row.c.id) ? [{ id: 'ungroup', key: 'u', label: t('menu.removeFromGroup'), run: () => changeGroup(mutate(opt.movedToGroup(row.c.id), () => api.moveChatToGroup(row.c.id))) }] : []),
+          ] : []),
+          ...(row.c.area === 'chat' && !row.c.archived && props.projects.length ? [{
+            id: 'move', key: 'm', label: t('menu.moveToProject'),
+            run: () => openMenu(e, props.projects.map((p) => ({
+              id: p.id, label: p.name,
+              run: () => void mutate(opt.movedToProject(row.c.id, p.id), () => api.moveToProject(row.c.id, p.id)).then((c) => {
+                setQuery('');
+                toggle(p.id, true);
+                props.onMoved?.(c);
+              }, (err) => props.onError?.(err)),
+            })), rowEl?.querySelector('.item') ?? null),
+          }] : []),
+          row.c.archived
+            ? { id: 'unarchive', key: 'a', label: t('menu.unarchive'), run: () => void mutate(opt.archived(row.c.id, false), () => api.archive(row.c.id, false)).catch((err) => props.onError?.(err)) }
+            : { id: 'archive', key: 'a', label: t('menu.archive'), run: () => void mutate(opt.archived(row.c.id, true), () => api.archive(row.c.id, true)).catch((err) => props.onError?.(err)) },
+          { id: 'delete', key: 'd', label: t('menu.delete'), danger: true, confirm: t('side.confirmDelete'), run: () => void ask(row.c.id) },
+        ])
+      }
     >
       <Show when={moving() === row.c.id}>
         <select class="field sm" aria-label={t('menu.moveToGroup')} ref={(el) => queueMicrotask(() => el.focus())} onBlur={() => setMoving(undefined)} onKeyDown={(e) => {
@@ -508,9 +506,6 @@ export function Sidebar(props: Props) {
           <Show when={runs().get(row.c.id)?.waitUntil}>{(at) => <span class="waiting-label" title={t('run.waiting', { when: untilReset(at()) })}>{t('run.waiting', { when: untilReset(at()) })}</span>}</Show>
         </button>
       </Show>
-      <button class="more" aria-haspopup="menu" aria-label={t('side.actions', { name: row.c.title })} title={t('side.actions', { name: row.c.title })} onClick={(e) => openMenu(e, actions(e), e.currentTarget)}>
-        <Icon name="more" small />
-      </button>
       <button
         class="x"
         classList={{ confirm: confirming() === row.c.id || losing() === row.c.id }}
@@ -603,12 +598,14 @@ export function Sidebar(props: Props) {
       }} onMouseLeave={() => (setConfirming(undefined), setLosing(undefined))} ref={(el) => { list = el; animateList(el, true); }}>
         <Show when={!inChat()}>
         <section class="projects" aria-labelledby="side-projects" ref={(el) => animateList(el, true)}>
-          <div class="group-h">
-            <h2 id="side-projects">{t('side.projects')}</h2>
-            <button class="plus" data-action="add-project" aria-label={t('side.addProject')} title={t('side.addProject')} onClick={() => props.onAddProject()}>
-              <Icon name="plus" small />
-            </button>
-          </div>
+          <Show when={props.projects.length === 0} fallback={<h2 class="sr" id="side-projects">{t('side.projects')}</h2>}>
+            <Show when={groups().length > 0 || chats().length > 0}>            <div class="group-h">
+              <span id="side-projects">{t('side.projects')}</span>
+              <button class="plus" aria-label={t('side.addProject')} title={t('side.addProject')} onClick={() => props.onAddProject()}>
+                <Icon name="plus" small />
+              </button>
+            </div></Show>
+          </Show>
           <Show
             when={props.projects.length > 0}
             fallback={
@@ -628,25 +625,26 @@ export function Sidebar(props: Props) {
                 const gone = () => p.state === 'missing' || p.state === 'disconnected';
                 const findFolder = () => (props.onFindProjectFolder ? props.onFindProjectFolder(p.id) : void api.repointProject(p.id).catch((err) => props.onError?.(err)));
                 const removeFromFaber = () => (props.onRemoveProject ? props.onRemoveProject(p.id) : void api.removeProject(p.id).then(() => forgetProject(p.id), (err) => props.onError?.(err)));
-                // One list for the right-click and the ⋯ button, so neither knows an action the other lacks.
-                const actions = (): MenuItem[] => gone()
-                  ? [
-                      { id: 'find', label: t('projects.findFolder'), run: findFolder },
-                      { id: 'remove', label: t('projects.removeFromFaber'), danger: true, confirm: t('menu.removeConfirm'), disabled: () => tail().running, run: removeFromFaber },
-                    ]
-                  : [
-                      { id: 'new', label: t('menu.newHere'), run: () => (toggle(p.id, true), props.onNewIn(p.id)) },
-                      { id: 'open', label: t('menu.openFolder'), run: () => void api.showProject(p.id).catch((err) => props.onError?.(err)) },
-                      // The terminal belongs to a conversation, so a project without one has none to open.
-                      ...(props.onProjectTerminal && count() > 0 ? [{ id: 'terminal', label: t('menu.openTerminal'), run: () => props.onProjectTerminal?.(p.id) }] : []),
-                      { id: 'remove', label: t('menu.removeProject'), danger: true, confirm: t('menu.removeConfirm'), disabled: () => tail().running, run: () => void mutate(opt.withoutProject(p.id), () => api.removeProject(p.id)).then(() => forgetProject(p.id), (err) => props.onError?.(err)) },
-                    ];
                 return (
                   <div class="proj" data-project-id={p.id} data-folder-state={p.state ?? 'present'}>
                     <div
                       class="prow"
                       classList={{ gone: gone() }}
-                      onContextMenu={(e) => openMenu(e, actions())}
+                      onContextMenu={(e) =>
+                        openMenu(
+                          e,
+                          gone()
+                            ? [
+                                { id: 'find', label: t('projects.findFolder'), run: findFolder },
+                                { id: 'remove', label: t('projects.removeFromFaber'), danger: true, confirm: t('menu.removeConfirm'), disabled: () => tail().running, run: removeFromFaber },
+                              ]
+                            : [
+                                { id: 'new', label: t('menu.newHere'), run: () => (toggle(p.id, true), props.onNewIn(p.id)) },
+                                { id: 'open', label: t('menu.openFolder'), run: () => void api.showProject(p.id).catch((err) => props.onError?.(err)) },
+                                { id: 'remove', label: t('menu.removeProject'), danger: true, confirm: t('menu.removeConfirm'), disabled: () => tail().running, run: () => void mutate(opt.withoutProject(p.id), () => api.removeProject(p.id)).then(() => forgetProject(p.id), (err) => props.onError?.(err)) },
+                              ],
+                        )
+                      }
                     >
                       <button
                         class="item"
@@ -671,9 +669,6 @@ export function Sidebar(props: Props) {
                             {t('run.needs', { n: tail().needs })}
                           </span>
                         </Show>
-                      </button>
-                      <button class="more" aria-haspopup="menu" aria-label={t('side.actions', { name: p.name })} title={t('side.actions', { name: p.name })} onClick={(e) => openMenu(e, actions(), e.currentTarget)}>
-                        <Icon name="more" small />
                       </button>
                       <button class="plus" aria-label={t('side.newIn', { name: p.name })} title={t('side.newIn', { name: p.name })} onClick={() => (toggle(p.id, true), props.onNewIn(p.id))}>
                         <Icon name="plus" small />
@@ -727,16 +722,14 @@ export function Sidebar(props: Props) {
               const shown = keepForExit(expanded);
               const rows = () => props.conversations.filter((c) => c.area === 'chat' && g.conversationIds.includes(c.id) && listed(c));
               const sections = createMemo(() => groupChats(rows(), props.now, !searching()));
-              const actions = (): MenuItem[] => [
+              return <div class="proj" data-chat-group-id={g.id}>
+                <div class="prow" onContextMenu={(e) => openMenu(e, [
                   { id: 'rename', key: 'r', label: t('menu.rename'), run: () => (renameDrafts.delete(`group:${g.id}`), setRenaming(g.id)) },
                   { id: 'delete', key: 'd', label: t('menu.delete'), danger: true, confirm: t('group.confirmDelete'), run: () => changeGroup(mutate(opt.withoutGroup(g.id), () => api.removeChatGroup(g.id))) },
-                ];
-              return <div class="proj" data-chat-group-id={g.id}>
-                <div class="prow" onContextMenu={(e) => openMenu(e, actions())}>
+                ])}>
                   <Show when={renaming() !== g.id} fallback={<RenameBox id={`group:${g.id}`} title={g.name} onDone={(name) => { setRenaming(undefined); if (name?.trim() && name.trim() !== g.name) changeGroup(mutate(opt.groupNamed(g.id, name), () => api.saveChatGroup(g.id, name))); }} />}>
                     <button class="item" aria-current={here() ? 'location' : undefined} aria-expanded={expanded()} onClick={() => { toggle(g.id, !(props.place.groupId === g.id && expanded())); props.onGroup?.(g.id); }}><Icon name="folder" small /><span class="t">{g.name}</span></button>
                   </Show>
-                  <button class="more" aria-haspopup="menu" aria-label={t('side.actions', { name: g.name })} title={t('side.actions', { name: g.name })} onClick={(e) => openMenu(e, actions(), e.currentTarget)}><Icon name="more" small /></button>
                   <button class="plus" aria-label={t('group.newIn', { name: g.name })} title={t('group.newIn', { name: g.name })} onClick={() => { toggle(g.id, true); props.onNewGroupChat?.(g.id); }}><Icon name="plus" small /></button>
                 </div>
                 <div class="fold" classList={{ open: expanded() }} inert={!expanded()}><div class="fold-inner"><Show when={shown()}><div class="proj-chats" ref={animateList}>
