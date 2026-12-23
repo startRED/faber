@@ -351,6 +351,8 @@ impl Drop for IdlePeriod {
 
 struct Live {
     start_card: Option<String>,
+    /// The never-touch paths this session started with: its helpers keep them, whatever the decision list says by then.
+    protected: Vec<PathBuf>,
     tool_kit: crate::tools::kits::Report,
     kit_identity: Option<String>,
     kit_resource_digest: Option<String>,
@@ -6400,23 +6402,7 @@ impl Core {
             }
         };
         let area = c.area;
-        let guarded_copy = c
-            .copy
-            .as_ref()
-            .filter(|_| {
-                self.opts.windows
-                    && pick.vendor.driver() == Vendor::Claude
-                    && area == Area::Project
-                    && permissions.guarded()
-                    && !c.temporary
-            })
-            .and_then(|copy| {
-                self.copy_storage(conv, copy).filter(|root| self.copy_storage_available(root)).map(|data| crate::claude::GuardedCopy {
-                    data,
-                    conversation: conv.into(),
-                    copy: copy.clone(),
-                })
-            });
+        let guarded_copy = self.guarded_copy(conv, pick.vendor, permissions);
         let leave_plan = c.codex_plan && permissions != Permissions::Plan;
         // The conversation's own name, fixed when it began: a rename in Settings never reaches a conversation under way.
         let user_name = c.user_name.clone();
@@ -6457,23 +6443,10 @@ impl Core {
             mode,
         );
         project_tools.start_card = start_card.clone();
-        let mut protected = vec![];
-        // The person's "never touch" rules (R575), read once per session start: Faber's small record of kept decisions and the
-        // project's decision list, for a project's conversations only.
-        if area == Area::Project
-            && let Some(project) = project_id.as_deref()
-        {
-            let kept = self.store.kept_decisions(project);
-            let names = match crate::project::memory::kept_protected(&cwd, &kept) {
-                Ok(names) => {
-                    self.protected_seen.insert(project.to_string(), names.clone());
-                    names
-                }
-                // A decision list that cannot be read (too large, refused) never lifts a rule this run has already seen.
-                Err(_) => self.protected_seen.get(project).cloned().unwrap_or_default(),
-            };
-            protected = names.into_iter().map(|name| cwd.join(name)).collect();
-        }
+        let protected = match project_id.as_deref() {
+            Some(project) if area == Area::Project => never_touch(&self.store, &mut self.protected_seen, project, &cwd),
+            _ => vec![],
+        };
         let kit_reset = (c.temporary && c.messages.len() > 2)
             || card_reset
             || (mode != kits::SessionStart::Compact
@@ -6747,6 +6720,7 @@ impl Core {
             conv.to_string(),
             Live {
                 start_card,
+                protected,
                 tool_kit,
                 kit_identity,
                 kit_resource_digest,
@@ -8023,6 +7997,20 @@ fn message_with_tool<'a>(messages: &'a mut crate::messages::Messages, current: O
     Some(&mut messages[at])
 }
 
+/// The person's "never touch" rules (R575), read once per session start, a helper's too: Faber's small record of kept decisions
+/// and the project's decision list, for a project's conversations only.
+fn never_touch(store: &Store, seen: &mut HashMap<String, Vec<String>>, project: &str, cwd: &Path) -> Vec<PathBuf> {
+    let names = match crate::project::memory::kept_protected(cwd, &store.kept_decisions(project)) {
+        Ok(names) => {
+            seen.insert(project.to_string(), names.clone());
+            names
+        }
+        // A decision list that cannot be read (too large, refused) never lifts a rule this run has already seen.
+        Err(_) => seen.get(project).cloned().unwrap_or_default(),
+    };
+    names.into_iter().map(|name| cwd.join(name)).collect()
+}
+
 #[cfg(test)]
 fn start_conversation_claude(identity: Arc<crate::proc::ConversationIdentity>, opts: ClaudeOptions, sink: EventSink) -> Session {
     start_conversation_claude_native(identity, opts, sink, None, false, None).expect("ordinary launch")
@@ -8297,6 +8285,7 @@ mod tool_in_tests {
         )
         .unwrap();
         let live = |id: &'static str| Live {
+            protected: vec![],
             tool_kit: Default::default(),
             start_card: None,
             kit_identity: None,
@@ -8402,6 +8391,7 @@ mod tool_in_tests {
                 core.live.insert(
                     id.into(),
                     Live {
+                        protected: vec![],
                         tool_kit: Default::default(),
                         start_card: None,
                         kit_identity: None,

@@ -33,7 +33,7 @@ with a line telling the agent to leave it as it is. In Full access a shell comma
 The paths are read when a session starts (a rule kept mid-conversation holds from the next start), each on its own; a path
 through a link, outside the project or with pattern characters (in it or in the project's folder) protects nothing, at most 32
 count within 2,048 characters, and a decision list that cannot be read keeps the paths last read in this run (none on the first
-start). Only path fields (`source` and `destination` too) and command lines are compared, never a description; a command line
+start). A helper keeps the paths its lead started with, even if the list lost them since. Only path fields (`source` and `destination` too) and command lines are compared, never a description; a command line
 that only mentions the name, as in a commit message, is refused too.
 
 - R140 (Chat; the person's own project sessions take the same modes, and mission roles never do): the Permissions choice is a
@@ -80,19 +80,7 @@ that only mentions the name, as in a commit message, is refused too.
   A Store nested in the workspace denies its entire first workspace child, so
   renaming an allowed ancestor cannot reopen it; other files under that child become unavailable too. A separate
   unsandboxed process mutating links after preflight is outside this boundary. Full access is unchanged.
-  A protected Claude Code session on Windows whose project is in its own registered copy can run approved shell commands
-  through MXC. The engine checks the attachment and grants its project folder through a default-deny profile, plus reading the
-  program folders on `PATH` (`program_folders`: none inside a repository, beside a secret or holding the person's data). Faber's own tools stay usable
-  there. Plan gets a read grant. A partial scan of up to 100,000 entries, a link, a nested Store or a mismatched attachment refuses
-  the command. This includes links made by dependency or build tools. The scan reads metadata on a bounded worker. Stop
-  can discard an approval while the scan is running. Commands that exceed the Windows launch budget are refused.
-  MXC supplies temporary storage inside its own container in either mode.
-  A kept path makes the first workspace child on its path read-only. If that child does not exist yet, the copy is
-  read-only for the command. Secret paths are also denied inside their read-only workspace child.
-  The source repository and other copies are outside the grant, unless such a program folder holds them. The attached copy's Git state is available through the
-  conversation workspace action, which uses a separate read-only host lookup. The shell cannot read the source Git
-  configuration, which can hold credentials.
-  Fake-process checks prove replacement and refusal, not OS enforcement; native qualification does.
+  A session in a conversation's own separate copy, which lies inside the Store, follows [copy-access.md](copy-access.md).
 
   Rules that hold in every mode: Plan never takes a remembered "Always allow" and remembers none. Moving a conversation to a
   stricter level stops that conversation's running turn and its helpers and revokes that conversation's grants, in the

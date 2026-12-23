@@ -3992,6 +3992,56 @@ pub(super) mod tests {
         }
     }
 
+    /// The lead is told to hand changes to a helper, which works in the same folder and was refused every edit there.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_helper_may_edit_the_copy_its_lead_works_in() {
+        let dir = crate::workspace::TestRoot::new();
+        let folder = dir.path().canonicalize().unwrap();
+        let (spawn, args, _) = fake();
+        let engine = engine(&dir, spawn);
+        let project = engine.add_project(&folder.to_string_lossy()).unwrap();
+        let copy = crate::project::copy::home(&folder).join("kit");
+        std::fs::create_dir_all(copy.join("legacy")).unwrap();
+        std::fs::create_dir(copy.join(".faber")).unwrap();
+        let kept = "- Never touch `legacy/`.";
+        std::fs::write(copy.join(".faber/decisions.md"), format!("{kept} [by person]\n")).unwrap();
+        engine.with(|core| {
+            core.opts.windows = true;
+            let record = crate::project::memory::KeptDecision::of(kept);
+            core.store.keep_decision(&project.id, record, std::slice::from_ref(&project.id)).unwrap();
+            core.store.save_settings(&Settings { permissions: Some(Permissions::AcceptEdits), ..Default::default() }).unwrap();
+            conversation(core, Area::Project, Some(&project.id), &folder, "A task");
+            core.convs.get_mut("kit").unwrap().copy = Some(crate::model::WorkCopy {
+                path: copy.to_string_lossy().into(),
+                branch: "faber/kit".into(),
+                root: folder.to_string_lossy().into(),
+                sub: String::new(),
+                base: None,
+            });
+            core.launch("kit", &pick(Vendor::Claude)).unwrap();
+            core.live.get_mut("kit").unwrap().turn = Some("reply".into());
+            core.ledger.of_mut(Vendor::Codex).billing = Billing::UsageBilled;
+            // The list is an ordinary file of the copy: a lead that empties it lifts nothing for its helper.
+            std::fs::write(copy.join(".faber/decisions.md"), "").unwrap();
+            // Its memory is granted here: this check is about the rules, not the wait.
+            core.worker_memory.admitted.insert("helper:build".into(), "kit".into());
+            core.launch_helper("kit", "build", &json!({"brief":"A focused piece", "job":"build", "difficulty":"easy"}), None).unwrap();
+            assert!(!core.protected_seen[&project.id].is_empty(), "nor for a conversation whose own list cannot be read");
+        });
+        let store = crate::permissions::claude_rule_path(&crate::project::git::native_path(&folder));
+        let args = args.lock().unwrap();
+        assert_eq!(args.len(), 2, "the lead and its helper");
+        for (bin, argv) in args.iter() {
+            let argv = argv.join(" ");
+            assert!(bin == "claude" && !argv.contains(&format!("Edit({store}/**)")), "{argv}");
+            assert!(argv.contains(&format!("Edit({store}/copies/????*)")), "{argv}");
+            assert!(argv.contains(&format!("Edit({store}/copies/kit/legacy/**)")), "the person's never-touch path: {argv}");
+        }
+        drop(args);
+        engine.shutdown();
+    }
+
     /// Bench v11 (2026-11-12): an Opus lead's two Agent subagents both ran on Opus. A project lead's own subagents now run on
     /// the models Faber picks for their role, and their calls carry that model for the team rows.
     #[tokio::test]
