@@ -287,7 +287,8 @@ check('before-after: explicit before wins, ordered captures use call times and E
     const dialog = view.open();
     const close = dialog.querySelector<HTMLButtonElement>('.before-after-close')!;
     equal(document.activeElement, close);
-    await frames();
+    // Pictures show once decoded, which took more than two frames on GitHub's Macs: each check waits for the picture itself.
+    await until(() => dialog.querySelector<HTMLImageElement>('.before-after-wide img')?.src === desktop, 'the before picture');
     ok(dialog.querySelector('.before-after-request')?.textContent?.includes('Show the shipping total'));
     const strip = [...dialog.querySelectorAll<HTMLButtonElement>('.before-after-strip button')];
     equal(strip.map((item) => item.querySelector('time')?.dateTime).join(), [0, 1, 2, 3].map((i) => new Date(at + i * 1000).toISOString()).join());
@@ -315,12 +316,12 @@ check('before-after: saved screen variants change the comparison and portrait ph
   }, true);
   try {
     const dialog = variants.open();
-    await frames();
-    ok(dialog.querySelector('input[type=range]'));
-    const phoneButton = [...dialog.querySelectorAll('button')].find((button) => button.textContent === 'Phone');
+    const phoneToggle = () => [...dialog.querySelectorAll('button')].find((button) => button.textContent === 'Phone');
+    await until(() => dialog.querySelector('input[type=range]') && phoneToggle(), 'both computer pictures and the phone variant');
+    const phoneButton = phoneToggle();
     ok(phoneButton, 'a saved phone variant offers a toggle');
     phoneButton.click();
-    equal(dialog.querySelectorAll('.before-after-phones img').length, 2);
+    await until(() => dialog.querySelectorAll('.before-after-phones img').length === 2, 'both phone pictures');
     equal(dialog.querySelector<HTMLImageElement>('.before-after-phones img')?.src, phone);
     dialog.querySelector<HTMLButtonElement>('.before-after-close')!.click();
     equal(dialog.isConnected, false);
@@ -328,8 +329,7 @@ check('before-after: saved screen variants change the comparison and portrait ph
   const portrait = mount(['old', 'new'], undefined, { old: phone, new: phone });
   try {
     const dialog = portrait.open();
-    await frames();
-    equal(dialog.querySelectorAll('.before-after-phones img').length, 2);
+    await until(() => dialog.querySelectorAll('.before-after-phones img').length === 2, 'both portrait pictures');
     equal(dialog.querySelector('.before-after-devices'), null);
   } finally { portrait.close(); }
 });
@@ -338,9 +338,8 @@ check('before-after: discarded variants leave the main captures usable', async (
   const view = mount(['old', 'new'], undefined, { old: desktop, new: desktop }, true);
   try {
     const dialog = view.open();
-    await frames();
+    await until(() => dialog.querySelectorAll('.before-after-wide img').length === 2, 'both main pictures');
     equal(dialog.querySelector('.before-after-devices'), null);
-    equal(dialog.querySelectorAll('.before-after-wide img').length, 2);
   } finally { view.close(); }
 });
 
