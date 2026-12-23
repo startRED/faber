@@ -142,7 +142,7 @@ check('end rows: an unconcluded reply, closing request and interrupted reply sta
   const dispose = render(() => createComponent(Thread, { get messages() { return messages(); }, get endState() { return endState(); }, from: 0, conversationId: 'ending', options: [], onBranch: () => {} }), root);
   try {
     await settle();
-    equal(root.querySelector('.ai .faber-act-line')?.textContent, t('run.unconcluded'));
+    equal(root.querySelector('.ai .faber-act-line')?.textContent, t('answer.unconcluded'), 'it says what happened and what to do');
     setEndState('concluded');
     setMessages([mine, reply('a1'), { ...wake('w1'), wake: { why: 'wake.conclusion' } }, reply('a2')]);
     await settle();

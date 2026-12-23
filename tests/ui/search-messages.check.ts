@@ -302,10 +302,11 @@ check('search-messages: clicking a hit opens its old message, unfolds its run an
         ];
         for (const message of automatic) receive?.({ type: 'message', conversationId: conversation.id, message });
         conversation.messages = [...conversation.messages, ...automatic];
-        await until(() => !revealed.isConnected && root.querySelector('.run-block'));
+        await until(() => root.querySelector('[data-message-index="7"]'));
         const regrouped = root.querySelector<HTMLDetailsElement>('.run-block');
-        ok(regrouped && regrouped !== revealed && !revealed.isConnected, 'the next automatic turn mounts a new run block');
-        equal(root.querySelectorAll('.run-block').length, 1, 'the mounted run includes all automatic replies');
+        ok(regrouped && regrouped === revealed, 'the next automatic turn leaves the block as it was');
+        ok(root.querySelector('[data-message-index="5"]'), 'and the reply on screen stays there');
+        equal(root.querySelectorAll('.run-block').length, 1, 'the newer turns read as replies until the conversation is opened again');
         equal(regrouped.open, false, 'the mounted run stays folded after its search navigation was consumed');
         root.querySelector<HTMLButtonElement>('.message-hit')!.click();
         await until(() => root.querySelector('[data-message-index="3"]')?.closest<HTMLDetailsElement>('.run-block')?.open);

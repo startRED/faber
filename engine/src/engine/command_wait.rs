@@ -67,6 +67,12 @@ impl Core {
         self.background.running_in(conv) || self.rewind.has_task(conv)
     }
 
+    /// Of that work, what a reply waits for: a server left on never holds it, so it never keeps the wait from ending either.
+    pub(super) fn awaited_work(&self, conv: &str) -> bool {
+        self.background.running_rows(conv).any(|run| !serves(&run.command))
+            || self.rewind.task_count(conv) > self.rewind.task_count_of(conv, |id| self.background.has_native(conv, id))
+    }
+
     /// What a reply that ended to wait for its own work waits for, for the one line the screen shows.
     pub(super) fn background_wait(&self, c: &Conversation) -> Option<BackgroundWait> {
         let commands: Vec<&crate::background::Command> = self.background.running_rows(&c.id).collect();
@@ -118,14 +124,14 @@ impl Core {
             return;
         }
         let Some(m) = c.messages.last().filter(|m| m.id == reply_id && m.status == Some(Status::Done)) else { return };
-        // The reply waits when the agent said so (its closing box leaves work and is not blocked), or, with no box, for a check
-        // or a build, which ends. A box with nothing left (a finished job, a question only the person can answer) is theirs, and
-        // a server that runs until stopped never holds a reply.
+        // The reply waits when the agent said so (its closing box leaves work and is not blocked, or it did work and closed with
+        // no box), or, for a plain answer, for a check or a build, which ends. A box with nothing left (a finished job, a
+        // question only the person can answer) is theirs, and a server that runs until stopped never holds a reply.
         let left = |w: &WrapUp| w.summary.as_ref().is_some_and(|s| !s.not_done.trim().is_empty());
         if m.wrap_up.as_ref().is_some_and(|w| w.outcome() == Some(Outcome::Blocked) || !left(w)) {
             return;
         }
-        let said = m.wrap_up.is_some();
+        let said = m.wrap_up.is_some() || crate::conversation_state::needs_conclusion(c);
         let helpers = self.background_wait(c).is_some_and(|w| w.agents > 0);
         let holds =
             self.background.running_rows(conv).any(|run| !serves(&run.command) && (said || crate::nudge::ends_by_itself(&run.command)));
@@ -142,7 +148,7 @@ impl Core {
 
     /// A late start cancels the old fallback without giving the reply any more time to wait for commands.
     pub(super) fn command_wait_started(&mut self, conv: &str) {
-        if !self.background_work(conv) || self.waiting_command(conv).is_none_or(|w| w.grace.is_none()) {
+        if !self.awaited_work(conv) || self.waiting_command(conv).is_none_or(|w| w.grace.is_none()) {
             return;
         }
         let Some(w) = self.command_waits.get_mut(conv) else { return };
@@ -156,7 +162,7 @@ impl Core {
     /// The last background command of the conversation ended (`command_ended`): the reply that waited for it goes on, by the
     /// CLI's own turn or, a moment later, by Faber's.
     pub(super) fn command_wait_ended(&mut self, conv: &str, native: bool) {
-        if self.background_work(conv) || self.waiting_command(conv).is_none_or(|w| w.grace.is_some()) {
+        if self.awaited_work(conv) || self.waiting_command(conv).is_none_or(|w| w.grace.is_some()) {
             return;
         }
         self.next_wait_timer += 1;
@@ -731,6 +737,79 @@ pub(super) mod tests {
             let conv = turn_ends_while(&engine, Vendor::Claude, started, text, Session::from_fn(|_| {}));
             let waits = row(&engine, &conv).is_some_and(|i| i.keep_wait.is_some());
             assert_eq!(waits, held, "{command} / {text}");
+        }
+        engine.shutdown();
+    }
+
+    /// 2026-12-23: a reply that edited files and left its test run going read "ended without a conclusion" over "Waiting: ...".
+    #[tokio::test]
+    async fn a_conversation_that_waits_for_its_command_is_listed_as_working_until_the_wait_ends() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let conv = turn_ends_with_render(&engine, Vendor::Claude, WAITING);
+        let listed = |engine: &Engine| engine.state().conversations.into_iter().find(|c| c.id == conv).unwrap().state;
+        assert_eq!(listed(&engine), Some(crate::sibling::State::Working));
+        engine.with(|core| {
+            let id = core.waiting_command(&conv).unwrap().id;
+            core.command_wait_over(&conv, id);
+        });
+        assert_ne!(listed(&engine), Some(crate::sibling::State::Working), "with no wait left the end is told as it is");
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_server_left_on_does_not_keep_the_wait_for_a_check_from_ending() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let conv = turn_ends_with_render(&engine, Vendor::Codex, WAITING);
+        engine.with(|core| {
+            let start = |id: &str, command: &str| {
+                EngineEvent::Background(Update::Start { id: id.into(), command: command.into(), stoppable: true, turn_ended: true })
+            };
+            core.handle(&conv, 1, start("site", "npm run dev"));
+            assert!(core.waiting_command(&conv).unwrap().grace.is_none(), "the render still runs");
+            core.handle(&conv, 1, EngineEvent::Background(Update::End { id: "render".into(), state: crate::background::State::Done }));
+            assert!(core.waiting_command(&conv).unwrap().grace.is_some(), "its end wakes the reply though the server runs on");
+            core.handle(&conv, 1, start("site-2", "npm run preview"));
+            assert!(core.waiting_command(&conv).unwrap().grace.is_some(), "another server does not put the wait back");
+        });
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn work_left_without_a_conclusion_waits_for_any_command_but_a_server() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        for (command, held) in [("for x in a b; do node prove.mjs $x; done", true), ("npm run dev", false)] {
+            let edit = crate::model::ToolUse {
+                id: "edit".into(),
+                name: "Write".into(),
+                input: serde_json::json!({ "file_path": "src/a.ts", "content": "a" }),
+                ok: Some(true),
+                ..Default::default()
+            };
+            let conv = super::super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("r1", &[])]);
+            engine.with_saves(false, |core| {
+                let c = core.convs.get_mut(&conv).unwrap();
+                c.area = Area::Project;
+                c.project_id = Some("test-project".into());
+                c.messages.last_mut().unwrap().tools = Some(vec![edit]);
+                let cli = core.live[&conv].cli.clone();
+                core.opts.clis.insert(Vendor::Claude, cli);
+                core.handle(
+                    &conv,
+                    1,
+                    EngineEvent::Background(Update::Start {
+                        id: "run".into(),
+                        command: command.into(),
+                        stoppable: true,
+                        turn_ended: false,
+                    }),
+                );
+                core.handle(&conv, 1, EngineEvent::Text("Fixed. The run is on again.".into()));
+                core.handle(&conv, 1, done());
+            });
+            assert_eq!(engine.with(|core| core.waiting_command(&conv).is_some()), held, "{command}");
         }
         engine.shutdown();
     }

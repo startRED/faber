@@ -1824,6 +1824,7 @@ export const es: Messages = {
   "step.picture": "Imagen que devolvió la herramienta",
   "step.picture.gone": "La imagen no se guardó.",
   'answer.stopped': 'Detenida.',
+  'answer.unconcluded': 'La IA se detuvo sin decir si el trabajo está terminado. Pídele que siga o pregúntale qué falta.',
   'answer.closed': 'Faber se cerró mientras esto se ejecutaba, así que se detuvo aquí.',
   'answer.closedFiles': 'Los archivos que ya cambió siguen cambiados.',
   'answer.closedContinue': 'Continuar',

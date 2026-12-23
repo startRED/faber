@@ -3182,7 +3182,11 @@ impl Core {
         for row in &mut list {
             row.follow_ups = self.ready_follow_ups(&row.id, &row.follow_ups);
             row.state = match self.convs.get(&row.id) {
-                Some(c) => (!c.messages.is_empty()).then(|| ended::run_state(c, self.live.get(&row.id).is_some_and(|l| l.turn.is_some()))),
+                // A reply that waits for its own command has not ended: every mark on the screen says so, not only its row.
+                Some(c) => (!c.messages.is_empty()).then(|| {
+                    let busy = self.live.get(&row.id).is_some_and(|l| l.turn.is_some()) || self.member_waits_for_command(c);
+                    ended::run_state(c, busy)
+                }),
                 None if row.state == Some(crate::sibling::State::Working)
                     && !self.running.items.iter().any(|i| i.conversation_id == row.id) =>
                 {
@@ -3693,7 +3697,7 @@ impl Core {
             // The last helper agent of a waiting reply ended: it has no command row, so its end is read from the writers.
             if current
                 && matches!(event, EngineEvent::Writers { .. })
-                && !self.background_work(conv)
+                && !self.awaited_work(conv)
                 && self.waiting_command(conv).is_some_and(|w| w.running())
             {
                 self.command_ended(conv);

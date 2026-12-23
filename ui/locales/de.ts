@@ -1658,6 +1658,7 @@ export const de: Messages = {
   "step.picture": "Bild, das das Werkzeug zurückgab",
   "step.picture.gone": "Das Bild wurde nicht gespeichert.",
   'answer.stopped': 'Gestoppt.',
+  'answer.unconcluded': 'Die KI hat aufgehört, ohne zu sagen, ob die Arbeit fertig ist. Bitte sie weiterzumachen oder frag, was noch fehlt.',
   'answer.closed': 'Faber wurde geschlossen, während das lief, deshalb hat es hier angehalten.',
   'answer.closedFiles': 'Dateien, die es schon geändert hat, bleiben geändert.',
   'answer.closedContinue': 'Weitermachen',

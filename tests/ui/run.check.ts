@@ -1,6 +1,6 @@
-import { createComponent } from 'solid-js';
+import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import type { Message, Plan } from '../../ui/api.ts';
+import type { Message, Plan, RunningItem } from '../../ui/api.ts';
 import { t } from '../../ui/i18n.ts';
 import { folded, runsOf } from '../../ui/Run.tsx';
 import { Thread } from '../../ui/Thread.tsx';
@@ -161,4 +161,85 @@ check('run: trailing wake turns with only thinking keep the last reply with cont
     dispose();
     root.remove();
   }
+});
+
+const wakeTurn = (n: number, text: string, status: Message['status'] = 'done'): Message[] => [
+  { id: `w${n}`, role: 'user', text: 'A command finished.', at: n * 10, wake: { why: 'wake.commandDone' } },
+  { id: `a${n}`, role: 'assistant', text, at: n * 10 + 1, status },
+];
+const asked: Message[] = [{ id: 'q', role: 'user', text: 'Fix it', at: 1 }, { id: 'a0', role: 'assistant', text: 'Started.', at: 2, status: 'done' }];
+const working: RunningItem = { conversationId: 'live', turnId: 'a1', title: 'A', area: 'project', state: 'working', since: 1, permissions: [], background: { commands: 1, agents: 0, label: 'npm test', since: 1 } };
+
+check('run: a turn that was on screen stays there when the next one starts, and folds when the conversation is opened again', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const [shown, setShown] = createSignal<Message[]>([...asked, ...wakeTurn(1, 'Where it stands: two of three.')]);
+  const [running, setRunning] = createSignal<RunningItem[]>([working]);
+  const [id, setId] = createSignal('live');
+  const dispose = render(() => createComponent(Thread, { get conversationId() { return id(); }, get messages() { return shown(); }, get running() { return running(); }, from: 0, options: [], onBranch: () => {} }), root);
+  const answers = () => [...root.querySelectorAll(':scope > .ai')].map((el) => el.querySelector('.md')?.textContent?.trim());
+  try {
+    await settle();
+    const first = root.querySelectorAll(':scope > .ai')[1]!;
+    setShown([...shown(), ...wakeTurn(2, 'Fixing the rest.', 'streaming')]);
+    await settle();
+    ok(first.isConnected, 'the reply being read is the same element, in place');
+    equal(root.querySelector('.run-block'), null, 'nothing folds under the reader');
+    setShown([...asked, ...wakeTurn(1, 'Where it stands: two of three.'), ...wakeTurn(2, 'Fixing the rest.'), ...wakeTurn(3, 'All done.')]);
+    setRunning([]);
+    await settle();
+    deepEqual(answers(), ['Started.', 'Where it stands: two of three.', 'Fixing the rest.', 'All done.'], 'the end of the work folds nothing either');
+    const all = shown();
+    setId('other'); setShown(asked);
+    await settle();
+    setId('live'); setShown(all);
+    await settle();
+    deepEqual(answers(), ['Started.', 'All done.'], 'opened again, the finished run is one block');
+    ok(root.querySelector('.run-block'));
+    // One more turn after it: the block stays as it is and the reply it kept open stays too.
+    setShown([...all, ...wakeTurn(4, 'One more report.')]);
+    await settle();
+    deepEqual(answers(), ['Started.', 'All done.', 'One more report.']);
+  } finally { dispose(); root.remove(); }
+});
+
+check('run: a conversation opened while its work goes on shows its turns; an earlier page of them stays folded', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const shown = [...asked, ...wakeTurn(1, 'One.'), ...wakeTurn(2, 'Two.'), ...wakeTurn(3, 'Three.')];
+  const draw = (from: number) => render(() => createComponent(Thread, { conversationId: 'live', messages: shown, running: [working], from, options: [], onBranch: () => {} }), root);
+  let dispose = draw(0);
+  try {
+    await settle();
+    equal(root.querySelector('.run-block'), null);
+    equal(root.querySelectorAll(':scope > .ai').length, 4);
+    dispose(); root.replaceChildren();
+    dispose = draw(4);
+    await settle();
+    equal(root.querySelectorAll(':scope > .ai').length, 2, 'only the page on screen is drawn');
+    ok(root.querySelector('.run-block'), 'the earlier page is one block');
+  } finally { dispose(); root.remove(); }
+});
+
+check('run: a reply that only waited does not come back when the next turn starts, and hours of turns stay bounded', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const [shown, setShown] = createSignal<Message[]>([...asked, ...wakeTurn(1, 'Waiting.', 'streaming')]);
+  const [running, setRunning] = createSignal<RunningItem[]>([working]);
+  const dispose = render(() => createComponent(Thread, { conversationId: 'live', get messages() { return shown(); }, get running() { return running(); }, from: 0, options: [], onBranch: () => {} }), root);
+  try {
+    await settle();
+    setShown([...asked, ...wakeTurn(1, 'Waiting.')]);
+    await settle();
+    equal(root.querySelectorAll(':scope > .ai').length, 1, 'the waiting line says it');
+    setRunning([{ ...working, background: undefined }]);
+    setShown([...asked, ...wakeTurn(1, 'Waiting.'), ...wakeTurn(2, 'The tests passed.', 'streaming')]);
+    await settle();
+    ok(![...root.querySelectorAll(':scope > .ai')].some((el) => el.textContent?.includes('Waiting.')), 'the stale wait stays away');
+    const many = Array.from({ length: 60 }, (_, n) => wakeTurn(n + 1, `Turn ${n + 1}.`)).flat();
+    for (let n = 2; n <= 60; n += 2) { setShown([...asked, ...many.slice(0, n * 2)]); }
+    await settle();
+    ok(root.querySelectorAll(':scope > .ai').length <= 24, `drawn: ${root.querySelectorAll(':scope > .ai').length}`);
+    ok(root.querySelector('.run-block'));
+  } finally { dispose(); root.remove(); }
 });

@@ -1,5 +1,5 @@
 import { FaberActs } from './FaberAct.tsx';
-import { createEffect, createMemo, createResource, createSignal, For, Index, Match, on, onCleanup, Show, Switch, useContext, type Accessor, type JSX } from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, Index, Match, on, onCleanup, Show, Switch, useContext, untrack, type Accessor, type JSX } from 'solid-js';
 import {
   api,
   errorText,
@@ -1115,7 +1115,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
         <div class="faber-act note"><div class="faber-act-line"><StateGlyph state="stopped" small /><span>{t('answer.stopped')}</span></div></div>
       </Show>
       <Show when={props.last && m().id === props.messages?.at(-1)?.id && props.endState === 'unconcluded'}>
-        <div class="faber-act"><div class="faber-act-line"><StateGlyph state="ended" small /><span>{t('run.unconcluded')}</span></div></div>
+        <div class="faber-act"><div class="faber-act-line"><StateGlyph state="ended" small /><span>{t('answer.unconcluded')}</span></div></div>
       </Show>
       {/* A reply cut by closing keeps its recovery action (R477). */}
       <Show when={m().status === 'stopped' && m().closed}>
@@ -1587,12 +1587,31 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
   const prompt = (at: number) => (props.messages[at - 1]?.role === 'user' ? props.messages[at - 1] : undefined);
   const reviewOwners = createMemo(() => new Map(props.messages.filter((m) => m.role === 'user' && m.rewind).map((m) => [m.rewind!.id, m.id])));
   const reviewable = (at: number) => { const p = prompt(at); return !p?.rewind || reviewOwners().get(p.rewind.id) === p.id; };
-  // A wake's reply that only says it still waits is the waiting line's: folded only while the conversation waits, under its line.
+  // A wake's reply that only says it still waits is the waiting line's: away while the conversation waits and once
+  // another turn follows it.
   const waits = () => !!props.running?.some((r) => r.conversationId === props.conversationId && r.background);
-  const drawn = (m: Message, at: number) => !(prompt(at)?.wake && m.status !== 'streaming' && (empty(m) || (waitOnly(m) && waits())) && !(at === props.messages.length - 1 && (props.endState === 'unconcluded' || m.closed)));
+  const OPEN_TURNS = 20;
+  const underWay = () => props.messages.at(-1)?.status === 'streaming' || !!props.running?.some((r) => r.conversationId === props.conversationId && !r.settled);
+  const drawn = (m: Message, at: number) => !(prompt(at)?.wake && m.status !== 'streaming' && (empty(m) || (waitOnly(m) && (waits() || at < props.messages.length - 1))) && !(at === props.messages.length - 1 && (props.endState === 'unconcluded' || m.closed)));
   // Turns Faber sent by itself, one after another, read as one run (task 018): its earlier turns fold under one header,
   // and if the newest turns had nothing for the person, the last turn of the run with content stays open below the header.
-  const runs = createMemo(() => runsOf(props.messages, drawn));
+  // A reply that was on screen in this visit never folds under the reader, and one opened while its work goes on shows the
+  // turns of its page; the whole run is one block the next time the conversation is opened.
+  const visit = createMemo<{ id: string; seen: Set<string>; runs: ReturnType<typeof runsOf> }>((last) => {
+    const seen = last?.id === props.conversationId ? last.seen : new Set<string>();
+    if (last?.id !== props.conversationId && untrack(underWay)) {
+      const asked = props.messages.findLastIndex((m) => m.role === 'user' && !m.wake);
+      props.messages.forEach((m, at) => { if (at > asked && at >= untrack(() => props.from) && m.role === 'assistant' && drawn(m, at)) seen.add(m.id); });
+    }
+    // One that only said it still waits is no longer on screen, and a run of hours keeps its newest turns alone.
+    props.messages.forEach((m, at) => { if (seen.has(m.id) && !drawn(m, at)) seen.delete(m.id); });
+    for (const id of [...seen].slice(0, -OPEN_TURNS)) seen.delete(id);
+    const found = runsOf(props.messages, drawn, seen);
+    const away = folded(found);
+    props.messages.forEach((m, at) => { if (m.role === 'assistant' && prompt(at)?.wake && !away.has(at) && drawn(m, at)) seen.add(m.id); });
+    return { id: props.conversationId, seen, runs: found };
+  });
+  const runs = () => visit().runs;
   const hidden = createMemo(() => folded(new Map([...runs()].filter(([, run]) => run.replies.at(-1)! < (props.until ?? Infinity)))));
   // Faber's acts on the messages it sent by itself, one line for each run of them with nothing drawn between (R593). The acts of
   // a Keep going run are inside its block, never in the thread.

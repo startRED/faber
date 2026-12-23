@@ -15,12 +15,16 @@ export interface Run {
 const byFaber = (messages: Message[], at: number) => messages[at]?.role === 'assistant' && !!messages[at - 1]?.wake;
 
 /** The runs of a conversation by the index of the reply they keep open (their newest with content, or newest). Only two turns
- * or more make a run: one turn Faber sent reads as a reply like any other. */
-export function runsOf(messages: Message[], drawn?: (m: Message, at: number) => boolean): Map<number, Run> {
+ * or more make a run: one turn Faber sent reads as a reply like any other. A run folds only what comes before its first
+ * reply in `seen`, the ones that were on screen: nothing folds away under the person's eyes. */
+export function runsOf(messages: Message[], drawn?: (m: Message, at: number) => boolean, seen?: ReadonlySet<string>): Map<number, Run> {
   const runs = new Map<number, Run>();
   let replies: number[] = [];
   const close = () => {
-    if (replies.length >= 2) {
+    const stays = replies.findIndex((r) => seen?.has(messages[r]!.id) && (!drawn || drawn(messages[r]!, r)));
+    if (stays >= 0) {
+      if (stays > 0) runs.set(replies[stays]!, { replies: replies.slice(0, stays + 1) });
+    } else if (replies.length >= 2) {
       const shown = (drawn ? replies.findLast((r) => drawn(messages[r]!, r)) : undefined) ?? replies.at(-1)!;
       runs.set(shown, { replies });
     }

@@ -1658,6 +1658,7 @@ export const fr: Messages = {
   "step.picture": "Image renvoyée par l’outil",
   "step.picture.gone": "L’image n’a pas été conservée.",
   'answer.stopped': 'Interrompue.',
+  'answer.unconcluded': 'L’IA s’est arrêtée sans dire si le travail est terminé. Demandez-lui de continuer, ou ce qu’il reste à faire.',
   'answer.closed': 'Faber a été fermé pendant que ceci tournait, alors la réponse s’est arrêtée ici.',
   'answer.closedFiles': 'Les fichiers qu’elle a déjà modifiés le restent.',
   'answer.closedContinue': 'Continuer',

@@ -1822,6 +1822,7 @@ export const ptBR: Messages = {
   "step.picture": "Imagem que a ferramenta devolveu",
   "step.picture.gone": "A imagem não foi guardada.",
   'answer.stopped': 'Interrompida.',
+  'answer.unconcluded': 'A IA parou sem dizer se o trabalho terminou. Peça para ela continuar ou pergunte o que falta.',
   'answer.closed': 'O Faber foi fechado enquanto isto rodava, então parou aqui.',
   'answer.closedFiles': 'Arquivos que ela já mudou continuam mudados.',
   'answer.closedContinue': 'Continuar',

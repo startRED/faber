@@ -39,7 +39,9 @@ One run, one block (R251): two or more turns in a row Faber sent by itself, with
 under one header in the work log's disclosure: the loop icon, "Worked on its own · 2 h · 14 turns · plan 5 of 7" on one
 line with an ellipsis, its tooltip counting what Faber asked ("Faber asked it to keep going ×12"). Closed by default; open,
 it shows the earlier turns, a little dimmer, each with its own work log folded, and a turn with nothing in it is not
-drawn. The newest turn with content stays open under the header, with "While you were away" and the answers card at its top.
+drawn. A reply that was on screen never folds while the person has the
+conversation open, and one opened while its work goes on shows the turns of its page; at most the newest 20 automatic turns stay open: the whole run
+folds the next time the conversation is opened, so nothing being read goes away. The newest turn with content stays open under the header, with "While you were away" and the answers card at its top.
 The agent's own closing box (R248, [layout.md](layout.md)) ends Keep going on its first done conclusion, just like the stop line,
 without another request to double-check. A closing box with a question stops Keep going and notifies the person. Its reply buttons stay available until the person answers. A question card in a live turn stays in the running column as needing the person. A conversation with a plan shows
 "2 of 5" before its title in the running column, and the sidebar row's tooltip adds it; the agent's now line is the
@@ -48,7 +50,9 @@ While Keep going waits for a command, a new command announced during the fallbac
 follows the latest command end. If the original 15-minute limit arrives while a command still runs, Keep going proceeds
 as usual without stopping the command. A command that finished in time still gets its fallback.
 Without Keep going too, a reply that ended while a background command of its own still runs can stay at work (a render,
-a build). This applies when there is no closing box or its box leaves work to do without declaring a blocker. The row
+a build). This applies when there is no closing box (after work that wants one, for any command but a server; after a plain answer,
+for a check or a build) or its box leaves work to do without declaring a blocker. The list state of the conversation is
+then working, never "ended without a conclusion". The row
 says "waiting for its command to finish" and holds back the "needs you" dot, done card and lead report. When the command
 ends the agent goes on in a reply under Faber's quiet line. If another command is announced before Faber's fallback
 turn, it cancels that fallback and waits for the last command to end. The original half-hour command limit still holds.

@@ -1257,7 +1257,7 @@ impl Core {
         if self.member_waits_for_command(c) { State::Working } else { state_of(self.live.get(&c.id).is_some_and(|l| l.turn.is_some()), c) }
     }
 
-    fn member_waits_for_command(&self, c: &Conversation) -> bool {
+    pub(super) fn member_waits_for_command(&self, c: &Conversation) -> bool {
         self.waiting_command(&c.id).is_some() || (self.keep_going_command_wait(&c.id).is_some() && !wait::has_open_permission(c))
     }
 

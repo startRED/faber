@@ -1823,6 +1823,7 @@ export const en = {
   "step.picture": "Picture the tool returned",
   "step.picture.gone": "The picture is not kept.",
   'answer.stopped': 'Stopped.',
+  'answer.unconcluded': 'The AI stopped without saying whether the work is finished. Ask it to go on, or what is left.',
   'answer.closed': 'Faber was closed while this ran, so it stopped here.',
   'answer.closedFiles': 'Files it already changed stay changed.',
   'answer.closedContinue': 'Continue',
