@@ -32,6 +32,9 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
 - Review by risk: engine state, stored data, permissions, processes and security changes get a fresh session that did not
   write them, from the other vendor when available (else a new read-only session; two for security, R146); the rest ships on proofs.
 - Done means a check fails without the change, and the product map and the design page of what changed follow in the same commit.
+- Finished work lands without asking (R624): once its proofs pass, and its review when the risk asks for one, ship it to
+  `dev` in the same turn and report what landed; never end a turn on "may I publish?". Unproven work is not finished: say what
+  is missing and go on. A hold the owner sets stands until he lifts it; money, posts in his name and releases made by hand stay his.
 - One commit per coherent change, landed with `node scripts/ship.mjs` (R556): it squashes onto the newest `dev`,
   runs the quick proofs and pushes. CI checks after; `main` moves only to a green commit; a red one is reverted for its
   author to ship again ([landing](docs/dev/landing.md#fast-lane)). Never push to `dev` by hand or force; a red
