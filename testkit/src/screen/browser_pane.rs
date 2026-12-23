@@ -15,6 +15,7 @@ pub const NAME: &str = "browser pane: native navigation and placement within the
 pub const PREVIEW: &str = "browser pane: baseline-compatible native preview photographs";
 pub const INTERRUPT: &str = "browser pane: closing during a view-width transition keeps the page visible without reversing travel";
 const OPEN_FAILURE: &str = "browser pane: baseline-compatible opening failure photograph";
+const AGENT: &str = "browser pane: every action the agent is told of works on a real page";
 const CONVERSATION: &str = "5f1c0000-0000-4000-8000-0000000000b1";
 const OTHER_CONVERSATION: &str = "5f1c0000-0000-4000-8000-0000000000b2";
 
@@ -56,6 +57,7 @@ pub fn scenarios() -> Vec<Scenario> {
         Scenario { name: PREVIEW, run: preview_photos },
         Scenario { name: INTERRUPT, run: interrupt_width },
         Scenario { name: OPEN_FAILURE, run: failure_photo },
+        Scenario { name: AGENT, run: agent_actions },
         Scenario { name: "control walk: native browser tabs switch, reopen, overflow and close", run: tabs },
         Scenario { name: "browser pane: German opening failure photograph", run: german_failure },
         Scenario { name: "browser pane: German native preview photograph", run: german_preview },
@@ -298,6 +300,104 @@ fn interrupt_width(ctx: &mut Ctx) -> Result {
 
 fn failure_photo(ctx: &mut Ctx) -> Result {
     failure_in(ctx, "en", 1280)
+}
+
+/// From 2026-12-04 to 2026-12-23 the tool told the agent of pictures, flows, clicks by number and by position, and this shell
+/// refused them all: 13 of 26 calls failed, and a click on control 2 went looking for the word "2".
+fn agent_actions(ctx: &mut Ctx) -> Result {
+    start_settings(ctx, "en")?;
+    let fixture = Fixture::start()?;
+    let mut app = ctx.launch(no_cli())?;
+    let page = &mut app.page;
+    let mut ask = |input: Value| {
+        page.eval(&format!(
+            "window.__TAURI_INTERNALS__.invoke('test_app_control',{{input:{input},owner:'agent-proof'}}).then(p=>({{said:p?.said,shot:p?.shot}}),e=>({{said:'REFUSED '+e}}))"
+        ))
+        .map(|answer| (answer["said"].as_str().unwrap_or_default().to_string(), answer["shot"].as_u64().unwrap_or(0)))
+    };
+    let has = |said: &str, words: &str| ensure(said.contains(words), || format!("the answer lacks {words:?}: {said}"));
+    let number = |said: &str, control: &str| {
+        said.lines()
+            .find_map(|line| line.strip_prefix('[')?.split_once("] ").filter(|(_, rest)| rest.starts_with(control)))
+            .and_then(|(n, _)| n.parse::<u32>().ok())
+            .ok_or_else(|| format!("no control {control:?} in: {said}"))
+    };
+
+    let (read, _) = ask(json!({ "url": fixture.url("/agent") }))?;
+    let (add, name) = (number(&read, "button \"Add\"")?, number(&read, "textbox \"Name\"")?);
+    // A control whose words are the other's number: only a real number finds the right one.
+    has(&read, &format!("button \"{add}\""))?;
+    has(&ask(json!({ "action": "click", "ref": add }))?.0, "added 1")?;
+    let (typed, _) = ask(json!({ "action": "type", "ref": name, "text": "Ana" }))?;
+    has(&typed, "hello Ana")?;
+    has(&typed, "only what changed")?;
+    let (controls, _) = ask(json!({ "action": "controls" }))?;
+    ensure(!controls.contains("Long words of the page"), || format!("controls alone came with the page's text: {controls}"))?;
+
+    for shot in [json!({}), json!({ "ref": add }), json!({ "region": { "x": 0, "y": 0, "width": 200, "height": 100 } })] {
+        let mut input = json!({ "action": "shot" });
+        input.as_object_mut().unwrap().extend(shot.as_object().unwrap().clone());
+        let (said, bytes) = ask(input.clone())?;
+        ensure(bytes > 500 && said.contains("The picture you asked for"), || format!("{input}: {bytes} bytes, {said}"))?;
+    }
+
+    has(&ask(json!({ "action": "click_at", "x": 100, "y": 500 }))?.0, "map 1")?;
+    has(&ask(json!({ "action": "drag", "x": 100, "y": 500, "to_x": 220, "to_y": 520 }))?.0, "dragged 120")?;
+    has(&ask(json!({ "action": "click_at", "x": 40, "y": 20 }))?.0, "click it by its number")?;
+
+    let (flow, _) = ask(json!({ "action": "steps", "steps": [
+        { "action": "open", "url": fixture.url("/agent") },
+        { "action": "click", "target": "Later" },
+        { "action": "wait", "text": "now it is here", "seconds": 5 },
+        { "action": "assert", "text": "now it is here" },
+        { "action": "assert", "text": "nowhere on this page" },
+        { "action": "click", "target": "Add" }
+    ]}))?;
+    has(&flow, "4. check \"now it is here\" is on the page - done")?;
+    has(&flow, "5. check \"nowhere on this page\" is on the page - failed: that text is not on the page")?;
+    ensure(!flow.contains("6. ") && !flow.contains("added 1"), || format!("the flow went on after a failed step: {flow}"))?;
+
+    ask(json!({ "action": "click", "target": "Break" }))?;
+    let (watched, _) = ask(json!({ "action": "watch", "seconds": 5 }))?;
+    has(&watched, "page error: Error: broke later")?;
+    has(&ask(json!({ "action": "click", "target": "Popup" }))?.0, "a new window was not opened: 127.0.0.1")?;
+
+    // A page that crashed says so at once, and opens again.
+    ask(json!("crash"))?;
+    let crashed = Instant::now();
+    has(&ask(json!({ "action": "read" }))?.0, "the page crashed; open it again")?;
+    ensure(crashed.elapsed() < Duration::from_secs(5), || "a crashed page is not waited for".into())?;
+    has(&ask(json!({ "url": fixture.url("/agent") }))?.0, "button \"Add\"")?;
+
+    // A login is the person's: no action of the agent, no picture, in a flow too.
+    let (login, _) = ask(json!({ "action": "steps", "steps": [
+        { "action": "open", "url": fixture.url("/agent-login") },
+        { "action": "assert", "text": "Long words of the page" },
+        { "action": "click", "target": "Add" }
+    ]}))?;
+    has(&login, "is on the page - done")?;
+    has(&login, "failed: the page asks for a login")?;
+    let (said, bytes) = ask(json!({ "action": "shot" }))?;
+    ensure(bytes == 0 && said.contains("Your turn"), || format!("a picture of a login: {bytes} bytes, {said}"))?;
+    has(&ask(json!({ "action": "click_at", "x": 100, "y": 500 }))?.0, "which only the person does")?;
+    ctx.notes.push("read, numbers, controls, type, three kinds of picture, click and drag by position, flow, watch and a login's refusals ran on a native page".into());
+    ctx.close(app.id)
+}
+
+/// The page [`agent_actions`] works on; `login` adds a password field.
+fn agent_page(login: bool) -> String {
+    let field = if login { "<input type=password aria-label=Password>" } else { "" };
+    format!(
+        "<!doctype html><meta charset=utf-8><title>Agent fixture</title><style>body{{margin:0;font:16px sans-serif}}button,label{{display:block;height:30px;margin:10px}}#map{{position:absolute;left:0;top:440px;width:400px;height:150px;background:#9cf}}</style>\
+         <button id=add>Add</button><button id=trap>1</button><label>Name <input id=name></label><button id=later>Later</button><button id=broken>Break</button><button id=popup>Popup</button>{field}\
+         <p id=out>Long words of the page</p><p id=hello></p><p id=late></p><div id=map></div>\
+         <script>const say=(id,t)=>document.getElementById(id).textContent=t;let n=0,m=0,from=0;\
+         add.onclick=()=>say('out','added '+ ++n);trap.onclick=()=>say('out','trapped');\
+         document.getElementById('name').oninput=e=>say('hello','hello '+e.target.value);\
+         later.onclick=()=>setTimeout(()=>say('late','now it is here'),700);\
+         broken.onclick=()=>setTimeout(()=>{{throw new Error('broke later')}},2500);\
+         popup.onclick=()=>window.open('/popup?key=1');         map.onmousedown=e=>from=e.clientX;map.onmouseup=e=>say('out',e.clientX===from?'map '+ ++m:'dragged '+(e.clientX-from));</script>"
+    )
 }
 
 fn tabs(ctx: &mut Ctx) -> Result {
@@ -933,11 +1033,16 @@ fn serve(mut stream: TcpStream, requests: &Mutex<Vec<String>>, events: &Mutex<Ve
         "/two" => ("200 OK", "Native fixture two", "Native page two", "#397fbd", "/one"),
         // Asks for the microphone; the voice scenario reads the answer the page writes down.
         "/mic" => ("200 OK", "Native fixture mic", "Native page mic", "#ddd", "/one"),
+        "/agent" | "/agent-login" => ("200 OK", "", "", "", ""),
         _ => ("404 Not Found", "Not found", "Not found", "#ddd", "/one"),
     };
-    let body = format!(
-        "<!doctype html><meta charset=utf-8><title>{title}</title><style>body{{font:24px sans-serif;padding:32px;background:{color}}}</style><h1>{body} · load {load}</h1><p id=storage-proof></p><script>if(location.pathname==='/one'){{localStorage.setItem('faber-browser-proof','synthetic-conversation-one');document.querySelector('#storage-proof').textContent='storage: written'}}else{{document.querySelector('#storage-proof').textContent='storage: '+(localStorage.getItem('faber-browser-proof')??'absent')}}</script><a href='{link}'>Next page</a><p id=mic-proof></p><script>if(location.pathname==='/mic'){{const say=r=>document.querySelector('#mic-proof').textContent='mic: '+r;navigator.mediaDevices.getUserMedia({{audio:true}}).then(s=>{{s.getTracks().forEach(t=>t.stop());say('granted')}},e=>say(e.name))}}</script>"
-    );
+    let body = if path.starts_with("/agent") {
+        agent_page(path == "/agent-login")
+    } else {
+        format!(
+            "<!doctype html><meta charset=utf-8><title>{title}</title><style>body{{font:24px sans-serif;padding:32px;background:{color}}}</style><h1>{body} · load {load}</h1><p id=storage-proof></p><script>if(location.pathname==='/one'){{localStorage.setItem('faber-browser-proof','synthetic-conversation-one');document.querySelector('#storage-proof').textContent='storage: written'}}else{{document.querySelector('#storage-proof').textContent='storage: '+(localStorage.getItem('faber-browser-proof')??'absent')}}</script><a href='{link}'>Next page</a><p id=mic-proof></p><script>if(location.pathname==='/mic'){{const say=r=>document.querySelector('#mic-proof').textContent='mic: '+r;navigator.mediaDevices.getUserMedia({{audio:true}}).then(s=>{{s.getTracks().forEach(t=>t.stop());say('granted')}},e=>say(e.name))}}</script>"
+        )
+    };
     let response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
         body.len()

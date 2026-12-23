@@ -140,10 +140,14 @@ impl Fake {
                 let expression = params["expression"].as_str().unwrap_or_default();
                 let value = if expression.trim_end().ends_with("({ kind: 'settle' })") {
                     json!({ "changed": false, "turn": "" })
-                } else if expression.ends_with(".turn || String(location.href)") {
+                } else if expression.ends_with(".turn || String(location.href)") || expression == "String(location.href)" {
                     json!(url)
                 } else if expression.contains("\"kind\":\"at\"") && expression.contains("\"x\":13,") {
                     json!({ "ok": false, "why": "control", "seen": ["Buy now"] })
+                } else if expression.contains("\"kind\":\"has\"") && expression.contains("\"text\":\"never\"") {
+                    json!({ "ok": false })
+                } else if expression.contains("\"kind\":\"click\"") && expression.contains("\"target\":\"Pay now\"") {
+                    json!({ "ok": false, "turn": "a payment" })
                 } else if expression.contains("kind: 'fits'") {
                     json!({ "wider": 0, "cut": [], "x": 0, "y": 0 })
                 } else if expression.contains("\"kind\":\"pick\"") {
@@ -868,9 +872,57 @@ async fn a_flow_runs_its_steps_in_order_stops_at_the_first_that_fails_and_reads_
             .count()
     };
     assert_eq!((ran("click"), ran("back")), (1, 0));
+    // Open, then act on it: the page a step left is the one the next step works on, with no read between them.
+    let flow = vec![Step::Act(Request::Open(A.into())), Step::Act(Request::Click("More".into())), Step::Act(Request::Click("Next".into()))];
+    let page = agent(&pane, "c", "t1", Request::Steps(flow)).await.unwrap();
+    assert!(page.steps.len() == 3 && page.steps.iter().all(|s| s.ends_with("done")), "{:?}", page.steps);
     // A wait for text that never comes gives up with its reason, after its seconds.
     let waited = agent(&pane, "c", "t1", Request::Steps(vec![Step::Wait { text: Some("never".into()), seconds: 2 }])).await.unwrap();
-    assert!(waited.steps[0].contains("did not appear") || waited.steps[0].contains("done"), "{:?}", waited.steps);
+    assert!(waited.steps[0].contains("failed: that text did not appear"), "{:?}", waited.steps);
+    // What the page keeps for the person fails its step, and nothing after it runs.
+    let flow = vec![Step::Act(Request::Click("Pay now".into())), Step::Act(Request::Click("More".into()))];
+    let paid = agent(&pane, "c", "t1", Request::Steps(flow)).await.unwrap();
+    assert!(paid.steps.len() == 1 && paid.steps[0].contains("failed: the page asks for a payment"), "{:?}", paid.steps);
+}
+
+/// What the person does in the pane ends what the agent was doing there: a flow stops for good, even once they gave the pane
+/// back, and they get the pane only after a drag let the button go.
+#[tokio::test(start_paused = true)]
+async fn a_flow_never_goes_on_after_the_person_took_the_pane_and_a_drag_ends_before_they_have_it() {
+    use faber_engine::browser::Step;
+    let (pane, fake, _) = world();
+    open(&pane, "c", "t1", A).await;
+    pane.park(7, 0);
+    let clicks = || {
+        let ran = |p: &&Value| p["expression"].as_str().is_some_and(|e| e.contains("\"kind\":\"click\"") && !e.contains("\"probe\""));
+        fake.calls_of("Runtime.evaluate").iter().filter(ran).count()
+    };
+    let flow =
+        vec![Step::Act(Request::Click("More".into())), Step::Wait { text: None, seconds: 10 }, Step::Act(Request::Click("Next".into()))];
+    let running = tokio::spawn({
+        let pane = pane.clone();
+        async move { agent(&pane, "c", "t1", Request::Steps(flow)).await }
+    });
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(pane.place(7, 1, 10.0, 20.0, 800.0, 600.0).await);
+    pane.park(7, 1);
+    let page = running.await.unwrap().unwrap();
+    assert!(page.steps[2].contains("3. click") && page.steps[2].contains("failed: the person took over"), "{:?}", page.steps);
+    assert_eq!(clicks(), 1, "nothing is clicked on the page they used");
+
+    let sent = || fake.calls_of("Input.dispatchMouseEvent");
+    let dragging = tokio::spawn({
+        let pane = pane.clone();
+        async move { agent(&pane, "c", "t1", Request::At { x: 40, y: 50, to: Some((90, 50)) }).await }
+    });
+    while sent().len() < 4 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(pane.place(7, 2, 10.0, 20.0, 800.0, 600.0).await);
+    let at_place = sent();
+    assert_eq!(at_place.last().unwrap()["type"], "mouseReleased", "{at_place:?}");
+    assert!(dragging.await.unwrap().is_err(), "the agent hears that they took it");
+    assert_eq!(sent().len(), at_place.len(), "and nothing more is sent");
 }
 
 #[tokio::test(start_paused = true)]
@@ -902,6 +954,8 @@ async fn a_picture_comes_only_when_asked_and_a_point_is_clicked_only_where_there
     let before = sent();
     let refused = agent(&pane, "c", "t1", Request::At { x: 13, y: 5, to: None }).await.unwrap_err();
     assert!(refused.contains("Buy now") && refused.contains("by its number"), "{refused}");
+    let asked = fake.calls_of("Runtime.evaluate").pop().unwrap()["expression"].as_str().unwrap().to_string();
+    assert!(asked.contains("\"kind\":\"at\"") && asked.contains(&format!("\"at\":\"{A}\"")), "on the address that was read");
     assert_eq!(sent(), before);
     assert!(!fake.calls_of("Emulation.setFocusEmulationEnabled").is_empty(), "a covered pane keeps its focus");
 }

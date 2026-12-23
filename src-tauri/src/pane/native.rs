@@ -130,11 +130,12 @@ pub fn test_private(webview: &tauri::Webview) -> oneshot::Receiver<Result<bool, 
     rx
 }
 
-/// Test builds only: tells `on` each time a process of the pane's page fails, with its kind, reason and exit code.
-#[cfg(all(windows, feature = "test-hooks"))]
-pub fn test_process_failed(webview: &tauri::Webview, on: impl Fn(String) + Send + 'static) {
+/// Tells `on` each time a process of the pane's page fails: whether the page went with it, and its kind, reason and exit code.
+#[cfg(windows)]
+pub fn process_failed(webview: &tauri::Webview, on: impl Fn(bool, String) + Send + 'static) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_REASON, ICoreWebView2ProcessFailedEventArgs2,
+        COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_REASON, ICoreWebView2ProcessFailedEventArgs2,
     };
     use webview2_com::ProcessFailedEventHandler;
     use windows_core::Interface;
@@ -152,7 +153,9 @@ pub fn test_process_failed(webview: &tauri::Webview, on: impl Fn(String) + Send 
                     more.ExitCode(&mut exit)?;
                 }
             }
-            on(format!("page process failed: kind {}, reason {}, exit code {exit}", kind.0, reason.0));
+            let died = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+            on(died, format!("page process failed: kind {}, reason {}, exit code {exit}", kind.0, reason.0));
             Ok(())
         }));
         let mut token = 0i64;

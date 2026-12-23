@@ -313,7 +313,7 @@ export default (request) => {
       .slice(0, MAX_LINES);
     const seenControls = {};
     for (const c of listed) seenControls[c.n] = hash(c.text);
-    const memo = { href: location.href, next, refs: fresh, c: seenControls, t: lines.map(hash) };
+    const memo = { href: location.href, next, refs: fresh, c: seenControls, t: request.controls ? (same ? before.t : undefined) : lines.map(hash) };
     // What changed since the read before, when it was this same page: the controls whose line differs or are new, the numbers
     // that went, the text lines that are new and how many went.
     const changed = same && before.c ? listed.filter((c) => before.c[c.n] !== seenControls[c.n]) : listed;
@@ -327,18 +327,20 @@ export default (request) => {
       else added.push(l);
     }
     const dropped = [...left.values()].reduce((a, b) => a + b, 0);
-    const total = listed.length + lines.length;
-    const diffed = same && before.c && Array.isArray(before.t) && changed.length + gone.length + added.length + dropped < total * 0.6;
+    // A look at the controls alone never says what the text did, so the text it did not show stays news for the next read.
+    const text = Array.isArray(before.t) && !request.controls;
+    const total = listed.length + (request.controls ? 0 : lines.length);
+    const diffed = same && before.c && (text || request.controls) && changed.length + gone.length + (text ? added.length + dropped : 0) < total * 0.6;
     const out = [];
     if (diffed) {
-      if (!changed.length && !gone.length && !added.length && !dropped) out.push('Nothing changed since your last read.');
+      if (!changed.length && !gone.length && !(text && (added.length || dropped))) out.push(text ? 'Nothing changed since your last read.' : 'No control changed since your last read.');
       else {
-        out.push(`Same page as your last read: only the changes follow, and every number holds. Unchanged: ${listed.length - changed.length} controls, ${lines.length - added.length} text lines.`);
+        out.push(`Same page as your last read: only the changes follow, and every number holds. Unchanged: ${listed.length - changed.length} controls${text ? `, ${lines.length - added.length} text lines` : ''}.`);
         if (changed.length) out.push('Controls new or changed:', ...changed.slice(0, 60).map((c) => `[${c.n}] ${c.text}`), ...(changed.length > 60 ? [`(${changed.length - 60} more)`] : []));
         if (gone.length) out.push(`Controls gone: ${gone.slice(0, 40).join(', ')}${gone.length > 40 ? ` and ${gone.length - 40} more` : ''}.`);
-        if (added.length && !request.controls) out.push('Text new:', ...added.slice(0, 80));
-        if (added.length > 80 && !request.controls) out.push(`(${added.length - 80} more new lines)`);
-        if (dropped && !request.controls) out.push(`Text gone: ${dropped} lines.`);
+        if (added.length && text) out.push('Text new:', ...added.slice(0, 80));
+        if (added.length > 80 && text) out.push(`(${added.length - 80} more new lines)`);
+        if (dropped && text) out.push(`Text gone: ${dropped} lines.`);
       }
     } else {
       out.push(listed.length ? 'Controls (click or type by `ref`, the number in brackets; a number holds while its control keeps its role and name):' : 'Controls: none on view.');
@@ -700,6 +702,20 @@ export default (request) => {
     return { ok: true, turn };
   }
   if (request.kind === 'pick' || request.kind === 'unpick') return pickMode();
+  // A check of the page's words sees what a read may show, so it answers on a page that is the person's turn too, and never
+  // says whether a custom box that holds a secret has these words.
+  if (request.kind === 'has') {
+    let text = norm(document.body.innerText);
+    for (const box of all('[contenteditable], [role=textbox]')) {
+      const secret = norm(box.innerText);
+      if (secret && (isSecret(box) || isCard(box))) text = text.split(secret).join(' ');
+    }
+    return { ok: text.includes(norm(request.text)) };
+  }
+  if (request.kind === 'unlabel') {
+    document.getElementById(request.mark + '-labels')?.remove();
+    return { ok: true };
+  }
   if (turn) return { ok: false, turn };
   // A redirect between the agent's reading and its action must not send the action to another page.
   if (moved()) return gone();
@@ -724,7 +740,7 @@ export default (request) => {
   };
   if (request.kind === 'click') {
     let one;
-    if (request.ref !== undefined) {
+    if (request.ref != null) {
       const found = byRef();
       if (!found.one) return { ok: false, why: found.why, seen: found.seen };
       one = found.one;
@@ -781,32 +797,36 @@ export default (request) => {
       count++;
     }
     document.documentElement.append(layer);
+    // Should Faber's call end before it takes them off, they still go.
+    setTimeout(() => layer.remove(), 10000);
     return { ok: true, count };
-  }
-  if (request.kind === 'unlabel') {
-    document.getElementById(request.mark + '-labels')?.remove();
-    return { ok: true };
   }
   if (request.kind === 'at') {
     // A point the agent names by position is only for what has no control (a map, a drawing, a drag): a control is clicked by its number.
-    if (turn) return { ok: false, turn };
-    const hit = document.elementFromPoint(request.x, request.y);
+    let hit = document.elementFromPoint(request.x, request.y);
     if (!hit) return { ok: false, why: 'point' };
-    const control = hit.closest('a[href], button, input, select, textarea, summary, label, [role=button], [role=link], [role=checkbox], [role=radio], [role=textbox], [role=tab], [role=menuitem], [role=option], [contenteditable=""], [contenteditable=true], iframe');
+    for (let inner; (inner = hit.shadowRoot?.elementFromPoint(request.x, request.y)) && inner !== hit; ) hit = inner;
+    let control;
+    const buttonLike = (el) => {
+      const b = el.getBoundingClientRect();
+      return b.height <= 120 && b.left <= request.x && request.x <= b.right && b.top <= request.y && request.y <= b.bottom && flat(el.innerText || el.textContent).length <= 80;
+    };
+    // Up through what is drawn around it, shadow roots too: a box with a script of its own is no control the page declares, so
+    // one the size of a button whose words commit money is the person's turn here as well.
+    for (let el = hit; el; el = el.assignedSlot || el.parentElement || el.getRootNode().host) {
+      if (/(^|-)(pay|paypal|buy|checkout|purchase)(-|$)/i.test(el.tagName) || (buttonLike(el) && commits(el))) return { ok: false, turn: 'a payment' };
+      if (!control && el.matches('a[href], button, input, select, textarea, summary, label, [role=button], [role=link], [role=checkbox], [role=radio], [role=textbox], [role=tab], [role=menuitem], [role=option], [contenteditable=""], [contenteditable=true], iframe')) control = el;
+    }
     if (control) return { ok: false, why: 'control', seen: [clip(norm(control.innerText || control.value || control.getAttribute('aria-label') || 'a frame'), 40)] };
     return { ok: true };
   }
-  if (request.kind === 'has') {
-    const text = norm(document.body.innerText);
-    return { ok: text.includes(norm(request.text)) };
-  }
   if (request.kind === 'type') {
-    if (!want && request.submit && request.ref === undefined) return { ok: false, why: 'submit' };
+    if (!want && request.submit && request.ref == null) return { ok: false, why: 'submit' };
     const open = all('input, textarea, [contenteditable=""], [contenteditable="true"]')
       .filter(seen)
       .filter((f) => f.isContentEditable || !/^(hidden|password|submit|button|checkbox|radio|file|image|reset|range|color)$/.test(f.type));
     let field;
-    if (request.ref !== undefined) {
+    if (request.ref != null) {
       const found = byRef();
       if (!found.one) return { ok: false, why: found.why, seen: found.seen };
       field = found.one;

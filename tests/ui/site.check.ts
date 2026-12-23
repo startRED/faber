@@ -583,6 +583,50 @@ function onPage(html: string, run: (page: HTMLElement) => void | Promise<void>) 
   return Promise.resolve(run(page)).finally(() => page.remove());
 }
 
+check('page in the browser: a point is refused on what commits money, on a page that moved and on a control', () =>
+  onPage(
+    '<canvas id="map" style="position: fixed; left: 0; top: 0; width: 100px; height: 100px;"></canvas><div id="pay" style="position: fixed; left: 0; top: 100px; width: 100px; height: 40px;"><span>Pay now</span></div><div id="host" style="position: fixed; left: 0; top: 140px; width: 100px; height: 40px;"></div><button style="position: fixed; left: 0; top: 180px; width: 100px; height: 40px;">Next</button>',
+    (page) => {
+      const inside = document.createElement('div');
+      inside.style.cssText = 'width: 100px; height: 40px;';
+      inside.innerHTML = '<button style="width: 100px; height: 40px;">Buy</button>';
+      page.querySelector('#host')!.attachShadow({ mode: 'open' }).append(inside);
+      const at = (y: number, more = {}) => act({ kind: 'at', x: 20, y, at: location.href, ...more }) as { ok: boolean; why?: string; turn?: string };
+      deepEqual(at(50), { ok: true }, 'a drawing');
+      equal(at(120).turn, 'a payment', 'a plain box that pays');
+      equal(at(160).turn, 'a payment', 'a button of a shadow root');
+      equal(at(200).why, 'control', 'a control is clicked by its number');
+      equal(at(50, { at: 'https://example.org/before' }).why, 'moved', 'the page the agent read is another one');
+    },
+  ));
+
+check('page in the browser: an empty number means the words, and a page of the person\'s turn still answers what it says', () =>
+  onPage('<button id="go">Next</button><p>Welcome back</p>', (page) => {
+    const none = { ref: null } as unknown as { ref?: number };
+    deepEqual(act({ kind: 'click', target: 'next', ...none }), { ok: true });
+    page.insertAdjacentHTML('beforeend', '<input type="password" aria-label="Password">');
+    equal((act({ kind: 'click', target: 'next', ...none }) as { turn?: string }).turn, 'a login');
+    equal((act({ kind: 'has', text: 'welcome back' }) as { ok: boolean }).ok, true);
+    equal((act({ kind: 'has', text: 'goodbye' }) as { ok: boolean }).ok, false);
+    page.insertAdjacentHTML('beforeend', '<div contenteditable="true" aria-label="Password">hunter2</div>');
+    equal((act({ kind: 'has', text: 'hunter2' }) as { ok: boolean }).ok, false, 'a secret box is never confirmed');
+  }));
+
+check('page in the browser: a look at the controls alone leaves new text for the next read', () =>
+  onPage('<button>Next</button><p>One</p><p>Two</p><p>Three</p><p>Four</p>', (page) => {
+    let memo: unknown = null;
+    const read = (controls = false) => {
+      const out = act({ kind: 'read', view: true, controls, within: page, memo }) as unknown as { view: string; memo: unknown };
+      memo = out.memo;
+      return out.view;
+    };
+    read();
+    page.insertAdjacentHTML('beforeend', '<p>Saved</p>');
+    equal(read(true), 'No control changed since your last read.');
+    ok(read().includes('Saved'), 'the text it did not show is still news');
+    equal(read(), 'Nothing changed since your last read.');
+  }));
+
 check('page in the browser: the agent clicks and types by the words a person sees', () =>
   onPage(
     '<a href="#n" id="docs">Read the docs</a><button id="go">Next</button><label>Search <input id="q" name="query"></label><form id="f"><input id="name" placeholder="Your name"></form>',

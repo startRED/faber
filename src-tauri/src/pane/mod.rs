@@ -11,10 +11,11 @@
 //! never while the person is looking at the pane: it is theirs then, and the agent's call waits for them to go back
 //! (`WAIT_PERSON`), then hears that they used it.
 //!
-//! The agent acts by the words a person sees (`act.js`, run inside the page); on a page that asks for a login, a captcha
+//! The agent acts by the words a person sees or the number its last read gave a control (the host's `act.js`, run inside the page); on a page that asks for a login, a captcha
 //! or a payment it may read and scroll but never click or type.
 
 pub(crate) use faber_host::pane::firefox;
+mod agent;
 pub(crate) mod app;
 #[cfg(windows)]
 pub(crate) mod extensions;
@@ -27,6 +28,7 @@ use faber_engine::TabStep;
 use faber_engine::browser::tabs::Tabs;
 use faber_engine::browser::{Browser, Look, MAX_CUT, MAX_TEXT, MAX_TITLE, MAX_URL, Page, Request, Turn};
 use faber_engine::screens::Viewport;
+use faber_host::pane::{CLICK_TRIES, STILL, TAKEN, act_function, short_address};
 use serde_json::{Value, json};
 use std::future::Future;
 use std::pin::Pin;
@@ -59,9 +61,6 @@ const MAX_SEEN: usize = 30;
 const WAIT_PERSON: Duration = Duration::from_secs(30);
 /// After a click, typing or going back, how long a new page has to start loading before the same page is read again.
 const NAVIGATES: Duration = Duration::from_millis(1_500);
-/// The agent's actions, run inside the page: the function `act.js` exports, which the screen's checks import as it is.
-const ACT: &str = include_str!("act.js");
-
 /// The page's rounded corners and thin scrollbars, drawn in a world of Faber's own on every document (`round`).
 const ROUND: &str = include_str!("round.js");
 /// How long a call for the page's corners may take before the corners wait for the next placing.
@@ -69,9 +68,6 @@ const LOOK_CALL: Duration = Duration::from_secs(3);
 /// The roundest corner a page takes, in logical pixels: a look's card is never rounder.
 const MAX_RADIUS: f64 = 32.0;
 
-fn act_function() -> &'static str {
-    ACT.split_once("export default ").map_or(ACT, |(_, f)| f.trim_end().trim_end_matches(';'))
-}
 /// The picture in the reply is this share of the page's size.
 const PICTURE_SCALE: f64 = 0.375;
 /// The longest side of a picture at a screen size of the agent's, in the picture's pixels, whatever the screen's density.
@@ -139,6 +135,11 @@ pub struct Pane {
     mark: String,
     /// Held while the page's corners change, so two placings never add the script twice.
     rounding: tokio::sync::Mutex<()>,
+    /// Counts what the page reported (`page_event`), so a `watch` wakes on the next one.
+    noted: tokio::sync::watch::Sender<u64>,
+    /// What the agent's last read of each tab holds (`act.js`: the numbers of its controls and a hash per line), shared by
+    /// both panes so a tab that moves between them keeps its numbers. Only in this process.
+    memos: agent::Memos,
 }
 
 #[derive(Default)]
@@ -215,11 +216,23 @@ struct State {
     listing: Option<Listing>,
     /// What went wrong on the page since it started (board F19), the last `MAX_ERRORS`: the screen lists them beside it.
     errors: faber_host::pane::PageErrors,
+    /// The process that draws the page ended: nothing answers there until a page loads again.
+    crashed: bool,
     /// The same, as lines for the agent's next answer, but only what happened while the pane was not the person's.
     seen: Vec<String>,
     /// When the screen last heard that the errors changed, and whether a later word is already on its way (`tell_errors`).
     errors_told: Option<Instant>,
     errors_waiting: bool,
+}
+
+impl State {
+    /// Keeps one line of what the page did, for the agent's next answer: the last [`MAX_SEEN`].
+    fn saw(&mut self, line: String) {
+        if self.seen.len() >= MAX_SEEN {
+            self.seen.remove(0);
+        }
+        self.seen.push(line);
+    }
 }
 
 /// Sign-ins the person brought over in one conversation: its pages get them, no other conversation's do (R195, R308).
@@ -406,13 +419,14 @@ fn test_probe_error(error: impl std::fmt::Display, field: &str, before: (u64, u6
 
 impl Pane {
     pub fn new(app: AppHandle) -> Arc<Pane> {
-        let behind = Pane::made(app.clone(), BEHIND_LABEL, BEHIND_IDLE, None);
-        let main = Pane::made(app, LABEL, IDLE, Some(behind.clone()));
+        let memos = agent::Memos::default();
+        let behind = Pane::made(app.clone(), BEHIND_LABEL, BEHIND_IDLE, None, memos.clone());
+        let main = Pane::made(app, LABEL, IDLE, Some(behind.clone()), memos);
         let _ = behind.front_of.set(Arc::downgrade(&main));
         main
     }
 
-    fn made(app: AppHandle, label: &'static str, idle: Duration, behind: Option<Arc<Pane>>) -> Arc<Pane> {
+    fn made(app: AppHandle, label: &'static str, idle: Duration, behind: Option<Arc<Pane>>, memos: agent::Memos) -> Arc<Pane> {
         Arc::new(Pane {
             app,
             label,
@@ -427,6 +441,8 @@ impl Pane {
             looking: tokio::sync::watch::channel(false).0,
             acting: tokio::sync::Mutex::new(()),
             rounding: tokio::sync::Mutex::new(()),
+            noted: tokio::sync::watch::channel(0).0,
+            memos,
             mark: format!("{:016x}", std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), 0u8)),
         })
     }
@@ -459,13 +475,48 @@ impl Pane {
             }
             let Some(error) = s.errors.heard(method, &params) else { return };
             if !looking {
-                if s.seen.len() >= MAX_SEEN {
-                    s.seen.remove(0);
-                }
-                s.seen.push(error.line());
+                s.saw(error.line());
             }
         }
+        if !looking {
+            self.noted.send_modify(|n| *n += 1);
+        }
         self.tell_errors();
+    }
+
+    /// Ends the process that draws each pane's page, as a crash does; the call itself never answers.
+    #[cfg(feature = "test-hooks")]
+    pub async fn test_crash(&self) {
+        for webview in [self.webview(), self.behind.as_ref().and_then(|b| b.webview())].into_iter().flatten() {
+            let _ = tokio::time::timeout(Duration::from_secs(1), native::devtools(&webview, "Page.crash", "{}".into())).await;
+        }
+    }
+
+    /// The process that draws pane `made`'s page ended: the agent's next call says so at once instead of waiting for an answer.
+    #[cfg(windows)]
+    fn crashed(&self, made: u64) {
+        {
+            let mut s = crate::lock(&self.state);
+            if s.made != made {
+                return;
+            }
+            s.crashed = true;
+        }
+        self.noted.send_modify(|n| *n += 1);
+    }
+
+    /// The page in pane `made` wanted `what` (a new window, a download), which Faber never gives it: the agent hears so, with
+    /// the address as its host and path, or its click would look like one that did nothing.
+    fn refused(&self, made: u64, what: &str, url: &Url) {
+        let looking = *self.looking.borrow();
+        {
+            let mut s = crate::lock(&self.state);
+            if looking || s.made != made || s.webview.is_none() {
+                return;
+            }
+            s.saw(format!("{what} was not opened: {}", short_address(url.as_str(), None).unwrap_or_default()));
+        }
+        self.noted.send_modify(|n| *n += 1);
     }
 
     /// The page went with its errors: the screen hears it at once, as a closed pane has no later word to wait for.
@@ -579,8 +630,12 @@ impl Pane {
         let parsed = checked(url)?;
         self.check_navigation(parsed.as_str())?;
         let before = self.loads.borrow().0;
-        // A page Faber loads is the agent's or a card's, never one the person went to.
-        crate::lock(&self.state).skip_finish += 1;
+        {
+            let mut s = crate::lock(&self.state);
+            // A page Faber loads is the agent's or a card's, never one the person went to.
+            s.skip_finish += 1;
+            s.crashed = false;
+        }
         self.touch();
         if let Some(webview) = self.webview() {
             {
@@ -608,6 +663,8 @@ impl Pane {
         let front = self.behind.is_some();
         let navigation_app = self.app.clone();
         let (navigating, navigating_mine) = (Arc::downgrade(self), mine.clone());
+        let (popping, popping_mine) = (Arc::downgrade(self), mine.clone());
+        let (saving, saving_mine) = (Arc::downgrade(self), mine.clone());
         // Developer mode (R616): the pane the person sees opens in the on-disk developer profile instead of a private one.
         #[cfg(windows)]
         let dev = self.dev_mode().then(|| extensions::profile_dir(&self.app)).flatten();
@@ -628,8 +685,20 @@ impl Pane {
                 }
                 go
             })
-            .on_new_window(|_, _| NewWindowResponse::Deny)
-            .on_download(|_, _| false)
+            .on_new_window(move |url, _| {
+                if let Some(pane) = popping.upgrade() {
+                    pane.refused(popping_mine.load(std::sync::atomic::Ordering::Relaxed), "a new window", &url);
+                }
+                NewWindowResponse::Deny
+            })
+            .on_download(move |_, event| {
+                if let tauri::webview::DownloadEvent::Requested { url, .. } = event
+                    && let Some(pane) = saving.upgrade()
+                {
+                    pane.refused(saving_mine.load(std::sync::atomic::Ordering::Relaxed), "a download", &url);
+                }
+                false
+            })
             .on_document_title_changed(move |_, _| {
                 if let Some(pane) = titled.upgrade() {
                     pane.keep_soon(titled_mine.load(std::sync::atomic::Ordering::Relaxed));
@@ -650,6 +719,8 @@ impl Pane {
                         let (redraw, forget) = {
                             let mut s = crate::lock(&pane.state);
                             s.keep_waits = false;
+                            // Whoever loaded it (a reload, a step back), a page that finished is one that answers.
+                            s.crashed = false;
                             let forget = std::mem::take(&mut s.new_history).then(|| s.webview.clone()).flatten();
                             if s.skip_finish > 0 {
                                 s.skip_finish -= 1;
@@ -700,8 +771,19 @@ impl Pane {
         // Dictation's microphone is the screen's alone (docs/design/voice.md): a page in the pane never gets it, nor the camera.
         #[cfg(windows)]
         crate::microphone::refuse(&webview);
-        #[cfg(feature = "test-hooks")]
-        native::test_process_failed(&webview, test_ending);
+        #[cfg(windows)]
+        {
+            let (ending, ending_mine) = (Arc::downgrade(self), mine.clone());
+            native::process_failed(&webview, move |died, what| {
+                if let Some(pane) = ending.upgrade().filter(|_| died) {
+                    pane.crashed(ending_mine.load(std::sync::atomic::Ordering::Relaxed));
+                }
+                #[cfg(feature = "test-hooks")]
+                test_ending(what);
+                #[cfg(not(feature = "test-hooks"))]
+                drop(what);
+            });
+        }
         // What goes wrong on the page (board F19): read only while this view lives, dropped with it.
         let (erring, erring_mine) = (Arc::downgrade(self), mine.clone());
         native::page_events(&webview, &faber_host::pane::ERROR_EVENTS, &faber_host::pane::ERROR_DOMAINS, move |method, params| {
@@ -1515,6 +1597,9 @@ impl Pane {
     /// A world of Faber's own inside the page: it shares the page's document but none of its scripts, so a page cannot change
     /// what Faber's code calls or what it answers.
     async fn world(&self) -> Result<i64, String> {
+        if crate::lock(&self.state).crashed {
+            return Err("the page crashed; open it again with its address".into());
+        }
         let tree = self.call("Page.getFrameTree", json!({})).await?;
         let frame = tree["frameTree"]["frame"]["id"].as_str().ok_or("the page has no frame")?.to_string();
         let world = self.call("Page.createIsolatedWorld", json!({ "frameId": frame, "worldName": "faber" })).await?;
@@ -1558,27 +1643,63 @@ impl Pane {
         }
     }
 
+    /// How many times the person had taken the pane by now.
+    fn taken(&self) -> u64 {
+        crate::lock(&self.state).taken
+    }
+
     /// The person took the browser while the agent's call ran, and may have gone back already: the call stops there, with no
     /// picture of what they did.
     fn person_took_it(&self, taken: u64) -> Result<(), String> {
         if *self.looking.borrow() || crate::lock(&self.state).taken != taken {
-            return Err("the person took over Faber's browser; ask them, or try again once they go back".into());
+            return Err(TAKEN.into());
         }
         Ok(())
     }
 
     /// Runs `act.js` on the page and answers what it said: whether it did it, and what is the person's turn there. Its
     /// reasons are codes; the words are Faber's, and the page's own words in them are quoted.
-    async fn run_act(&self, mut request: Value, taken: u64) -> Result<(bool, Option<Turn>), String> {
+    async fn run_act(&self, request: Value, taken: u64) -> Result<(bool, Option<Turn>), String> {
+        let value = self.act_value(request, taken).await?;
+        Ok((value["ok"].as_bool() == Some(true), value["turn"].as_str().and_then(Turn::from_words)))
+    }
+
+    /// [`Self::run_act`], with what the page answered when it did it or stopped at the person's turn.
+    async fn act_value(&self, mut request: Value, taken: u64) -> Result<Value, String> {
         request["mark"] = json!(self.mark);
+        request["memo"] = self.memo();
         let changes = matches!(request["kind"].as_str(), Some("click" | "type" | "back"));
-        let value = self.evaluate(&format!("({})({request})", act_function()), taken, changes).await?;
+        let call = async |request: &Value| {
+            let expression = format!("({})({request})", act_function());
+            self.evaluate(&expression, taken, changes).await
+        };
+        let mut value = Value::Null;
+        if request["kind"] != "click" || request["box"].is_boolean() {
+            value = call(&request).await?;
+        } else {
+            // Before a click the control is on view and enabled (the page says so), and still: its box is read, a moment passes,
+            // and the click goes only if the box is where it was. One that is still moving is waited for, a few times.
+            for attempt in 0..CLICK_TRIES {
+                let mut probe = request.clone();
+                probe["probe"] = json!(true);
+                value = call(&probe).await?;
+                if value["ok"].as_bool() != Some(true) {
+                    break;
+                }
+                tokio::time::sleep(STILL).await;
+                request["rect"] = value["rect"].clone();
+                value = call(&request).await?;
+                if value["why"] != "moving" || attempt + 1 == CLICK_TRIES {
+                    break;
+                }
+            }
+        }
         if !value.is_object() {
             return Err("the page did not let Faber act on it".into());
         }
         let turn = value["turn"].as_str().and_then(Turn::from_words);
         if value["ok"].as_bool() == Some(true) || turn.is_some() {
-            return Ok((value["ok"].as_bool() == Some(true), turn));
+            return Ok(value);
         }
         let quoted = |list: &Value| -> String {
             let words = list.as_array().into_iter().flatten().filter_map(Value::as_str).take(5);
@@ -1589,6 +1710,16 @@ impl Pane {
         };
         Err(match value["why"].as_str() {
             Some("click") => "nothing on view to click reads so".into(),
+            Some("ref") => {
+                "no control on the page has that number any more (it changed or went); read the page again for the current numbers".into()
+            }
+            Some("noref") => "read the page first: a number only means something from a read of this page".into(),
+            Some("control") => format!("that point is a control ({}); click it by its number instead", quoted(&value["seen"])),
+            Some("point") => "nothing is at that point; it is outside the page's view".into(),
+            Some("hidden") => "that control is not on view; scroll to it or open what hides it".into(),
+            Some("disabled") => "that control is disabled; do what enables it first (fill a field, tick a box)".into(),
+            Some("moving") => "that control kept moving and never held still; try again once the page settles".into(),
+            Some("option") => "that list has no option that reads so".into(),
             Some("field") => "no field on view reads so".into(),
             Some("nofield") => "the page has no field on view to type in".into(),
             Some("submit") => "say which field to type in when you also press Enter".into(),
@@ -1661,7 +1792,15 @@ impl Pane {
         Ok(looks)
     }
 
-    async fn act_page(self: Arc<Self>, conversation: String, tab: Option<String>, request: Request) -> Result<Page, String> {
+    /// `flow`: a step of a flow, which does its action and answers nothing (the flow's last read is the one the agent gets), with
+    /// how many times the person had taken the pane when the flow began: it never goes on over what they did since.
+    async fn act_page(
+        self: Arc<Self>,
+        conversation: String,
+        tab: Option<String>,
+        request: Request,
+        flow: Option<u64>,
+    ) -> Result<Page, String> {
         let _turn = self.take().await?;
         // The person may have brought another tab to the front, or closed the pane, while this call waited for its turn.
         if !self.still_behind() {
@@ -1687,6 +1826,13 @@ impl Pane {
             // What the person did on another conversation's page is never this agent's to hear.
             (s.owner.as_deref() == Some(conversation.as_str()), s.taken, s.reported.clone())
         };
+        if flow.is_some_and(|began| began != taken) {
+            return Err(TAKEN.into());
+        }
+        // A pane the person covered or parked keeps working: the page believes it has the focus, so its fields and scripts run.
+        if self.webview().is_some() && !crate::lock(&self.state).crashed {
+            let _ = self.call("Emulation.setFocusEmulationEnabled", json!({ "enabled": true })).await;
+        }
         let mut loads = self.loads.subscribe();
         let mut before = self.loads.borrow().0;
         let action = match &request {
@@ -1708,6 +1854,8 @@ impl Pane {
                     s.owner = Some(conversation.clone());
                     s.reported = None;
                 }
+                // An address the agent asks for is read whole, never as changes; its numbers go on from where they were.
+                self.forget_read();
                 None
             }
             _ if self.webview().is_none() => return Err("no page is open; open one with its address first".into()),
@@ -1715,11 +1863,19 @@ impl Pane {
                 return Err("the page open in Faber's browser is not this conversation's; open yours again with its address".into());
             }
             Request::App(_) => return Err("app requests must use the app adapter".into()),
-            Request::Read | Request::Controls | Request::Watch(_) => None,
-            Request::Click(target) => Some(json!({ "kind": "click", "target": target, "at": bound(reported.as_deref())? })),
-            Request::Type { target, text, submit } => {
-                Some(json!({ "kind": "type", "target": target, "text": text, "submit": submit, "at": bound(reported.as_deref())? }))
+            Request::Read | Request::Controls | Request::Watch(_) | Request::Shot(_) => None,
+            Request::At { x, y, to } => {
+                self.touch();
+                self.person_took_it(taken)?;
+                self.point(*x, *y, *to, bound(reported.as_deref())?, taken).await?;
+                None
             }
+            Request::Click(target) => Some(
+                json!({ "kind": "click", "target": agent::words(target), "ref": agent::number(target), "at": bound(reported.as_deref())? }),
+            ),
+            Request::Type { target, text, submit } => Some(json!({
+                "kind": "type", "target": agent::words(target), "ref": agent::number(target), "text": text, "submit": submit, "at": bound(reported.as_deref())?
+            })),
             Request::Scroll { down } => Some(json!({ "kind": "scroll", "down": down })),
             Request::Back => Some(json!({ "kind": "back" })),
             Request::Size(size) => {
@@ -1727,7 +1883,7 @@ impl Pane {
                 None
             }
             Request::Sizes(_) => None,
-            Request::Steps(_) | Request::Shot(_) | Request::At { .. } => return Err("this view does not do that".into()),
+            Request::Steps(_) => return Err("a flow runs as a whole, not inside another call".into()),
         };
         // The size the agent chose holds for every call, after the person had the pane and on a page just opened; a check at
         // several sizes that was cut off (an error, the engine's deadline) left another drawn, which goes here.
@@ -1759,8 +1915,19 @@ impl Pane {
             tokio::time::sleep(Duration::from_millis(600)).await;
         } else if matches!(request, Request::Size(_)) {
             tokio::time::sleep(RESIZED).await;
-        } else if !matches!(request, Request::Read | Request::Controls | Request::Watch(_) | Request::Sizes(_)) && refused.is_none() {
+        } else if !matches!(request, Request::Read | Request::Controls | Request::Watch(_) | Request::Sizes(_) | Request::Shot(_))
+            && refused.is_none()
+        {
             tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        if flow.is_some() {
+            if refused.is_some() {
+                return Err(agent::persons(refused));
+            }
+            // The flow goes on from the page this step left: a click after an open acts on it, and on no other address.
+            let href = self.evaluate("String(location.href)", taken, false).await?;
+            crate::lock(&self.state).reported = href.as_str().map(str::to_string);
+            return Ok(Page::default());
         }
         let looks = match &request {
             Request::Sizes(sizes) => {
@@ -1769,12 +1936,23 @@ impl Pane {
             }
             _ => Vec::new(),
         };
-        let (mut page, href) = self.read(refused, taken).await?;
+        if let Request::Watch(seconds) = request {
+            let mut news = self.noted.subscribe();
+            if crate::lock(&self.state).seen.is_empty() {
+                let _ = tokio::time::timeout(Duration::from_secs(seconds.into()), news.changed()).await;
+            }
+        }
+        let (mut page, href) = self.read(refused, taken, matches!(request, Request::Controls)).await?;
         page.looks = looks;
+        if let Request::Shot(shot) = &request
+            && page.turn.is_none()
+        {
+            page.shot = self.shoot(shot, reported.as_deref(), taken).await?;
+        }
         let mut s = crate::lock(&self.state);
         // The person took the pane after the last look: this answer is old, and their use is the next one's to tell.
         if s.taken != taken {
-            return Err("the person took over Faber's browser; ask them, or try again once they go back".into());
+            return Err(TAKEN.into());
         }
         // Taken only by an answer that reaches the agent: a call that failed leaves them for the next.
         let used = std::mem::take(&mut s.handed_back);
@@ -1790,15 +1968,18 @@ impl Pane {
     /// The page as it is: its address, title and text, and a picture of what is in view, none on a page that is the
     /// person's turn, where it could hold what they typed. `refused` is the turn an action just refused there. Answers, besides
     /// the page, its whole address, which stays in the shell.
-    async fn read(&self, refused: Option<Turn>, taken: u64) -> Result<(Page, String), String> {
+    async fn read(&self, refused: Option<Turn>, taken: u64, controls: bool) -> Result<(Page, String), String> {
         // Cut inside the page, so a huge page never crosses into Faber whole; one more character tells the engine it was cut.
-        // Its turn is looked at in the same step as its text, and what changes in the page from then on is counted.
+        // Its turn is looked at in the same step as its text, and what changes in the page from then on is counted. The page
+        // answers its controls and text as the changes since the last read of this tab when it is the same page, and the numbers
+        // it gave (`memo`), which Faber keeps for the next call.
+        let request =
+            json!({ "kind": "read", "watch": true, "view": true, "controls": controls, "max": MAX_TEXT + 1, "memo": self.memo() });
         let expression = format!(
-            "(() => {{ const turn = ({})({{ kind: 'read', watch: true }}).turn; const t = document.body ? document.body.innerText : ''; \
-             return {{ turn, href: String(location.href), url: String(location.href).slice(0, {MAX_URL}), title: String(document.title).slice(0, {MAX_TITLE}), \
-             text: String(t).slice(0, {}), x: scrollX, y: scrollY }}; }})()",
-            act_function(),
-            MAX_TEXT + 1
+            "(() => {{ const r = ({})({request}); \
+             return {{ turn: r.turn, href: String(location.href), url: String(location.href).slice(0, {MAX_URL}), title: String(document.title).slice(0, {MAX_TITLE}), \
+             text: r.view, memo: r.memo, diff: r.diff, x: scrollX, y: scrollY }}; }})()",
+            act_function()
         );
         let context = self.world().await?;
         let value = self.evaluate_in(context, &expression, taken, false).await?;
@@ -1810,7 +1991,17 @@ impl Pane {
             (picture, turn) = self.picture(context, &value, size.as_ref(), taken).await?;
         }
         self.person_took_it(taken)?;
-        let page = Page { url: text("url"), title: text("title"), text: text("text"), picture, turn, size, ..Page::default() };
+        self.keep_memo(&value["memo"]);
+        let page = Page {
+            url: text("url"),
+            title: text("title"),
+            text: text("text"),
+            changes_only: value["diff"].as_bool() == Some(true),
+            picture,
+            turn,
+            size,
+            ..Page::default()
+        };
         Ok((page, text("href")))
     }
 
@@ -2048,7 +2239,8 @@ impl Pane {
     /// The agent's call on its own tab: a page it left in a tab no pane holds now loads again from the tab's record first.
     async fn agent_act(self: Arc<Self>, conversation: String, tab: String, request: Request) -> Result<Page, String> {
         let _busy = Busy::new(self.app.clone(), conversation.clone(), tab.clone());
-        for _ in 1..SENDS {
+        // A flow that moved midway is not run again from its first step.
+        for _ in 1..if matches!(request, Request::Steps(_)) { 1 } else { SENDS } {
             match self.agent_send(&conversation, &tab, &request).await {
                 Err(e) if e == MOVED => continue,
                 done => return done,
@@ -2063,9 +2255,12 @@ impl Pane {
         if !matches!(request, Request::Open(_)) && !pane.holds(conversation, tab) {
             let url = tabs.as_ref().and_then(|tabs| tabs.get(tab).map(|t| t.url.clone())).filter(|u| !u.is_empty());
             let url = url.ok_or("no page of yours is open; open one with its address first")?;
-            pane.clone().act_page(conversation.to_string(), Some(tab.to_string()), Request::Open(url)).await?;
+            pane.clone().act_page(conversation.to_string(), Some(tab.to_string()), Request::Open(url), Some(pane.taken())).await?;
         }
-        pane.act_page(conversation.to_string(), Some(tab.to_string()), request.clone()).await
+        if let Request::Steps(steps) = request {
+            return pane.steps(conversation, tab, steps).await;
+        }
+        pane.act_page(conversation.to_string(), Some(tab.to_string()), request.clone(), None).await
     }
 }
 
@@ -2097,7 +2292,7 @@ impl Browser for PaneBrowser {
             let window = main.app.get_window("main")?;
             // Sharing the pane's WebView2 environment would share its in-private profile and sign-ins.
             let profile = tempfile::tempdir().ok()?;
-            let pane = Pane::made(main.app.clone(), "site-capture", Duration::ZERO, None);
+            let pane = Pane::made(main.app.clone(), "site-capture", Duration::ZERO, None, Default::default());
             let blank = Url::parse("about:blank").ok()?;
             let origin = url.origin();
             let allowed_origin = origin.clone();
@@ -2130,7 +2325,7 @@ impl Browser for PaneBrowser {
             if !frame["unreachableUrl"].is_null() || local_app_url(frame["url"].as_str()?)?.origin() != url.origin() {
                 return None;
             }
-            let (page, href) = pane.read(None, 0).await.ok()?;
+            let (page, href) = pane.read(None, 0, false).await.ok()?;
             (local_app_url(&href)?.origin() == url.origin()).then_some(page.picture).flatten()
         })
     }

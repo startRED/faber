@@ -3,7 +3,7 @@
 
 use super::rules::{
     CLICK_TRIES, DRAG_STEPS, FLOW_TIME, LOAD, MAX_MEMO, MAX_MEMOS, MOVED, NAVIGATES, PICTURE_SCALE, RESIZED, SENDS, SHOT_MAX, SHOT_PAD,
-    STILL, WAIT_PERSON, act_function, bound, checked, goes_behind, look_scale, metrics,
+    STILL, TAKEN, WAIT_PERSON, act_function, bound, checked, goes_behind, look_scale, metrics,
 };
 use super::{PARKED_SIZE, Pane, PaneEvent, Unfinished};
 use base64::Engine as _;
@@ -62,11 +62,16 @@ impl Pane {
         }
     }
 
+    /// How many times the person had taken the pane by now.
+    fn taken(&self) -> u64 {
+        crate::lock(&self.state).taken
+    }
+
     /// The person took the browser while the agent's call ran, and may have gone back already: the call stops there, with no
     /// picture of what they did.
     fn person_took_it(&self, taken: u64) -> Result<(), String> {
         if *self.looking.borrow() || crate::lock(&self.state).taken != taken {
-            return Err("the person took over Faber's browser; ask them, or try again once they go back".into());
+            return Err(TAKEN.into());
         }
         Ok(())
     }
@@ -206,8 +211,15 @@ impl Pane {
         Ok(looks)
     }
 
-    /// `quiet`: a step of a flow, which does its action and answers nothing; the flow's last read is the one the agent gets.
-    async fn act_page(self: Arc<Self>, conversation: String, tab: Option<String>, request: Request, quiet: bool) -> Result<Page, String> {
+    /// `flow`: a step of a flow, which does its action and answers nothing (the flow's last read is the one the agent gets), with
+    /// how many times the person had taken the pane when the flow began: it never goes on over what they did since.
+    async fn act_page(
+        self: Arc<Self>,
+        conversation: String,
+        tab: Option<String>,
+        request: Request,
+        flow: Option<u64>,
+    ) -> Result<Page, String> {
         let _turn = self.take().await?;
         // The person may have brought another tab to the front, or closed the pane, while this call waited for its turn.
         if !self.still_behind() {
@@ -232,6 +244,9 @@ impl Pane {
             // What the person did on another conversation's page is never this agent's to hear.
             (s.owner.as_deref() == Some(conversation.as_str()), s.taken, s.reported.clone())
         };
+        if flow.is_some_and(|began| began != taken) {
+            return Err(TAKEN.into());
+        }
         // A pane the person covered or parked keeps working: the page believes it has the focus, so its fields and scripts run.
         let _ = self.call("Emulation.setFocusEmulationEnabled", json!({ "enabled": true })).await;
         let mut loads = self.loads.subscribe();
@@ -267,7 +282,7 @@ impl Pane {
             Request::At { x, y, to } => {
                 self.touch();
                 self.person_took_it(taken)?;
-                self.point(*x, *y, *to, taken).await?;
+                self.point(*x, *y, *to, bound(reported.as_deref())?, taken).await?;
                 None
             }
             Request::Click(target) => {
@@ -320,7 +335,13 @@ impl Pane {
         {
             tokio::time::sleep(Duration::from_millis(300)).await;
         }
-        if quiet {
+        if flow.is_some() {
+            if refused.is_some() {
+                return Err(persons(refused));
+            }
+            // The flow goes on from the page this step left: a click after an open acts on it, and on no other address.
+            let href = self.evaluate("String(location.href)", taken, false).await?;
+            crate::lock(&self.state).reported = href.as_str().map(str::to_string);
             return Ok(Page::default());
         }
         let looks = match &request {
@@ -346,7 +367,7 @@ impl Pane {
         let mut s = crate::lock(&self.state);
         // The person took the pane after the last look: this answer is old, and their use is the next one's to tell.
         if s.taken != taken {
-            return Err("the person took over Faber's browser; ask them, or try again once they go back".into());
+            return Err(TAKEN.into());
         }
         // Taken only by an answer that reaches the agent: a call that failed leaves them for the next.
         let used = std::mem::take(&mut s.handed_back);
@@ -417,8 +438,12 @@ impl Pane {
             return;
         }
         let memo = if memo.to_string().len() > MAX_MEMO { json!({ "next": memo["next"] }) } else { memo.clone() };
-        let mut all = crate::lock(&self.memos);
+        self.put_memo(memo);
+    }
+
+    fn put_memo(&self, memo: Value) {
         let key = self.memo_key();
+        let mut all = crate::lock(&self.memos);
         if all.len() >= MAX_MEMOS && !all.contains_key(&key) {
             all.clear();
         }
@@ -428,43 +453,42 @@ impl Pane {
     /// The next read of this tab is whole, but its numbers go on from where they were.
     fn forget_read(&self) {
         let next = self.memo()["next"].clone();
-        let mut all = crate::lock(&self.memos);
-        all.insert(self.memo_key(), if next.is_null() { Value::Null } else { json!({ "next": next }) });
+        self.put_memo(if next.is_null() { Value::Null } else { json!({ "next": next }) });
     }
 
-    /// A click at a point, or a drag between two, with the mouse: only where the page has no control there (`act.js` says so
-    /// for both ends), and never on a page that is the person's turn.
-    async fn point(&self, x: u32, y: u32, to: Option<(u32, u32)>, taken: u64) -> Result<(), String> {
+    /// A click at a point, or a drag between two, with the mouse, on the page at the address `at` the agent read: only where the
+    /// page has no control there (`act.js` says so for both ends), and never on a page that is the person's turn. It holds
+    /// `acting` from that look to the release, as a click does, so the person's taking waits for the whole gesture.
+    async fn point(&self, x: u32, y: u32, to: Option<(u32, u32)>, at: &str, taken: u64) -> Result<(), String> {
+        let _acting = self.acting.lock().await;
         for (px, py) in std::iter::once((x, y)).chain(to) {
-            let request = json!({ "kind": "at", "x": px, "y": py });
-            let value = self.evaluate(&format!("({})({request})", act_function()), taken, false).await?;
-            if value["ok"].as_bool() != Some(true) {
-                return Err(match (value["why"].as_str(), value["turn"].is_string()) {
-                    (_, true) => "this page asks for a login, captcha or payment, which only the person does".into(),
-                    (Some("control"), _) => {
-                        let name =
-                            value["seen"][0].as_str().unwrap_or_default().chars().filter(|c| !c.is_control()).take(40).collect::<String>();
-                        format!("that point is a control (\"{name}\"); click it by its number instead")
-                    }
-                    _ => "nothing is at that point; it is outside the page's view".into(),
-                });
+            let (free, turn) = self.run_act(json!({ "kind": "at", "x": px, "y": py, "at": at }), taken).await?;
+            if !free {
+                return Err(persons(turn));
             }
         }
-        let mouse = |kind: &'static str, px: u32, py: u32, buttons: u32| json!({ "type": kind, "x": px, "y": py, "button": "left", "buttons": buttons, "clickCount": 1 });
         self.person_took_it(taken)?;
-        self.call("Input.dispatchMouseEvent", mouse("mouseMoved", x, y, 0)).await?;
-        self.call("Input.dispatchMouseEvent", mouse("mousePressed", x, y, 1)).await?;
+        // A gesture the engine gave up on closes the pane: its button would stay pressed under the person's hands.
+        let mut unfinished = Unfinished { pane: self, armed: true };
         let end = to.unwrap_or((x, y));
-        if to.is_some() {
-            for step in 1..=DRAG_STEPS {
-                let along = |from: u32, to: u32| {
-                    (i64::from(from) + (i64::from(to) - i64::from(from)) * i64::from(step) / i64::from(DRAG_STEPS)) as u32
-                };
-                self.call("Input.dispatchMouseEvent", mouse("mouseMoved", along(x, end.0), along(y, end.1), 1)).await?;
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
+        let done = self.gesture((x, y), to).await;
+        let release = self.call("Input.dispatchMouseEvent", mouse("mouseReleased", end, 0)).await;
+        unfinished.armed = false;
+        done?;
+        release.map(drop)
+    }
+
+    /// The mouse goes to `from` and presses, then moves to `to` in steps.
+    async fn gesture(&self, from: (u32, u32), to: Option<(u32, u32)>) -> Result<(), String> {
+        self.call("Input.dispatchMouseEvent", mouse("mouseMoved", from, 0)).await?;
+        self.call("Input.dispatchMouseEvent", mouse("mousePressed", from, 1)).await?;
+        let Some(to) = to else { return Ok(()) };
+        for step in 1..=DRAG_STEPS {
+            let along =
+                |from: u32, to: u32| (i64::from(from) + (i64::from(to) - i64::from(from)) * i64::from(step) / i64::from(DRAG_STEPS)) as u32;
+            self.call("Input.dispatchMouseEvent", mouse("mouseMoved", (along(from.0, to.0), along(from.1, to.1)), 1)).await?;
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        self.call("Input.dispatchMouseEvent", mouse("mouseReleased", end.0, end.1, 0)).await?;
         Ok(())
     }
 
@@ -479,19 +503,25 @@ impl Pane {
         let clip = match shot {
             Shot::Labeled => {
                 let labels = json!({ "kind": "label", "memo": self.memo(), "mark": self.mark });
-                let _ = self.evaluate(&act(labels), taken, false).await;
+                let drawn = self.evaluate(&act(labels), taken, false).await?;
+                if let Some(turn) = drawn["turn"].as_str() {
+                    return Err(persons(Turn::from_words(turn)));
+                }
                 let clip = json!({ "x": at("x"), "y": at("y"), "width": width, "height": height, "scale": 1.0 });
                 let picture = self.capture(clip).await;
-                let _ = self.evaluate(&act(json!({ "kind": "unlabel", "mark": self.mark })), taken, false).await;
-                self.person_took_it(taken)?;
-                return Ok(picture);
+                // Taken off whoever has the pane now: they are Faber's own drawing.
+                if let Ok(context) = self.world().await {
+                    let off = act(json!({ "kind": "unlabel", "mark": self.mark }));
+                    let _ = self.call("Runtime.evaluate", json!({ "expression": off, "contextId": context })).await;
+                }
+                return self.kept(picture, taken).await;
             }
             Shot::Element(target) => {
                 let request =
                     json!({ "kind": "click", "box": true, "target": words(target), "ref": number(target), "at": bound(reported)? });
                 let found = self.act_value(request, taken).await?;
                 if found["ok"].as_bool() != Some(true) {
-                    return Err("the page asks for something only the person does there; no picture of it".into());
+                    return Err(persons(found["turn"].as_str().and_then(Turn::from_words)));
                 }
                 let edge = |i: usize| found["rect"][i].as_f64().unwrap_or(0.0);
                 let left = (found["x"].as_f64().unwrap_or(0.0) + edge(0) - SHOT_PAD).max(0.0);
@@ -505,8 +535,15 @@ impl Pane {
             }
         };
         let picture = self.capture(clip).await;
-        self.person_took_it(taken)?;
-        Ok(picture)
+        self.kept(picture, taken).await
+    }
+
+    /// The picture just taken, unless a login, captcha or payment came up while it was: the page is looked at once more.
+    async fn kept(&self, picture: Option<Vec<u8>>, taken: u64) -> Result<Option<Vec<u8>>, String> {
+        match self.run_act(json!({ "kind": "settle" }), taken).await? {
+            (_, Some(turn)) => Err(persons(Some(turn))),
+            _ => Ok(picture),
+        }
     }
 
     /// A JPEG of `clip` (page pixels and a scale), none when the view could not draw it.
@@ -578,34 +615,43 @@ impl Pane {
         if !matches!(request, Request::Open(_)) && !pane.holds(conversation, tab) {
             let url = tabs.as_ref().and_then(|tabs| tabs.get(tab).map(|t| t.url.clone())).filter(|u| !u.is_empty());
             let url = url.ok_or("no page of yours is open; open one with its address first")?;
-            pane.clone().act_page(conversation.to_string(), Some(tab.to_string()), Request::Open(url), true).await?;
+            pane.clone().act_page(conversation.to_string(), Some(tab.to_string()), Request::Open(url), Some(pane.taken())).await?;
         }
         if let Request::Steps(steps) = request {
             return pane.steps(conversation, tab, steps).await;
         }
-        pane.act_page(conversation.to_string(), Some(tab.to_string()), request.clone(), false).await
+        pane.act_page(conversation.to_string(), Some(tab.to_string()), request.clone(), None).await
     }
 
     /// A flow: each step in order, stopping at the first that fails or when [`FLOW_TIME`] is over, then one read of the page,
     /// with a line per step run. A step that fails is an answer, not an error: the agent gets the page as it stands.
     async fn steps(self: Arc<Self>, conversation: &str, tab: &str, steps: &[Step]) -> Result<Page, String> {
         let end = tokio::time::Instant::now() + FLOW_TIME;
+        // The person may have the pane now: the flow begins once they go back, and never goes on over what they do later.
+        drop(self.take().await?);
+        let taken = self.taken();
         let mut log = Vec::new();
         for (n, step) in steps.iter().enumerate() {
             if tokio::time::Instant::now() >= end {
                 log.push(format!("stopped before step {}: the flow took more than {} seconds", n + 1, FLOW_TIME.as_secs()));
                 break;
             }
-            let done = match step {
-                Step::Act(request) => {
-                    self.clone().act_page(conversation.to_string(), Some(tab.to_string()), request.clone(), true).await.map(drop)
+            let run = async {
+                match step {
+                    Step::Act(request) => {
+                        let (conversation, tab) = (conversation.to_string(), Some(tab.to_string()));
+                        self.clone().act_page(conversation, tab, request.clone(), Some(taken)).await.map(drop)
+                    }
+                    Step::Wait { text, seconds } => self.wait_text(conversation, tab, text.as_deref(), *seconds, end, taken).await,
+                    Step::Assert { text, absent } => match self.has_text(conversation, tab, text, taken).await? {
+                        here if here != *absent => Ok(()),
+                        _ => Err(if *absent { "that text is still on the page" } else { "that text is not on the page" }.into()),
+                    },
                 }
-                Step::Wait { text, seconds } => self.wait_text(conversation, text.as_deref(), *seconds, end).await,
-                Step::Assert { text, absent } => match self.has_text(conversation, text).await {
-                    Ok(here) if here != *absent => Ok(()),
-                    Ok(_) => Err(if *absent { "that text is still on the page" } else { "that text is not on the page" }.into()),
-                    Err(e) => Err(e),
-                },
+            };
+            let done = match tokio::time::timeout_at(end, run).await {
+                Ok(done) => done,
+                Err(_) => Err(format!("the flow took more than {} seconds", FLOW_TIME.as_secs())),
             };
             match done {
                 Ok(()) => log.push(format!("{}. {} - done", n + 1, step.label())),
@@ -615,7 +661,7 @@ impl Pane {
                 }
             }
         }
-        match self.clone().act_page(conversation.to_string(), Some(tab.to_string()), Request::Read, false).await {
+        match self.clone().act_page(conversation.to_string(), Some(tab.to_string()), Request::Read, None).await {
             Ok(mut page) => {
                 page.steps = log;
                 Ok(page)
@@ -624,30 +670,36 @@ impl Pane {
         }
     }
 
-    /// Whether `text` is on the page now, as a person reads it; false for a page that is not this conversation's.
-    async fn has_text(&self, conversation: &str, text: &str) -> Result<bool, String> {
-        let taken = {
+    /// Whether `text` is on the page now, as a person reads it, on this conversation's own tab and while the flow has the pane.
+    async fn has_text(&self, conversation: &str, tab: &str, text: &str, taken: u64) -> Result<bool, String> {
+        {
             let s = crate::lock(&self.state);
-            if !s.open || s.owner.as_deref() != Some(conversation) {
+            if !s.open || s.owner.as_deref() != Some(conversation) || s.tab.as_deref() != Some(tab) {
                 return Err("the page open in Faber's browser is not this conversation's; open yours again with its address".into());
             }
-            s.taken
-        };
-        self.person_took_it(taken)?;
+        }
         let request = json!({ "kind": "has", "text": text });
         let value = self.evaluate(&format!("({})({request})", act_function()), taken, false).await?;
         Ok(value["ok"].as_bool() == Some(true))
     }
 
     /// Waits for `text` to be on the page, up to `seconds` and the end of the flow; without text, just waits.
-    async fn wait_text(&self, conversation: &str, text: Option<&str>, seconds: u32, end: tokio::time::Instant) -> Result<(), String> {
+    async fn wait_text(
+        &self,
+        conversation: &str,
+        tab: &str,
+        text: Option<&str>,
+        seconds: u32,
+        end: tokio::time::Instant,
+        taken: u64,
+    ) -> Result<(), String> {
         let until = (tokio::time::Instant::now() + Duration::from_secs(seconds.into())).min(end);
         let Some(text) = text else {
             tokio::time::sleep_until(until).await;
             return Ok(());
         };
         loop {
-            if self.has_text(conversation, text).await? {
+            if self.has_text(conversation, tab, text, taken).await? {
                 return Ok(());
             }
             if tokio::time::Instant::now() >= until {
@@ -696,6 +748,16 @@ impl Drop for Busy {
     fn drop(&mut self) {
         self.home.tell(PaneEvent::Busy { conversation: self.conversation.clone(), tab: self.tab.clone(), busy: false });
     }
+}
+
+/// A mouse event at a point; `buttons` is 1 while the left one is down.
+fn mouse(kind: &str, (x, y): (u32, u32), buttons: u32) -> Value {
+    json!({ "type": kind, "x": x, "y": y, "button": "left", "buttons": buttons, "clickCount": 1 })
+}
+
+/// Why the agent did nothing on a page that is the person's turn.
+fn persons(turn: Option<Turn>) -> String {
+    format!("the page asks for {}, which only the person does", turn.map_or("a login, a captcha or a payment", Turn::words))
 }
 
 /// The words of a target, empty for a number.

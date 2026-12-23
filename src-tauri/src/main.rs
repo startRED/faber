@@ -740,6 +740,10 @@ async fn test_app_control(app: AppHandle, input: Value, owner: Option<String>) -
     if input == "palette" {
         return pane::app::palette_proof(&app).await;
     }
+    if input == "crash" {
+        app.state::<Arc<pane::Pane>>().test_crash().await;
+        return Ok(Value::Null);
+    }
     if input == "storage" {
         return pane::app::storage_proof(&app).await;
     }
@@ -749,7 +753,9 @@ async fn test_app_control(app: AppHandle, input: Value, owner: Option<String>) -
     let pane = app.state::<Arc<pane::Pane>>().inner().clone();
     let request = faber_engine::browser::checked_request(&input).map_err(str::to_string)?;
     let page = pane::PaneBrowser(pane).act(owner.unwrap_or_else(|| "app-control-proof".into()), String::new(), request).await?;
-    Ok(serde_json::json!({"text":page.text,"picture":page.picture}))
+    // `said` is what the agent reads; `shot` the size of the picture it asked for.
+    let said = faber_engine::browser::result_text(&page);
+    Ok(serde_json::json!({"text":page.text,"picture":page.picture,"said":said,"shot":page.shot.map(|p| p.len())}))
 }
 
 /// Resizes the real hidden host, rather than emulating the main page's viewport.

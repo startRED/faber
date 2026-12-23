@@ -32,9 +32,11 @@ mod tests;
 pub use agent::PaneBrowser;
 pub use driver::{Driver, PARKED, PARKED_SIZE, Place, View, ViewEvent};
 pub use home::{EngineHome, Home, PaneEvent};
-pub use page_errors::{ERROR_DOMAINS, ERROR_EVENTS, MAX_ERRORS, PageError, PageErrors, Worth, worth};
+pub use page_errors::{ERROR_DOMAINS, ERROR_EVENTS, MAX_ERRORS, PageError, PageErrors, Worth, place as short_address, worth};
 pub use pick::{Picked, pick_expression, picked, same_document};
-pub use rules::{allowed, allowed_url};
+pub use rules::{
+    CLICK_TRIES, DRAG_STEPS, FLOW_TIME, MAX_MEMO, MAX_MEMOS, SHOT_MAX, SHOT_PAD, STILL, TAKEN, act_function, allowed, allowed_url,
+};
 
 use faber_engine::screens::Viewport;
 use rules::Boxes;

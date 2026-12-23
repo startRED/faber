@@ -215,7 +215,7 @@ fn page_error(text: &str, located: &Value, stack: &Value) -> Option<PageError> {
 }
 
 /// A web address as host and path (only the path on `document`'s host), parts that look like an id or a token left out.
-fn place(url: &str, document: Option<&str>) -> Option<String> {
+pub fn place(url: &str, document: Option<&str>) -> Option<String> {
     let parsed = url::Url::parse(url).ok().filter(|u| WEB.contains(&u.scheme()))?;
     let host = parsed.host_str()?;
     let same = document.and_then(|d| url::Url::parse(d).ok()).is_some_and(|d| d.host_str() == Some(host) && d.port() == parsed.port());
