@@ -80,7 +80,10 @@ mod kits;
 mod lessons;
 mod local;
 pub use lessons::{LessonChange, LessonList, LessonOutcome, LessonResult};
-pub use local::{LocalAdded, LocalChoice, LocalModelsView, LocalState, LocalStatus};
+pub use local::{
+    DownloadAction, DownloadState, LocalAbout, LocalAdded, LocalChoice, LocalDownload, LocalModelsView, LocalState, LocalStatus,
+    LocalTested, OwnEngine,
+};
 mod look;
 mod mcp_servers;
 mod memory_search;
@@ -205,6 +208,10 @@ pub enum AppEvent {
     /// What the model on this PC is doing now.
     LocalModel {
         status: LocalStatus,
+    },
+    /// How far a model, or the engine that runs them, has come from its source.
+    LocalDownload {
+        download: LocalDownload,
     },
     /// How full a conversation's own agent's context is now (None: not known).
     Settings {
@@ -731,6 +738,9 @@ struct Core {
     /// The model on this PC, while it runs, and how the last one ended when it stopped by itself.
     local: Option<local::Served>,
     local_failed: Option<LocalStatus>,
+    /// The test under way: its number and its model.
+    local_trial: Option<(u64, String)>,
+    local_fetches: local::Fetches,
     /// Set while an install of Faber closes the engine's admission (`Engine::install_admission`): nothing new starts.
     installing: bool,
     /// Compactions the agents asked for, done once their turn ends (`compact.rs`).
@@ -1009,6 +1019,8 @@ impl Engine {
                     worker_memory: Default::default(),
                     local: None,
                     local_failed: None,
+                    local_trial: None,
+                    local_fetches: local::Fetches::default(),
                     kit_check_gate: Arc::new(tokio::sync::Semaphore::new(1)),
                     #[cfg(test)]
                     synchronous_kit_checks: false,
@@ -2296,6 +2308,9 @@ impl Engine {
                 || c.copy_sweeps.running()
                 // An install the agent was allowed to make goes on after Stop, with nothing in the list.
                 || c.agent_installs > 0
+                // The test of a local model, or a download of many gigabytes the person may have left for the night.
+                || c.local_trial.is_some()
+                || c.local_fetches.busy()
                 // A standing goal's check runs for a while with nothing in the list.
                 || !c.goals.running.is_empty()
                 // A conversation that goes on by itself works between turns and while it waits too (R199).
@@ -2385,6 +2400,9 @@ impl Engine {
                 server.retire();
             }
             c.close_spare();
+            // First the test: it would take the end of its server for a model that does not load, and start another.
+            c.local_trial = None;
+            c.local_fetches.close();
             c.stop_local();
             c.save_dirty(true);
             // A conversation whose last save failed gets one more try before Faber closes, waiting for a busy file, for about

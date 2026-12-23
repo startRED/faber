@@ -1,9 +1,12 @@
 import { createSignal } from 'solid-js';
-import type { LocalStatus } from './api.ts';
-import { t } from './i18n.ts';
+import type { LocalDownload, LocalMeasured, LocalStatus } from './api.ts';
+import { bytes, t } from './i18n.ts';
 
 /** What the model on this PC is doing now (R622), as the engine last said it. */
 export const [localStatus, setLocalStatus] = createSignal<LocalStatus>();
+/** The last word on each model, or the engine, that is being downloaded, by its id: two that speak at once are both heard. */
+export const [localDownloads, setLocalDownloads] = createSignal<Record<string, LocalDownload>>({});
+export const heardLocalDownload = (d: LocalDownload) => setLocalDownloads((now) => ({ ...now, [d.id]: d }));
 
 const percent = (share: number | undefined) => Math.round((share ?? 0) * 100);
 
@@ -25,5 +28,27 @@ export function localStateLine(status: LocalStatus | undefined): string {
     case 'writing': return speed ? t('local.state.writingAt', { n: speed }) : t('local.state.writing');
     case 'failed': return t('local.state.failed');
     default: return t('local.state.off');
+  }
+}
+
+/** What the test says about a model here. One step of an agent reads about 2,000 tokens and writes about 500: past 40 seconds
+ * a person waits, and past 2 minutes a task of ten steps takes the whole evening. */
+export function localVerdict(measured: LocalMeasured | null | undefined): { line: string; warn: boolean } {
+  if (!measured) return { line: t('local.untested'), warn: false };
+  const step = 2000 / Math.max(measured.read, 0.01) + 500 / Math.max(measured.write, 0.01);
+  const pace = step <= 40 ? 'good' : step <= 120 ? 'slow' : 'tooSlow';
+  const line = t(`local.verdict.${pace}`, { read: Math.round(measured.read), write: Math.round(measured.write) });
+  return { line: measured.tools ? line : `${line} ${t('local.verdict.noTools')}`, warn: !measured.tools || pace === 'tooSlow' };
+}
+
+/** How far a download is, or why it stopped. */
+export function localDownloadLine(d: LocalDownload): string {
+  const far = { done: bytes(d.done), size: bytes(d.size) };
+  switch (d.state) {
+    case 'waiting': return t('local.get.waiting');
+    case 'checking': return t('local.get.checking');
+    case 'installing': return t('local.get.installing');
+    case 'running': return d.speed ? t('local.get.runningAt', { ...far, speed: bytes(d.speed) }) : t('local.get.running', far);
+    default: return t('local.get.paused', far);
   }
 }

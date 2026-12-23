@@ -5,10 +5,11 @@ model list under "This PC", next to the subscriptions, and its settings are the 
 
 ## What runs
 
-- **The model** runs in `llama-server`, from llama.cpp. Faber never downloads or bundles it: it takes the newest one LM
-  Studio installed (`~/.lmstudio/extensions/backends`, the NVIDIA build first) or the file the person chooses. One server
-  at a time, on `127.0.0.1`, at a free port, with a new random key per start. The key travels in the environment, so a list of
-  processes does not show it (`engine-store/src/local_models.rs`).
+- **The model** runs in `llama-server`, from llama.cpp. Faber never bundles it. It takes, in this order, the file the person
+  chose, the one Faber installed when they asked (below), or the newest one LM Studio installed
+  (`~/.lmstudio/extensions/backends`, the NVIDIA build first). One server at a time, on `127.0.0.1`, at a free port, with a new
+  random key per start. The key travels in the environment, so a list of processes does not show it
+  (`engine-store/src/local_models.rs`).
 - **The agent** is Claude Code's own program, unmodified, with the server's address and key in the environment of that
   one process. The token and the key are always set: with the address alone the CLI would send the person's sign-in there. The
   address skips the person's proxy, which would otherwise read the conversation, and every other provider their environment
@@ -64,24 +65,74 @@ Auto, helpers, reviews, titles and every other automatic job never pick a local 
 
 ## The settings page
 
-`ui/LocalModels.tsx`, one row per model with its file and its state. "Found on this PC" lists what LM Studio downloaded;
-"Choose file…" takes any `.gguf`, the first part when it comes in parts. Adding a model reads the settings LM Studio kept for
-that same file once (matched by publisher, repository and file name, wherever the file is) and never writes there.
+`ui/LocalModels.tsx`, one row per model with its file, its size and what the test said of it.
 
-| Shown first | Memory and speed | How it writes |
-| :--- | :--- | :--- |
-| Name, context size, thinking limit, idle minutes | Conversations at once, threads, batch, layers on the graphics card, experts on the processor, checkpoints, tokens guessed ahead (MTP), cache precision, any other `llama-server` option | Temperature, top P, top K, min P, repeat penalty |
+**Models join the list by themselves** (R625). When Faber opens and when the page is shown, it looks in LM Studio's folder, in
+its own and in the one the person chose for downloads, reads the first bytes of each new file
+(`engine-store/src/local_models/gguf.rs`) and leaves out what cannot lead a conversation: a model that turns text into numbers, an
+add-on, one made for less than 16K tokens. A model the person takes off the list stays off and waits at the bottom with "Add".
+"Choose file…" takes any `.gguf`, the first part when it comes in parts.
+
+**Its settings come ready.** The ones LM Studio kept for that same file win (matched by publisher, repository and file name,
+wherever the file is; read once, never written). Without them (`LocalModel::suited`): 64K tokens of context for a mixture of
+experts or a card with 16 GB, 32K for the others, never past what the model was made for; the cache at `q8_0`, half the memory of
+`f16`; and three tokens guessed ahead when the model has the heads for it.
+
+**What matters most** is the one choice shown: speed (32K tokens), balanced (64K) or long conversations (128K). It only changes the
+context, which is what costs memory and time. Everything else waits under *Advanced*: the context as a number, thinking limit,
+idle minutes, conversations at once, threads, batch, layers on the graphics card, experts on the processor, checkpoints, tokens
+guessed ahead (MTP), the expert cache, cache precision, the word choices (temperature, top P, top K, min P, repeat penalty) and any
+other `llama-server` option.
+
+**Test** (`engine/src/engine/local/trial.rs`) answers "is it any good here?" in two to four minutes. It loads the model as it is set,
+reads about 2,000 tokens of made-up code and writes 200. A shorter round goes first and does not count: it also brings the file into
+memory. Then it asks the model to read a file with a tool and answer from it; the file does not exist, Faber plays its part. For a
+mixture of experts it loads it once more with the experts in normal memory and a cache of the ones in use on the card
+(`--cpu-moe --moe-cache-fit`), and keeps that only when one step of an agent (2,000 tokens read, 500 written) takes at least 10%
+less. A model that does not load is tried with half the context, down to 16K, and then without guessing ahead: some files say they can
+and come without the part that does it. Nothing else of the person's settings changes, and a
+test that ends without a result changes nothing. While it runs, messages to a local model say so instead of taking its place; it
+does not start under a reply, and "Stop the test" ends it at once.
+
+The verdict is in the person's terms: up to 40 seconds a step it runs well, up to 2 minutes it works with waits, past that it is too
+slow to work with files. A model that missed the tools twice is said to be better for talking. A changed setting takes the
+verdict away, because it was measured with others.
 
 - An empty field is the engine's own choice and reads "Automatic". Each field saves when it is left; a value the engine
   would refuse says so and the old one comes back. A change is used from the next message, which loads the model again.
 - "Other llama-server options" refuses the address, the port, the key, the name and the file, because another address would open
   the model to the network, and the server's own tools, because they would run outside Faber's permissions.
 - "Free the memory" ends the server now. Removing a model leaves its file on the disk. Neither works while it answers.
+
+## Downloads
+
+Nothing is asked of any site before the person presses a button, no account is used, and only the words they typed go out.
+
+- **Search** (`engine-store/src/local_models/hub.rs`) asks Hugging Face for GGUF models, or reads the link or `owner/name` typed;
+  with nothing typed, the popular ones. A model behind a form is left out, because it needs the person's account there.
+- **Versions.** Each says whether it fits well, tightly or not at all. A mixture of experts may have most of itself in normal memory
+  (well up to the card plus half of it); any other model has to fit in the card with 3 GB to spare. A table the engine leaves
+  on the disk (`per_layer_token_embd`, half of some models) does not count; the last part's own header says it is one. Faber
+  marks the largest version that fits well, or else the smallest that still answers well.
+- **The download** (`engine/src/engine/local/fetch.rs`) runs one at a time and in order. What came waits as `.<digest>.part`; a lost
+  connection tries again five times, a pause or a restart goes on from the same byte (after a restart it waits for "Continue"). An
+  update of Faber by itself waits for it, as it does for a test. A file takes its name only when its SHA-256 is the one the site
+  announced, and all the parts take theirs together. When the site changed the files meanwhile, it starts again. A part already on this disk is
+  hashed and linked instead of downloaded: the smaller versions of some models share one of 11 GB. The person's own files are only
+  read. It refuses to start
+  without 1 GB to spare, and never writes over another file of the same name.
+- **Where.** `local-models` in Faber's data folder, or the folder the person picks; models already downloaded stay where they are.
+- **The engine** (`engine-store/src/local_models/pc.rs`): one build of llama.cpp, fixed with the digest of each file, from its own
+  releases on GitHub: the CUDA one (666 MB) for an NVIDIA card with driver 580 or newer, the Vulkan one (31 MB) for any other PC with
+  Windows. It goes to `faber-trust/local-engine` in Faber's data folder, among the records no agent may write to in any mode, because
+  what is there runs without a card. A model downloaded on a PC without an engine brings it along. When a
+  new Faber fixes a newer build the page offers "Update"; nothing changes by itself. Other systems choose the file.
 - Only the person reaches these commands (`Reach::Person`, `host/src/table.rs`). Faber's AI may open the page.
 
 ## Costs
 
-Nothing until a local model is used: no process, no timer, one small file read when the app starts. In use, the server is
+Nothing until a local model is used: no process and no timer. When the app starts it reads one small file, the names in the model
+folders and the first bytes of files it has not seen. A download is one task and about 1 MB while it runs. In use, the server is
 the model itself, outside Faber's 500 MB (R125): with the 34 GB model above, 12.2 GB of memory and 7.1 GB on the graphics card, given
 back when it ends. Faber adds one task that reads its log.
 

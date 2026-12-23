@@ -5193,7 +5193,163 @@
     },
     "kind": "read",
     "reach": "person",
-    "about": "The models on this PC: the ones saved with their settings, the files found here, the engine and what it is doing."
+    "about": "The models on this PC, with their settings and what the test measured, the engine that runs them, what it is doing and what is being downloaded. A model file found here joins the list by itself."
+  },
+  {
+    "name": "test_local_model",
+    "args": [
+      [
+        "id",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Load a model, time it, check that it uses tools, and keep the settings that run it best here. It takes a few minutes."
+  },
+  {
+    "name": "search_local_models",
+    "args": [
+      [
+        "words",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "words": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "words"
+      ],
+      "type": "object"
+    },
+    "kind": "read",
+    "reach": "person",
+    "about": "Models to download that answer to these words, or the one at this address."
+  },
+  {
+    "name": "local_model_versions",
+    "args": [
+      [
+        "repo",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "repo": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo"
+      ],
+      "type": "object"
+    },
+    "kind": "read",
+    "reach": "person",
+    "about": "The versions of a model to download, with how well each fits this PC."
+  },
+  {
+    "name": "download_local_model",
+    "args": [
+      [
+        "repo",
+        "String"
+      ],
+      [
+        "version",
+        "String"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "repo": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "version"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Download one version of a model, and the engine first when this PC has none."
+  },
+  {
+    "name": "install_local_engine",
+    "args": [],
+    "inputSchema": {
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Download the engine that runs the models, or its newer build."
+  },
+  {
+    "name": "local_download",
+    "args": [
+      [
+        "id",
+        "String"
+      ],
+      [
+        "action",
+        "faber_engine::engine::DownloadAction"
+      ]
+    ],
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "description": "faber_engine::engine::DownloadAction JSON value",
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "action"
+      ],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Pause a download, go on with it, or give it up with what came of it."
+  },
+  {
+    "name": "choose_local_folder",
+    "args": [],
+    "inputSchema": {
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "kind": "write",
+    "reach": "person",
+    "about": "Pick the folder downloaded models go to. False when the person picked none."
   },
   {
     "name": "add_local_model",
@@ -5296,7 +5452,7 @@
     },
     "kind": "write",
     "reach": "person",
-    "about": "Free the memory the model holds now; the next message loads it again."
+    "about": "Free the memory the model holds now, or stop its test; the next message loads it again."
   },
   {
     "name": "dictation_status",

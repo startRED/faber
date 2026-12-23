@@ -49,7 +49,7 @@ import { Grip } from './Grip.tsx';
 import { createWindowWidth, dockable, fit, isWide, type Kind, limitsOf, paneUsual, savedWidths, SIDE, STAGE_ROOMY, widthClass } from './layout.ts';
 import { Mark } from './Mark.tsx';
 import { isFirstInstall, newestId, NOTES, type Note, whatsNew } from './notes.ts';
-import { setLocalStatus } from './local-model.ts';
+import { heardLocalDownload, setLocalStatus } from './local-model.ts';
 import { autoDecision, availableChoice, modelOptions, noteLocal, noteProfiles, vendorName } from './models.ts';
 import { animateDetails, animateList, keepForExit, leaveColumn, sentMessage, swapping, watchMotion } from './motion.ts';
 import { Palette } from './Palette.tsx';
@@ -1334,6 +1334,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       }
       if (e.type === 'settings') setState((s) => ({ ...s, settings: e.settings }));
       if (e.type === 'localModel') setLocalStatus(e.status);
+      if (e.type === 'localDownload') heardLocalDownload(e.download);
       if (e.type === 'message' && e.message.role === 'assistant') {
         const row = state().conversations.find((c) => c.id === e.conversationId && c.startedBy === current()?.id);
         if (row) {

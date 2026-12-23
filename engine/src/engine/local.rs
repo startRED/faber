@@ -4,9 +4,15 @@
 //! line kept per change of state.
 use super::*;
 use crate::events::{Session, SessionCommand};
-use crate::local_models::{self, LocalModel, LocalModels};
+use crate::local_models::{self, LocalModel, LocalModels, Runner, gguf, pc};
 use crate::model::LocalRun;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+mod fetch;
+mod trial;
+pub(super) use fetch::Fetches;
+pub use fetch::{DownloadAction, DownloadState, LocalDownload};
+pub use trial::LocalTested;
 
 const GONE: &str = "error.localModel.gone";
 /// The words of the engine's log that a failed start shows.
@@ -42,20 +48,51 @@ pub enum LocalState {
     Failed,
 }
 
-/// What the screen shows in Settings: what is saved, the models found on this PC that are not, and the engine in use.
+/// What the screen shows in Settings: the models, the ones the person took off, the engine in use and what is coming.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalModelsView {
     pub models: Vec<LocalModel>,
-    /// Model files another app downloaded here and Faber does not have yet.
+    /// What each model's own file says, by the model's id. A model whose file left has none.
+    pub about: BTreeMap<String, LocalAbout>,
+    /// Model files on this PC that are not on the list: the person took them off, or it is full.
     pub found: Vec<PathBuf>,
     /// The engine the person chose, when they chose one.
     pub chosen: Option<PathBuf>,
     /// The engine that would run now; none when this PC has none.
     pub engine: Option<PathBuf>,
+    /// The engine Faber can bring here; none on systems it brings none to.
+    pub own_engine: Option<OwnEngine>,
     /// Whether the program that gives the model its tools is installed.
     pub driver: bool,
     pub status: Option<LocalStatus>,
+    /// The model being tested now.
+    pub testing: Option<String>,
+    /// Where a downloaded model goes.
+    pub folder: PathBuf,
+    pub downloads: Vec<LocalDownload>,
+}
+
+/// What a model's file says about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LocalAbout {
+    /// Bytes on the disk, all its parts together.
+    pub size: u64,
+    /// The longest conversation it was made for, in tokens.
+    pub context: Option<u32>,
+    pub experts: bool,
+}
+
+/// The engine Faber brings from llama.cpp's releases when the person asks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OwnEngine {
+    /// Bytes to download.
+    pub size: u64,
+    pub here: bool,
+    /// The one here is older than the one this Faber was made with.
+    pub old: bool,
+    /// It is the one that runs.
+    pub used: bool,
 }
 
 /// A model of this PC as the picker shows it.
@@ -155,6 +192,58 @@ pub(super) fn with_local(store: &Store, mut clis: BTreeMap<Vendor, Cli>) -> BTre
     clis
 }
 
+/// This PC, read once: neither its memory nor its card changes while Faber runs. Tests see one with nothing.
+fn this_pc() -> pc::Pc {
+    static READ: std::sync::OnceLock<pc::Pc> = std::sync::OnceLock::new();
+    if cfg!(test) { pc::Pc::default() } else { *READ.get_or_init(pc::Pc::read) }
+}
+
+/// Where LM Studio keeps its folders. Tests never look at the ones of the person who runs them.
+fn home() -> Option<PathBuf> {
+    if cfg!(test) { None } else { crate::project_settings::home() }
+}
+
+/// A library entry may be a link to the file the person added from its own folder.
+fn real(file: &Path) -> PathBuf {
+    file.canonicalize().unwrap_or_else(|_| file.into())
+}
+
+/// Where the models the person downloads go.
+fn folder_of(saved: &LocalModels, data: &Path) -> PathBuf {
+    saved.folder.clone().unwrap_or_else(|| data.join("local-models"))
+}
+
+/// The folders whose models join the list by themselves.
+fn roots(saved: &LocalModels, data: &Path) -> Vec<PathBuf> {
+    let studio = home().map(|home| local_models::lm_studio_models(&home));
+    let own = data.join("local-models");
+    [Some(own), saved.folder.clone(), studio].into_iter().flatten().collect()
+}
+
+/// A model for `file`, with the settings LM Studio keeps for it or, without any, the ones that suit it and this PC. True when
+/// they came from LM Studio.
+fn made(file: &Path, header: &gguf::Header) -> (LocalModel, bool) {
+    let model = LocalModel::suited(file, format!("local-{}", &Uuid::new_v4().simple().to_string()[..12]), header, &this_pc());
+    let bare = LocalModel::of(file, model.id.clone());
+    match home().map(|home| local_models::imported(bare, &home, header.context)) {
+        Some((kept, true)) => (kept, true),
+        _ => (model, false),
+    }
+}
+
+/// Puts a model on the list.
+fn join(saved: &mut LocalModels, model: LocalModel) -> Result<(), &'static str> {
+    if saved.models.iter().any(|m| real(&m.file) == real(&model.file)) {
+        return Err("error.localModel.already");
+    }
+    if saved.models.len() >= local_models::MAX_MODELS {
+        return Err("error.localModel.full");
+    }
+    saved.hidden.retain(|file| *file != model.file);
+    saved.models.push(model);
+    Ok(())
+}
+
 impl Core {
     /// Whether a conversation other than `except` has the model answering or summing it up.
     fn local_busy(&self, except: Option<&str>) -> bool {
@@ -185,8 +274,10 @@ impl Core {
     pub(super) fn serve(&mut self, conv: &str, model: Option<&str>) -> Result<LocalRun, String> {
         let saved = self.store.local_models().map_err(|fault| fault.key().to_string())?;
         let model = saved.models.iter().find(|m| Some(m.id.as_str()) == model).ok_or(GONE)?.clone().checked()?;
-        let home = crate::project_settings::home().ok_or("error.localModel.engine")?;
-        let runner = local_models::runner(saved.engine.as_deref(), &home).ok_or("error.localModel.engine")?;
+        if self.local_trial.is_some() {
+            return Err("error.localModel.testing".into());
+        }
+        let runner = self.local_runner(&saved)?;
         if let Some(served) = self.local.as_ref().filter(|s| s.program == runner.program && s.model.arguments(0) == model.arguments(0)) {
             return Ok(LocalRun { port: served.port, context: served.model.context, name: served.model.name.clone() });
         }
@@ -194,6 +285,15 @@ impl Core {
         if self.local.is_some() && self.local_busy(Some(conv)) {
             return Err("error.localModel.busy".into());
         }
+        self.start_local(model, runner)
+    }
+
+    fn local_runner(&self, saved: &LocalModels) -> Result<Runner, &'static str> {
+        local_models::runner(saved.engine.as_deref(), &self.opts.data_dir, home().as_deref()).ok_or("error.localModel.engine")
+    }
+
+    /// Starts the server on `model`, in place of the one that runs.
+    fn start_local(&mut self, model: LocalModel, runner: Runner) -> Result<LocalRun, String> {
         self.stop_local();
         let port = free_port().map_err(|_| "error.localModel.start")?;
         let key = Uuid::new_v4().simple().to_string();
@@ -272,6 +372,17 @@ impl Core {
         Ok(run)
     }
 
+    fn change_local_models(&mut self, change: impl FnOnce(&mut LocalModels) -> Result<(), &'static str>) -> Result<(), String> {
+        let mut saved = self.store.local_models().map_err(|fault| fault.key().to_string())?;
+        change(&mut saved)?;
+        self.store.save_local_models(&saved).map_err(|fault| fault.key().to_string())?;
+        // The first model makes the choice appear in the picker, the last one takes it away.
+        let clis = self.opts.clis.clone();
+        self.replace_clis(clis);
+        self.list_changed();
+        Ok(())
+    }
+
     fn local_said(&mut self, number: u64, (state, progress, speed): (LocalState, Option<f32>, Option<f32>)) {
         let Some(served) = self.local.as_mut().filter(|s| s.number == number) else { return };
         if !matches!(state, LocalState::Loading | LocalState::Off) && !std::mem::replace(&mut served.loaded, true) {
@@ -339,11 +450,16 @@ impl Core {
             drop(served);
             (self.emit)(AppEvent::LocalModel { status });
             // Their agents only know the address that just closed; the next message starts them on the new one.
-            let idle = self.live.iter().filter(|(id, l)| l.vendor == Vendor::Local && l.turn.is_none() && !self.compacting(id));
-            for id in idle.map(|(id, _)| id.clone()).collect::<Vec<_>>() {
-                if let Some(l) = self.retire(&id) {
-                    l.session.retire();
-                }
+            self.retire_idle_local();
+        }
+    }
+
+    /// Ends the agents that wait for the person. The next message goes through `serve` again.
+    fn retire_idle_local(&mut self) {
+        let idle = self.live.iter().filter(|(id, l)| l.vendor == Vendor::Local && l.turn.is_none() && !self.compacting(id));
+        for id in idle.map(|(id, _)| id.clone()).collect::<Vec<_>>() {
+            if let Some(l) = self.retire(&id) {
+                l.session.retire();
             }
         }
     }
@@ -380,25 +496,69 @@ impl Core {
 }
 
 impl Engine {
-    /// What Settings shows. Reads folder names and small files, outside the engine's lock.
+    /// What Settings shows. Reads folder names, the first bytes of each model and small files, outside the engine's lock.
     pub fn local_models(&self) -> Result<LocalModelsView, String> {
-        let (saved, driver, status) = self.with(|c| {
-            let status = c.local.as_ref().map(|s| s.status.clone()).or_else(|| c.local_failed.clone());
-            (c.store.local_models(), c.opts.clis.contains_key(&Vendor::Local.driver()), status)
-        });
+        let (saved, data) = self.with(|c| (c.store.local_models(), c.opts.data_dir.clone()));
         let saved = saved.map_err(|fault| fault.key().to_string())?;
-        let home = crate::project_settings::home();
-        // A library entry may be a link to the file the person added from its own folder.
-        let real = |file: &Path| file.canonicalize().unwrap_or_else(|_| file.into());
         let known: Vec<PathBuf> = saved.models.iter().map(|m| real(&m.file)).collect();
-        let found = home.as_deref().map(local_models::found).unwrap_or_default();
-        Ok(LocalModelsView {
-            found: found.into_iter().filter(|file| !known.contains(&real(file))).collect(),
-            engine: home.as_deref().and_then(|home| local_models::runner(saved.engine.as_deref(), home)).map(|r| r.program),
+        let about = saved.models.iter().filter_map(|model| {
+            let size = std::fs::metadata(&model.file).ok()?.len();
+            let parts = local_models::files_of(&model.file);
+            let rest = parts.iter().skip(1).filter_map(|part| std::fs::metadata(part).ok()).map(|part| part.len()).sum::<u64>();
+            let header = gguf::of(&model.file).unwrap_or_default();
+            Some((model.id.clone(), LocalAbout { size: size + rest, context: header.context, experts: header.experts }))
+        });
+        let about = about.collect();
+        let found = local_models::found(&roots(&saved, &data)).into_iter().chain(saved.hidden.iter().filter(|f| f.is_file()).cloned());
+        let mut off: Vec<PathBuf> = vec![];
+        for file in found {
+            // A file that cannot lead a conversation is only shown when the person took it off, never as something missing.
+            if !known.contains(&real(&file)) && !off.contains(&file) && gguf::of(&file).is_ok_and(|header| header.answers()) {
+                off.push(file);
+            }
+        }
+        let engine = local_models::runner(saved.engine.as_deref(), &data, home().as_deref()).map(|r| r.program);
+        let own = pc::own_engine(&data);
+        let own_engine = pc::engine_files(&data, &this_pc()).map(|(_, files)| OwnEngine {
+            size: files.iter().map(|file| file.size).sum(),
+            here: own.is_some(),
+            old: own.as_ref().is_some_and(|(_, current)| !current),
+            used: own.as_ref().is_some_and(|(runner, _)| Some(&runner.program) == engine.as_ref()),
+        });
+        Ok(self.with(|c| LocalModelsView {
+            about,
+            found: off,
+            engine,
+            own_engine,
+            folder: folder_of(&saved, &data),
+            downloads: saved.downloads.iter().map(|download| c.local_fetches.status(download)).collect(),
             chosen: saved.engine,
             models: saved.models,
-            driver,
-            status,
+            driver: c.opts.clis.contains_key(&Vendor::Local.driver()),
+            status: c.local.as_ref().map(|s| s.status.clone()).or_else(|| c.local_failed.clone()),
+            testing: c.local_trial.as_ref().map(|(_, id)| id.clone()),
+        }))
+    }
+
+    /// Puts on the list every model found on this PC that is not on it, unless the person took it off. The app calls it when it
+    /// opens and when Settings shows the page.
+    pub fn find_local_models(&self) -> Result<(), String> {
+        let (saved, data) = self.with(|c| (c.store.local_models(), c.opts.data_dir.clone()));
+        let saved = saved.map_err(|fault| fault.key().to_string())?;
+        let known: Vec<PathBuf> = saved.models.iter().map(|m| &m.file).chain(&saved.hidden).map(|file| real(file)).collect();
+        let new: Vec<LocalModel> = local_models::found(&roots(&saved, &data))
+            .iter()
+            .filter(|file| !known.contains(&real(file)))
+            .filter_map(|file| Some((file, gguf::of(file).ok().filter(gguf::Header::answers)?)))
+            .filter_map(|(file, header)| made(file, &header).0.checked().ok())
+            .collect();
+        if new.is_empty() || saved.models.len() >= local_models::MAX_MODELS {
+            return Ok(());
+        }
+        self.change_local_models(move |saved| {
+            // Two folders may hold the same file, and a full list takes no more: neither is the person's mistake.
+            new.into_iter().for_each(|model| _ = join(saved, model));
+            Ok(())
         })
     }
 
@@ -407,31 +567,21 @@ impl Engine {
         if !local_models::is_model(file) {
             return Err("error.localModel.file".into());
         }
-        let model = LocalModel::of(file, format!("local-{}", &Uuid::new_v4().simple().to_string()[..12]));
-        let (model, imported) = match crate::project_settings::home() {
-            Some(home) => local_models::imported(model, &home),
-            None => (model, false),
-        };
+        // The engine has the last word on a file Faber cannot read: its start says what is wrong with it.
+        let (model, imported) = made(file, &gguf::of(file).unwrap_or_default());
         let model = model.checked()?;
         let added = model.clone();
-        self.change_local_models(move |saved| {
-            if saved.models.len() >= local_models::MAX_MODELS {
-                return Err("error.localModel.full");
-            }
-            if saved.models.iter().any(|m| m.file == added.file) {
-                return Err("error.localModel.already");
-            }
-            saved.models.push(added);
-            Ok(())
-        })?;
+        self.change_local_models(move |saved| join(saved, added))?;
         Ok(LocalAdded { model, imported })
     }
 
-    /// Saves one model's settings. A running server keeps the ones it started with until the next message.
+    /// Saves one model's settings. A running server keeps the ones it started with until the next message. What the test
+    /// measured leaves with the settings it measured.
     pub fn save_local_model(&self, model: LocalModel) -> Result<(), String> {
-        let model = model.checked()?;
+        let mut model = model.checked()?;
         self.change_local_models(move |saved| {
             let kept = saved.models.iter_mut().find(|m| m.id == model.id).ok_or(GONE)?;
+            model.measured = kept.measured.filter(|_| kept.arguments(0) == model.arguments(0));
             *kept = model;
             Ok(())
         })
@@ -444,7 +594,10 @@ impl Engine {
         }
         let id = id.to_string();
         self.change_local_models(move |saved| {
-            saved.models.retain(|m| m.id != id);
+            if let Some(at) = saved.models.iter().position(|m| m.id == id) {
+                let file = saved.models.remove(at).file;
+                saved.hidden.push(file);
+            }
             Ok(())
         })
     }
@@ -460,10 +613,10 @@ impl Engine {
         })
     }
 
-    /// Gives the model's memory back now, unless it is answering.
+    /// Gives the model's memory back now, unless it is answering. A test under way ends without a result.
     pub fn stop_local_model(&self) -> Result<(), String> {
         self.with(|c| {
-            if c.local_busy(None) {
+            if c.local_trial.take().is_none() && c.local_busy(None) {
                 return Err("error.localModel.busy".into());
             }
             c.stop_local();
@@ -472,21 +625,12 @@ impl Engine {
     }
 
     fn change_local_models(&self, change: impl FnOnce(&mut LocalModels) -> Result<(), &'static str>) -> Result<(), String> {
-        self.with(|c| {
-            let mut saved = c.store.local_models().map_err(|fault| fault.key().to_string())?;
-            change(&mut saved)?;
-            c.store.save_local_models(&saved).map_err(|fault| fault.key().to_string())?;
-            // The first model makes the choice appear in the picker, the last one takes it away.
-            let clis = c.opts.clis.clone();
-            c.replace_clis(clis);
-            c.list_changed();
-            Ok(())
-        })
+        self.with(|c| c.change_local_models(change))
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::answer::tests::{engine as plain, seed};
     use super::super::kits::tests::fake;
     use super::*;
@@ -495,15 +639,15 @@ mod tests {
     type Environment = BTreeMap<String, Option<String>>;
 
     /// One start of the engine: its arguments, what its environment got, and the log it writes.
-    struct Start {
+    pub(super) struct Start {
         args: Vec<String>,
         env: Environment,
-        log: tokio::io::DuplexStream,
+        pub(super) log: tokio::io::DuplexStream,
     }
 
     #[derive(Clone, Default)]
-    struct Starts {
-        engines: Arc<Mutex<Vec<Start>>>,
+    pub(super) struct Starts {
+        pub(super) engines: Arc<Mutex<Vec<Start>>>,
         /// The environment of each agent started.
         agents: Arc<Mutex<Vec<Environment>>>,
         /// Which of them ended, by their order; one may be told to end more than once.
@@ -511,10 +655,10 @@ mod tests {
     }
 
     impl Starts {
-        fn count(&self) -> usize {
+        pub(super) fn count(&self) -> usize {
             self.engines.lock().unwrap().len()
         }
-        fn ended(&self) -> usize {
+        pub(super) fn ended(&self) -> usize {
             self.ended.lock().unwrap().len()
         }
     }
@@ -525,7 +669,7 @@ mod tests {
     }
 
     /// Answers an engine start by itself and hands every other program to `agents`.
-    fn spawner_of(starts: &Starts, agents: Spawner) -> Spawner {
+    pub(super) fn spawner_of(starts: &Starts, agents: Spawner) -> Spawner {
         let starts = starts.clone();
         Arc::new(move |bin, args, cwd| {
             let env = environment_of(bin, args, cwd);
@@ -553,7 +697,7 @@ mod tests {
     }
 
     /// An engine with Claude Code connected, one model added and the program that runs it chosen.
-    fn with_model(dir: &crate::workspace::TestRoot, starts: &Starts) -> (Engine, Arc<Mutex<Vec<AppEvent>>>, LocalModel) {
+    pub(super) fn with_model(dir: &crate::workspace::TestRoot, starts: &Starts) -> (Engine, Arc<Mutex<Vec<AppEvent>>>, LocalModel) {
         let (engine, events) = plain(dir);
         let refuse: Spawner = Arc::new(|_, _, _| Err(std::io::Error::other("no agent in this test")));
         engine.with(|c| {
@@ -574,7 +718,7 @@ mod tests {
     }
 
     /// A conversation whose reply on this PC is under way.
-    fn answering(engine: &Engine) -> (String, Arc<AtomicUsize>) {
+    pub(super) fn answering(engine: &Engine) -> (String, Arc<AtomicUsize>) {
         let closed = Arc::new(AtomicUsize::new(0));
         let seen = closed.clone();
         let session = Session::from_fn(move |command| {
@@ -590,7 +734,7 @@ mod tests {
         (id, closed)
     }
 
-    async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    pub(super) async fn until(what: &str, mut done: impl FnMut() -> bool) {
         tokio::time::timeout(Duration::from_secs(5), async {
             while !done() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -638,6 +782,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_model_found_here_joins_the_list_by_itself_and_one_taken_off_stays_off() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _, _) = with_model(&dir, &Starts::default());
+        let folder = engine.with(|c| c.opts.data_dir.join("local-models/maker/Big-GGUF"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let header = |fields: &[(&str, &str)]| gguf::sample(&[&[("general.architecture", "big")], fields].concat(), &[]);
+        let large = header(&[("big.context_length", "1048576"), ("big.expert_count", "64"), ("big.nextn_predict_layers", "1")]);
+        std::fs::write(folder.join("Big-Q4_K_S-00001-of-00002.gguf"), &large).unwrap();
+        std::fs::write(folder.join("Big-Q4_K_S-00002-of-00002.gguf"), [0; 1000]).unwrap();
+        std::fs::write(folder.join("words-to-numbers.gguf"), header(&[("big.pooling_type", "1")])).unwrap();
+        std::fs::write(folder.join("half-copied.gguf"), "GG").unwrap();
+
+        engine.find_local_models().unwrap();
+        engine.find_local_models().unwrap();
+        let view = engine.local_models().unwrap();
+        assert_eq!(view.models.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["first", "Big"]);
+        let model = view.models[1].clone();
+        assert_eq!((model.context, model.draft), (65_536, Some(3)));
+        let about = LocalAbout { size: large.len() as u64 + 1000, context: Some(1_048_576), experts: true };
+        assert_eq!((view.about.get(&model.id), view.found.len()), (Some(&about), 0));
+
+        engine.remove_local_model(&model.id).unwrap();
+        engine.find_local_models().unwrap();
+        let view = engine.local_models().unwrap();
+        assert_eq!((view.models.len(), view.found.as_slice()), (1, std::slice::from_ref(&model.file)));
+        engine.add_local_model(&model.file).unwrap();
+        assert!(engine.local_models().unwrap().found.is_empty());
+        engine.shutdown();
+    }
+
+    #[tokio::test]
     async fn one_server_runs_at_a_time_and_a_changed_setting_starts_it_again() {
         let dir = crate::workspace::TestRoot::new();
         let starts = Starts::default();
@@ -659,8 +834,8 @@ mod tests {
 
         engine.save_local_model(LocalModel { name: "Another name".into(), ..model.clone() }).unwrap();
         assert_eq!(serve("a", &model.id), Ok(run), "a new name reads nothing again");
-        engine.save_local_model(LocalModel { context: 32_768, ..model.clone() }).unwrap();
-        assert_eq!(serve("a", &model.id).unwrap().context, 32_768);
+        engine.save_local_model(LocalModel { context: 16_384, ..model.clone() }).unwrap();
+        assert_eq!(serve("a", &model.id).unwrap().context, 16_384);
         assert_eq!((starts.count(), starts.ended()), (2, 1), "the old one ended first");
 
         // A reply under way in another conversation keeps the memory it is using.

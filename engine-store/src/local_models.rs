@@ -1,11 +1,16 @@
-//! Models that run on the person's own PC: the files they added, how each one runs, and how `llama-server` is started on one.
-//! Faber never ships or downloads the engine: it uses the one the person points at, or the one LM Studio already installed.
-//! Settings LM Studio kept for a model are read once, when the model is added, and never written back.
+//! Models that run on the person's own PC: the files found here, how each one runs, and how `llama-server` is started on one.
+//! Faber never ships the engine: it uses the one the person points at, the one they asked it to bring from its source (`pc`), or
+//! the one LM Studio already installed. Settings LM Studio kept for a model are read once, when the model joins the list, and
+//! never written back.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+pub mod gguf;
+pub mod hub;
+pub mod pc;
 
 pub const FILE: &str = "local-models.json";
 pub const MAX_MODELS: usize = 30;
@@ -56,6 +61,8 @@ pub struct LocalModel {
     pub gpu_layers: Option<u32>,
     /// Layers whose experts stay on the processor (mixture-of-experts models).
     pub cpu_experts: Option<u32>,
+    /// All the experts stay in normal memory and the card keeps the ones in use, as many as fit.
+    pub expert_cache: bool,
     pub threads: Option<u32>,
     pub batch: Option<u32>,
     pub cache_k: Option<String>,
@@ -70,6 +77,24 @@ pub struct LocalModel {
     pub repeat_penalty: Option<f32>,
     /// Anything else the engine takes, written as on its own command line.
     pub extra: String,
+    /// What the test on this PC measured with these very settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub measured: Option<Measured>,
+}
+
+/// How a model did in the test: tokens a second, and whether it used a tool the way an agent has to.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Measured {
+    pub read: f32,
+    pub write: f32,
+    pub tools: bool,
+}
+
+impl Measured {
+    /// Seconds one step of an agent takes: it reads what a tool answered and writes a few lines.
+    pub fn step(&self) -> f32 {
+        2000.0 / self.read.max(0.01) + 500.0 / self.write.max(0.01)
+    }
 }
 
 impl Default for LocalModel {
@@ -84,6 +109,7 @@ impl Default for LocalModel {
             idle_minutes: 10,
             gpu_layers: None,
             cpu_experts: None,
+            expert_cache: false,
             threads: None,
             batch: None,
             cache_k: None,
@@ -96,6 +122,7 @@ impl Default for LocalModel {
             min_p: None,
             repeat_penalty: None,
             extra: String::new(),
+            measured: None,
         }
     }
 }
@@ -107,6 +134,52 @@ pub struct LocalModels {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<PathBuf>,
     pub models: Vec<LocalModel>,
+    /// Files the person took off the list: found again, they stay off.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden: Vec<PathBuf>,
+    /// Where the models the person downloads go, when they chose a folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
+    /// What is still coming, in the order it was asked for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub downloads: Vec<Download>,
+}
+
+/// One download: a model, or the engine itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Download {
+    pub id: String,
+    pub name: String,
+    pub engine: bool,
+    /// Where its files go.
+    pub folder: PathBuf,
+    pub files: Vec<hub::RemoteFile>,
+}
+
+impl Download {
+    pub fn size(&self) -> u64 {
+        self.files.iter().map(|file| file.size).sum()
+    }
+
+    /// Where a file ends up. A path that would leave the folder has no place.
+    pub fn place(&self, file: &hub::RemoteFile) -> Option<PathBuf> {
+        crate::install::sanitize_archive_path(Path::new(&file.path)).ok().map(|path| self.folder.join(path))
+    }
+
+    /// Where it waits until all of them are here and checked. Its digest is in the name: when the site changes a file, the new
+    /// one never goes on from the old one's bytes, which may be a link to a model the person has.
+    pub fn part(&self, file: &hub::RemoteFile) -> Option<PathBuf> {
+        let mut name = self.place(file)?.into_os_string();
+        let digest: String = file.sha256.chars().filter(char::is_ascii_hexdigit).take(8).collect();
+        name.push(format!(".{digest}.part"));
+        Some(name.into())
+    }
+
+    /// The bytes already on the disk.
+    pub fn arrived(&self) -> u64 {
+        let length = |path: Option<PathBuf>| path.and_then(|path| std::fs::metadata(path).ok()).map(|meta| meta.len());
+        self.files.iter().map(|file| length(self.place(file)).or_else(|| length(self.part(file))).unwrap_or(0).min(file.size)).sum()
+    }
 }
 
 /// The program that runs a model, and the folders its libraries sit in.
@@ -120,6 +193,20 @@ impl LocalModel {
     /// A new entry for `file`, named after it.
     pub fn of(file: &Path, id: String) -> LocalModel {
         LocalModel { id, name: shown_name(file), file: file.into(), ..Default::default() }
+    }
+
+    /// `file` with the settings that suit it and this PC: a context an agent can work in, half the memory for it, and the guesses
+    /// a model made for them can do.
+    pub fn suited(file: &Path, id: String, header: &gguf::Header, pc: &pc::Pc) -> LocalModel {
+        // Outside a mixture of experts the conversation and the model share the card alone.
+        let context = if header.experts || pc.graphics >= 15_000 { DEFAULT_CONTEXT } else { DEFAULT_CONTEXT / 2 };
+        LocalModel {
+            context: context.min(header.context.unwrap_or(context)).max(MIN_CONTEXT),
+            cache_k: Some("q8_0".into()),
+            cache_v: Some("q8_0".into()),
+            draft: header.drafts.then_some(3),
+            ..LocalModel::of(file, id)
+        }
     }
 
     /// The error key of the first value the engine would refuse or that would leave the agent without room.
@@ -173,7 +260,7 @@ impl LocalModel {
         set("--reasoning-budget", number(self.thinking));
         set("--sleep-idle-seconds", (self.idle_minutes > 0).then(|| (self.idle_minutes * 60).to_string()));
         set("--gpu-layers", number(self.gpu_layers));
-        set("--n-cpu-moe", number(self.cpu_experts));
+        set("--n-cpu-moe", number(self.cpu_experts.filter(|_| !self.expert_cache)));
         set("--threads", number(self.threads));
         set("--batch-size", number(self.batch));
         set("--ubatch-size", number(self.batch));
@@ -189,6 +276,9 @@ impl LocalModel {
         set("--top-k", number(self.top_k));
         set("--min-p", share(self.min_p));
         set("--repeat-penalty", share(self.repeat_penalty));
+        if self.expert_cache {
+            args.extend(["--cpu-moe", "--moe-cache-fit"].map(String::from));
+        }
         if self.parallel > 1 {
             // Without it each conversation gets a fraction of the context instead of sharing the whole.
             args.push("--kv-unified".into());
@@ -285,7 +375,7 @@ pub fn agent_environment(model: &LocalModel, port: u16, key: &str, direct: Optio
 /// A file `llama-server` can open: GGUF, the first part when the model is split, and not the add-on that only reads pictures.
 pub fn is_model(file: &Path) -> bool {
     let name = file.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    name.ends_with(".gguf") && !name.starts_with("mmproj") && part_of(&name).is_none_or(|part| part == 1) && file.is_file()
+    name.ends_with(".gguf") && !name.starts_with("mmproj") && parts_of(&name).is_none_or(|(part, _)| part == 1) && file.is_file()
 }
 
 /// Whether the person pointed at the engine itself.
@@ -293,18 +383,26 @@ pub fn is_engine(program: &Path) -> bool {
     program.is_file() && program.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(SERVER))
 }
 
-/// Which part of a split model a file name is: 2 for `x-00002-of-00003.gguf`.
-fn part_of(name: &str) -> Option<u32> {
+/// Which part of a split model a file name is, and of how many: 2 and 3 for `x-00002-of-00003.gguf`.
+fn parts_of(name: &str) -> Option<(u32, u32)> {
     let (rest, total) = name.strip_suffix(".gguf")?.rsplit_once("-of-")?;
-    let digits = |s: &str| s.len() == 5 && s.bytes().all(|b| b.is_ascii_digit());
-    let part = rest.rsplit_once('-')?.1;
-    (digits(total) && digits(part)).then(|| part.parse().ok()).flatten()
+    let number = |s: &str| if s.len() == 5 && s.bytes().all(|b| b.is_ascii_digit()) { s.parse().ok() } else { None };
+    Some((number(rest.rsplit_once('-')?.1)?, number(total)?))
+}
+
+/// The files of a model on this disk: itself, and the parts beside its first one.
+pub fn files_of(first: &Path) -> Vec<PathBuf> {
+    let name = first.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let Some((1, total)) = parts_of(&name.to_lowercase()) else { return vec![first.into()] };
+    let stem = &name[..name.len() - "00001-of-00002.gguf".len()];
+    let ending = &name[name.len() - "-of-00002.gguf".len()..];
+    (1..=total).map(|part| first.with_file_name(format!("{stem}{part:05}{ending}"))).collect()
 }
 
 /// The file's name without its extension, its part numbers and how it was compressed.
 fn shown_name(file: &Path) -> String {
     let name = file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let whole = match part_of(&format!("{}.gguf", name.to_lowercase())) {
+    let whole = match parts_of(&format!("{}.gguf", name.to_lowercase())) {
         Some(_) => &name[..name.len() - "-00001-of-00002".len()],
         None => &name,
     };
@@ -321,31 +419,46 @@ fn lm_studio(home: &Path) -> [PathBuf; 2] {
     [root.join("apps").join("bionic").join(".internal"), root.join(".internal")]
 }
 
-/// The models LM Studio downloaded, one path per model.
-pub fn found(home: &Path) -> Vec<PathBuf> {
-    let folders = |dir: &Path| {
-        let mut list: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
-        list.sort();
-        list
-    };
-    let models = home.join(".lmstudio").join("models");
-    folders(&models)
-        .iter()
-        .flat_map(|publisher| folders(publisher))
-        .flat_map(|repository| folders(&repository))
-        .filter(|file| is_model(file))
-        .take(MAX_MODELS)
-        .collect()
+/// Where LM Studio keeps the models it downloaded.
+pub fn lm_studio_models(home: &Path) -> PathBuf {
+    home.join(".lmstudio").join("models")
 }
 
-/// `llama-server` on this PC: the person's choice, else the newest one LM Studio installed (its NVIDIA build first), else
-/// none. Only names and folders are read; nothing runs.
-pub fn runner(chosen: Option<&Path>, home: &Path) -> Option<Runner> {
+/// The models under these folders, one path per model. A folder that holds a whole disk is only looked at in part.
+pub fn found(roots: &[PathBuf]) -> Vec<PathBuf> {
+    model_files(roots).into_iter().filter(|file| is_model(file)).take(MAX_MODELS * 2).collect()
+}
+
+/// Every `.gguf` under these folders, the parts of a split model too.
+pub fn model_files(roots: &[PathBuf]) -> Vec<PathBuf> {
+    fn look(dir: &Path, deep: u8, left: &mut usize, out: &mut Vec<PathBuf>) {
+        let mut list: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().take(*left).map(|e| e.path()).collect();
+        *left -= list.len();
+        list.sort();
+        for path in list {
+            if path.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("gguf")) {
+                out.push(path);
+            } else if deep > 0 && path.is_dir() {
+                look(&path, deep - 1, left, out);
+            }
+        }
+    }
+    let (mut left, mut out) = (5_000, vec![]);
+    roots.iter().for_each(|root| look(root, 4, &mut left, &mut out));
+    out
+}
+
+/// `llama-server` on this PC: the person's choice, else the one Faber brought, else the newest one LM Studio installed (its
+/// NVIDIA build first), else none. Only names and folders are read; nothing runs.
+pub fn runner(chosen: Option<&Path>, data: &Path, home: Option<&Path>) -> Option<Runner> {
     if let Some(program) = chosen {
         let folder = program.parent()?.to_path_buf();
         return is_engine(program).then(|| Runner { program: program.into(), libraries: libraries(&folder) });
     }
-    let backends = home.join(".lmstudio").join("extensions").join("backends");
+    if let Some((own, _)) = pc::own_engine(data) {
+        return Some(own);
+    }
+    let backends = home?.join(".lmstudio").join("extensions").join("backends");
     let mut best: Option<((u8, Vec<u32>), PathBuf)> = None;
     for folder in std::fs::read_dir(&backends).into_iter().flatten().flatten().map(|e| e.path()) {
         let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -384,8 +497,9 @@ fn libraries(folder: &Path) -> Vec<PathBuf> {
 }
 
 /// `model` with what LM Studio keeps for the same file. Its settings file sits at the model's own place in its library
-/// (`publisher/repository/file.gguf.json`), so a model kept in another folder is matched by those three names.
-pub fn imported(mut model: LocalModel, home: &Path) -> (LocalModel, bool) {
+/// (`publisher/repository/file.gguf.json`), so a model kept in another folder is matched by those three names. The context never
+/// goes past `most`, what the model was made for: the engine would hold less than the agent counts on.
+pub fn imported(mut model: LocalModel, home: &Path, most: Option<u32>) -> (LocalModel, bool) {
     let Some(name) = model.file.file_name().map(|n| n.to_string_lossy().into_owned()) else { return (model, false) };
     let above: Vec<String> =
         model.file.ancestors().skip(1).filter_map(|d| d.file_name()).map(|d| d.to_string_lossy().into_owned()).collect();
@@ -408,6 +522,7 @@ pub fn imported(mut model: LocalModel, home: &Path) -> (LocalModel, bool) {
                     }
                 }
             }
+            model.context = model.context.min(most.unwrap_or(MAX_CONTEXT)).max(MIN_CONTEXT);
             return (model, true);
         }
     }
@@ -488,7 +603,9 @@ mod tests {
         let saved = internal.join("user-concrete-model-default-config/maker/Big-abliterated-GGUF/Big-UD-Q4_K_S-00001-of-00002.gguf.json");
         write(&saved, &kept.to_string());
 
-        let (model, came) = imported(LocalModel::of(&file, "one".into()), home.path());
+        let with = |most| imported(LocalModel::of(&file, "one".into()), home.path(), most);
+        assert_eq!(with(Some(40_960)).0.context, 40_960, "the model was made for less");
+        let (model, came) = with(Some(1_048_576));
         assert!(came);
         assert_eq!(model.name, "Big abliterated");
         let model = model.checked().unwrap();
@@ -535,8 +652,12 @@ mod tests {
         for name in ["a-00001-of-00002.gguf", "a-00002-of-00002.gguf", "mmproj-F16.gguf", "b-Q8_0.gguf", "readme.md"] {
             write(&folder.join(name), "");
         }
-        let names: Vec<String> = found(home.path()).iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(names, ["a-00001-of-00002.gguf", "b-Q8_0.gguf"]);
+        write(&folder.join("deeper/Q4/c-Q4_0.gguf"), "");
+        let found = found(&[lm_studio_models(home.path())]);
+        let names: Vec<String> = found.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["a-00001-of-00002.gguf", "b-Q8_0.gguf", "c-Q4_0.gguf"]);
+        assert_eq!(files_of(&found[0]), [folder.join("a-00001-of-00002.gguf"), folder.join("a-00002-of-00002.gguf")]);
+        assert_eq!(files_of(&found[1]), [folder.join("b-Q8_0.gguf")]);
     }
 
     #[test]
@@ -553,12 +674,33 @@ mod tests {
         let newest = backends.join("llama.cpp-win-x86_64-nvidia-cuda13-avx2-2.10.0");
         write(&newest.join("backend-manifest.json"), r#"{"vendor_lib_package_names":["cuda13-v1","../../outside"]}"#);
         std::fs::create_dir_all(backends.join("vendor/cuda13-v1")).unwrap();
-        let found = runner(None, home.path()).unwrap();
+        let data = home.path().join("faber");
+        let runner = |chosen: Option<&Path>| super::runner(chosen, &data, Some(home.path()));
+        let found = runner(None).unwrap();
         assert_eq!(found, Runner { program: newest.join(SERVER), libraries: vec![backends.join("vendor").join("cuda13-v1"), newest] });
-        assert_eq!(runner(Some(&home.path().join("gone.exe")), home.path()), None, "a chosen engine that left is not replaced in silence");
+        assert_eq!(runner(Some(&home.path().join("gone.exe"))), None, "a chosen engine that left is not replaced in silence");
         let other = home.path().join("other.exe");
         write(&other, "");
-        assert_eq!(runner(Some(&other), home.path()), None, "a changed file cannot name another program");
+        assert_eq!(runner(Some(&other)), None, "a changed file cannot name another program");
+        let own = data.join("faber-trust/local-engine/b13489-cuda").join(SERVER);
+        write(&own, "");
+        assert_eq!(runner(None).unwrap().program, own, "the one the person asked Faber for comes first");
+    }
+
+    #[test]
+    fn a_model_gets_settings_that_suit_it_and_the_pc() {
+        let small = pc::Pc { memory: 32_000, graphics: 8_151, cuda: true };
+        let header = |experts, context| gguf::Header { experts, context, drafts: experts, ..Default::default() };
+        let suited = |header: &gguf::Header, pc: &pc::Pc| LocalModel::suited(Path::new("m.gguf"), "one".into(), header, pc);
+        let large = suited(&header(true, Some(1_048_576)), &small);
+        assert_eq!((large.context, large.draft, large.cache_k.as_deref()), (65_536, Some(3), Some("q8_0")));
+        assert_eq!(suited(&header(false, Some(131_072)), &small).context, 32_768, "the card also holds the conversation");
+        assert_eq!(suited(&header(false, Some(131_072)), &pc::Pc { graphics: 16_300, ..small }).context, 65_536);
+        assert_eq!(suited(&header(true, Some(40_960)), &small).context, 40_960, "never past what it was made for");
+
+        let cached = LocalModel { expert_cache: true, cpu_experts: Some(20), ..large }.arguments(1);
+        assert!(cached.windows(2).any(|pair| pair == ["--cpu-moe", "--moe-cache-fit"]));
+        assert_eq!(after(&cached, "--n-cpu-moe"), None, "the two ways of placing the experts exclude each other");
     }
 
     #[test]

@@ -21,6 +21,8 @@ impl Engine {
             // An install the agent was allowed to make is work too, though Stop left nothing in the list.
             if c.installing
                 || c.agent_installs > 0
+                || c.local_trial.is_some()
+                || c.local_fetches.busy()
                 || c.workers_waiting()
                 || !c.running_items().is_empty()
                 || c.convs.values().any(|v| !v.queued.is_empty())

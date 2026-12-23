@@ -846,6 +846,8 @@ pub fn start(options: StartOptions, shell: Arc<dyn Shell>) -> std::io::Result<Ar
     host.engine.detect_claude_flags();
     let settling = host.engine.clone();
     host.runtime.spawn_blocking(move || {
+        // The models on this PC are ready to pick without a visit to Settings. Names of folders and first bytes, once.
+        let _ = settling.find_local_models();
         // Work that went on by itself when Faber last closed goes on again (Keep going), once the accounts have had a
         // moment to be read; the temporary conversations it left go and the reports owed to leaders are queued first.
         settling.settle_start();

@@ -610,6 +610,13 @@ fn F05_fixed_hosts() {
         faber_engine::install::validate_url("https://attacker.example/payload", &["attacker.example".into()]).is_err(),
         "The injectable list must not authorize hosts outside the fixed official allowlist"
     );
+    let model_file = |host: &str| faber_engine::install::validate_url(&format!("https://{host}/maker/model.gguf"), &[]);
+    for host in ["us.aws.cdn.hf.co", "cdn-lfs-eu-1.hf.co", "a.region.of.tomorrow.hf.co"] {
+        assert!(model_file(host).is_ok(), "the model site serves files from {host}");
+    }
+    for host in ["nothf.co", "cdn.hf.co.attacker.example", "hf.com"] {
+        assert!(model_file(host).is_err(), "{host} is somebody else's");
+    }
 }
 
 #[tokio::test]

@@ -1427,10 +1427,47 @@ table! {
     Write Person fn remove_own_mcp_server(h, name: String) -> () {
         tools::remove_own_mcp_server(h, name).await
     }
-    /// The models on this PC: the ones saved with their settings, the files found here, the engine and what it is doing.
+    /// The models on this PC, with their settings and what the test measured, the engine that runs them, what it is doing and
+    /// what is being downloaded. A model file found here joins the list by itself.
     Read Person fn local_models(h) -> faber_engine::engine::LocalModelsView {
         let engine = h.engine.clone();
-        off("error.store.write", move || engine.local_models()).await?
+        off("error.store.write", move || {
+            engine.find_local_models()?;
+            engine.local_models()
+        })
+        .await?
+    }
+    /// Load a model, time it, check that it uses tools, and keep the settings that run it best here. It takes a few minutes.
+    Write Person fn test_local_model(h, id: String) -> faber_engine::engine::LocalTested {
+        h.engine.test_local_model(&id).await
+    }
+    /// Models to download that answer to these words, or the one at this address.
+    Read Person fn search_local_models(h, words: String) -> Vec<faber_engine::local_models::hub::Offer> {
+        h.engine.search_local_models(&words).await
+    }
+    /// The versions of a model to download, with how well each fits this PC.
+    Read Person fn local_model_versions(h, repo: String) -> Vec<faber_engine::local_models::hub::Version> {
+        h.engine.local_model_versions(&repo).await
+    }
+    /// Download one version of a model, and the engine first when this PC has none.
+    Write Person fn download_local_model(h, repo: String, version: String) -> () {
+        h.engine.download_local_model(&repo, &version).await
+    }
+    /// Download the engine that runs the models, or its newer build.
+    Write Person fn install_local_engine(h) -> () {
+        let engine = h.engine.clone();
+        off("error.store.write", move || engine.install_local_engine()).await?
+    }
+    /// Pause a download, go on with it, or give it up with what came of it.
+    Write Person fn local_download(h, id: String, action: faber_engine::engine::DownloadAction) -> () {
+        let engine = h.engine.clone();
+        off("error.store.write", move || engine.local_download(&id, action)).await?
+    }
+    /// Pick the folder downloaded models go to. False when the person picked none.
+    Write Person fn choose_local_folder(h) -> bool [Failure] {
+        let Some(folder) = picked(h.shell.pick_folder().await, "error.folder.notLocal")? else { return Ok(false) };
+        let engine = h.engine.clone();
+        off("error.store.write", move || engine.choose_local_folder(folder)).await?.map(|()| true).map_err(|key| Failure::key(&key))
     }
     /// Add a model file: one already found on this PC, or, without `path`, the one the person picks. Its LM Studio settings come along.
     Write Person fn add_local_model(h, path: Option<String>) -> Option<faber_engine::engine::LocalAdded> [Failure] {
@@ -1467,7 +1504,7 @@ table! {
         let engine = h.engine.clone();
         off("error.store.write", move || engine.choose_local_engine(program)).await?.map(|()| true).map_err(|key| Failure::key(&key))
     }
-    /// Free the memory the model holds now; the next message loads it again.
+    /// Free the memory the model holds now, or stop its test; the next message loads it again.
     Write Person fn stop_local_model(h) -> () {
         h.engine.stop_local_model()
     }
@@ -1745,6 +1782,13 @@ mod revoke_tests {
                 ("remove_local_model", json!({ "id": "x" })),
                 ("choose_local_engine", json!({ "found": true })),
                 ("stop_local_model", json!({})),
+                ("test_local_model", json!({ "id": "x" })),
+                ("search_local_models", json!({ "words": "x" })),
+                ("local_model_versions", json!({ "repo": "a/b" })),
+                ("download_local_model", json!({ "repo": "a/b", "version": "Q4" })),
+                ("install_local_engine", json!({})),
+                ("local_download", json!({ "id": "x", "action": "cancel" })),
+                ("choose_local_folder", json!({})),
             ] {
                 let refused = host.dispatch_as(&caller, command, args).await.unwrap_err();
                 assert_eq!(refused.key, crate::reach::PERSON_ONLY, "{caller:?} {command}");

@@ -1,7 +1,32 @@
-//! One-shot available video-memory reading; callers cache it for the engine's lifetime.
+//! One-shot reading of the graphics cards; callers cache it for the engine's lifetime.
 
-#[cfg(windows)]
+/// One graphics card of this PC.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Card {
+    pub nvidia: bool,
+    /// The driver's own version, without its dots: 62101 for NVIDIA's 621.01. Zero when it is not known.
+    pub driver: u32,
+    pub total_mb: u64,
+    pub free_mb: Option<u64>,
+}
+
+/// The free memory of the NVIDIA card with the least of it: the curated GPU wheels use CUDA, which no other card runs.
 pub fn available_vram_mb() -> Option<u64> {
+    #[cfg(windows)]
+    return cards().iter().filter(|card| card.nvidia).filter_map(|card| card.free_mb).min();
+    #[cfg(not(windows))]
+    return nvidia_free_mb();
+}
+
+/// The cards with memory of their own. Other systems do not say.
+#[cfg(not(windows))]
+pub fn cards() -> Vec<Card> {
+    vec![]
+}
+
+/// The cards with memory of their own.
+#[cfg(windows)]
+pub fn cards() -> Vec<Card> {
     use std::ffi::c_void;
     #[repr(C)]
     struct Guid {
@@ -53,15 +78,16 @@ pub fn available_vram_mb() -> Option<u64> {
     }
     const FACTORY: Guid = Guid { a: 0x770aae78, b: 0xf26f, c: 0x4dba, d: [0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87] };
     const ADAPTER3: Guid = Guid { a: 0x645967a4, b: 0x1392, c: 0x4310, d: [0xa7, 0x98, 0x80, 0x53, 0xce, 0x3e, 0x93, 0xfd] };
+    const DEVICE: Guid = Guid { a: 0x54ec77fa, b: 0x1377, c: 0x44e6, d: [0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c] };
+    let mut found = vec![];
     // SAFETY: documented COM signatures, checked HRESULTs, initialized outputs and RAII references.
     unsafe {
         let mut raw = std::ptr::null_mut();
         if CreateDXGIFactory1(&FACTORY, &mut raw) < 0 || raw.is_null() {
-            return None;
+            return found;
         }
         let factory = Com(raw);
         let enumerate: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 = std::mem::transmute(factory.method(12));
-        let mut best = None;
         for index in 0..32 {
             let mut raw = std::ptr::null_mut();
             if enumerate(factory.0, index, &mut raw) < 0 || raw.is_null() {
@@ -70,30 +96,45 @@ pub fn available_vram_mb() -> Option<u64> {
             let adapter = Com(raw);
             let describe: unsafe extern "system" fn(*mut c_void, *mut Description) -> i32 = std::mem::transmute(adapter.method(10));
             let mut description: Description = std::mem::zeroed();
-            // The curated GPU wheels use CUDA. Integrated, software and other vendors cannot run them.
-            if describe(adapter.0, &mut description) < 0 || description.vendor != 0x10de || description.video == 0 {
+            // The second flag is a card drawn by software.
+            if describe(adapter.0, &mut description) < 0 || description.video == 0 || description.flags & 2 != 0 {
                 continue;
             }
+            let version: unsafe extern "system" fn(*mut c_void, *const Guid, *mut i64) -> i32 = std::mem::transmute(adapter.method(9));
+            let mut driver = 0;
+            let known = version(adapter.0, &DEVICE, &mut driver) >= 0;
+            let mut card = Card {
+                nvidia: description.vendor == 0x10de,
+                driver: if known { nvidia_version(driver as u64) } else { 0 },
+                total_mb: description.video as u64 / (1024 * 1024),
+                free_mb: None,
+            };
             let query: unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32 =
                 std::mem::transmute(adapter.method(0));
             let mut raw = std::ptr::null_mut();
-            if query(adapter.0, &ADAPTER3, &mut raw) < 0 || raw.is_null() {
-                continue;
+            if query(adapter.0, &ADAPTER3, &mut raw) >= 0 && !raw.is_null() {
+                let adapter3 = Com(raw);
+                let memory: unsafe extern "system" fn(*mut c_void, u32, u32, *mut Memory) -> i32 = std::mem::transmute(adapter3.method(14));
+                let mut info = Memory::default();
+                if memory(adapter3.0, 0, 0, &mut info) >= 0 && info.budget > 0 {
+                    card.free_mb = Some(info.budget.saturating_sub(info.used) / (1024 * 1024));
+                }
             }
-            let adapter3 = Com(raw);
-            let memory: unsafe extern "system" fn(*mut c_void, u32, u32, *mut Memory) -> i32 = std::mem::transmute(adapter3.method(14));
-            let mut info = Memory::default();
-            if memory(adapter3.0, 0, 0, &mut info) >= 0 && info.budget > 0 {
-                let free = info.budget.saturating_sub(info.used) / (1024 * 1024);
-                best = Some(best.unwrap_or(free).min(free));
-            }
+            found.push(card);
         }
-        best
+        found
     }
 }
 
+/// NVIDIA's own number for a driver: the last five digits of what Windows calls it (32.0.16.2101 is 621.01).
+#[cfg(any(windows, test))]
+fn nvidia_version(windows: u64) -> u32 {
+    let (third, last) = ((windows >> 16) as u16, windows as u16);
+    u32::from(third % 10) * 10_000 + u32::from(last)
+}
+
 #[cfg(not(windows))]
-pub fn available_vram_mb() -> Option<u64> {
+fn nvidia_free_mb() -> Option<u64> {
     use std::process::{Command, Stdio};
     let program = nvidia_program(std::env::var_os("PATH").as_deref())?;
     let mut child = Command::new(program)
@@ -136,6 +177,12 @@ fn nvidia_program(path: Option<&std::ffi::OsStr>) -> Option<std::path::PathBuf> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_s_name_for_a_driver_gives_nvidia_s_own() {
+        assert_eq!(super::nvidia_version(32 << 48 | 16 << 16 | 2101), 62101);
+        assert_eq!(super::nvidia_version(31 << 48 | 15 << 16 | 8129), 58129);
+    }
+
     #[test]
     fn gpu_program_ignores_relative_path_entries() {
         let temp = tempfile::tempdir().unwrap();

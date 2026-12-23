@@ -1043,6 +1043,7 @@ export interface LocalModel extends LocalChoice {
   thinking?: number | null;
   gpuLayers?: number | null;
   cpuExperts?: number | null;
+  expertCache?: boolean;
   threads?: number | null;
   batch?: number | null;
   cacheK?: string | null;
@@ -1055,7 +1056,10 @@ export interface LocalModel extends LocalChoice {
   minP?: number | null;
   repeatPenalty?: number | null;
   extra: string;
+  measured?: LocalMeasured | null;
 }
+/** What the test measured with a model's settings: tokens a second, and whether it used a tool as an agent has to. */
+export interface LocalMeasured { read: number; write: number; tools: boolean }
 export interface LocalStatus {
   id: string;
   state: 'loading' | 'ready' | 'reading' | 'writing' | 'off' | 'failed';
@@ -1068,13 +1072,37 @@ export interface LocalStatus {
 }
 export interface LocalModelsView {
   models: LocalModel[];
+  /** What each model's file says, by the model's id. */
+  about: Record<string, { size: number; context?: number | null; experts: boolean }>;
   /** Model files on this PC that are not on the list. */
   found: string[];
   chosen?: string | null;
   engine?: string | null;
+  /** The engine Faber can bring; null where it brings none. */
+  ownEngine?: { size: number; here: boolean; old: boolean; used: boolean } | null;
   driver: boolean;
   status?: LocalStatus | null;
+  /** The model being tested now. */
+  testing?: string | null;
+  /** Where downloaded models go. */
+  folder: string;
+  downloads: LocalDownload[];
 }
+export interface LocalDownload {
+  id: string;
+  name: string;
+  engine: boolean;
+  state: 'waiting' | 'running' | 'checking' | 'installing' | 'paused' | 'done' | 'gone';
+  size: number;
+  done: number;
+  /** Bytes a second. */
+  speed: number;
+  /** Why it stopped by itself. */
+  error?: string;
+}
+/** A model on the site, and one version of it. */
+export interface LocalOffer { repo: string; downloads: number; likes: number }
+export interface LocalVersion { name: string; size: number; fit: 'good' | 'tight' | 'no'; best: boolean }
 
 export interface StorageChoice {
   folder: string;
@@ -1402,6 +1430,7 @@ export type AppEvent =
   | { type: 'usage'; vendors: VendorUsage[] }
   | { type: 'settings'; settings: Settings }
   | { type: 'localModel'; status: LocalStatus }
+  | { type: 'localDownload'; download: LocalDownload }
   | { type: 'list' }
   | { type: 'context'; conversationId: string; context?: ContextFill }
   | { type: 'contextParts'; conversationId: string; parts: ContextPart[] }
@@ -1854,6 +1883,14 @@ export const api = {
   /** Picks the engine program, or with `found` goes back to the one found on this PC. */
   chooseLocalEngine: (found: boolean) => invoke<boolean>('choose_local_engine', { found }),
   stopLocalModel: () => invoke<void>('stop_local_model'),
+  /** Loads the model and measures it here; it takes a few minutes. */
+  testLocalModel: (id: string) => invoke<{ model: LocalModel; faster: boolean; smaller: boolean; plain: boolean }>('test_local_model', { id }),
+  searchLocalModels: (words: string) => invoke<LocalOffer[]>('search_local_models', { words }),
+  localModelVersions: (repo: string) => invoke<LocalVersion[]>('local_model_versions', { repo }),
+  downloadLocalModel: (repo: string, version: string) => invoke<void>('download_local_model', { repo, version }),
+  installLocalEngine: () => invoke<void>('install_local_engine'),
+  localDownload: (id: string, action: 'pause' | 'resume' | 'cancel') => invoke<void>('local_download', { id, action }),
+  chooseLocalFolder: () => invoke<boolean>('choose_local_folder'),
   removeOwnMcpServer: (name: string) => invoke<void>('remove_own_mcp_server', { name }),
   updateStatus: () => invoke<UpdateStatus>('update_status'),
   /** The first frame is painted: the shell may show the window (it stays hidden until then). */

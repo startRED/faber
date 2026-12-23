@@ -1,8 +1,8 @@
-import { createComponent, createSignal } from 'solid-js';
+import { batch, createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import { api, type Choice, type LocalModel, type LocalModelsView } from '../../ui/api.ts';
-import { t } from '../../ui/i18n.ts';
-import { localStateLine, localWaitLine, setLocalStatus } from '../../ui/local-model.ts';
+import { api, type Choice, type LocalDownload, type LocalModel, type LocalModelsView } from '../../ui/api.ts';
+import { bytes, t } from '../../ui/i18n.ts';
+import { heardLocalDownload, localStateLine, localVerdict, localWaitLine, setLocalDownloads, setLocalStatus } from '../../ui/local-model.ts';
 import { LocalModelsSection } from '../../ui/LocalModels.tsx';
 import { ModelMenu } from '../../ui/ModelMenu.tsx';
 import { availableChoice, modelOptions, noteLocal, prettyModel, vendorName } from '../../ui/models.ts';
@@ -11,9 +11,11 @@ import { check, deepEqual, equal, ok } from './check.ts';
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 const model = (id: string, name: string): LocalModel => ({ id, name, file: `D:\\models\\${name}.gguf`, context: 65_536, parallel: 2, idleMinutes: 10, thinking: 2048, threads: 8, cacheK: 'q8_0', extra: '' });
 
+const coming: LocalDownload = { id: 'd', name: 'Big Q4_K_M', engine: false, state: 'running', size: 5e9, done: 1e9, speed: 2e7 };
+
 async function page(change: Partial<LocalModelsView> = {}) {
   const before = { ...api };
-  let view: LocalModelsView = { models: [model('local-a', 'Qwen')], found: ['D:\\models\\Other.gguf'], chosen: null, engine: 'C:\\engine\\llama-server.exe', driver: true, status: null, ...change };
+  let view: LocalModelsView = { models: [model('local-a', 'Qwen')], found: ['D:\\models\\Other.gguf'], chosen: null, engine: 'C:\\engine\\llama-server.exe', driver: true, status: null, about: { 'local-a': { size: 5e9, context: 262_144, experts: true } }, ownEngine: { size: 6e8, here: false, old: false, used: false }, folder: 'D:\\models', downloads: [], ...change };
   const saved: LocalModel[] = [];
   const calls: string[] = [];
   let refuse: string | undefined;
@@ -32,6 +34,11 @@ async function page(change: Partial<LocalModelsView> = {}) {
   };
   api.removeLocalModel = async (id) => { calls.push(`remove ${id}`); view = { ...view, models: view.models.filter((m) => m.id !== id) }; };
   api.stopLocalModel = async () => { calls.push('stop'); view = { ...view, status: null }; };
+  api.searchLocalModels = async (words) => { calls.push(`search ${words}`); return [{ repo: 'maker/Big-GGUF', downloads: 1200, likes: 3 }, { repo: 'maker/Small-GGUF', downloads: 90, likes: 1 }]; };
+  api.localModelVersions = async (repo) => { calls.push(`versions ${repo}`); return [{ name: 'Q8_0', size: 9e9, fit: 'no', best: false }, { name: 'Q4_K_M', size: 5e9, fit: 'good', best: true }, { name: 'Q2_K', size: 3e9, fit: 'good', best: false }]; };
+  api.downloadLocalModel = async (repo, version) => { calls.push(`download ${repo} ${version}`); view = { ...view, downloads: [coming] }; };
+  api.localDownload = async (id, action) => { calls.push(`${action} ${id}`); };
+  api.installLocalEngine = async () => { calls.push('engine'); };
   const root = document.createElement('div');
   root.className = 'settings';
   root.dataset.motion = 'none';
@@ -45,10 +52,11 @@ async function page(change: Partial<LocalModelsView> = {}) {
   };
   return {
     root, saved, calls, button,
+    set: (next: Partial<LocalModelsView>) => { view = { ...view, ...next }; },
     refuse: (key?: string) => { refuse = key; },
     field: (name: string) => root.querySelector<HTMLInputElement>(`#local-${name}-local-a`)!,
     write: async (input: HTMLInputElement, value: string) => { input.value = value; input.dispatchEvent(new Event('change', { bubbles: true })); await tick(); },
-    close: () => { dispose(); root.remove(); setLocalStatus(undefined); Object.assign(api, before); },
+    close: () => { dispose(); root.remove(); setLocalStatus(undefined); setLocalDownloads({}); Object.assign(api, before); },
   };
 }
 
@@ -57,6 +65,7 @@ check('local models: a changed field saves the whole model, an emptied one is au
   try {
     equal(view.root.querySelector('.local-form'), null, 'the settings stay closed until asked for');
     view.button(t('local.adjust')).click(); await tick();
+    view.root.querySelector<HTMLButtonElement>('#local-advanced')!.click(); await tick();
     equal(view.field('context').value, '65536');
     await view.write(view.field('context'), '32768');
     deepEqual(view.saved.at(-1), { ...model('local-a', 'Qwen'), context: 32_768 });
@@ -95,16 +104,17 @@ check('local models: a changed field saves the whole model, an emptied one is au
   } finally { view.close(); }
 });
 
-check('local models: a file found here is added with its LM Studio settings and opens; removing leaves the list', async () => {
+check('local models: a file taken off the list comes back with its LM Studio settings; removing leaves the list', async () => {
   const view = await page();
   try {
     view.button(t('local.add')).click(); await tick();
     deepEqual(view.calls, ['add D:\\models\\Other.gguf']);
     ok(view.root.querySelector('[role="status"]')?.textContent?.includes('LM Studio'));
     equal(view.root.querySelectorAll('.local-model[data-model]').length, 2);
-    ok(view.root.querySelector('[data-model="local-b"] .local-form'), 'the new one opens, ready to adjust');
+    equal(view.root.querySelector('.local-form'), null, 'it is ready as it is');
     view.button(t('local.choose')).click(); await tick();
     equal(view.root.querySelector('[role="alert"]'), null, 'choosing no file is no error');
+    view.root.querySelector<HTMLButtonElement>('[data-model="local-b"] [aria-expanded]')!.click(); await tick();
     view.button(t('local.removeDo')).click(); await tick();
     ok(view.calls.includes('remove local-b'));
     equal(view.root.querySelectorAll('.local-model[data-model]').length, 1);
@@ -117,7 +127,7 @@ check('local models: a loaded one can give its memory back, and one that stopped
     ok(view.root.textContent!.includes(t('local.state.writingAt', { n: 22 })));
     view.button(t('local.unload')).click(); await tick();
     deepEqual(view.calls, ['stop']);
-    ok(view.root.textContent!.includes(t('local.state.off')));
+    ok(!view.root.textContent!.includes(t('local.state.writingAt', { n: 22 })));
     setLocalStatus({ id: 'local-a', state: 'failed', detail: 'out of memory' }); await tick();
     equal(view.root.querySelector('.local-log')?.textContent, 'out of memory');
   } finally { view.close(); }
@@ -128,6 +138,103 @@ check('local models: without an engine or the program that drives them the page 
   try {
     ok(view.root.textContent!.includes(t('local.noDriver')));
     ok(view.root.textContent!.includes(t('local.noEngine')));
+    ok(view.root.textContent!.includes(t('local.none')));
+    view.button(t('local.engine.install', { size: bytes(6e8) })).click(); await tick();
+    deepEqual(view.calls, ['engine']);
+  } finally { view.close(); }
+});
+
+check('local models: what matters most is one choice, never past what the model was made for, and the numbers wait under Advanced', async () => {
+  const view = await page({ about: { 'local-a': { size: 5e9, context: 65_536, experts: false } } });
+  try {
+    view.button(t('local.adjust')).click(); await tick();
+    const paces = [...view.root.querySelectorAll('[data-opt="local-pace"] .seg-ctl button')];
+    deepEqual(paces.map((b) => b.textContent), [t('local.pace.faster'), t('local.pace.balanced')]);
+    equal(paces[1]!.getAttribute('aria-pressed'), 'true');
+    (paces[0] as HTMLButtonElement).click(); await tick();
+    deepEqual(view.saved.at(-1), { ...model('local-a', 'Qwen'), context: 32_768 }, 'every other setting stays');
+    equal(view.root.querySelector('#local-advanced')!.getAttribute('aria-expanded'), 'false');
+    equal(view.root.querySelector('[data-opt^="local-expertCache"]'), null, 'only a mixture of experts has them');
+  } finally { view.close(); }
+});
+
+check('local models: the test shows what it is doing, can be stopped, and ends in a verdict', async () => {
+  const view = await page();
+  let end!: (result: Awaited<ReturnType<typeof api.testLocalModel>>) => void;
+  api.testLocalModel = (id) => { view.calls.push(`test ${id}`); return new Promise((resolve) => { end = resolve; }); };
+  try {
+    ok(view.root.textContent!.includes(t('local.untested')));
+    view.button(t('local.test')).click(); await tick();
+    setLocalStatus({ id: 'local-a', state: 'loading' }); await tick();
+    equal(view.root.querySelector('.local-verdict')!.textContent, t('local.testing', { state: t('local.state.loading') }));
+    equal(view.button(t('local.add')).disabled, true, 'one thing at a time');
+    view.button(t('local.testStop')).click(); await tick();
+    deepEqual(view.calls, ['test local-a', 'stop']);
+    const tested = { ...model('local-a', 'Qwen'), measured: { read: 380.6, write: 24.2, tools: true } };
+    view.set({ models: [tested] });
+    end({ model: tested, faster: true, smaller: false, plain: false }); await tick();
+    equal(view.root.querySelector('.local-verdict')!.textContent, t('local.verdict.good', { read: 381, write: 24 }));
+    equal(view.root.querySelector(':scope > .local-models > [role="status"]')?.textContent, t('local.tested.faster', { name: 'Qwen', n: '' }));
+  } finally { view.close(); }
+});
+
+check('local models: a verdict says what a person would feel, and a model that ignores its tools is not called good for work', () => {
+  equal(localVerdict({ read: 50, write: 10, tools: true }).line, t('local.verdict.slow', { read: 50, write: 10 }));
+  const slow = localVerdict({ read: 20, write: 3, tools: true });
+  deepEqual(slow, { line: t('local.verdict.tooSlow', { read: 20, write: 3 }), warn: true });
+  const talker = localVerdict({ read: 900, write: 60, tools: false });
+  ok(talker.warn && talker.line.endsWith(t('local.verdict.noTools')));
+});
+
+check('local models: a search shows the version for this PC first, and its download says how far it is', async () => {
+  const view = await page();
+  try {
+    view.button(t('local.popular')).click(); await tick();
+    deepEqual(view.calls, ['search ']);
+    equal(view.root.querySelectorAll('.local-offer').length, 2);
+    view.root.querySelector<HTMLButtonElement>('[data-offer="maker/Big-GGUF"] .local-offer-head')!.click(); await tick();
+    const shown = () => [...view.root.querySelectorAll<HTMLElement>('.local-version')].map((v) => v.dataset.version);
+    deepEqual(shown(), ['Q4_K_M']);
+    view.button(t('local.otherVersions', { n: 2 })).click(); await tick();
+    deepEqual(shown(), ['Q4_K_M', 'Q8_0', 'Q2_K']);
+    equal(view.root.querySelector<HTMLButtonElement>('[data-version="Q8_0"] .btn')!.disabled, true, 'one that does not fit is not offered');
+    view.root.querySelector<HTMLButtonElement>('[data-version="Q4_K_M"] .btn')!.click(); await tick();
+    equal(view.calls.at(-1), 'download maker/Big-GGUF Q4_K_M');
+
+    const line = () => view.root.querySelector('[data-download="d"]')!.textContent!;
+    ok(line().includes(t('local.get.runningAt', { done: bytes(1e9), size: bytes(5e9), speed: bytes(2e7) })));
+    view.button(t('local.pause')).click(); await tick();
+    equal(view.calls.at(-1), 'pause d');
+    heardLocalDownload({ ...coming, state: 'paused', error: 'error.localModel.network' }); await tick();
+    ok(line().includes(t('error.localModel.network')));
+    view.button(t('local.resume')).click(); await tick();
+    equal(view.calls.at(-1), 'resume d');
+    view.set({ downloads: [], models: [model('local-a', 'Qwen'), model('local-d', 'Big')] });
+    heardLocalDownload({ ...coming, state: 'installing' }); await tick();
+    equal(view.root.querySelectorAll('[data-download="d"] button').length, 0, 'it can no longer be stopped');
+    // The one in line starts in the same moment: neither hides the other.
+    batch(() => { heardLocalDownload({ ...coming, state: 'done', done: 5e9 }); heardLocalDownload({ ...coming, id: 'next', state: 'checking' }); });
+    await tick();
+    equal(view.root.querySelector('[data-download="d"]'), null);
+    ok(view.root.querySelector('[data-model="local-d"]'), 'it is on the list, ready');
+    ok(view.root.textContent!.includes(t('local.arrived', { name: coming.name })));
+  } finally { view.close(); }
+});
+
+check('local models: an answer about a model closed meanwhile never takes the place of the one that is open', async () => {
+  const view = await page();
+  try {
+    const versions = api.localModelVersions;
+    let late: (() => void) | undefined;
+    api.localModelVersions = async (repo) => {
+      if (repo === 'maker/Big-GGUF') await new Promise<void>((resolve) => { late = resolve; });
+      return versions(repo);
+    };
+    view.button(t('local.popular')).click(); await tick();
+    for (const name of ['Big', 'Small']) { view.root.querySelector<HTMLButtonElement>(`[data-offer="maker/${name}-GGUF"] .local-offer-head`)!.click(); await tick(); }
+    ok(view.root.querySelector('[data-offer="maker/Small-GGUF"] .local-version'));
+    late!(); await tick();
+    ok(view.root.querySelector('[data-offer="maker/Small-GGUF"] .local-version'), 'still there');
   } finally { view.close(); }
 });
 

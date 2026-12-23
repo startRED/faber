@@ -9,7 +9,7 @@
 //! The command line's named pipe is made here too, open only to the signed-in user (`pipe.rs`), with the user's language for its words (`locale.rs`).
 
 mod gpu;
-pub use gpu::available_vram_mb;
+pub use gpu::{Card, available_vram_mb, cards};
 
 /// Puts this dedicated worker in macOS's background quality-of-service class until it exits.
 #[cfg(target_os = "macos")]

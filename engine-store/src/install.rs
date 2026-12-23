@@ -30,12 +30,13 @@ const OFFICIAL_HOSTS: &[&str] = &[
     "pypi.nvidia.com",
     "huggingface.co",
     "cdn-lfs.huggingface.co",
-    "cdn-lfs-us-1.hf.co",
-    "us.aws.cdn.hf.co",
-    "cas-bridge.xethub.hf.co",
     "kenney.nl",
     "ftp.osuosl.org",
 ];
+
+/// Hugging Face serves its files from hosts that change by region and over time, and asks for the whole domain to be allowed
+/// (huggingface.co/docs/hub/models-downloading, read 2026-12-23). What comes from it is checked against a digest.
+const MODEL_FILES_DOMAIN: &str = ".hf.co";
 
 /// Antigravity's installer (antigravity.google/cli/install.ps1, read 2026-11-23) asks this host for a manifest per platform.
 const AGY_MANIFEST_HOST: &str = "antigravity-cli-auto-updater-974169037036.us-central1.run.app";
@@ -54,6 +55,7 @@ pub fn validate_url(url: &str, allowed_hosts: &[String]) -> Result<(), String> {
     }
     let host = parsed.host_str().ok_or_else(|| format!("Empty host in URL: {url}"))?;
     let is_official = OFFICIAL_HOSTS.iter().any(|h| h.eq_ignore_ascii_case(host))
+        || host.ends_with(MODEL_FILES_DOMAIN)
         || (host.eq_ignore_ascii_case(AGY_PAYLOAD_HOST) && parsed.path().starts_with(AGY_PAYLOAD_PATH));
     if !is_official {
         return Err(format!("Host '{host}' is not in official hosts list"));
@@ -279,7 +281,7 @@ fn publish_staging_to_destination(staging_dir: &Path, dest_dir: &Path) -> Result
     Ok(())
 }
 
-fn extract_zip(archive: std::fs::File, dest_dir: &Path) -> Result<(), String> {
+pub(crate) fn extract_zip(archive: std::fs::File, dest_dir: &Path) -> Result<(), String> {
     let mut zip = zip::ZipArchive::new(io::BufReader::new(archive)).map_err(|e| format!("Failed to read ZIP archive: {e}"))?;
     for i in 0..zip.len() {
         let mut file = zip.by_index(i).map_err(|e| format!("Failed to read ZIP entry: {e}"))?;
@@ -909,6 +911,11 @@ pub const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Starts a GET: official hosts only, or only the given loopback origin, redirects included. Silence for longer than
 /// `idle` fails the request; a loopback origin never goes through a proxy.
 async fn get(url: &str, loopback: Option<&str>, idle: Duration) -> io::Result<reqwest::Response> {
+    get_range(url, loopback, idle, None).await
+}
+
+/// `get` for a part of the file: `bytes=<range>`, as the header takes it.
+async fn get_range(url: &str, loopback: Option<&str>, idle: Duration, range: Option<String>) -> io::Result<reqwest::Response> {
     allowed_url(url, &[], loopback).map_err(io::Error::other)?;
     crate::tls::install();
     let origin = loopback.map(String::from);
@@ -926,11 +933,109 @@ async fn get(url: &str, loopback: Option<&str>, idle: Duration) -> io::Result<re
         builder = builder.no_proxy();
     }
     let client = builder.build().map_err(io::Error::other)?;
-    let res = client.get(url).send().await.map_err(network_error)?;
+    let mut request = client.get(url);
+    if let Some(range) = range {
+        request = request.header(reqwest::header::RANGE, format!("bytes={range}"));
+    }
+    let res = request.send().await.map_err(network_error)?;
     if !res.status().is_success() {
         return Err(io::Error::other(format!("HTTP error {}", res.status())));
     }
     Ok(res)
+}
+
+/// The first `length` bytes of a file, however long it is.
+pub async fn fetch_head(url: &str, length: u64, loopback: Option<&str>) -> io::Result<Vec<u8>> {
+    let mut res = get_range(url, loopback, IDLE_TIMEOUT, Some(format!("0-{}", length.saturating_sub(1)))).await?;
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(body_error)? {
+        body.extend_from_slice(&chunk);
+        if body.len() as u64 >= length {
+            break;
+        }
+    }
+    body.truncate(length as usize);
+    Ok(body)
+}
+
+/// What a file on the disk hashes to, only read: the reading ends soon after nobody waits for it any more.
+async fn hash_of(path: &Path) -> io::Result<Sha256> {
+    let path = path.to_path_buf();
+    let waited_for = std::sync::Arc::new(());
+    let watch = std::sync::Arc::downgrade(&waited_for);
+    let hasher = tokio::task::spawn_blocking(move || {
+        let mut file = std::fs::File::open(path)?;
+        let mut hasher = Sha256::new();
+        let mut buffer = vec![0u8; 1024 * 1024];
+        while watch.strong_count() > 0 {
+            match io::Read::read(&mut file, &mut buffer)? {
+                0 => return Ok(hasher),
+                n => hasher.update(&buffer[..n]),
+            }
+        }
+        Err(io::Error::from(io::ErrorKind::Interrupted))
+    })
+    .await
+    .map_err(io::Error::other)?;
+    drop(waited_for);
+    hasher
+}
+
+/// The SHA-256 of a file on the disk, which is never changed.
+pub async fn digest_of(path: &Path) -> io::Result<String> {
+    Ok(crate::hex(&hash_of(path).await?.finalize()))
+}
+
+/// Brings a long file to `dest`, going on from what an earlier try left there, and returns the SHA-256 of the whole. Unlike
+/// `download_with`, a failure keeps what came. `heard` gets the length on the disk while it grows; the first calls, while what
+/// was there is read again, say `false`.
+pub async fn continue_download(
+    url: &str,
+    dest: &Path,
+    size: u64,
+    loopback: Option<&str>,
+    idle: Duration,
+    heard: &(dyn Fn(u64, bool) + Send + Sync),
+) -> io::Result<String> {
+    let mut hasher = Sha256::new();
+    let mut have = std::fs::metadata(dest).map_or(0, |meta| meta.len());
+    if have > size {
+        std::fs::remove_file(dest).map_err(write_failure)?;
+        have = 0;
+    }
+    if have > 0 {
+        heard(0, false);
+        hasher = hash_of(dest).await.map_err(write_failure)?;
+    }
+    if have < size {
+        let mut res = get_range(url, loopback, idle, Some(format!("{have}-"))).await?;
+        if res.status() != reqwest::StatusCode::PARTIAL_CONTENT && have > 0 {
+            // This server sends it all again.
+            hasher = Sha256::new();
+            have = 0;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        let options = if have > 0 { options.append(true) } else { options.write(true).create(true).truncate(true) };
+        let mut out = options.open(dest).map_err(write_failure)?;
+        while let Some(chunk) = res.chunk().await.map_err(body_error)? {
+            have += chunk.len() as u64;
+            if have > size {
+                return Err(io::Error::other(format!("more than the {size} bytes the page says: {url}")));
+            }
+            hasher.update(&chunk);
+            out.write_all(&chunk).map_err(write_failure)?;
+            heard(have, true);
+        }
+        out.flush().map_err(write_failure)?;
+        if have < size {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, format!("the connection ended at {have} of {size} bytes: {url}")));
+        }
+    }
+    // What was hashed came over the network: the disk has to hold as much.
+    if std::fs::metadata(dest).map_err(write_failure)?.len() != size {
+        return Err(io::Error::other(format!("another program changed {}", dest.display())));
+    }
+    Ok(crate::hex(&hasher.finalize()))
 }
 
 /// Network fetch of a metadata document: at most `METADATA_LIMIT` bytes, held in memory.
