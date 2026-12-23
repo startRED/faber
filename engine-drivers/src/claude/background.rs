@@ -73,7 +73,9 @@ impl Writers {
             Some("system")
                 if msg["subtype"] == "task_started" && matches!(msg["task_type"].as_str(), Some("local_agent" | "local_bash")) =>
             {
-                let id = msg["run_id"].as_str().or(msg["task_id"].as_str()).or(msg["tool_use_id"].as_str());
+                // A command goes by its task id, as its row does (`commands.rs`); by its run id it also counted as an agent.
+                let task = msg["task_id"].as_str().filter(|_| msg["task_type"] == "local_bash");
+                let id = task.or(msg["run_id"].as_str()).or(msg["task_id"].as_str()).or(msg["tool_use_id"].as_str());
                 if let Some(id) = id.filter(|id| !id.is_empty()) {
                     let call = msg["tool_use_id"].as_str().map(String::from);
                     if let Some(call) = &call {
@@ -112,13 +114,13 @@ impl Writers {
                 }
             }
             Some("result") => {
-                if let Some(run) = msg["origin"]["runId"].as_str()
-                    && let Some(aliases) = self.tasks.remove(run)
-                {
-                    for alias in aliases {
-                        self.calls.remove(&alias);
-                        self.background_calls.remove(&alias);
-                    }
+                let named = msg["origin"]["runId"]
+                    .as_str()
+                    .and_then(|run| self.tasks.iter().find(|(_, aliases)| aliases.iter().any(|alias| alias == run)))
+                    .map(|(id, _)| id.clone());
+                for alias in named.and_then(|id| self.tasks.remove(&id)).into_iter().flatten() {
+                    self.calls.remove(&alias);
+                    self.background_calls.remove(&alias);
                 }
             }
             _ => {}
@@ -397,6 +399,28 @@ mod tests {
             assert!(writers.busy(), "progress never proves completion");
             writers.observe(&json!({ "type": "system", "subtype": "task_notification", "task_id": "command", "status": "completed" }));
             assert!(!writers.busy());
+        }
+    }
+
+    /// Recorded 2026-12-23: the CLI gives a command both a task id and a run id. Named by its run, the writer matched no
+    /// command row, which name the task, so each command also counted as a helper agent.
+    #[test]
+    fn a_command_writer_is_named_by_the_task_id_its_row_has_and_ends_by_either_id() {
+        let start = |kind: &str| json!({ "type": "system", "subtype": "task_started", "task_id": "b41x7wiwt", "run_id": "0mwckdxks-b42113e4", "tool_use_id": "call", "is_backgrounded": true, "task_type": kind });
+        let named = |writers: &Writers, id: &str| matches!(writers.snapshot(), EngineEvent::Writers { active, .. } if active == [format!("task:{id}")]);
+        let mut writers = Writers::default();
+        writers.observe(&start("local_agent"));
+        assert!(named(&writers, "0mwckdxks-b42113e4"), "an agent keeps its run id");
+        for end in [
+            json!({ "type": "system", "subtype": "task_notification", "run_id": "0mwckdxks-b42113e4", "status": "completed" }),
+            json!({ "type": "system", "subtype": "task_notification", "task_id": "b41x7wiwt", "status": "completed" }),
+            result(Some("0mwckdxks-b42113e4")),
+        ] {
+            let mut writers = Writers::default();
+            writers.observe(&start("local_bash"));
+            assert!(named(&writers, "b41x7wiwt"));
+            writers.observe(&end);
+            assert!(!writers.busy(), "{end}");
         }
     }
 

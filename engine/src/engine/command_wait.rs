@@ -133,8 +133,12 @@ impl Core {
         }
         let said = m.wrap_up.is_some() || crate::conversation_state::needs_conclusion(c);
         let helpers = self.background_wait(c).is_some_and(|w| w.agents > 0);
-        let holds =
-            self.background.running_rows(conv).any(|run| !serves(&run.command) && (said || crate::nudge::ends_by_itself(&run.command)));
+        // A CLI that tracks its commands as tasks goes on by itself when one ends, whatever the command is called.
+        let tracked = self.rewind.task_count_of(conv, |id| self.background.has_native(conv, id)) > 0;
+        let holds = self
+            .background
+            .running_rows(conv)
+            .any(|run| !serves(&run.command) && (said || tracked || crate::nudge::ends_by_itself(&run.command)));
         if !helpers && !holds {
             return;
         }
