@@ -239,7 +239,9 @@ jobs:
             fi
           fi
           if [ "$rust" = true ]; then
-            entries+=('{"os":"windows-latest","part":"rust","cache":"rust"}')
+            # In halves, side by side: whole, this one job ran 5 to 8 minutes after every other had ended.
+            entries+=('{"os":"windows-latest","part":"rust 1/2","shard":"1/2","cache":"rust"}')
+            entries+=('{"os":"windows-latest","part":"rust 2/2","shard":"2/2","cache":"rust"}')
           fi
           app=false
           if [ "$ui" = true ] || [ "$screen" = true ]; then app=true; fi
@@ -299,7 +301,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ${{ matrix.cache }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # The two halves share a cache; the second half builds more of the workspace, so it saves it.
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard != '1/2' }}
       - run: npm ci
       - run: npm run build
       # bash stops at the first failing line; PowerShell would only report the last one.
@@ -312,11 +315,9 @@ jobs:
           cargo fmt --all --check
           cargo clippy --workspace --all-targets -- -D warnings
           cargo clippy -p faber --features test-hooks -- -D warnings
-      # Building apart from running shows on the job page how much of the Rust suite is the compiler (R163).
+      # run.log says how much of it was the compiler (`time  compile`). A Mac has no `shard` and runs the whole suite.
       - if: contains(matrix.part, 'rust')
-        run: cargo test --workspace --no-run
-      - if: contains(matrix.part, 'rust')
-        run: cargo t --suite rust
+        run: cargo t --suite rust ${{ matrix.shard && format('--shard {0}', matrix.shard) || '' }}
       # On macOS the hidden test window's page stopped mid-run: a check that typed waited on a spelling check while the
       # app waited on the page's scrolling (the checks page turns spelling off, tests/ui/crash.ts). The system's text
       # services, App Nap and an idle display stay off too while the screen checks run.

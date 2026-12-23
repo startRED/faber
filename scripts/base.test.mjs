@@ -40,7 +40,7 @@ test('only a complete, later queue check of the current tip clears an older red 
   const candidate = { ...run('success', 2), event: 'workflow_dispatch', headBranch: 'queue/pr-2' };
   const names = [
     'changes', 'preflight', 'docs', 'app', 'costs', 'ui', 'gate',
-    'check (windows-latest, lints)', 'check (windows-latest, rust)', 'check (macos-15, lints rust ui)',
+    'check (windows-latest, lints)', 'check (windows-latest, rust 1/2)', 'check (windows-latest, rust 2/2)', 'check (macos-15, lints rust ui)',
     ...Array.from({ length: 8 }, (_, i) => `screen (${i + 1}/8)`),
   ];
   const jobs = names.map((name) => ({ name, status: 'completed', conclusion: 'success' }));

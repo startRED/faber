@@ -257,7 +257,29 @@ async function bySlotAffinity(targets, prefer) {
   return slotOrder(slots, prefer).map((slot) => slot.target);
 }
 
+// A landing takes the next build folder that comes free: finished work once waited 36 minutes behind other lanes' test runs
+// (2026-12-23), since whoever looked first after a release won. It says so in a file named after its process; one left by a
+// dead process counts for nothing and goes.
+export async function landingWaits(folder, own = process.pid) {
+  let waits = false;
+  for (const name of await readdir(folder).catch(() => [])) {
+    const pid = Number(/^\.faber-landing-(\d+)$/.exec(name)?.[1]);
+    if (!pid || pid === own) continue;
+    if (dead(pid)) await rm(path.join(folder, name), { force: true });
+    else waits = true;
+  }
+  return waits;
+}
+
 export async function acquireTarget(root, env, signal, prefer = []) {
+  if (env.CARGO_TARGET_DIR || !env.FABER_CARGO_AFFINITY) return leaseTarget(root, env, signal, prefer, !env.CARGO_TARGET_DIR);
+  const mark = path.join(root, 'target', `.faber-landing-${process.pid}`);
+  await directory(path.dirname(mark));
+  await writeFile(mark, '');
+  try { return await leaseTarget(root, env, signal, prefer, false); } finally { await rm(mark, { force: true }); }
+}
+
+async function leaseTarget(root, env, signal, prefer, yields) {
   let ancestor = systemTemp;
   for (;;) {
     try { await lstat(path.join(ancestor, '.git')); throw new Error(`Temporary directory is inside a Git working tree: ${systemTemp}`); } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -271,9 +293,9 @@ export async function acquireTarget(root, env, signal, prefer = []) {
     : [1, 2, 3].map((slot) => path.join(root, 'target', `build-${slot}`));
   for (const target of targets) await directory(target);
   targets = await bySlotAffinity(await Promise.all(targets.map((target) => realpath(target))), prefer);
-  for (;;) {
+  for (let waited = false; ; waited = true) {
     signal?.throwIfAborted();
-    for (const target of targets) {
+    for (const target of yields && await landingWaits(path.join(root, 'target')) ? [] : targets) {
       const lease = path.join(target, '.faber-lease');
       try { await mkdir(lease); } catch (error) {
         if (error.code !== 'EEXIST') throw error;
@@ -322,6 +344,7 @@ export async function acquireTarget(root, env, signal, prefer = []) {
         },
       };
     }
+    if (!waited) console.error(`Waiting for a build folder: other builds hold ${targets.map((target) => path.basename(target)).join(', ')}, or a landing goes first.`);
     await setTimeout(250, undefined, { signal });
   }
 }
@@ -754,6 +777,14 @@ export async function maintainStorage(root, ownTarget, copy = sourceRoot) {
   return program;
 }
 
+// `cargo t` refuses a lane whose claim is missing or overlaps another's, but only once it is built, which first waits for a
+// build folder: twice in one day five minutes to hear about a line in a file. The same rules, compiled alone, tell it at once.
+export async function laneProblems(root, copy, args, run = execute, tool = compiledTool) {
+  if (args[0] !== 't') return '';
+  const program = await tool(root, 'lane-check', path.join(sourceRoot, 'scripts', 'lane-check.rs'), [path.join(sourceRoot, 'testkit', 'src', 'lanes.rs')]);
+  return (await run(program, [], { cwd: copy, windowsHide: true })).stdout.trim();
+}
+
 async function main() {
   const cwd = process.cwd();
   const common = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd, encoding: 'utf8', windowsHide: true }).trim();
@@ -766,6 +797,8 @@ async function main() {
   if (tauri) args.shift();
   if (args.length === 0) throw new Error('Usage: node scripts/cargo.mjs [--tauri] <arguments>');
   validateCargoArgs(args, tauri);
+  const refused = tauri || process.env.CI === 'true' ? '' : await laneProblems(root, copy, args);
+  if (refused) throw new Error(refused);
   let env = { ...process.env };
   if (env.CARGO_TARGET_DIR) env.CARGO_TARGET_DIR = path.resolve(cwd, env.CARGO_TARGET_DIR);
   // The landing's fresh copy prefers the cache of the lane it lands for, whose compiler state is closest to its tree.

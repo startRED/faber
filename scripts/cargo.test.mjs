@@ -949,3 +949,37 @@ test('the workspace crates compile incrementally unless the caller or FABER_INCR
     await lease.release();
   }
 });
+
+test('a lane hears what is wrong with its claim before it waits for a build folder', async () => {
+  const calls = [];
+  const tool = async (root, name, source, extra) => { calls.push(name, path.basename(source), path.basename(extra[0])); return 'lane-check.exe'; };
+  const run = async (program, args, options) => { calls.push(program, options.cwd); return { stdout: 'FAIL  lane    claims none\n' }; };
+  assert.equal(await launcher.laneProblems('main', 'copy', ['t', '--suite', 'ui'], run, tool), 'FAIL  lane    claims none');
+  assert.deepEqual(calls, ['lane-check', 'lane-check.rs', 'lanes.rs', 'lane-check.exe', 'copy'], 'the runner\'s own rules, on this copy');
+  assert.equal(await launcher.laneProblems('main', 'copy', ['test'], () => assert.fail(), () => assert.fail()), '', 'only the runner reads claims');
+  const source = readFileSync(new URL('./cargo.mjs', import.meta.url), 'utf8');
+  const main = source.slice(source.indexOf('async function main()'));
+  assert.ok(main.indexOf('await laneProblems(') > 0 && main.indexOf('await laneProblems(') < main.indexOf('await build('));
+});
+
+test('a landing takes the next free build folder before a lane that waited longer', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'faber-landing-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const held = [];
+  for (let i = 0; i < 3; i++) held.push(await launcher.acquireTarget(root, {}));
+  const order = [];
+  const lane = launcher.acquireTarget(root, {}).then((lease) => { order.push('lane'); return lease; });
+  // The landing of another process, which this one stands in for: a live process other than this one.
+  const mark = path.join(root, 'target', `.faber-landing-${process.ppid}`);
+  await writeFile(mark, '');
+  await writeFile(path.join(root, 'target', '.faber-landing-999999999'), '');
+  await held.pop().release();
+  await new Promise((done) => setTimeout(done, 700));
+  assert.deepEqual(order, [], 'the lane leaves the free folder to the landing');
+  const landing = await launcher.acquireTarget(root, { FABER_CARGO_AFFINITY: 'lane' });
+  assert.deepEqual((await readdir(path.join(root, 'target'))).filter((name) => name.startsWith('.faber-landing-')), [path.basename(mark)], 'its own mark and a dead one are gone');
+  await rm(mark);
+  await landing.release();
+  await (await lane).release();
+  for (const lease of held) await lease.release();
+});

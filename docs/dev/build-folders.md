@@ -10,7 +10,7 @@ direct Cargo workflow in the legacy temporary build root described below.
 
 The launcher locates the main checkout through Git and leases one of three reusable caches, `target/build-1` through
 `target/build-3`, for the entire command, including tests. Concurrent lanes never share an occupied cache; a busy pool
-waits rather than making another. `CARGO_TARGET_DIR` explicitly selects another cache, still leased; a relative value
+waits rather than making another. A landing (`ship.mjs`) that waits takes the next free cache. `CARGO_TARGET_DIR` explicitly selects another cache, still leased; a relative value
 is resolved from the calling checkout. Dependencies remain reusable. How the lanes share the caches, the processor and
 their results is in [The build coordinator](#the-build-coordinator).
 

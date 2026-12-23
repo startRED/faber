@@ -88,6 +88,16 @@ pub fn problems(mine: &Claim, changed: &[String], areas: &[String], others: &[(S
     found
 }
 
+/// The paths in the output of `git status --porcelain -uall`; a rename lists both names.
+pub fn changed_paths(porcelain: &str) -> Vec<String> {
+    porcelain
+        .lines()
+        .filter_map(|line| line.get(3..))
+        .flat_map(|rest| rest.split(" -> "))
+        .map(|p| p.trim().trim_matches('"').replace('\\', "/"))
+        .collect()
+}
+
 /// The worktrees in `git worktree list --porcelain`, the main checkout first, each with whether it is on a branch.
 pub fn worktrees(porcelain: &str) -> Vec<(PathBuf, bool)> {
     let mut list: Vec<(PathBuf, bool)> = Vec::new();

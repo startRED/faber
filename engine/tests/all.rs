@@ -16,6 +16,8 @@ mod loopback;
 mod mcp_servers;
 #[path = "prompt_history.rs"]
 mod prompt_history;
+#[path = "shown_texts.rs"]
+mod shown_texts;
 mod support;
 #[path = "tool_inventory.rs"]
 mod tool_inventory;

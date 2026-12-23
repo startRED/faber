@@ -7,7 +7,9 @@ use crate::base;
 use crate::checks;
 use crate::cross;
 use crate::lanes;
-use crate::plan::{Options, Suite, affected_packages, changed_paths, jobs, packages, parse_args, parse_failed, select};
+use crate::plan::{
+    Options, Suite, affected_packages, changed_paths, jobs, packages, parse_args, parse_failed, rust_shard, select, test_programs,
+};
 use crate::report::{Outcome, Status, exit_code, line, quiet, summary};
 use crate::screen;
 use crate::slots;
@@ -70,10 +72,23 @@ pub fn scoped_args(mut args: Vec<String>, packages: &BTreeSet<String>) -> Vec<St
 /// The packages a run from the changed files needs (`plan::affected_packages`), read from Cargo's own list of the
 /// workspace; None runs the whole workspace.
 fn rust_scope(root: &Path, changed: &[String]) -> Option<BTreeSet<String>> {
+    affected_packages(&packages(&metadata(root)?), changed)
+}
+
+/// Cargo's own list of the workspace.
+fn metadata(root: &Path) -> Option<String> {
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     command.current_dir(root).args(["metadata", "--no-deps", "--format-version", "1", "--offline"]);
     let output = command.output().ok().filter(|o| o.status.success())?;
-    affected_packages(&packages(&String::from_utf8_lossy(&output.stdout)), changed)
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The same command line for only these test programs (`plan::rust_shard`) instead of all of them.
+pub fn sharded_args(mut args: Vec<String>, programs: &[String]) -> Vec<String> {
+    if let Some(at) = args.iter().position(|a| a == TEST_PROGRAMS[0]) {
+        args.splice(at..at + TEST_PROGRAMS.len(), programs.iter().cloned());
+    }
+    args
 }
 
 /// A Clippy proof with its compiler messages as JSON and `jobs` cores; what follows `--` stays as it is.
@@ -117,6 +132,7 @@ fn run_rust(
     filter: Option<&str>,
     exact: &[String],
     scope: Option<&BTreeSet<String>>,
+    shard: Option<(usize, usize)>,
     log: &mut Log,
 ) -> Vec<Outcome> {
     let _rust = timing::span("rust", "cargo test --workspace");
@@ -124,6 +140,11 @@ fn run_rust(
     let args = if exact.is_empty() { cargo_test_args(jobs, filter) } else { cargo_test_exact_args(jobs, exact) };
     let args = match scope {
         Some(packages) => scoped_args(args, packages),
+        None => args,
+    };
+    let args = match shard.map(|part| rust_shard(part, &test_programs(&metadata(root).unwrap_or_default()))) {
+        Some(Ok(programs)) => sharded_args(args, &programs),
+        Some(Err(e)) => return vec![Outcome::fail(Suite::Rust, "cargo test --workspace", None, &e)],
         None => args,
     };
     let mut command = cargo_command();
@@ -419,7 +440,7 @@ fn run_suites(args: &[String], log_out: &mut Option<Log>) -> i32 {
         let exact: &[String] = failed.as_ref().filter(|f| !f.rust_whole).map_or(&[], |f| f.rust.as_slice());
         // A run from the changed files tests only the packages they touch and those built on them.
         let scope = (!opts.all && opts.suite.is_none() && failed.is_none()).then(|| rust_scope(&paths.root, &changed)).flatten();
-        let found = run_rust(&paths.root, jobs, filter, exact, scope.as_ref(), log);
+        let found = run_rust(&paths.root, jobs, filter, exact, scope.as_ref(), opts.shard.filter(|_| opts.suite == Some(Suite::Rust)), log);
         log.show(&found);
         outcomes.extend(found);
     }
@@ -433,7 +454,7 @@ fn run_suites(args: &[String], log_out: &mut Option<Log>) -> i32 {
             outcomes.push(skipped);
         }
         if wants_ui || screen_runs {
-            let built = if opts.prebuilt { prebuilt(&paths) } else { build_for_run(&paths, jobs) };
+            let built = if opts.prebuilt { prebuilt(&paths) } else { build_for_run(&paths, jobs, screen_runs) };
             match built {
                 Err(message) => {
                     for suite in [Suite::Ui, Suite::Screen].into_iter().filter(|s| suites.contains(s) && (*s == Suite::Ui || screen_runs)) {
@@ -565,6 +586,17 @@ mod tests {
                 "c::two"
             ]
         );
+    }
+
+    #[test]
+    fn a_half_of_the_rust_suite_names_its_programs_and_ci_runs_both_halves() {
+        let args = sharded_args(cargo_test_args(4, None), &["--test".to_string(), "engine".to_string()]);
+        assert_eq!(args[..5], ["test", "--workspace", "--test", "engine", "--no-fail-fast"]);
+        assert!(!args.iter().any(|a| TEST_PROGRAMS.contains(&a.as_str())), "{args:?}");
+        let ci = include_str!("../../.github/workflows/ci.yml");
+        for half in ["1/2", "2/2"] {
+            assert!(ci.contains(&format!(r#""part":"rust {half}""#)), "CI no longer runs half {half}");
+        }
     }
 
     #[test]

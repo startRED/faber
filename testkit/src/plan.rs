@@ -1,5 +1,6 @@
 //! What a run covers: which suites a change needs, what the command line asked for, and how many cores to use.
 
+pub use crate::lanes::changed_paths;
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -86,22 +87,13 @@ fn suites_for_path(path: &str) -> Vec<Suite> {
     }
 }
 
-/// The paths in the output of `git status --porcelain -uall`; a rename lists both names.
-pub fn changed_paths(porcelain: &str) -> Vec<String> {
-    porcelain
-        .lines()
-        .filter_map(|line| line.get(3..))
-        .flat_map(|rest| rest.split(" -> "))
-        .map(|p| p.trim().trim_matches('"').replace('\\', "/"))
-        .collect()
-}
-
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Options {
     pub all: bool,
     pub suite: Option<Suite>,
     pub filter: Option<String>,
-    /// `--shard 2/3`: run only the second of three even parts of the screen suite, so CI can split it.
+    /// `--shard 2/3`: run only the second of three even parts of the screen suite, so CI can split it. With `--suite rust`
+    /// it is 1/2 or 2/2, see [`rust_shard`].
     pub shard: Option<(usize, usize)>,
     /// `--build-only`: build the test app, the fake CLI and their helpers, run nothing. CI builds once and hands the
     /// programs to its screen parts (R163).
@@ -220,6 +212,31 @@ fn shard(text: &str) -> Result<(usize, usize), String> {
     Ok((part, parts))
 }
 
+/// The one test program that takes over half of the Rust suite (255 of 478 s on CI, 2026-12-23): the engine's `tests/`.
+pub const LONGEST_PROGRAM: &str = "engine";
+
+/// The Cargo arguments that pick a half of the Rust suite: 1/2 is [`LONGEST_PROGRAM`], 2/2 every other program, so a new
+/// one is always in a half. `names` are the workspace's `tests/` programs.
+pub fn rust_shard((part, parts): (usize, usize), names: &BTreeSet<String>) -> Result<Vec<String>, String> {
+    if parts != 2 {
+        return Err("the rust suite splits only in two: --shard 1/2 or 2/2".into());
+    }
+    if !names.contains(LONGEST_PROGRAM) {
+        return Err(format!("no test program is named {LONGEST_PROGRAM}, which --shard 1/2 runs"));
+    }
+    let picked = names.iter().filter(|name| (*name == LONGEST_PROGRAM) == (part == 1));
+    let whole = if part == 1 { &[][..] } else { &["--lib", "--bins"][..] };
+    Ok(whole.iter().map(|a| a.to_string()).chain(picked.flat_map(|name| ["--test".to_string(), name.clone()])).collect())
+}
+
+/// The names of the `tests/` programs in the output of `cargo metadata --no-deps`.
+pub fn test_programs(metadata: &str) -> BTreeSet<String> {
+    let value: serde_json::Value = serde_json::from_str(metadata).unwrap_or_default();
+    let targets = value["packages"].as_array().into_iter().flatten().flat_map(|p| p["targets"].as_array().into_iter().flatten());
+    let tests = targets.filter(|t| t["kind"].as_array().is_some_and(|kinds| kinds.iter().any(|k| k == "test")));
+    tests.filter_map(|t| t["name"].as_str().map(str::to_string)).collect()
+}
+
 /// The part (from 0) each item goes to: the costliest first, each to the lightest part so far. The same list gives the
 /// same parts on every machine, so CI's jobs together run each item exactly once.
 pub fn deal(costs: &[u32], parts: usize) -> Vec<usize> {
@@ -316,6 +333,21 @@ mod tests {
 
     fn package(name: &str, dir: &str, deps: &[&str]) -> Package {
         Package { name: name.into(), dir: dir.into(), deps: deps.iter().map(|d| d.to_string()).collect() }
+    }
+
+    #[test]
+    fn the_two_halves_of_the_rust_suite_run_every_program_once() {
+        let metadata = r#"{"packages":[
+            {"targets":[{"kind":["lib"],"name":"faber_engine"},{"kind":["test"],"name":"engine"},{"kind":["example"],"name":"probe"}]},
+            {"targets":[{"kind":["bin"],"name":"faber-cli"},{"kind":["test"],"name":"mcp"},{"kind":["test"],"name":"cli"}]}]}"#;
+        let names = test_programs(metadata);
+        assert_eq!(names, ["cli", "engine", "mcp"].map(String::from).into());
+        assert_eq!(rust_shard((1, 2), &names).unwrap(), ["--test", "engine"]);
+        assert_eq!(rust_shard((2, 2), &names).unwrap(), ["--lib", "--bins", "--test", "cli", "--test", "mcp"]);
+        assert!(rust_shard((1, 3), &names).unwrap_err().contains("only in two"));
+        // Renamed or unread, the first half would run nothing and the second would hide it.
+        assert!(rust_shard((1, 2), &["cli".to_string()].into()).unwrap_err().contains("no test program is named engine"));
+        assert!(rust_shard((2, 2), &test_programs("not json")).is_err());
     }
 
     #[test]

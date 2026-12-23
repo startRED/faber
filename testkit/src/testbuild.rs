@@ -205,13 +205,14 @@ fn run(what: &str, mut command: Command) -> Result<(), String> {
     ))
 }
 
-/// Builds the fake CLI next to the runner, with `jobs` cores for Cargo. `cargo run` builds only the binary it runs.
-pub fn ensure_fake_cli(paths: &Paths, jobs: usize) -> Result<(), String> {
+/// Builds the fake CLI next to the runner, with `jobs` cores for Cargo. `cargo run` builds only the binary it runs. The
+/// cache example serves one screen scenario (`screen/project_drivers.rs`), so a `ui` run goes without it: 208 of the 517 s
+/// such a run built on the maintainer's PC (2026-12-23).
+pub fn ensure_fake_cli(paths: &Paths, jobs: usize, screen: bool) -> Result<(), String> {
     let mut command = cargo_command();
     command.current_dir(&paths.root).args(["build", "--quiet", "-j", &jobs.to_string(), "--package", "faber-testkit", "--bin", "fake-cli"]);
     run("build of the fake CLI", command)?;
-    #[cfg(windows)]
-    {
+    if cfg!(windows) && screen {
         let mut example = cargo_command();
         // This guard-only host needs no PDB; MSVC hit LNK1318 LIMIT while generating it.
         example.current_dir(&paths.root).args([
@@ -260,9 +261,9 @@ pub fn build_test_app(paths: &Paths, jobs: usize) -> Result<(), String> {
 }
 
 /// The fake CLI and the test app for a run on this PC. Vite, which mostly waits on one core, builds the screen while Cargo
-/// builds the fake CLI and the cache example; the Tauri build waits for both, so Cargo never runs twice at once here.
-pub fn build_for_run(paths: &Paths, jobs: usize) -> Result<(), String> {
-    both(|| build_screen(paths), || ensure_fake_cli(paths, jobs))?;
+/// builds the fake CLI and, for the screen suite, the cache example; the Tauri build waits for both, so Cargo never runs twice at once here.
+pub fn build_for_run(paths: &Paths, jobs: usize, screen: bool) -> Result<(), String> {
+    both(|| build_screen(paths), || ensure_fake_cli(paths, jobs, screen))?;
     build_shell(paths, jobs)
 }
 
@@ -308,7 +309,7 @@ fn build_shell(paths: &Paths, jobs: usize) -> Result<(), String> {
 /// became 45-49 s with the engine's crates rebuilt from scratch). A local run keeps them one after the other, so it never
 /// uses more than its `jobs` cores.
 pub fn build_side_by_side(paths: &Paths, jobs: usize) -> Result<(), String> {
-    both(|| ensure_fake_cli(paths, jobs), || build_test_app(paths, jobs))
+    both(|| ensure_fake_cli(paths, jobs, true), || build_test_app(paths, jobs))
 }
 
 /// Runs `first` on its own thread while `second` runs here, and reports every failure of the two.

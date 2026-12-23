@@ -33,7 +33,7 @@ share: ui/locales/
 
 `area` is a row or heading of [product-map.md](../product-map.md), or `none` for work no person sees. `own` is the lane's
 alone; `share` is a file several lanes may append to, such as the locales or the decisions. A path claims itself and
-everything under it. Before any suite, `cargo t` (`testkit/src/lanes.rs`) stops when a changed file is not claimed, when
+everything under it. Before any suite, and before it waits for a build folder, `cargo t` (`testkit/src/lanes.rs`) stops when a changed file is not claimed, when
 an area is not in the map, or when a claim overlaps another worktree's (two `share` claims may). The main checkout (the
 lead session, CI) and detached worktrees (Faber's own missions, test workspaces) need no claim. A lane deletes its claim
 once its last commit is on `dev`; a claim nobody saved for a day is stale and ignored. Claims live on one PC:

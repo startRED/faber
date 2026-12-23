@@ -10,7 +10,7 @@ reaching their own Faber use the identity set by the fixture.
 ## Screen tests
 
 Faber's own test runner (`cargo t`, the `testkit/` crate) tests the screen in two ways, both against a hidden test build
-of the app. `FABER_HIDDEN=1` keeps the window offscreen with its own browser profile, so it never takes the user's screen ([in a browser](mirror.md)).
+of the app. `FABER_HIDDEN=1` keeps the window offscreen with its own browser profile, so it never takes the user's screen ([in a browser](mirror.md); [checks in seconds](mirror.md#screen-checks-in-seconds)).
 
 - **Checks** (`tests/ui/*.check.ts`) test the screen's own logic. The test build opens `index.html?checks`, runs them when
   the shared bootstrap has finished, writes the result to the file named by `FABER_CHECKS_OUT` and exits. Mounting the
@@ -75,16 +75,15 @@ the suites it covers, which `land.mjs` ran on this PC before queueing ([workflow
 Every suite still runs once a day on `main`, and on a commit before it becomes
 stable (`promote-stable.yml` starts and waits for it). The Mac lints job runs scoped Rust/UI suites on the queue too,
 regardless of Windows `faber/verify`. Ubuntu docs checks Linux compilation. A red night opens a `nightly` issue.
+On Windows the Rust suite runs as two jobs side by side (`--suite rust --shard 1/2` and `2/2`, `rust_shard` in
+`testkit/src/plan.rs`): the engine's `tests/` program, over half of the time, and every other program.
 One Windows job builds the test app once (`cargo t --build-only`, the fake
 CLI and the cache example at the same time in Cargo's own folder) and hands its programs (`built_programs` in
 `testkit/src/testbuild.rs`) to a `ui` part and eight `screen` parts, which build nothing
 (`--suite screen --shard 2/8 --prebuilt`) and use the Rust the runner image has. On CI the runner uses every core; on a
 person's PC it keeps to half, and every build it starts there (Cargo, Vite, Tauri) runs at idle priority with no
 console window, so a game in front keeps the processor. A local run builds the test screen with Vite while Cargo builds
-the fake CLI, then the shell; Vite is skipped when `dist-test` already holds the build of the same inputs (by
-content: the screen, its checks, the shell file they import, and the build's configuration and packages; a test fails
-when an import reaches a file outside that list). Every Cargo the runner starts goes without the variables `cargo run` gave it, which made
-ring's build script, and everything above it, build again. Each kind of job keeps its own Rust cache, and only `main`
+the fake CLI (and, for the screen suite only, the cache example), then the shell; Vite is skipped when `dist-test` already holds the build of the same inputs (by content; `VITE_INPUTS` in `testkit/src/testbuild.rs`). Each kind of job keeps its own Rust cache, and only `main`
 saves it: a run can read only the caches of its own branch and of `main`, and branches that each saved their own pushed
 the others out of the 10 GB GitHub keeps. Since pushes made by CI start no run, the `land` and `main` jobs start a warm run
 on `main` after it moves, warming lint/app caches; Rust suites refresh theirs when they run on `main`. The runner
@@ -112,7 +111,7 @@ The pane-memory scenario always measures offline HTML. Its real Mermaid CDN rend
 fails if the pinned library cannot draw; ordinary screen suites do not depend on CDN availability.
 
 On a person's PC the screen suite runs several scenarios at once, so a full run takes a fraction of the time it took one
-after the other (1432 s before, 497 s after with four workers, on the maintainer's PC, 2026-10-17). `FABER_SCREEN_WORKERS` sets how many
+after the other. `FABER_SCREEN_WORKERS` sets how many
 (a number above zero); without it a PC uses 4 workers and GitHub Actions uses 1, since each CI part already shares a small
 machine. Each worker takes the next scenario when it is free, the slowest first (by `testkit/screen-costs.json`), and
 each scenario has what it had before: its own sandbox, its own DevTools port (the runner never hands one port to two

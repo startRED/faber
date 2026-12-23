@@ -45,7 +45,7 @@ export function tipPassed(red, tip, runs, jobsFor) {
   if (!/^[a-f0-9]{40}$/.test(tip) || tip === red.run.headSha) return false;
   const required = [
     'changes', 'preflight', 'docs', 'app', 'costs', 'ui', 'gate',
-    'check (windows-latest, lints)', 'check (windows-latest, rust)', 'check (macos-15, lints rust ui)',
+    'check (windows-latest, lints)', 'check (windows-latest, rust 1/2)', 'check (windows-latest, rust 2/2)', 'check (macos-15, lints rust ui)',
     ...Array.from({ length: 8 }, (_, i) => `screen (${i + 1}/8)`),
   ];
   for (const candidate of runs) {

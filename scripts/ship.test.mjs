@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
-import { localeNeeded, proof, proofEnvironment, proofsFor, temporaryWorktree, withTrailer } from './ship.mjs';
+import { localeNeeded, proof, proofEnvironment, proofsFor, prove, stages, temporaryWorktree, withTrailer } from './ship.mjs';
 
 test('proofs follow the changed files', () => {
   assert.deepEqual(proofsFor(['docs/a.json', 'README.md']), [['npm', 'run', 'docs']]);
@@ -14,6 +14,27 @@ test('proofs follow the changed files', () => {
   assert.equal(proofsFor(['ui/a.ts']).length, 5);
   for (const file of ['.github/workflows/ci.yml', '.github/dependabot.yml'])
     assert.ok(proofsFor([file]).some((p) => p.join(' ') === 'npm run test:scripts'), file);
+});
+test('independent proofs run side by side, the script tests and the Cargo proofs alone after them', async () => {
+  const proofs = proofsFor(['ui/a.ts', 'scripts/a.mjs', 'engine/a.rs', 'host/src/table.rs'], true);
+  const plan = stages(proofs);
+  assert.deepEqual(plan.map((stage) => stage.length), [6, 1, 1, 1]);
+  assert.deepEqual(plan.flat().map(String).sort(), proofs.map(String).sort(), 'every proof runs exactly once');
+  assert.equal(plan[1][0].at(-1), 'test:scripts');
+  assert.ok(plan.slice(2).every(([args]) => args[1] === 'scripts/cargo.mjs'));
+  let running = 0, most = 0;
+  const seen = [];
+  const check = async (args) => {
+    seen.push(args);
+    most = Math.max(most, ++running);
+    await new Promise((done) => setImmediate(done));
+    running--;
+    return args[2] !== 'typecheck';
+  };
+  assert.equal(await prove(proofs, check), false);
+  assert.equal(most, 6);
+  assert.equal(seen.length, 6, 'a failure ends its stage and starts no later one');
+  assert.equal(await prove(proofs.filter((p) => p[2] !== 'typecheck'), check), true);
 });
 test('the command list proof follows the files its CI test reads', () => {
   const commands = ['node', 'scripts/cargo.mjs', 'test', '-p', 'faber-host', '--lib', 'the_command_line_lists_every_command'];
@@ -33,7 +54,7 @@ test('locale proof follows English changes and removed key uses', () => {
   assert.equal(localeNeeded(['ui/a.ts'], '+t("menu.open")', en), false);
   assert.equal(localeNeeded(['ui/a.ts'], "-const prefix = 'look.da'", en), true);
   assert.equal(localeNeeded(['ui/a.ts'], '-const x = 1', en), false);
-  assert.ok(proofsFor(['ui/a.ts'], true).at(-1).includes('every_english_text_is_shown_somewhere'));
+  assert.ok(proofsFor(['ui/a.ts'], true).at(-1).includes('scripts/shown-texts.mjs'));
 });
 test('adds a pull request trailer once', () => {
   assert.equal(withTrailer('fix: a\n', 12), 'fix: a\n\nPull-request: #12\n');
@@ -130,7 +151,7 @@ test('a ship candidate numbers the fetched snapshot and proves its final tree on
   assert.ok(loop.indexOf('proofsFor(finalFiles,') < loop.indexOf("g('push', remote"));
 });
 
-test('proof subprocesses cannot discover the source and can still create independent Git fixtures', () => {
+test('proof subprocesses cannot discover the source and can still create independent Git fixtures', async () => {
   const directory = join(resolve('verification'), 'ship-unique');
   const ceiling = resolve('another-ceiling');
   const env = proofEnvironment(directory, {
@@ -139,7 +160,7 @@ test('proof subprocesses cannot discover the source and can still create indepen
   });
   assert.deepEqual(env, { PATH: 'preserved', GIT_CEILING_DIRECTORIES: `${dirname(directory)}${delimiter}${ceiling}` });
   let invoked = false;
-  assert.ok(proof(['node', 'fixture-proof.mjs'], directory, env, (command, args, options) => {
+  assert.ok(await proof(['node', 'fixture-proof.mjs'], directory, env, (command, args, options) => {
     assert.equal(command, 'node');
     assert.deepEqual(args, ['fixture-proof.mjs']);
     assert.equal(options.cwd, directory);
@@ -149,4 +170,7 @@ test('proof subprocesses cannot discover the source and can still create indepen
     return { status: 0 };
   }));
   assert.ok(invoked);
+  assert.equal(await proof([process.execPath, '-e', 'process.exit(0)'], resolve('.'), process.env), true);
+  assert.equal(await proof([process.execPath, '-e', 'process.exit(3)'], resolve('.'), process.env), false);
+  assert.equal(await proof(['no-such-program-here'], resolve('.'), process.env), false);
 });

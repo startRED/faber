@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { verdict, failures, message as baseMessage, tipPassed } from './base.mjs';
@@ -29,7 +29,7 @@ export function proofsFor(files, locale = false) {
     // Clippy is the check pass: one compile proves both, it is the line CI reverts on, and a lane's own Clippy on the
     // same files is reused from the results ledger instead of compiled again.
     proofs.push(['node', 'scripts/cargo.mjs', 'clippy', '--workspace', '--all-targets', '--', '-D', 'warnings']);
-  if (locale) proofs.push(['node', 'scripts/cargo.mjs', 'test', '-p', 'faber-engine', '--test', 'engine', 'every_english_text_is_shown_somewhere']);
+  if (locale) proofs.push(['node', 'scripts/shown-texts.mjs']);
   return proofs;
 }
 export function withTrailer(message, number) {
@@ -112,8 +112,11 @@ export function proofEnvironment(directory, inherited = process.env) {
   env.GIT_CEILING_DIRECTORIES = [dirname(directory), env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(delimiter);
   return env;
 }
-export function proof(args, cwd, env, execute = spawnSync) {
-  console.log(`Checking: ${args.join(' ')}`);
+const start = (cmd, args, options) => new Promise((done) => {
+  execFile(cmd, args, options, (error, stdout, stderr) => done({ status: error ? error.code ?? 1 : 0, stdout, stderr, error }));
+});
+export async function proof(args, cwd, env, execute = start) {
+  const began = Date.now();
   // npm is a .cmd shim on Windows; use its JavaScript entry point without a shell.
   let [cmd, ...rest] = args;
   if (cmd === 'npm' && process.platform === 'win32') {
@@ -121,12 +124,26 @@ export function proof(args, cwd, env, execute = spawnSync) {
     cmd = process.execPath;
     rest = [resolve(npm, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js'), ...rest];
   }
-  const result = execute(cmd, rest, { cwd, env, encoding: 'utf8', windowsHide: true, maxBuffer: 64 << 20 });
-  if (result.status === 0) return true;
+  const result = await execute(cmd, rest, { cwd, env, encoding: 'utf8', windowsHide: true, maxBuffer: 64 << 20 });
+  if (result.status === 0) { console.log(`Passed: ${args.join(' ')} (${Math.round((Date.now() - began) / 1000)} s)`); return true; }
   console.error(`${args.join(' ')} failed:\n${(result.stdout + '\n' + result.stderr).split('\n').slice(-40).join('\n')}${result.error || ''}`);
   return false;
 }
-export function main(args) {
+/** The proofs that share nothing and take under half a minute run side by side, so one try tells everything they found.
+ * The script tests come after them, alone: some measure time. Cargo's come last, one by one: they share a build cache. */
+export function stages(proofs) {
+  const kind = ([, first, second]) => (first === 'scripts/cargo.mjs' ? 'cargo' : second === 'test:scripts' ? 'alone' : 'quick');
+  const of = (wanted) => proofs.filter((p) => kind(p) === wanted);
+  return [of('quick'), ...[...of('alone'), ...of('cargo')].map((p) => [p])].filter((stage) => stage.length);
+}
+export async function prove(proofs, check) {
+  for (const stage of stages(proofs)) {
+    console.log(`Checking: ${stage.map((args) => args.join(' ')).join(' | ')}`);
+    if (!(await Promise.all(stage.map(check))).every(Boolean)) return false;
+  }
+  return true;
+}
+export async function main(args) {
   let workspace;
   try {
     const dry = args.includes('--dry-run');
@@ -164,7 +181,7 @@ export function main(args) {
       const proofs = proofsFor(finalFiles, localeNeeded(finalFiles, diff, readFileSync(join(dir, 'ui/locales/en.ts'), 'utf8')));
       // Without installed packages lint and typecheck fail on files the change never touched; say why instead.
       if (proofs.length > 1 && !existsSync('node_modules')) throw Error('node_modules is missing here: run `npm ci` first.');
-      for (const args of proofs) if (!proof(args, dir, proofEnv)) return 1;
+      if (!await prove(proofs, (args) => proof(args, dir, proofEnv))) return 1;
       const sha = g('rev-parse', 'HEAD');
       if (dry) { console.log(`Dry run: ${sha} ${g('log', '-1', '--format=%s')}`); return 0; }
       try { g('push', remote, 'HEAD:refs/heads/dev'); }
@@ -188,4 +205,4 @@ export function main(args) {
     catch (error) { console.error(`Temporary worktree retained at ${workspace.dir}: ${error.message}`); return 1; }
   }
 }
-if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) process.exitCode = await main(process.argv.slice(2));

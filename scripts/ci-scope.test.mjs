@@ -168,14 +168,14 @@ test('main warms lint/app caches; Rust suites refresh their cache only when they
   const warmed = [...warm.matchAll(/\{ os: ([a-z0-9-]+), cache: ([a-z-]+) \}/g)].map((m) => `${m[1]} ${m[2]}`);
   // The check entries are JSON in the changes job; the macOS lints entry is built from a shell variable.
   const read = [
-    ...[...ci.matchAll(/"os":"([a-z0-9-]+)","part":"[^"]*","cache":"([a-z-]+)"/g)].map((m) => `${m[1]} ${m[2]}`),
+    ...[...ci.matchAll(/"os":"([a-z0-9-]+)","part":"[^"]*",(?:"shard":"[^"]*",)?"cache":"([a-z-]+)"/g)].map((m) => `${m[1]} ${m[2]}`),
     ...[...ci.matchAll(/\\"os\\":\\"([a-z0-9-]+)\\",\\"part\\":\\"\$part\\",\\"cache\\":\\"([a-z-]+)\\"/g)].map((m) => `${m[1]} ${m[2]}`),
     ...(/\n {2}app:[\s\S]*?shared-key: app\n/.test(ci) ? ['windows-latest app'] : []),
   ];
-  assert.equal(read.length, 4, read.join(', '));
+  assert.equal(read.length, 5, read.join(', '));
   assert.deepEqual([...new Set(warmed)].sort(), [...new Set(read.filter((key) => !key.endsWith(' rust')))].sort());
   assert.equal(ci.match(/uses: Swatinem\/rust-cache@[0-9a-f]{40} # v2\b/g).length, 3, 'check, app and warm');
-  assert.equal(ci.match(/save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/g).length, 2, 'check and app save only on main');
+  assert.equal(ci.match(/save-if: \$\{\{ github\.ref == 'refs\/heads\/main'(?: && matrix\.shard != '1\/2')? \}\}/g).length, 2, 'check and app save only on main');
 });
 
 test('Windows COM updates stay on the minor line required by WebView2', () => {

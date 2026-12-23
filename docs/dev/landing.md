@@ -7,7 +7,8 @@ refuses a dirty tree or a red base (`FABER_PUSH_ON_RED=1` ships the fix), squash
 `origin/dev` into one on its newest tip without touching the branch, numbers it (`numbers.mjs assign --amend`),
 runs the quick proofs that tree needs (lint, typecheck, docs, build, formatting; the script tests when `scripts/` or `.github/`
 changed; the command line's list test when the command table changed, the list check CI failed on most; Clippy with warnings denied when Rust changed, which a lane's own Clippy on the same files serves from the
-[results ledger](build-folders.md#the-build-coordinator); the docs check alone for words) and pushes it. When
+[results ledger](build-folders.md#the-build-coordinator); the docs check alone for words) and pushes it. Those that take no build folder run side by
+side, so one try tells everything they found; the script tests, some of which measure time, and the Cargo proofs follow one by one. When
 the base moved meanwhile, it squashes, numbers and proves again on the new tip (at most three tries), since a change in
 another file can still break this one. A branch with an open pull request gets a `Pull-request: #<n>` trailer, a comment with
 the landed commit and the pull request closed. `--dry-run` stops before the push.
@@ -26,7 +27,7 @@ The push starts `ci.yml` on `dev`, with a separate concurrency group for every r
 replaces an untested commit. Pull requests and queue branches still cancel superseded runs. `main`, which updates installed copies,
 moves only to a commit whose `gate` is green (R127), so a red commit never reaches anyone's Faber. When the gate is red, `scripts/revert-red.mjs` reverts a confirmed required failure immediately if the parent gate passed and no later commit passed. It reads each required job's conclusion, runner ID and step conclusions from GitHub's jobs API. A cancelled, timed-out, unstarted or unconfirmed job holds the base instead; a failed job with a runner and failed step identifies a failure, though the API cannot prove its underlying cause. A revert or unavailable runner is left alone. Main still moves only after a green gate.
 
-The ship proof also runs the isolated unused-English-text test when the English locale changes or a removed source line contains an English key, a dynamic key prefix, or a template literal containing `${` under `ui/` outside `ui/locales/`. Other changes do not run it; the checks can conservatively select extra changes. On the maintainer PC (2026-11-09), a first run took 96.2 s including compilation, of which the test itself took 19.44 s.
+The ship proof also runs the isolated unused-English-text test when the English locale changes or a removed source line contains an English key, a dynamic key prefix, or a template literal containing `${` under `ui/` outside `ui/locales/`. Other changes do not run it; the checks can conservatively select extra changes. It reads files only, so `scripts/shown-texts.mjs` compiles `engine/tests/shown_texts.rs` by itself, in seconds and without a build folder.
 
 Main advances only by fast-forward; a competing promotion that already includes the checked commit is success.
 The CI workflow defaults to GitHub repository content reads. Jobs that query Actions or checks, publish results,

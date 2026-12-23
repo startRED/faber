@@ -32,7 +32,7 @@ fn main() -> Result<(), String> {
     let target = paths.target.parent().ok_or("the test target has no parent folder")?.to_path_buf();
     paths.fake_cli = target.join(format!("debug/fake-cli{}", std::env::consts::EXE_SUFFIX));
     if has("--build") {
-        build_for_run(&paths, 2)?;
+        build_for_run(&paths, 2, true)?;
     }
     let mut ctx = Ctx::new(&paths)?;
     if has("--first-run") {
