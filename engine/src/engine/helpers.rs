@@ -446,16 +446,6 @@ impl Core {
         let effort = Some(effort);
         let resources = (vendor == Vendor::Claude).then(|| super::kits::claude_resources(Area::Project, &tools)).flatten();
         let mut tuning = tuning;
-        if let Some(project) = project.as_deref() {
-            // Read on a copy of what this run has seen: a list its lead emptied is not what other conversations fall back on.
-            tuning.protected = super::never_touch(&self.store, &mut self.protected_seen.clone(), project, &cwd);
-        }
-        // The lead can edit the decision list: a rule it works under never lifts for its helper.
-        for path in self.live.get(conv).iter().flat_map(|l| &l.protected) {
-            if !tuning.protected.contains(path) {
-                tuning.protected.push(path.clone());
-            }
-        }
         if vendor == Vendor::Claude {
             let project = self.convs.get(conv).and_then(|c| c.project_id.as_deref());
             tuning.project_settings = self.loads_project_settings(project, &cwd, vendor);
@@ -503,8 +493,8 @@ impl Core {
                     }
                 }
             }
-            Vendor::Claude => {
-                let opts = ClaudeOptions {
+            Vendor::Claude => start_claude(
+                ClaudeOptions {
                     bin: cli.command.clone(),
                     cwd,
                     launch: ClaudeLaunch {
@@ -533,14 +523,9 @@ impl Core {
                     },
                     spawn: spawner(&self.opts.spawn, &cli),
                     sandbox: self.opts.clis.get(&Vendor::Codex).cloned(),
-                };
-                match self.guarded_copy(conv, vendor, permissions) {
-                    Some(copy) => {
-                        crate::claude::start_claude_in_copy(opts, sink, None, copy).map_err(|_| "that AI cannot start right now")?
-                    }
-                    None => start_claude(opts, sink),
-                }
-            }
+                },
+                sink,
+            ),
             Vendor::Codex => self.open_codex(
                 Area::Project,
                 user_hooks,

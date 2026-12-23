@@ -461,7 +461,6 @@ Known rewind limits: an outside app can still write through a handle opened befo
 On Windows, repeated Stop and subsequent pipe closure reuse the CLI exit status and skip PID-based cleanup once the process has been reaped. The native pipe check in `engine-core/src/proc.rs` covers this.
 
 On Windows, Claude Code's guarded modes run commands in PowerShell alone, the shell their sandbox can start. The guarded shell checks Store file types and hardlink counts without opening data for reading. An active budget lock no longer denies the shell, and neither does a data folder with hundreds of thousands of files: old tool output, catalog downloads and the project files of working copies are left to the path rule.
-On Windows, a protected Claude Code project session, and a helper it starts, edits files in its own copy as the mode allows, and nowhere else in Faber's data ([access inside a copy](design/copy-access.md)).
 On Windows, approved shell commands in a protected Claude Code project session can use its own registered copy through MXC.
 The selected folder is writable except in Plan, sibling copies remain outside the grant, and Stop can discard a still-preparing approval.
 The `conversation` workspace action reports the attached copy's Git state. `engine-drivers/src/claude.rs` and `engine-store/src/permissions.rs` cover the wrapper and boundary.

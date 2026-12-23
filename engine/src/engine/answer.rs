@@ -762,7 +762,6 @@ pub(super) mod tests {
                 conv.messages.push(reply);
             }
             let live = Live {
-                protected: vec![],
                 tool_kit: Default::default(),
                 digests_pending: false,
                 start_card: None,

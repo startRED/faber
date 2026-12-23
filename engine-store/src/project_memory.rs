@@ -1413,7 +1413,7 @@ pub fn kept_protected(project: &Path, kept: &[KeptDecision]) -> Result<Vec<Strin
     paths.sort();
     paths.dedup();
     paths.truncate(MAX_PROTECTED);
-    // Each path becomes two rules on the command line, beside the project's own folder: a budget on their whole length.
+    // Each path becomes four rules on the command line, beside the project's own folder: a budget on their whole length.
     let base = folder.chars().count() + 1;
     let mut used = 0;
     paths.retain(|name| {
@@ -1425,7 +1425,7 @@ pub fn kept_protected(project: &Path, kept: &[KeptDecision]) -> Result<Vec<Strin
 
 /// Characters a Claude Code permission rule reads as a pattern.
 const GLOB: [char; 8] = ['*', '?', '[', ']', '{', '}', '(', ')'];
-/// Each path adds two rules to a command line Windows caps near 32 KB.
+/// Each path adds four rules to a command line Windows caps near 32 KB.
 const MAX_PROTECTED: usize = 32;
 /// The most characters of protected absolute paths, so their rules stay far under that cap.
 const PROTECTED_CHARS: usize = 2048;

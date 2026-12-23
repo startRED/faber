@@ -522,7 +522,6 @@ mod tests {
             c.live.insert(
                 id.clone(),
                 Live {
-                    protected: vec![],
                     tool_kit: Default::default(),
                     digests_pending: false,
                     start_card: None,

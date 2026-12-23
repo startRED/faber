@@ -444,11 +444,15 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
             catalog_deny.extend([format!("Edit({path}/**)"), format!("Write({path}/**)")]);
         }
         // The person's "never touch" rules (decided 2026-11-13): deny rules hold in bypassPermissions too, so Full access keeps them
-        // for the file tools. A folder's rule covers what is inside it, and an Edit rule covers Write: each rule lengthens the
-        // launch line, which Windows limits.
+        // for the file tools. A folder's rule covers what is inside it.
         for protected in &launch.tuning.protected {
             let path = crate::permissions::claude_rule_path(&crate::project::git::native_path(protected));
-            catalog_deny.extend([format!("Edit({path})"), format!("Edit({path}/**)")]);
+            catalog_deny.extend([
+                format!("Edit({path})"),
+                format!("Write({path})"),
+                format!("Edit({path}/**)"),
+                format!("Write({path}/**)"),
+            ]);
         }
         let with_own =
             |rules: Vec<String>| rules.into_iter().chain(web.iter().cloned()).chain(catalog_deny.iter().cloned()).collect::<Vec<_>>();
@@ -521,10 +525,8 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
         if launch.permissions != Permissions::FullAccess {
             let rules = settings["permissions"]["deny"].as_array_mut().unwrap();
             for root in crate::store::Store::data_roots() {
-                let own: Vec<_> = launch.tuning.own_copy.iter().map(|copy| crate::project::git::native_path(copy)).collect();
-                rules.extend(
-                    crate::permissions::store_edit_rules(&crate::project::git::native_path(&root), &own).into_iter().map(Value::from),
-                );
+                let path = crate::permissions::claude_rule_path(&crate::project::git::native_path(&root));
+                rules.extend([json!(format!("Edit({path}/**)")), json!(format!("Write({path}/**)"))]);
             }
         }
         let hooks_off = match launch.permissions {
@@ -1059,36 +1061,6 @@ pub struct GuardedCopy {
     prepare_hook: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
-impl GuardedCopy {
-    /// The folder the session works in, when it is the one of this conversation's own copy.
-    fn folder(&self, cwd: &std::path::Path) -> Option<PathBuf> {
-        faber_engine_projects::project::copy::sandbox_folder(&self.data, &self.conversation, &self.copy, cwd)
-    }
-}
-
-/// Why Faber refuses this request by itself, whatever the person would answer. A copy's shell commands are checked when their
-/// sandbox is prepared.
-fn refusal(opts: &ClaudeOptions, copy: Option<&GuardedCopy>, tool: &str, input: &Value) -> Option<&'static str> {
-    if crate::permissions::names_protected(tool, input, opts.cwd.to_str(), &opts.launch.tuning.protected) {
-        return Some("Faber refused this: the person's kept rule says never to touch that path. Leave it as it is.");
-    }
-    // The copy lies in Faber's data, so every name a tool of Faber's own is given reads as a path there. The host answers those
-    // tools with its own checks.
-    let scoped = copy.is_some_and(|copy| {
-        ["Bash", "PowerShell"].contains(&tool)
-            || tool.starts_with("mcp__faber__")
-            || (copy.folder(&opts.cwd).is_some()
-                && crate::permissions::edits_own_copy(std::path::Path::new(&copy.copy.path), &opts.cwd, tool, input))
-    });
-    let denied = if scoped {
-        crate::permissions::names_record(input) || input["dangerouslyDisableSandbox"].as_bool() == Some(true)
-    } else {
-        crate::permissions::denies_data_write(opts.launch.permissions, tool, input, opts.cwd.to_str())
-    };
-    (denied || (opts.launch.permissions.guarded() && tool == "Monitor")).then_some(DATA_REFUSED)
-}
-
-const DATA_REFUSED: &str = "Faber refused a write to its protected notes or data folder.";
 static COPY_COMMAND_SCANS: Semaphore = Semaphore::const_new(2);
 type CopyAnswer = (String, u64, Option<Value>, oneshot::Sender<Delivery>);
 const SANDBOX_UNAVAILABLE: &str = "The required data-folder sandbox is unavailable. Never retry unsandboxed.";
@@ -1141,25 +1113,21 @@ pub fn start_claude(opts: ClaudeOptions, on_event: EventSink) -> Session {
 }
 
 pub fn start_claude_in_copy(
-    mut opts: ClaudeOptions,
+    opts: ClaudeOptions,
     on_event: EventSink,
     fork: Option<(&crate::rewind::NativePoint, bool)>,
     copy: GuardedCopy,
 ) -> Result<Session, String> {
+    let args = match fork {
+        Some((point, supported)) => claude_fork_args(&opts.launch, point, supported)?,
+        None => claude_args(&opts.launch),
+    };
     let copy = (cfg!(windows)
         && opts.launch.permissions.guarded()
         && !opts.launch.temporary
         && opts.launch.area == Area::Project
         && opts.launch.instructions.is_none())
     .then_some(copy);
-    if let Some(copy) = copy.as_ref().filter(|copy| copy.folder(&opts.cwd).is_some()) {
-        let path = PathBuf::from(&copy.copy.path);
-        opts.launch.tuning.own_copy = path.canonicalize().ok().into_iter().chain([path]).collect();
-    }
-    let args = match fork {
-        Some((point, supported)) => claude_fork_args(&opts.launch, point, supported)?,
-        None => claude_args(&opts.launch),
-    };
     Ok(start_configured(opts, on_event, args, copy))
 }
 
@@ -1600,7 +1568,24 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                                     event = EngineEvent::CacheWarm { secs, started_ms: Some(began) };
                                 }
                                 if let EngineEvent::Permission { request_id, tool, input } = &event {
-                                    if let Some(message) = refusal(&opts, copy.as_ref(), tool, input) {
+                                    let kept_out = crate::permissions::names_protected(tool, input, opts.cwd.to_str(), &opts.launch.tuning.protected);
+                                    let scoped_shell = copy.is_some() && ["Bash", "PowerShell"].contains(&tool.as_str());
+                                    // The copy lies in Faber's data, so every name a tool of Faber's own is given reads as a path there. The
+                                    // host answers those tools with its own checks.
+                                    let own_tool = copy.is_some() && tool.starts_with("mcp__faber__");
+                                    let store_denied = if scoped_shell || own_tool {
+                                        crate::permissions::names_record(input) || input["dangerouslyDisableSandbox"].as_bool() == Some(true)
+                                    } else {
+                                        crate::permissions::denies_data_write(opts.launch.permissions, tool, input, opts.cwd.to_str())
+                                    };
+                                    if (opts.launch.permissions.guarded() && tool == "Monitor")
+                                        || kept_out
+                                        || store_denied {
+                                        let message = if kept_out {
+                                            "Faber refused this: the person's kept rule says never to touch that path. Leave it as it is."
+                                        } else {
+                                            "Faber refused a write to its protected notes or data folder."
+                                        };
                                         let msg = json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id,
                                             "response": { "behavior": "deny", "message": message } } });
                                         if write_checked!(&msg).is_err() {
@@ -1790,11 +1775,12 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                                     #[cfg(test)]
                                     if let Some(hook) = &copy.prepare_hook { hook(); }
                                     let updated = (|| {
-                                        let folder = copy.folder(&cwd)?;
+                                        use faber_engine_projects::project::copy::sandbox_folder;
+                                        let folder = sandbox_folder(&copy.data, &copy.conversation, &copy.copy, &cwd)?;
                                         let input = crate::permissions::guarded_copy_input(
                                             &cwd, mode, &tool, &input, sandbox.as_ref(), &crate::cli::find_cli, (&folder, &protected),
                                         )?;
-                                        (copy.folder(&cwd)? == folder).then_some(input)
+                                        (sandbox_folder(&copy.data, &copy.conversation, &copy.copy, &cwd)? == folder).then_some(input)
                                     })();
                                     let _ = finish.send((request_id, turn, updated, ack));
                                 });
@@ -1807,11 +1793,7 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
                         let delivery = match pending.get(&request_id) {
                             None => Delivery::Unknown,
                             Some((tool, input, _)) => {
-                                // The folder can change while the card waits.
-                                let refused = if allow { refusal(&opts, copy.as_ref(), tool, input) } else { None };
-                                let response = if let Some(message) = refused {
-                                    json!({ "behavior": "deny", "message": message })
-                                } else if allow && opts.launch.permissions.guarded() && ["Bash", "PowerShell"].contains(&tool.as_str()) {
+                                let response = if allow && opts.launch.permissions.guarded() && ["Bash", "PowerShell"].contains(&tool.as_str()) {
                                     match crate::permissions::guarded_input(&opts.cwd, opts.launch.permissions, tool, input, opts.sandbox.as_ref(), &crate::cli::find_cli) {
                                         Some(updated) => allow_response(tool, &updated, None),
                                         None => json!({ "behavior": "deny", "message": SANDBOX_UNAVAILABLE }),
@@ -2164,19 +2146,13 @@ mod allow_tests {
         let _store = crate::store::Store::new(data.path());
         let root = faber_engine_projects::project::copy::home(data.path()).join("one");
         std::fs::create_dir_all(&root).unwrap();
-        let own_file = root.join("src/new.txt");
         let (driver, script) = tokio::io::duplex(65536);
         let (stdout, stdin) = tokio::io::split(driver);
         let (from_driver, mut to_driver) = tokio::io::split(script);
         let mut lines = BufReader::new(from_driver).lines();
         let proc =
             Mutex::new(Some(proc::Proc { stdin: Box::new(stdin), stdout: Box::new(stdout), stderr: None, child: None, contained: None }));
-        let launched = Arc::new(Mutex::new(vec![]));
-        let seen = launched.clone();
-        let spawn: Spawner = Arc::new(move |_, args, _| {
-            *seen.lock().unwrap() = args.to_vec();
-            Ok(proc.lock().unwrap().take().unwrap())
-        });
+        let spawn: Spawner = Arc::new(move |_, _, _| Ok(proc.lock().unwrap().take().unwrap()));
         let (entered, wait) = oneshot::channel();
         let (release, gate) = std::sync::mpsc::channel();
         let gate = Mutex::new(Some((entered, gate)));
@@ -2222,9 +2198,6 @@ mod allow_tests {
         };
         tokio::time::timeout(Duration::from_secs(5), async {
             registration(&mut lines).await;
-            let args = launched.lock().unwrap().join(" ");
-            let store = crate::permissions::claude_rule_path(&crate::project::git::native_path(&data.path().canonicalize().unwrap()));
-            assert!(!args.contains(&format!("Edit({store}/**)")) && args.contains(&format!("Edit({store}/copies/????*)")), "{args}");
             session.send(UserTurn::text("work"));
             assert!(lines.next_line().await.unwrap().is_some());
             let refused = request("outside-sandbox", true);
@@ -2236,36 +2209,13 @@ mod allow_tests {
             for (tool, input, behavior) in [
                 (crate::progress::CLAUDE_PLAN, json!({"steps":[{"text":"Write a.txt","files":["a.txt"]}]}), "allow"),
                 (crate::progress::CLAUDE_PLAN, json!({"steps":[{"text":"Write","files":["faber-trust/a.json"]}]}), "deny"),
-                ("Write", json!({"file_path":"../two/a.txt","content":"x"}), "deny"),
-                ("Edit", json!({"file_path":data.path().join("settings.json"),"old_string":"a","new_string":"b"}), "deny"),
-                ("Write", json!({"file_path":"taste.md","content":"x"}), "deny"),
+                ("Write", json!({"file_path":"a.txt","content":"x"}), "deny"),
             ] {
                 let plan = json!({"type":"control_request","request_id":"plan","request":{"subtype":"can_use_tool","tool_name":tool,"input":input}});
                 to_driver.write_all(format!("{plan}\n").as_bytes()).await.unwrap();
                 let answer: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
                 assert_eq!(answer["response"]["response"]["behavior"], behavior, "{tool} {input}");
             }
-
-            // An edit of the copy's own file reaches the person as any other; before, it was refused as one of Faber's data.
-            let edit = json!({"type":"control_request","request_id":"edit","request":{
-                "subtype":"can_use_tool","tool_name":"Write","input":{"file_path":own_file,"content":"x"}}});
-            to_driver.write_all(format!("{edit}\n").as_bytes()).await.unwrap();
-            while !matches!(events.recv().await.unwrap(), EngineEvent::Permission { request_id, .. } if request_id == "edit") {}
-            let ack = session.answer("edit", true);
-            let answer: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-            assert_eq!(answer["response"]["response"]["behavior"], "allow");
-            assert_eq!(ack.await.unwrap(), Delivery::Delivered);
-
-            // The copy went away while the card waited: the approval no longer fits.
-            to_driver.write_all(format!("{edit}\n").as_bytes()).await.unwrap();
-            while !matches!(events.recv().await.unwrap(), EngineEvent::Permission { request_id, .. } if request_id == "edit") {}
-            let (here, away) = (data.path().join("copies/one"), data.path().join("away"));
-            std::fs::rename(&here, &away).unwrap();
-            let ack = session.answer("edit", true);
-            let answer: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-            assert_eq!(answer["response"]["response"]["behavior"], "deny");
-            assert_eq!(ack.await.unwrap(), Delivery::Delivered);
-            std::fs::rename(&away, &here).unwrap();
 
             for id in ["approved", "stopped"] {
                 let request = request(id, false);

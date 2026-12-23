@@ -2383,7 +2383,9 @@ fn the_persons_never_touch_paths_are_denied_to_the_file_tools_even_in_full_acces
     let tuning = faber_engine::model::Tuning { protected: vec![r"C:\work\shop\legacy".into()], ..Default::default() };
     for permissions in [Permissions::FullAccess, Permissions::Auto, Permissions::AcceptEdits, Permissions::Ask] {
         let deny = deny_rules(&claude_args(&ClaudeLaunch { permissions, tuning: tuning.clone(), ..launch(Area::Project) }));
-        for rule in ["Edit(//c/work/shop/legacy)", "Edit(//c/work/shop/legacy/**)"] {
+        for rule in
+            ["Edit(//c/work/shop/legacy)", "Write(//c/work/shop/legacy)", "Edit(//c/work/shop/legacy/**)", "Write(//c/work/shop/legacy/**)"]
+        {
             assert!(deny.contains(&rule.to_string()), "{permissions:?} {rule} {deny:?}");
         }
     }
