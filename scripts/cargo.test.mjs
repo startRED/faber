@@ -963,7 +963,7 @@ test('a lane hears what is wrong with its claim before it waits for a build fold
 });
 
 test('a landing takes the next free build folder before a lane that waited longer', async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'faber-landing-'));
+  const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'faber-landing-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const held = [];
   for (let i = 0; i < 3; i++) held.push(await launcher.acquireTarget(root, {}));
