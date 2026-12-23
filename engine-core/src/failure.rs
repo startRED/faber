@@ -20,6 +20,8 @@ pub enum Failure {
     Rejected,
     /// The conversation no longer fits the model's context.
     ContextFull,
+    /// What the model read filled its context again right after each summary, and the CLI gave up. The next message goes on.
+    Refilled,
 }
 
 impl Failure {
@@ -32,6 +34,7 @@ impl Failure {
             Failure::SignIn => "reason.fail.signIn",
             Failure::Rejected => "reason.fail.rejected",
             Failure::ContextFull => "reason.fail.contextFull",
+            Failure::Refilled => "reason.fail.refilled",
         }
     }
 }
@@ -81,6 +84,7 @@ pub fn from_text(text: &str) -> Option<Failure> {
     // What only the API writes: a status, an error type, a message of its own. A too-long prompt and a spent balance come as
     // refused requests (400), so they go before that.
     const NAMED: &[(Failure, &[&str])] = &[
+        (Failure::Refilled, &["autocompact is thrashing"]),
         (Failure::ContextFull, &["prompt is too long", "context_length_exceeded", "input is too long", "context limit reached"]),
         (Failure::Limit, &["credit balance", "usage limit", "out of credits", "quota exceeded", "quota exhausted"]),
         // Claude Code's own line when its stored sign-in can no longer be renewed: `Failed to authenticate: OAuth session expired

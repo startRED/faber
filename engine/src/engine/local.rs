@@ -10,9 +10,11 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 mod fetch;
 mod trial;
+mod usage;
 pub(super) use fetch::Fetches;
 pub use fetch::{DownloadAction, DownloadState, LocalDownload};
 pub use trial::LocalTested;
+pub use usage::LocalUse;
 
 const GONE: &str = "error.localModel.gone";
 /// The words of the engine's log that a failed start shows.
@@ -21,7 +23,7 @@ const TAIL: usize = 600;
 const ASLEEP_LOOK: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_secs(60) };
 
 /// What the model on this PC is doing, for the line under a reply that waits for it and for Settings.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalStatus {
     pub id: String,
@@ -29,15 +31,17 @@ pub struct LocalStatus {
     /// How much of the conversation it has read, from 0 to 1, while it reads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<f32>,
-    /// Tokens a second, reading or writing.
+    /// Tokens a second the last time it read, and the last time it wrote, since it was loaded.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub speed: Option<f32>,
+    pub read: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub write: Option<f32>,
     /// The end of the engine's log, when it stopped by itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LocalState {
     Loading,
@@ -131,6 +135,7 @@ pub(super) struct Served {
     program: PathBuf,
     port: u16,
     key: String,
+    pid: Option<u32>,
     contained: Option<crate::proc::Containment>,
     asleep: bool,
     loaded: bool,
@@ -163,6 +168,18 @@ fn state_of(line: &str) -> Option<(LocalState, Option<f32>, Option<f32>)> {
         return Some((LocalState::Ready, None, None));
     }
     line.contains("entering sleeping state").then_some((LocalState::Off, None, None))
+}
+
+/// The speed a finished step ended with, and whether it read or wrote. A step of a few tokens says nothing about it.
+fn speed_of(line: &str) -> Option<(LocalState, f32)> {
+    let (state, said) = match line.split_once("prompt eval time =") {
+        Some((_, said)) => (LocalState::Reading, said),
+        None => (LocalState::Writing, line.split_once(" eval time =")?.1),
+    };
+    let tokens: u32 = said.split_once('/')?.1.split_whitespace().next()?.parse().ok()?;
+    let speed: f32 = said.rsplit_once(',')?.1.split_whitespace().next()?.parse().ok()?;
+    let enough = tokens >= if state == LocalState::Reading { 128 } else { 16 };
+    (enough && speed.is_finite()).then_some((state, speed))
 }
 
 /// Whether the server on `port` has its model loaded: until then it answers 503.
@@ -261,6 +278,11 @@ impl Core {
         }
     }
 
+    /// What the model on this PC does now, or how it ended when it stopped by itself.
+    pub(super) fn local_status(&self) -> Option<LocalStatus> {
+        self.local.as_ref().map(|s| s.status.clone()).or_else(|| self.local_failed.clone())
+    }
+
     pub(super) fn local_choices(&self) -> Vec<LocalChoice> {
         if !self.opts.clis.contains_key(&Vendor::Local) {
             return vec![];
@@ -308,7 +330,8 @@ impl Core {
         })?;
         self.next_sid += 1;
         let number = self.next_sid;
-        let status = LocalStatus { id: model.id.clone(), state: LocalState::Loading, progress: None, speed: None, detail: None };
+        let status =
+            LocalStatus { id: model.id.clone(), state: LocalState::Loading, progress: None, read: None, write: None, detail: None };
         (self.emit)(AppEvent::LocalModel { status: status.clone() });
         let contained = process.contained.take();
         self.local = Some(Served {
@@ -317,6 +340,7 @@ impl Core {
             program: runner.program,
             port,
             key,
+            pid: process.child.as_ref().and_then(|child| child.id()),
             contained,
             asleep: false,
             loaded: false,
@@ -361,6 +385,9 @@ impl Core {
                     if let Some(said) = state_of(&line) {
                         let Some(core) = me.upgrade() else { return };
                         core.lock().unwrap_or_else(|e| e.into_inner()).local_said(number, said);
+                    } else if let Some((state, speed)) = speed_of(&line) {
+                        let Some(core) = me.upgrade() else { return };
+                        core.lock().unwrap_or_else(|e| e.into_inner()).local_timed(number, state, speed);
                     }
                 }
             }
@@ -395,13 +422,30 @@ impl Core {
             }
             return;
         }
-        let status = LocalStatus { state, progress, speed, ..served.status.clone() };
-        if served.status != status {
-            served.status = status.clone();
-            (self.emit)(AppEvent::LocalModel { status });
+        let mut status = LocalStatus { state, progress, ..served.status.clone() };
+        match state {
+            LocalState::Reading => status.read = speed.or(status.read),
+            LocalState::Writing => status.write = speed.or(status.write),
+            _ => {}
         }
+        self.local_now(status);
         // Reading a long conversation is minutes of work without a word from the agent.
         self.local_heard();
+    }
+
+    /// How fast the step that just ended was, all of it: a short one says so nowhere else.
+    fn local_timed(&mut self, number: u64, state: LocalState, speed: f32) {
+        let Some(served) = self.local.as_ref().filter(|s| s.number == number) else { return };
+        let mut status = served.status.clone();
+        *if state == LocalState::Reading { &mut status.read } else { &mut status.write } = Some(speed);
+        self.local_now(status);
+    }
+
+    /// Keeps what the running server does now, and tells the screen when it is news.
+    fn local_now(&mut self, status: LocalStatus) {
+        let Some(served) = self.local.as_mut().filter(|s| s.status != status) else { return };
+        served.status = status.clone();
+        (self.emit)(AppEvent::LocalModel { status });
     }
 
     /// Asleep it still holds almost a gigabyte (measured 2026-12-22): it ends instead, and the next message starts it. A reply
@@ -426,7 +470,7 @@ impl Core {
     fn local_ended(&mut self, number: u64, tail: String) {
         let Some(served) = self.local.take_if(|s| s.number == number) else { return };
         eprintln!("faber: the engine of the model on this PC stopped by itself:\n{tail}");
-        let status = LocalStatus { state: LocalState::Failed, progress: None, speed: None, detail: Some(tail), ..served.status.clone() };
+        let status = LocalStatus { state: LocalState::Failed, progress: None, detail: Some(tail), ..served.status.clone() };
         drop(served);
         self.local_failed = Some(status.clone());
         (self.emit)(AppEvent::LocalModel { status });
@@ -446,7 +490,7 @@ impl Core {
     pub(super) fn stop_local(&mut self) {
         self.local_failed = None;
         if let Some(served) = self.local.take() {
-            let status = LocalStatus { state: LocalState::Off, progress: None, speed: None, detail: None, ..served.status.clone() };
+            let status = LocalStatus { state: LocalState::Off, progress: None, detail: None, ..served.status.clone() };
             drop(served);
             (self.emit)(AppEvent::LocalModel { status });
             // Their agents only know the address that just closed; the next message starts them on the new one.
@@ -535,7 +579,7 @@ impl Engine {
             chosen: saved.engine,
             models: saved.models,
             driver: c.opts.clis.contains_key(&Vendor::Local.driver()),
-            status: c.local.as_ref().map(|s| s.status.clone()).or_else(|| c.local_failed.clone()),
+            status: c.local_status(),
             testing: c.local_trial.as_ref().map(|(_, id)| id.clone()),
         }))
     }
@@ -759,6 +803,19 @@ pub(super) mod tests {
         );
         assert_eq!(state_of("0.54.086.923 I srv  handle_sleep: server is entering sleeping state").unwrap().0, LocalState::Off);
         assert_eq!(state_of("0.27.000.000 I srv    init: using 19 threads for HTTP server"), None);
+
+        let read = "2.40.190.900 I slot print_timing: id  0 | task 0 | prompt eval time =   50307.20 ms / 17607 tokens (    2.86 ms per token,   350.00 tokens per second)";
+        assert_eq!((state_of(read), speed_of(read)), (None, Some((LocalState::Reading, 350.0))));
+        let wrote = "2.40.190.950 I slot print_timing: id  0 | task 0 |        eval time =   17375.60 ms /   242 tokens (   71.80 ms per token,    13.93 tokens per second)";
+        assert_eq!((state_of(wrote), speed_of(wrote)), (None, Some((LocalState::Writing, 13.93))));
+        assert_eq!(speed_of(&read.replace("17607", "    5")), None, "five tokens say nothing about its speed");
+        assert_eq!(
+            speed_of(
+                "x slot print_timing: id  0 | task 0 | draft acceptance = 0.50000 (    5 accepted /    10 generated), mean len =  1.50"
+            ),
+            None
+        );
+        assert_eq!(speed_of(writing), None);
     }
 
     #[tokio::test]
@@ -821,7 +878,9 @@ pub(super) mod tests {
         let serve = |conv: &str, id: &str| engine.with(|c| c.serve(conv, Some(id)));
 
         assert_eq!(serve("a", "local-none"), Err(GONE.into()));
+        assert_eq!(engine.state().local_status, None);
         let run = serve("a", &model.id).unwrap();
+        assert_eq!(engine.state().local_status.unwrap().state, LocalState::Loading, "a window opened now knows it is there");
         assert_eq!(serve("b", &model.id), Ok(run.clone()), "conversations share the one that runs");
         assert_eq!(starts.count(), 1);
         {

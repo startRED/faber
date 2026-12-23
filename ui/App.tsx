@@ -1,6 +1,6 @@
 import { AgentAskCard } from './Ask.tsx';
 import { ChatGroup } from './ChatGroup.tsx';
-import { batch, createComputed, createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from 'solid-js';
+import { batch, createComputed, createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
 import { Ambient } from './Ambient.tsx';
 import { Hole } from './Hole.tsx';
 import {
@@ -35,6 +35,7 @@ import { tickWhile } from './foot.ts';
 import { Composer, keepRefusedDraft, type Draft } from './Composer.tsx';
 import { attachmentDiscardVersion, dirtyCount, forgetDraft, queuedDrafts, recoverQueuedDraft, retryDraftRemovals } from './unsent.ts';
 import { ContextMeter } from './Context.tsx';
+import { LocalMeter } from './LocalUse.tsx';
 import { heardParts } from './context.ts';
 import { Empty } from './Empty.tsx';
 import { Find } from './Find.tsx';
@@ -49,8 +50,8 @@ import { Grip } from './Grip.tsx';
 import { createWindowWidth, dockable, fit, isWide, type Kind, limitsOf, paneUsual, savedWidths, SIDE, STAGE_ROOMY, widthClass } from './layout.ts';
 import { Mark } from './Mark.tsx';
 import { isFirstInstall, newestId, NOTES, type Note, whatsNew } from './notes.ts';
-import { heardLocalDownload, setLocalStatus } from './local-model.ts';
-import { autoDecision, availableChoice, modelOptions, noteLocal, noteProfiles, vendorName } from './models.ts';
+import { heardLocalDownload, localStatus, setLocalStatus } from './local-model.ts';
+import { autoDecision, availableChoice, modelOptions, noteLocal, noteProfiles, prettyModel, vendorName } from './models.ts';
 import { animateDetails, animateList, keepForExit, leaveColumn, sentMessage, swapping, watchMotion } from './motion.ts';
 import { Palette } from './Palette.tsx';
 import { Shortcuts, shortcutsOpen } from './Shortcuts.tsx';
@@ -1921,6 +1922,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const options = createMemo(() => (lang(), modelOptions(state().vendors, state().models, state().antigravityModels, state().localModels)));
   createEffect(() => noteProfiles(state().profiles));
   createEffect(() => noteLocal(state().localModels));
+  // Only for a window that heard nothing yet: what the model says by itself is always newer.
+  createEffect(() => { const now = state().localStatus; if (now && !untrack(localStatus)) setLocalStatus(now); });
   const project = () => state().projects.find((p) => p.id === projectId());
   // Faber's checks of the last reply (R146), and a compaction, keep the conversation at work: what is written waits for them, and Stop ends them.
   const engineBusy = () => {
@@ -2771,6 +2774,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               <div class="topbar" inert={trapped()}>
                 <Show when={workingContext()}>{(context) => <span class="working-context"><Icon name={current()?.copy?.branch ? 'branch' : 'folder'} small /><span title={context()}>{context()}</span><Show when={current()?.copy}><span class="working-copy" role="img" aria-label={t('top.separateCopy')} title={t('top.separateCopy')}><Icon name="copy" small /><span class="working-copy-label">{t('top.separateCopy')}</span></span></Show></span>}</Show>
                 <div class="right">
+                  <Show when={picked().vendor === 'local' ? picked().model : undefined}>
+                    {(model) => <LocalMeter id={model()} name={prettyModel(model())} busy={state().running.items.some((i) => i.conversationId === place().id)} onFail={fail} onFreed={() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()} />}
+                  </Show>
                   <Show when={current()?.id === place().id ? current() && contextOf(current()!) : undefined}>{(fill) => (
                       <ContextMeter
                         id={place().id!}

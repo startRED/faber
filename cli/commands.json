@@ -5443,6 +5443,18 @@
     "about": "Pick the engine program, or with `found` go back to the one found on this PC. False when the person picked none."
   },
   {
+    "name": "local_use",
+    "args": [],
+    "inputSchema": {
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "kind": "read",
+    "reach": "person",
+    "about": "What the model that is loaded uses of this PC now, watched for half a second; nothing when none is. The screen asks only while it shows it."
+  },
+  {
     "name": "stop_local_model",
     "args": [],
     "inputSchema": {

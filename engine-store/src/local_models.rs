@@ -323,6 +323,27 @@ pub fn environment(runner: &Runner, key: &str, path: Option<OsString>) -> Vec<(&
     out
 }
 
+/// How the agent's program shares out a context: what it is told the window is, the longest answer and the most one tool may
+/// bring in. Its own numbers are for windows of 200K and more. It sums a conversation up when the longest answer (20,000 counted at
+/// most) and 13,000 tokens more no longer fit: half of 64K, and all of 32K, where it stopped after a few files. A file of
+/// 25,000 tokens filled what was left again right after each summary, and at the third time it gives up (2.1.357, 2026-12-23).
+struct Room {
+    window: u32,
+    answer: u32,
+    tool: u32,
+}
+
+impl Room {
+    fn of(context: u32) -> Room {
+        Room {
+            // On a small context a quarter is spare enough, because `tool` keeps what arrives small.
+            window: context + 13_000_u32.saturating_sub(context / 4),
+            answer: (context / 6).clamp(4_096, 20_000),
+            tool: (context / 8).clamp(2_048, 12_000),
+        }
+    }
+}
+
 /// What the agent's process gets so that its requests go to the server on `port`. The token is always set: with the address
 /// alone the CLI would send the person's own sign-in there. `direct` is what the person already keeps away from their proxy: the
 /// CLI has no exception for this PC, so a proxy would read the whole conversation.
@@ -334,6 +355,7 @@ pub fn agent_environment(model: &LocalModel, port: u16, key: &str, direct: Optio
             d
         },
     );
+    let room = Room::of(model.context);
     let mut out: Vec<(&'static str, Option<OsString>)> = vec![
         ("ANTHROPIC_BASE_URL", Some(format!("http://127.0.0.1:{port}").into())),
         ("ANTHROPIC_AUTH_TOKEN", Some(key.into())),
@@ -343,7 +365,13 @@ pub fn agent_environment(model: &LocalModel, port: u16, key: &str, direct: Optio
         ("no_proxy", Some(direct)),
         // The CLI's own configuration may name another address or provider: here they do not count (checked 2026-12-22).
         ("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST", Some("1".into())),
-        ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", Some(model.context.to_string().into())),
+        ("CLAUDE_CODE_MAX_CONTEXT_TOKENS", Some(room.window.to_string().into())),
+        ("CLAUDE_CODE_MAX_OUTPUT_TOKENS", Some(room.answer.to_string().into())),
+        // A longer file comes in pages, and the program says how to ask for the next one.
+        ("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS", Some(room.tool.to_string().into())),
+        ("MAX_MCP_OUTPUT_TOKENS", Some(room.tool.to_string().into())),
+        // In letters, about three to a token of code.
+        ("BASH_MAX_OUTPUT_LENGTH", Some((room.tool * 3).min(30_000).to_string().into())),
         ("CLAUDE_CODE_ATTRIBUTION_HEADER", Some("0".into())),
         ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", Some("1".into())),
         // The first read of a long conversation takes minutes on a home PC.
@@ -642,6 +670,28 @@ mod tests {
         assert!(agent_environment(&model, 4000, "secret", None).contains(&("no_proxy", Some("127.0.0.1".into()))));
         for name in ["CLAUDE_CODE_USE_GATEWAY", "CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_CUSTOM_HEADERS"] {
             assert!(agent.contains(&(name, None)), "{name}");
+        }
+    }
+
+    /// What Claude Code keeps free before it sums a conversation up (measured on 2.1.357): the longest answer, and this.
+    const KEPT: u32 = 13_000;
+
+    #[test]
+    fn a_conversation_gets_room_to_work_in_whatever_the_context() {
+        for context in [32_768, 65_536, 131_072, 262_144] {
+            let agent = agent_environment(&LocalModel { context, ..LocalModel::default() }, 1, "k", None);
+            let of = |name: &str| -> u32 {
+                let value =
+                    agent.iter().find(|(n, _)| *n == name).and_then(|(_, v)| v.as_ref()).unwrap_or_else(|| panic!("{name} is not set"));
+                value.to_str().unwrap().parse().unwrap()
+            };
+            let (answer, read) = (of("CLAUDE_CODE_MAX_OUTPUT_TOKENS"), of("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS"));
+            let full = of("CLAUDE_CODE_MAX_CONTEXT_TOKENS") - answer.min(20_000) - KEPT;
+            assert!(full >= context / 2, "{context}: summed up at {full}, before half of it is used");
+            assert!(full + read + answer <= context, "{context}: a file read at the limit leaves no room for the summary");
+            assert!(read * 3 <= full, "{context}: three files fill it again after each summary");
+            assert_eq!(of("MAX_MCP_OUTPUT_TOKENS"), read);
+            assert!(of("BASH_MAX_OUTPUT_LENGTH") <= read * 3);
         }
     }
 

@@ -5,6 +5,7 @@ import { api, type LocalModel, type LocalModelsView } from './api.ts';
 import { Fold, Group, Opt, Segmented, Toggle } from './controls.tsx';
 import { bytes, compact, failureText, t } from './i18n.ts';
 import { LocalDownloads } from './LocalDownloads.tsx';
+import { LocalUseFigures } from './LocalUse.tsx';
 import { localDownloads, localStateLine, localStatus, localVerdict, setLocalStatus } from './local-model.ts';
 import type { Key } from './locales/en.ts';
 import './local-models.css';
@@ -185,6 +186,7 @@ export function LocalModelsSection() {
             <button type="button" class="btn" onClick={() => void api.stopLocalModel().catch((error) => setProblem(failureText(error)))}>{t('local.testStop')}</button>
           </Show>
         </div>
+        <Show when={loaded(id)}><LocalUseFigures id={id} /></Show>
         <Show when={status(id)?.state === 'failed' && status(id)?.detail}>{(detail) => <pre class="local-log">{detail()}</pre>}</Show>
         <Show when={open() === id}>
           <div class="local-form">

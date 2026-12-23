@@ -1020,6 +1020,8 @@ export interface AppState {
   /** The accounts Auto may use; the models on this PC come apart, in `localModels`. */
   vendors: Vendor[];
   localModels?: LocalChoice[];
+  /** What the loaded one does now, for a window that opens after it said so. */
+  localStatus?: LocalStatus;
   settings: Settings;
   look: Look;
   models: ModelInfo[];
@@ -1065,10 +1067,19 @@ export interface LocalStatus {
   state: 'loading' | 'ready' | 'reading' | 'writing' | 'off' | 'failed';
   /** From 0 to 1, while it reads. */
   progress?: number;
-  /** Tokens a second. */
-  speed?: number;
+  /** Tokens a second the last time it read, and the last time it wrote. */
+  read?: number;
+  write?: number;
   /** The end of the engine's log, when it stopped by itself. */
   detail?: string;
+}
+/** What the loaded model uses of this PC now: shares from 0 to 100, memory in bytes. No card when the system does not count it. */
+export interface LocalUse {
+  id: string;
+  processor: number;
+  memory: number;
+  memoryTotal: number;
+  card?: { percent: number; memory: number; memoryTotal: number };
 }
 export interface LocalModelsView {
   models: LocalModel[];
@@ -1882,6 +1893,8 @@ export const api = {
   removeLocalModel: (id: string) => invoke<void>('remove_local_model', { id }),
   /** Picks the engine program, or with `found` goes back to the one found on this PC. */
   chooseLocalEngine: (found: boolean) => invoke<boolean>('choose_local_engine', { found }),
+  /** What the loaded model uses of this PC, watched for half a second; null when none is loaded. */
+  localUse: () => invoke<LocalUse | null>('local_use'),
   stopLocalModel: () => invoke<void>('stop_local_model'),
   /** Loads the model and measures it here; it takes a few minutes. */
   testLocalModel: (id: string) => invoke<{ model: LocalModel; faster: boolean; smaller: boolean; plain: boolean }>('test_local_model', { id }),

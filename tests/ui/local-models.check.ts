@@ -1,9 +1,10 @@
 import { batch, createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import { api, type Choice, type LocalDownload, type LocalModel, type LocalModelsView } from '../../ui/api.ts';
-import { bytes, t } from '../../ui/i18n.ts';
-import { heardLocalDownload, localStateLine, localVerdict, localWaitLine, setLocalDownloads, setLocalStatus } from '../../ui/local-model.ts';
+import { api, type Choice, type LocalDownload, type LocalModel, type LocalModelsView, type LocalUse } from '../../ui/api.ts';
+import { bytes, percent, t } from '../../ui/i18n.ts';
+import { heardLocalDownload, localSpeed, localStateLine, localVerdict, localWaitLine, setLocalDownloads, setLocalStatus } from '../../ui/local-model.ts';
 import { LocalModelsSection } from '../../ui/LocalModels.tsx';
+import { LocalMeter } from '../../ui/LocalUse.tsx';
 import { ModelMenu } from '../../ui/ModelMenu.tsx';
 import { availableChoice, modelOptions, noteLocal, prettyModel, vendorName } from '../../ui/models.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
@@ -12,6 +13,8 @@ const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 const model = (id: string, name: string): LocalModel => ({ id, name, file: `D:\\models\\${name}.gguf`, context: 65_536, parallel: 2, idleMinutes: 10, thinking: 2048, threads: 8, cacheK: 'q8_0', extra: '' });
 
 const coming: LocalDownload = { id: 'd', name: 'Big Q4_K_M', engine: false, state: 'running', size: 5e9, done: 1e9, speed: 2e7 };
+
+const use: LocalUse = { id: 'local-a', processor: 31.6, memory: 20 * 1024 ** 3, memoryTotal: 32 * 1024 ** 3, card: { percent: 57.2, memory: 6 * 1024 ** 3, memoryTotal: 8 * 1024 ** 3 } };
 
 async function page(change: Partial<LocalModelsView> = {}) {
   const before = { ...api };
@@ -38,6 +41,7 @@ async function page(change: Partial<LocalModelsView> = {}) {
   api.localModelVersions = async (repo) => { calls.push(`versions ${repo}`); return [{ name: 'Q8_0', size: 9e9, fit: 'no', best: false }, { name: 'Q4_K_M', size: 5e9, fit: 'good', best: true }, { name: 'Q2_K', size: 3e9, fit: 'good', best: false }]; };
   api.downloadLocalModel = async (repo, version) => { calls.push(`download ${repo} ${version}`); view = { ...view, downloads: [coming] }; };
   api.localDownload = async (id, action) => { calls.push(`${action} ${id}`); };
+  api.localUse = async () => (view.status ? use : null);
   api.installLocalEngine = async () => { calls.push('engine'); };
   const root = document.createElement('div');
   root.className = 'settings';
@@ -122,12 +126,16 @@ check('local models: a file taken off the list comes back with its LM Studio set
 });
 
 check('local models: a loaded one can give its memory back, and one that stopped shows what it said', async () => {
-  const view = await page({ status: { id: 'local-a', state: 'writing', speed: 21.7 } });
+  const view = await page({ status: { id: 'local-a', state: 'writing', read: 350, write: 21.7 } });
   try {
-    ok(view.root.textContent!.includes(t('local.state.writingAt', { n: 22 })));
+    ok(view.root.textContent!.includes(t('local.state.writing')));
+    const figures = view.root.querySelector('.local-use')!;
+    deepEqual([...figures.querySelectorAll('.local-speeds dd')].map((el) => el.textContent), [t('local.speed', { n: 350 }), t('local.speed', { n: 22 })]);
+    deepEqual([...figures.querySelectorAll('.local-share')].map((el) => el.textContent), [0.57, 0.75, 0.32, 0.625].map((share) => percent(share)));
+    ok(figures.textContent!.includes(t('local.use.of', { used: bytes(6 * 1024 ** 3), total: bytes(8 * 1024 ** 3) })));
     view.button(t('local.unload')).click(); await tick();
     deepEqual(view.calls, ['stop']);
-    ok(!view.root.textContent!.includes(t('local.state.writingAt', { n: 22 })));
+    equal(view.root.querySelector('.local-use'), null, 'nothing is measured once it is not loaded');
     setLocalStatus({ id: 'local-a', state: 'failed', detail: 'out of memory' }); await tick();
     equal(view.root.querySelector('.local-log')?.textContent, 'out of memory');
   } finally { view.close(); }
@@ -245,6 +253,8 @@ check('local models: the wait line says how far the reading is, and only for the
     equal(localWaitLine('local-b'), '');
     setLocalStatus({ id: 'local-a', state: 'reading', progress: 0.4 });
     equal(localWaitLine('local-a'), t('local.wait.reading', { n: 40 }));
+    setLocalStatus({ id: 'local-a', state: 'reading', progress: 0.4, read: 51.4 });
+    equal(localWaitLine('local-a'), `${t('local.wait.reading', { n: 40 })} · ${t('local.speed', { n: 51 })}`);
     setLocalStatus({ id: 'local-a', state: 'writing' });
     equal(localWaitLine('local-a'), '', 'its own words say it writes');
     equal(localStateLine(undefined), t('local.state.off'));
@@ -280,4 +290,76 @@ check('local models: the picker lists them by name under This PC, with no effort
     root.querySelector<HTMLButtonElement>('.model-chip')!.click(); await tick();
     equal(group(), undefined);
   } finally { dispose(); root.remove(); noteLocal(); }
+});
+
+check('local models: the top bar says how fast the model is only while it is loaded, and its panel is what looks at the PC', async () => {
+  const before = { ...api };
+  let looks = 0;
+  let answer: LocalUse | null = use;
+  const calls: string[] = [];
+  api.localUse = async () => { looks++; return answer; };
+  api.stopLocalModel = async () => { calls.push('stop'); setLocalStatus({ id: 'local-a', state: 'off' }); };
+  const root = document.createElement('div');
+  root.dataset.motion = 'none';
+  document.body.append(root);
+  const [busy, setBusy] = createSignal(true);
+  const dispose = render(() => createComponent(LocalMeter, { id: 'local-a', name: 'Qwen', get busy() { return busy(); }, onFail: () => calls.push('failed'), onFreed: () => calls.push('freed') }), root);
+  const chip = () => root.querySelector<HTMLButtonElement>('[data-testid="local-meter"]');
+  const free = () => root.querySelector<HTMLButtonElement>('.ctx-act .btn')!;
+  // A closed panel leaves the page after its exit.
+  const gone = async () => {
+    for (let i = 0; i < 50 && root.querySelector('.ctx-panel'); i++) await tick();
+    equal(root.querySelector('.ctx-panel'), null, 'the panel left');
+  };
+  try {
+    equal(chip(), null, 'not loaded');
+    setLocalStatus({ id: 'local-b', state: 'writing', write: 9 }); await tick();
+    equal(chip(), null, 'another model is not this conversation’s');
+    setLocalStatus({ id: 'local-a', state: 'loading' }); await tick();
+    equal(chip()!.textContent, t('local.face.loading'));
+    setLocalStatus({ id: 'local-a', state: 'reading', progress: 0.4, read: 350 }); await tick();
+    equal(chip()!.textContent, t('local.face.reading', { n: 40 }));
+    setLocalStatus({ id: 'local-a', state: 'writing', read: 350, write: 8.24 }); await tick();
+    equal(chip()!.textContent, localSpeed(8.24), 'a slow one keeps its decimal');
+    equal(looks, 0, 'nobody looks at the PC while the panel is closed');
+
+    const [start, stop] = [window.setInterval, window.clearInterval];
+    const timers = new Set<unknown>();
+    window.setInterval = ((run: () => void, ms: number) => { const id = start(run, ms); timers.add(id); return id; }) as typeof window.setInterval;
+    window.clearInterval = ((id: number) => { timers.delete(id); stop(id); }) as typeof window.clearInterval;
+    try {
+      chip()!.click(); await tick();
+      equal(looks, 1);
+      equal(timers.size, 1, 'it looks again while it is open');
+      const other = document.createElement('button');
+      root.append(other);
+      // Sent by hand: a page in a window without the focus gets no focus events.
+      chip()!.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: other })); await tick();
+      equal(chip()!.getAttribute('aria-expanded'), 'false', 'focus that goes on closes it');
+      await gone();
+      equal(timers.size, 0, 'closed, there is no timer');
+      other.remove();
+    } finally { window.setInterval = start; window.clearInterval = stop; }
+    chip()!.click(); await tick();
+    equal(root.querySelectorAll('.local-loads > div').length, 4);
+    equal(free().disabled, true, 'it is answering');
+    setLocalStatus({ id: 'local-a', state: 'ready', read: 350, write: 8.24 }); await tick();
+    equal(chip()!.textContent, localSpeed(8.24), 'the last speed stays between two steps');
+    equal(free().disabled, true, 'the reply goes on after this step');
+    setBusy(false); await tick();
+    free().click(); await tick();
+    deepEqual(calls, ['stop', 'freed']);
+    equal(chip(), null);
+
+    // A PC that does not count its card still shows the rest, and an answer about another model shows nothing.
+    answer = { id: 'local-a', processor: 10, memory: 1, memoryTotal: 2 };
+    setLocalStatus({ id: 'local-a', state: 'ready' }); await tick();
+    equal(chip()!.textContent, t('local.face.ready'));
+    chip()!.click(); await tick();
+    deepEqual([...root.querySelectorAll('.local-loads dt')].map((el) => el.textContent), [t('local.use.processor'), t('local.use.memory')]);
+    chip()!.click(); await gone();
+    answer = { ...use, id: 'local-b' };
+    chip()!.click(); await tick();
+    equal(root.querySelector('.local-loads'), null);
+  } finally { dispose(); root.remove(); setLocalStatus(undefined); Object.assign(api, before); }
 });

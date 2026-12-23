@@ -1,12 +1,15 @@
 import { createSignal } from 'solid-js';
 import type { LocalDownload, LocalMeasured, LocalStatus } from './api.ts';
-import { bytes, t } from './i18n.ts';
+import { amount, bytes, t } from './i18n.ts';
 
 /** What the model on this PC is doing now (R622), as the engine last said it. */
 export const [localStatus, setLocalStatus] = createSignal<LocalStatus>();
 /** The last word on each model, or the engine, that is being downloaded, by its id: two that speak at once are both heard. */
 export const [localDownloads, setLocalDownloads] = createSignal<Record<string, LocalDownload>>({});
 export const heardLocalDownload = (d: LocalDownload) => setLocalDownloads((now) => ({ ...now, [d.id]: d }));
+
+/** Tokens a second, with a decimal while it is slow enough for one to matter. */
+export const localSpeed = (speed: number) => t('local.speed', { n: amount(speed, speed < 10 ? 1 : 0) });
 
 const percent = (share: number | undefined) => Math.round((share ?? 0) * 100);
 
@@ -15,19 +18,32 @@ export function localWaitLine(id: string | undefined): string {
   const status = localStatus();
   if (!status || status.id !== id) return '';
   if (status.state === 'loading') return t('local.wait.loading');
-  return status.state === 'reading' ? t('local.wait.reading', { n: percent(status.progress) }) : '';
+  if (status.state !== 'reading') return '';
+  const line = t('local.wait.reading', { n: percent(status.progress) });
+  return status.read ? `${line} · ${localSpeed(status.read)}` : line;
 }
 
 /** The state beside a model's name in Settings. */
 export function localStateLine(status: LocalStatus | undefined): string {
-  const speed = status?.speed ? Math.round(status.speed) : undefined;
   switch (status?.state) {
     case 'loading': return t('local.state.loading');
     case 'ready': return t('local.state.ready');
     case 'reading': return t('local.state.reading', { n: percent(status.progress) });
-    case 'writing': return speed ? t('local.state.writingAt', { n: speed }) : t('local.state.writing');
+    case 'writing': return t('local.state.writing');
     case 'failed': return t('local.state.failed');
     default: return t('local.state.off');
+  }
+}
+
+/** The few words for it in the top bar of a conversation: how fast it writes, unless it is loading or reading. None when it is not
+ * loaded. */
+export function localFace(status: LocalStatus | undefined): string {
+  switch (status?.state) {
+    case 'loading': return t('local.face.loading');
+    case 'reading': return t('local.face.reading', { n: percent(status.progress) });
+    case 'ready':
+    case 'writing': return status.write ? localSpeed(status.write) : t(status.state === 'ready' ? 'local.face.ready' : 'local.state.writing');
+    default: return '';
   }
 }
 

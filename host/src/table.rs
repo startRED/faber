@@ -1504,6 +1504,12 @@ table! {
         let engine = h.engine.clone();
         off("error.store.write", move || engine.choose_local_engine(program)).await?.map(|()| true).map_err(|key| Failure::key(&key))
     }
+    /// What the model that is loaded uses of this PC now, watched for half a second; nothing when none is. The screen asks only
+    /// while it shows it.
+    Read Person fn local_use(h) -> Option<faber_engine::engine::LocalUse> {
+        let engine = h.engine.clone();
+        off("error.localModel.start", move || engine.local_use()).await
+    }
     /// Free the memory the model holds now, or stop its test; the next message loads it again.
     Write Person fn stop_local_model(h) -> () {
         h.engine.stop_local_model()
@@ -1782,6 +1788,7 @@ mod revoke_tests {
                 ("remove_local_model", json!({ "id": "x" })),
                 ("choose_local_engine", json!({ "found": true })),
                 ("stop_local_model", json!({})),
+                ("local_use", json!({})),
                 ("test_local_model", json!({ "id": "x" })),
                 ("search_local_models", json!({ "words": "x" })),
                 ("local_model_versions", json!({ "repo": "a/b" })),

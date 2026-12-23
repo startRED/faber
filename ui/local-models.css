@@ -33,3 +33,17 @@
   .local-head .st-text { flex-basis: 100%; }
   .local-search { width: 100%; }
 }
+/* What the loaded model does and uses now: one column in the top bar's panel, side by side in Settings. */
+.local-use { display: grid; gap: 12px; min-width: 0; }
+.local-loads { display: grid; gap: 10px 20px; margin: 0; }
+.local-loads > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; font-size: var(--fs-sm); }
+.local-loads dt { flex: 1; color: var(--ink-2); }
+.local-loads dd { margin: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.local-share, .local-speeds dd { color: var(--ink); }
+.local-of { margin-inline-end: 6px; }
+.local-loads .meter { flex: 0 0 100%; height: 4px; }
+.local-model .local-use { padding: 2px 0 14px; }
+.local-model .local-loads { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.local-model .local-speeds { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.local-model .local-speeds div { justify-content: flex-start; gap: 6px; }
+@media (max-width: 720px) { .local-model .local-loads { grid-template-columns: minmax(0, 1fr); } }

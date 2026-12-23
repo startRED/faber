@@ -87,6 +87,10 @@ fn a_claude_turn_that_failed_says_the_kind_its_error_words_name() {
         ("OAuth token has expired. Please obtain a new token or refresh your existing token.", "reason.fail.signIn"),
         ("Failed to authenticate: OAuth session expired and could not be refreshed", "reason.fail.signIn"),
         ("Prompt is too long", "reason.fail.contextFull"),
+        (
+            "Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact, 3 times in a row. A file being read or a tool output is likely too large for the context window.",
+            "reason.fail.refilled",
+        ),
         ("Credit balance is too low", "reason.fail.limit"),
         (
             r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages: text content blocks must be non-empty"}}"#,

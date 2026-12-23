@@ -17,7 +17,7 @@ model list under "This PC", next to the subscriptions, and its settings are the 
   leaves the list.
 - **When.** The server starts when a conversation on the model sends, and Faber hands the message over once the model is
   loaded: the program would ask again only every 36 seconds and give up after six minutes. The log says what it is doing: the line under the
-  reply reads "Loading the model into memory…", then "Reading the conversation: 40%". After the idle minutes of its settings
+  reply reads "Loading the model into memory…", then "Reading the conversation: 40% · 350 tokens/s". After the idle minutes of its settings
   the process ends (asleep it would still hold almost 1 GB), as it does with Faber. Another model takes its place, never under a
   reply still being written. If it dies, the replies that waited fail at once and the page shows its last words.
 - **When the choice is gone.** A conversation whose model was removed keeps it, and sending says so. It never becomes Auto,
@@ -40,6 +40,13 @@ everyday work alone: a command that deletes, rewrites history, publishes or goes
 sign-ins and Faber's own data show their card each time, in Chat too (`risky_on_this_pc`, `engine/src/engine/plan.rs`). The command's
 words decide; what a script it runs does is not looked into, and installing packages follows the "Always allow". With no block there is no "done" to hold against the project's checks, so
 Faber's own run of them does not start when *Keep going* ends.
+
+**Its context is shared out for a home PC** (`Room`, `engine-store/src/local_models.rs`). Claude Code keeps room for its longest
+answer (20,000 tokens at most) and 13,000 tokens more, numbers made for windows of 200K. A 64K context was summed up at 32K, and with
+32K nothing was left. A summary takes five to eight minutes here, and files of up to 25,000 tokens filled the rest again after each
+one, until the program gave up ("Autocompact is thrashing"). Faber limits the answer to a sixth of the context and what a file or a
+tool brings at once to an eighth: a longer file comes in pages. The summary now comes at 42K of 64K, 19K of 32K and 98K of 128K. When it still
+gives up, the line under the reply says to send "continue", which goes on from the last summary (`reason.fail.refilled`).
 
 ## Handing work to another AI
 
@@ -104,6 +111,21 @@ verdict away, because it was measured with others.
   the model to the network, and the server's own tools, because they would run outside Faber's permissions.
 - "Free the memory" ends the server now. Removing a model leaves its file on the disk. Neither works while it answers.
 
+## Its speed and what it uses
+
+- **In the conversation.** While the model of the open conversation is loaded, the top bar has a quiet reading beside the Context
+  meter, drawn like it: "Loading…", "Reading 40%", then how fast it writes ("15 tokens/s"), which stays between two steps. A click
+  opens the panel: how fast it reads and writes, what it uses of the PC, and "Free the memory".
+- **On the settings page** the row of the loaded model has the same figures (`LocalUseFigures`, `ui/LocalUse.tsx`), also during a test.
+- **The speeds** are the engine's own, from its log: the last three seconds while it writes, and the whole step when one ends
+  (`speed_of`, `engine/src/engine/local.rs`). A step under 128 tokens read or 16 written says nothing about speed and is left out.
+- **The use** is the model's alone, never the whole PC's: its share of the processor and of the graphics card, and its part of the
+  memory of each (`engine/src/engine/local/usage.rs`). The card's numbers are Windows' own counters for one program
+  (`card_use`, `winproc/src/gpu.rs`), the ones its Task Manager shows, so any maker's card has them; other systems show the
+  processor and the memory. Memory counts the model's file while it is in memory, which Windows can take back when it needs to.
+- **Its cost** is paid only while somebody looks: the figures ask every 2 seconds while they are on the screen of a shown window, and
+  each answer watches for half a second. Closed, there is no timer and no reading.
+
 ## Downloads
 
 Nothing is asked of any site before the person presses a button, no account is used, and only the words they typed go out.
@@ -148,4 +170,5 @@ back when it ends. Faber adds one task that reads its log.
 - Claude Code's makers do not support other models behind it; an update can break it.
 - The CLI's web search does not work through a local server. The agent opens pages by address.
 - No pictures: the add-on file that reads them (`mmproj`) is not used.
+- With 16K of context there is room to talk, hardly to work with files: the instructions and the tools take 6K of it.
 - The first read of a long conversation takes minutes. Later messages reuse what was read.

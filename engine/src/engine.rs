@@ -82,7 +82,7 @@ mod local;
 pub use lessons::{LessonChange, LessonList, LessonOutcome, LessonResult};
 pub use local::{
     DownloadAction, DownloadState, LocalAbout, LocalAdded, LocalChoice, LocalDownload, LocalModelsView, LocalState, LocalStatus,
-    LocalTested, OwnEngine,
+    LocalTested, LocalUse, OwnEngine,
 };
 mod look;
 mod mcp_servers;
@@ -324,6 +324,9 @@ pub struct AppState {
     /// The models on this PC a conversation may pick; none while the program that drives them is missing.
     #[serde(rename = "localModels", default, skip_serializing_if = "Vec::is_empty")]
     pub local_models: Vec<LocalChoice>,
+    /// What the one that is loaded does now, for a window that opens after it said so.
+    #[serde(rename = "localStatus", default, skip_serializing_if = "Option::is_none")]
+    pub local_status: Option<LocalStatus>,
     pub settings: Settings,
     /// The running list as last emitted, with its revision.
     pub running: Running,
@@ -3185,6 +3188,7 @@ impl Core {
             groups: self.store.chat_groups().unwrap_or_default(),
             vendors: self.vendors(),
             local_models: self.local_choices(),
+            local_status: self.local_status(),
             settings: self.store.settings(),
             running: self.running.clone(),
             quotas: self.quota_readings(),

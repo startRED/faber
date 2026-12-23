@@ -126,6 +126,89 @@ pub fn cards() -> Vec<Card> {
     }
 }
 
+/// What one program uses of the graphics cards.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct CardUse {
+    /// How busy it keeps the busiest part of a card, from 0 to 100.
+    pub percent: f32,
+    /// Bytes of the cards' own memory it holds.
+    pub memory: u64,
+}
+
+/// What the program `pid` uses of the cards, watched for `over`: this blocks for that long. Other systems do not say.
+#[cfg(not(windows))]
+pub fn card_use(_pid: u32, _over: std::time::Duration) -> Option<CardUse> {
+    None
+}
+
+/// What the program `pid` uses of the cards, watched for `over`: this blocks for that long. Windows counts it for every maker's
+/// card, the way its Task Manager does. None when it has no such counters or the program never touched a card.
+#[cfg(windows)]
+pub fn card_use(pid: u32, over: std::time::Duration) -> Option<CardUse> {
+    use windows_sys::Win32::System::Performance::{
+        PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_MORE_DATA, PdhAddEnglishCounterW,
+        PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+    };
+    struct Query(*mut std::ffi::c_void);
+    impl Drop for Query {
+        fn drop(&mut self) {
+            // SAFETY: the query was opened below and is closed once, with its counters.
+            unsafe { PdhCloseQuery(self.0) };
+        }
+    }
+    impl Query {
+        /// The English names work in a Windows of any language.
+        fn counter(&self, path: &str) -> Option<*mut std::ffi::c_void> {
+            let path: Vec<u16> = path.encode_utf16().chain([0]).collect();
+            let mut counter = std::ptr::null_mut();
+            // SAFETY: the query is open, `path` ends in a zero and outlives the call, and `counter` is written by it.
+            (unsafe { PdhAddEnglishCounterW(self.0, path.as_ptr(), 0, &mut counter) } == 0).then_some(counter)
+        }
+    }
+    /// One number per matching instance.
+    fn values(counter: *mut std::ffi::c_void) -> Vec<f64> {
+        let (mut size, mut count) = (0, 0);
+        // SAFETY: with no buffer the call only says how many bytes it needs.
+        let asked = unsafe { PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, std::ptr::null_mut()) };
+        if asked != PDH_MORE_DATA || size == 0 {
+            return vec![];
+        }
+        // The names follow the items in the same buffer, so it is measured in bytes and made of whole items to be aligned.
+        let items = (size as usize).div_ceil(std::mem::size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>());
+        let mut buffer = Vec::<PDH_FMT_COUNTERVALUE_ITEM_W>::with_capacity(items);
+        // SAFETY: the buffer holds at least `size` bytes; on success the call filled `count` items at its start.
+        unsafe {
+            if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, buffer.as_mut_ptr()) != 0 {
+                return vec![];
+            }
+            buffer.set_len((count as usize).min(items));
+        }
+        let good = |status: u32| status == PDH_CSTATUS_VALID_DATA || status == PDH_CSTATUS_NEW_DATA;
+        // SAFETY: the double is the member the asked format fills.
+        buffer.iter().filter(|item| good(item.FmtValue.CStatus)).map(|item| unsafe { item.FmtValue.Anonymous.doubleValue }).collect()
+    }
+    let mut raw = std::ptr::null_mut();
+    // SAFETY: a live query with no log file; `raw` is written by the call.
+    if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut raw) } != 0 {
+        return None;
+    }
+    let query = Query(raw);
+    let busy = query.counter(&format!(r"\GPU Engine(pid_{pid}_*)\Utilization Percentage"));
+    let held = query.counter(&format!(r"\GPU Process Memory(pid_{pid}_*)\Dedicated Usage"));
+    // SAFETY: the query is open. A share of time needs two looks.
+    unsafe { PdhCollectQueryData(query.0) };
+    std::thread::sleep(over);
+    // SAFETY: as above.
+    if unsafe { PdhCollectQueryData(query.0) } != 0 {
+        return None;
+    }
+    let held = held.map(values).filter(|held| !held.is_empty())?;
+    Some(CardUse {
+        percent: busy.map(values).unwrap_or_default().into_iter().fold(0.0, f64::max).clamp(0.0, 100.0) as f32,
+        memory: held.into_iter().sum::<f64>().max(0.0) as u64,
+    })
+}
+
 /// NVIDIA's own number for a driver: the last five digits of what Windows calls it (32.0.16.2101 is 621.01).
 #[cfg(any(windows, test))]
 fn nvidia_version(windows: u64) -> u32 {
