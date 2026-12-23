@@ -59,7 +59,8 @@ function leave(from: HTMLElement, backward: boolean) {
 export async function mountShell(host: HTMLElement, options: ShellOptions): Promise<ShellView> {
   const { link, conversationId: id } = options;
   // The cell size is measured once, from the font as it is now: wait for the look's own font so the grid is not sized by a fallback.
-  const family = token('--font-data', 'ui-monospace, Consolas, monospace');
+  // The code font: `--font-data` is the look's font for numbers, a proportional one in most looks, which spreads a terminal's letters.
+  const family = token('--font-mono', 'ui-monospace, Consolas, monospace');
   await document.fonts.load(`${options.fontSize}px ${family}`).catch(() => []);
   const emulator = new Emulator({
     fontFamily: family,

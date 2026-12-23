@@ -2,8 +2,10 @@
 //! the developer profile, the list it keeps, and when a saved change reloads an extension. The WebView2 calls are the shell's;
 //! everything here runs without a window, so it is tested as it is.
 
+use base64::Engine as _;
 use faber_engine::model::BrowserExtension;
 use serde::Serialize;
+use sha2::{Digest as _, Sha256};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Component, Path};
 use std::time::{Duration, Instant};
@@ -52,10 +54,30 @@ pub fn read_manifest(folder: &Path) -> Result<Manifest, &'static str> {
     if !matches!(json.get("manifest_version").and_then(|v| v.as_u64()), Some(2 | 3)) {
         return Err("error.extension.badManifest");
     }
+    if let Some(key) = json.get("key") {
+        // The browser refuses a key it cannot read; so does Faber, so none it reads another way ever gets past this look.
+        if built_in(&key.as_str().and_then(id_of_key).ok_or("error.extension.badManifest")?) {
+            return Err("error.extension.builtIn");
+        }
+    }
     // A translated name (`__MSG_appName__`) is read from `_locales`; the folder's name says enough.
     let name =
         if name.starts_with("__MSG_") { folder.file_name().map_or(name.clone(), |f| f.to_string_lossy().into_owned()) } else { name };
     Ok(Manifest { name: name.chars().take(120).collect(), version: version.chars().take(40).collect() })
+}
+
+/// The id the browser gives an extension whose manifest carries this public `key`: the first 16 bytes of the key's SHA-256,
+/// each half byte written as a letter from `a` to `p`. A PEM key is what stands between its first `KEY-----` and its last
+/// `-----END`, on one line or many, as Chromium reads it. None for a key that is no base64, which the browser refuses itself.
+fn id_of_key(key: &str) -> Option<String> {
+    let body = if key.contains("-----BEGIN") {
+        let from = key.find("KEY-----")? + "KEY-----".len();
+        key.get(from..key.rfind("-----END")?)?
+    } else {
+        key
+    };
+    let bytes = base64::engine::general_purpose::STANDARD.decode(body.split_whitespace().collect::<String>()).ok()?;
+    Some(Sha256::digest(bytes)[..16].iter().flat_map(|b| [b >> 4, b & 15]).map(|half| char::from(b'a' + half)).collect())
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -132,10 +154,29 @@ pub fn sign_ins_allowed(mode_on: bool, developer_pane: bool) -> Result<(), &'sta
     if mode_on || developer_pane { Err("error.cookies.devMode") } else { Ok(()) }
 }
 
+/// The extensions that are part of WebView2 itself, by the ids Microsoft ships them with: the PDF viewer and the clipboard
+/// one. Every profile lists them and WebView2 refuses to remove them, which is no reason to close the pane. A folder whose
+/// manifest takes one of these ids would pass for them, so none is ever loaded ([`read_manifest`]).
+const BUILT_IN: [&str; 2] = ["mhjfbmdgcfjbbpaeojofohoefgiehjai", "dgiklkfkllikcanfonkcabmbdfmgleag"];
+
+/// Whether an id belongs to a part of the browser itself.
+pub fn built_in(id: &str) -> bool {
+    BUILT_IN.contains(&id)
+}
+
 /// What a new developer pane removes before it loads the person's folders: every extension the profile listed. A list that
 /// could not be read leaves unknown code in the profile, so the pane closes instead (fails closed).
 pub fn to_remove(listed: Result<Vec<String>, String>) -> Result<Vec<String>, String> {
     listed.map_err(|why| format!("the developer profile's extensions could not be listed: {why}"))
+}
+
+/// What came of asking the browser to remove `id`. Its own parts are asked too, since a folder that once took one of their ids
+/// can leave; the real ones refuse and stay. Any other that stays closes the pane (fails closed).
+pub fn left(id: &str, gone: Result<(), String>) -> Result<(), String> {
+    match gone {
+        Err(why) if !built_in(id) => Err(format!("extension {id} could not be removed from the developer profile: {why}")),
+        _ => Ok(()),
+    }
 }
 
 /// When a folder's saved changes reload its extension: the first look is where it starts from; a different look waits until
@@ -266,6 +307,30 @@ mod tests {
     fn a_profile_whose_extensions_cannot_be_listed_closes_the_pane() {
         assert_eq!(to_remove(Ok(vec!["abc".into()])), Ok(vec!["abc".into()]));
         assert!(to_remove(Err("E_FAIL".into())).is_err());
+    }
+
+    #[test]
+    fn only_the_browsers_own_extensions_may_refuse_to_leave() {
+        let listed = vec!["mhjfbmdgcfjbbpaeojofohoefgiehjai".to_string(), "abc".into(), "dgiklkfkllikcanfonkcabmbdfmgleag".into()];
+        assert_eq!(to_remove(Ok(listed.clone())), Ok(listed), "each is asked, so a folder that took one of their ids leaves");
+        assert_eq!(left("mhjfbmdgcfjbbpaeojofohoefgiehjai", Err("E_FAIL".into())), Ok(()));
+        assert!(left("abc", Err("E_FAIL".into())).is_err(), "anything else that stays closes the pane");
+        assert_eq!(left("abc", Ok(())), Ok(()));
+    }
+
+    #[test]
+    fn a_folder_that_takes_the_id_of_a_part_of_the_browser_is_refused() {
+        // The public key of Chromium's own PDF viewer, which fixes its id.
+        let key = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDN6hM0rsDYGbzQPQfOygqlRtQgKUXMfnSjhIBL7LnReAVBEd7ZmKtyN2qmSasMl4HZpMhVe2rPWVVwBDl6iyNE/Kok6E6v6V3vCLGsOpQAuuNVye/3QxzIldzG/jQAdWZiyXReRVapOhZtLjGfywCvlWq7Sl/e3sbc0vWybSDI2QIDAQAB";
+        assert_eq!(id_of_key(key).as_deref(), Some(BUILT_IN[0]));
+        let manifest = |key: &str| serde_json::json!({ "manifest_version": 3, "name": "A", "version": "1", "key": key }).to_string();
+        let lines = format!("-----BEGIN PUBLIC KEY-----\n{}\n{}\n-----END PUBLIC KEY-----", &key[..64], &key[64..]);
+        let one_line = format!("-----BEGIN PUBLIC KEY-----{key}-----END PUBLIC KEY-----");
+        for taken in [key.to_string(), lines, one_line] {
+            assert_eq!(read_manifest(folder_with(Some(&manifest(&taken))).path()), Err("error.extension.builtIn"));
+        }
+        assert!(read_manifest(folder_with(Some(&manifest("bXkgb3duIGtleQ=="))).path()).is_ok(), "a key of its own is fine");
+        assert_eq!(read_manifest(folder_with(Some(&manifest("no base64!"))).path()), Err("error.extension.badManifest"));
     }
 
     #[test]

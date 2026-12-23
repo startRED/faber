@@ -42,6 +42,7 @@ check('terminal tab: the runs are composed from the server, the newest checks an
   equal(rows[1].at, 9_000, 'the top says the state now, the older failure stays in the history');
   equal(rows[2].count, 2);
   deepEqual(composeRuns({ view: { phase: 'idle' }, output: '', command: '', since: 0, messages: [], background: [] }), [], 'a conversation that ran nothing lists nothing');
+  deepEqual(composeRuns({ view: { phase: 'idle' }, output: '', command: '', since: 0, messages: [reply({ checks: { state: 'passed', passed: 0 } })], background: [] }), [], 'a pass that had nothing to check is no run');
   equal(composeRuns({ view: { phase: 'idle' }, output: 'old lines', command: 'npm run dev', since: 1, messages: [], background: [] })[0].state, 'stopped', 'an ended server keeps its last lines');
   equal(composeRuns({ view: undefined, output: '', command: '', since: 0, messages: [], background: [command('r', { state: 'running', stoppable: true })] })[0].state, 'running');
 });
@@ -62,7 +63,7 @@ check('terminal tab: lists the runs, shows the chosen output read-only and stops
     conversationId: 'term',
     messages: [reply({ checks: { state: 'failed', passed: 2, failed: [{ command: 'npm run lint', lines: ['a.ts:3 unused import'] }] } })],
     background: [command('mine', { state: 'running', stoppable: true }), command('other', { conversationId: 'elsewhere' })],
-    onPreview: (url) => opened.push(url),
+    onPreview: async (url) => opened.push(url) > 0,
   }), host);
   try {
     await settle();
@@ -118,7 +119,7 @@ check('terminal tab: the interactive terminal loads its emulator on demand, type
     status: async () => alive,
     hear: async (next) => { listener = next; listening++; return () => { listening--; listener = undefined; }; },
   };
-  const dispose = render(() => createComponent(Terminal, { conversationId: 'term', messages: [], background: [], onPreview: () => {}, link, windows: true, settings: { shell: 'auto', fontSize: 13, scrollback: 500 } }), host);
+  const dispose = render(() => createComponent(Terminal, { conversationId: 'term', messages: [], background: [], onPreview: async () => true, link, windows: true, settings: { shell: 'auto', fontSize: 13, scrollback: 500 } }), host);
   try {
     await settle();
     equal(host.querySelector('.xterm'), null, 'no emulator exists before the person opens the terminal');
@@ -177,7 +178,7 @@ check('terminal tab: a terminal left open is found again on coming back, and cho
     status: async () => true,
     hear: async () => () => {},
   };
-  const dispose = render(() => createComponent(Terminal, { conversationId: 'back', messages: [], background: [], onPreview: () => {}, link, windows: true }), host);
+  const dispose = render(() => createComponent(Terminal, { conversationId: 'back', messages: [], background: [], onPreview: async () => true, link, windows: true }), host);
   try {
     await settle();
     equal(host.querySelector('.xterm'), null, 'coming back shows the list first, with no emulator');
@@ -239,7 +240,7 @@ check('terminal tab: output piled up past the cap is dropped whole and the engin
     status: async () => false,
     hear: async (next) => { listener = next; return () => { listener = undefined; }; },
   };
-  const dispose = render(() => createComponent(Terminal, { conversationId: 'flood', messages: [], background: [], onPreview: () => {}, link, windows: true }), host);
+  const dispose = render(() => createComponent(Terminal, { conversationId: 'flood', messages: [], background: [], onPreview: async () => true, link, windows: true }), host);
   try {
     await settle();
     host.querySelector<HTMLButtonElement>('.term-open')!.click();

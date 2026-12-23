@@ -21,12 +21,14 @@ import { copyItem, openBesideItem, openMenu } from './contextmenu.ts';
 import { SentList } from './Sent.tsx';
 import { keep, kept, recoverQueuedDraft, release, useDraft } from './unsent.ts';
 import { Icon, VendorMark } from './Glyphs.tsx';
-import { ActorMark, StateGlyph, ToolGlyph, stateKind, toolKind } from './icons/kinds.tsx';
+import { readCommand, type CommandKind } from './commands.ts';
+import { ActorMark, StateGlyph, ToolGlyph, stateKind, toolKind, type ToolKind } from './icons/kinds.tsx';
 import { ResultParts } from './Parts.tsx';
 import { QuotaCard } from './QuotaCard.tsx';
 import { SignInCard } from './SignInCard.tsx';
 import { StallNote } from './StallNote.tsx';
 import { ResultsNote } from './Results.tsx';
+import { conversationCost } from './results.ts';
 import { ChecksLine, DetailsLine, FollowLine, showDetails } from './Details.tsx';
 import { closingBlocker, ReplyChecks, ReplyWait } from './ReplyCards.tsx';
 import { PlanList, PlanNotice, WrapUpBox } from './Plan.tsx';
@@ -60,11 +62,11 @@ import { rowKey } from './optimistic.ts';
 import { windowHidden } from './appearance.ts';
 import { elapsed, waitNeedsAttention, waitOnly, waitWords, warmLeft } from './running.ts';
 import { statusOf } from './livework.ts';
-import { agePending, ageNow, footText, tickWhile } from './foot.ts';
+import { agePending, ageNow, footText, saysWork, tickWhile } from './foot.ts';
 import { quotaPending } from './QuotaCard.tsx';
 import { teamCounts } from './team.ts';
 import { StopAsk } from './Composer.tsx';
-import { agentState, agentWord, agentSteps, changeOf, filesOf, helpersAtWork, isAgentCall, isProgressCall, middle, reviewStop, sameTools, sourcesOf, stepsSummary, testsPassed, thinkingParts, toolLine, toolRow, type AgentStep } from './worklog.ts';
+import { agentResult, agentState, agentWord, agentSteps, commandOf, changeOf, filesOf, helpersAtWork, isAgentCall, isProgressCall, middle, REVIEW_TARGET, reviewStop, sameTools, sourcesOf, stepsSummary, testsPassed, thinkingParts, toolLine, toolRow, type AgentStep } from './worklog.ts';
 import { keepParts, timeline, type Item, type Part } from './timeline.ts';
 import { Team } from './Team.tsx';
 
@@ -95,8 +97,9 @@ function FileCard(props: { conversationId: string; file: { path: string; size: n
 // A turn whose meters came back partly empty shows "≈" before the number; the reason is in the tooltip, never a line of its own.
 // With no number at all, the mark stays alone, so the reason is still one hover away.
 const costOf = (m: Message) => (m.costUsd ? `${m.incomplete ? '≈' : ''}${money(m.costUsd, m.costUsd < 0.01 ? 4 : 2)}` : m.incomplete ? '≈' : '');
-function costTitle(m: Message, warm: string): string {
+function costTitle(m: Message, warm: string, conversation?: string): string {
   const parts = m.costUsd ? [t('answer.cost', { cost: money(m.costUsd, 4) })] : [];
+  if (conversation) parts.push(conversation);
   if (m.inputTokens) parts.push(t('answer.tokens', { input: compact(m.inputTokens), output: compact(m.outputTokens ?? 0) }));
   if (warm) parts.push(warm);
   if (m.incomplete) parts.push(t('answer.meterIncomplete'));
@@ -149,14 +152,15 @@ function whenAt(at: number) {
   const value = new Date(at);
   return { iso: value.toISOString(), date: whenFormats.date.format(value), time: whenFormats.time.format(value) };
 }
-function When(props: { at: number; took?: number }) {
+/** The time a message was sent and how long it took. `said`: the line beside it already says how long, so only the tooltip does. */
+function When(props: { at: number; took?: number; said?: boolean }) {
   const took = () => (props.took && props.took >= 500 ? duration(Math.max(1, Math.round(props.took / 1000))) : '');
   const sent = createMemo(() => props.at > 0 ? whenAt(props.at) : undefined);
   return (
     <Show when={props.at > 0}>
       <span class="when num" title={took() ? `${sent()!.date} · ${t('answer.took', { time: took() })}` : sent()!.date}>
         <time datetime={sent()!.iso}>{sent()!.time}</time>
-        <Show when={took()}>
+        <Show when={!props.said && took()}>
           <span class="took"> · {took()}</span>
         </Show>
       </span>
@@ -230,12 +234,13 @@ function AgentRow(props: { step: Accessor<AgentStep>; streaming: boolean; conver
         <span class="agent-mark" aria-hidden="true">
           <Show when={vendor()} fallback={<StateGlyph state={state() === 'done' && !checked() ? 'ended' : stateKind(state())} small />}>{(who) => <ActorMark actor={who()} />}</Show>
         </span>
-        <span class="agent-name"><b>{step().title || t('agent.untitled')}</b><Show when={vendor()}>{(who) => <span class="agent-ai">{vendorName(who())}</span>}</Show></span>
-        <Show when={agentActivity(step(), props.streaming) || (state() === 'done' ? step().report.trim().split('\n')[0] : '')}>{(now) => <span class="agent-now">{now()}</span>}</Show>
+        {/* Its name, then who it is, what it was called for and, when the name is only a number, the words the AI gave it. */}
+        <span class="agent-name"><b>{step().title || t('agent.untitled')}</b><span class="agent-ai">{[vendor() && step().call.name !== 'Review' ? vendorName(vendor()!) : '', step().why, !step().reviewer && step().named && step().named !== step().title ? t('agent.said', { title: step().named }) : ''].filter(Boolean).join(' · ')}</span></span>
+        <Show when={agentActivity(step(), props.streaming) || (state() === 'done' ? agentResult(step()) : step().call.name === 'Review' && state() === 'running' ? t('review.reading') : '')}>{(now) => <span class="agent-now">{now()}</span>}</Show>
         {/* Where it stands: a dot while it runs, a ring in the background, and "ready" only once its checks passed. */}
         <span class="agent-meta">
           <Show when={checked()} fallback={<>
-            <StateGlyph state={state() === 'done' ? 'ended' : stateKind(state())} small />
+            <Show when={state() !== 'done'}><StateGlyph state={stateKind(state())} small /></Show>
             {state() === 'running' ? t('agent.row.running') : t(agentWord(step(), props.streaming))}
           </>}><Icon name="check" small />{t('agent.row.ready')}</Show>
         </span>
@@ -321,6 +326,9 @@ export function ChildCard(props: { child: Summary; running?: RunningItem[]; onOp
   </div>;
 }
 
+/** The drawing of a command that did what a tool of its own does: reading a file looks the same however the AI read it. */
+const COMMAND_TOOL: Partial<Record<CommandKind, ToolKind>> = { read: 'read', search: 'search', list: 'search', edit: 'edit', web: 'web' };
+
 /** One step the agent took, as a thin row: what it did ("Read", "Running" while it works), what it acted on, the lines it
  * changed. A click opens what it ran and what came back, and closes it again; nothing else moves. */
 function Step(props: { conversationId: string; conversations?: Summary[]; running?: RunningItem[]; onOpenChild?: (c: Summary) => void; tool: Accessor<ToolUse>; working: boolean; long?: string; workingFolder?: string; preview?: boolean }) {
@@ -329,7 +337,8 @@ function Step(props: { conversationId: string; conversations?: Summary[]; runnin
   const child = createMemo(() => props.conversations?.find((c) => c.id === childId() && c.startedBy === props.conversationId));
   const state = () => stepState(props.tool(), props.working);
   const row = () => toolRow(props.tool(), state() !== 'running', props.workingFolder ?? '');
-  const fullDetail = () => toolRow(props.tool(), state() !== 'running').detail;
+  const kind = createMemo(() => COMMAND_TOOL[readCommand(commandOf(props.tool()))?.kind ?? 'command'] ?? toolKind(props.tool().name));
+  const fullDetail = () => commandOf(props.tool()) || toolRow(props.tool(), state() !== 'running').detail;
   const thumbnail = () => {
     const tool = props.tool();
     if (tool.ok !== true || !['Read', 'Write', 'Edit', 'MultiEdit', 'fileChange'].includes(tool.name)) return;
@@ -347,7 +356,7 @@ function Step(props: { conversationId: string; conversations?: Summary[]; runnin
     <div class="step" data-state={state()} role="listitem">
       <button type="button" class="step-line" aria-expanded={open()} title={fullDetail() || undefined} onClick={() => setOpen((on) => !on)}>
         <span class="step-icon" aria-hidden="true">
-          <Show when={state() === 'done'} fallback={<StateGlyph state={stateKind(state())} small />}><ToolGlyph kind={toolKind(props.tool().name)} small /></Show>
+          <Show when={state() === 'done'} fallback={<StateGlyph state={stateKind(state())} small />}><ToolGlyph kind={kind()} small /></Show>
         </span>
         <Show when={thumbnail()}>
           {(media) => <ReplyMedia media={media()} thumb />}
@@ -409,11 +418,13 @@ const OPEN_WHILE_WORKING = 20;
 /** Steps and thinking that came together between two stretches of words. One is its own row; two or more fold into one
  * line that counts them ("Read 3 files · Ran 2 commands") and, while the agent is on them, says the step it is on now.
  * Opened, every row in order. The words before and after never fold. */
-function Steps(props: { conversationId: string; conversations?: Summary[]; running?: RunningItem[]; onOpenChild?: (c: Summary) => void; items: Accessor<Item[]>; working: boolean; last: boolean; long?: string; workingFolder?: string; previewId?: string; took?: number; children?: JSX.Element }) {
-  // While the reply works its steps stay open, as board 4-12 draws them; a click closes or opens them for good. A run past
-  // OPEN_WHILE_WORKING steps folds: hundreds of live rows grew the app by 700 MB while a long reply streamed.
+function Steps(props: { conversationId: string; conversations?: Summary[]; running?: RunningItem[]; onOpenChild?: (c: Summary) => void; items: Accessor<Item[]>; working: boolean; last: boolean; now: boolean; long?: string; workingFolder?: string; previewId?: string; took?: number; children?: JSX.Element }) {
+  // While the reply works, the steps it is on now stay open, as board 4-12 draws them; the ones before its latest words fold
+  // into their count, so what it said stays in sight. A click closes or opens a run for good. A run past OPEN_WHILE_WORKING
+  // steps folds too: hundreds of live rows grew the app by 700 MB while a long reply streamed.
   const [opened, setOpen] = createSignal<boolean>();
-  const open = () => opened() ?? (props.working && props.items().length <= OPEN_WHILE_WORKING);
+  const live = () => props.working && (props.now || !!running());
+  const open = () => opened() ?? (live() && props.items().length <= OPEN_WHILE_WORKING);
   const tools = createMemo(() => props.items().flatMap((item) => (item.kind === 'tool' ? [item.tool] : [])));
   const running = createMemo(() => (props.working ? tools().findLast((tool) => tool.ok === undefined && !tool.interrupted) : undefined));
   const thinkingNow = () => props.working && props.last && props.items().at(-1)?.kind === 'thought';
@@ -458,9 +469,9 @@ function Steps(props: { conversationId: string; conversations?: Summary[]; runni
   };
   return (
     <Show when={props.items().length > 1} fallback={<div class="steps one" role="list">{item(() => props.items()[0]!, 0)}</div>}>
-      <div class="steps" classList={{ working: props.working }} data-state={running() || thinkingNow() ? 'running' : 'done'}>
+      <div class="steps" classList={{ working: live() }} data-state={running() || thinkingNow() ? 'running' : 'done'}>
         <button type="button" class="steps-head" aria-expanded={open()} onClick={() => setOpen(!open())}>
-          <Show when={!props.working} fallback={<>
+          <Show when={!live()} fallback={<>
             <b class="steps-title">{t('steps.title')}</b>
             <Show when={testsPassed(tools())}>{(n) => <span class="steps-tally"><Icon name="check" small />{t('steps.passed', { n: n() })}</span>}</Show>
             <Show when={!open() && now()}><span class="steps-now">{now()}</span></Show>
@@ -474,11 +485,12 @@ function Steps(props: { conversationId: string; conversations?: Summary[]; runni
           </Show>
           <Show when={failed()}><span class="sr-only">, </span><em class="step-failed">{t('agent.facts.failed', { n: failed() })}</em></Show>
           <Show when={running() && props.long}><span class="long" aria-hidden="true">· {props.long}</span></Show>
-          <Show when={!props.working}><span class="steps-disclosure">{t('answer.steps')}<Icon name={open() ? 'up' : 'down'} small /></span></Show>
+          <Show when={!live()}><span class="steps-disclosure">{t('answer.steps')}<Icon name={open() ? 'fold' : 'down'} small /></span></Show>
         </button>
         <Show when={!open() && previewed()}>{(tool) => <Show when={changeOf(tool())}>{(c) => <ChangedLines change={c()} />}</Show>}</Show>
         <Show when={open()}>
-          <div class="steps-list" role="list">
+          {/* A step the person opened keeps its run open when the reply moves on. */}
+          <div class="steps-list" role="list" onClick={() => setOpen(true)}>
             <Index each={props.items()}>{(it, i) => item(it, i)}</Index>
           </div>
           {props.children}
@@ -654,7 +666,9 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
   // line. Kept per reply, so a previous reply's numbers never show under a new one while its own are still on the way.
   const [delivered, setDelivered] = createSignal<{ messageId: string; value: import('./api.ts').Results }>();
   const replyResults = () => { const d = delivered(); return d && d.messageId === m().id ? d.value : undefined; };
-  const foot = () => footText(m(), !!props.last, ageNow(), props.last ? props.running?.find((r) => r.conversationId === props.conversationId) : undefined, props.last ? replyResults() : undefined);
+  const foot = () => footText(m(), !!props.last, ageNow(), props.last ? props.running?.find((r) => r.conversationId === props.conversationId) : undefined, props.last ? replyResults() : undefined, unconcluded());
+  // The AI ended its last message without its closing block: the reply says so, and nothing under it claims it is done.
+  const unconcluded = () => !!props.last && m().id === props.messages?.at(-1)?.id && props.endState === 'unconcluded';
   const waiting = () => m().permissions ?? [];
   const closingOpen = () => !!props.last && m().id === props.messages?.at(-1)?.id && !working() && !waiting().length;
   const blockedClosing = () => closingOpen() && closingBlocker(m().wrapUp);
@@ -747,8 +761,9 @@ function Answer(props: Shared & { m: Accessor<Message>; messages?: Message[]; pr
     const links = linkedPages(text());
     return [
       ...opened.filter(({ site }) => site.turn || links.has(pageAddress(site.url))),
+      // An app keeps its card while its command serves it: a command that ended, or one stopped since, has nothing to open.
       ...apps.filter(({ tool, site }) => {
-        if (links.has(pageAddress(site.url)) || working()) return true;
+        if (links.has(pageAddress(site.url)) || (working() && (tool.ok === undefined || (tool.input as { run_in_background?: unknown } | null)?.run_in_background === true))) return true;
         const command = typeof tool.input === 'string' ? tool.input : (tool.input as { command?: unknown } | null)?.command;
         return props.background?.some((cmd) => cmd.conversationId === props.conversationId && cmd.state === 'running' && cmd.command === command);
       }),
@@ -986,6 +1001,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
         {(part, i) => {
           // The helpers in the parts that follow without anything between them.
           const agentRun = (from: number) => { const run: AgentStep[] = []; for (let j = from; parts()[j]?.kind === 'agent'; j++) { const p = parts()[j]!; const s = p.kind === 'agent' ? agentOf(p.tool.id) : undefined; if (s) run.push(s); } return run; };
+          const onlyReviews = (from: number) => agentRun(from).every((s) => s.reviewer || s.call.name === 'Review');
           const words = () => { const p = part(); return p.kind === 'text' ? p : undefined; };
           const block = () => { const p = part(); return p.kind === 'steps' ? p.items : []; };
           const viewTool = () => { const p = part(); return p.kind === 'view' ? p.tool : undefined; };
@@ -1004,7 +1020,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
                 </div>
               </Match>
               <Match when={part().kind === 'steps'}>
-                <Steps conversationId={props.conversationId} conversations={props.conversations} running={props.running} onOpenChild={startedIds().length ? undefined : props.onOpenChild} items={block} working={working()} last={i === parts().length - 1} long={longFor()} workingFolder={props.workingFolder} previewId={i === parts().length - 1 ? changing() : undefined} took={working() ? undefined : m().took}>
+                <Steps conversationId={props.conversationId} conversations={props.conversations} running={props.running} onOpenChild={startedIds().length ? undefined : props.onOpenChild} items={block} working={working()} last={i === parts().length - 1} now={parts().slice(i + 1).every((later) => later.kind !== 'text')} long={longFor()} workingFolder={props.workingFolder} previewId={i === parts().length - 1 ? changing() : undefined} took={working() ? undefined : m().took}>
                   {/* What the conversation delivered and cost sits with the steps, opened from the work summary (board 4-11). */}
                   <Show when={props.last && props.area === 'project' && i === lastSteps()}><ResultsNote conversationId={props.conversationId} message={m()} /></Show>
                 </Steps>
@@ -1027,7 +1043,11 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
                 {/* A run of helpers is one step of the work with a table under it (board 4-12): how many run and how many are done,
                     once above its first row, and their activity one click away. */}
                 <Show when={agentRun(i).length > 1 && parts()[i - 1]?.kind !== 'agent'}>
-                  <p class="agents-step"><span class="step-icon" aria-hidden="true"><Icon name="spark" small /></span><b>{t('agents.title')}</b></p>
+                  <div class="agents-step">
+                    <span class="step-icon" aria-hidden="true"><Icon name={onlyReviews(i) ? 'shield' : 'spark'} small /></span>
+                    <b>{t(onlyReviews(i) ? 'agents.reviewTitle' : 'agents.title')}</b>
+                    <p>{t(onlyReviews(i) ? 'agents.reviewWhy' : 'agents.why')}</p>
+                  </div>
                   <div class="agents-head">
                     <span>{[teamCounts(agentRun(i), working()).working && t('agents.running', { n: teamCounts(agentRun(i), working()).working }), teamCounts(agentRun(i), working()).done && t('agents.ready', { n: teamCounts(agentRun(i), working()).done })].filter(Boolean).join(' · ')}</span>
                     <button type="button" class="btn ghost agents-activity" aria-controls="running" onClick={() => showAgent({ conversationId: props.conversationId, messageId: m().id, callId: agentRun(i)[0]!.call.id })}>
@@ -1043,7 +1063,12 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
           );
         }}
       </Index>
-      <Show when={m().review?.rounds.at(-1)}>{(round) => <p class="side-meta">{t('review.summary', { total: round().total })}<Show when={reviewStop(m().review!)}>{(stop) => <> · {fromEngine(stop())}</>}</Show></p>}</Show>
+      <Show when={m().review?.rounds.at(-1)}>{(round) => (
+        <button type="button" class="review-end" title={t('review.scoreWhy', { target: REVIEW_TARGET })} disabled={!round().call} onClick={() => showAgent({ conversationId: props.conversationId, messageId: m().id, callId: round().call! })}>
+          <Icon name="shield" small />
+          <span>{t('review.summary', { total: round().total })}<Show when={reviewStop(m().review!)}>{(stop) => <> · {fromEngine(stop())}</>}</Show></span>
+        </button>
+      )}</Show>
       <Show when={props.visuals?.some((a) => a.versions.some((v) => v.file && v.messageId === m().id))}>
         <div class="md">
           <VisualFiles answers={props.visuals ?? []} messageId={m().id} conversationId={props.conversationId} />
@@ -1114,7 +1139,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       <Show when={m().status === 'stopped' && !m().closed && !m().error?.startsWith('reason.') && props.prompt && !props.prompt.wake}>
         <div class="faber-act note"><div class="faber-act-line"><StateGlyph state="stopped" small /><span>{t('answer.stopped')}</span></div></div>
       </Show>
-      <Show when={props.last && m().id === props.messages?.at(-1)?.id && props.endState === 'unconcluded'}>
+      <Show when={unconcluded()}>
         <div class="faber-act"><div class="faber-act-line"><StateGlyph state="ended" small /><span>{t('answer.unconcluded')}</span></div></div>
       </Show>
       {/* A reply cut by closing keeps its recovery action (R477). */}
@@ -1212,8 +1237,8 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
           </Show>
           </Show>
           <Show when={!working()}>
-            <When at={m().at} took={m().took} />
-            <Show when={costOf(m())}>{(cost) => <span class="cost num" title={costTitle(m(), warm())}>{cost()}</span>}</Show>
+            <When at={m().at} took={m().took} said={saysWork(m())} />
+            <Show when={costOf(m())}>{(cost) => <span class="cost num" title={costTitle(m(), warm(), props.last ? conversationCost(replyResults()) : undefined)}>{cost()}</span>}</Show>
           </Show>
         </div>
       </Show>

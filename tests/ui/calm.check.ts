@@ -268,18 +268,21 @@ check('calm: the sidebar lists only the open area: chats in Chat, projects with 
   }
 });
 
-check('calm: the footer puts Catalog and Settings beside one thin line per AI; the version waits in a tooltip', () => {
+check('calm: the footer is one thin line per AI over a named Settings row, the Catalog has a named row of its own; the version waits in a tooltip', () => {
   useLanguage('en');
   const view = sidebar('chat', { onCatalog: () => {} });
   try {
     equal(view.root.querySelector('.version'), null, 'no version line');
     const row = view.root.querySelector<HTMLElement>('.side-foot .foot-row')!;
     equal(row.querySelector('.who'), null);
-    equal(row.querySelector('[data-catalog-tab]')?.getAttribute('aria-label'), t('area.catalog'));
-    const settings = row.querySelector<HTMLButtonElement>('[data-restore=settings]')!;
+    equal(row.querySelector('[data-catalog-tab]'), null, 'the Catalog is no icon among the usage lines');
+    const place = view.root.querySelector<HTMLButtonElement>('[data-catalog-tab]')!;
+    ok(place.textContent!.includes(t('area.catalog')) && place.textContent!.includes(t('area.catalogHint')), 'its row says its name and what it holds');
+    equal(getComputedStyle(place).opacity, '1', 'without waiting for the pointer');
+    const settings = view.root.querySelector<HTMLButtonElement>('.side-foot [data-restore=settings]')!;
+    equal(settings.textContent!.trim(), t('settings.open'), 'Settings says its name, no lone gear');
+    ok(settings.getBoundingClientRect().top >= row.getBoundingClientRect().bottom, 'under the usage lines');
     ok(settings.getAttribute('aria-label') === t('settings.open') && settings.title.includes('v9.8.7'), `Settings carries the version: ${settings.title}`);
-    const middles = [...row.children].map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2));
-    ok(Math.max(...middles) - Math.min(...middles) <= 3, `the row is one line: ${middles}`);
     const line = view.root.querySelector<HTMLElement>('.usage .vendor')!;
     ok(line.querySelector('.mk') && line.querySelector('.meter') && line.querySelector('.share'), 'its mark, a thin bar and the share');
     equal(line.querySelector('.share')!.textContent, percent(0.56));
@@ -291,17 +294,14 @@ check('calm: the footer puts Catalog and Settings beside one thin line per AI; t
   } finally {
     view.close();
   }
-  // No usage reported yet: the sentence has the whole width, and the two buttons a right-aligned row of their own.
+  // No usage reported yet: the sentence has the whole width, over the same Settings row.
   useLanguage('pt-BR');
   const unread = sidebar('chat', { onCatalog: () => {}, quotas: {}, usage: [] }, 264);
   try {
     const row = unread.root.querySelector<HTMLElement>('.side-foot .foot-row')!.getBoundingClientRect();
     const words = unread.root.querySelector<HTMLElement>('.vendor .unavailable')!.getBoundingClientRect();
-    const actions = unread.root.querySelector<HTMLElement>('.foot-actions')!.getBoundingClientRect();
-    ok(words.right > actions.left && actions.top >= words.bottom, `the sentence runs under nothing and the buttons sit below it: ${words.right} ${actions.left} ${actions.top} ${words.bottom}`);
-    // The tray keeps the board's 6 px of padding at the right of the row: the buttons end where its content ends.
-    const edge = row.right - parseFloat(getComputedStyle(unread.root.querySelector<HTMLElement>('.side-foot .foot-row')!).paddingRight);
-    ok(Math.abs(actions.right - edge) <= 1, `the buttons end at the right edge of the row's content: ${actions.right} ${edge}`);
+    const settings = unread.root.querySelector<HTMLElement>('.side-foot [data-restore=settings]')!.getBoundingClientRect();
+    ok(settings.top >= words.bottom, `the sentence runs under nothing and Settings sits below it: ${settings.top} ${words.bottom}`);
     ok(words.width >= row.width * 0.8, `the sentence has the footer's width, not a squeezed column: ${words.width} of ${row.width}`);
   } finally {
     unread.close();
@@ -429,7 +429,7 @@ check('calm: a helper sent to the background is a ring and a running one a dot, 
     equal(style.borderRadius, '50%', 'round, not square');
     equal(style.backgroundColor, 'rgba(0, 0, 0, 0)', 'hollow while it works in the background');
     ok(parseFloat(style.borderTopWidth) > 0, 'the ring has a visible outline');
-    equal(row.title, [t('agent.kind.general'), t('agent.background'), t('activity.steps', { n: 0 })].join(' · '));
+    equal(row.title, [t('agent.why.general'), t('agent.background'), t('activity.steps', { n: 0 })].join(' · '));
     equal(row.querySelector('.agent-meta')!.textContent, t('agent.background'));
     const step = view.root.querySelector<HTMLElement>('.step-line .step-icon')!;
     ok(step.getBoundingClientRect().left >= view.root.getBoundingClientRect().left, 'the step stays inside the conversation');

@@ -23,7 +23,7 @@ screen). The server listens on loopback only and refuses any request whose Host 
   screen shows the same branch, commits and changes while nothing the mirror does reaches the real folder. Untracked
   files are left out, and a folder that is not a git repository shows as an empty folder.
 
-API for agents: `GET /shot.png`, `GET /state`, and `POST` JSON to `/click` (`{selector}` or `{x,y}`), `/type {text}`,
+API for agents: `GET /shot.png`, `GET /state`, `GET /log` (the app's own error output), and `POST` JSON to `/click` (`{selector}` or `{x,y}`), `/type {text}`,
 `/key {key, modifiers}` (`{"key":"K","modifiers":["Control"]}`), `/wheel {x,y,deltaX,deltaY}`, `/eval {expression}`,
 `/resize {w,h}`, `/reset` (a new sandbox with the same seed) and `/quit` (ends the app through the sandbox audit). From
 the command line, while it runs: `node scripts/mirror.mjs shot out.png` and `node scripts/mirror.mjs compare board.png

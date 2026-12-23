@@ -7,7 +7,7 @@ Faber's [frontend](../product/frontend.md), [media](../product/media.md) and wor
 
 The model chooses catalog skills from the session index (R601); servers join a kit when pinned, named or delegated.
 
-Catalog is beside Chat and Projects (R344), replacing tool controls in Settings. It has no composer, project instructions or AI picker.
+Catalog is a place beside Chat and Projects (R344), opened by its own named row in the sidebar. It has no composer, project instructions or AI picker.
 
 ## Audio runtimes
 
@@ -16,33 +16,32 @@ delivery and recovery.
 
 ## Browsing
 
-Search comes first, with three shelves ([search and shelves](catalog-search.md)); Select all shown follows the results. Search is focused with the shared Ctrl+F (Command+F on macOS) from `ui/keys.ts`, also named in the
-shortcut sheet. All, Skills, Tool servers and Installed are native pressed buttons; Plugins joins them only when the
-catalog lists a plugin, so no pill leads to an empty list. The catalog has 117 skills, four servers and one plugin
-(`frontend-design`, one skill); rejected candidates have no placeholder cards. Good start offers debugging, simple code and interface design, plus general everyday skills.
-Its ten recommended-tier entries include the original debugging, test-driven development, ponytail and interface
-design entry points; area-specific tools and ponytail-debt stay under their job groups. Its picks move to the front before paging, so
-recommendations outside the first source page are reachable and no item repeats on a later page. The ten plain groups
-are code, interface design, planning, data, web services/payments, mobile apps, notes/research/writing, marketing,
-building games and game design. Legacy job identifiers stay intact; browsing merges their narrower groups. Each item appears
-once. Cards name the item, describe its job, name owner/repo and licence, and state whether it is installed/on/off or
-needs Node. Search includes the name, job, description and repository. Empty searches and first-run installs have calm
+The screen answers "what can I add, and what is it for?" without knowing the word skill, plugin or MCP. Search comes first
+([search](catalog-search.md)), focused with the shared Ctrl+F (Command+F on macOS) from `ui/keys.ts`. Beside it one quiet
+choice, "Any kind", narrows to skills, plugins (only when the catalog lists one) or tools, each with a few words on what it
+is. On the left are the places: Everything, Installed (with its count), Updates (only while one waits), the subjects with
+their counts, and Ready-made requests (the Roblox pipelines). The results are on the right under a heading that names them.
+
+Everything opens on a short overview, never on the whole list: "Good to start" (six recommended items the person does not
+have) and four items of each subject with "See all N", which opens that subject with focus on its heading. No item shows
+twice. The subjects are code, interface design, planning, data, web services/payments, mobile apps,
+notes/research/writing, marketing, building games, game design, audio and this computer; legacy job identifiers stay intact and merge into them.
+Recommended items lead each list before paging. A long subject pages at 48 cards. Empty searches and first-run installs have calm
 plain words. Installed search matches personal/project skills, plugin records and reported servers as well as catalog
 cards; its empty state waits for the full selected snapshot. Download failures keep a retry beside the error; browsing
-uses the local catalog even offline. The sidebar keeps New conversation in place while Catalog is open, so tabs never
-jump under the pointer. The command box includes Go to Catalog and calls the same navigation as the sidebar. Its running
+uses the local catalog even offline. The sidebar keeps its buttons and conversations in place while Catalog is open. The command box includes Go to Catalog and calls the same navigation as the sidebar. Its running
 action returns to the previous work area and shows the column, including when it was already open behind Catalog.
 When removal empties the last Installed page, the list returns to its last remaining page instead of leaving a blank list.
 
-Each card shows a drawing for its job (`ui/Glyphs.tsx`; plugins a puzzle piece, servers a globe) tinted with the accent while the item is on, and a dot before its state words. Beside the card, outside its button (one control): a select box (top right), the source page in the system browser, and Install or the on/off switch (bottom right), which save through the same store calls as the detail. The select box and source link are hidden at rest; they show on hover, keyboard focus, every card once anything is selected, and always without hover. A selection survives filters, search and pages; Select all shown adds or removes the visible cards. While anything is selected a bar floats at the bottom of the list with the count and only the actions that fit the selection (Install, Turn on, Turn off, Remove, each with its count), run in turn with "Working on 2 of 5". Removing several asks first and says they can be installed again (Undo keeps one removal). Items that fail stay selected and the notice offers Try again. Escape leaves the question, then clears the selection.
+A card is one row: a drawing for its job (`ui/Glyphs.tsx`), the item's name, one sentence on what it does, and the one thing to do with it (Install, or the on/off switch). Repository, licence, version and access are on its page, not on the card; a state shows on the card only when it needs something (Node missing, a repair), and Installed adds who installed it. The select box takes the drawing's place on hover, keyboard focus, every card once anything is selected, and always without hover. A selection survives places, search and pages; Select all shown, beside the heading of a list, adds or removes its cards. While anything is selected a bar floats at the bottom of the list with the count and only the actions that fit the selection (Install, Turn on, Turn off, Remove, each with its count), run in turn with "Working on 2 of 5". Removing several asks first and says they can be installed again (Undo keeps one removal). Items that fail stay selected and the notice offers Try again. Escape leaves the question, then clears the selection.
 
 The card switch uses the shared small-control hit area without native margins. Its centre follows the ordinary
 quick-action centre using the two height tokens, rather than a fixed offset that shifts when the hit area changes.
 `tests/ui/grammar.check.ts` checks the alignment.
 
 Cards use the look's surface, ink, line and radius tokens. Hover changes surface and border only; press changes the same
-properties, with no travel, scaling or blur. Reduced/no motion removes the transition. At 720 px cards become one column,
-filters wrap, and long names, pins and paths wrap. The ordinary narrow sidebar remains a modal dialog with its existing
+properties, with no travel, scaling or blur. Reduced/no motion removes the transition. Under 860 px the places become a
+row of words above the results, cards become one column, and long names, pins and paths wrap. The ordinary narrow sidebar remains a modal dialog with its existing
 focus trap and Escape close. Heading focus enters the same-tab detail without the browser scrolling it behind Back;
 opening or returning focus to a detail resets its reading surface to the top. The focused title remains below Back at
 720×480, including enlarged text and every language. Back and Escape return focus to the original card.
@@ -59,7 +58,7 @@ Skills guide the agent's existing file, command, network and browser powers; the
 server controls a headless Chrome browser, with Faber's telemetry/update/file-navigation denies preserved.
 
 A plugin is one checked item containing skills, slash-command prompts, subagent definitions and/or R253-portable
-servers. Its card summarizes the parts and names delivery limits; its detail lists each part and its access. Commands
+servers. Its detail names delivery limits and lists each part and its access. Commands
 guide the project agent within its current permissions; subagents inherit those permissions; servers need Full access.
 The Claude Code limit line appears only for a plugin that has a command or subagent, with Claude connected and its flags
 already read. A plugin's skills are listed in the index like other skills; naming the plugin (`@plugin`) or pinning it loads its skills and
@@ -137,14 +136,14 @@ with source and location. Personal/project installs are read-only. Faber never s
 plugin install paths or reads broad home configuration. A linked personal skill appears by the link's own name and path,
 marked Linked, not inspected, without resolving or opening its target. Project links and linked roots remain refused.
 Display paths omit Windows verbatim prefixes; plugin rows say Plugin record instead of exposing a manifest filename.
-Unknown external enablement is left unknown. Unsupported
-sources/overrides and unsafe/unreadable records are stated. In particular, Codex plugin state cannot be inferred from
+Unknown external enablement is left unknown. A source
+that could not be read is named, with Try again; everything else the list cannot show is one line at its end. In particular, Codex plugin state cannot be inferred from
 its cache. Project MCP names/statuses still come from the existing live-session snapshot rules (R334 through R337).
 
 The installed Codex 0.162.1 protocol has plugin reports, but they are not passive: even a local-only `plugin/list`
 can start catalog refresh tasks, while `plugin/installed` starts bundle synchronization. Opening Installed must not
 update tools (R50), so Faber leaves this state explicitly unreported instead of calling either method or reading broad
-home configuration. The screen explains why those plugins are absent. Evidence:
+home configuration. Evidence:
 [versioned plugin request processor](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/app-server/src/request_processors/plugins.rs#L733).
 
 The tab and its resources unmount on close. There is no interval, background process, network on browse, kept card DOM

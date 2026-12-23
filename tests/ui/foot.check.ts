@@ -3,6 +3,7 @@ import { render } from 'solid-js/web';
 import type { Message, Results, RunningItem } from '../../ui/api.ts';
 import { footText, setAgeNow } from '../../ui/foot.ts';
 import { money, t } from '../../ui/i18n.ts';
+import { conversationCost, footResults } from '../../ui/results.ts';
 import { isWaiting, shownRunning, stopOffered, waitingOnWords } from '../../ui/running.ts';
 import { Thread } from '../../ui/Thread.tsx';
 import { check, deepEqual, equal, ok } from './check.ts';
@@ -33,22 +34,57 @@ check('foot: an older reply keeps its state and work but shows no age; a short o
   equal(footText(reply({ status: 'error', movedAt: START }), true, START), '', 'an error has its own note');
 });
 
-check('foot: the newest finished reply says what it delivered and cost in its own line, a failed check first, and an older reply keeps its age', () => {
+const results = (over: Partial<Results['delivered']> = {}, cost: Partial<Results['cost']> = {}): Results => ({
+  delivered: { files: 3, edits: 0, checksRun: 2, checksPassed: 2, checksFailed: 0, commits: 1, prs: 0, artifacts: 0, answers: 0, concluded: false, ...over },
+  cost: { turns: 4, workMs: 0, spanMs: 0, usd: 2.37, inputTokens: 0, outputTokens: 0, unpriced: 0, byVendor: {}, ...cost },
+  dry: { turns: 0, byItself: 0, workMs: 0, usd: 0 },
+});
+
+check('foot: the newest finished reply says what was delivered, whose numbers they are, a failed check first, and leaves money to the cost beside it', () => {
   const finished = reply({ status: 'done', movedAt: START + 12 * MIN, finishedAt: START + 12 * MIN });
-  const results = (over: Partial<Results['delivered']> = {}, cost: Partial<Results['cost']> = {}): Results => ({
-    delivered: { files: 3, edits: 0, checksRun: 2, checksPassed: 2, checksFailed: 0, commits: 1, prs: 0, artifacts: 0, answers: 0, concluded: false, ...over },
-    cost: { turns: 4, workMs: 0, spanMs: 0, usd: 2.37, inputTokens: 0, outputTokens: 0, unpriced: 0, byVendor: {}, ...cost },
-    dry: { turns: 0, byItself: 0, workMs: 0, usd: 0 },
-  });
   const line = (...parts: string[]) => [t('foot.done'), t('foot.work', { time: '12 min' }), ...parts].join(' · ');
+  const words = [t('foot.files', { n: 3 }), t('results.checksPassed', { n: 2 }), t('results.commits', { n: 1 })];
   equal(
     footText(finished, true, START + 15 * MIN, undefined, results()),
-    line(t('foot.files', { n: 3 }), t('results.checksPassed', { n: 2 }), t('results.commits', { n: 1 }), t('foot.cost', { amount: money(2.37) })),
-    'the words and the cost in one line, the age left out',
+    line(t('foot.conversation', { what: words.join(', ') })),
+    'the work time is this reply, the numbers are the whole conversation, and the line says which is which',
   );
-  equal(footText(finished, true, START + 15 * MIN, undefined, results({ checksFailed: 1 })).split(' · ')[2], t('results.checksFailed', { n: 1 }), 'a failed check leads the line');
-  equal(footText(finished, true, START + 15 * MIN, undefined, results({}, { unpriced: 4, usd: 0 })), line(t('foot.files', { n: 3 }), t('results.checksPassed', { n: 2 }), t('results.commits', { n: 1 })), 'nothing priced says no cost, never a free $0.00');
+  equal(footText(finished, true, START + 15 * MIN, undefined, results({}, { turns: 1 })), line(...words), 'on a first reply both are the same, so it needs no telling');
+  equal(footResults(results({ checksFailed: 1 }, { turns: 1 }))[0], t('results.checksFailed', { n: 1 }), 'a failed check leads the line');
+  deepEqual(footResults(results({ files: 0, checksPassed: 0, commits: 0, answers: 5, concluded: true })), [], 'what the person already sees is not counted for them');
+  ok(!footText(finished, true, START + 15 * MIN, undefined, results()).includes(money(2.37)), 'one cost in the row, the reply\'s own');
   equal(footText(finished, false, START + 15 * MIN, undefined, results()), `${t('foot.done')} · ${t('foot.work', { time: '12 min' })}`, 'an older reply shows no words of its own');
+});
+
+check('foot: the cost of the whole conversation waits in the tooltip, and never as a free $0.00', () => {
+  equal(conversationCost(results()), t('answer.costAll', { amount: money(2.37) }));
+  equal(conversationCost(results({}, { unpriced: 1 })), t('answer.costAll', { amount: t('foot.costAtLeast', { amount: money(2.37) }) }));
+  equal(conversationCost(results({}, { turns: 1 })), undefined, 'a first reply\'s cost is already the conversation\'s');
+  equal(conversationCost(results({}, { unpriced: 4, usd: 0 })), undefined, 'nothing priced says nothing');
+  equal(conversationCost(undefined), undefined);
+});
+
+check('foot: a reply that never said it finished is not called done under that very sentence', () => {
+  const finished = reply({ status: 'done', movedAt: START + 12 * MIN, finishedAt: START + 12 * MIN });
+  equal(footText(finished, true, START + 15 * MIN, undefined, results({}, { turns: 1 }), true), [t('foot.work', { time: '12 min' }), t('foot.files', { n: 3 }), t('results.checksPassed', { n: 2 }), t('results.commits', { n: 1 })].join(' · '));
+  const quick = reply({ status: 'done', movedAt: START + 5_000, finishedAt: START + 5_000 });
+  equal(footText(quick, true, START + MIN, undefined, results({ checksPassed: 0, commits: 0 }), true), 'In the whole conversation: 3 files', 'a line without "Done" still opens with a capital');
+  const root = document.createElement('div');
+  document.body.append(root);
+  const message = reply({ status: 'done', text: 'I looked at it.', movedAt: START + 12 * MIN, finishedAt: START + 12 * MIN, took: 12 * MIN });
+  const [state, setState] = createSignal<'unconcluded' | 'concluded'>('unconcluded');
+  const dispose = render(() => createComponent(Thread, { messages: [message], from: 0, conversationId: 'c1', options: [], onBranch: () => {}, get endState() { return state(); } }), root);
+  try {
+    equal(root.querySelector('.ai .faber-act-line')?.textContent, t('answer.unconcluded'), 'it says what happened and what to do');
+    ok(!root.querySelector('.actions .foot')!.textContent!.includes(t('foot.done')));
+    equal(root.querySelector('.actions .took'), null, 'the work time shows once in the row');
+    ok(root.querySelector('.actions .when')!.getAttribute('title')!.includes(t('answer.took', { time: '12 min' })), 'its exact time stays in the tooltip');
+    setState('concluded');
+    ok(root.querySelector('.actions .foot')!.textContent!.startsWith(t('foot.done')));
+  } finally {
+    dispose();
+    root.remove();
+  }
 });
 
 check('foot: in a thread the newest reply says nothing while it works, then done the moment the agent finishes, and its age moves with the clock', () => {

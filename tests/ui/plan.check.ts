@@ -202,8 +202,8 @@ check('plan: a working reply shows the current thinking headline after its words
     await openPlan(view.root);
     equal(view.root.querySelector('.plan li.active .now')!.textContent, ' · Auditing failing assertions');
     await settle(1_600);
-    // A working reply's steps are open.
-    ok(view.root.querySelector('.thought .step-line')!.textContent!.includes('Auditing failing assertions'));
+    // The steps before its latest words are folded, so the thinking of now has its own line under them.
+    ok(view.root.querySelector('.activity-latest')!.textContent!.includes('Auditing failing assertions'));
   } finally {
     view.done();
   }

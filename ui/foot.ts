@@ -53,10 +53,19 @@ function stillGoing(row: RunningItem | undefined, at: number): string | undefine
   return undefined;
 }
 
+/** The line opens with a capital whatever its first words are: it has no "Done" when the AI never said so. */
+const sentence = (line: string) => line.charAt(0).toLocaleUpperCase() + line.slice(1);
+
+const workedMs = (m: Message) => (m.finishedAt ?? m.movedAt ?? m.at) - m.at;
+
+/** Whether the foot line of this finished reply says how long the work took, so the hover bar beside it does not say it again. */
+export const saysWork = (m: Message) => finished(m) && workedMs(m) >= WORK_MIN_MS;
+
 /** The foot line of a reply, or '' when there is nothing to say (an error, a stop, or a reply from before Faber kept the times).
- * `row` is the conversation's running row and `results` what the newest finished reply delivered and cost, both read only for
- * the newest reply. Delivered words and the cost take the place of the age: the line says what the person needs and no more. */
-export function footText(m: Message, last: boolean, at: number, row?: RunningItem, results?: Results): string {
+ * `row` is the conversation's running row and `results` what the conversation delivered, both read only for the newest reply.
+ * Delivered words take the place of the age: the line says what the person needs and no more. `unconcluded`: the AI never said
+ * it finished, which the row above says, so the line does not say "Done" under it. */
+export function footText(m: Message, last: boolean, at: number, row?: RunningItem, results?: Results, unconcluded = false): string {
   if (m.status !== 'streaming' && m.status !== 'done') return '';
   if (m.movedAt === undefined && m.finishedAt === undefined) return '';
   const done = finished(m);
@@ -68,20 +77,19 @@ export function footText(m: Message, last: boolean, at: number, row?: RunningIte
     const e = elapsed(from, at);
     return t('foot.quiet', { time: t(e.key, { n: e.n }) });
   }
-  const parts = [t('foot.done')];
-  const worked = (m.finishedAt ?? m.movedAt ?? m.at) - m.at;
-  if (worked >= WORK_MIN_MS) {
-    const e = elapsed(0, worked);
+  const parts = unconcluded ? [] : [t('foot.done')];
+  if (saysWork(m)) {
+    const e = elapsed(0, workedMs(m));
     parts.push(t('foot.work', { time: t(e.key, { n: e.n }) }));
   }
   const delivered = last && results ? footResults(results) : [];
-  if (delivered.length) return [...parts, ...delivered].join(' · ');
+  if (delivered.length) return sentence([...parts, ...delivered].join(' · '));
   const from = last ? ageFrom(m) : undefined;
   if (from !== undefined && at - from < AGE_MAX_MS) {
     const e = elapsed(from, at);
     parts.push(e.key === 'time.seconds' ? t('foot.justNow') : t('foot.updated', { time: t(e.key, { n: e.n }) }));
   }
-  return parts.join(' · ');
+  return sentence(parts.join(' · '));
 }
 
 /** Moves `ageNow` once a minute while `enabled` and the window is shown. A hidden window has no timer; the time catches up the

@@ -2251,7 +2251,11 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     return {
       conversationId: id,
       messages: c.messages,
-      onPreview: (url: string) => void api.siteOpen(id, url).then(() => showSite({ conversationId: id, url, title: '' })).catch(() => {}),
+      onPreview: async (url: string) => {
+        const opened = await api.siteOpen(id, url).catch(() => false);
+        if (opened) showSite({ conversationId: id, url, title: '' });
+        return opened;
+      },
       settings: { shell: state().settings.terminalShell ?? 'auto', fontSize: state().settings.terminalFontSize ?? 13, scrollback: state().settings.terminalScrollback ?? 5000 },
       windows: isWindows,
     };

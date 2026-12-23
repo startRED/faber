@@ -4,6 +4,7 @@ import { api, type Message, type Results, type Summary } from '../../ui/api.ts';
 import { ProjectResults } from '../../ui/Results.tsx';
 import { Thread } from '../../ui/Thread.tsx';
 import { check, ok, equal } from './check.ts';
+import { t } from '../../ui/i18n.ts';
 
 const empty = (): Results => ({
   delivered: { files: 0, edits: 0, checksRun: 0, checksPassed: 0, checksFailed: 0, commits: 0, prs: 0, artifacts: 0, answers: 0, concluded: false },
@@ -17,7 +18,7 @@ const until = async (find: () => unknown) => {
 
 check('results: the last project reply shows what was delivered and what it cost, and a dry run says so', async () => {
   const delivered: Results = { ...empty(), delivered: { ...empty().delivered, files: 3, checksPassed: 2, commits: 1 } };
-  const dry: Results = { ...empty(), dry: { turns: 12, byItself: 12, workMs: 10800000, usd: 4.2 } };
+  const dry: Results = { ...empty(), cost: { ...empty().cost, usd: 4.2, turns: 12 }, dry: { turns: 12, byItself: 12, workMs: 10800000, usd: 4.2 } };
   let current = delivered;
   const oldResults = api.results;
   const oldOn = api.on;
@@ -33,18 +34,18 @@ check('results: the last project reply shows what was delivered and what it cost
     await until(() => root.querySelector('.ai .foot')?.textContent?.includes('3 files'));
     const foot = root.querySelector('.ai .foot')?.textContent ?? '';
     ok(foot.includes('3 files') && foot.includes('2 checks passed') && foot.includes('1 commit'), `delivered words in the foot line: ${foot}`);
-    ok(foot.includes('$4.20'), 'API price in the foot line');
-    ok(!foot.includes('Claude $4.20'), 'one vendor is not listed again after the total');
+    ok(!foot.includes('$'), 'the money stays in the cost beside it');
     ok(!foot.includes('delivered nothing'), 'no dry line when something was delivered');
     equal(root.querySelector('[data-results-note]'), null, 'no separate results note under the reply: the foot line says it');
     current = dry;
-    setMessages([{ id: 'reply2', role: 'assistant', at: 2, status: 'done', movedAt: 2_000, finishedAt: 2_000, text: 'Waiting' }]);
+    setMessages([{ id: 'reply2', role: 'assistant', at: 2, status: 'done', movedAt: 2_000, finishedAt: 2_000, costUsd: 0.5, text: 'Waiting' }]);
     await until(() => root.querySelector('[data-results-note]')?.textContent?.includes('delivered nothing'));
     const quiet = root.querySelector('[data-results-note]')?.textContent ?? '';
     ok(quiet.includes('The last 12 turns delivered nothing'), 'dry run');
     ok(!quiet.includes('12 turns and'), 'the count is not said twice');
     ok(!(root.querySelector('.ai .foot')?.textContent ?? '').includes('3 files'), 'the newest reply does not show the older reply\'s words');
-    ok((root.querySelector('.ai .foot')?.textContent ?? '').includes('$4.20'), 'the newest reply says what it cost');
+    equal(root.querySelector('.ai .cost')?.textContent, '$0.50', 'the newest reply says what it cost itself');
+    ok(root.querySelector<HTMLElement>('.ai .cost')?.title.includes(t('answer.costAll', { amount: '$4.20' })), 'and its tooltip, what the whole conversation cost');
     setMessages([{ id: 'streaming', role: 'assistant', at: 3, status: 'streaming', text: '' }]);
     await new Promise((resolve) => setTimeout(resolve, 60));
     equal(root.querySelector('[data-results-note]')?.textContent?.includes('delivered nothing') ?? false, false, 'a reply that is still running shows no note of its own');

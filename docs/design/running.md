@@ -15,13 +15,13 @@ See the [product map](../product-map.md) and [layout](layout.md) for data and wi
   A stop failure says so on its row and leaves retry available; an acknowledgement waits for the AI's end event.
   Finished rows leave when the conversation's turn ends, or immediately when they finish after it. The list updates
   by events, with no polling, new motion, console or terminal; closing the view releases its output elements.
-- The Terminal tab sits between Changes and Running ([terminal](terminal.md)).
+- The Terminal tab sits between Changes and Activity ([terminal](terminal.md)).
 - The Changes tab and stage button appear when a project has changes. The pane is a split view: the changed files
-  on the left under a filter box (name, known counts, a "new" mark for added files), the
-  selected file's line-numbered patch on the right. The first file is selected when the pane opens; a click or
+  on the left under a filter box (name, known counts, "new" on added files), those the next commit takes first
+  and those already saved in a commit under their own words; the selected file's line-numbered patch on the right. The first file is selected when the pane opens; a click or
   Up, Down, Home and End select (the selected row is pressed at once), and only the selected file's patch is in the
   DOM, so choosing another releases the last. A patch over 400 lines keeps only the lines in or near the view mounted between
-  two spacer paddings (fixed row height; the browser's find sees only mounted lines). When the pane is narrower than 560 px the list sits above the patch.
+  two spacer paddings. When the pane is narrower than 560 px the list sits above the patch.
   Loading, empty, binary and oversized files have distinct messages. Failed reads offer retry. Incomplete results
   offer more files. Changes opened over the stage is modal and traps focus. Ending a turn refreshes the list.
   Technical details keeps its own accordion of the same files.

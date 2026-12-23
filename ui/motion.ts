@@ -251,12 +251,14 @@ export function animateList(root: HTMLElement, subtree = false): void {
       }
       const next = new Map(items.map((el) => [el, el.getBoundingClientRect()]));
       let exits = 0;
+      // Under a layer over the whole stage (the Catalog) nothing leaves in sight: its copy would be drawn over that layer.
+      const covered = !!root.closest('.main.covered') && !root.closest('.layer');
       const closingColumn = root.matches('.shell') && [...before.keys()].some((el) => el.matches('.runcol')) && !items.some((el) => el.matches('.runcol'));
       // shortcut: cap simultaneous exit copies at 12; raise only with measured memory headroom.
       for (const [el, savedRect] of before) {
         const closingSide = sidebarClosing && el === side;
         const rect = closingSide ? el.getBoundingClientRect() : savedRect;
-        if (el.dataset.exited === 'true' || el.matches('.main, .shell, .leaving') || (!closingSide && (next.has(el) || el.isConnected)) || level(root) !== 'full' || exits >= 12 || rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth || !rect.width || !rect.height) continue;
+        if (covered || el.dataset.exited === 'true' || el.matches('.main, .shell, .leaving') || (!closingSide && (next.has(el) || el.isConnected)) || level(root) !== 'full' || exits >= 12 || rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth || !rect.width || !rect.height) continue;
         const ghost = el.cloneNode(true) as HTMLElement;
         // Native cloning keeps option defaults, not the select's current choice.
         const selects = el.querySelectorAll('select');

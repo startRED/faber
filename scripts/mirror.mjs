@@ -7,7 +7,7 @@
 //   node scripts/mirror.mjs shot <file.png> [--port 4320]              (the running mirror's screen, as a PNG)
 //   node scripts/mirror.mjs compare <board.png> <out.png> [--port 4320] (board | app | differences, side by side)
 //
-// API (http://127.0.0.1:<port>): GET / (live screen), GET /shot.png, GET /frame.jpg, GET /state; POST JSON to /click
+// API (http://127.0.0.1:<port>): GET / (live screen), GET /shot.png, GET /frame.jpg, GET /state, GET /log; POST JSON to /click
 // {selector} or {x,y}, /type {text}, /key {key, modifiers}, /wheel {x,y,deltaX,deltaY}, /eval {expression}, /resize {w,h},
 // /reset, /compare (body: a PNG), /quit, and /mouse and /keyevent (raw DevTools input, used by the page).
 // Docs: docs/dev/mirror.md.
@@ -315,6 +315,8 @@ async function serve(opts) {
       const result = await app.op('eval', compareScript(raw.toString('base64'), (await capture('png')).toString('base64')));
       return [200, 'image/png', Buffer.from(result.png, 'base64'), { 'x-differ': result.differ.toFixed(4), 'x-sizes': `${result.board.join('x')} ${result.app.join('x')}` }];
     },
+    // What the app itself wrote to its error output: why a page or an extension did not open, for one.
+    'GET /log': async () => [200, 'text/plain; charset=utf-8', await app.op('log')],
     'POST /quit': async () => {
       setTimeout(() => void stop(), 10);
       return json(true);

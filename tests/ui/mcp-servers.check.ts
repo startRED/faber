@@ -300,8 +300,8 @@ check('mcp-servers: the person adds, edits, switches and removes their own serve
   };
   const submit = async () => { one<HTMLFormElement>('.own-server-form').requestSubmit(); await tick(); };
   try {
-    [...view.root.querySelectorAll<HTMLButtonElement>('button')].find((el) => el.textContent === t('catalog.servers'))!.click();
-    await tick();
+    const kind = one<HTMLSelectElement>('[data-catalog-kind]');
+    kind.value = 'servers'; kind.dispatchEvent(new Event('change', { bubbles: true })); await tick();
     one('[data-own-add]').click(); await tick();
     ok(view.root.textContent?.includes(t('set.mcp.own.where')), 'the form says where they are used');
     ok(view.root.textContent?.includes(t('set.mcp.own.plainText')), 'the form says values are plain text');

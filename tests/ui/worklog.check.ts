@@ -25,7 +25,7 @@ check('worklog: file paths use the conversation folder and keep the full detail'
   equal(toolRow({ id: 'n', name: 'NotebookEdit', input: { notebook_path: 'C:\\Projects\\app\\book.ipynb' } }, false, folder).detail, 'book.ipynb');
   equal(toolRow({ id: 'f', name: 'fileChange', input: [{ path: 'C:\\Projects\\app\\a.txt' }, { path: 'D:\\other\\b.txt' }] }, false, folder).detail, 'a.txt, other/b.txt');
   equal(toolRow({ id: 'f', name: 'fileChange', input: { 'C:\\Projects\\app\\a.txt': {} } }, false, folder).detail, 'a.txt');
-  equal(toolLine({ id: 'c', name: 'Bash', input: { command: 'cat C:\\Projects\\app\\a.txt' } }, folder), 'Running · cat C:\\Projects\\app\\a.txt');
+  equal(toolLine({ id: 'c', name: 'Bash', input: { command: 'cat C:\\Projects\\app\\a.txt' } }, folder), 'Reading · a.txt', 'a command that reads a file names the file');
   const root = document.createElement('div'); document.body.append(root);
   const path = 'c:\\Projects\\app\\src\\b.txt';
   const dispose = render(() => createComponent(Thread, { messages: [{ id: 'paths', role: 'assistant', at: 0, status: 'done', text: '', tools: [read(path)] }], workingFolder: folder, from: 0, conversationId: 'paths', options: [], onBranch: () => {} }), root);
@@ -42,11 +42,28 @@ check('worklog: file paths use the conversation folder and keep the full detail'
   } finally { dispose(); root.remove(); }
 });
 
+check('worklog: a command that reads a file looks and reads like a reading, with its whole line one click away', () => {
+  useLanguage('en');
+  const root = document.createElement('div'); document.body.append(root);
+  const command = 'cd app && cat src/persona.rs | head -40';
+  const dispose = render(() => createComponent(Thread, { messages: [{ id: 'read', role: 'assistant', at: 0, status: 'done', text: '', tools: [{ id: 'c', name: 'Bash', input: { command }, ok: true }] }], from: 0, conversationId: 'read', options: [], onBranch: () => {} }), root);
+  const icon = document.createElement('div');
+  const disposeIcon = render(() => createComponent(ToolGlyph, { kind: 'read', small: true }), icon);
+  try {
+    const line = root.querySelector<HTMLButtonElement>('.step-line')!;
+    equal(line.querySelector('b')!.textContent, t('step.read'));
+    equal(line.querySelector('i')!.textContent, 'persona.rs');
+    equal(line.querySelector('.step-icon svg')?.innerHTML, icon.querySelector('svg')?.innerHTML, 'the drawing of a reading, not of a terminal');
+    line.click();
+    equal(root.querySelector('.step-what')!.textContent, command);
+  } finally { disposeIcon(); dispose(); root.remove(); }
+});
+
 check('worklog: every Claude Code tool reads as what it does, in words', () => {
   equal(toolRow({ id: '1', name: 'Read', input: { file_path: 'C:\\p\\a.txt' } }).label, t('tool.read'));
-  equal(toolRow({ id: '2', name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }).detail, 'npm test', 'a command shows itself');
+  deepEqual(toolRow({ id: '2', name: 'Bash', input: { command: 'npm test' } }), { label: t('tool.cmd.test'), detail: 'npm test' }, 'a command says what it does');
   deepEqual(toolRow({ id: '3', name: 'WebFetch', input: { url: 'https://akitaonrails.com/en/' } }), { label: t('tool.read'), detail: 'akitaonrails.com/en/' });
-  deepEqual(toolRow({ id: '4', name: 'mcp__github__get_issue', input: {} }), { label: t('tool.mcp'), detail: 'github' });
+  deepEqual(toolRow({ id: '4', name: 'mcp__github__get_issue', input: {} }), { label: t('tool.mcp'), detail: 'github · get issue' });
   // A helper started by a helper shows as a step inside the first one's row (R161), named by the words it was given.
   deepEqual(toolRow({ id: '5', name: 'Agent', input: { description: 'reader-a', prompt: 'Read a.txt' }, parent: 'x' }), { label: t('tool.agent'), detail: 'reader-a' });
   equal(toolRow({ id: '6', name: 'SomeNewTool', input: {} }).label, 'SomeNewTool', 'a tool Faber does not know keeps its name');
@@ -262,7 +279,7 @@ check('worklog: steps of one kind in a row group into one phrase, and a run that
   equal(stepLine(groupSteps(reads), reads[0]!), 'Reading · a.rs', 'the first is a single step');
   equal(stepLine(groupSteps(reads), reads[2]!), 'Reading 3 files · c.rs');
   equal(stepLine(groupSteps([run('x')]), run('x')), toolLine(run('x')));
-  equal(stepLine([], run('lost')), 'Running · ls', 'a step no group holds reads on its own');
+  equal(stepLine([], run('lost')), 'Finding files', 'a step no group holds reads on its own');
 });
 
 check('worklog: a fold summarizes steps, opens them, and stays open while they grow', () => {
@@ -340,17 +357,17 @@ check('worklog: a subagent that ended says how long it took, and a quick or unfi
   const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'took', options: [], onBranch: () => {} }), root);
   try {
     const meta = () => root.querySelector('.agents .agent')!.getAttribute('title');
-    equal(meta(), 'Explore · working · 0 steps', 'a running subagent has no time');
+    equal(meta(), 'looks things up · Explore · working · 0 steps', 'a running subagent has no time');
     setMessage({ ...message(), tools: [agent({ ok: true, ended: 1_000_000 + 150_000 })] });
-    equal(meta(), 'Explore · finished · 0 steps · 2 min');
+    equal(meta(), 'looks things up · Explore · finished · 0 steps · 2 min');
     setMessage({ ...message(), tools: [agent({ ok: false, ended: 1_000_000 + 45_000 })] });
-    equal(meta(), 'Explore · failed · 0 steps · 45 s');
+    equal(meta(), 'looks things up · Explore · failed · 0 steps · 45 s');
     setMessage({ ...message(), tools: [agent({ ok: true, ended: 1_000_400 })] });
-    equal(meta(), 'Explore · finished · 0 steps', 'under a second is no time worth saying');
+    equal(meta(), 'looks things up · Explore · finished · 0 steps', 'under a second is no time worth saying');
     setMessage({ ...message(), tools: [agent({ ok: false, declined: true, ended: 1_000_000 + 45_000 })] });
-    equal(meta(), 'Explore · declined · 0 steps', 'a refused one never ran');
+    equal(meta(), 'looks things up · Explore · declined · 0 steps', 'a refused one never ran');
     setMessage({ ...message(), tools: [{ id: 'ag', name: 'Agent', input: { description: 'Old', prompt: 'x' }, ok: true }] });
-    equal(meta(), 'finished · 0 steps', 'a subagent recorded before the stamps existed shows none');
+    equal(meta(), 'takes care of one part of the work · finished · 0 steps', 'a subagent recorded before the stamps existed shows none');
   } finally {
     dispose();
     root.remove();
@@ -373,7 +390,7 @@ check('settings_search: unknown choices never leak into the settings work log', 
       name: 'commandExecution',
       input: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \'[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $env:RUSTUP_HOME = "E:\\Apps\\rust\\rustup"; cargo t --suite ui\'',
     }),
-    { label: 'PowerShell', detail: 'cargo t --suite ui' },
+    { label: t('tool.cmd.test'), detail: 'cargo t --suite ui' },
   );
 });
 
@@ -583,7 +600,7 @@ check('worklog: a reply at work shows its steps open and its helpers as a table'
     ok(root.querySelector('.agents-activity'), 'their activity is one click away');
     const rows = [...root.querySelectorAll('.agents .agent')];
     equal(rows.length, 2);
-    equal(rows[0]!.querySelector('.agent-ai')?.textContent, 'Claude', 'a subagent is run by the reply’s own AI');
+    equal(rows[0]!.querySelector('.agent-ai')?.textContent, `Claude · ${t('agent.why.general')}`, 'a subagent is run by the reply’s own AI, and says what it was called for');
     ok(rows[0]!.querySelector('.agent-now')?.textContent?.includes('google.ts'), 'a working one says what it does now');
     equal(rows[0]!.querySelector('.agent-meta')?.textContent, t('agent.row.running'));
     equal(rows[1]!.querySelector('.agent-meta')?.textContent, t('agent.row.ready'));

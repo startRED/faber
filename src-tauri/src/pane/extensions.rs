@@ -63,15 +63,16 @@ impl Pane {
             s.dev = DevState { made: Some(made), mode, ..DevState::default() };
         }
         for old in extensions::to_remove(within(native::extensions(webview)).await)? {
-            within(native::change_extension(webview, old, native::Change::Remove)).await?;
+            let gone = within(native::change_extension(webview, old.clone(), native::Change::Remove)).await;
+            extensions::left(&old, gone)?;
         }
         for kept in self.settings().browser_extensions.unwrap_or_default() {
             if let Err(e) = self.load_extension(webview, made, &kept).await {
                 eprintln!("extension {}: {e}", kept.folder);
             }
         }
-        if !self.dev_mode() {
-            return Err("extension developer mode went off while the browser opened".into());
+        if !self.dev_mode() || !self.is_dev() {
+            return Err("extension developer mode went off, or its pane closed, while the browser opened".into());
         }
         self.follow_saves(made);
         Ok(())
@@ -97,8 +98,20 @@ impl Pane {
     async fn load_extension(&self, webview: &Webview, made: u64, kept: &BrowserExtension) -> Result<(), String> {
         checked(&kept.folder)?;
         let id = within(native::add_extension(webview, PathBuf::from(&kept.folder))).await?;
-        if !kept.enabled {
-            within(native::change_extension(webview, id.clone(), native::Change::Enable(false))).await?;
+        // The manifest was read a moment ago: what counts is the id the browser gave the folder. One that keeps an id of the
+        // browser's own closes the pane, and the next one asks it to leave again.
+        if extensions::built_in(&id) {
+            if within(native::change_extension(webview, id, native::Change::Remove)).await.is_err() {
+                self.close();
+            }
+            return Err("error.extension.builtIn".into());
+        }
+        if !kept.enabled
+            && let Err(why) = within(native::change_extension(webview, id.clone(), native::Change::Enable(false))).await
+        {
+            // One the person turned off never stays running because the browser would not turn it off.
+            let _ = within(native::change_extension(webview, id, native::Change::Remove)).await;
+            return Err(why);
         }
         let mut s = crate::lock(&self.state);
         if s.dev.made == Some(made) {

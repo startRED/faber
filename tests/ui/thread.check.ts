@@ -586,15 +586,16 @@ check('thread: a Codex work log reads cleanly: titles on their own lines, tidy c
     get messages() { return [message()]; }, from: 0, conversationId: 'worklog', options: [], onBranch: () => {},
   }), root);
   try {
-    // At work the steps are open.
+    // The steps before its latest words are one click away.
+    root.querySelector<HTMLButtonElement>('.steps-head')!.click();
     root.querySelector<HTMLButtonElement>('.thought .step-line')!.click();
     const shown = () => root.textContent ?? '';
     ok(!shown().includes('**') && !shown().includes('commandExecution'));
     const titles = [...root.querySelectorAll('.thought-text p')].map((p) => p.textContent);
     equal(titles.join('|'), 'Minimizing output verbosity|Assessing time budget and test approach|Preparing for final retry');
     const row = root.querySelector<HTMLElement>('.step:not(.thought) .step-line')!;
-    equal(row.querySelector('b')!.textContent, 'PowerShell');
-    equal(row.querySelector('i')!.textContent, inner);
+    equal(row.querySelector('b')!.textContent, t('step.edit'));
+    equal(row.querySelector('i')!.textContent, 'a.txt', 'a command that writes a file names the file');
     equal(row.title, inner);
     equal(shown().split(status).length - 1, 2);
     setMessage({ ...message(), status: 'done' });
@@ -603,6 +604,40 @@ check('thread: a Codex work log reads cleanly: titles on their own lines, tidy c
     dispose();
     root.remove();
   }
+});
+
+check('thread: a step by itself shows its whole file name while there is room for it', () => {
+  const root = document.createElement('div');
+  root.className = 'col';
+  root.style.width = '720px';
+  document.body.append(root);
+  const message: Message = { id: 'one', role: 'assistant', at: 0, status: 'done', text: 'Done.', activityEnd: 0, tools: [{ id: 'r', name: 'Read', input: { file_path: 'b41x7wiwt.output' }, ok: true, at: 0 }] };
+  const dispose = render(() => createComponent(Thread, { messages: [message], from: 0, conversationId: 'one', options: [], onBranch: () => {} }), root);
+  try {
+    const name = root.querySelector<HTMLElement>('.steps.one .step-line i')!;
+    equal(name.textContent, 'b41x7wiwt.output');
+    ok(name.scrollWidth <= name.clientWidth, `cut at ${name.clientWidth} of ${name.scrollWidth} px`);
+  } finally { dispose(); root.remove(); }
+});
+
+check('thread: a step being read stays open when the reply goes on, and the steps before new words fold', () => {
+  const root = document.createElement('div'); document.body.append(root);
+  const step = (id: string, at: number) => ({ id, name: 'Bash', input: { command: `check ${id}` }, ok: true, output: `answer ${id}`, at });
+  const [message, setMessage] = createSignal<Message>({ id: 'reading', role: 'assistant', at: 0, status: 'streaming', text: '', tools: [step('a', 0), step('b', 0)] });
+  const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'reading', options: [], onBranch: () => {} }), root);
+  try {
+    const head = () => root.querySelector<HTMLButtonElement>('.steps-head')!;
+    equal(head().getAttribute('aria-expanded'), 'true');
+    const line = root.querySelector<HTMLButtonElement>('.steps-list .step-line')!;
+    line.click();
+    setMessage({ ...message(), text: 'The first part is ready.' });
+    equal(root.querySelector('.steps-list .step-line'), line, 'the row the person opened is still there');
+    equal(line.getAttribute('aria-expanded'), 'true');
+    setMessage({ ...message(), id: 'reading', text: 'The first part is ready.', tools: [...message().tools!, step('c', 24), step('d', 24)] });
+    equal(root.querySelectorAll('.steps-head').length, 2);
+    setMessage({ ...message(), text: 'The first part is ready. So is the second.' });
+    equal(root.querySelectorAll('.steps-head')[1]!.getAttribute('aria-expanded'), 'false', 'a run nobody touched folds into its count');
+  } finally { dispose(); root.remove(); }
 });
 
 check('thread: running steps stay visible alone and in a fold', () => {
@@ -680,7 +715,8 @@ check('thread: the final answer is never cut, a long command wraps inside a 720 
     equal(first!.parentElement!.querySelector('.step-what')!.textContent, long, 'the full command is available');
     ok(first!.getBoundingClientRect().right <= root.getBoundingClientRect().right + 0.5, 'fits the column');
     equal(first!.title, long);
-    equal(second!.querySelector('i')!.textContent, markup);
+    ok(second!.querySelector('i')!.textContent!.includes('<img src=x onerror=alert(1)> **not bold**') && second!.querySelector('i')!.textContent!.includes('<b>raw</b>'));
+    equal(second!.title, markup);
     equal(second!.querySelectorAll('img, b i, i b').length, 0);
   } finally {
     dispose();

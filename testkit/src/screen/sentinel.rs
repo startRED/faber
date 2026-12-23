@@ -305,27 +305,33 @@ fn catalog_controls(ctx: &mut Ctx) -> Result {
         ensure(page.eval("matchMedia('(hover: hover)').matches")? == json!(true), || {
             "infrastructure: this pointer cannot qualify Catalog hover motion".to_string()
         })?;
-        page.eval("(() => { const tile = document.querySelector('.catalog-tile'); tile.dataset.motionCatalog = 'true'; for (const name of ['catalog-pick', 'catalog-site']) tile.querySelector('.' + name).dataset.surface = name; return true; })()")?;
+        page.eval("(() => { const tile = document.querySelector('.catalog-tile'); tile.dataset.motionCatalog = 'true'; tile.querySelector('.catalog-pick').dataset.surface = 'catalog-pick'; return true; })()")?;
         let card = css("[data-motion-catalog] [data-catalog-card]");
         page.wait_visible(&card)?;
+        // The tick waits in the picture's place: it comes with the pointer on it or the keyboard, one Tab after the card.
+        let tick = css("[data-motion-catalog] .catalog-pick");
         let away = css("[data-catalog-tab]");
         page.hover(&away)?;
-        page.eval_on(&css(".catalog-filters button:last-child"), "el.focus(); return {};")?;
+        page.eval_on(&card, "el.focus(); return {};")?;
         for step in ["hover-in", "hover-out", "focus-in", "focus-out"] {
             let shown = step.ends_with("in");
-            let w = watch(ctx, &format!("catalog {mode} {step}"), page, &["catalog-pick", "catalog-site"], |p| {
+            let w = watch(ctx, &format!("catalog {mode} {step}"), page, &["catalog-pick"], |p| {
                 match step {
-                    "hover-in" => p.hover(&card)?,
+                    "hover-in" => p.hover(&tick)?,
                     "hover-out" => p.hover(&away)?,
                     "focus-in" => p.press("Tab")?,
                     _ => p.press("Shift+Tab")?,
                 }
                 if mode != "full" {
-                    same(p.eval("[...document.querySelectorAll('[data-motion-catalog] :is(.catalog-pick,.catalog-site)')].map(e => Number(getComputedStyle(e).opacity))")?, json!([if shown { 1 } else { 0 }, if shown { 1 } else { 0 }]), "reduced/none controls change opacity immediately")?;
+                    same(
+                        p.eval("Number(getComputedStyle(document.querySelector('[data-motion-catalog] .catalog-pick')).opacity)")?,
+                        json!(if shown { 1 } else { 0 }),
+                        "reduced/none controls change opacity immediately",
+                    )?;
                 }
                 Ok(())
             })?;
-            for (i, surface) in ["catalog-pick", "catalog-site"].iter().enumerate() {
+            for (i, surface) in ["catalog-pick"].iter().enumerate() {
                 if mode == "full" {
                     judge_motion(ctx, &mut found, "catalog", surface, step, mode, &w.samples[i])?;
                 }
@@ -340,9 +346,9 @@ fn catalog_controls(ctx: &mut Ctx) -> Result {
             }
             if step == "focus-in" {
                 same(
-                    page.eval("document.activeElement === document.querySelector('[data-motion-catalog] [data-catalog-card]')")?,
+                    page.eval("document.activeElement === document.querySelector('[data-motion-catalog] .catalog-pick')")?,
                     json!(true),
-                    "Tab enters the first real Catalog card",
+                    "Tab goes from the card to its tick",
                 )?;
             }
             page.screenshot(&folder.join(format!("{mode}-{step}.png")))?;

@@ -53,6 +53,9 @@ fn main() -> Result {
         launch.recording = Some(ctx.paths.fixtures.join(recording));
     }
     launch.git_bin = git_bin;
+    // Each view opens in its own folder, as in the installed app: one forced folder for all of them refuses the browser's
+    // developer mode, whose options differ from the window's.
+    launch.app_webview_profile = true;
     let mut app = ctx.launch(launch)?;
     println!("READY");
     io::stdout().flush().map_err(|e| e.to_string())?;
@@ -64,6 +67,7 @@ fn main() -> Result {
             Some("quit") => break,
             Some("eval") => app.page.eval(s),
             Some("call") => app.page.cdp.call(s, cmd["params"].clone()),
+            Some("log") => Ok(json!(ctx.stderr(app.id))),
             Some("press") => app.page.press(s).map(|()| json!(true)),
             _ => Err("unknown operation".into()),
         };

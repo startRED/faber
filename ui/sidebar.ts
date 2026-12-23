@@ -11,7 +11,8 @@ export type ChatGroup = 'pinned' | 'today' | 'yesterday' | 'week' | 'earlier';
 export const pinned = <T extends { pinnedAt?: number }>(rows: T[]): T[] =>
   rows.filter((c) => c.pinnedAt !== undefined).sort((a, b) => b.pinnedAt! - a.pinnedAt!);
 
-const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+/** A text without case or accents, for comparing what a person typed. */
+export const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** Whether a title holds what the user typed in the search box, ignoring case and accents. An empty search holds them all. */
 export const matches = (title: string, query: string) => fold(title).includes(fold(query.trim()));

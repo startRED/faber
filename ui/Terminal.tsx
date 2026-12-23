@@ -24,8 +24,8 @@ export function Terminal(props: {
   conversationId: string;
   messages: Message[];
   background: BackgroundCommand[];
-  /** Opens the dev server's address in Faber's browser tab. */
-  onPreview: (url: string) => void;
+  /** Opens the dev server's address in Faber's browser tab; answers whether the page opened. */
+  onPreview: (url: string) => Promise<boolean>;
   settings?: TerminalSettings;
   windows?: boolean;
   /** The seam to the engine's terminal: a check gives a fake one. */
@@ -124,7 +124,7 @@ export function Terminal(props: {
           <Show when={shown()}>{(row) => <>
             <header class="term-head">
               <div class="term-head-text">
-                <code id="term-detail-name">{name(row())}</code>
+                <Show when={row().command} fallback={<b id="term-detail-name">{name(row())}</b>}><code id="term-detail-name">{name(row())}</code></Show>
                 <span class="side-meta">
                   <Show when={row().id === 'server' && row().at}>{(at) => <>{t('terminal.since', { time: clock(at()) })} · </>}</Show>
                   <Icon name="lock" small /> {t('terminal.readOnly')}
@@ -143,8 +143,8 @@ export function Terminal(props: {
         <section class="term-detail term-shell" aria-labelledby="term-shell-name">
           <header class="term-head">
             <div class="term-head-text">
-              <code id="term-shell-name">{label()}</code>
-              <span class="side-meta">{t('terminal.leaveHint')}</span>
+              <b id="term-shell-name">{label()}</b>
+              <span class="side-meta" title={t('terminal.leaveHint')}>{t('terminal.shellHint')}</span>
             </div>
             <div class="term-actions">
               <Show when={!open()}>
@@ -199,7 +199,7 @@ function Output(props: { text: string }) {
   </Show>;
 }
 
-function ServerActions(props: { id: string; view?: RunAppView; onPreview: (url: string) => void; onDone: () => void }) {
+function ServerActions(props: { id: string; view?: RunAppView; onPreview: (url: string) => Promise<boolean>; onDone: () => void }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal('');
   const stop = async () => {
@@ -208,10 +208,14 @@ function ServerActions(props: { id: string; view?: RunAppView; onPreview: (url: 
     setError('');
     try { await api.runAppStop(props.id); } catch (err) { setError(fromEngine(errorText(err))); } finally { setBusy(false); props.onDone(); }
   };
+  const preview = async (address: string) => {
+    setError('');
+    if (!await props.onPreview(address)) setError(t('site.openFailed'));
+  };
   const url = () => (props.view?.phase === 'running' ? props.view.url : undefined);
   return <div class="term-actions">
     <button type="button" class="btn ghost" disabled={busy()} onClick={() => void stop()}>{t('terminal.stopServer')}</button>
-    <Show when={url()}>{(address) => <button type="button" class="btn" onClick={() => props.onPreview(address())}><Icon name="globe" small /> {t('terminal.openPreview')}</button>}</Show>
+    <Show when={url()}>{(address) => <button type="button" class="btn" onClick={() => void preview(address())}><Icon name="globe" small /> {t('terminal.openPreview')}</button>}</Show>
     <Show when={error()}><p class="bad" role="alert">{error()}</p></Show>
   </div>;
 }
@@ -219,7 +223,8 @@ function ServerActions(props: { id: string; view?: RunAppView; onPreview: (url: 
 function ChecksOutput(props: { messages: Message[] }) {
   const found = () => latestChecks(props.messages);
   return <Show when={found()}>{(run) => <div class="term-checks">
-    <p>{t('terminal.checksPassed', { n: run().checks.passed })}</p>
+    <Show when={run().checks.passed || !run().checks.failed?.length}><p>{t(run().checks.passed ? 'terminal.checksPassed' : 'terminal.checksNone', { n: run().checks.passed })}</p></Show>
+    <Show when={run().checks.failed?.length}>{(n) => <p>{t('terminal.checksFailed', { n: n() })}</p>}</Show>
     <For each={run().checks.failed ?? []}>{(failure) => <>
       <code class="command-line">{failure.command}</code>
       <Show when={failure.lines?.length}><pre class="term-output" tabindex="0" aria-label={t('commands.output')}>{failure.lines!.join('\n')}</pre></Show>

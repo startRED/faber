@@ -30,8 +30,8 @@ copies private reasoning or a vendor's own history. Helper text is buffered unti
 process-writer and cursor metadata never split streamed words into separate pages.
 The reader loads a bounded window of up to eight immutable pages at a time and offers Earlier,
 Later and Latest in the same pane or full-thread view. Selecting an older page, scrolling up or selecting text holds the window steady while new output arrives;
-Latest resumes following the newest saved page. The same floating Latest action remains reachable while reading up; late font loading and pane resizing keep the tail visible only while following it. Tool results wrap without horizontal overflow; the helper's final report
-uses the existing frame removal and Markdown. A background task's steps are resolved across the conversation's turns.
+Latest resumes following the newest saved page. The same floating Latest action remains reachable while reading up; late font loading and pane resizing keep the tail visible only while following it. Tool results wrap without horizontal overflow; past three lines they fold. The final report,
+under "What it answered", uses the existing frame removal and Markdown; a reviewer's data is drawn as its scores and findings. It shows even when the saved steps cannot be read. A background task's steps are resolved across the conversation's turns.
 The retained transcript itself does not animate: a transform on the long text would make the floating action belong to
 that text rather than the viewport. The column and its metadata keep their existing motion. The paused-arrival check in
 `tests/ui/agents.check.ts` holds an arrival and requires the same Latest action to remain inside the reader and work.
@@ -47,13 +47,13 @@ The reply and steps they sit in are in [conversation.md](conversation.md) and [w
 ## Subagent steps
 
 When the agent hands part of the work to a subagent (R161), the reply shows one row per helper in its place in the
-reply (`ui/timeline.ts`), in the work log's surface and type: a check, a cross or the live mark, the few words it was given in bold, and
-in columns on the right its kind, its state, its step count and, once it ended, how long it took ("2 min", "45 s"; from a second up,
+reply (`ui/timeline.ts`) under "Helpers on this task" and one line on why they exist. A row says who it is, its AI and what it was
+called for ("looks things up", "checks the work"), then what it does now or came back with (`agentResult`), and
+in columns on the right its state, its step count and, once it ended, how long it took ("2 min", "45 s"; from a second up,
 none for a refused one) in the third ink, and an arrow pointing right (R411). The time comes from the engine's own
 stamps on the call, so no clock runs on the screen. A click opens the
 subagent in the running column (R161 step 3, R176), which is the one place on the right: its head has a back arrow to
-the running list, the subagent's title and the column's close; under it the meta line, the brief word for word in the
-person's own bubble (the agent wrote it to the subagent; Codex gives none, and then nothing shows), the tool chips it
+the running list, the subagent's title and the column's close; under it the meta line, "What it was asked", the brief word for word (folded past 700 characters; Codex gives none, and then nothing shows), the tool chips it
 ran in runs with what it wrote between its steps (R416) between the runs, drawn as the conversation's own Markdown in the
 second ink and the column's full width, outside the chips so no chip rule (border, padding, nowrap) reaches a fenced block's
 spans; the paragraphs lose the outer margins, so the gap above and below is the column's own 12 px. Its last words give way
@@ -84,10 +84,9 @@ helpers included, read as working again with the new reply.
 A Codex subagent (`spawn_agent`, started only when the person asks for one) is the same row. Codex gives it a path instead of a description, so its title is the
 path's last part with spaces (`/root/read_docs` reads "read docs"), and it has no kind.
 
-A helper's name is the few words the AI gave it only when they read in the screen's language (`ui/language.ts`: the
-language's own letters, small words and verb endings, never a guessed translation); otherwise, or with none, it is
-"Helper 1", "Helper 2"… by its place among its reply's helpers, the same in its row, its view and Technical details, and
-its view says "Named by the AI: …" under the meta line. Its state reads "done and checked" only when the engine counted
+A helper's name is the few words the AI gave it only when they read in the screen's language (`ui/language.ts`, never a guessed translation); otherwise, or with none, it is
+"Helper 1", "Helper 2"… by its place among its reply's helpers ("Reviewer 1" inside "Review 1"), the same in its row, its view and Technical details;
+the row adds the AI's own words in quotes and its view says "Named by the AI: …" under the meta line. Its state reads "done and checked" only when the engine counted
 checks on its steps and none failed; a helper whose call only returned reads "finished" (task 130). Its approvals show on the
 conversation's own card, since the person cannot open the subagent; one that arrives after the reply ended is refused,
 and Stop and closing the conversation reach the subagent too. With any subagent or helper at work, Stop asks first in place of

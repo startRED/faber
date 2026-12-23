@@ -250,14 +250,17 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
   const selected = createMemo(() => (files().find((file) => file.path === picked()) ?? files()[0])?.path);
   const current = createMemo(() => files().find((file) => file.path === selected()));
   const shown = createMemo(() => { const word = query().trim().toLowerCase(); return word ? files().filter((file) => file.path.toLowerCase().includes(word)) : files(); });
+  // The files the next commit can take come first; the ones an earlier commit already saved wait below, under their own words.
+  const isSaved = (file: FileChange) => !!props.commit && !!takePaths() && !takePaths()!.includes(file.path);
+  const groups = createMemo(() => [shown().filter((file) => !isSaved(file)), shown().filter(isSaved)] as const);
   const tabbable = () => (shown().some((file) => file.path === selected()) ? selected() : shown()[0]?.path);
   const comment = (name: string, block: string) => setNote(commentTo(props.id)(name, block) ? t('changes.commentAdded') : t('changes.commentNone'));
   const base = () => props.commit?.base?.replace(/^refs\/(?:heads|remotes)\//, '') || 'main';
   // The list sits beside the diff only when the pane is 560 px or wider (a size observer, not a container query: the query's style tracking cost memory on 4,000 lines).
   const wide = (box: HTMLElement) => { const watch = new ResizeObserver(([entry]) => box.toggleAttribute('data-wide', entry!.contentRect.width >= 560)); watch.observe(box); onCleanup(() => watch.disconnect()); };
-  let list!: HTMLUListElement;
+  let list!: HTMLDivElement;
   const keys = (event: KeyboardEvent) => {
-    const rows = [...list.querySelectorAll<HTMLButtonElement>('button')];
+    const rows = [...list.querySelectorAll<HTMLButtonElement>('.change-row')];
     const at = rows.indexOf(document.activeElement as HTMLButtonElement);
     const to = event.key === 'ArrowDown' ? at + 1 : event.key === 'ArrowUp' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : -1;
     if (to < 0 || at < 0) return;
@@ -283,8 +286,10 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
             <Show when={request() && asked.loading}><p class="side-meta" role="status">{t('changes.loading')}</p></Show>
             <Show when={request() && asked()?.error}>{(why) => <p class="side-meta" role="status">{why()}</p>}</Show>
             <Show when={shown().length} fallback={!asked.loading && !asked()?.error && <p class="side-meta" role="status">{t(query().trim() ? 'changes.noMatch' : 'changes.empty')}</p>}>
-              <ul class="change-list" ref={list} onKeyDown={keys}>
-                <For each={shown()}>{(file) => (
+              <div class="change-lists" ref={list} onKeyDown={keys}><For each={[0, 1] as const}>{(at) => <Show when={groups()[at].length}>
+              <Show when={at}><p class="change-group">{t('changes.savedEarlier', { n: groups()[1].length })}</p></Show>
+              <ul class="change-list">
+                <For each={groups()[at]}>{(file) => (
                   <li>
                     <Show when={props.commit && takePaths()?.includes(file.path)} fallback={<Show when={props.commit && takeable()}><span class="change-tick" aria-hidden="true" /></Show>}>
                       <input type="checkbox" class="change-tick" aria-label={t('changes.include', { path: file.path })} checked={!left().has(file.path)} onChange={(event) => tick(file.path, event.currentTarget.checked)} />
@@ -297,7 +302,9 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
                   </li>
                 )}</For>
               </ul>
+              </Show>}</For></div>
             </Show>
+            <MoreFiles {...props} />
           </div>
           {/* The header (the comparison and the menu) stays while the diff below it is drawn again for each file or comparison, even
               while "this request" is read and no file is selected: the diff never keeps lines of another, and a focused comparison
@@ -337,7 +344,7 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
         </div></div>
         <Show when={props.commit}>{(commit) => <CommitBox id={props.id} paths={included()} totals={totals()} anyOpen={!!takePaths()?.length} readError={takeable()?.error} branch={commit().branch} repo={commit().repo} base={base()} onSend={props.onSend} onOpen={() => setSaved('')} onSaved={(line) => { setSaved(line); setLeft(new Set<string>()); commit().onSaved(); }} />}</Show>
       </Show>
-      <MoreFiles {...props} />
+      <Show when={!props.files.length}><MoreFiles {...props} /></Show>
     </Show>
     </>
   );

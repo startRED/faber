@@ -1,6 +1,7 @@
 import { createSignal, For, Show } from 'solid-js';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
+import { matches } from './sidebar.ts';
 
 const pipelines = [
   { id: 'concept', icon: 'dice' },
@@ -15,18 +16,17 @@ export const catalogPipeline = (selection: string | undefined) => pipelines.find
 const title = (pipeline: Pipeline) => t(`catalog.pipeline.${pipeline.id}.title`);
 const summary = (pipeline: Pipeline) => t(`catalog.pipeline.${pipeline.id}.summary`);
 const request = (pipeline: Pipeline) => t(`catalog.pipeline.${pipeline.id}.prompt`);
-export const matchingPipelines = (search: string) => pipelines.filter((pipeline) =>
-  `${title(pipeline)} ${summary(pipeline)} ${request(pipeline)}`.toLocaleLowerCase().includes(search));
+export const matchingPipelines = (search: string) => pipelines.filter((pipeline) => matches(`${title(pipeline)} ${summary(pipeline)} ${request(pipeline)}`, search));
 
-export function CatalogPipelineCards(props: { visible: readonly Pipeline[]; open: (id: string, button: HTMLButtonElement) => void }) {
+export function CatalogPipelineCards(props: { visible: readonly Pipeline[]; titled: boolean; open: (id: string, button: HTMLButtonElement) => void }) {
   return <section class="catalog-group">
-    <h2>{t('catalog.pipelines')}</h2>
+    <Show when={props.titled}><h2>{t('catalog.pipelines')}</h2></Show>
     <div class="catalog-grid"><For each={props.visible}>{(pipeline) => <div class="catalog-tile">
       <button class="catalog-card" data-catalog-pipeline={pipeline.id}
         onClick={(e) => props.open(`pipeline:${pipeline.id}`, e.currentTarget)}>
         <span class="catalog-icon"><Icon name={pipeline.icon} /></span>
-        <span class="catalog-name">{title(pipeline)}</span>
-        <span class="catalog-description">{summary(pipeline)}</span>
+        <span class="catalog-text"><span class="catalog-name">{title(pipeline)}</span>
+          <span class="catalog-description">{summary(pipeline)}</span></span>
       </button>
     </div>}</For></div>
   </section>;

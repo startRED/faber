@@ -100,13 +100,40 @@ check('page in the browser: the reply shows a card for it, and its button opens 
     equal(card.closest('.files')!.getAttribute('aria-label'), 'Pages opened');
     equal(card.querySelector('b')!.textContent, 'The guide');
     equal(card.querySelector('small')!.textContent, 'docs.example.org');
-    card.querySelector<HTMLButtonElement>(`button[aria-label="${t('site.show')}"]`)!.click();
+    const open = card.querySelector<HTMLButtonElement>('.site-open')!;
+    ok(open.textContent!.includes(t('site.show')), 'the button says what it does');
+    open.click();
     await Promise.resolve();
     await Promise.resolve();
     deepEqual(opened, ['c1 https://docs.example.org/guide'], 'the page is the conversation’s');
     const { steps, ...shown } = openedSite()!;
     deepEqual(shown, { conversationId: 'c1', url: 'https://docs.example.org/guide', title: 'The guide' });
     deepEqual(steps!().map((s) => s.words), ['Opened docs.example.org'], 'with what the agent did on its pages, for the log');
+  } finally {
+    showSite(undefined);
+    api.siteOpen = siteOpen;
+    api.sitePicture = sitePicture;
+    dispose();
+    root.remove();
+  }
+});
+
+check('site: a page that could not load says so on its card, with or without a reason from the engine', async () => {
+  useLanguage('en');
+  const [siteOpen, sitePicture] = [api.siteOpen, api.sitePicture];
+  api.sitePicture = async () => null;
+  const root = document.createElement('div');
+  document.body.append(root);
+  const [message] = createSignal<Message>({ id: 'm1', role: 'assistant', at: 0, status: 'done', text: '[Read it](https://docs.example.org/guide)', tools: [BROWSE] });
+  const dispose = render(() => createComponent(Thread, { get messages() { return [message()]; }, from: 0, conversationId: 'c1', options: [], onBranch: () => {} }), root);
+  try {
+    const open = root.querySelector<HTMLButtonElement>('.site-open')!;
+    const said = async () => { open.click(); for (let i = 0; i < 4; i++) await Promise.resolve(); return root.querySelector('.site [role=alert]')?.textContent; };
+    api.siteOpen = async () => false;
+    equal(await said(), t('site.openFailed'), 'a silent failure still answers the click');
+    api.siteOpen = async () => { throw 'error.browser.blockedHost'; };
+    equal(await said(), t('error.browser.blockedHost'), 'the engine\'s own reason shows when it has one');
+    equal(openedSite(), undefined, 'no empty browser opens');
   } finally {
     showSite(undefined);
     api.siteOpen = siteOpen;

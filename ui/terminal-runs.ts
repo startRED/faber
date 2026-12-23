@@ -20,11 +20,12 @@ export const stateKey = (state: RunState): Key =>
   state === 'starting' ? 'terminal.state.starting' : state === 'running' ? 'terminal.state.running' : state === 'passed' ? 'terminal.state.passed' :
     state === 'failed' ? 'terminal.state.failed' : state === 'needsYou' ? 'run.needsYou' : 'terminal.state.stopped';
 
-/** Faber's newest run of the fast checks on a reply, and when its reply last moved. */
+/** Faber's newest run of the fast checks on a reply, and when its reply last moved. A pass that found nothing to check ran
+ * nothing, so it is no run. */
 export function latestChecks(messages: Message[]): { checks: Checks; at: number } | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.checks) return { checks: m.checks, at: m.finishedAt ?? m.movedAt ?? m.at };
+    if (m.checks && (m.checks.state !== 'passed' || m.checks.passed)) return { checks: m.checks, at: m.finishedAt ?? m.movedAt ?? m.at };
   }
   return undefined;
 }

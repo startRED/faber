@@ -8,8 +8,8 @@ import { AgentChat, dropHelperTarget, helperTarget, openedAgent, showAgent } fro
 import { Running } from '../../ui/Running.tsx';
 import { Thread } from '../../ui/Thread.tsx';
 import { Team } from '../../ui/Team.tsx';
-import { workStatus } from '../../ui/background.ts';
-import { agentReport, agentState, agentSteps, helperNumbers, helpersAtWork, sameTools } from '../../ui/worklog.ts';
+import { backgroundOf, workStatus } from '../../ui/background.ts';
+import { agentReport, agentResult, agentState, agentSteps, helperNumbers, helpersAtWork, sameTools } from '../../ui/worklog.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
 import { stateKind } from '../../ui/icons/kinds.tsx';
 
@@ -288,7 +288,7 @@ check('subagent step: a running helper is its own row in the reply, apart from t
     ok(row().querySelector('.st-working'), 'a running helper shows the working ring');
     equal(row().querySelector('b')!.textContent, 'Find file defining load_config');
     equal(row().querySelector('.agent-meta')!.textContent, t('agent.row.running'), 'the table says where it stands');
-    equal(row().title, 'Explore · working · 1 step', 'its kind and steps are in the row title');
+    equal(row().title, 'looks things up · Explore · working · 1 step', 'its kind and steps are in the row title');
     ok(row().querySelector('.agent-now')?.textContent?.includes('load_config'), 'the main thread shows the helper current task');
     await frames();
     const workingHeight = row().getBoundingClientRect().height;
@@ -332,7 +332,7 @@ check('subagent step: a running helper is its own row in the reply, apart from t
     // A refusal is not a failure, and a helper sent to the background keeps working after the reply ends.
     setMessage({ ...message(), tools: [{ ...AGENT, ok: false, declined: true, output: 'The user declined.' }] });
     equal(row().dataset.state, 'declined');
-    equal(row().title, 'Explore · declined · 0 steps');
+    equal(row().title, 'looks things up · Explore · declined · 0 steps');
     equal(row().querySelector('.agent-meta')!.textContent, t('agent.declined'));
     setMessage({ ...message(), tools: [{ ...AGENT, input: { ...(AGENT.input as object), run_in_background: true } }] });
     equal(row().dataset.state, 'background');
@@ -439,8 +439,9 @@ check('helper names: a Portuguese screen names helpers in Portuguese, says pront
     deepEqual(rows.map((row) => row.querySelector('b')!.textContent), ['Ajudante 1', 'Conferir a gravação', 'Ajudante 3']);
     equal(root.querySelectorAll('.agents-head').length, 1, 'a run of helpers says its counts once, above the first row');
     ok(/d/.test(root.querySelector('.agents-head')!.textContent!), 'and the counts are numbers');
-    equal(rows[0]!.title, 'Explore · pronto e conferido · 0 etapas', 'its checks passed');
-    equal(rows[0]!.querySelector('.agent-meta')!.textContent, 'pronto');
+    equal(rows[0]!.title, 'procura informações · Explore · pronto e conferido · 0 etapas', 'its checks passed');
+    equal(rows[0]!.querySelector('.agent-meta')!.textContent, 'conferido');
+    ok(rows[0]!.querySelector('.agent-ai')!.textContent!.includes('procura informações'), 'the row says what it was called for');
     ok(rows[1]!.querySelector('.agent-meta')!.textContent!.includes('terminou'), 'it only ended: no check proves it is ready');
     const talk = root.querySelector<HTMLButtonElement>('.agent-stuck button:last-child')!;
     equal(talk.textContent, 'Falar com a IA principal sobre este ajudante');
@@ -488,13 +489,13 @@ check('subagent step: waiting for you, and a stuck subagent is amber with Look a
   try {
     const row = () => root.querySelector<HTMLButtonElement>('.agents .agent')!;
     equal(row().dataset.state, 'waiting');
-    equal(row().title, 'Explore · waiting for you · 1 step');
+    equal(row().title, 'looks things up · Explore · waiting for you · 1 step');
     equal(row().querySelector('.agent-meta')!.textContent, t('agent.waiting'));
     ok(row().querySelector('.agent-now')?.textContent?.includes('load_config'), 'a waiting helper names the observed action that needs attention');
     equal(root.querySelector('.agent-stuck'), null, 'waiting for the person is never stuck');
     setMessage({ ...message(), tools: [{ ...AGENT, sign: 'failing' }, { ...GREP, ok: false }] });
     equal(row().dataset.state, 'stuck');
-    equal(row().title, 'Explore · seems stuck · 1 step');
+    equal(row().title, 'looks things up · Explore · seems stuck · 1 step');
     ok(row().querySelector('.agent-now')?.textContent?.startsWith(t('agent.failed')), 'the stuck row keeps the failed action and its result visible');
     ok(row().querySelector('.agent-now')?.textContent?.includes('load_config'));
     const line = root.querySelector('.agent-stuck')!;
@@ -557,7 +558,7 @@ check('subagent in the column: its brief, steps and report, back to the list, an
   try {
     equal(root.querySelector('.rc-empty'), null, 'the list makes way for the subagent');
     equal(root.querySelector('#running-title')!.textContent!.trim(), 'Find file defining load_config');
-    equal(root.querySelector('.side-meta')!.textContent, 'Explore · working · 1 step');
+    equal(root.querySelector('.side-meta')!.textContent, 'looks things up · Explore · working · 1 step');
     equal(root.querySelector('.side-brief .you')!.textContent!.trim(), 'Search the folder.', 'the brief, word for word');
     equal(root.querySelectorAll('.side-body .tools > span').length, 1);
     equal(root.querySelector('.side-tell p')!.textContent, "A subagent can't be written to while it works, so what you say goes to the main agent.");
@@ -580,7 +581,7 @@ check('subagent in the column: its brief, steps and report, back to the list, an
     close!.click();
     deepEqual([back, closed], [1, 1]);
     setStreaming(false);
-    equal(root.querySelector('.side-meta')!.textContent, 'Explore · stopped · 1 step');
+    equal(root.querySelector('.side-meta')!.textContent, 'looks things up · Explore · stopped · 1 step');
   } finally {
     dispose();
     root.remove();
@@ -852,7 +853,7 @@ check('helper in the column: a box that writes to it, its messages, and Continue
     setTools([{ ...HELPER, ok: true, output: 'Nothing risky.', told: [{ id: 't1', text: 'Also check the retries.', taken: false }] }, { ...RUN, ok: true }]);
     equal(root.querySelector('.side-write'), null, 'an ended helper cannot be written to');
     equal(root.querySelector('.side-told p')!.textContent, 'The helper had finished, so it never read it');
-    equal(root.querySelector('.side-tell p')!.textContent, 'A helper from the other AI can pick up where this one stopped.');
+    equal(root.querySelector('.side-tell p')!.textContent, 'Not done yet? Another AI can pick up where this one stopped.');
     root.querySelector<HTMLButtonElement>('.side-tell .btn')!.click();
     deepEqual(started, ['Have a helper from the other AI continue “Check config”: '], 'Continue starts the conversation box, through the app');
     setHelpable(false);
@@ -880,7 +881,53 @@ check('restarted agents: a persisted interruption stops background and nested wo
   equal(helpersAtWork([{ id: 'live', role: 'assistant', at: 1, text: '', status: 'done', tools: live }]), 2, 'a live session still owns background work');
 });
 
-check('review rounds: two scored rows, nested reviewers and the final line', () => {
+check('helper result: the row keeps file and function names whole and drops the marks of the text', () => {
+  const step = (output: string) => agentSteps([{ id: 'r', name: 'Agent', input: { description: 'Rename' }, ok: true, output }])[0]!;
+  equal(agentResult(step('**Renamed** get_user_id in src/user_store.ts, `__init__.py` and _all_ callers.')), 'Renamed get_user_id in src/user_store.ts, __init__.py and all callers.');
+  equal(agentResult(step('{"rows": 1}')), '', 'data nobody reads says nothing');
+});
+
+check('subagent history: the answer kept with the reply shows when the steps before it cannot be read', async () => {
+  const before = api.childTranscript;
+  let fail = (_: unknown) => {};
+  api.childTranscript = () => new Promise((_, reject) => { fail = reject; });
+  showAgent({ conversationId: 'c1', messageId: 'm1', callId: 'a1' });
+  const root = document.createElement('aside');
+  document.body.append(root);
+  const step = agentSteps([{ ...AGENT, ok: true, output: FRAMED, transcript: { pages: 1, failed: false } }])[0]!;
+  const dispose = render(() => createComponent(AgentChat, { step, streaming: false, onBack: () => {}, onClose: () => {} }), root);
+  const settle = () => new Promise((done) => setTimeout(done, 20));
+  try {
+    await settle();
+    ok(root.textContent!.includes(t('feedback.openingConversation')), 'reading it says so instead of an empty panel');
+    fail(new Error('error.store.read'));
+    await settle();
+    ok(root.querySelector('[role="alert"]'), 'it says the steps are missing');
+    ok(root.querySelector('.agent-report')?.textContent?.includes('The definition is in one file'), 'and still what the helper answered');
+  } finally { dispose(); root.remove(); api.childTranscript = before; showAgent(undefined); }
+});
+
+check('review names: a review and its reviewers have the same name in the reply, in the panel and on the button between them', () => {
+  useLanguage('en');
+  const reply = (id: string): ToolUse[] => [
+    { id: `r${id}`, name: 'Review', input: {}, ok: true },
+    { id: `h${id}`, name: 'Helper', input: { title: 'Review' }, parent: `r${id}`, ok: true, team: { name: `Helper ${id}4`, job: 'review', title: 'Review', messages: [] } as unknown as ToolUse['team'] },
+  ];
+  const [first, second] = [reply('1'), reply('2')];
+  const names = (steps: ReturnType<typeof agentSteps>) => steps.map((step) => step.title);
+  deepEqual(names(agentSteps(second)), ['Review 1', 'Reviewer 1'], 'the second reply counts its own reviews');
+  const all = agentSteps([...first, ...second], '', new Map([...helperNumbers(first), ...helperNumbers(second)]));
+  deepEqual(names(all), ['Review 1', 'Reviewer 1', 'Review 1', 'Reviewer 1'], 'and the panel, which reads the whole conversation, says the same');
+  const running = second.map((tool) => ({ ...tool, ok: undefined }));
+  const activity = backgroundOf([{ id: 'm', role: 'assistant', at: 0, status: 'streaming', text: '', tools: running }], [], 'c1');
+  deepEqual(activity.map((row) => row.title).sort(), ['Review 1', 'Reviewer 1'], 'and so does what is running now');
+  const root = document.createElement('div'); document.body.append(root);
+  const dispose = render(() => createComponent(AgentChat, { step: all[2]!, streaming: false, onBack: () => {}, onClose: () => {} }), root);
+  try { equal(root.querySelector('.agent-handoff')?.textContent, 'Reviewer 1', 'never "A piece of work"'); }
+  finally { dispose(); root.remove(); }
+});
+
+check('review rounds: each review says its score and what follows, its reviewers what they found, and the reply the last score', () => {
   useLanguage('en');
   const root = document.createElement('div');
   document.body.append(root);
@@ -888,24 +935,42 @@ check('review rounds: two scored rows, nested reviewers and the final line', () 
   const round = { lines: [3, 4, 4, 3, 3] as [number, number, number, number, number], total: 17, reviewers: ['a', 'b'], jesters: [], agreed: [finding], notes: [finding] };
   const message: Message = { id: 'review', role: 'assistant', at: 0, status: 'done', text: 'Done.', tools: [
     { id: 'r1', name: 'Review', input: {}, ok: true },
-    { id: 'h1', name: 'Helper', input: { title: 'Check changes' }, parent: 'r1', ok: true },
+    { id: 'h1', name: 'Helper', input: { title: 'Check changes' }, parent: 'r1', ok: true, output: `\`\`\`json\n${JSON.stringify({ lines: [3, 4, 4, 3, 3], rows: [{ line: 1, file: 'src/a.ts', at: 8, what: 'Missing check', should: 'Add a check', severity: 'p2' }] })}\n\`\`\`` },
     { id: 'r2', name: 'Review', input: {}, ok: true },
   ], review: { rounds: [{ ...round, call: 'r1' }, { ...round, call: 'r2', lines: [5, 4, 5, 4, 4], total: 22 }], stop: 'review.stop.target' } };
   const dispose = render(() => createComponent(Thread, { messages: [message], from: 0, conversationId: 'review', options: [], onBranch: () => {} }), root);
   try {
-    const rows = [...root.querySelectorAll('.agents .agent b')].map((el) => el.textContent);
-    deepEqual(rows, ['Round 1: 17 of 25', 'Check changes', 'Round 2: 22 of 25']);
-    ok(root.textContent!.includes('Review: 22 of 25 · good enough'));
+    const rows = [...root.querySelectorAll('.agents .agent')];
+    deepEqual(rows.map((row) => row.querySelector('b')!.textContent), ['Review 1', 'Reviewer 1', 'Review 2']);
+    deepEqual(rows.map((row) => row.querySelector('.agent-now')!.textContent), ['Score 17 of 25 · 1 confirmed problem to fix', 'Found 1 problem', 'Score 22 of 25 · approved']);
+    equal(root.querySelector('.agents-step b')?.textContent, t('agents.reviewTitle'));
+    ok(root.querySelector('.agents-step p')?.textContent?.includes(t('agents.reviewWhy')), 'one line says why other AIs read the work');
+    const end = root.querySelector<HTMLButtonElement>('.review-end')!;
+    ok(end.textContent!.includes(`${t('review.summary', { total: 22 })} · approved`), end.textContent!);
+    ok(!root.textContent!.includes('"lines"'), 'never the data a reviewer answers with');
   } finally { dispose(); root.remove(); }
   const detail = document.createElement('div'); document.body.append(detail);
   const steps = agentSteps(message.tools, '', undefined, message.review!.rounds);
   const close = render(() => createComponent(AgentChat, { step: steps[0]!, streaming: false, onBack: () => {}, onClose: () => {} }), detail);
   try {
-    ok(detail.textContent!.includes('Does what was asked: 3 / 5'));
+    const first = detail.querySelector('.review-lines > div')!;
+    equal(first.querySelector('dt')!.textContent, t('review.line.asked'));
+    ok(first.querySelector('dd')!.textContent!.includes('3 / 5'));
+    ok(detail.textContent!.includes(t('review.scoreWhy', { target: 21 })), 'what the score means');
+    ok(detail.textContent!.includes('Missing check') && detail.textContent!.includes(t('review.fix', { text: 'Add a check' })), 'the problem and how it should be');
     ok(detail.textContent!.includes('src/a.ts:8'));
-    equal(detail.querySelector('details summary')?.textContent, '1 seen by one reviewer');
+    equal(detail.querySelector('details summary')?.textContent, t('review.notes', { n: 1 }));
     equal(detail.querySelector('details')?.open, false);
   } finally { close(); detail.remove(); }
+  // A reviewer answers with data for the engine: the person reads its scores and what it found.
+  const reviewer = document.createElement('div'); document.body.append(reviewer);
+  const closeReviewer = render(() => createComponent(AgentChat, { step: steps[1]!, streaming: false, onBack: () => {}, onClose: () => {} }), reviewer);
+  try {
+    equal(reviewer.querySelectorAll('.review-lines > div').length, 5);
+    ok(reviewer.textContent!.includes(t('agent.found', { n: 1 })) && reviewer.textContent!.includes('Missing check'));
+    ok(!reviewer.textContent!.includes('{'), 'no raw data');
+    equal(reviewer.querySelector('.finding-sev')?.textContent, t('review.sev.P2'), 'a severity in any case is read');
+  } finally { closeReviewer(); reviewer.remove(); }
 });
 
 check('team messages: helper row waits for the lead and the running view keeps exchanges in order', () => {

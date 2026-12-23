@@ -91,11 +91,11 @@ check('plumbing: once its words stop, a reply still at work shows its step under
     await settle();
     equal(caret(), null, 'a step runs: no caret');
     await settle(1_600);
-    ok(step()?.includes('sleep 540'), 'the running step stays visible');
+    ok(step()?.includes('540 s'), 'the running step stays visible');
     const read = { id: 't2', name: 'Read', input: { file_path: 'src/login.ts' }, at: 'I put it in the plan.'.length, started: start, ok: true };
     setM({ ...m(), tools: [command, read] });
     await settle();
-    ok(step()?.includes('sleep 540'), 'a later step that ended does not hide the one still running');
+    ok(step()?.includes('540 s'), 'a later step that ended does not hide the one still running');
     equal(caret(), null);
     setM({ ...m(), tools: [{ ...command, ok: true }, read] });
     await settle();

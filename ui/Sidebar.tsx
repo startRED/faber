@@ -486,7 +486,7 @@ export function Sidebar(props: Props) {
           />
         }
       >
-        <button class="item" classList={{ 'needs-you': rowState(row.c) === 'waiting' }} aria-current={row.c.id === props.place.id} title={row.c.plan ? `${row.c.title} · ${planWords(row.c.plan)}` : undefined} onClick={() => props.onOpen(row.c)}>
+        <button class="item" classList={{ 'needs-you': rowState(row.c) === 'waiting' }} aria-current={!props.catalogOpen && row.c.id === props.place.id} title={row.c.plan ? `${row.c.title} · ${planWords(row.c.plan)}` : undefined} onClick={() => props.onOpen(row.c)}>
           <span class="conversation-title" title={waitWords(row.c.waitingOn)}>{row.c.title}<Show when={row.child && !row.c.archived && row.c.state === 'failed'}><small class="conversation-wait wait-attention">{t('run.doneFailed')}</small></Show><Show when={waitWords(row.c.waitingOn)}>{(words) => <small class="conversation-wait" classList={{ 'wait-attention': !row.c.archived && waitNeedsAttention(row.c.waitingOn) }}>{words()}</small>}</Show></span>
           <span class="row-status">
             <Show when={rowState(row.c)}>{(state) => <span class="state-mark" data-state={state()}>
@@ -550,7 +550,6 @@ export function Sidebar(props: Props) {
           <span>{t('area.projects')}</span>
         </button>
       </div>
-      <Show when={!props.catalogOpen}>
       <Show when={props.onPalette}>
         <div class="side-search">
           <button type="button" class="field palette-trigger" ref={fitHint} aria-haspopup="dialog" onClick={props.onPalette}>
@@ -566,6 +565,12 @@ export function Sidebar(props: Props) {
             if (e.key === 'Escape' && filterOpen()) { e.stopPropagation(); toggleFilter(); }
           }} />
         </label>
+      </Show>
+      {/* A place of its own, in words: what the AI can be given, never one more icon among the usage lines. */}
+      <Show when={props.onCatalog}>
+        <button type="button" class="side-place" ref={fitHint} data-catalog-tab aria-pressed={!!props.catalogOpen} onClick={props.onCatalog}>
+          <Icon name="puzzle" small /><span>{t('area.catalog')}</span><small>{t('area.catalogHint')}</small>
+        </button>
       </Show>
       {/* Each keystroke of a search filters the list: rows change at once instead of sliding on every letter. */}
       <div class="side-scroll" data-motion={query() ? 'none' : undefined} onKeyDown={(e) => {
@@ -648,7 +653,7 @@ export function Sidebar(props: Props) {
                     >
                       <button
                         class="item"
-                        aria-current={here() ? (props.place.id ? 'location' : 'true') : undefined}
+                        aria-current={here() && !props.catalogOpen ? (props.place.id ? 'location' : 'true') : undefined}
                         aria-expanded={expanded(p)}
                         title={p.path}
                         onClick={() => {
@@ -728,7 +733,7 @@ export function Sidebar(props: Props) {
                   { id: 'delete', key: 'd', label: t('menu.delete'), danger: true, confirm: t('group.confirmDelete'), run: () => changeGroup(mutate(opt.withoutGroup(g.id), () => api.removeChatGroup(g.id))) },
                 ])}>
                   <Show when={renaming() !== g.id} fallback={<RenameBox id={`group:${g.id}`} title={g.name} onDone={(name) => { setRenaming(undefined); if (name?.trim() && name.trim() !== g.name) changeGroup(mutate(opt.groupNamed(g.id, name), () => api.saveChatGroup(g.id, name))); }} />}>
-                    <button class="item" aria-current={here() ? 'location' : undefined} aria-expanded={expanded()} onClick={() => { toggle(g.id, !(props.place.groupId === g.id && expanded())); props.onGroup?.(g.id); }}><Icon name="folder" small /><span class="t">{g.name}</span></button>
+                    <button class="item" aria-current={here() && !props.catalogOpen ? 'location' : undefined} aria-expanded={expanded()} onClick={() => { toggle(g.id, !(props.place.groupId === g.id && expanded())); props.onGroup?.(g.id); }}><Icon name="folder" small /><span class="t">{g.name}</span></button>
                   </Show>
                   <button class="plus" aria-label={t('group.newIn', { name: g.name })} title={t('group.newIn', { name: g.name })} onClick={() => { toggle(g.id, true); props.onNewGroupChat?.(g.id); }}><Icon name="plus" small /></button>
                 </div>
@@ -775,7 +780,6 @@ export function Sidebar(props: Props) {
           </section>
         </Show>
       </div>
-      </Show>
       <div class="side-foot" data-tour="run">
         <Show when={props.onRunning}>
           <Show when={(props.runningCount ?? 0) > 0}>
@@ -848,17 +852,13 @@ export function Sidebar(props: Props) {
             </button>
           </Show>
         </div>
-          <div class="foot-actions">
-            <Show when={props.onCatalog}>
-              <button type="button" class="iconbtn reveal" data-catalog-tab aria-pressed={!!props.catalogOpen} aria-label={t('area.catalog')} title={t('area.catalog')} onClick={props.onCatalog}><Icon name="plug" small /></button>
-            </Show>
-            <button type="button" class="iconbtn" data-restore="settings" aria-label={t('settings.open')} title={`${t('settings.open')} (${keysOf('settings')}) · ${t('side.version', { version: props.version })}`} onClick={(e) => props.onSettings(undefined, e.currentTarget)}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
-                <path d="m10 3 4 0 1 3 2 1 3 0 2 4-2 2v2l1 2-3 3-3-1-2 1-1 2-4-1-1-3-2-1-3-1v-4l3-1 1-2 0-3 3-2Z" /><circle cx="12" cy="12" r="3" />
-              </svg>
-            </button>
-          </div>
         </div>
+        <button type="button" class="side-place" data-restore="settings" aria-label={t('settings.open')} title={`${t('settings.open')} (${keysOf('settings')}) · ${t('side.version', { version: props.version })}`} onClick={(e) => props.onSettings(undefined, e.currentTarget)}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+            <path d="m10 3 4 0 1 3 2 1 3 0 2 4-2 2v2l1 2-3 3-3-1-2 1-1 2-4-1-1-3-2-1-3-1v-4l3-1 1-2 0-3 3-2Z" /><circle cx="12" cy="12" r="3" />
+          </svg>
+          <span>{t('settings.open')}</span>
+        </button>
         {/* The update: a calm line while one downloads at open, a quiet control once one waits for a restart. */}
         <UpdateLine status={props.update ?? { phase: 'none' }} />
         <Show when={props.update?.phase === 'ready'}>

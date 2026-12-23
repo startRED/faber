@@ -77,7 +77,7 @@ check('review 7: Copy writes every generated block, including code and words bef
 check('review 15: completed steps use localized past tense in every hand-written locale', () => {
   const previous = lang();
   try {
-    for (const [language, expected] of [['en', 'Ran'], ['de', 'Ausgeführt'], ['es', 'Ejecutó'], ['fr', 'A exécuté'], ['pt-BR', 'Executou']]) {
+    for (const [language, expected] of [['en', 'Ran a command'], ['de', 'Befehl ausgeführt'], ['es', 'Ejecutó un comando'], ['fr', 'A exécuté une commande'], ['pt-BR', 'Rodou um comando']]) {
       useLanguage(language);
       const root = document.createElement('div');
       const dispose = render(() => createComponent(Thread, { messages: [{ id: 'review', role: 'assistant', at: 0, status: 'done', text: 'Done.',

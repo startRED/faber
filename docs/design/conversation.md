@@ -37,7 +37,7 @@ Saved file comparisons follow [the answer review rules](answer-review.md).
   This changes no menu, model picker or file-restoration choice. A native fork never resumes the source session itself.
   A launch rejected before a process starts leaves Go back available, including after an AI tool update.
 
-The newest finished reply's foot line says in one line its state, its work time, what it delivered (files, checks, commits) and its API-price cost, a failed check first; the age is left out there. A second, quieter line under it names a run of at least three turns with nothing delivered. The project home lists the same facts by conversation, most spent first, with the total above them. Neither needs motion or a card.
+The newest finished reply's foot line says its state, its work time and what the conversation delivered (files, checks, commits), a failed check first, with no age ([answer line](answer-line.md)). A second, quieter line under it names a run of at least three turns with nothing delivered. The project home lists the same facts by conversation, most spent first, with the total above them. Neither needs motion or a card.
 
 - Native visual pieces, HTML/SVG cards and their web-access rules are in [visual-answers.md](visual-answers.md).
 - The header is the vendor's mark, the model's name and its effort in the quiet header ink ("· high effort"; the owner,
@@ -107,7 +107,7 @@ The newest finished reply's foot line says in one line its state, its work time,
   the closing reminder explains why. Ending a reply starts no
   automatic checks, file-change scan or correction turn (R534). Older histories keep their check rows and fix-wake
   tooltips. Permissions and reply-style changes preserve scheduled compaction and its exact continuation. After any compaction (the
-  CLI's own, the agent's, Keep going's or Compact now) the next message the agent gets starts with the person's first
+  CLI's own, the agent's, Keep going's or Sum up now) the next message the agent gets starts with the person's first
   request and their newest earlier ones, word for word and once (E1, about 1,500 characters at most), because a summary
   can drop an early rule such as "Portuguese only"; the person sees nothing new. A retired
   server closes once its last

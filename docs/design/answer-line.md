@@ -35,8 +35,12 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
   where a message waits in the queue. More words after that undo it. The age ticks once a minute on the newest reply only,
   never while the window is hidden; older replies run no timer. A reply from before times were kept, a stop and an error
   say nothing here. Nothing animates.
+- The row says each thing once. The work time is the reply's, so the hover bar leaves its own out when the foot line has it
+  (the exact one stays in the tooltip). What was delivered counts the whole conversation and says so ("in the whole
+  conversation: 15 files, 1 check passed"), except on a first reply, where both are the same. The only cost in the row is
+  the reply's; its tooltip adds what the whole conversation cost.
 - An unconcluded latest reply says so in a quiet decision-style row, with what to do about it; never while the reply
-  still waits for its own background command, which the foot says ("Waiting: ..."). A closing request appears as its own row in the thread. A reply Faber was closed under (still running when Faber closed or crashed) says so in the same row in place
+  still waits for its own background command, which the foot says ("Waiting: ..."). The foot line under that row leaves "Done" out. A closing request appears as its own row in the thread. A reply Faber was closed under (still running when Faber closed or crashed) says so in the same row in place
   of "Stopped.", with the existing project files note; the newest such reply has a Continue action beside it, which sends Faber's own turn (`wake.closed`) and, when refused, says why in the red note.
 - A reply that stopped on its own says why in one line under its words, and never beside "Stopped." (that word is only the
   person's own Stop, which says nothing more). A limit (`reason.turnLimit`, `reason.budget`) is told in the quiet note

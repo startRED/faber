@@ -1,5 +1,6 @@
+import { readCommand, type CommandKind } from './commands.ts';
 import { prettyModel } from './models.ts';
-import type { Change, ChangedLine, Message, ReviewRound, ToolUse } from './api.ts';
+import { findingBlocks, type Change, type ChangedLine, type Message, type ReviewFinding, type ReviewRound, type ToolUse } from './api.ts';
 import { lang, t } from './i18n.ts';
 import { readsIn } from './language.ts';
 import type { Key } from './locales/en.ts';
@@ -28,7 +29,7 @@ export function thinkingParts(text: string): ThinkingPart[] {
     .filter((part) => part.text);
 }
 
-const SHELLS: Record<string, string> = { powershell: 'PowerShell', pwsh: 'PowerShell', cmd: 'cmd', bash: 'Bash', zsh: 'Zsh' };
+const SHELLS = new Set(['powershell', 'pwsh', 'cmd', 'bash', 'zsh']);
 const WRAPPED = /^\s*(?:"([^"]+)"|(\S+))\s+(?:-No\w+\s+)*(?:-Command|-c|-lc|\/c)\s+([\s\S]+)$/i;
 const BOILERPLATE = /^(?:\s*(?:\[Console\]::OutputEncoding\s*=\s*[^;]+|\$OutputEncoding\s*=\s*[^;]+|chcp(?:\.com)?\s+\d+(?:\s*>\s*\$null|\s*>\s*NUL)?|\$env:(?:RUSTUP_HOME|CARGO_HOME|PATH)\s*=\s*(?:'[^']*'|"[^"]*"|[^\s;]+)|export\s+(?:RUSTUP_HOME|CARGO_HOME|PATH)=(?:'[^']*'|"[^"]*"|[^\s;]+))\s*(?:;|&&)\s*)+/i;
 
@@ -99,12 +100,57 @@ export interface ToolRow {
   detail: string;
 }
 
+const SHELL_TOOLS = new Set(['Bash', 'PowerShell', 'commandExecution']);
+/** The words for what a command does, where a step of its own kind already has them. */
+const SAME_WORDS: Partial<Record<CommandKind, Key>> = { command: 'tool.command', edit: 'tool.edit', search: 'tool.grep', read: 'tool.read', list: 'tool.glob' };
+
+/** The command a step ran, as it is: without the shell that wraps it (Codex) and the lines that only set the encoding. Empty
+ * for a step that is no command. */
+export function commandOf(tool: ToolUse): string {
+  if (!SHELL_TOOLS.has(tool.name)) return '';
+  const raw = detailOf(tool.input);
+  const wrapped = WRAPPED.exec(raw);
+  const exe = (wrapped?.[1] ?? wrapped?.[2] ?? '').split(/[\\/]+/).pop()!.replace(/\.exe$/i, '').toLowerCase();
+  if (wrapped && (exe === 'sh' || SHELLS.has(exe))) {
+    let rest = wrapped[3]!.trim();
+    if (rest.length > 1 && rest.startsWith('"') && rest.endsWith('"')) rest = rest.slice(1, -1).replace(/\\"/g, '"');
+    else if (rest.length > 1 && rest.startsWith("'") && rest.endsWith("'")) rest = rest.slice(1, -1).replace(/''/g, "'");
+    return stripBoilerplate(rest);
+  }
+  // The path of the program is the only part Codex escapes twice.
+  return stripBoilerplate(raw.replace(/^"([^"]+)"/, (_, path: string) => `"${path.replace(/\\\\/g, '\\')}"`));
+}
+
+/** A command as a sentence: the AI's own few words about it when they read in the language of the screen, else what Faber
+ * reads in the command. One it cannot read stays a command with its text. */
+function commandRow(tool: ToolUse, say: (key: Key) => string): ToolRow {
+  const command = commandOf(tool);
+  const own = (tool.input as { description?: unknown } | undefined)?.description;
+  if (typeof own === 'string' && own.trim() && readsIn(own, lang())) return { label: own.trim(), detail: '' };
+  const read = readCommand(command);
+  if (!read) return { label: say('tool.command'), detail: command };
+  const besides = [...read.also.map((kind) => t(`step.also.${kind as 'push' | 'commit' | 'install' | 'delete' | 'edit'}`)), ...read.more.map((command) => t('step.also.ran', { command }))];
+  const also = besides.length ? t('step.also', { what: besides.join(', ') }) : '';
+  const same = SAME_WORDS[read.kind];
+  const label = same ? say(same) : say(`tool.cmd.${read.kind as Exclude<CommandKind, 'command' | 'edit' | 'search' | 'read' | 'list'>}`);
+  return { label, detail: [read.target, also].filter(Boolean).join(' · ') };
+}
+
 function detailOf(input: unknown): string {
   if (typeof input === 'string') return input;
   if (Array.isArray(input)) return input.map((c) => (c as { path?: string })?.path).filter(Boolean).join(', ');
   const o = input as Record<string, unknown> | undefined;
   const detail = o && (o.query ?? o.url ?? o.target ?? o.file_path ?? o.notebook_path ?? o.command ?? o.pattern ?? o.skill ?? o.plan);
   return typeof detail === 'string' ? detail.replace(/^https?:\/\//, '') : '';
+}
+
+/** Whose tools a search for tools asked for: the servers by name, without Faber's own. */
+function toolOwners(input: unknown): string {
+  const query = (input as { query?: unknown } | undefined)?.query;
+  if (typeof query !== 'string') return '';
+  if (!query.startsWith('select:')) return query;
+  const owners = query.slice(7).split(',').map((name) => /^mcp__(.+?)__/.exec(name.trim())?.[1] ?? '').filter((name) => name && name !== 'faber');
+  return [...new Set(owners)].join(', ');
 }
 
 function shownPath(path: string, folder?: string): string {
@@ -121,7 +167,10 @@ function shownPath(path: string, folder?: string): string {
 
 export function toolRow(tool: ToolUse, done = false, folder?: string): ToolRow {
   // A step that ended reads in the past ("Read", "Ran"), one still at work in the present ("Reading", "Running").
-  const say = (key: Key) => t(done && PAST[key] ? PAST[key]! : key);
+  const say = (key: Key) => t(done ? PAST[key] ?? (key.startsWith('tool.cmd.') ? (`step.${key.slice(5)}` as Key) : key) : key);
+  if (SHELL_TOOLS.has(tool.name)) return commandRow(tool, say);
+  // Which tools it got ready says nothing to a person beyond whose they are.
+  if (tool.name === 'ToolSearch') return { label: say('tool.toolSearch'), detail: toolOwners(tool.input) };
   if (tool.name === 'Settings') {
     const value = (tool.input && typeof tool.input === 'object' ? tool.input as Record<string, unknown> : {}).web_search;
     return { label: say('tool.settingsWebSearch'), detail: value === 'off' || value === 'cached' || value === 'live' ? say(`set.webSearch.${value}`) : '' };
@@ -154,26 +203,13 @@ export function toolRow(tool: ToolUse, done = false, folder?: string): ToolRow {
   const fileDetail = tool.name === 'fileChange' ? filesOf(tool).join(', ') : detailOf(tool.input);
   const raw = typeof named === 'string' ? named : fileDetail;
   const camel = /^[a-z]+[A-Z]/.test(tool.name);
-  // An MCP tool (`mcp__server__tool`) reads as using a tool, with the server's name when the call names nothing else.
-  const mcp = /^mcp__(.+?)__/.exec(tool.name);
+  // An MCP tool (`mcp__server__tool`) reads as using a tool, with whose it is and its own words when the call names nothing else.
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(tool.name);
   const label = KINDS[tool.name] ? say(KINDS[tool.name]!) : mcp ? say('tool.mcp') : camel ? say('tool.tool') : tool.name;
-  if (mcp && !raw) return { label, detail: mcp[1]! };
-  const wrapped = KINDS[tool.name] === 'tool.command' && WRAPPED.exec(raw);
-  if (wrapped) {
-    const exe = (wrapped[1] ?? wrapped[2] ?? '').split(/[\\/]+/).pop()!.replace(/\.exe$/i, '').toLowerCase();
-    const shell = exe === 'sh' ? say('tool.shell') : SHELLS[exe];
-    if (shell) {
-      let rest = wrapped[3]!.trim();
-      if (rest.length > 1 && rest.startsWith('"') && rest.endsWith('"')) rest = rest.slice(1, -1).replace(/\\"/g, '"');
-      else if (rest.length > 1 && rest.startsWith("'") && rest.endsWith("'")) rest = rest.slice(1, -1).replace(/''/g, "'");
-      return { label: shell, detail: stripBoilerplate(rest) };
-    }
-  }
-  // The path of the program is the only part Codex escapes twice.
-  const detail = raw.replace(/^"([^"]+)"/, (_, path: string) => `"${path.replace(/\\\\/g, '\\')}"`);
+  if (mcp && !raw) return { label, detail: `${mcp[1]!} · ${mcp[2]!.replace(/[_-]+/g, ' ').trim()}` };
   const inputObject = tool.input && typeof tool.input === 'object' && !Array.isArray(tool.input) ? tool.input as Record<string, unknown> : undefined;
-  const isFile = tool.name === 'fileChange' || (KINDS[tool.name] !== 'tool.command' && !!inputObject && inputObject.query == null && inputObject.url == null && inputObject.target == null && (typeof inputObject.file_path === 'string' || typeof inputObject.notebook_path === 'string'));
-  return { label, detail: folder !== undefined && isFile ? filesOf(tool).map((path) => shownPath(path, folder)).join(', ') : KINDS[tool.name] === 'tool.command' ? stripBoilerplate(detail) : detail };
+  const isFile = tool.name === 'fileChange' || (!!inputObject && inputObject.query == null && inputObject.url == null && inputObject.target == null && (typeof inputObject.file_path === 'string' || typeof inputObject.notebook_path === 'string'));
+  return { label, detail: folder !== undefined && isFile ? filesOf(tool).map((path) => shownPath(path, folder)).join(', ') : raw };
 }
 
 /** One line for a row or a status: newlines folded, the middle cut so the start and the end both stay readable. */
@@ -191,6 +227,10 @@ export const toolLine = (tool: ToolUse, folder?: string): string => {
 
 // Steps of one kind in a row read as one phrase with a count ("Changing 3 files"), opening into the single steps. A tool not
 // listed here (a tool server's, a plan, a question) is always its own step.
+/** The counts only a run's summary makes, out of what its commands did. */
+const COMMAND_COUNTS = { look: true, test: true, check: true } as const;
+type SummaryKind = GroupKind | keyof typeof COMMAND_COUNTS;
+const COMMAND_GROUPS: Partial<Record<CommandKind, keyof typeof COMMAND_COUNTS>> = { read: 'look', list: 'look', search: 'look', changes: 'look', test: 'test', build: 'check', check: 'check' };
 type GroupKind = 'change' | 'read' | 'page' | 'search' | 'web' | 'command';
 const GROUPED: Record<string, GroupKind> = {
   Edit: 'change', MultiEdit: 'change', NotebookEdit: 'change', Write: 'change', fileChange: 'change',
@@ -273,6 +313,10 @@ export interface AgentStep {
   title: string;
   /** The few words the CLI or the agent gave it, as they came; empty when none. Its view shows them when `title` differs. */
   named: string;
+  /** What it was called for, in a few words ("looks things up"). */
+  why: string;
+  /** One of the AIs that read the changes for a review. */
+  reviewer: boolean;
   /** The kind of subagent (`Explore`, `Plan`, a person's own agent), when the agent named one; for a helper, the AI that ran it. */
   kind: string;
   /** A helper from the other AI, not a subagent of the agent's own CLI. */
@@ -285,6 +329,8 @@ export interface AgentStep {
   brief: string;
   /** What the subagent ran, in order. */
   tools: ToolUse[];
+  /** The ones it handed work to, by their names on screen. */
+  handed: { id: string; title: string }[];
   report: string;
   /** Sent to the background: its call returned when it started, and it finishes later. */
   background: boolean;
@@ -377,16 +423,96 @@ export function sameTools(a: ToolUse[], b: ToolUse[]): boolean {
   });
 }
 
-/** Each helper's place among the agent calls of one reply, from 1: what "Helper 1" counts. A view that reads the steps of
+/** Each helper's place among the agent calls of one reply, from 1: what "Helper 1" counts, and each review's among its
+ * reviews. A view that reads the steps of
  * several replies passes the numbers of the reply the helper belongs to, so it has the same name everywhere. */
 export function helperNumbers(tools: ToolUse[] = []): Map<string, number> {
-  return new Map(tools.filter((call) => isAgentCall(call) && call.name !== 'Review').map((call, i) => [call.id, i + 1]));
+  const placed = (reviews: boolean) => tools.filter((call) => isAgentCall(call) && (call.name === 'Review') === reviews).map((call, i): [string, number] => [call.id, i + 1]);
+  return new Map([...placed(false), ...placed(true)]);
 }
+
+/** What a helper was called for, in a few words: a reviewer's part, a helper's job or a CLI subagent's kind. A person's own
+ * agent (`code-reviewer`) keeps its name. */
+function agentWhy(job: string): string {
+  switch (job) {
+    case 'read': case 'Explore': return t('agent.why.read');
+    case 'build': return t('agent.why.build');
+    case 'review': return t('agent.why.review');
+    case 'advise': return t('agent.why.advise');
+    case 'Plan': return t('agent.why.plan');
+    case 'defects': return t('agent.why.defects');
+    case 'skeptic': return t('agent.why.skeptic');
+    case '': case 'general-purpose': return t('agent.why.general');
+    default: return agentKind(job);
+  }
+}
+
+/** A reviewer's answer: its five scores and what it found. */
+export interface ReviewerAnswer {
+  lines: number[];
+  rows: Omit<ReviewFinding, 'reviewers'>[];
+  /** The answer ends in the middle: the engine keeps only the start of a long one. */
+  cut: boolean;
+  /** What it wrote around the answer. */
+  before: string;
+  after: string;
+}
+
+const SEVERITIES = ['P0', 'P1', 'P2', 'P3'] as const;
+
+/** The answer a reviewer gave as data (engine-core `review::brief`), found in the words around it, or nothing when there is
+ * none. Each finding is read on its own, so an answer cut in the middle still shows the ones it holds. */
+export function reviewerAnswer(text: string): ReviewerAnswer | undefined {
+  const head = /\{\s*"lines"\s*:\s*\[([\d\s,]+)\]\s*,\s*"rows"\s*:\s*\[/.exec(text);
+  if (!head) return undefined;
+  const rows: ReviewerAnswer['rows'] = [];
+  const said = (value: unknown) => (typeof value === 'string' ? value : undefined);
+  const from = head.index + head[0].length;
+  let end = -1;
+  let start = -1;
+  let depth = 0;
+  let string = false;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (string) {
+      if (c === '\\') i++;
+      else if (c === '"') string = false;
+    } else if (c === '"') string = true;
+    else if (c === '{' && depth++ === 0) start = i;
+    else if (c === '}' && --depth === 0) {
+      try {
+        const row = JSON.parse(text.slice(start, i + 1)) as Partial<ReviewFinding>;
+        if (typeof row.what === 'string' && typeof row.file === 'string') rows.push({ line: Number(row.line), file: row.file, at: row.at, what: row.what, should: said(row.should) ?? '', evidence: said(row.evidence), severity: SEVERITIES.find((severity) => severity === String(row.severity).trim().toUpperCase()), visible: row.visible });
+      } catch { /* a finding that is no data is left out */ }
+    } else if (c === ']' && depth === 0) {
+      end = text.indexOf('}', i) + 1;
+      break;
+    }
+  }
+  const words = (part: string) => part.replace(/^\s*```\w*\s*$/gm, '').trim();
+  return { lines: head[1]!.split(',').map(Number), rows, cut: end <= 0, before: words(text.slice(0, head.index)), after: end > 0 ? words(text.slice(end)) : '' };
+}
+
+/** What a helper that ended came back with, as one line: a review's score and what follows from it, how many problems a
+ * reviewer found, or the first words of a report. Data nobody reads (a table, code) says nothing here. */
+export function agentResult(step: AgentStep): string {
+  if (step.review) {
+    const toFix = step.review.agreed.filter(findingBlocks).length;
+    return `${t('review.score', { total: step.review.total })} · ${step.review.total >= REVIEW_TARGET ? t('review.approved') : toFix ? t('review.toFix', { n: toFix }) : t('review.noneConfirmed')}`;
+  }
+  if (step.call.name === 'Review') return step.call.ok === undefined ? '' : t('review.unscored');
+  const answer = reviewerAnswer(step.report);
+  if (answer) return answer.rows.length ? t(answer.cut ? 'agent.foundCut' : 'agent.found', { n: answer.rows.length }) : t('agent.foundNone');
+  const line = step.report.split('\n').map((part) => part.trim()).find(Boolean) ?? '';
+  return /^(?:[{[|<]|```|---)/.test(line) ? '' : line.replace(/^#+\s*|^[-*]\s+/, '').replace(/[*`]{1,3}(?=\S)|(?<=\S)[*`]{1,3}/g, '').replace(/(?<![\w/.])(_{1,2})([^\s_](?:[^_]*[^\s_])?)\1(?![\w/(]|\.\w)/g, '$2');
+}
+
+/** The score a review approves at (engine-core `review::TARGET`). */
+export const REVIEW_TARGET = 21;
 
 /** Each subagent, including nested ones, with its own tools. The parent keeps the handoff, the child keeps its work. */
 export function agentSteps(tools: ToolUse[] = [], helperKind = '', numbers = helperNumbers(tools), rounds: ReviewRound[] = [], acts: import('./api.ts').FaberAct[] = []): AgentStep[] {
   const text = (v: unknown) => (typeof v === 'string' ? v : '');
-  const reviews = tools.filter((tool) => tool.name === 'Review');
   const byId = new Map(tools.map((tool) => [tool.id, tool]));
   const parentOf = (tool: ToolUse) => {
     let at = tool.parent ? byId.get(tool.parent) : undefined;
@@ -402,12 +528,11 @@ export function agentSteps(tools: ToolUse[] = [], helperKind = '', numbers = hel
     return text(call.name === 'Helper' ? input.title : input.description).trim();
   };
   const titleOf = (call: ToolUse) => {
-    if (call.name === 'Review') {
-      const n = reviews.indexOf(call) + 1;
-      const round = rounds.find((r) => r.call === call.id);
-      // A round that ended without a score never reads "reviewing" next to its failed state.
-      return round ? t('review.round', { n, total: round.total }) : call.ok === undefined && !call.interrupted ? t('review.running', { n }) : t('review.ended', { n });
-    }
+    if (call.name === 'Review') return t('review.round', { n: numbers.get(call.id) ?? 1 });
+    // A reviewer is told by its place in its own review: neither the name its team gave it nor the few words Faber sends
+    // with it say what it does.
+    const parent = parentOf(call);
+    if (parent?.name === 'Review') return t('agent.reviewer', { n: tools.filter((tool) => isAgentCall(tool) && tool.parent === parent.id).indexOf(call) + 1 });
     if (call.team?.name) return call.team.name;
     const named = namedOf(call);
     return named && readsIn(named, lang()) ? named : t('agent.numbered', { n: numbers.get(call.id) ?? 1 });
@@ -430,8 +555,11 @@ export function agentSteps(tools: ToolUse[] = [], helperKind = '', numbers = hel
     const job = act?.params?.job;
     const jobWord = job === 'read' ? t('tool.read') : job === 'build' ? t('tool.write') : job === 'review' ? t('review.kind') : job === 'advise' ? t('team.job.advise') : '';
     const helperModel = model ? [jobWord, prettyModel(model), act?.params?.effort ? t(`answer.effort.${act.params.effort as 'low' | 'medium' | 'high' | 'xhigh'}`) : ''].filter(Boolean).join(' · ') : helperKind;
+    const reviewer = parent?.name === 'Review';
     return {
       call,
+      reviewer,
+      why: call.name === 'Review' ? '' : agentWhy(reviewer ? text(input.role) || 'review' : helper ? text(call.team?.job ?? job ?? input.job) : text(input.subagent_type)),
       review: call.name === 'Review' ? rounds.find((r) => r.call === call.id) : undefined,
       parent: parent ? { id: parent.id, title: titleOf(parent) } : undefined,
       title: titleOf(call),
@@ -444,6 +572,7 @@ export function agentSteps(tools: ToolUse[] = [], helperKind = '', numbers = hel
       job: call.team?.job ?? job,
       brief: text(helper ? input.brief : input.prompt).trim(),
       tools: own.get(call.id) ?? [],
+      handed: (own.get(call.id) ?? []).filter((tool) => isAgentCall(tool) && tool.parent === call.id).map((tool) => ({ id: tool.id, title: titleOf(tool) })),
       report: agentReport(call.output),
       background: agentBackground(call, byId),
     };
@@ -566,22 +695,25 @@ export function changeOf(tool: ToolUse): Change | undefined {
  * files · Ran 2 commands"), and the rest counted as other steps. Empty when none ended. */
 export function stepsSummary(tools: ToolUse[]): string {
   const ended = tools.filter((tool) => tool.ok !== undefined || tool.interrupted);
-  const kinds: GroupKind[] = [];
-  const byKind = new Map<GroupKind, ToolUse[]>();
+  const kinds: SummaryKind[] = [];
+  const byKind = new Map<SummaryKind, ToolUse[]>();
   let others = 0;
   for (const tool of ended) {
-    const kind = GROUPED[tool.name];
-    if (!kind) {
+    const group = GROUPED[tool.name];
+    if (!group) {
       others++;
       continue;
     }
+    // What most commands do has its own count: "ran 18 commands" says nothing about the work.
+    const did = group === 'command' ? readCommand(commandOf(tool))?.kind : undefined;
+    const kind = (did && COMMAND_GROUPS[did]) ?? group;
     if (!byKind.has(kind)) {
       kinds.push(kind);
       byKind.set(kind, []);
     }
     byKind.get(kind)!.push(tool);
   }
-  const phrases = kinds.map((kind) => t(`step.group.${kind}`, { n: countOf(kind, byKind.get(kind)!) }));
+  const phrases = kinds.map((kind) => t(`step.group.${kind}`, { n: kind in COMMAND_COUNTS ? byKind.get(kind)!.length : countOf(kind as GroupKind, byKind.get(kind)!) }));
   if (others) phrases.push(t(phrases.length ? 'step.others' : 'step.only', { n: others }));
   return phrases.join(' · ');
 }

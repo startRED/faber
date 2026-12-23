@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
-import { api, errorText, findingBlocks, type ChildWords, type ToolUse, type TranscriptEntry } from './api.ts';
+import { api, errorText, findingBlocks, type ChildWords, type ReviewFinding, type ReviewRound, type ToolUse, type TranscriptEntry } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 import { ToEnd } from './Floating.tsx';
 import { fromEngine, t } from './i18n.ts';
@@ -7,7 +7,7 @@ import { Markdown, openLinks } from './markdown.tsx';
 import { animateList } from './motion.ts';
 import { elapsed } from './running.ts';
 import { keep, kept, release, useDraft } from './unsent.ts';
-import { agentKind, agentReport, agentState, agentWord, changeOf, isAgentCall, middle, toolRow, type AgentStep, type Change, type Sources } from './worklog.ts';
+import { agentKind, agentReport, agentResult, agentState, agentWord, changeOf, commandOf, isAgentCall, middle, REVIEW_TARGET, reviewerAnswer, toolRow, type AgentStep, type Change, type Sources } from './worklog.ts';
 
 // A subagent opened in the running column (R161 step 3): its brief word for word, the steps it ran and its report, drawn
 // with the conversation's own parts. The column is the one place on the right, so this replaces its list until "back".
@@ -49,13 +49,13 @@ export function Breakable(props: { text: string }) {
 
 /** A subagent's tool in its own view, kept by the tool's id: the reply's progress replaces the tool objects, and a line the
  * person opened stays open, with its focus, instead of being made again. */
-function StepChip(props: { id: string; tools: () => ToolUse[] }) {
+function StepChip(props: { id: string; tools: () => ToolUse[]; handed?: AgentStep['handed'] }) {
   const tool = createMemo<ToolUse>((last) => props.tools().find((t) => t.id === props.id) ?? last, props.tools().find((t) => t.id === props.id)!);
   return <Show when={isAgentCall(tool())} fallback={<ToolChip tool={tool()} />}>
     <button type="button" class="btn agent-handoff" onClick={() => {
       const open = openedAgent();
       if (open) showAgent({ ...open, callId: props.id });
-    }}><Icon name="right" small />{toolRow(tool()).detail || t('agent.untitled')}</button>
+    }}><Icon name="right" small />{props.handed?.find((one) => one.id === props.id)?.title || toolRow(tool()).detail || t('agent.untitled')}</button>
   </Show>;
 }
 
@@ -65,11 +65,12 @@ function StepChip(props: { id: string; tools: () => ToolUse[] }) {
 export function ToolChip(props: { tool: ToolUse; live?: boolean }) {
   const [more, setMore] = createSignal(false);
   const toggle = () => setMore((on) => !on);
+  const row = () => toolRow(props.tool, props.tool.ok !== undefined);
   return (
     <span
       class="full"
       classList={{ bad: props.tool.ok === false, more: more() }}
-      title={toolRow(props.tool).detail || props.tool.output}
+      title={commandOf(props.tool) || toolRow(props.tool).detail || props.tool.output}
       tabindex={0}
       role="button"
       aria-expanded={more()}
@@ -82,8 +83,8 @@ export function ToolChip(props: { tool: ToolUse; live?: boolean }) {
       <Show when={props.live}>
         <b class="live" aria-hidden="true" />
       </Show>
-      <b>{toolRow(props.tool).label}</b>
-      <Show when={toolRow(props.tool).detail}><i><Breakable text={toolRow(props.tool).detail} /></i></Show>
+      <b>{row().label}</b>
+      <Show when={(more() && commandOf(props.tool)) || row().detail}>{(detail) => <i><Breakable text={detail()} /></i>}</Show>
       <Show when={changeOf(props.tool)}>{(change) => <Delta change={change()} />}</Show>
     </span>
   );
@@ -178,7 +179,7 @@ export function agentMeta(step: AgentStep, streaming: boolean): string {
 export function agentParts(step: AgentStep, streaming: boolean): string[] {
   const { started, ended, declined } = step.call;
   const took = started !== undefined && ended !== undefined && ended - started >= 1000 && !declined ? elapsed(started, ended) : undefined;
-  return [agentKind(step.kind), t(agentWord(step, streaming)), t('activity.steps', { n: step.tools.length }), took && t(took.key, { n: took.n })].filter((part): part is string => !!part);
+  return [step.why, step.reviewer || step.kind === 'general-purpose' ? '' : agentKind(step.kind), t(agentWord(step, streaming)), t('activity.steps', { n: step.tools.length }), took && t(took.key, { n: took.n })].filter((part): part is string => !!part);
 }
 
 /** Keep the last observed step between tools, marked with its result; never invent work or retain it after the helper ends. */
@@ -317,6 +318,85 @@ function HelperBox(props: { callId: string }) {
   );
 }
 
+type Lines = ['asked', 'correct', 'safe', 'simple', 'checked'];
+const LINES: Lines = ['asked', 'correct', 'safe', 'simple', 'checked'];
+
+/** The five questions of a review, each with what it got out of 5. */
+function Scores(props: { lines: number[] }) {
+  return <dl class="review-lines"><For each={LINES}>{(line, i) => (
+    <div>
+      <dt>{t(`review.line.${line}`)}</dt>
+      <dd><span class="review-bar" aria-hidden="true" style={{ '--part': (props.lines[i()] ?? 0) / 5 }} />{props.lines[i()] ?? 0} / 5</dd>
+    </div>
+  )}</For></dl>;
+}
+
+/** What reviewers found, each as the problem, how it should be, how serious it is and where. */
+function Findings(props: { rows: Omit<ReviewFinding, 'reviewers'>[] }) {
+  return <ul class="findings"><For each={props.rows}>{(finding) => (
+    <li>
+      <p class="finding-what">{finding.what}</p>
+      <Show when={finding.should}><p>{t('review.fix', { text: finding.should })}</p></Show>
+      <Show when={finding.evidence}>{(e) => <p class="finding-meta">{t('review.evidence', { text: e() })}</p>}</Show>
+      <p class="finding-meta">
+        <Show when={finding.severity}>{(sev) => <span class="finding-sev" data-sev={sev()}>{t(`review.sev.${sev()}`)}</span>}</Show>
+        <Show when={!findingBlocks({ ...finding, reviewers: [] })}><span>{t('review.optional')}</span></Show>
+        <span class="finding-where"><Breakable text={`${finding.file}${finding.at == null ? '' : `:${finding.at}`}`} /></span>
+      </p>
+    </li>
+  )}</For></ul>;
+}
+
+/** One review, explained: its score, what the score means, the five questions, and what the reviewers found. */
+function Round(props: { step: AgentStep; round: ReviewRound }) {
+  return <section class="review-round">
+    <p class="review-score">{agentResult(props.step)}</p>
+    <p class="side-meta">{t('review.scoreWhy', { target: REVIEW_TARGET })}</p>
+    <Scores lines={props.round.lines} />
+    <Show when={props.round.agreed.length}><h3>{t('review.agreed')}</h3><Findings rows={props.round.agreed} /></Show>
+    <Show when={props.round.notes.length}><details class="disclosure"><summary>{t('review.notes', { n: props.round.notes.length })}</summary><Findings rows={props.round.notes} /></details></Show>
+    <Show when={props.round.omitted?.length}><p class="side-meta">{t('review.omitted')}</p></Show>
+    <Show when={props.round.jesters.length}><p class="side-meta">{t('review.jester')}</p></Show>
+  </section>;
+}
+
+/** What a helper wrote. A reviewer answers with data for the engine, so its scores and findings are drawn instead. */
+function Written(props: { text: string; class: string }) {
+  const answer = createMemo(() => reviewerAnswer(props.text));
+  return <Show when={answer()} fallback={<div class={`md ${props.class}`} onClick={openLinks}><Markdown text={props.text} /></div>}>
+    {(found) => <section class={`review-round ${props.class}`}>
+      <Show when={found().before}><div class="md" onClick={openLinks}><Markdown text={found().before} /></div></Show>
+      <Scores lines={found().lines} />
+      <Show when={found().rows.length} fallback={<p>{t('agent.foundNone')}</p>}>
+        <h3>{t(found().cut ? 'agent.foundCut' : 'agent.found', { n: found().rows.length })}</h3>
+        <Findings rows={found().rows} />
+      </Show>
+      <Show when={found().after}><div class="md side-meta" onClick={openLinks}><Markdown text={found().after} /></div></Show>
+    </section>}
+  </Show>;
+}
+
+/** Its final answer, under its own heading: what it was asked and what it answered are the two things a person looks for. */
+function Report(props: { text: string }) {
+  return <section class="side-brief" aria-label={t('agent.report')}><h3>{t('agent.report')}</h3><Written class="agent-report" text={props.text} /></section>;
+}
+
+/** Lines of what a step printed that show without a click. */
+const SHORT_OUTPUT = 3;
+
+/** What a helper's step printed: a few lines as they are, more behind one line that counts them. */
+function Printed(props: { text: string }) {
+  const count = () => props.text.replace(/\s+$/, '').split('\n').length;
+  return <Show when={count() > SHORT_OUTPUT} fallback={<pre class="agent-output">{props.text}</pre>}>
+    <details class="disclosure agent-printed"><summary>{t('agent.output', { n: count() })}</summary><pre class="agent-output">{props.text}</pre></details>
+  </Show>;
+}
+
+/** Characters two texts must start with in common to be the same report. */
+const SAME_START = 200;
+/** A brief up to this long shows whole; a longer one waits behind its heading, so the answer is in sight. */
+const SHORT_BRIEF = 700;
+
 /** The open subagent, as the running column's content: a head with the way back, then the subagent's own thread. `helpable`:
  * a helper from the other AI can take on a piece of work here (a project with both AIs connected). `onTell` gets the words
  * that start the conversation's box. */
@@ -357,6 +437,9 @@ function Transcript(props: { step: AgentStep }) {
     const entries = read()?.entries ?? [];
     return entries.filter((entry, index) => {
       const next = entries[index + 1];
+      // A long report comes back cut: the words just before it are the whole of it.
+      const before = entries[index - 1];
+      if (entry.kind === 'result' && entry.tool === props.step.call.id && before?.kind === 'text' && before.text.trim().length > SAME_START && agentReport(entry.text).slice(0, SAME_START) === before.text.trim().slice(0, SAME_START) && before.text.length > agentReport(entry.text).length * 0.9) return agentReport(entry.text).startsWith(before.text.trim());
       return !(entry.kind === 'text' && entry.text.trim() && next?.kind === 'result' && next.tool === props.step.call.id && agentReport(next.text).startsWith(entry.text.trim()));
     });
   });
@@ -395,16 +478,19 @@ function Transcript(props: { step: AgentStep }) {
     <Show when={read()?.error}>
       <p class="bad" role="alert">{fromEngine(read()?.error ?? '')}</p>
       <button type="button" class="btn" data-history="retry" onClick={() => void refetch()}>{t('agent.history.retry')}</button>
+      {/* Its answer is kept with the reply, so it shows even when the steps before it cannot be read. */}
+      <Show when={props.step.report}><Report text={props.step.report} /></Show>
     </Show>
+    <Show when={loaded.loading && !entries().length}><p class="side-meta" role="status">{t('feedback.openingConversation')}</p></Show>
     <div aria-busy={loaded.loading}>
       <For each={entries()}>{(entry) => entry.kind === 'tool' ? (
-        <Show when={props.step.tools.some((tool) => tool.id === entry.tool)}><div class="tools"><StepChip id={entry.tool!} tools={() => props.step.tools} /></div></Show>
+        <Show when={props.step.tools.some((tool) => tool.id === entry.tool)}><div class="tools"><StepChip id={entry.tool!} tools={() => props.step.tools} handed={props.step.handed} /></div></Show>
       ) : entry.kind === 'result' ? (
-        <Show when={entry.tool === props.step.call.id} fallback={<pre class="agent-output">{entry.text}</pre>}>
-          <div class="md agent-report" onClick={openLinks}><Markdown text={agentReport(entry.text)} /></div>
+        <Show when={entry.tool === props.step.call.id} fallback={<Printed text={entry.text} />}>
+          <Report text={agentReport(entry.text)} />
         </Show>
       ) : (
-        <div class="md side-said" onClick={openLinks}><Markdown text={entry.text} /></div>
+        <Written class="side-said" text={entry.text} />
       )}</For>
     </div>
     <ToEnd thread={() => section?.closest<HTMLElement>('.side-body') ?? undefined} onGo={() => select(undefined)} />
@@ -500,14 +586,8 @@ export function AgentChat(props: {
       <div class="rc-body side-body" data-state={state()} ref={animateList}>
         <Show when={props.step.parent}>{(parent) => <p class="side-meta agent-parent">{parent().title || t('agent.untitled')} › {title()}</p>}</Show>
         <p class="side-meta">{agentMeta(props.step, props.streaming)}</p>
-        <Show when={props.step.review}>{(round) => <section class="review-round">
-          <For each={(['asked', 'correct', 'safe', 'simple', 'checked'] as const)}>{(line, i) => <p>{t(`review.line.${line}`)}: {round().lines[i()]} / 5</p>}</For>
-          <For each={round().agreed}>{(finding) => <p><b><Breakable text={`${finding.file}${finding.at == null ? '' : `:${finding.at}`}`} /></b><Show when={!findingBlocks(finding)}> · {t('review.optional')}</Show><br />{finding.what}<br />{finding.should}<Show when={finding.evidence}>{(e) => <><br /><span class="side-meta">{t('review.evidence', { text: e() })}</span></>}</Show></p>}</For>
-          <Show when={round().notes.length}><details class="disclosure"><summary>{t('review.notes', { n: round().notes.length })}</summary><For each={round().notes}>{(finding) => <p><b><Breakable text={`${finding.file}${finding.at == null ? '' : `:${finding.at}`}`} /></b><br />{finding.what}<br />{finding.should}</p>}</For></details></Show>
-          <Show when={round().omitted?.length}><p class="side-meta">{t('review.omitted')}</p></Show>
-          <Show when={round().jesters.length}><p class="side-meta">{t('review.jester')}</p></Show>
-        </section>}</Show>
-        <Show when={props.step.named && props.step.named !== props.step.title}>
+        <Show when={props.step.review}>{(round) => <Round step={props.step} round={round()} />}</Show>
+        <Show when={!props.step.reviewer && props.step.named && props.step.named !== props.step.title}>
           <p class="side-meta">{t('agent.named', { title: props.step.named })}</p>
         </Show>
         <Show when={state() === 'stuck' && props.step.call.sign}>
@@ -521,11 +601,13 @@ export function AgentChat(props: {
           )}
         </Show>
         <Show when={props.step.brief}>
-          <section class="side-brief" aria-label={t('agent.brief')}>
-            <div class="you" onClick={openLinks}>
-              <Markdown text={props.step.brief} />
-            </div>
-          </section>
+          <Show when={props.step.brief.length > SHORT_BRIEF} fallback={
+            <section class="side-brief" aria-label={t('agent.brief')}>
+              <h3>{t('agent.brief')}</h3>
+              <div class="you" onClick={openLinks}><Markdown text={props.step.brief} /></div>
+            </section>}>
+            <details class="disclosure side-brief"><summary>{t('agent.brief')}</summary><div class="you" onClick={openLinks}><Markdown text={props.step.brief} /></div></details>
+          </Show>
         </Show>
         <Show when={props.step.call.transcript?.failed}><p class="bad" role="alert">{t('agent.history.incomplete')}</p></Show>
         <Show when={props.step.call.transcript?.pages && props.step.call.id} keyed fallback={<For each={keys()}>
@@ -540,7 +622,7 @@ export function AgentChat(props: {
               </div>
             ) : (
               <div class="tools" aria-label={t('agent.steps')} ref={animateList}>
-                <For each={ids()}>{(id) => <StepChip id={id} tools={() => props.step.tools} />}</For>
+                <For each={ids()}>{(id) => <StepChip id={id} tools={() => props.step.tools} handed={props.step.handed} />}</For>
               </div>
             );
           }}
@@ -553,9 +635,7 @@ export function AgentChat(props: {
         </Show>
         <Show when={props.step.call.facts}>{(facts) => <Facts facts={facts()} />}</Show>
         <Show when={props.step.call.name !== 'Review' && !props.step.call.transcript?.pages && props.step.report}>
-          <div class="md agent-report" onClick={openLinks}>
-            <Markdown text={props.step.report} />
-          </div>
+          <Report text={props.step.report} />
         </Show>
         <Show when={working() && props.step.helper && props.step.call.id} keyed>
           {(callId) => <HelperBox callId={callId} />}

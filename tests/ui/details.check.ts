@@ -346,7 +346,7 @@ check('details: the project thread opens the real column, sharing changes, check
     const copy = host.querySelector('[data-testid=details-copy]')!;
     equal(copy.firstChild!.textContent, t('details.copy', { branch: 'faber/fix-the-greeting-ab12' }), 'the separate copy is named in the details');
     equal(copy.querySelector('span')!.textContent, 'E:/faber-data/copies/ab12', 'with its folder');
-    ok(host.querySelector('.details-view')!.textContent!.includes('git commit -m "Fix greeting"'));
+    ok(host.querySelector('.details-view')!.textContent!.includes('Fix greeting'), 'a commit is named by its message');
     ok(host.querySelector('.details-view')!.textContent!.includes('npm run lint'));
     ok(host.querySelector('.det-facts li[data-state="failed"]'));
     equal(host.querySelector('.checks-failed p')!.textContent, t('checks.noDetails'));

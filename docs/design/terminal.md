@@ -1,17 +1,17 @@
 # The Terminal tab
 
-A tab of a project conversation's work panel, between Changes and Running (and after the [PR tab](pr-tab.md) when the
+A tab of a project conversation's work panel, between Changes and Activity (and after the [PR tab](pr-tab.md) when the
 conversation follows a pull request). It is the person's own place to see what ran and, in the second half, to type.
 See [running](running.md) for the tab row and [layout](layout.md) for widths. Boards: `5-16-terminal-no-painel`.
 
-## Read-only half: "Runs"
+## Read-only half: "What ran here"
 
-- Left, the label "Runs" and one row per run the conversation has, each with its state in words and a mark (a dot,
+- Left, the label "What ran here" and one row per run the conversation has, each with its state in words and a mark (a dot,
   a check, a cross, or the terminal drawing for the AI's commands): the dev server (named by its confirmed command,
-  for example `npm run dev`), "Checks" (Faber's newest run of the project's fast checks on a reply, with how long ago it
+  for example `npm run dev`), "Checks" (Faber's newest run of the project's fast checks on a reply that checked something, with how long ago it
   ended) and "AI commands" (the commands the conversation's agent runs, with their count and how the last ended). A run
   that never happened has no row; with none, the list says so.
-- Right, the chosen run: its name, "Running since 14:02" for the server, a lock and "Read-only output", and its output
+- Right, the chosen run: its name, "Running since 14:02" for the server, a lock and "Only shows what it printed", and its output
   as plain text (at most the last 20 lines and 8 KB, as the engine keeps them; never HTML). The server has "Stop server"
   and, once it printed a local address, "Open preview", which opens that address in the Browser tab. Checks show the
   count that passed and the first lines of each failure; the AI's commands show their command, state, Stop where the
@@ -27,7 +27,7 @@ See [running](running.md) for the tab row and [layout](layout.md) for widths. Bo
   name is "name, state" and whose `aria-current` marks the chosen one. The output is a focusable log with no live
   region, so a server that prints all the time does not talk over the person.
 
-## Interactive half: "Interactive terminal"
+## Interactive half: "Your terminal"
 
 Command contract. Every command below is `Screen` reach (R499): only the window's own screen sends them. They are
 not in the command line's help or in the AI's `faber` tool, so the AI cannot start a terminal, type into one, read one

@@ -10,6 +10,8 @@ import { Icon } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
 import { fromEngine, lang, t } from './i18n.ts';
 import { type SiteKey, siteKeyOf } from './keys.ts';
+import { onlyLooks } from './commands.ts';
+import { commandOf } from './worklog.ts';
 
 /** A page the agent opened in Faber's browser (R161 step 7), which the person opened from the reply. */
 export interface OpenSite {
@@ -244,6 +246,8 @@ export function appsOf(tools: ToolUse[]): { tool: ToolUse; site: { url: string; 
   const out = new Map<string, { tool: ToolUse; site: { url: string; title: string } }>();
   for (const tool of tools) {
     if (!/bash|command|exec|shell/i.test(tool.name) || !tool.output) continue;
+    // A search or a file that only quotes a server's line starts nothing.
+    if (onlyLooks(commandOf(tool))) continue;
     for (const url of announced(tool.output)) {
       const host = hostOf(url);
       if (opened.has(host)) continue;
@@ -272,26 +276,27 @@ export function SiteCard(props: { conversationId: string; tool: ToolUse; site: {
   const open = async () => {
     setRefused(undefined);
     const { url, title } = props.site;
-    const opened = await api.siteOpen(props.conversationId, url).catch((error) => { setRefused(errorText(error)); return false; });
-    if (opened) showSite({ conversationId: props.conversationId, url, title, steps: props.steps });
+    const opened = await api.siteOpen(props.conversationId, url).catch((error) => { setRefused(fromEngine(errorText(error))); return false; });
+    // A page that could not load answers false without an error of its own: the button always says something.
+    if (!opened) setRefused((why) => why ?? t('site.openFailed'));
+    else showSite({ conversationId: props.conversationId, url, title, steps: props.steps });
   };
   return (
     <div class="file site" data-turn={props.site.turn ? 'person' : undefined}>
       <Show when={picture()}>{(src) => <img src={src()} alt="" />}</Show>
       <Show when={props.site.turn}>{(turn) => <p class="site-turn">{t(turn())}</p>}</Show>
-      <Show when={refused()}>{(error) => <p class="note err" role="alert">{fromEngine(error())}</p>}</Show>
+      <Show when={refused()}>{(error) => <p class="note err" role="alert">{error()}</p>}</Show>
       <div>
         {/* The app the agent runs on this computer is its live preview (board 4-11); another site keeps its title and host. */}
         <span title={[props.site.title, props.site.url].filter(Boolean).join(' · ')}>
-          <Show when={!LOCAL_PAGE.test(props.site.url)} fallback={<b>{t('site.livePreview')}</b>}>
-            <b>{props.site.title || hostOf(props.site.url)}</b>
-            <Show when={props.site.title}>
-              <small>{hostOf(props.site.url)}</small>
-            </Show>
+          <b>{LOCAL_PAGE.test(props.site.url) ? t('site.livePreview') : props.site.title || hostOf(props.site.url)}</b>
+          <Show when={LOCAL_PAGE.test(props.site.url) || props.site.title}>
+            <small>{hostOf(props.site.url)}</small>
           </Show>
         </span>
-        <button type="button" class="iconbtn" aria-label={t('site.show')} title={t('site.show')} onClick={() => void open()}>
+        <button type="button" class="btn ghost site-open" onClick={() => void open()}>
           <Icon name="external" small />
+          {t('site.show')}
         </button>
       </div>
     </div>

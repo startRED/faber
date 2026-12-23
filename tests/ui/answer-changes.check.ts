@@ -45,11 +45,13 @@ check('answer changes: complete zero-change points stay quiet; partial, expired 
   try {
     await settle(); equal(root.querySelector('.answer-changes'), null);
     value = { ...value, coverage: { ...point.coverage, incomplete: true, skipped: 2 } };
-    setCurrent({ ...point, id: 'partial' }); await settle(); await open(root);
-    ok(root.textContent?.includes(t('rewind.coverage')));
+    setCurrent({ ...point, id: 'partial' }); await settle();
+    equal(root.querySelector('.answer-change-note')?.textContent, t('answerChanges.partial'), 'the closed card says why it names no file, never an empty heading');
+    await open(root);
+    ok(root.textContent?.includes(t('answerChanges.partial')));
     value = { ...value, coverage: { ...point.coverage, unavailable: true } };
     setCurrent({ ...point, id: 'expired' }); await settle(); await open(root);
-    ok(root.textContent?.includes(t('rewind.unavailable')));
+    ok(root.textContent?.includes(t('answerChanges.unsaved')));
     failed = true; setCurrent({ ...point, id: 'failure' }); await settle(); await open(root);
     ok(root.textContent?.includes(t('error.changes.read')));
     failed = false; value = review();

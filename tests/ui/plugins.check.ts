@@ -14,6 +14,7 @@ function button(root: Element, key: Key) {
   const found = [...root.querySelectorAll<HTMLButtonElement>('button')].find((el) => el.textContent?.trim() === t(key));
   ok(found, `button ${key}`); return found;
 }
+const kind = async (root: Element, id: string) => { const choice = root.querySelector<HTMLSelectElement>('[data-catalog-kind]')!; choice.value = id; choice.dispatchEvent(new Event('change', { bubbles: true })); await tick(); };
 const fixture = (): ToolRow => ({
   id: 'fixture-plugin', job: 'code', repo: 'fixture/plugin', home: 'https://github.com/fixture/plugin',
   license: 'MIT', version: 'fixture-pin', installed: false, server: false, requiresNode: true,
@@ -23,7 +24,7 @@ const fixture = (): ToolRow => ({
     { id: 'reviewer', kind: 'agent' }, { id: 'reader', kind: 'server' },
   ],
 });
-async function panel(row = fixture(), options: { plugin?: boolean; vendors?: Vendor[] } = {}) {
+async function panel(row = fixture(), options: { plugin?: boolean; vendors?: Vendor[]; keepView?: boolean } = {}) {
   const before = { ...api }, language = lang();
   const skill = { ...row, id: 'fixture-skill', pluginParts: undefined, requiresNode: false };
   const rows = options.plugin === false ? [skill] : [row, skill];
@@ -49,7 +50,7 @@ async function panel(row = fixture(), options: { plugin?: boolean; vendors?: Ven
   root.style.cssText = 'position:fixed;left:0;top:0;width:720px;height:600px;overflow:auto';
   root.dataset.motion = 'reduced';
   document.body.append(root);
-  forgetCatalogView();
+  if (!options.keepView) forgetCatalogView();
   const dispose = render(() => createComponent(Catalog, { projects: [{ id: 'fixture-project', name: 'Fixture project', path: 'C:/fixture/project' }], vendors: options.vendors ?? ['claude', 'codex'] }), root);
   await tick();
   return { root, row, calls, fail: (next: boolean) => { failInstall = next; }, close: () => { dispose(); root.remove(); Object.assign(api, before); useLanguage(language); } };
@@ -59,14 +60,11 @@ check('plugins: one catalog entry owns its parts, install, off, remove and Undo'
   const view = await panel();
   try {
     equal(cards(view.root).length, 2);
-    await tap(button(view.root, 'catalog.skills'));
+    await kind(view.root, 'skills');
     equal(cards(view.root).length, 1); equal(cards(view.root)[0].dataset.catalogCard, 'fixture-skill');
-    await tap(button(view.root, 'catalog.plugins'));
+    await kind(view.root, 'plugins');
     equal(cards(view.root).length, 1); equal(cards(view.root)[0].dataset.catalogCard, view.row.id);
-    equal(button(view.root, 'catalog.plugins').getAttribute('aria-pressed'), 'true');
-    for (const kind of ['skill', 'command', 'agent', 'server'] as const) ok(cards(view.root)[0].textContent?.includes(t(`catalog.parts.${kind}`, { n: 1 })));
-    ok(cards(view.root)[0].textContent?.includes(t('catalog.pluginCodexCommands')));
-    ok(cards(view.root)[0].textContent?.includes(t('catalog.pluginClaudeUnavailable')));
+    equal(view.root.querySelector<HTMLSelectElement>('[data-catalog-kind]')?.value, 'plugins');
     await tap(cards(view.root)[0]);
     deepEqual([...view.root.querySelectorAll<HTMLElement>('[data-plugin-part]')].map((part) => part.dataset.pluginPart), ['review', 'inspect', 'reviewer', 'reader']);
     for (const key of ['catalog.accessSkill', 'catalog.accessCommand', 'catalog.accessAgent', 'catalog.accessPluginServer', 'catalog.pluginProjectsOnly', 'catalog.pluginCodexCommands', 'catalog.pluginClaudeUnavailable'] as const) ok(view.root.textContent?.includes(t(key)), key);
@@ -104,7 +102,7 @@ check('plugins: bundled servers share one project picker and keep namespaced cho
   ] }];
   api.setMcpServer = async (projectId, name, enabled) => { chosen.push([projectId, name, enabled]); };
   try {
-    await tap(button(view.root, 'catalog.plugins')); await tap(cards(view.root)[0]);
+    await kind(view.root, 'plugins'); await tap(cards(view.root)[0]);
     equal(view.root.querySelectorAll('#set-mcp-project-select').length, 1);
     equal(view.root.querySelectorAll('[data-mcp-row]').length, 2);
     equal(view.root.querySelector('[data-mcp-row=faber-another-server]'), null);
@@ -122,15 +120,14 @@ check('plugins: a bundled server needs Node and install failures retain Retry', 
   const row = fixture(); row.nodeAvailable = false;
   const view = await panel(row);
   try {
-    await tap(button(view.root, 'catalog.plugins'));
-    ok(cards(view.root)[0].textContent?.includes(t('catalog.needsNode')));
+    await kind(view.root, 'plugins');
     await tap(cards(view.root)[0]);
     equal(button(view.root, 'catalog.install').disabled, true);
     ok(view.root.textContent?.includes(t('catalog.pluginNodeHelp')));
   } finally { view.close(); }
   const retry = await panel();
   try {
-    await tap(button(retry.root, 'catalog.plugins')); await tap(cards(retry.root)[0]);
+    await kind(retry.root, 'plugins'); await tap(cards(retry.root)[0]);
     retry.fail(true); await tap(button(retry.root, 'catalog.install'));
     ok(retry.root.querySelector('[role=alert]'));
     equal(retry.row.installed, false);
@@ -146,7 +143,7 @@ check('plugins: parts and delivery limits are localized in all five languages', 
       useLanguage(locale.code);
       const view = await panel();
       try {
-        await tap(button(view.root, 'catalog.plugins')); await tap(cards(view.root)[0]);
+        await kind(view.root, 'plugins'); await tap(cards(view.root)[0]);
         for (const kind of ['skill', 'command', 'agent', 'server'] as const) ok(view.root.textContent?.includes(t(`catalog.part.${kind}`)), `${locale.code}: ${kind}`);
         ok(view.root.textContent?.includes(t('catalog.pluginCodexCommands')));
         ok(view.root.textContent?.includes(t('catalog.pluginClaudeUnavailable')));
@@ -158,30 +155,32 @@ check('plugins: parts and delivery limits are localized in all five languages', 
 check('plugins: the Plugins filter appears only when the catalog lists a plugin', async () => {
   const none = await panel(fixture(), { plugin: false });
   try {
-    ok(![...none.root.querySelectorAll<HTMLButtonElement>('.catalog-filters button')].some((el) => el.textContent?.trim() === t('catalog.plugins')), 'no dead Plugins pill');
+    deepEqual([...none.root.querySelectorAll<HTMLOptionElement>('[data-catalog-kind] option')].map((option) => option.value), ['all', 'skills', 'servers'], 'no kind that would list nothing');
   } finally { none.close(); }
   const some = await panel();
-  try { button(some.root, 'catalog.plugins'); } finally { some.close(); }
+  try { ok(some.root.querySelector('[data-catalog-kind] option[value=plugins]')); await kind(some.root, 'plugins'); } finally { some.close(); }
+  const again = await panel(fixture(), { keepView: true });
+  try { equal(again.root.querySelector<HTMLSelectElement>('[data-catalog-kind]')?.value, 'plugins', 'the kind chosen before is the one the control shows'); } finally { again.close(); }
 });
 
 check('plugins: the Claude Code limit shows only for commands or subagents and only with Claude connected', async () => {
   const skills = fixture(); skills.pluginParts = [{ id: 'review', kind: 'skill' }];
   const view = await panel(skills);
   try {
-    await tap(button(view.root, 'catalog.plugins'));
-    ok(!cards(view.root)[0].textContent?.includes(t('catalog.pluginClaudeUnavailable')), 'a skills-only plugin has nothing to lose');
+    await kind(view.root, 'plugins'); await tap(cards(view.root)[0]);
+    ok(!view.root.textContent?.includes(t('catalog.pluginClaudeUnavailable')), 'a skills-only plugin has nothing to lose');
   } finally { view.close(); }
   const codexOnly = await panel(fixture(), { vendors: ['codex'] });
   try {
-    await tap(button(codexOnly.root, 'catalog.plugins'));
-    ok(!cards(codexOnly.root)[0].textContent?.includes(t('catalog.pluginClaudeUnavailable')), 'no Claude Code, no Claude Code limit');
-    ok(cards(codexOnly.root)[0].textContent?.includes(t('catalog.pluginCodexCommands')));
+    await kind(codexOnly.root, 'plugins'); await tap(cards(codexOnly.root)[0]);
+    ok(!codexOnly.root.textContent?.includes(t('catalog.pluginClaudeUnavailable')), 'no Claude Code, no Claude Code limit');
+    ok(codexOnly.root.textContent?.includes(t('catalog.pluginCodexCommands')));
   } finally { codexOnly.close(); }
   const unread = fixture(); unread.claudePluginsAvailable = undefined;
   const probing = await panel(unread);
   try {
-    await tap(button(probing.root, 'catalog.plugins'));
-    ok(!cards(probing.root)[0].textContent?.includes(t('catalog.pluginClaudeUnavailable')), 'a CLI not read yet says nothing');
+    await kind(probing.root, 'plugins'); await tap(cards(probing.root)[0]);
+    ok(!probing.root.textContent?.includes(t('catalog.pluginClaudeUnavailable')), 'a CLI not read yet says nothing');
   } finally { probing.close(); }
 });
 
@@ -205,7 +204,7 @@ check('plugins: every shipped catalog plugin shows its own name, description, pa
       pluginParts: entry.parts.map((part) => ({ id: part.id, kind: part.kind as 'skill' })),
     });
     try {
-      await tap(button(view.root, 'catalog.plugins'));
+      await kind(view.root, 'plugins');
       const card = cards(view.root)[0];
       equal(card.dataset.catalogCard, entry.id);
       ok(card.textContent?.includes(catalogName(entry.id)), `${entry.id}: its hand-written name`);

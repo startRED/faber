@@ -38,8 +38,18 @@ export function cost(results: Results): string {
 
 export const resultsLine = (results: Results) => t('results.line', { delivered: delivered(results), cost: cost(results) });
 
-/** The short words a finished reply's foot says about what it delivered and cost (docs/design/answer-line.md): a failed check
- * comes first, the cost last. Nothing priced says nothing, so a "$0.00" never reads as free. */
+/** What the conversation cost so far, for the tooltip of the newest reply's own cost. Undefined on a first reply, whose cost is
+ * the same number, and when nothing was priced, so a "$0.00" never reads as free. */
+export function conversationCost(results: Results | undefined): string | undefined {
+  if (!results) return undefined;
+  const { unpriced, turns, usd } = results.cost;
+  if (turns < 2 || (unpriced >= turns && usd === 0)) return undefined;
+  return t('answer.costAll', { amount: unpriced ? t('foot.costAtLeast', { amount: money(usd) }) : money(usd) });
+}
+
+/** The short words a finished reply's foot says about what was delivered (docs/design/answer-line.md): a failed check comes
+ * first. The numbers count the whole conversation, so past its first reply they say so. How many replies there were, and that the
+ * AI concluded, are left out: the person sees both. */
 export function footResults(results: Results): string[] {
   const d = results.delivered;
   const parts: string[] = [];
@@ -49,9 +59,5 @@ export function footResults(results: Results): string[] {
   if (d.commits) parts.push(t('results.commits', { n: d.commits }));
   if (d.prs) parts.push(t('results.prs', { n: d.prs }));
   if (d.artifacts) parts.push(t('results.artifacts', { n: d.artifacts }));
-  if (d.answers) parts.push(t('results.answers', { n: d.answers }));
-  if (d.concluded) parts.push(t('results.concluded'));
-  const { unpriced, turns, usd } = results.cost;
-  if (unpriced < turns || usd > 0) parts.push(t(unpriced ? 'foot.costAtLeast' : 'foot.cost', { amount: money(usd) }));
-  return parts;
+  return parts.length && results.cost.turns > 1 ? [t('foot.conversation', { what: parts.join(', ') })] : parts;
 }

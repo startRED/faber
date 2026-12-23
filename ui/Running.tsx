@@ -83,7 +83,7 @@ export function Running(props: {
   commands?: boolean;
   onCommands?: () => void;
   /** The Terminal tab's view of the conversation on screen: its replies (for Faber's checks) and the way to its preview. */
-  terminal?: { conversationId: string; messages: Message[]; onPreview: (url: string) => void; settings: { shell: string; fontSize: number; scrollback: number }; windows: boolean };
+  terminal?: { conversationId: string; messages: Message[]; onPreview: (url: string) => Promise<boolean>; settings: { shell: string; fontSize: number; scrollback: number }; windows: boolean };
   /** Back from an opened subagent or the commands to the list. */
   onBack?: () => void;
   /** The open subagent or browser page fills the stage (the column sits over the work area), and the control in its head that swaps the two. */

@@ -44,7 +44,7 @@ drawing means what). Decided 2026-10-31 in the rework, by the owner.
 | Failed | a warning triangle | danger | no |
 
 `stateKind(word)` turns the engine's words (`running`, `done`, `passed`, `unreported`, `closed`...) into one of these; a word
-nobody mapped is "ended without a conclusion", which never claims anything good. A drawing with no state words beside it
+nobody mapped is "stopped without saying it finished", which never claims anything good. A drawing with no state words beside it
 takes a `label`, and then it is an image with that name; beside the words it is hidden from readers. No motion stops the turning, and reduced motion only slows it:
 a loading mark is the one motion that says work goes on (`.st-working` has its own rule in `ui/icons/icons.css`, which holds the state colours too).
 

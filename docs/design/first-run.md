@@ -52,7 +52,7 @@ How the first run's one screen and the tutorial look and behave. The Settings sc
   Its entrance starts after the anchor has been measured, beside the element it explains; hidden initial coordinates
   never make the first card fly across the window (`tests/ui/motion.check.ts`).
   A ring and a pointer mark the real element the card is about (`data-tour`). When that element is missing or hidden, such
-  as the Projects button below 900 px, the card is centred. The cards for the running list point at its tray, the "Running"
+  as the Projects button below 900 px, the card is centred. The cards for the running list point at its tray, the "Running now"
   button at the foot of the sidebar (`data-tour="run"`: a new chat has no top bar, board 2-04). They are pinned: they sit
   above the tray or beside it with their pointer on it, and below 900 px, where the sidebar is behind its button, they are
   centred (`placeStep` in `ui/tour.ts`).

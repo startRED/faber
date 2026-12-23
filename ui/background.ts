@@ -1,5 +1,5 @@
 import type { BackgroundCommand, Checks, Follow, Message, ToolUse } from './api.ts';
-import { agentState, agentSteps, agentWord, helperNumbers, isAgentCall, toolRow, type AgentStep } from './worklog.ts';
+import { agentState, agentSteps, agentWord, commandOf, helperNumbers, isAgentCall, toolRow, type AgentStep } from './worklog.ts';
 import type { Key } from './locales/en.ts';
 import { lang } from './i18n.ts';
 
@@ -75,7 +75,7 @@ export function indexed(m: Message, cache: Map<string, ToolIndex>): ToolIndex {
     if (agent) next.reviews.push(i);
     const shell = ['Bash', 'PowerShell', 'commandExecution'].includes(tool.name);
     if (shell) {
-      const command = toolRow(tool).detail;
+      const command = commandOf(tool);
       next.shells.set(command, [...(next.shells.get(command) ?? []), i]);
     }
     if (agent || (!tool.parent && (['Monitor', 'Verify'].includes(tool.name) || (shell && (tool.input as { run_in_background?: unknown } | undefined)?.run_in_background === true)))) next.background.push(i);
@@ -99,9 +99,11 @@ export function backgroundCalls(m: Message, index: ToolIndex) {
   })) return old;
   index.language = lang();
   const numbers = helperNumbers(m.tools);
+  // A reviewer's name needs its review beside it, so names are read from all the reply's helpers at once.
+  const names = new Map(agentSteps((m.tools ?? []).filter(isAgentCall), '', numbers).map((step) => [step.call.id, step.title]));
   return index.projected = index.background.map((i) => {
     const tool = { ...m.tools![i]! };
-    const agent = isAgentCall(tool) ? agentSteps([tool], '', numbers)[0] : undefined;
+    const agent = isAgentCall(tool) ? { ...agentSteps([tool], '', numbers)[0]!, title: names.get(tool.id) ?? '' } : undefined;
     const row = toolRow(tool);
     return { id: `${m.id}:${tool.id}`, messageId: m.id, agent, tool: agent ? undefined : tool,
       title: agent?.title || (row.detail ? `${row.label} · ${row.detail}` : row.label) };
@@ -120,7 +122,7 @@ export function backgroundOf(messages: Message[], commands: BackgroundCommand[],
   for (const command of commands.filter((c) => c.conversationId === conversationId).toReversed()) {
     let named = cache.commands.get(command.id);
     if (!named) {
-      const detail = toolRow({ id: command.id, name: 'commandExecution', input: command.command }).detail || command.command;
+      const detail = commandOf({ id: command.id, name: 'commandExecution', input: command.command }) || command.command;
       const calls = messages.filter((m) => m.role === 'assistant').flatMap((m) => (indexed(m, cache.tools).shells.get(detail) ?? indexed(m, cache.tools).shells.get(command.command) ?? []).map((i) => ({ m, tool: m.tools![i]! })));
       const call = calls.length === 1 ? calls[0] : undefined;
       const description = (call?.tool.input as { description?: unknown } | undefined)?.description;

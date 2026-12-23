@@ -36,10 +36,16 @@ and a useful file location is allowed when the person needs to find or open an a
 - Thinking (`Thought`, `div.step.thought`) is a quiet row in its place among the steps: the shared thought icon (or the working ring
   while thinking), "Thought" (or "Thinking" while live) in the regular weight and the muted ink, so the answer's words lead the column, and its first line (or latest line while live) in one
   middle-cut line. A click opens `div.step-detail.thought-text` with all of its paragraphs (`thinkingParts`).
+- A command reads as what it did, not as its text: the AI's own few words about it when they are in the screen's language,
+  else what `ui/commands.ts` reads in the line ("Ran the tests", "Looked at what changed in the project", "Read a.ts"),
+  with the other changes the same line made after it ("also deleted files") and, in its own text, any other command it holds
+  ("also ran npm publish"), so nothing hides behind the tests. A command it does not know stays "Ran a command" with its
+  text, and a click always opens the whole line. While a reply works, the steps since its latest words and any still running
+  stay open; the ones before fold into their count. A step the person opened keeps its run open.
 - One step or thought between two stretches of words stands directly as its own row (`div.steps.one`). Two or more steps
   or thoughts between two stretches of words fold into one counted line (`div.steps` > `button.steps-head`): a right
   chevron (or the working ring while working), a summary by kind in the order they first came (`stepsSummary`:
-  "Read 3 files · Ran 2 commands", "Thought", a file counted once however many steps touch it), the step or thinking it
+  "Read 3 files · Ran the tests once", "Thought", a file counted once however many steps touch it), the step or thinking it
   is on now while working, how many failed (`1 failed` in the error ink), and elapsed time past half a minute. A click
   opens `div.steps-list` with every row in order. The 28 px disclosure aligns with the prose edge. Expanded rows are at
   least 32 px tall on a 12 px inset beside a quiet rule. Verbs use the main ink and details use secondary ink.
@@ -94,8 +100,12 @@ their separate grants, version disclosure, backups and preservation of current c
 
 Helper rows with a known AI show its actor mark beside its name and state.
 
-Review rounds reuse the subagent row: each round shows its score and nests its reviewer helpers. Opening a round shows
-five scores, agreed findings and folded single-reviewer notes; an agreed finding that is not a must-fix reads "optional", and each shows its evidence in quiet ink. The reply keeps a quiet final score and stop reason. The
+Review rounds reuse the subagent row, under "Review of the work" and one line on why they exist: other AIs read the changes
+for mistakes and score them. A round reads "Review 1 · Score 15 of 25 · 2 confirmed problems to fix"; its reviewers sit
+under it as "Reviewer 1", "Reviewer 2", with what each looks for and what it found. Opening a round shows the five questions
+as words with a bar each ("Does it work without mistakes?"), the approval mark (21 of 25), the confirmed problems with
+where, how it should be and the evidence, and the folded doubts of a single reviewer. A reviewer's machine answer (JSON) is
+drawn the same way, never as code. The reply keeps a quiet final score and stop reason. The
 round details exist in the page only while their view is open. No timer or new process is added by the screen.
 
 A Codex item that completes with no status of its own, such as `imageView` when the agent looks at a picture, is a
@@ -110,6 +120,6 @@ team of several is counted, a count of zero messages is left out, and a failed p
 drawing. Helpers handed out together show as one Faber line ("Faber gave 9 jobs to helpers"), from the first helper on so the
 line keeps its place and open state as more join, that opens to each helper and what Faber told it; what Faber said to an AI opens from a quiet word under its line, not from a
 full-width box. Messages between AIs in a working team are one muted line each, opened by a click. A review round that
-ended without a score reads "Round 2", never "reviewing" beside its failed state. A helper's machine report (JSON) is no
+ended without a score says so, never "reviewing" beside its failed state. A helper's machine report (JSON) is no
 outcome sentence. Only CSS, the existing details element and the already-held messages: no process, timer or state
 (`tests/ui/team.check.ts`, "folds once its members end").

@@ -76,8 +76,8 @@ function Files(props: { id: string; message: string; total: number }) {
     <Show when={!page() && !error()}><p class="side-meta" role="status">{t('changes.loading')}</p></Show>
     <Show when={error()}>{(reason) => <><p class="side-meta" role="status">{reason()}</p><button ref={retryButton} class="btn ghost" aria-disabled={loading()} onClick={() => { if (!loading()) retry((n) => n + 1); }}>{t(loading() ? 'changes.loading' : 'changes.retry')}</button></>}</Show>
     <Show when={page()}>{(data) => <>
-      <Show when={data().coverage.unavailable}><p class="side-meta">{t('rewind.unavailable')}</p></Show>
-      <Show when={data().coverage.incomplete || data().coverage.skipped}><p class="side-meta">{t('rewind.coverage')}</p></Show>
+      <Show when={data().coverage.unavailable}><p class="side-meta">{t('answerChanges.unsaved')}</p></Show>
+      <Show when={data().coverage.incomplete || data().coverage.skipped}><p class="side-meta">{t('answerChanges.partial')}</p></Show>
       <Show when={data().files.length} fallback={!data().coverage.unavailable && <p class="side-meta">{t('changes.empty')}</p>}>
         <ChangesPreview files={data().files} summary={(file) => <Show when={file.countsKnown !== false && !file.binary} fallback={<span class="change-counts">{t(file.binary ? 'changes.binary' : 'changes.countsUnknown')}</span>}><Delta change={file} /></Show>}>
           {(file) => <Patch id={props.id} message={props.message} file={file} />}
@@ -124,7 +124,9 @@ export function AnswerChanges(props: { conversationId: string; messageId: string
   return <Show when={visible()}>
     <details class="answer-changes disclosure" open={open()} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
-        <span class="answer-change-title">{metadata()?.total ? t('answerChanges.files', { n: metadata()!.total }) : t('answerChanges.title')}<Show when={totals()}>{(delta) => <Delta change={delta()} />}</Show></span>
+        <span class="answer-change-title">{metadata()?.total ? t('answerChanges.files', { n: metadata()!.total }) : t('answerChanges.title')}<Show when={totals()}>{(delta) => <Delta change={delta()} />}</Show><Show when={open()}><Icon name="fold" small /></Show></span>
+        {/* With no file to name, the closed card says why instead of standing as an empty heading. */}
+        <Show when={!open() && !metadata()?.files.length}><span class="answer-change-note">{error()?.text ?? t(metadata()?.coverage.unavailable ? 'answerChanges.unsaved' : 'answerChanges.partial')}</span></Show>
         <Show when={!open() && metadata()?.files.length}>
           <span class="answer-change-preview">
             <For each={metadata()!.files.slice(0, NAMED)}>{(file) => <span class="answer-change-row"><Icon name="file" small /><span>{file.path}</span>
