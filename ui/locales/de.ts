@@ -648,6 +648,7 @@ export const de: Messages = {
   'error.attachmentTooLarge': '{detail} konnte nicht angehängt werden: Alle Anhänge einer Nachricht dürfen zusammen höchstens 8 MB groß sein.',
   'error.attachmentRead': '{detail} konnte nicht gelesen werden. Wähle die Datei erneut aus.',
   'error.groupFileType': "Wähle eine JPEG-, PNG-, GIF-, WebP- oder Textdatei.",
+  'side.projectFolders': 'Projektordner',
   'side.addProject': 'Projektordner hinzufügen',
   'side.noAi': 'Keine KI verbunden',
   'side.connectMore': "Weitere KI verbinden",
@@ -688,8 +689,8 @@ export const de: Messages = {
   'side.hide': 'Seitenleiste ausblenden',
   'side.show': 'Seitenleiste einblenden',
   'side.resize': 'Breite der Seitenleiste ändern',
-  'side.projects': 'Projekte',
   'side.newIn': 'Neue Unterhaltung in {name}',
+  'side.actions': 'Aktionen für {name}',
   'side.noProjects': 'Noch keine Projekte',
   "side.commandSearch": "Suchen oder Befehl eingeben…",
   "side.messageSearch": "Nachrichten in Unterhaltungen suchen",
@@ -742,6 +743,7 @@ export const de: Messages = {
   'quota.unavailable': 'Die KI hat das aktuelle Limit nicht gemeldet. Prüfe deine Limits beim Anbieter.',
   'crumb.new': 'Neue Unterhaltung',
   'crumb.project': 'Projekte',
+  'crumb.allProjects': 'Alle Projekte',
   'empty.noAiButton': 'Verbinden',
   's1.pickUp': 'Dort weitermachen, wo du aufgehört hast',
   's1.terminal': 'Sitzungen aus dem Terminal',
@@ -3183,6 +3185,7 @@ export const de: Messages = {
   "menu.newHere": "Neue Unterhaltung in diesem Projekt",
   // Native speaker must translate (needs native review).
   "menu.openFolder": "Ordner öffnen",
+  "menu.openTerminal": "Terminal öffnen",
   // Native speaker must translate (needs native review).
   "menu.removeProject": "Aus Faber entfernen",
   // Native speaker must translate (needs native review).

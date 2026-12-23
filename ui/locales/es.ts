@@ -814,6 +814,7 @@ export const es: Messages = {
   'error.attachmentTooLarge': 'No se pudo adjuntar {detail}: el límite total es de 8 MB por mensaje.',
   'error.attachmentRead': 'No se pudo leer {detail}. Selecciona el archivo de nuevo.',
   'error.groupFileType': "Elige un archivo JPEG, PNG, GIF, WebP o de texto.",
+  'side.projectFolders': 'Carpetas de proyecto',
   'side.addProject': 'Añadir carpeta de proyecto',
   'side.noAi': 'Ninguna IA conectada',
   'side.connectMore': "Conectar otra IA",
@@ -854,8 +855,8 @@ export const es: Messages = {
   'side.hide': 'Ocultar la barra lateral',
   'side.show': 'Mostrar la barra lateral',
   'side.resize': 'Cambiar el ancho de la barra lateral',
-  'side.projects': 'Proyectos',
   'side.newIn': 'Conversación nueva en {name}',
+  'side.actions': 'Acciones de {name}',
   'side.noProjects': 'Aún no hay proyectos',
   "side.commandSearch": "Buscar o ejecutar un comando…",
   "side.messageSearch": "Buscar mensajes de las conversaciones",
@@ -908,6 +909,7 @@ export const es: Messages = {
   'quota.unavailable': 'La IA no ha informado del límite actual. Consulta tus límites con el proveedor.',
   'crumb.new': 'Conversación nueva',
   'crumb.project': 'Proyectos',
+  'crumb.allProjects': 'Todos los proyectos',
   'empty.noAiButton': 'Conectar',
   's1.pickUp': 'Seguir donde lo dejaste',
   's1.terminal': 'Sesiones de la terminal',
@@ -3183,6 +3185,7 @@ export const es: Messages = {
   "menu.newHere": "Conversación nueva en este proyecto",
   // Native speaker must translate (needs native review).
   "menu.openFolder": "Abrir carpeta",
+  "menu.openTerminal": "Abrir terminal",
   // Native speaker must translate (needs native review).
   "menu.removeProject": "Quitar de Faber",
   // Native speaker must translate (needs native review).

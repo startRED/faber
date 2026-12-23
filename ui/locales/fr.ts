@@ -648,6 +648,7 @@ export const fr: Messages = {
   'error.attachmentTooLarge': 'Impossible de joindre {detail} : les pièces jointes sont limitées à 8 Mo au total par message.',
   'error.attachmentRead': 'Impossible de lire {detail}. Sélectionnez à nouveau le fichier.',
   'error.groupFileType': "Choisissez un fichier JPEG, PNG, GIF, WebP ou texte.",
+  'side.projectFolders': 'Dossiers de projet',
   'side.addProject': 'Ajouter un dossier de projet',
   'side.noAi': 'Aucune IA connectée',
   'side.connectMore': "Connecter une autre IA",
@@ -688,8 +689,8 @@ export const fr: Messages = {
   'side.hide': 'Masquer la barre latérale',
   'side.show': 'Afficher la barre latérale',
   'side.resize': 'Changer la largeur de la barre latérale',
-  'side.projects': 'Projets',
   'side.newIn': 'Nouvelle conversation dans {name}',
+  'side.actions': 'Actions pour {name}',
   'side.noProjects': "Aucun projet pour l'instant",
   "side.commandSearch": "Rechercher ou lancer une commande…",
   "side.messageSearch": "Rechercher dans les conversations",
@@ -742,6 +743,7 @@ export const fr: Messages = {
   'quota.unavailable': 'L’IA n’a pas communiqué la limite actuelle. Consultez vos limites auprès du fournisseur.',
   'crumb.new': 'Nouvelle conversation',
   'crumb.project': 'Projets',
+  'crumb.allProjects': 'Tous les projets',
   'empty.noAiButton': 'Connecter',
   's1.pickUp': 'Reprendre où vous en étiez',
   's1.terminal': 'Sessions du terminal',
@@ -3183,6 +3185,7 @@ export const fr: Messages = {
   "menu.newHere": "Nouvelle conversation dans ce projet",
   // Native speaker must translate (needs native review).
   "menu.openFolder": "Ouvrir le dossier",
+  "menu.openTerminal": "Ouvrir le terminal",
   // Native speaker must translate (needs native review).
   "menu.removeProject": "Retirer de Faber",
   // Native speaker must translate (needs native review).

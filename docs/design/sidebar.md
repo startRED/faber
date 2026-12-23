@@ -36,6 +36,16 @@ remain usable from the keyboard in both areas.
 - The sidebar lists only the open area's items (R168): Chat lists the chats and no Projects block, not even an empty
   one; Projects lists the projects with their conversations and the add-folder control, and no chats. Rows keep their DOM
   when the list refreshes, so a refresh moves nothing the person is pointing at.
+- Both lists open with the same heading: what it lists ("Project folders", "Chat history", never the word of the area switch
+  above it again) and a + that always shows ("Add project folder" in Projects, "New group" in
+  Chat), however many items there are; the palette is a second way, never the only one (R627).
+- Whatever the right-click offers on a project, group or conversation, the ⋯ of its row offers too, from the same list (R627).
+  ⋯ sits left of the row's last button and shows on hover or focus; the project or group the person is in keeps ⋯ and + out,
+  in place of its count. A project's menu has New conversation, Open folder, Open terminal (its latest conversation's; absent
+  before the first one) and Remove. ⋯ leaves while the row asks "Delete?" or is being renamed
+  (`tests/ui/shell.check.ts`, `shell: with projects in the list` and `shell: a conversation row has a button`).
+- In Projects the earlier parts of the titlebar's breadcrumb are buttons: "Projects" goes to all projects, the project's name to
+  its home (R627). The first one's accessible name is "All projects", so it never shares a name with the area switch.
 - An empty Projects list keeps its quiet status and the existing add-folder control visible without hover. The
   duplicate folder-purpose sentence and illustration are hidden from layout and accessibility; Projects home owns
   that explanation (`tests/ui/shell.check.ts`, `shell: empty Projects keeps one explanation`).
