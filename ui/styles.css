@@ -3002,6 +3002,19 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 /* With no project open the same column is a short note: its button is as wide as its words. */
 .welcome-grid .w-main.empty { align-items: flex-start; }
 .home-heading { display: flex; align-items: center; gap: 12px; min-width: 0; height: 36px; }
+/* Boards 3-07 to 3-10 keep the field fully lit. Navigation comes back as soon as the person reaches for it. */
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  [data-base='sala'][data-ground='sala'] .shell[data-screen='chat.new'] {
+    & .home-heading { transition: opacity var(--dur-move) var(--ease); }
+    &:has(.composer :is(.model-menu:popover-open, .permission-chip .st-menu:not(.leaving), .mention-head)) {
+      & .home-heading { opacity: .42; }
+      @media (min-width: 900px) {
+        /* Keep even the small group labels legible on the sidebar's raised surfaces. */
+        &:not(.focus, .folded) > .side:not(:hover, :focus-within) { --ink-3: var(--ink-2); opacity: .78; }
+      }
+    }
+  }
+}
 .welcome-grid.project .home-heading { height: auto; min-height: 52px; }
 .home-heading > :is(svg, .peek) { flex: none; }
 .home-heading .peek { width: 62px; border: 0; color: var(--ink); }

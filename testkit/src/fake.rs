@@ -115,7 +115,17 @@ pub fn run(env: &Env, args: &[String], stdin: &mut dyn BufRead, stdout: &mut dyn
             writeln!(stdout, "Usage: claude [options] [prompt]\n\nOptions:\n  -p, --print   Print the response and exit")?;
             return Ok(0);
         }
-        return session(Dispatch::new(load(&env.recording)?, None, false, true), env.state_dir.as_deref(), false, stdin, stdout, stderr);
+        let mut entries = load(&env.recording)?;
+        // A second recording in the same file can belong exclusively to a new process with these launch arguments.
+        // A warm process still has to receive its recorded input before it can produce the answer.
+        if let Some(at) = entries.iter().position(|entry| entry.input && entry.msg["_faberStart"].is_object()) {
+            let next = entries.split_off(at);
+            let flags = next[0].msg["_faberStart"].as_object().unwrap();
+            if flags.iter().all(|(flag, value)| args.windows(2).any(|pair| &pair[0] == flag && value == &pair[1])) {
+                entries = next;
+            }
+        }
+        return session(Dispatch::new(entries, None, false, true), env.state_dir.as_deref(), false, stdin, stdout, stderr);
     }
     let setup: Setup = serde_json::from_str(&std::fs::read_to_string(&env.recording)?).map_err(io::Error::other)?;
     let state = env.state_dir.as_deref().ok_or_else(|| io::Error::other("Setup replay requires an isolated FABER_FAKE_STATE_DIR"))?;
@@ -498,6 +508,30 @@ mod tests {
         assert_eq!(code.unwrap(), 1);
         assert!(out.contains("\"status\":\"ERROR\""), "{out}");
         assert!(err.contains("gemini-9-nope"), "{err}");
+    }
+
+    #[test]
+    fn only_the_resumed_process_receiving_the_next_prompt_can_answer_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("two.jsonl");
+        let first = json!({"type":"user","message":{"content":"first"}});
+        let second = json!({"type":"user","message":{"content":"second"}});
+        let mut gated = second.clone();
+        gated["_faberStart"] = json!({"--model":"new","--resume":"original"});
+        let lines = [
+            json!({"dir":"in","msg":first}),
+            json!({"dir":"out","msg":{"text":"old answer"}}),
+            json!({"dir":"in","msg":gated}),
+            json!({"dir":"out","msg":{"text":"new answer"}}),
+        ];
+        std::fs::write(&file, lines.map(|line| line.to_string()).join("\n")).unwrap();
+        let output = |args: &[&str], input: &str| drive(file.clone(), None, args, input).1;
+        let args = ["--model", "new", "--resume", "original"];
+        assert!(!output(&["--model", "old"], &format!("{first}\n{second}")).contains("new answer"));
+        assert!(output(&["--model", "new", "--resume", "wrong"], &second.to_string()).is_empty());
+        assert!(output(&args, "").is_empty());
+        assert!(output(&args, &first.to_string()).is_empty());
+        assert!(output(&args, &second.to_string()).contains("new answer"));
     }
 
     #[test]

@@ -27,11 +27,96 @@ pub fn scenarios() -> Vec<Scenario> {
     vec![
         Scenario { name: "right-click opens Faber's short menus on a chat and a text field, and nothing anywhere else", run: right_click },
         Scenario { name: "composer redesign: model, access and completion menus", run: composer_menus },
+        Scenario { name: "composer redesign: sending immediately after a model change keeps both answers", run: send_after_change },
     ]
 }
 
-fn composer_menus(ctx: &mut Ctx) -> Result {
+fn send_after_change(ctx: &mut Ctx) -> Result {
+    use serde_json::{Value, json};
+    const NEXT: &str = "What about daylight?";
+    const MODEL: &str = "claude-sonnet-5-6";
     start_settings(ctx, "pt-BR")?;
+    let mut launch = claude_chat(ctx);
+    let original = std::fs::read_to_string(launch.recording.as_ref().unwrap()).map_err(|e| e.to_string())?;
+    let (input, output) = original.split_once('\n').ok_or("missing chat output")?;
+    let init: Value = serde_json::from_str(output.lines().next().ok_or("missing chat init")?).map_err(|e| e.to_string())?;
+    let session = init["msg"]["session_id"].as_str().ok_or("missing recorded session")?;
+    let mut next: Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    next["msg"]["_faberStart"] = json!({"--resume": session, "--model": MODEL});
+    next["msg"]["message"]["content"] = json!(NEXT);
+    let answer = output.replace("Sunlight", "Daylight").replace("claude-haiku-5-5", MODEL);
+    let recording = ctx.sb.data.join("switch.jsonl");
+    std::fs::write(&recording, format!("{}\n{next}\n{answer}", original.trim_end())).map_err(|e| e.to_string())?;
+    launch.recording = Some(recording);
+    let mut app = ctx.launch(launch)?;
+    let page = &mut app.page;
+    let chats = "window.__TAURI_INTERNALS__.invoke('state').then(s => s.conversations.filter(c => c.area === 'chat').map(c => c.id))";
+    super::select_model(page, "Claude Haiku")?;
+    ask(page, QUESTION)?;
+    page.wait_visible(&css("article.ai .actions"))?;
+    page.wait_visible(&css("article.ai .md").has_text("Sunlight"))?;
+    let first = page.eval(chats)?;
+    let id = first[0].as_str().ok_or("no saved chat")?;
+    same(first.clone(), json!([id]), "one initial chat")?;
+    super::select_model(page, "Claude Sonnet")?;
+    ask(page, NEXT)?;
+    page.wait_visible(&css("article.ai .md").has_text("Daylight"))?;
+    page.wait_count(&css("article.ai .actions"), 2)?;
+    same(page.eval(chats)?, first.clone(), "the same single chat after switching")?;
+    let file = ctx.sb.data.join("conversations").join(format!("{id}.json"));
+    super::eventually("the second answer to finish saving", Duration::from_secs(5), || {
+        std::fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .is_some_and(|saved| saved["messages"][3]["status"] == "done")
+    })?;
+    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+    let saved: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let messages = saved["messages"].as_array().ok_or("no saved messages")?;
+    same(messages.len(), 4, "two saved exchanges")?;
+    ensure(
+        messages[0]["text"] == QUESTION
+            && messages[1]["text"].as_str().is_some_and(|text| text.contains("Sunlight"))
+            && messages[2]["text"] == NEXT
+            && messages[3]["model"] == MODEL
+            && messages[3]["text"].as_str().is_some_and(|text| text.contains("Daylight"))
+            && saved["sessions"]["claude"] == session,
+        || "the saved chat did not keep both exchanges on the original session".into(),
+    )?;
+    ctx.shot(&mut app, "composer-change-model")?;
+    ctx.close(app.id)
+}
+
+fn composer_menus(ctx: &mut Ctx) -> Result {
+    // Reuse only this scenario's data directory. Each launch needs its own appearance and the /research completion.
+    let settings_path = ctx.sb.data.join("settings.json");
+    let set_look = |appearance: serde_json::Value| {
+        let settings = serde_json::json!({
+            "language": "pt-BR", "setup": "done", "appearance": appearance, "tutorialDone": true, "webSearch": "cached"
+        });
+        std::fs::write(&settings_path, settings.to_string()).map_err(|err| err.to_string())
+    };
+    // A light ground can be selected independently of the base theme.
+    for (appearance, ground) in
+        [(serde_json::json!({"base":"sala", "ground":"manha"}), "manha"), (serde_json::json!({"base":"alto"}), "alto")]
+    {
+        set_look(appearance)?;
+        let mut themed = ctx.launch(claude_chat(ctx))?;
+        composer_size(&mut themed.page, 1440, 900)?;
+        themed.page.wait_for("the requested ground to apply", &format!("document.documentElement.dataset.ground === '{ground}'"))?;
+        themed.page.click(&css(".composer .permission-chip button"))?;
+        wait_access(&mut themed.page)?;
+        same(
+            themed
+                .page
+                .eval("['.home-heading', '#main-sidebar'].every(s => getComputedStyle(document.querySelector(s)).opacity === '1')")?
+                .as_bool(),
+            Some(true),
+            "high contrast and a light ground preserve the home and navigation",
+        )?;
+        ctx.close(themed.id)?;
+    }
+    set_look(serde_json::json!({"base":"sala"}))?;
     // A project with one conversation: the home's recent list shows, and its "Open Projects" button is what the access menu
     // must not cover (board 1-03 has no list on a first home, so this scenario needs a project conversation).
     let folder = ctx.sb.data.join("demo");
@@ -58,12 +143,19 @@ fn composer_menus(ctx: &mut Ctx) -> Result {
 
     app.page.press_on(&field, "Control+m")?;
     app.page.wait_visible(&css(".model-auto-note"))?;
+    wait_home_menu(&mut app.page, ".conversation-model-menu")?;
     ctx.shot(&mut app, "composer-auto-1440")?;
     app.page.click(&css(".model-group.claude"))?;
     app.page.click(&css(".model-content .model-option").has_text("Claude Haiku"))?;
     app.page.click(&chip)?;
     app.page.wait_visible(&css(".model-content .seg-ctl"))?;
+    wait_home_menu(&mut app.page, ".conversation-model-menu")?;
     ctx.shot(&mut app, "composer-model-1440")?;
+    app.page.hover(&css("#main-sidebar .newchat"))?;
+    app.page.wait_for(
+        "reaching for navigation restores it with the model menu still open",
+        "document.querySelector('.model-menu:popover-open') && getComputedStyle(document.querySelector('#main-sidebar')).opacity === '1'",
+    )?;
     app.page.press("Escape")?;
     app.page.click(&css(".composer .permission-chip button"))?;
     wait_access(&mut app.page)?;
@@ -72,8 +164,19 @@ fn composer_menus(ctx: &mut Ctx) -> Result {
         "(() => { const m = document.querySelector('.composer .permission-chip .st-menu').getBoundingClientRect(); return !!document.elementFromPoint(m.left + 24, m.top + 24)?.closest('.st-menu'); })()",
     )?;
     same(on_top.as_bool(), Some(true), "the access menu is drawn over the home content beneath it")?;
+    wait_home_menu(&mut app.page, ".permission-chip .st-menu")?;
     ctx.shot(&mut app, "composer-access-1440")?;
     app.page.press("Escape")?;
+    app.page.wait_for(
+        "Escape restores the home and navigation",
+        "['.home-heading', '#main-sidebar'].every(s => getComputedStyle(document.querySelector(s)).opacity === '1')",
+    )?;
+    app.page.fill(&field, "/res")?;
+    app.page.wait_visible(&css(".mentions [role=option]").has_text("/research"))?;
+    wait_home_menu(&mut app.page, ".mentions")?;
+    ctx.shot(&mut app, "composer-slash-home-1440")?;
+    app.page.press("Escape")?;
+    app.page.fill(&field, "")?;
 
     app.page.click(&chip)?;
     app.page.click(&css(".model-vendors .model-group:first-child"))?;
@@ -102,6 +205,8 @@ fn composer_menus(ctx: &mut Ctx) -> Result {
     composer_size(&mut app.page, 720, 480)?;
     app.page.click(&chip)?;
     app.page.wait_visible(&css(".model-menu"))?;
+    app.page
+        .wait_for("the narrow model menu to finish opening", "getComputedStyle(document.querySelector('.model-menu')).opacity === '1'")?;
     app.page.wait_for(
         "the effort row to show whole at 720 px, with the chosen row above it",
         "(() => { const m = document.querySelector('.model-menu').getBoundingClientRect(), e = document.querySelector('.model-menu .model-efforts .seg-ctl').getBoundingClientRect(), row = document.querySelector('.model-content .model-option[aria-pressed=true]').getBoundingClientRect(), pin = document.querySelector('.model-menu .model-efforts').getBoundingClientRect(); return e.height > 0 && e.top >= m.top && e.bottom <= m.bottom && m.bottom <= innerHeight && row.top >= m.top && row.bottom <= pin.top + 0.5; })()",
@@ -109,9 +214,7 @@ fn composer_menus(ctx: &mut Ctx) -> Result {
     ctx.shot(&mut app, "composer-model-720")?;
     ctx.close(app.id)?;
 
-    let light_settings =
-        serde_json::json!({ "language": "pt-BR", "setup": "done", "appearance": { "base": "manha" }, "tutorialDone": true });
-    std::fs::write(ctx.sb.data.join("settings.json"), light_settings.to_string()).map_err(|err| err.to_string())?;
+    set_look(serde_json::json!({"base":"manha"}))?;
     let mut light = ctx.launch(claude_chat(ctx))?;
     composer_size(&mut light.page, 720, 480)?;
     light.page.wait_enabled(&chip)?;
@@ -128,6 +231,23 @@ fn composer_menus(ctx: &mut Ctx) -> Result {
     )?;
     ctx.shot(&mut light, "composer-access-light-720")?;
     ctx.close(light.id)
+}
+
+fn wait_home_menu(page: &mut Page, selector: &str) -> Result {
+    page.wait_for(
+        "the open menu and composer stay clear while the home recedes",
+        &format!(
+            r#"(() => {{
+                const opacity = s => Number(getComputedStyle(document.querySelector(s)).opacity);
+                const dim = matchMedia('(forced-colors: none) and (prefers-contrast: no-preference)').matches;
+                const sidebar = document.querySelector('#main-sidebar');
+                const idle = !sidebar.matches(':hover, :focus-within');
+                return opacity('{selector}') === 1 && opacity('.composer') === 1
+                    && opacity('.home-heading') === (dim ? .42 : 1)
+                    && opacity('#main-sidebar') === (dim && idle ? .78 : 1);
+            }})()"#
+        ),
+    )
 }
 
 fn wait_access(page: &mut Page) -> Result {

@@ -8,6 +8,8 @@ access chips sit beside it, and a round arrow sends. Send and Stop keep their ac
 a draft can still be queued beside Stop. An open conversation aligns the composer with the reading column and uses a
 reply placeholder. In a new Chat, the prompt is both the placeholder and the first idle hint. Quick suggestions sit
 immediately below the box.
+On the default Dark Room Chat home at normal contrast, model, access and slash menus dim the heading and, from
+900 px, the idle sidebar (78%, legible; boards 3-07 to 3-10 say 52%). Hover or focus restores it.
 File attachments use pills; images retain their preview and removal controls.
 A microphone before Send dictates into the draft ([voice.md](voice.md)).
 Esc in the box stops the reply like the Stop button, once no list or panel is open to close.
@@ -67,7 +69,7 @@ record both makers' recommendations, read 2026-11-11: [Anthropic tasks](https://
 The menu uses named groups and pressed buttons, native light dismissal, Escape with focus return, and arrow/Home/End
 navigation alongside ordinary Tab and Enter/Space. Folded models stay outside keyboard navigation. Effort stays inside
 the menu; the closed chip states both values.
-No motion, stored field, AI call or background process is added. The menu DOM exists only while open.
+The menu DOM exists only while open.
 Checks: `tests/ui/models.check.ts` (groups, folds, search, placement, keyboard, selection and locking), and
 `tests/ui/composer.check.ts` (the composer's single chip and unchanged warm/reset path).
 Screen scenarios choose models through this same chip and its menu buttons, including while account models load.
@@ -75,20 +77,20 @@ Screen scenarios choose models through this same chip and its menu buttons, incl
 The access chip sits beside the model chip and is this conversation's own access (board F08, R617); its levels, menu and
 confirmations are in [access.md](access.md). A choice appears
 immediately and returns to the saved value on refusal; the existing save notice explains the failure. The list leaves the
-page after its existing exit; no background process, polling or stored screen key is added.
+page after its existing exit.
 `tests/ui/composer.check.ts` covers the four levels and their lines in all five languages, the default footer, the Full
 access confirmation, a stored Accept edits, Ctrl Shift A, wrapping, unchanged composer position, selection and Escape focus;
 `tests/ui/shown-true.check.ts` covers the stop question and that only this conversation's level is saved.
 
 The attachment picker copies its selected files and immediately clears the native input. Removing a file and choosing
-the same one again therefore follows the ordinary attachment path in both areas, with no new UI or persistence rule
+the same one again therefore follows the ordinary attachment path in both areas
 (`tests/ui/composer.check.ts`: `composer: removing a picked file allows picking the same file again`).
 
 New attachments are limited to 8 MiB total per message, including inline text files and reads already in
 flight. The whole incoming selection is rejected before reading when it exceeds the bound. An unreadable file or
 an oversized selection reports a localized error naming the refused file and the limit beside the field, associated with the textarea and announced as
 an alert. Existing text and attachments remain available; choosing a valid file retries through the ordinary path.
-The existing image preview and individual removal controls are unchanged. `tests/ui/composer.check.ts` covers byte
+`tests/ui/composer.check.ts` covers byte
 limits, concurrent drops, read failures and retry.
 Sending also checks older restored drafts, keeps oversized files visible for explicit removal and preserves the text.
 The cap leaves headroom for the base64-encoded payload. `scripts/attachment-limits.test.mjs` checks the shared UI and engine budget.

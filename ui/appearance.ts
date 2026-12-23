@@ -44,6 +44,7 @@ export function applyLook(look: Look, target: HTMLElement = document.documentEle
     for (const [name, value] of Object.entries(look.vars)) target.style.setProperty(`--${name}`, value);
     target.style.colorScheme = look.scheme;
     target.dataset.base = look.appearance.base;
+    target.dataset.ground = Object.keys(look.appearance.colors ?? {}).length ? 'custom' : look.appearance.ground;
     target.dataset.motion = effectiveMotion(look.motion, reduced());
     target.dataset.ambient = on(look.effects.ambient);
     target.dataset.texture = on(look.effects.texture);
