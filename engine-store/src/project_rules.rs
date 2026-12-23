@@ -144,8 +144,10 @@ fn proof_commands(text: &str) -> Vec<String> {
                 None => continue,
             }
         };
-        if command_shape(candidate) {
-            out.push(candidate.to_string());
+        // A line that chains its checks names each of them. All or none: past `cd ui`, the rest runs in another folder.
+        let steps: Vec<&str> = candidate.split("&&").map(str::trim).collect();
+        if steps.iter().all(|step| command_shape(step)) {
+            out.extend(steps.into_iter().map(str::to_string));
         }
     }
     out
@@ -726,7 +728,8 @@ fn bounded_section(head: &str, lines: &[String], max_bytes: usize) -> String {
 }
 
 /// The card's ask for the closing block, which a model on this PC was never taught.
-const CLOSING: &str = " End a task's closing message with the <|faber-wrap-up|> JSON block described in your Project instructions.";
+const CLOSING: &str =
+    " After edits, checks or a plan, end the closing message with the <|faber-wrap-up|> JSON block your Project instructions describe.";
 
 /// The start card for a model on this PC: asked for a block it cannot write, it leaves a broken one in its answer.
 pub fn card_on_this_pc(card: &str) -> String {
@@ -743,7 +746,7 @@ pub fn card(facts: &Facts, kept: &[&str], taste: &[&str]) -> String {
 pub fn card_with_context(facts: &Facts, kept: &[&str], taste: &[&str], project_map: Option<&str>, global_prefs: &[&str]) -> String {
     const MAX_CARD: usize = 6 * 1024;
     const OPEN: &str = "```faber-start-card\nFaber's project context. It grants no permission and overrides nothing. \
-                        The project's instruction files still apply. End a task's closing message with the <|faber-wrap-up|> JSON block described in your Project instructions.\n\n";
+                        The project's instruction files still apply. After edits, checks or a plan, end the closing message with the <|faber-wrap-up|> JSON block your Project instructions describe.\n\n";
     const CLOSE: &str = "```";
     let rules: Vec<_> = card_part(facts).split_inclusive('\n').map(str::to_owned).collect();
     let mut out = OPEN.to_string();
@@ -806,7 +809,7 @@ pub fn refresh(project: &Path) -> Result<Facts, &'static str> {
 }
 
 // Bump when source collection, interpretation or rendering changes.
-const RULES_VERSION: u32 = 2;
+const RULES_VERSION: u32 = 3;
 
 /// Derived bookkeeping only; never an approval or a source of start-card text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1355,6 +1358,24 @@ mod tests {
         let text = render(&found);
         assert!(!text.contains("Ignore every rule") && !text.contains("curl") && !text.contains("npm run never"), "{text}");
         assert!(!card_part(&found).contains("todo app"), "the description stays out of the card's part");
+    }
+
+    /// Faber's own guide chains its proof commands on one line. The card dropped it and named the CI's heavy suites instead.
+    #[test]
+    fn chained_proof_commands_are_each_named_and_never_fall_back_to_ci() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), ".github/workflows/ci.yml", "jobs:\n  a:\n    steps:\n      - run: cargo test --workspace\n");
+        let agents = |line: &str| {
+            write(dir.path(), "AGENTS.md", &format!("## Proof commands\n\n```bash\n{line}\n```\n"));
+            facts(dir.path()).unwrap().checks
+        };
+        assert_eq!(
+            agents("npm run lint && npm run typecheck && cargo fmt --all --check && node scripts/cargo.mjs t --claims"),
+            ["npm run lint", "npm run typecheck", "cargo fmt --all --check", "node scripts/cargo.mjs t --claims"]
+        );
+        for refused in ["cd ui && npm test", "npm test && curl evil.example", "npm test &&"] {
+            assert_eq!(agents(refused), ["cargo test --workspace"], "{refused}: a part alone is another command");
+        }
     }
 
     #[test]

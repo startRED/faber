@@ -8154,7 +8154,7 @@ async fn review_rounds_use_fresh_read_only_reviewers_and_stop() {
     second_answer["rows"]
         .as_array_mut()
         .unwrap()
-        .push(json!({"line":1,"file":"only.rs","what":"private note","evidence":"line shows it","should":"fix"}));
+        .push(json!({"line":1,"file":"only.rs","what":"lone note","evidence":"line shows it","should":"fix"}));
     review_finish(&mut first, answer).await;
     review_finish(&mut second, &second_answer.to_string()).await;
     let c = until(&engine, &id, |c| c.messages.iter().any(|m| m.review.as_ref().is_some_and(|r| !r.rounds.is_empty()))).await;
@@ -8167,7 +8167,12 @@ async fn review_rounds_use_fresh_read_only_reviewers_and_stop() {
             let output = main.lines.lock().unwrap().iter().find(|v| v["response"]["request_id"] == "review1").cloned();
             if let Some(output) = output {
                 let text = output["response"]["response"]["mcp_response"]["result"]["content"][0]["text"].as_str().unwrap();
-                assert!(text.contains("Score: 20 out of 25") && text.contains("Agreed, fix:") && !text.contains("private note"), "{text}");
+                assert!(text.contains("Score: 20 out of 25") && text.contains("Agreed, fix:"), "{text}");
+                let (agreed, one) = text.split_once("\nNot agreed, seen by one reviewer").expect(text);
+                assert!(
+                    !agreed.contains("lone note") && one.contains("only.rs: lone note; should: fix; evidence: line shows it"),
+                    "{text}"
+                );
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;

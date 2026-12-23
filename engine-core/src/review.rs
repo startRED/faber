@@ -39,7 +39,7 @@ impl ReviewDepth {
 pub const TOOL: &str = "Review";
 pub const NAME: &str = "review";
 pub const CLAUDE_NAME: &str = "mcp__faber__review";
-const DESCRIPTION: &str = "Score your changes by independent review sized to risk (none on small low-risk changes, one reviewer on medium risk, two cross-maker reviewers on high risk). Fix only the problems the result lists as agreed; call it again after fixing and follow its last line (fix, put back, or stop).";
+const DESCRIPTION: &str = "Score your changes by independent review sized to risk (none on small low-risk changes, one reviewer on medium risk, two cross-maker reviewers on high risk). Fix the problems the result lists as agreed. Those only one reviewer saw can be wrong: read each against the code, fix the ones that hold and say why you leave the rest. Call it again after fixing agreed ones and follow its last line (fix, put back, or stop).";
 
 pub fn codex_tool() -> serde_json::Value {
     serde_json::json!({"type":"function", "name":NAME, "description":DESCRIPTION, "inputSchema":schema()})

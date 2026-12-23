@@ -323,10 +323,15 @@ fn agent_actions(ctx: &mut Ctx) -> Result {
             .ok_or_else(|| format!("no control {control:?} in: {said}"))
     };
 
+    // A flow that begins by opening its page needs none open before it.
+    let (fresh, _) = ask(json!({ "action": "steps", "steps": [
+        { "action": "open", "url": fixture.url("/agent") }, { "action": "assert", "text": "Long words of the page" }
+    ]}))?;
+    has(&fresh, "2. check \"Long words of the page\" is on the page - done")?;
     let (read, _) = ask(json!({ "url": fixture.url("/agent") }))?;
     let (add, name) = (number(&read, "button \"Add\"")?, number(&read, "textbox \"Name\"")?);
-    // A control whose words are the other's number: only a real number finds the right one.
-    has(&read, &format!("button \"{add}\""))?;
+    // A control whose words hold every number: only a real number finds the right one.
+    ensure(add < 10 && read.contains("button \"1 2 3 4 5 6 7 8 9\""), || format!("no control named by the numbers: {read}"))?;
     has(&ask(json!({ "action": "click", "ref": add }))?.0, "added 1")?;
     let (typed, _) = ask(json!({ "action": "type", "ref": name, "text": "Ana" }))?;
     has(&typed, "hello Ana")?;
@@ -389,7 +394,7 @@ fn agent_page(login: bool) -> String {
     let field = if login { "<input type=password aria-label=Password>" } else { "" };
     format!(
         "<!doctype html><meta charset=utf-8><title>Agent fixture</title><style>body{{margin:0;font:16px sans-serif}}button,label{{display:block;height:30px;margin:10px}}#map{{position:absolute;left:0;top:440px;width:400px;height:150px;background:#9cf}}</style>\
-         <button id=add>Add</button><button id=trap>1</button><label>Name <input id=name></label><button id=later>Later</button><button id=broken>Break</button><button id=popup>Popup</button>{field}\
+         <button id=add>Add</button><button id=trap>1 2 3 4 5 6 7 8 9</button><label>Name <input id=name></label><button id=later>Later</button><button id=broken>Break</button><button id=popup>Popup</button>{field}\
          <p id=out>Long words of the page</p><p id=hello></p><p id=late></p><div id=map></div>\
          <script>const say=(id,t)=>document.getElementById(id).textContent=t;let n=0,m=0,from=0;\
          add.onclick=()=>say('out','added '+ ++n);trap.onclick=()=>say('out','trapped');\

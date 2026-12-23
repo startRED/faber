@@ -2252,7 +2252,7 @@ impl Pane {
     async fn agent_send(self: &Arc<Self>, conversation: &str, tab: &str, request: &Request) -> Result<Page, String> {
         let tabs = self.tabs_of(conversation).await;
         let pane = agent_pane(self, conversation, tab, tabs.as_ref().and_then(|t| t.front.as_deref()));
-        if !matches!(request, Request::Open(_)) && !pane.holds(conversation, tab) {
+        if !request.opens() && !pane.holds(conversation, tab) {
             let url = tabs.as_ref().and_then(|tabs| tabs.get(tab).map(|t| t.url.clone())).filter(|u| !u.is_empty());
             let url = url.ok_or("no page of yours is open; open one with its address first")?;
             pane.clone().act_page(conversation.to_string(), Some(tab.to_string()), Request::Open(url), Some(pane.taken())).await?;

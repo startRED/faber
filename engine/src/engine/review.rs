@@ -122,12 +122,44 @@ pub(super) fn reviewers(own: Vendor, mut alternates: impl Iterator<Item = Vendor
     [(first, Role::Defects), (second, Role::Skeptic)]
 }
 
+/// A problem as the agent reads it, each of its words cut to `max` characters.
+fn told(r: &review::Row, max: usize) -> String {
+    let cut = |text: &str| match text.char_indices().nth(max) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_string(),
+    };
+    let at = r.at.map(|n| format!(":{n}")).unwrap_or_default();
+    format!("line {}, {}{at}: {}; should: {}; evidence: {}", r.line, r.file, cut(&r.what), cut(&r.should), cut(&r.evidence))
+}
+
+/// How much the agent reads of each part of a problem only one reviewer saw; a round keeps few of them (`review::score`).
+const TOLD_NOTE: usize = 300;
+
+/// What the reviewers did not agree on, for the agent to judge: two reviewers seldom word one problem alike, and until
+/// 2026-12-23 the agent heard only how many there were. Of 19 such notes on one change, the two reviewers had named the same
+/// three lines as unsafe, and it was told to stop. The gravest first; one without evidence is only counted.
+fn notes_text(notes: &[review::Finding]) -> String {
+    let mut shown: Vec<_> = notes.iter().filter(|f| !f.row.evidence.is_empty()).collect();
+    shown.sort_by_key(|f| (!f.row.blocks(), f.row.severity.clone().unwrap_or_else(|| "P2".into())));
+    let mut text = String::new();
+    if !shown.is_empty() {
+        text.push_str("\nNot agreed, seen by one reviewer: judge each against the code, fix the ones that hold.");
+        for f in &shown {
+            text.push_str(&format!("\n- {}", told(&f.row, TOLD_NOTE)));
+        }
+    }
+    if notes.len() > shown.len() {
+        text.push_str(&format!("\nNotes without evidence: {}", notes.len() - shown.len()));
+    }
+    text
+}
+
 fn instruction(next: Next) -> String {
     match next {
         Next::Fix => "Next: fix the rows marked Agreed, fix, then call review again".into(),
         Next::Revert => "Next: the last round made it worse; put back your edits since the previous review, then stop".into(),
         Next::Stop(reason) => format!(
-            "Next: stop ({})",
+            "Next: stop reviewing ({})",
             match reason {
                 Reason::Target => "target",
                 Reason::NoAgreed => "no agreed problems",
@@ -359,19 +391,9 @@ impl Core {
             round.total, round.lines[0], round.lines[1], round.lines[2], round.lines[3], round.lines[4]
         );
         for f in &round.agreed {
-            let r = &f.row;
-            text.push_str(&format!(
-                "\n{}: line {}, {}{}: {}; should: {}; evidence: {}",
-                if r.blocks() { "Agreed, fix" } else { "Agreed, optional" },
-                r.line,
-                r.file,
-                r.at.map(|n| format!(":{n}")).unwrap_or_default(),
-                r.what,
-                r.should,
-                r.evidence
-            ));
+            text.push_str(&format!("\n{}: {}", if f.row.blocks() { "Agreed, fix" } else { "Agreed, optional" }, told(&f.row, usize::MAX)));
         }
-        text.push_str(&format!("\nNotes seen by one reviewer or without evidence: {}", round.notes.len()));
+        text.push_str(&notes_text(&round.notes));
         if round.reviewers.len() == 1 {
             text.push_str("\nOnly one reviewer answered: its findings with evidence count as agreed.");
         }

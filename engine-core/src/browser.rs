@@ -151,6 +151,17 @@ pub enum Request {
     },
 }
 
+impl Request {
+    /// Whether it starts by opening a page, so it needs none of the agent's open before it: an open, or a flow that begins with one.
+    pub fn opens(&self) -> bool {
+        match self {
+            Request::Open(_) => true,
+            Request::Steps(steps) => matches!(steps.first(), Some(Step::Act(first)) if first.opens()),
+            _ => false,
+        }
+    }
+}
+
 /// What a picture shows.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shot {
@@ -1251,6 +1262,9 @@ mod tests {
         let Ok(Request::Steps(steps)) = checked_request(&flow) else { panic!("{:?}", checked_request(&flow)) };
         assert_eq!(steps.len(), 5);
         let labels: Vec<String> = steps.iter().map(Step::label).collect();
+        let opens = |steps: Value| checked_request(&json!({ "action": "steps", "steps": steps })).unwrap().opens();
+        assert!(opens(json!([{ "action": "open", "url": "http://localhost:5173" }, { "action": "click", "target": "Add" }])));
+        assert!(!opens(json!([{ "action": "click", "target": "Add" }, { "action": "open", "url": "http://localhost:5173" }])));
         assert_eq!(labels[0], "open shop.example");
         assert_eq!(labels[1], "type into [3] and press Enter", "what is typed is not in the log");
         assert_eq!(labels[3], "wait up to 5s for \"Thanks\"");

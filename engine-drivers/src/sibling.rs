@@ -25,7 +25,7 @@ pub const MAX_READ: usize = 4000;
 /// The default and maximum number of conversations returned by one list call.
 pub const LIST_PAGE_SIZE: usize = 12;
 
-const DESCRIPTION: &str = "Project conversations: start, read, headers, steps, command_results, workspace, list, ask, stop, resume, wait, archive, context, compact or clear. Start only independent substantial work; teams require the person's request. Stop or resume only your children; resume rather than restart, and read and verify before archiving. Wait when independent work ends, then end your turn; never poll. Compact after a phase or 60%, never mid-step; clear after two failed attempts or for unrelated work. Both end this turn; next carries the handoff word for word.";
+const DESCRIPTION: &str = "Project conversations: start, read, headers, steps, command_results, workspace, list, ask, stop, resume, wait, archive, context, compact or clear. Start one only for independent, substantial work: a small change is faster done here. Stop or resume only your children; resume rather than restart, and read and verify before archiving. Wait when independent work ends, then end your turn; never poll. Compact after a phase or 60%, never mid-step; clear after two failed attempts or for unrelated work. Both end this turn; next carries the handoff word for word.";
 
 fn schema() -> Value {
     json!({

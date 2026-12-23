@@ -226,6 +226,11 @@ pub fn full_access_deny(var: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
         .collect()
 }
 
+/// Native tools whose promise Faber does not keep, so the session is not offered them: it closes an idle session (its timer
+/// for `ScheduleWakeup` dies with it, unsaid), and no screen draws the findings `ReportFindings` says replace the text.
+/// Without them the agent ends its turn and is woken, or writes its findings.
+const UNKEPT_TOOLS: [&str; 2] = ["ScheduleWakeup", "ReportFindings"];
+
 /// The deny rules the web setting adds (R140): Off drops both web tools; Cached has no equivalent in Claude Code, so it keeps
 /// searching and stops fetching pages.
 fn web_deny(web: WebSearch) -> Vec<String> {
@@ -426,7 +431,7 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
             }
         }
         let web = web_deny(launch.tuning.web);
-        let mut catalog_deny = Vec::new();
+        let mut catalog_deny: Vec<String> = UNKEPT_TOOLS.map(String::from).to_vec();
         if launch.permissions != Permissions::Isolated
             && let Some(root) = tools.tools_root()
         {
@@ -462,7 +467,8 @@ pub fn claude_args(launch: &ClaudeLaunch) -> Vec<String> {
                 // keeps its lean tools/MCP setup, with the same host policy and sandbox as Projects.
                 args.extend(["--setting-sources".into(), if local { "" } else { "user" }.into()]);
                 args.extend(["--permission-mode".into(), "bypassPermissions".into()]);
-                settings["permissions"] = json!({ "blockReadsOutsideWorkingDirectories": true, "deny": tool_deny(&env),
+                let denied: Vec<String> = tool_deny(&env).into_iter().chain(UNKEPT_TOOLS.map(String::from)).collect();
+                settings["permissions"] = json!({ "blockReadsOutsideWorkingDirectories": true, "deny": denied,
                     "ask": ["Read(//**)", "Edit(//**)", "Bash", "PowerShell", "*"] });
                 settings["sandbox"] = json!({ "autoAllowBashIfSandboxed": false });
                 settings["env"] = crate::permissions::child_env(std::path::Path::new("."));

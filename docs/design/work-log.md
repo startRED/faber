@@ -104,7 +104,7 @@ Review rounds reuse the subagent row, under "Review of the work" and one line on
 for mistakes and score them. A round reads "Review 1 · Score 15 of 25 · 2 confirmed problems to fix"; its reviewers sit
 under it as "Reviewer 1", "Reviewer 2", with what each looks for and what it found. Opening a round shows the five questions
 as words with a bar each ("Does it work without mistakes?"), the approval mark (21 of 25), the confirmed problems with
-where, how it should be and the evidence, and the folded doubts of a single reviewer. A reviewer's machine answer (JSON) is
+where, how it should be and the evidence, and the folded doubts of a single reviewer. The agent reads those doubts too and judges them (R626). A reviewer's machine answer (JSON) is
 drawn the same way, never as code. The reply keeps a quiet final score and stop reason. The
 round details exist in the page only while their view is open. No timer or new process is added by the screen.
 

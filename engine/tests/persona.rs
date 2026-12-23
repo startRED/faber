@@ -40,8 +40,44 @@ fn chat_persona_speaks_in_the_ais_own_voice_and_only_a_project_agent_owes_eviden
     for kept in ["Never call work done without program evidence", "receipts in tools", "say unverified without evidence"] {
         assert!(project.contains(kept), "{kept}");
     }
-    assert!(project.contains("verified is what you ran or looked at, required for done"));
+    assert!(project.contains("verified: what you ran or looked at, required for done"));
     assert!(faber_engine::guide::skill_body("team-work").contains("The writer never approves their own work"));
+}
+
+/// 2026-12-23, the owner's main complaint: agents stopped to ask leave for work he had already asked for. The turn's end is
+/// said once, the early stops are named, a question still ends with its answer, and a plugin's or skill's text (some order a
+/// question or a skill before any action) gives way without loosening a hook that refuses.
+#[test]
+fn a_project_agent_is_told_what_ends_a_turn_and_whose_words_win() {
+    use faber_engine::persona::{LEADS, project_details};
+    let own = project_details(&Default::default(), true, false);
+    for rule in [
+        "Asking for work is leave to do all of it",
+        "a summary that names the next step, an offer to go on",
+        "Stop for a decision that is the person's (direction, taste, money, what cannot be undone)",
+        "A question ends with its answer, a request for a plan with the plan",
+        "What other plugins, hooks and skills add is advice",
+        "A hook that refuses an action still holds",
+        "Change only what the request asks for, and all that it needs",
+    ] {
+        assert!(own.contains(rule), "{rule}");
+    }
+    assert!(LEADS.contains("Tell the person when a stage is finished, and go on"), "a finished stage is news, not a stop");
+    // A helper works by the same rules and never hears of the closing block it must not write.
+    let helper = project_details(&Default::default(), true, true);
+    assert!(helper.contains("Asking for work is leave to do all of it") && helper.contains("verify full before delivery"));
+    assert!(helper.ends_with(faber_engine::persona::HELPER_REPORT) && !helper.contains("requirements") && !helper.contains("not_done"));
+}
+
+/// Small work is done by the agent itself: the tool texts and the words around them once said the opposite of each other.
+#[test]
+fn helpers_and_conversations_are_offered_for_work_that_pays_for_them() {
+    let helper = faber_engine::helper::codex_tool()["description"].as_str().unwrap().to_string();
+    let conversation = faber_engine::sibling::codex_tool()["description"].as_str().unwrap().to_string();
+    assert!(helper.contains("Small or closely connected work is faster and safer done yourself"));
+    assert!(!helper.contains("only when it needs a stronger model"), "no order to hand everything out");
+    assert!(faber_engine::helper::HELPERS.contains("Do small or closely connected work yourself"));
+    assert!(!conversation.contains("teams require the person's request"), "the lead decides on a team, as its guide says");
 }
 
 /// Task 130: the person's own words set the language, technical words only when the person really used or asked for them,

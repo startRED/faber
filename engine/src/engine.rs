@@ -757,6 +757,8 @@ struct Core {
     /// Conversations compacted since their last message went out: the next one carries the person's own words again
     /// (`compact::Core::goal_pin`). Kept in memory only; a restart forgets it, as it forgets the live session.
     repins: HashSet<String>,
+    /// Notes over their target that an agent was already asked to fold, by the hash of their text (`ended.rs`).
+    folds_asked: HashSet<String>,
     /// Which conversation branched from which (`versions.rs`), read at the first look.
     links: Option<Vec<(String, String)>>,
     /// The Keep going turn at which Faber last compacted a conversation by itself, so a compaction that failed is not
@@ -1078,6 +1080,7 @@ impl Engine {
                     pending: HashMap::new(),
                     next_sid: 0,
                     creative_runs: Default::default(),
+                    folds_asked: Default::default(),
                     tick: 0,
                     codex: HashMap::new(),
                     codex_prepared: HashMap::new(),

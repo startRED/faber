@@ -119,18 +119,37 @@ fn conclusion_wake_left(c: &Conversation) -> bool {
 const CONCLUDE: &str = "Faber sends this, not the person: your last turn ended without concluding the task. Check what really got done, then end your closing message with the <|faber-wrap-up|> JSON block and the outcome: done only if the whole request is finished and you verified it, blocked if you cannot go on, needs_you if the next \
 move is the person's. Say what is not done or not verified. Write your closing message to the person before that block.";
 
-fn closing_input(base: &str, memory: &crate::project::memory::MemoryList) -> String {
-    let files: Vec<_> = memory
+/// One text of a note: its hash, or its path and size when it is too large for Faber to have read.
+fn fold_key(file: &crate::project::memory::MemoryFile) -> String {
+    if file.revision.is_empty() { format!("{} {:?}", file.path, file.over_limit) } else { file.revision.clone() }
+}
+
+/// The notes over their target, without those already asked about with this same text: an agent that found nothing to
+/// merge was asked again, one whole turn each time, at the end of every conversation.
+fn to_fold<'a>(
+    memory: &'a crate::project::memory::MemoryList,
+    asked: &std::collections::HashSet<String>,
+) -> Vec<&'a crate::project::memory::MemoryFile> {
+    memory
         .files
         .iter()
-        .filter(|file| file.over_limit.is_some() && !file.path.starts_with(".faber/notes/"))
-        .map(|file| file.path.escape_debug().to_string())
+        .filter(|file| file.over_limit.is_some() && !file.path.starts_with(".faber/notes/") && !asked.contains(&fold_key(file)))
+        .collect()
+}
+
+fn closing_input(base: &str, files: &[&crate::project::memory::MemoryFile]) -> String {
+    let files: Vec<_> = files
+        .iter()
+        .filter_map(|file| {
+            let (size, target) = file.over_limit?;
+            Some(format!("{} ({:.1} KB, target {} KB)", file.path.escape_debug(), size as f64 / 1024.0, target / 1024))
+        })
         .collect();
     if files.is_empty() {
         return base.to_string();
     }
     format!(
-        "{base}\nFold {}: merge duplicates and drop what a later line overrides; keep decisions the person kept and move other overridden decisions to .faber/decisions-old.md. If the target cannot be reached without losing a live item, drop nothing.",
+        "{base}\nFold {}: merge duplicates and drop what a later line overrides; keep decisions the person kept and move other overridden decisions to .faber/decisions-old.md. The target is a wish, a live item is not: with nothing left to merge, drop nothing and leave the file as it is.",
         files.join(", ")
     )
 }
@@ -238,7 +257,8 @@ impl Core {
         } else {
             "Faber sends this, not the person: before closing, tidy the project notes, then end your closing message with the <|faber-wrap-up|> block restating the task's outcome and verification."
         };
-        let mut text = memory.as_ref().map_or_else(|| base.into(), |memory| closing_input(base, memory));
+        let files = memory.as_ref().map(|memory| to_fold(memory, &self.folds_asked)).unwrap_or_default();
+        let mut text = closing_input(base, &files);
         let fold = text != base;
         let refused = c.messages.last().and_then(|m| m.conclusion_error.as_deref()).filter(|_| asks);
         if let Some(error) = refused {
@@ -249,6 +269,7 @@ impl Core {
         if !conclude && !fold && refused.is_none() {
             return;
         }
+        self.folds_asked.extend(files.iter().map(|file| fold_key(file)));
         let reply = self.convs.get_mut(conv).unwrap().messages.last_mut().unwrap();
         reply.conclusion_requested = true;
         if fold {
@@ -552,16 +573,22 @@ mod tests {
         std::fs::write(dir.path().join(".faber/notes/big.md"), "y".repeat(13 * 1024)).unwrap();
         std::fs::write(&file, "x".repeat(8192)).unwrap();
         let list = crate::project::memory::list_faber(dir.path()).unwrap();
-        assert_eq!(closing_input("close", &list), "close");
+        let mut asked = std::collections::HashSet::new();
+        assert_eq!(closing_input("close", &to_fold(&list, &asked)), "close");
         std::fs::write(&file, "x".repeat(8193)).unwrap();
         let list = crate::project::memory::list_faber(dir.path()).unwrap();
-        let input = closing_input("close", &list);
-        assert!(input.contains(".faber/decisions.md"));
+        let input = closing_input("close", &to_fold(&list, &asked));
+        assert!(input.contains(".faber/decisions.md (8.0 KB, target 8 KB)"), "the target it must reach is said: {input}");
         assert!(!input.contains(".faber/lessons.md"));
         assert!(input.contains("drop nothing"));
         let mut list = list;
         list.files.iter_mut().find(|file| file.over_limit.is_some()).unwrap().path = ".faber/tasks/line\nbreak.md".into();
-        assert_eq!(closing_input("close", &list).lines().count(), 2, "a filename cannot add an instruction line");
+        assert_eq!(closing_input("close", &to_fold(&list, &asked)).lines().count(), 2, "a filename cannot add an instruction line");
+        asked.extend(list.files.iter().map(fold_key));
+        assert!(to_fold(&list, &asked).is_empty(), "the same text is not asked about again");
+        std::fs::write(&file, "x".repeat(8194)).unwrap();
+        let list = crate::project::memory::list_faber(dir.path()).unwrap();
+        assert_eq!(to_fold(&list, &asked).len(), 1, "changed notes are asked about");
     }
 
     #[tokio::test]

@@ -555,9 +555,71 @@ fn command_lines(command: &str) -> Vec<&str> {
     out
 }
 
+/// A path whose variable the same command set to plain text (`T=/f/tmp && cat > $T/x.rs`), with that text in its place. `None`
+/// when that is not certain, and then the write counts as an edit. Certain is one shape: the command opens with the assignment,
+/// as a statement of its own, of a plain path, and from there on only reads the variable.
+fn with_variable(path: &str, lines: &str, powershell: bool) -> Option<String> {
+    let in_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    // PowerShell reads a name in any case.
+    let cased = |text: &str| if powershell { text.to_ascii_lowercase() } else { text.to_string() };
+    let rest = path.strip_prefix('$')?;
+    let (name, rest) = match rest.strip_prefix('{') {
+        Some(braced) => braced.split_once('}')?,
+        None => rest.split_at(rest.find(|c| !in_name(c)).unwrap_or(rest.len())),
+    };
+    if name.is_empty() || !name.chars().all(in_name) {
+        return None;
+    }
+    let name = cased(name);
+    let text = lines.trim_start();
+    let text = if powershell { text.strip_prefix('$')? } else { text.strip_prefix("export ").unwrap_or(text) };
+    let (set, text) = text.split_at_checked(name.len())?;
+    if cased(set) != name {
+        return None;
+    }
+    let text = if powershell { text.trim_start().strip_prefix('=')?.trim_start() } else { text.strip_prefix('=')? };
+    let (value, after) = match text.chars().next()? {
+        quote @ ('"' | '\'') => text[1..].split_once(quote)?,
+        _ if powershell => return None,
+        _ => text.split_at(text.find(|c: char| c.is_whitespace() || c == ';' || c == '\\')?),
+    };
+    let after = cased(after.trim_start());
+    if !after.starts_with(';') && !after.starts_with("&&") {
+        return None;
+    }
+    // A parameter of the same name holds another value inside its function.
+    if powershell && (after.contains("function") || after.contains("param")) {
+        return None;
+    }
+    for (at, _) in after.match_indices(name.as_str()) {
+        let (before, next) = (&after[..at], &after[at + name.len()..]);
+        if before.ends_with(in_name) || next.starts_with(in_name) {
+            continue;
+        }
+        let before = before.strip_suffix('{').unwrap_or(before).strip_suffix('$')?;
+        // Quoted or escaped, `$T` is the text itself. PowerShell also sets a variable by `$t = …`, `$t, $u = …` or `$t in …`.
+        let next = next.strip_prefix('}').unwrap_or(next);
+        let sets = |next: &str| {
+            let next = next.trim_start_matches([')', ' ']);
+            next.starts_with(['=', '+', '*', '/', '%', '?', ',']) || (next.starts_with('-') && !next[1..].starts_with(char::is_alphabetic))
+        };
+        let read = |next: &str| next.is_empty() || (next.starts_with([';', '|', ')', '-']) && !sets(next));
+        if before.ends_with(['\'', '\\', '`']) || (powershell && !next.starts_with(['/', '\\', '"']) && !read(next.trim_start())) {
+            return None;
+        }
+    }
+    let path = format!("{value}{rest}").replace('\\', "/");
+    let mut parts = path.split('/');
+    let first = parts.next()?;
+    let drive = first.len() == 2 && first.starts_with(|c: char| c.is_ascii_alphabetic()) && first.ends_with(':');
+    let plain = |part: &str| !part.is_empty() && !part.ends_with('.') && part.chars().all(|c| c.is_alphanumeric() || "._-".contains(c));
+    // PowerShell reads a leading slash from the drive it is on, which may be the project's.
+    ((drive || (first.is_empty() && !powershell) || plain(first)) && parts.all(plain)).then_some(path)
+}
+
 /// Source files a shell command wrote in the project: the target of `>` or `>>` (`cat > form.js <<'EOF'`), of `tee`,
 /// `sed -i`, `cp` or `mv`. Agents edit this way too, and an edit Faber does not see would skip the proof. A scratch file
-/// outside the project (`/tmp/x.js`) is not an edit.
+/// outside the project (`/tmp/x.js`, or `$T/x.js` after `T=/tmp`) is not an edit.
 fn written(tool: &ToolUse, root: &str) -> Vec<String> {
     let Some(command) = script(tool) else { return vec![] };
     let lines = command_lines(&command).join(" ; ");
@@ -628,12 +690,20 @@ fn written(tool: &ToolUse, root: &str) -> Vec<String> {
         words.split(|w| matches!(*w, "&&" | ";" | "|" | "||")).for_each(record_run);
     }
     let root = root.replace('\\', "/").trim_end_matches('/').to_lowercase();
-    let inside = |p: &String| {
-        let p = p.replace('\\', "/").to_lowercase();
+    let source_inside = |p: &String| {
+        let p = with_variable(p, &lines, powershell).unwrap_or_else(|| p.clone());
+        if !crate::nudge::is_source(&p) {
+            return false;
+        }
+        let mut p = p.replace('\\', "/").to_lowercase();
+        // Git Bash writes `C:/w` as `/c/w`.
+        if root.get(1..2) == Some(":") && p.starts_with('/') && p.get(2..3) == Some("/") {
+            p = format!("{}:{}", &p[1..2], &p[2..]);
+        }
         let absolute = p.starts_with('/') || p.get(1..2) == Some(":");
         !absolute || (!root.is_empty() && p.starts_with(&format!("{root}/")))
     };
-    out.retain(|p| crate::nudge::is_source(p) && inside(p));
+    out.retain(source_inside);
     out
 }
 
@@ -1391,6 +1461,82 @@ false",
         let c = conversation(vec![bash("cp /tmp/new.js form.js && npm test", true)]);
         let a = assess(&c, &summary(&[("blue", "npm test")]), "/w").unwrap();
         assert_eq!(a.requirements, vec![true], "the call that wrote and tested proves its own edit");
+    }
+
+    /// An analysis that kept notes in `$T/persona.rs`, with `T` outside the project, had its conclusion refused as unproven.
+    #[test]
+    fn a_scratch_file_named_through_a_variable_is_no_edit_and_an_unknown_one_still_is() {
+        let writes = |command: &str, root: &str| written(&bash(command, true), root);
+        for scratch in [
+            "T=/f/tmp && cat > $T/a.rs",
+            "export T=\"/f/tmp\"; sed -n 1p b.rs > ${T}/a.rs",
+            "T='F:\\tmp'\ncp b.rs \"$T/a.rs\"",
+            "T=/f/tmp; mkdir -p $T && cp b.rs ${T}/a.rs && node $T/a.rs",
+        ] {
+            assert!(writes(scratch, "C:\\w").is_empty(), "{scratch}");
+        }
+        for edit in [
+            "cat > $T/a.rs",
+            "T=src && cat > $T/a.rs",
+            "T=/c/w && cat > $T/a.rs",
+            "T=C:/w/src && cat > $T/a.rs",
+            "T=/f/tmp; T=/c/w; cat > $T/a.rs",
+            "T=/f/tmp; T+=/x; cat > $T/a.rs",
+            "T=/f/tmp; for T in src lib; do cat > $T/a.rs; done",
+            "T=/f/tmp; read T; cat > $T/a.rs",
+            "T=$(pwd) && cat > $T/a.rs",
+            "T=\"/c/my w\" && cat > $T/a.rs",
+            "T=/f/../c/w && cat > $T/a.rs",
+            "T=/c/w;cat > $T/a.rs",
+            "T=/f/tmp;T=/c/w;cat > $T/a.rs",
+            "T=/f/tmp; read -r T; cat > $T/a.rs",
+            "T=/f/tmp; printf -v T /c/w; cat > $T/a.rs",
+            "cat > $T/a.rs; T=/f/tmp",
+            "T=~/w && cat > $T/a.rs",
+            "T=/f/tmp; true;T=/c/w; cat > $T/a.rs",
+            "T=/f/tmp; export \"T=/c/w\"; cat > $T/a.rs",
+            "T=/f/tmp true; cat > $T/a.rs",
+            "(T=/f/tmp); cat > $T/a.rs",
+            "T=/f/tmp; cat > '$T/a.rs'",
+            "T=\"C:\\\\w\"; cat > $T/a.rs",
+            "T=/c//w; cat > $T/a.rs",
+            "T=C:w; cat > $T/a.rs",
+            "T='é' cat > $T/a.rs",
+            "T='; cat > $T/a.rs",
+            "t=/f/tmp; cat > $T/a.rs",
+        ] {
+            assert_eq!(writes(edit, "C:\\w"), ["$T/a.rs"], "{edit}");
+        }
+        for edit in [
+            "T=/c/w && cat > \"$T\"/src/a.rs",
+            "T=/f/tmp && cat > $T/../w/a.rs",
+            "B=/c; N=w; cat > $B/$N/src/a.rs",
+            "T=/f/tmp && cat > ${T%tmp}/a.rs",
+        ] {
+            assert_eq!(writes(edit, "C:\\w").len(), 1, "{edit}");
+        }
+        assert_eq!(writes("T=/c/w/a.rs; cat > $T", "C:\\w"), ["$T"], "the whole path is in the variable");
+        assert_eq!(writes("F=src/form.js && sed -i s/a/b/ $F", "C:\\w"), ["$F"]);
+        let powershell = |command: &str| written(&tool("PowerShell", serde_json::json!({ "command": command }), true), "C:\\w");
+        for scratch in ["$t = 'F:\\tmp'; Set-Content $T/a.rs x", "$t='F:\\tmp'\nNew-Item $t -ItemType Directory\nSet-Content $t\\a.rs x"] {
+            assert!(powershell(scratch).is_empty(), "{scratch}");
+        }
+        for edit in [
+            "$t = 'F:\\tmp'; $t='C:\\w'; Set-Content $t/a.rs x",
+            "$t = 'F:\\tmp'; $T = 'C:\\w'; Set-Content $t/a.rs x",
+            "$t = 'C:' + '/w'; Set-Content $t/a.rs x",
+            "$t = 'F:\\tmp'; foreach ($t in 'C:\\w') { 'x' > $t/a.rs }",
+            "T=/f/tmp; Set-Content $T/a.rs x",
+            "$t = '\\w\\src'; Set-Content $t\\a.rs x",
+            "$p = 'C:\\w\\a.js'; (Get-Content $p) -replace 'a', 'b' | Set-Content $p",
+            "$t = 'F:\\tmp'; ($t) = 'C:\\w'; 'x' > $t/a.rs",
+            "$t = 'F:\\tmp'; function Save($t) { 'x' > $t/a.rs }; Save 'C:\\w'",
+            "$t = 'F:\\tmp'; & { param($t) 'x' > $t/a.rs } 'C:\\w'",
+        ] {
+            assert_eq!(powershell(edit).len(), 1, "{edit}");
+        }
+        assert_eq!(writes("cat > /c/w/a.rs", "C:\\w"), ["/c/w/a.rs"], "Git Bash's own spelling of the project");
+        assert!(writes("cat > /c/other/a.rs", "C:\\w").is_empty());
     }
 
     /// From the other AI's review: a proof that only names a command, masks its failure, or ran before the last write

@@ -99,7 +99,7 @@ Usage profiles describe `use_when` and `not_when`; text is hardened against inje
 the project's manifest dependencies and fixed marker files (`project.godot`, `pubspec.yaml`, `schema.prisma`,
 `wrangler.toml`...), never words in the request.
 The model chooses catalog skills (R601). Projects receive a frozen, domain-grouped index capped at 6,000 bytes (about
-1,500 tokens), ordered by pins, active stack and job diversity; it is the same for every request of a project, so prompt
+1,500 tokens), ordered by pins, active stack and job diversity, game design outside games and lines with no stated use last; a last line counts the rest; it is the same for every request of a project, so prompt
 caches stay warm, and compaction re-arms it where it went in input. Its header tells the model to choose by each line's
 use and not parts and that a question about these tools is answered from the index without loading any. Codex and
 Antigravity read skill files on demand; Chat keeps bounded verified inline instructions without external file reads.
