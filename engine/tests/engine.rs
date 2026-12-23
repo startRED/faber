@@ -8092,7 +8092,8 @@ fn faber_acts_wire_shape_and_unicode_limit() {
 
 #[tokio::test]
 async fn large_tool_input_survives_branch_and_deletion() {
-    let content = "x".repeat(5_000_000);
+    // Many pages of a kept input. Ten times this took 20 s in a debug build, and more than the deadline on a loaded runner.
+    let content = "x".repeat(500_000);
     let input = json!({"file_path": "src/large.txt", "content": content});
     let mut entries = claude_agents_start("go", &[], false);
     entries.push(Entry {

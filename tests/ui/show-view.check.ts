@@ -58,8 +58,12 @@ check('show view: draws in the reply, grows to its content and leaves a line whe
     await until(() => view.root.querySelector('.show-view-frame'), 'the view draws in the reply with no click');
     const frame = view.root.querySelector<HTMLIFrameElement>('.show-view-frame')!;
     equal(frame.getAttribute('sandbox'), 'allow-scripts');
-    const stage = frame.parentElement!;
-    await until(() => Math.abs(parseFloat(stage.style.height) - 300) < 2, 'the frame takes the height its page reports');
+    // Looked up each time: a place drawn again is a new element, and the first one would never change.
+    const stage = () => view.root.querySelector<HTMLElement>('.show-view-stage');
+    await until(() => Math.abs(parseFloat(stage()?.style.height ?? '') - 300) < 2, 'the frame takes the height its page reports')
+      .catch((error: Error) => {
+        throw new Error(`${error.message}: height ${stage()?.style.height}, busy ${stage()?.getAttribute('aria-busy')}, first frame ${frame.isConnected ? 'kept' : 'replaced'}, frames ${view.root.querySelectorAll('iframe').length}, ${view.root.querySelector('[role=alert]')?.textContent ?? 'no error shown'}`);
+      });
     view.setMessages([first, reply('b', [draw('3', 'flow', '<p>New</p>'), call('4', { id: 'other', remove: true })])]);
     await until(() => view.root.querySelectorAll('.show-view-line').length === 2, 'the older places become one quiet line each');
     deepEqual(Array.from(view.root.querySelectorAll('.show-view-line'), (line) => line.textContent),
