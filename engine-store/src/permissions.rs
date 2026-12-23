@@ -600,6 +600,98 @@ pub fn denies_data_write(mode: crate::model::Permissions, tool: &str, input: &Va
     names(input, cwd.as_deref(), &roots)
 }
 
+/// Claude Code's tools that change one file, and where each names it.
+const FILE_EDITS: [(&str, &str); 4] =
+    [("Edit", "file_path"), ("Write", "file_path"), ("MultiEdit", "file_path"), ("NotebookEdit", "notebook_path")];
+
+/// Does this request change one file of the verified copy at `root`, for a session working in `cwd` there? The copy lies in
+/// Faber's data, where `denies_data_write` refuses every write. The place counts as it is written and as its links lead; the
+/// `.git` that ties a copy to its repository is never one of them.
+pub fn edits_own_copy(root: &Path, cwd: &Path, tool: &str, input: &Value) -> bool {
+    let Some(path) = FILE_EDITS.iter().find(|(name, _)| *name == tool).and_then(|(_, key)| input[*key].as_str()) else { return false };
+    let Ok(real) = root.canonicalize() else { return false };
+    let (real, text) = (normal(&real.to_string_lossy()), unified(path));
+    // The CLI may read it as the home folder.
+    if text.trim_start().starts_with('~') {
+        return false;
+    }
+    let written = match text.split_once('/') {
+        Some((drive, tail)) if absolute(&text) => resolve(drive, tail),
+        _ => resolve(&unified(&cwd.to_string_lossy()), &text),
+    };
+    // A stream (`a.txt:x`) or a name Windows would change is no plain file.
+    let plain = |rest: &str| {
+        rest.split('/').all(|part| !part.is_empty() && !part.contains(':') && part.trim_end_matches(['.', ' ']) == part && part != ".git")
+    };
+    let own = |path: &str, folder: &str| {
+        let folder = folder.trim_end_matches('/');
+        path.strip_prefix(folder).and_then(|rest| rest.strip_prefix('/')).is_some_and(plain)
+    };
+    let root = normal(&root.to_string_lossy());
+    if !own(&normal(&written), &root) && !own(&normal(&written), &real) {
+        return false;
+    }
+    let mut place = Path::new(&written);
+    let mut missing = vec![];
+    loop {
+        match place.canonicalize() {
+            Ok(found) => {
+                let found = missing.iter().rev().fold(found, |path, name| path.join(name));
+                return own(&normal(&found.to_string_lossy()), &real);
+            }
+            // A link that leads nowhere is no missing file.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && place.symlink_metadata().is_err() => {}
+            Err(_) => return false,
+        }
+        let (Some(name), Some(parent)) = (place.file_name(), place.parent()) else { return false };
+        missing.push(name);
+        place = parent;
+    }
+}
+
+/// The characters of a Store's names except `own`, as a glob set: `0-9a-bd-z._-` for `c`.
+fn others(own: u8) -> String {
+    let mut set = String::new();
+    for (first, last) in [(b'0', b'9'), (b'a', b'z')] {
+        let parts = if (first..=last).contains(&own) { vec![(first, own - 1), (own + 1, last)] } else { vec![(first, last)] };
+        for (from, to) in parts.into_iter().filter(|(from, to)| from <= to) {
+            set.push(from.into());
+            if from < to {
+                set.extend(['-', to.into()]);
+            }
+        }
+    }
+    set + if own == b'-' { "._" } else { "._-" }
+}
+
+/// The deny rules that close the Store at `root` to Claude Code's file tools. `own` is the copy the session works in, in each
+/// spelling: with one in this Store, they close every place but it. A deny rule takes no exception, and the CLI reads `[^a]` as `[a]` (checked with 2.1.335), so
+/// each rule stands for the names that differ from the way to the copy at one character, among those a Store uses. Any other
+/// name is outside the working folder: when the CLI asks about it, `denies_data_write` refuses.
+pub fn store_edit_rules(root: &str, own: &[String]) -> Vec<String> {
+    let whole = || ["Edit", "Write"].iter().map(|tool| format!("{tool}({}/**)", claude_rule_path(root))).collect::<Vec<_>>();
+    let root_name = normal(root);
+    let Some(own) = own.iter().find(|own| inside(&normal(own), &root_name)) else { return whole() };
+    // Counted in folders: a lower-case name may be longer than the name.
+    let own = unified(own);
+    let way = own.trim_end_matches('/').split('/').skip(root_name.split('/').count()).collect::<Vec<_>>().join("/");
+    if way.is_empty() || !way.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'/') {
+        return whole();
+    }
+    let (mut rules, mut at) = (vec![], claude_rule_path(root));
+    for name in way.split('/') {
+        for (place, own) in name.bytes().enumerate() {
+            let own = own.to_ascii_lowercase();
+            rules.push(format!("Edit({at}/{}[{}]*)", "?".repeat(place), others(own)));
+        }
+        rules.push(format!("Edit({at}/{}?*)", "?".repeat(name.len())));
+        at = format!("{at}/{name}");
+    }
+    // The file that ties a copy to its repository (git runs what the place it names says), in each spelling Windows opens it by.
+    rules.extend([".git", ".git[. :]*", "git~*"].map(|name| format!("Edit({at}/**/{name})")));
+    rules
+}
+
 /// The Stores, and the storage choice beside each profile (outside its roots): a path check also catches the choice's short
 /// name or a link to it. Empty while no Store is open.
 fn write_roots() -> Vec<String> {
@@ -2386,6 +2478,123 @@ mod tests {
         assert!(!refused(ASK, grant(&root.join("src"))));
         assert!(!refused(ASK, json!({"permissions": {"fileSystem": {"read": [inside], "write": null}}})), "reading is not touching");
         assert!(!refused(ASK, json!({"permissions": {"network": {"enabled": true}, "fileSystem": null}})));
+    }
+
+    #[test]
+    fn a_copys_store_is_closed_everywhere_but_at_the_copy() {
+        let id = "0964298c-7a1d-4ca7";
+        let rules = super::store_edit_rules("C:/Users/me/Faber", &[format!("c:\\users\\me\\faber\\copies\\{id}")]);
+        // As the CLI reads one: `?` is any character, `[abc]` one of those, `*` the rest of the name.
+        let closed = |path: &str| {
+            rules.iter().any(|rule| {
+                let pattern: Vec<char> = rule["Edit(//c/Users/me/Faber/".len()..rule.len() - 1].chars().collect();
+                let (dir, name) =
+                    pattern.iter().rposition(|c| *c == '/').map_or((&[][..], &pattern[..]), |at| (&pattern[..=at], &pattern[at + 1..]));
+                let Some(rest) = path.strip_prefix(&dir.iter().collect::<String>()) else { return false };
+                let mut chars = rest.split('/').next().unwrap().chars();
+                let mut name = name.iter();
+                loop {
+                    match name.next() {
+                        Some('?') if chars.next().is_some() => {}
+                        Some('[') => {
+                            let set: Vec<char> = name.by_ref().take_while(|c| **c != ']').copied().collect();
+                            let has = |c: char| {
+                                (if c == '-' { set.last() == Some(&c) } else { set.contains(&c) })
+                                    || set.windows(3).any(|range| range[1] == '-' && (range[0]..=range[2]).contains(&c))
+                            };
+                            if !chars.next().is_some_and(has) {
+                                return false;
+                            }
+                        }
+                        Some('*') => return true,
+                        _ => return false,
+                    }
+                }
+            })
+        };
+        for path in
+            ["settings.json", "conversations/a.json", "copies2/a", "copy/a", "copies/1964298c-7a1d-4ca7/a", "copies/0964298c-7a1d-4ca8/a"]
+        {
+            assert!(closed(path), "{path}");
+        }
+        assert!(closed(&format!("copies/{id}-x/a")));
+        for path in ["a.txt", "src/settings.json", "[id].tsx"] {
+            assert!(!closed(&format!("copies/{id}/{path}")), "{path}");
+        }
+        for name in [".git", ".git[. :]*", "git~*"] {
+            assert!(rules.contains(&format!("Edit(//c/Users/me/Faber/copies/{id}/**/{name})")), "{name}");
+        }
+        assert!(rules.iter().map(String::len).sum::<usize>() < 4_000, "the launch line has little room");
+        let whole = ["Edit(//c/Users/me/Faber/**)", "Write(//c/Users/me/Faber/**)"];
+        for own in
+            [vec![], vec!["C:/Users/me/Faber".into()], vec!["C:/Users/me/Faber2/copies/a".into()], vec!["C:/Users/me/Faber/co*/a".into()]]
+        {
+            assert_eq!(super::store_edit_rules("C:/Users/me/Faber", &own), whole, "{own:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_edit_of_the_copy_stays_in_the_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (copy, other) = (dir.path().join("copies/one"), dir.path().join("copies/two"));
+        std::fs::create_dir_all(copy.join("src")).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(copy.join(".git"), "gitdir: x").unwrap();
+        junction::create(&other, copy.join("linked")).unwrap();
+        junction::create(other.join("gone"), copy.join("dangling")).unwrap();
+        let edits =
+            |tool: &str, path: &str| super::edits_own_copy(&copy, &copy, tool, &json!({ "file_path": path, "notebook_path": path }));
+        let full = |path: &str| copy.join(path).to_string_lossy().into_owned();
+        for path in [
+            "a.txt",
+            "src/new/[id].tsx",
+            "src/$route.tsx",
+            "src/../a.txt",
+            ".env",
+            ".github/ci.yml",
+            &full("src/a.txt"),
+            &full("SRC\\a.txt").to_uppercase(),
+        ] {
+            for tool in ["Edit", "Write", "NotebookEdit"] {
+                assert!(edits(tool, path), "{tool} {path}");
+            }
+        }
+        let outside = other.join("a.txt").to_string_lossy().into_owned();
+        for path in [
+            "",
+            ".",
+            "..",
+            "../two/a.txt",
+            "src/../../two/a.txt",
+            "linked/a.txt",
+            "dangling/a.txt",
+            "linked",
+            ".git",
+            ".GIT",
+            ".git.",
+            "a/.git/config",
+            "a.txt:stream",
+            "a.txt.",
+            "a.txt ",
+            "C:a.txt",
+            "/a.txt",
+            "//host/share/a.txt",
+            "~/a.txt",
+            " ~/a.txt",
+            "~/a.txt/../../../two/a",
+            &outside,
+            &full(".git"),
+            &format!("{}2/a.txt", copy.to_string_lossy()),
+        ] {
+            assert!(!edits("Write", path), "{path}");
+        }
+        assert!(!edits("Bash", "a.txt") && !edits("mcp__x__Write", "a.txt"));
+        let missing = dir.path().join("missing");
+        assert!(!super::edits_own_copy(&missing, &missing, "Write", &json!({"file_path": "a.txt"})));
+        // A project in a subfolder of its repository: the rest of the copy is this conversation's too.
+        let from_src = |path: &str| super::edits_own_copy(&copy, &copy.join("src"), "Write", &json!({ "file_path": path }));
+        assert!(from_src("a.txt") && from_src("../a.txt") && !from_src("../.git") && !from_src("../../two/a.txt"));
     }
 
     #[test]

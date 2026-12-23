@@ -449,6 +449,17 @@ impl Core {
             })
     }
 
+    /// The conversation's own copy, which a protected Claude Code session on Windows, the lead's or a helper's, may change.
+    pub(super) fn guarded_copy(&self, conv: &str, vendor: Vendor, permissions: Permissions) -> Option<crate::claude::GuardedCopy> {
+        let c = self.convs.get(conv)?;
+        if !self.opts.windows || vendor.driver() != Vendor::Claude || c.area != Area::Project || !permissions.guarded() || c.temporary {
+            return None;
+        }
+        let copy = c.copy.as_ref()?;
+        let data = self.copy_storage(conv, copy).filter(|root| self.copy_storage_available(root))?;
+        Some(crate::claude::GuardedCopy { data, conversation: conv.into(), copy: copy.clone() })
+    }
+
     pub(super) fn copy_storage_available(&self, root: &Path) -> bool {
         storage_available(&self.opts.data_dir, root)
     }

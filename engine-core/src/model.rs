@@ -2639,6 +2639,10 @@ pub struct Tuning {
     /// session at its start. Claude Code's file tools are denied them in every mode and Codex's guarded sandboxes keep them
     /// read-only; empty from `Settings::tuning`.
     pub protected: Vec<std::path::PathBuf>,
+    /// Not a setting: the separate copy a guarded session on Windows works in, as it is written and as its links lead, set by
+    /// the driver once it checked that the copy is this conversation's. Claude Code's file tools may change it, inside a data
+    /// folder that is otherwise closed to them.
+    pub own_copy: Vec<std::path::PathBuf>,
     /// The project requires approval for publication. Native subagents cannot choose their own access.
     pub publish_approval: bool,
     /// Not a setting: the session's folder has no file that runs by itself, or the person trusted the ones it has, so Claude
