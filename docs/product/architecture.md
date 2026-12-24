@@ -13,13 +13,13 @@ App (Tauri 2: window, tray, notifications, auto-update)
 Host (Rust, `host/`): the command table every front end calls (window, command line, tests) ─┘
 Engine (Rust crates inside the app)
  ├─ Lead agent: live CLI session + Faber toolbox (MCP)
- ├─ Drivers: Claude Code (stream-json), Codex (app-server)
- ├─ Capability manifest per CLI and version
- ├─ Router: quality floor + quota price + measured scoreboard
+ ├─ Drivers: Claude Code (stream-json), Codex (app-server), Antigravity (ACP)
+ ├─ Checks of what a CLI update broke
+ ├─ Router: quality floor + quota price + what it learns from redone answers
  ├─ Project memory: plain files in the project's .faber/ folder
- ├─ Snapshots and undo · policy and audit log
+ ├─ Snapshots and undo · permission policy
  ├─ Curated catalog and store
- └─ Live manifest: compatibility matrix, provider policy switch, driver descriptors
+ └─ Planned, not built yet: a live manifest (compatibility matrix, provider policy switch, driver descriptors)
 ```
 
 - **The engine is five crates, in layers, so a build redoes little.** `engine-core/` (`faber-engine-core`, ~14,000
@@ -27,7 +27,7 @@ Engine (Rust crates inside the app)
   (`faber-engine-store`, ~14,000): storage, permissions, a project's memory, rules and budget records, search,
   transcripts and the CLI installs. `engine-projects/` (`faber-engine-projects`, ~24,000): projects and their copies, the
   tool catalog, checks (`verify`), rewind and file views. `engine-drivers/` (`faber-engine-drivers`, ~10,000): the Claude
-  Code and Codex drivers, the persona, the helper, the agent's own tools and the account readings. `engine/`
+  Code, Codex and Antigravity drivers, the persona, the helper, the agent's own tools and the account readings. `engine/`
   (`faber-engine`, ~37,000): the `Engine` itself and a facade that re-exports the four below whole, so every caller keeps
   `faber_engine::model` and the like. Cargo rebuilds a crate and everything above it, so the crates most edited sit
   highest; a type two layers need lives in the lower one and the upper re-exports it under its old path
@@ -68,7 +68,8 @@ Engine (Rust crates inside the app)
   (2026-12-21), each event of a 101 MB conversation wrote the whole file with the lock held.
 - **CLIs that cost almost nothing while idle.** A Claude Code process takes about 120 MB just waiting (more in long
   sessions, and each session starts its own copies of the user's MCP servers), and it has no way to serve two
-  conversations. So Faber starts it on the first keystroke, not when the window opens, and closes it after two idle
+  conversations. So Faber never starts it when the window opens (a Chat
+  with no working folder starts it on the first keystroke, a project waits for the message) and closes it after two idle
   minutes; the next turn resumes the same session. Codex conversations share a warm app-server per area, hooks choice
   and permission mode. Each thread receives its own revocable channel token through its shell environment configuration;
   the process receives no conversation identity. Resumes unsubscribe first so a loaded idle thread applies the new token.
@@ -102,14 +103,14 @@ Engine (Rust crates inside the app)
   CLI. Faber's checked catalog store stays private: its resources reach a session through the existing launch
   inputs, without changing the person's CLI setup or installing into personal command/agent folders.
   The user's hooks are off by default (they can rewrite answers or block steps) and can be turned on in Settings.
-- **Use everything each CLI has.** Each driver declares, per CLI version, what exists: resume, fork, MCP, skills,
-  plugins, hooks, subagents, plan mode, sandbox, web search, image generation, computer use, review, quota readout.
-  A probe checks this on install and on every update, reading what the CLI reports about itself, so new CLI features
-  show up by themselves. If Faber cannot parse a CLI's output, it falls back to the raw terminal in one click instead of
-  freezing.
-- **Project memory is plain files.** A project's decisions, taste, plans and recipes sit in its `.faber/` folder, in
-  open formats, with a README that explains them to any future AI. Each deliverable keeps a re-runnable recipe and
-  carries its request and taste as provenance. The conversation history stays private inside Faber.
+- **Use what each CLI has.** Faber works through each CLI's own resume, skills, plugins and MCP servers. When a CLI's
+  version changes, Faber reads its start report to see whether Faber's guide, tools, skills and models still reach it,
+  and says what stopped working. Under a Claude Code or Codex reply, **Open in terminal** continues the conversation in
+  that program's own window.
+  - Planned, not built yet: a manifest of what each CLI version supports, and an automatic fallback to the terminal when
+    Faber cannot read a CLI's output.
+- **Project memory is plain files.** A project's decisions, taste and notes sit in its `.faber/` folder as plain
+  text, readable in any editor and by any AI. The conversation history stays private inside Faber.
 
 ## Updates
 
@@ -119,29 +120,40 @@ Engine (Rust crates inside the app)
 - **The CLIs.** Faber installs the newest release of Claude Code and Codex. Holding one back to a version GitHub tested
   overnight comes with the live manifest, not built yet
   ([spec](../history/superpowers/specs/2026-10-24-cli-tools-live-manifest.md)).
-- **Catalog tools** never update on their own. Faber suggests an update at a good moment, which is when nothing is
-  running or when the update fixes something the user is using, and never in the middle of work. If the user agrees,
-  Faber runs the update and the check. Before updating, it shows what changed, checks safety and keeps the old version.
+- **Catalog tools** never update on their own. The Catalog's **Check for updates** offers only versions pinned by
+  Faber, and replacing an item shows the current and the new version and keeps one previous copy
+  ([catalog updates](../design/catalog-updates.md)). Planned, not built yet: suggesting an update at a good moment and
+  showing what changed inside it.
 
 [Installed update verification](../dev/update-proof.md) tracks the transition from the previous shell
 and the packaged Windows update cases.
 
 ## What makes it better
 
-- **Measured quality.** The proof is defined before the work. A ghost client from another vendor uses the result like
-  a regular person and records the screen. Reviewers are checked with a planted defect on a copy, adopted only after
-  offline validation. When a new model ships, Faber replays the user's best past work and reports what improved.
-- **Quota as a perishable resource.** For providers whose limits reset, Faber spends what would be lost near the
-  reset on deferrable work. One to three CLIs stay warm within a visible RAM budget. The CLI starts booting at the
-  first keystroke. Each step loads only the tools it needs, and related requests stay in the same session while the
-  prompt cache is warm.
-- **Safety for non-programmers.** Work in external apps happens on a copy the user promotes with one click. Canary
-  tokens catch malicious catalog items. A stateful policy blocks any command it does not understand.
-- **Learned taste.** Early on, Faber shows more options and learns preferences; later the questions shrink.
+Each point says what exists today, then what is only a plan. None of the plans protects anyone yet.
+
+- **Measured quality.** In Projects, Faber checks a "done" against what really ran and sizes a review by the risk
+  ([why Faber](why-faber.md)).
+  - Planned, not built yet: a ghost client from another vendor that uses the result like a regular person and records
+    the screen; reviewers checked with a planted defect on a copy, adopted only after offline validation; a replay of
+    the user's best past work when a new model ships, reporting what improved.
+- **Quota as a perishable resource.** For subscriptions whose limits reset, a project with a standing goal switched on
+  can get one short read-only check on quota that would otherwise be lost. In a Chat with no working folder the
+  CLI starts booting at the first keystroke, a session loads a limited set of catalog tools, and a conversation stays in
+  one session while that keeps the prompt cache.
+- **Safety for non-programmers.** You choose an access level per conversation; new installs start in Full access, which
+  does not ask before commands. In a Git repository with at least one commit, each project conversation works in a
+  separate copy by default (a switch in Settings); in any other folder, or without Git installed, the AI changes your own
+  files. Going back to before a message restores the files Faber saved, in any project folder, and needs Git installed
+  ([why Faber](why-faber.md)).
+  - Planned, not built yet: work in external apps on a copy the user promotes with one click; canary tokens that catch
+    malicious catalog items; a stateful policy that blocks any command it does not understand.
+- **Learned taste.** Faber keeps preferences and lessons from the work, and the person can undo them ([learning](learning.md)).
+  - Planned, not built yet: more options shown early on, and fewer questions as Faber learns.
 
 ## Curated catalog and live manifest
 
-The Catalog browsing tab is built (R344), separate from the two work areas. It manages 114 pinned skills, one tool server and checked plugin delivery; no plugin candidate passes the current audit, so none ships and the Plugins filter has no placeholder cards. Session kits choose installed skills and servers per task; first-run packs and the broader catalog/live-manifest proposals below remain later work. It unmounts on close, never polls or starts a CLI to browse, and pages the DOM at 48 cards and 48 inventory rows per CLI. Off and removed copies stay outside CLI roots; enabling checks disabled files, and local Undo journals the move and recovers it before pruning. The latest removal is retained only until the next Catalog visit or engine restart. Filesystem commands use blocking workers; inventory has a two-second deadline and one outstanding reader. Personal/project discovery reads bounded known skill folders and installation manifests only, showing unsupported overrides instead of guessing live CLI state.
+The Catalog browsing tab is built (R344), separate from the two work areas. It manages 118 pinned skills, 4 tool servers, checked plugin delivery with one approved plugin, and local audio runtimes. Session kits choose installed skills and servers per task; what the list below marks as not built, the live manifest included, is later work. It unmounts on close, never polls or starts a CLI to browse, and pages the DOM at 48 cards and 48 inventory rows per CLI. Off and removed copies stay outside CLI roots; enabling checks disabled files, and local Undo journals the move and recovers it before pruning. The latest removal is retained only until the next Catalog visit or engine restart. Filesystem commands use blocking workers; inventory has a two-second deadline and one outstanding reader. Personal/project discovery reads bounded known skill folders and installation manifests only, showing unsupported overrides instead of guessing live CLI state.
 
 A plugin groups checked skills, slash-command prompts, subagent definitions and R253-portable npm servers under
 one catalog id. Commit and whole-folder digest pins cover the original source and every part; server packages retain
@@ -163,33 +175,34 @@ The implementation is `engine-projects/src/tools/plugins.rs` and `engine-project
 and delivery checks are `engine/tests/plugins.rs` and `tests/ui/plugins.check.ts`. No extra process or idle work is added;
 native full-app memory and processor measurements remain the lead's validation.
 
-- **Faber recommends only tools it has vetted.** A vetted tool works, is safe, has a license that allows the use, is
-  maintained and improves the result. The agent may find and install any other tool. That tool is marked "not vetted",
-  and the agent asks before installing it.
-- Nothing ships in the installer. On first run the user picks the areas they work in; Faber shows the packs for
-  those areas with the recommended items already ticked. Everything is optional: untick anything, or press "Install
-  all recommended". Installs run in the background while the user starts working. Each item downloads from its
-  original source with a pinned version, a checksum and its SPDX license on screen. Non-commercial licenses get a
-  warning. Models that require accepting a license on their hosting site ask the user to accept it there.
-- **Curation is strict.** An item enters only if it: has a license that allows the use; is maintained; installs
-  from source in an automated smoke test; passes the security scan; is not a weaker duplicate of another item; and
-  works with at least one supported CLI. Each item has a tier (Essential, Recommended, Extra, Experimental), the areas
-  it serves, the CLIs it works with and its requirements (OS, GPU memory, apps such as Blender). "Recommended" needs
-  evidence: the benchmark shows it helps, or it is the reference tool for its job. The first draft of the list has 1
-  Recommended item, 123 Experimental items and 28 removed, and it keeps growing and getting curated over time.
-- **Video and music are covered.** Composed video (HyperFrames plus FFmpeg) works with any subscription, because the
-  CLI writes the composition. AI-generated music, voice and footage come from local models in the catalog when the
-  user has a capable GPU.
-- **Total freedom.** "Add your own" takes a GitHub link, a folder, a package, an MCP server command or URL, a plugin
-  marketplace, or a skill the agent writes from a conversation. Users can also point Faber at other catalogs (a team's
-  or a friend's). Own items go through the same security scan, which warns but never blocks.
-- Updates are never automatic: diff, quarantine, previous version kept.
-- The catalog is maintained by a weekly scout run, community pull requests and CI checks (license, link health,
-  activity, smoke test, scan).
-- Proposal, not built (R148): the same weekly scout also looks for new practices on coherence, review and harness
+- **Faber's catalog is a pinned list.** Each item has one source commit, a digest and a license, shown on screen, and
+  nothing ships in the installer: an item downloads from its original source when it is installed. The digest is
+  checked at install and before a session loads the item. That proves the files are the ones listed, not that they are
+  harmless. Non-commercial and attribution licenses get a notice.
+  - Planned, not built yet: first-run packs by area of work with "Install all recommended", and asking the person to
+    accept a model's license on its hosting site.
+- **Curation is by hand.** The list is a file in the repository (`engine-projects/src/tools.json`), changed like any
+  code. An item belongs there only if its license allows the use, it is maintained, it is not a weaker duplicate and it
+  works with at least one supported CLI. An item is marked recommended only with evidence that it helps.
+  - Planned, not built yet: an automated smoke test that installs each item from its source, a security scan, and a
+    weekly scout run with license, link health and activity checks.
+- **The agent and other tools.** The agent can search the catalog and ask to install from it. Hits from public sites
+  are marked Unchecked and Faber cannot install them.
+  - Planned, not built yet: the agent installing a tool from outside the catalog, marked "not vetted" and asked first.
+- **Voice, music and sound.** Narration comes from a local voice model in the catalog, music from MIDI with a
+  SoundFont and effects from recorded CC0 sounds.
+  - Planned, not built yet: local models that generate music or footage.
+- **Adding your own.** You can add your own tool server, by command or address, under Catalog > Tool servers; it
+  reaches Projects in Full access. Faber does not check or scan it, so add only one you trust. A project can
+  also hold [its own skills](../design/project-skills.md): one that came with the folder stays off until you turn it on.
+  - Planned, not built yet: adding a GitHub link, a folder, a package or a plugin marketplace, pointing Faber at other
+    catalogs (a team's or a friend's), and a security scan that warns about what you add.
+- Catalog items never update on their own.
+  - Planned, not built yet: showing the difference and holding a new version in quarantine before it replaces the old.
+- Proposal, not built (R148): a weekly scout also looks for new practices on coherence, review and harness
   quality, judges each against the project's rules, and asks the owner a yes or no before any becomes a rule. It then
   replaces the owner's own weekly scout that does this for Faber today.
-- A public repository publishes signed static files (no backend): the catalog, a nightly compatibility matrix built
-  from recorded sessions against the newest CLI versions (users only move to green versions), a per-provider policy
-  switch, and declarative driver descriptors so a CLI format change can be fixed without an app release. If GitHub is
-  down, Faber keeps the last good manifest.
+- Planned, not built yet: a public repository that publishes signed static files (no backend): the catalog, a nightly
+  compatibility matrix built from recorded sessions against the newest CLI versions (users only move to green
+  versions), a per-provider policy switch, and declarative driver descriptors so a CLI format change can be fixed
+  without an app release. If GitHub is down, Faber keeps the last good manifest.

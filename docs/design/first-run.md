@@ -36,8 +36,7 @@ How the first run's one screen and the tutorial look and behave. The Settings sc
   `<data>/agy-check`, read for a session (signed in) or "Authentication required" (signed out); no prompt is sent, and the
   process ends with the answer or after 20 s. The cards ask once when it is picked (a session only when `agy` is found) and again only on
   Check again, never on window focus as for the other two. Each ask leaves one empty conversation in the CLI's own list,
-  under that folder; Faber keeps only the verdict. Connected Antigravity cannot answer yet: it is not one of the AIs Faber
-  lists or starts (R531).
+  under that folder; Faber keeps only the verdict.
 - A failed install explains the problem and next step in the card, with Try again and the official page together. The same card appears in Settings. A rejected install request also leaves the card ready to retry when no progress event arrived.
 - Continue saves the setup decision (`skipped` with no AI connected, so the sidebar later offers another AI), the profile
   and the tutorial state in one call and opens a new conversation; a refused

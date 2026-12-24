@@ -87,6 +87,29 @@ export function mentions(text) {
   return [...text.matchAll(/(?<!["'\w/.-])docs\/[\w./-]+?\.md(#[\w-]+)?/g)].map((m) => m[0]);
 }
 
+const CATALOG = 'engine-projects/src/tools.json';
+const SMALL = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+/**
+ * A catalog total a public page states (`118 skills, 4 tool servers`) that tools.json no longer has. A total is two
+ * digits or more, so "at most 6 skills" is a limit and not one; the servers are read off the same line.
+ */
+export function staleCounts(page, text, catalog) {
+  const found = [];
+  for (const line of text.split('\n')) {
+    // The product map keeps one dated measurement, which states the catalog of its day.
+    if (page === 'docs/product-map.md' && line.includes('warm-cache')) continue;
+    const skills = /\b(\d{2,}) (?:pinned )?skills\b/.exec(line);
+    if (!skills) continue;
+    if (Number(skills[1]) !== catalog.skills.length)
+      found.push(`${page}: says ${skills[1]} skills; ${CATALOG} has ${catalog.skills.length}`);
+    const servers = new RegExp(`\\b(\\d+|${SMALL.join('|')}) (?:tool )?servers?\\b`).exec(line);
+    if (servers && ![String(catalog.servers.length), SMALL[catalog.servers.length]].includes(servers[1]))
+      found.push(`${page}: says ${servers[1]} tool servers; ${CATALOG} has ${catalog.servers.length}`);
+  }
+  return found;
+}
+
 /** Every problem in the tree whose tracked files are `files`, read with `read`. */
 export function problems(files, read, exists) {
   const found = [];
@@ -101,6 +124,10 @@ export function problems(files, read, exists) {
     const readme = read('README.md');
     if (/nothing to install/i.test(readme)) found.push('README.md: says "Nothing to install", but releases exist; keep its Install section');
     if (!readme.includes('/releases/latest')) found.push('README.md: no link to /releases/latest; its Install section points newcomers there');
+  }
+  if (files.includes(CATALOG)) {
+    const catalog = JSON.parse(read(CATALOG));
+    for (const page of ['README.md', ...pages]) if (files.includes(page)) found.push(...staleCounts(page, read(page), catalog));
   }
   const index = read('docs/README.md');
   const listed = new Set(links(index).map((href) => posix.join('docs', href.split('#')[0])));

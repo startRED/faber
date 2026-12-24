@@ -7,8 +7,7 @@
 //! node scripts/cargo.mjs t --suite screen --filter "readme shots"
 //! ```
 //!
-//! Look at each PNG, then copy the ones the page uses into `docs/media/`: hero, review, changes, auto, visual, ask and
-//! catalog keep their names, `team` becomes `team-reply.png` and `home` becomes `chat-home.png`.
+//! Look at each PNG, then copy the ones a page uses into `docs/media/`, under the name that page links.
 //!
 //! Every time in a fixture is a negative number of milliseconds before the launch, so "updated 8 min ago" stays true on any
 //! day. A reply may give `parts` in place of `text` and `tools`: its words and its steps in the order they happened, which

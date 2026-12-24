@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { anchors, links, mentions, problems, MAX_LINES, READ_FIRST } from './docs.mjs';
 
 /** A tree of files for `problems`. */
@@ -151,3 +152,39 @@ test('the README says how to install and never that there is nothing to install'
   ]);
 });
 
+
+test('a catalog total written in a public or living page matches tools.json, dated measurements aside', () => {
+  const catalog = JSON.stringify({ skills: Array(118).fill({}), servers: Array(4).fill({}) });
+  const found = tree({
+    'engine-projects/src/tools.json': catalog,
+    'README.md': '[Install](https://example.com/releases/latest) with 114 skills.\n',
+    'docs/README.md': `${index}| [product-map.md](product-map.md) | M |\n`,
+    'docs/a.md': '# A\n\nIt manages 114 pinned skills, one tool server and plugins.\n\nA session loads at most 6 skills.\n',
+    'docs/design/b.md': '# B\n\n118 skills, four servers.\n\n118 skills, 4 tool servers and a plugin.\n',
+    'docs/product-map.md': '# M\n\nWith all 114 pinned skills enabled, nine warm-cache checks had a median.\n',
+  });
+  assert.deepEqual(found, [
+    'README.md: says 114 skills; engine-projects/src/tools.json has 118',
+    'docs/a.md: says 114 skills; engine-projects/src/tools.json has 118',
+    'docs/a.md: says one tool servers; engine-projects/src/tools.json has 4',
+  ]);
+});
+
+// Nothing scans, quarantines or smoke-tests a catalog or own item, and nothing writes recipes: plans only.
+test('the architecture page names an unbuilt protection or feature only as not built', () => {
+  const page = readFileSync(new URL('../docs/product/architecture.md', import.meta.url), 'utf8');
+  const unbuilt = /security\s+scan|smoke\s+test|quarantine|scout|not\s+vetted|other\s+catalogs|marketplace|re-runnable\s+recipe|capability\s+manifest/i;
+  const promised = page.split(/\n(?=\s*- )|\n\s*\n/).filter((block) => unbuilt.test(block) && !/not\s+built/i.test(block));
+  assert.deepEqual(promised, []);
+});
+
+// `copy::make` makes no copy outside a Git repository: the conversation then edits the person's own files.
+test('a public page that promises a copy per conversation says it takes a Git repository', () => {
+  const promise = /\bcopy\b[^.]*\bper\s+(?:project\s+)?conversation|\bproject\s+conversation\s+works\b/i;
+  for (const page of ['README.md', 'docs/product/architecture.md', 'docs/product/why-faber.md']) {
+    const blocks = readFileSync(new URL(`../${page}`, import.meta.url), 'utf8').split(/\n(?=\s*- )|\n\s*\n/);
+    const promised = blocks.filter((block) => promise.test(block));
+    assert.notEqual(promised.length, 0, `${page}: the promise moved; update this test`);
+    assert.deepEqual(promised.filter((block) => !/\bGit\s+repository\b/.test(block)), [], page);
+  }
+});

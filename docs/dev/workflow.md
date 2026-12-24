@@ -92,7 +92,9 @@ independent shared-base proofs documented in [landing](landing.md#fast-lane); un
 done (fresh claims, with who and for how long), what is landing (queue branches), what comes next (free tasks, in
 order), what waits on another task and the last ten landings. `node scripts/tasks.mjs board` builds it from the same
 state `next` reads, and nobody writes it by hand. `next` and `release` publish it after a claim or a release, and
-the land job publishes it after each landing of a pull request (`land.mjs --land`). Each list stops at ten rows, so the page stays a few KB long however long
+the land job publishes it after each landing of a pull request (`land.mjs --land`). A landing by
+[`ship.mjs`](landing.md#fast-lane), how work lands today, does not publish it, so the page can be far out of date; nothing
+public links to it. Each list stops at ten rows, so the page stays a few KB long however long
 the queue grows. It is the only file of a branch that holds one commit with no parent: publishing replaces it whole and
 never conflicts with anything, and CI never runs on that branch. Sessions read `next` and `list`, not the board.
 

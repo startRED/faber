@@ -11,7 +11,7 @@ session cannot forget. [Where each idea comes from](#where-the-ideas-come-from) 
 
 ## 1. "Done" has to be proven
 
-<img src="../media/review.png" alt="A review in Faber: round 1 scored 19 of 25 and round 2 scored 24 of 25, with the first round's five scores and its findings by file and line open beside the conversation" width="100%" />
+<img src="../media/app/review.png" alt="A review in Faber. Two rounds by two reviewers each, scored 19 and then 24 of 25. Beside the conversation, the first round's five questions with their scores, and two confirmed problems with their evidence and the file and line: clicking Pay twice charges the card twice, and a pickup time that has passed can still be ordered." width="100%" />
 
 A common complaint about coding agents is that they say "done" without doing the work. In Projects, after the AI
 changes code, Faber checks that word itself. It answers with code first: matching a "done" against what really ran
@@ -46,7 +46,7 @@ costs no model call.
 
 ## 2. You see the work, and you can take it back
 
-<img src="../media/changes.png" alt="The Changes pane beside a project conversation: five changed files, one of them open with the lines added and removed" width="100%" />
+<img src="../media/app/commit.png" alt="The Changes tab beside a project conversation: five changed files with checkboxes, one of them open with the lines added and removed, a commit message written by the AI, and two buttons, Save local commit and Review the send to GitHub." width="100%" />
 
 - **Faber's own browser**, on Windows today. In Projects with Full access (the default) the AI can read, click and type
   in it; sign-ins, captchas and payments stay "Your turn". You can point at what looks wrong or send it the page's errors.
@@ -55,7 +55,7 @@ costs no model call.
 - **What changed, listed.** Changed files under each answer, a Changes tab in Projects with the exact lines, a local
   commit and the send to GitHub, and a work log in plain words, with the AI asked to answer without jargon.
 - **Go back.** Return to before a message of yours with its saved files restored (kept 30 days, up to 1 GB), and Redo
-  while it lasts.
+  while it lasts. Saving the files needs Git installed.
 
 <details>
 <summary>More: Run my app, answers you can use, access levels</summary>
@@ -74,8 +74,6 @@ costs no model call.
 </details>
 
 ## 3. Your quota is treated like money
-
-<img src="../media/auto.png" alt="A Faber chat answered by Auto, with the line that says which model was picked and why: chose GPT-6.1 Sol, medium effort, because Auto: math, medium" width="100%" />
 
 - **Auto.** The right model for each conversation and the right effort for each message, priced by the quota you
   have left. With Claude or ChatGPT connected, a small model reads your request alone and never sees the candidates.
@@ -125,7 +123,7 @@ These mechanisms do not add up to a cheaper total yet. Measured end to end on ei
   US$2 at API prices.
 - **Its own copy of your project per conversation.** In a Git repository each project conversation works on its own
   branch by default (a switch in Settings), so two conversations and your own folder do not overwrite each other.
-  Faber never merges by itself.
+  Faber never merges by itself. In a folder that is not a Git repository, the AI changes your own files.
 
 <details>
 <summary>More: pull requests followed for you, and Keep going</summary>
@@ -141,7 +139,7 @@ These mechanisms do not add up to a cheaper total yet. Measured end to end on ei
 
 ## 5. A team that does not reread itself
 
-<img src="../media/team.png" alt="How a Faber team talks: the lead keeps your conversation, sends each helper a brief of its own, is sent back a short report, and exchanges a few short questions and notes" width="100%" />
+<img src="../media/app/team.png" alt="A team at work in Faber. The lead handed out three pieces to three helpers, each with its model and what it is doing now. One helper asked the lead a question and got an answer. Beside the conversation, the brief one helper was given and the steps it ran." width="100%" />
 
 Extra agents cost extra tokens: [Claude Code's](https://code.claude.com/docs/en/agent-teams) and
 [Codex's](https://learn.chatgpt.com/docs/agent-configuration/subagents) own docs say so. So in Projects, Faber bounds
@@ -169,8 +167,6 @@ conversation, never a second copy of it.**
   exchanged. Write to one in the middle of its work, or stop them all.
 
 </details>
-
-<img src="../media/team-reply.png" alt="A finished team inside a project answer: three helpers with their models, the three messages they exchanged with the lead, and one helper's brief, steps and report open beside the conversation" width="100%" />
 
 Is a team cheaper than one model doing everything? We have not measured that, so we do not claim it. Each helper is
 a whole session and its tokens are spent; what the design bounds is how much of that flows back into your

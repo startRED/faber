@@ -12,6 +12,3 @@ contact_links:
   - name: Roadmap and product direction
     url: https://github.com/startRED/faber/blob/main/docs/product/README.md
     about: Read what Faber is building, its phases and its non-goals.
-  - name: Live development board
-    url: https://github.com/startRED/faber/blob/board/BOARD.md
-    about: See what is in progress and what landed recently.
