@@ -2,7 +2,7 @@ use crate::support;
 
 use faber_engine::cli::Cli;
 use faber_engine::engine::Ask;
-use faber_engine::model::{Area, Message, Role, Status, Vendor};
+use faber_engine::model::{Area, Image, Message, Role, Status, Vendor};
 use faber_engine::proc::Spawner;
 use faber_engine::router::Choice;
 use faber_engine::{AppEvent, Engine, EngineOptions, SendRequest, WarmRequest};
@@ -213,6 +213,149 @@ async fn a_first_project_message_nobody_judged_runs_the_tables_hard_code_row() {
     assert_eq!(reply.reason.as_deref(), Some("reason.autoImmediate"));
     assert_eq!(reply.acts[0].why.as_deref(), Some("act.why.routerTimeout"));
     assert_eq!((reply.model.as_deref(), reply.acts[0].params.get("effort").map(String::as_str)), (Some("claude-opus-5-6"), Some("medium")));
+}
+
+/// Faber's own reading of a request the router missed: a plainly small one starts on the row of what it is and says so,
+/// whoever sends it; one Faber is not sure of keeps the usual row.
+#[tokio::test]
+async fn a_plainly_small_project_request_the_router_missed_starts_on_the_row_of_its_reading() {
+    let dir = crate::support::DataFolder::new();
+    let silent: Ask = Arc::new(|_| Box::pin(async { None }));
+    let (spawn, _made) = support::pipes();
+    let (engine, _rx) = engine(&dir, Vendor::Claude, spawn, silent);
+    let project = engine.add_project(&dir.path().to_string_lossy()).unwrap().id;
+    let picture = || Image { media_type: "image/png".into(), base64: "iVBORw0KGgo=".into() };
+    let small = "Sort the files in this folder into subfolders by year";
+    for (text, images, row, reason) in [
+        (small, vec![], ("claude-sonnet-5-6", "low"), "reason.autoSimple"),
+        (small, vec![picture()], ("claude-opus-5-6", "medium"), "reason.autoImmediate"),
+        ("Sort out the mess in this code", vec![], ("claude-opus-5-6", "medium"), "reason.autoImmediate"),
+    ] {
+        let request = SendRequest { area: Area::Project, project_id: Some(project.clone()), images, ..auto(text) };
+        let id = engine.send(request).unwrap();
+        let reply = routed(&engine, &id, 0).await;
+        let act = &reply.acts[0];
+        assert_eq!((reply.model.as_deref().unwrap(), act.params["effort"].as_str()), row, "{text}");
+        assert_eq!(reply.reason.as_deref(), Some(reason), "{text}");
+        let why = if reason == "reason.autoSimple" { reason } else { "act.why.routerTimeout" };
+        assert_eq!(act.why.as_deref(), Some(why), "{text}: the answer says why this model");
+    }
+    engine.shutdown();
+}
+
+/// What a router says of each message of a project conversation: at once, or only when the test lets it go.
+fn project_router(verdicts: Vec<Option<&'static str>>, late: Option<Arc<tokio::sync::Notify>>, calls: Calls) -> Ask {
+    Arc::new(move |prompt| {
+        let mut calls = calls.lock().unwrap();
+        let verdict = verdicts.get(calls.len()).copied().flatten();
+        calls.push(prompt);
+        let wait = late.clone().filter(|_| calls.len() == 1);
+        Box::pin(async move {
+            if let Some(wait) = wait {
+                wait.notified().await;
+            }
+            verdict.map(|level| format!(r#"{{"kind":"code","difficulty":"{level}","check":"machine","scope":"tight","confidence":0.95}}"#))
+        })
+    })
+}
+
+const SMALL: &str = "Change the title color of the page to dark green";
+const BIG: &str = "Now add customer accounts with login, password reset and card payments";
+
+/// A small first request never holds the conversation on the light model: the next one runs on the model it needs, judged or
+/// not, whatever came of the router's verdict on the first.
+#[tokio::test]
+async fn work_after_a_small_first_request_runs_on_the_model_it_needs() {
+    // The first verdict: none, or one that comes too late to answer on. The second: read while the person typed, or pasted.
+    for first in [None, Some("easy"), Some("medium")] {
+        for typed in [true, false] {
+            let case = format!("first verdict {first:?}, typed {typed}");
+            let dir = crate::support::DataFolder::new();
+            let (release, calls) = (Arc::new(tokio::sync::Notify::new()), Calls::default());
+            let ask = project_router(vec![first, Some("hard")], first.map(|_| release.clone()), calls.clone());
+            let (engine, mut rx) = engine(&dir, Vendor::Claude, EffortCli::new(false).spawn, ask);
+            let project = engine.add_project(&dir.path().to_string_lossy()).unwrap().id;
+            let request = |id: Option<&str>, text: &str| SendRequest {
+                conversation_id: id.map(str::to_owned),
+                area: Area::Project,
+                project_id: Some(project.clone()),
+                ..auto(text)
+            };
+            let id = engine.send(request(None, SMALL)).unwrap();
+            let one = finished(&mut rx).await;
+            assert_eq!((one.model.as_deref(), one.reason.as_deref()), (Some("claude-sonnet-5-6"), Some("reason.autoSimple")), "{case}");
+            release.notify_one();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            // Another small one, judged by nobody, stays where it is and the reason still speaks of it.
+            engine.send(request(Some(&id), "Change the title color of the page to blue")).unwrap();
+            let two = finished(&mut rx).await;
+            assert_eq!((two.model.as_deref(), two.reason.as_deref()), (Some("claude-sonnet-5-6"), Some("reason.autoSimple")), "{case}");
+            if typed {
+                draft(&engine, Some(&id), BIG).await;
+            }
+            engine.send(request(Some(&id), BIG)).unwrap();
+            let big = finished(&mut rx).await;
+            let reason = if typed { "reason.route.code.hard" } else { "reason.autoImmediate" };
+            assert_eq!(
+                (big.model.as_deref(), big.effort.as_deref(), big.reason.as_deref()),
+                (Some("claude-opus-5-6"), Some("medium"), Some(reason)),
+                "{case}"
+            );
+            // Once it moved up it stays, as any conversation does.
+            engine.send(request(Some(&id), "Thanks")).unwrap();
+            assert_eq!(finished(&mut rx).await.model.as_deref(), Some("claude-opus-5-6"), "{case}");
+            engine.shutdown();
+        }
+    }
+}
+
+/// A message the router read as medium keeps the light model, but settles nothing: the big one after it still moves up.
+#[tokio::test]
+async fn a_medium_message_after_a_small_start_does_not_hold_the_light_model() {
+    let dir = crate::support::DataFolder::new();
+    let ask = project_router(vec![None, Some("medium")], None, Calls::default());
+    let (engine, mut rx) = engine(&dir, Vendor::Claude, EffortCli::new(false).spawn, ask);
+    let project = engine.add_project(&dir.path().to_string_lossy()).unwrap().id;
+    let send = |id: Option<&str>, text: &str| {
+        let request = SendRequest { area: Area::Project, project_id: Some(project.clone()), ..auto(text) };
+        engine.send(SendRequest { conversation_id: id.map(str::to_owned), ..request }).unwrap()
+    };
+    let id = send(None, SMALL);
+    finished(&mut rx).await;
+    draft(&engine, Some(&id), "Add a clock under the title").await;
+    send(Some(&id), "Add a clock under the title");
+    let medium = finished(&mut rx).await;
+    assert_eq!((medium.model.as_deref(), medium.reason.as_deref()), (Some("claude-sonnet-5-6"), Some("reason.route.code.medium")));
+    send(Some(&id), BIG);
+    assert_eq!(finished(&mut rx).await.model.as_deref(), Some("claude-opus-5-6"));
+    engine.shutdown();
+}
+
+/// A verdict that comes after the answer started still counts: the next message moves to the model the work needs, inside
+/// the same subscription, once.
+#[tokio::test]
+async fn a_late_verdict_raises_the_model_of_the_next_message() {
+    let dir = crate::support::DataFolder::new();
+    let (release, calls) = (Arc::new(tokio::sync::Notify::new()), Calls::default());
+    let ask = project_router(vec![Some("hard")], Some(release.clone()), calls.clone());
+    let (engine, mut rx) = engine(&dir, Vendor::Claude, EffortCli::new(false).spawn, ask);
+    let project = engine.add_project(&dir.path().to_string_lossy()).unwrap().id;
+    let send = |id: Option<&str>, text: &str| {
+        let request = SendRequest { area: Area::Project, project_id: Some(project.clone()), ..auto(text) };
+        engine.send(SendRequest { conversation_id: id.map(str::to_owned), ..request }).unwrap()
+    };
+    let id = send(None, SMALL);
+    assert_eq!(finished(&mut rx).await.model.as_deref(), Some("claude-sonnet-5-6"));
+    release.notify_one();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Plainly small too, so only the late verdict moves it.
+    send(Some(&id), "Change the title color of the page to blue");
+    let second = finished(&mut rx).await;
+    assert_eq!((second.model.as_deref(), second.reason.as_deref()), (Some("claude-opus-5-6"), Some("reason.autoLate")));
+    send(Some(&id), "Thanks");
+    assert_eq!(finished(&mut rx).await.model.as_deref(), Some("claude-opus-5-6"), "it counts once");
+    assert_eq!(calls.lock().unwrap().len(), 1, "the router was asked once");
+    engine.shutdown();
 }
 
 #[tokio::test]

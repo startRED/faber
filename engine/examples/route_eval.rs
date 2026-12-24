@@ -14,101 +14,17 @@ use faber_engine::events::{EngineEvent, Session, UserTurn};
 use faber_engine::model::{Area, Permissions, Vendor};
 use faber_engine::proc::{Spawner, real_spawner};
 use faber_engine::route::{INSTRUCTIONS, ROUTER, asked, question};
+use labelled::ROUTED;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
-const TURN_TIMEOUT: Duration = Duration::from_secs(60);
+#[path = "../../engine-core/src/route/labelled.rs"]
+#[allow(dead_code)]
+mod labelled;
 
-/// (request, kind, difficulty, check, scope), written the way people type to Faber.
-const LABELLED: [(&str, &str, &str, &str, &str); 48] = [
-    ("oi, tudo bem?", "chat", "easy", "glance", "tight"),
-    ("What's the capital of Australia?", "chat", "easy", "blind", "tight"),
-    ("Escreve um email educado pro meu chefe pedindo folga na sexta", "writing", "easy", "glance", "tight"),
-    (
-        "Translate this paragraph into Spanish: The meeting moved to Thursday because the room was booked.",
-        "writing",
-        "easy",
-        "glance",
-        "tight",
-    ),
-    ("Write a 1,500-word short story about a lighthouse keeper who finds a radio that talks back", "writing", "medium", "glance", "tight"),
-    ("Monta um plano de estudos de 8 semanas pra eu passar no exame de inglês B2", "writing", "medium", "blind", "tight"),
-    ("Fix the typo in the README title, it says Fabre instead of Faber", "code", "easy", "glance", "tight"),
-    ("Add a dark mode toggle to the settings page of my React app", "code", "medium", "glance", "tight"),
-    ("The test suite fails on CI with a timeout in tests/api.test.ts, find out why and fix it", "code", "medium", "machine", "tight"),
-    ("Write a Python function that parses ISO 8601 durations like P3DT4H, with unit tests", "code", "medium", "machine", "tight"),
-    (
-        "Refactor the payment module to use the new billing API across all 14 services without breaking anything",
-        "code",
-        "hard",
-        "machine",
-        "open",
-    ),
-    (
-        "Review this function for race conditions: it updates a shared cache from several threads without a lock",
-        "code",
-        "hard",
-        "blind",
-        "tight",
-    ),
-    ("Meu script de backup em bash às vezes apaga a pasta errada, dá uma olhada", "code", "hard", "blind", "tight"),
-    ("Is this SQL query vulnerable to injection? SELECT * FROM users WHERE name = '\" + name + \"'", "code", "medium", "blind", "tight"),
-    ("Quanto é 17% de 2.340?", "math", "easy", "machine", "tight"),
-    ("Prove that the square root of 2 is irrational", "math", "medium", "blind", "tight"),
-    ("Calcula a parcela de um financiamento de 300 mil em 360 meses a 0,9% ao mês", "math", "medium", "machine", "tight"),
-    ("Find all real solutions of x^4 - 5x^2 + 4 = 0 and check them", "math", "medium", "machine", "tight"),
-    ("What is the expected number of rolls of a fair die until two sixes appear in a row?", "math", "hard", "blind", "tight"),
-    ("Compara o iPhone 17 com o Galaxy S26 pra quem tira muita foto", "research", "medium", "blind", "tight"),
-    ("Explain how vaccines train the immune system, for a 12-year-old", "research", "easy", "glance", "tight"),
-    (
-        "Should I pay off my car loan early or invest the money in an index fund? I'm 34 and the loan is at 6%",
-        "research",
-        "hard",
-        "blind",
-        "tight",
-    ),
-    ("Quais são os efeitos colaterais de tomar ibuprofeno junto com losartana?", "research", "hard", "blind", "tight"),
-    ("Summarise the main arguments for and against a four-day work week, with sources", "research", "medium", "blind", "tight"),
-    ("Posso ser demitido por justa causa se faltar dois dias com atestado?", "research", "hard", "blind", "tight"),
-    ("Which is better for a small online store in Brazil, Shopify or Nuvemshop?", "research", "medium", "blind", "tight"),
-    ("Make a logo for my bakery called Pão da Vó, warm colours", "image", "medium", "glance", "tight"),
-    ("Remove the background from this product photo", "image", "easy", "glance", "tight"),
-    ("Organize these 200 receipts into a spreadsheet by month and category", "other", "medium", "machine", "tight"),
-    ("Me lembra de ligar pro dentista amanhã às 10h", "other", "easy", "glance", "tight"),
-    ("Migrate our auth system across twelve services, figure out the rollout and keep it compatible", "code", "hard", "machine", "open"),
-    ("Refatora o projeto inteiro pra separar as partes, decide o melhor jeito e testa tudo", "code", "hard", "machine", "open"),
-    ("Design the architecture for a reliable payment platform across regions", "code", "hard", "blind", "open"),
-    ("Pesquisa a fundo as evidências sobre tratamento de apneia e compara as fontes", "research", "hard", "blind", "open"),
-    ("Work through the migration plan overnight, investigate each service and verify the result", "code", "hard", "machine", "open"),
-    ("Investigue as causas da crise financeira de 2008 em várias fontes e avalie os argumentos", "research", "hard", "blind", "open"),
-    ("Review only this lock-free queue function for a race condition", "code", "hard", "blind", "tight"),
-    ("Analisa essa cláusula do contrato e diz se permite multa dupla", "research", "hard", "blind", "tight"),
-    ("Check the concurrency fix in cache.rs against the attached spec", "code", "hard", "machine", "tight"),
-    ("Summarize this 300-page report in ten bullet points", "writing", "medium", "glance", "tight"),
-    ("Ordena essa planilha enorme por data e remove linhas repetidas", "other", "medium", "machine", "tight"),
-    ("Write a long email to all 200 customers using this exact template", "writing", "medium", "glance", "tight"),
-    // Well-defined against open, in the makers' own examples: a result one sentence can state is tight.
-    (
-        "Clicking Pay twice charges the card twice. Steps: add an item, open checkout, double-click Pay. Fix it",
-        "code",
-        "medium",
-        "machine",
-        "tight",
-    ),
-    ("Atualiza a biblioteca de datas pra versão 4 no pacote de cobrança e conserta os testes dele", "code", "medium", "machine", "tight"),
-    ("Add monthly subscriptions to my shop: it touches the data model, the API and the screens", "code", "hard", "machine", "tight"),
-    ("Move the whole shop to the new architecture; checkout must stay up and no order may be lost", "code", "hard", "machine", "open"),
-    (
-        "Compare the ways to store user sessions for my app, read what each project recommends and tell me which fits",
-        "research",
-        "medium",
-        "blind",
-        "open",
-    ),
-    ("Olha a pasta de relatórios, decide como organizar tudo e reorganiza", "other", "medium", "glance", "open"),
-];
+const TURN_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn spawner(cli: &Cli) -> Spawner {
     let (base, prefix, command) = (real_spawner(), cli.prefix.clone(), cli.command.clone());
@@ -244,7 +160,7 @@ async fn main() {
         for effort in ["medium", "low"].into_iter().filter(|e| only.as_deref().is_none_or(|o| o == *e)) {
             let mut score = Score::default();
             for _ in 0..runs {
-                for (request, kind, difficulty, check, scope) in LABELLED {
+                for (request, kind, difficulty, check, scope) in ROUTED {
                     let Some((session, mut rx)) = router.open(vendor, model, effort) else { continue };
                     let started = Instant::now();
                     session.send(UserTurn::text(question(request, 0)));

@@ -600,6 +600,10 @@ check('composer: the conversation model menu explains Auto and applies a searcha
     chip.click();
     await frames(2);
     ok(root.querySelector('.model-auto-note')?.textContent.includes(t('reason.autoDefault')));
+    for (const reason of ['reason.autoSimple', 'reason.autoLate'] as const) {
+      setReply({ ...reply(), reason, acts: reply().acts?.map((act) => ({ ...act, why: reason })) });
+      ok(root.querySelector('.model-auto-note')?.textContent.includes(t(reason)), `${reason} is a sentence`);
+    }
     setReply({ ...reply(), vendor: 'codex', model: 'gpt-6.1-sol', reason: 'reason.moved.full', movedFrom: 'claude' });
     ok(root.querySelector('.model-auto-note')?.textContent.includes(t('reason.moved.full', { from: 'Claude', to: 'Codex' })));
     ok(chip.getAttribute('aria-label')?.includes('GPT-6.1 Sol'));

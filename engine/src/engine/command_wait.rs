@@ -56,8 +56,20 @@ fn serves(command: &str) -> bool {
     let line = command.to_lowercase();
     let words: Vec<&str> = line.split(|c: char| c.is_whitespace() || matches!(c, ':' | '"' | '\'')).collect();
     let is = |word: &str| words.contains(&word);
-    ["dev", "serve", "server", "runserver", "http.server", "start", "preview", "watch", "--watch"].into_iter().any(is)
+    // "node server.js": the usual name of a small app's own server, in any folder.
+    let own = |word: &&str| {
+        ["server.js", "server.mjs", "server.cjs", "server.ts", "server.py"].contains(&word.rsplit(['/', '\\']).next().unwrap_or(""))
+    };
+    ["dev", "serve", "server", "runserver", "http.server", "http-server", "live-server", "start", "preview", "watch", "--watch"]
+        .into_iter()
+        .any(is)
+        || words.iter().any(own)
         || (is("vite") && !is("build"))
+}
+
+/// Whether a closing box leaves nothing for a command to finish: nothing is left undone, or the agent is blocked.
+fn closes(end: &WrapUp) -> bool {
+    end.outcome() == Some(Outcome::Blocked) || end.summary.as_ref().is_none_or(|s| s.not_done.trim().is_empty())
 }
 
 impl Core {
@@ -69,8 +81,23 @@ impl Core {
 
     /// Of that work, what a reply waits for: a server left on never holds it, so it never keeps the wait from ending either.
     pub(super) fn awaited_work(&self, conv: &str) -> bool {
-        self.background.running_rows(conv).any(|run| !serves(&run.command))
-            || self.rewind.task_count(conv) > self.rewind.task_count_of(conv, |id| self.background.has_native(conv, id))
+        self.background.running_rows(conv).any(|run| !serves(&run.command)) || self.agents_at_work(conv)
+    }
+
+    fn agents_at_work(&self, conv: &str) -> bool {
+        self.rewind.task_count(conv) > self.rewind.task_count_of(conv, |id| self.background.has_native(conv, id))
+    }
+
+    /// Of that work, what the agent would never hear the end of once another process takes its turns (the old one stays until
+    /// its commands end): helper agents, a check or a build, and any other command the last answer did not close over. One
+    /// still on after "done" was left on, whatever its name (`node index.js`), and nothing holds past the one ceiling.
+    pub(super) fn work_to_lose(&self, conv: &str) -> bool {
+        let answered = |m: &&Message| m.role == Role::Assistant && m.status != Some(Status::Streaming);
+        let last = self.convs.get(conv).and_then(|c| c.messages.iter().rev().find(answered));
+        let closed = last.and_then(|m| m.wrap_up.as_ref()).is_some_and(closes);
+        let since = now().saturating_sub((COMMAND_LIMIT * 1000.0) as u64);
+        let ends = |command: &str| !serves(command) && (!closed || crate::nudge::ends_by_itself(command));
+        self.background.running_rows(conv).any(|run| run.started > since && ends(&run.command)) || self.agents_at_work(conv)
     }
 
     /// What a reply that ended to wait for its own work waits for, for the one line the screen shows.
@@ -127,8 +154,7 @@ impl Core {
         // The reply waits when the agent said so (its closing box leaves work and is not blocked, or it did work and closed with
         // no box), or, for a plain answer, for a check or a build, which ends. A box with nothing left (a finished job, a
         // question only the person can answer) is theirs, and a server that runs until stopped never holds a reply.
-        let left = |w: &WrapUp| w.summary.as_ref().is_some_and(|s| !s.not_done.trim().is_empty());
-        if m.wrap_up.as_ref().is_some_and(|w| w.outcome() == Some(Outcome::Blocked) || !left(w)) {
+        if m.wrap_up.as_ref().is_some_and(closes) {
             return;
         }
         let said = m.wrap_up.is_some() || crate::conversation_state::needs_conclusion(c);
@@ -730,6 +756,8 @@ pub(super) mod tests {
             ("npm run dev", WAITING, false),
             ("python -m http.server 8000", WAITING, false),
             ("npx vite", "The app is up.", false),
+            ("cd shop && node server.js", WAITING, false),
+            ("cd my-server && cargo test", WAITING, true),
             ("npm run dev", "The dev server is running.", false),
             ("hyperframes render .", "The render is running.", false),
             ("cargo test", "The tests are running.", true),

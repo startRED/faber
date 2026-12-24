@@ -802,6 +802,9 @@ struct Core {
     guess: Option<auto::Guess>,
     next_draft: Option<auto::Draft>,
     queued_routes: HashMap<String, auto::QueuedRoute>,
+    /// The waiting messages whose `after` Faber still decides (`set_apart`), each with its conversation: the person pressed neither
+    /// button of theirs. Not saved: after a restart a mark stays as it was.
+    timed_by_faber: HashMap<String, String>,
     spare: Option<auto::Spare>,
     /// What Auto learned from the answers the person redid or kept (`auto-learned.json`).
     learned: crate::auto_learned::Learned,
@@ -879,6 +882,8 @@ struct Core {
     judge_notes: HashMap<String, (String, String)>,
     /// Latest unified one-read result per conversation (R602), until the turn it judged is dispatched.
     last_reads: HashMap<String, crate::route::OneRead>,
+    /// The router's verdict on a first message whose answer could not wait for it, until the next one (`auto.rs`, `by_role`).
+    late_routes: HashMap<String, crate::route::Asked>,
     /// The review depth of each conversation's newest request, with the reply it was set on (`review.rs`).
     review_depths: HashMap<String, (String, crate::review::ReviewDepth)>,
     #[cfg(test)]
@@ -1096,6 +1101,7 @@ impl Engine {
                     guess: None,
                     next_draft: None,
                     queued_routes: HashMap::new(),
+                    timed_by_faber: HashMap::new(),
                     spare: None,
                     learned,
                     tool_checks,
@@ -1142,6 +1148,7 @@ impl Engine {
                     protected_seen: HashMap::new(),
                     judge_notes: HashMap::new(),
                     last_reads: HashMap::new(),
+                    late_routes: HashMap::new(),
                     review_depths: HashMap::new(),
                     watched: HashMap::new(),
                     goals: Default::default(),
@@ -5032,6 +5039,9 @@ impl Core {
 
     fn emit_queue(&mut self, conv: &str) {
         self.forget_queued_routes(conv);
+        if self.set_apart(conv) {
+            self.save(conv);
+        }
         self.refill_parent_reports(conv);
         if let Some(c) = self.convs.get(conv) {
             (self.emit)(AppEvent::Queue { conversation_id: conv.to_string(), queued: c.queued.clone() });
@@ -5075,6 +5085,7 @@ impl Core {
         }
         let c = self.convs.get(id).ok_or("error.conversationGone")?;
         let previous = (c.updated_at, c.send_after_stop.clone());
+        let turn_id = item.id.clone();
         let c = self.convs.get_mut(id).expect("queued conversation exists");
         let reopened = archive::reopen(c);
         if c.stopped {
@@ -5090,6 +5101,7 @@ impl Core {
             return Err(error);
         }
         self.remember_queued_route(id);
+        self.timed_by_faber.insert(turn_id, id.into());
         self.sent_draft(id);
         if reopened.is_some() {
             self.list_changed();
@@ -5412,6 +5424,10 @@ impl Core {
         let c = self.convs.get_mut(id).ok_or("error.conversationGone")?;
         let item = c.queued.iter_mut().find(|q| q.id == turn_id && !q.sending).ok_or("error.queueChanged")?;
         item.text = text.into();
+        // New words are read again, unless the person told this one to wait.
+        if !item.after {
+            self.timed_by_faber.insert(turn_id.into(), id.into());
+        }
         self.queued_routes.remove(turn_id);
         c.updated_at = now();
         self.save(id);
@@ -5440,6 +5456,7 @@ impl Core {
         let c = self.convs.get_mut(id).ok_or("error.conversationGone")?;
         let item = c.queued.iter_mut().find(|q| q.id == turn_id && !q.sending && q.wake.is_none()).ok_or("error.queueChanged")?;
         item.after = after;
+        self.timed_by_faber.remove(turn_id);
         self.save(id);
         self.emit_queue(id);
         // With only helpers left at work, no step will end: it goes in now, as a new message would.
@@ -5468,6 +5485,7 @@ impl Core {
         if self.conversation_project_paused(id) {
             return Err("reason.project.paused".into());
         }
+        self.timed_by_faber.remove(turn_id);
         // While an answer runs, the message goes into its turn, ahead of the ones still waiting: the person chose it.
         let running = self.live.get(id).filter(|l| l.turn.is_some()).map(|l| l.vendor.name());
         if let Some(vendor) = running {
@@ -5602,7 +5620,9 @@ impl Core {
         if !self.convs.contains_key(id) {
             return Err("error.conversationGone".into());
         }
-        let fallback = self.unjudged(self.convs[id].area, &fallback);
+        let attached = item.images.as_ref().map_or(0, Vec::len) + item.attachments.as_ref().map_or(0, Vec::len);
+        let first = self.convs[id].messages.is_empty().then_some((item.text.as_str(), attached));
+        let fallback = self.unjudged(self.convs[id].area, &fallback, first);
         let model_text = self.model_text(id, &item);
         let auto = item.choice.vendor == "auto";
         // A turn Faber sends by itself (`by_itself.rs`) is never one the person picked: an AI billed per use is not spent on.
@@ -5676,7 +5696,10 @@ impl Core {
             reply.model = pick.model.clone();
         }
         reply.reason = Some(if routing { "reason.routing".into() } else { pick.reason.clone() });
-        if auto && !routing && matches!(pick.reason.as_str(), "reason.autoDefault" | "reason.autoOnly" | "reason.autoImmediate") {
+        if auto
+            && !routing
+            && matches!(pick.reason.as_str(), "reason.autoDefault" | "reason.autoOnly" | "reason.autoImmediate" | "reason.autoSimple")
+        {
             reply.acts.push(crate::act::FaberAct::route(&pick, crate::act::Actor::Faber));
         }
         reply.note = resent.then(|| "note.historyResent".to_string());
@@ -6956,7 +6979,9 @@ impl Core {
         let publish_protected = self.publish_approval_for_project(req.project_id.as_deref());
         let fallback =
             self.fallback_model(&req.choice, publish_protected).ok_or_else(|| self.nobody_answers(&req.choice, publish_protected))?;
-        let fallback = self.unjudged(req.area, &fallback);
+        let begun = existing.as_ref().and_then(|id| self.convs.get(id)).is_some_and(|c| !c.messages.is_empty());
+        let first = (!begun).then_some((req.text.as_str(), req.images.len() + req.files.len()));
+        let fallback = self.unjudged(req.area, &fallback, first);
         if existing.as_ref().is_some_and(|id| self.rewind_blocked(id)) {
             return Err("error.rewind.busy".into());
         }
@@ -7066,7 +7091,10 @@ impl Core {
             reply.model = pick.model.clone();
         }
         reply.reason = Some(if routing { "reason.routing".into() } else { pick.reason.clone() });
-        if auto && !routing && matches!(pick.reason.as_str(), "reason.autoDefault" | "reason.autoOnly" | "reason.autoImmediate") {
+        if auto
+            && !routing
+            && matches!(pick.reason.as_str(), "reason.autoDefault" | "reason.autoOnly" | "reason.autoImmediate" | "reason.autoSimple")
+        {
             reply.acts.push(crate::act::FaberAct::route(&pick, crate::act::Actor::Faber));
         }
         reply.note = resent.then(|| "note.historyResent".to_string());
@@ -7639,6 +7667,7 @@ impl Core {
         self.after_pictures.remove(id);
         self.titles.remove(id);
         self.last_reads.remove(id);
+        self.late_routes.remove(id);
         self.review_depths.remove(id);
         self.lessons.remove(id);
         self.lesson_seen.remove(id);
@@ -7864,15 +7893,24 @@ fn auto_before(c: &Conversation, live: Option<&Live>) -> Option<Pick> {
     ran_before(c, live, |vendor| vendor != Vendor::Local)
 }
 
+/// Why the model of an answer was picked. A plan limit writes its wait over that reason; the answer's route act keeps it.
+fn picked_for(m: &Message) -> Option<&str> {
+    match m.reason.as_deref() {
+        Some("reason.waiting") => {
+            m.acts.iter().rev().find_map(|a| a.why.as_deref().filter(|w| w.starts_with("reason."))).or(Some("reason.waiting"))
+        }
+        reason => reason,
+    }
+}
+
 fn ran_before(c: &Conversation, live: Option<&Live>, counts: impl Fn(Vendor) -> bool) -> Option<Pick> {
     let last = c.messages.iter().rev().find(|m| m.role == Role::Assistant && m.vendor.is_some_and(&counts))?;
     let vendor = last.vendor?;
     let live = live.filter(|l| l.vendor == vendor);
     let effort = live.map_or_else(|| last.effort.clone().unwrap_or_else(|| "medium".into()), |l| l.effort.clone());
     let model = live.map_or_else(|| last.model.clone(), |l| l.model.clone());
-    let reason = last
-        .reason
-        .clone()
+    let reason = picked_for(last)
+        .map(str::to_string)
         .filter(|r| r != "reason.routing" && !r.starts_with("reason.autoEffort"))
         .or_else(|| last.acts.iter().rev().find_map(|a| a.why.clone().filter(|r| r.starts_with("reason.route."))))
         .unwrap_or_else(|| "reason.autoDefault".into());
