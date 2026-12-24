@@ -234,7 +234,12 @@ impl Core {
         Ok(self.store.chat_groups().map_err(|e| e.key())?.into_iter().find(|g| g.conversation_ids.iter().any(|id| id == conversation_id)))
     }
 
-    pub(super) fn group_files(&self, group: Option<&ChatGroup>, cwd: &Path) -> Result<(Vec<String>, Vec<Image>), String> {
+    pub(super) fn group_files(
+        &mut self,
+        conversation_id: &str,
+        group: Option<&ChatGroup>,
+        cwd: &Path,
+    ) -> Result<(Vec<String>, Vec<Image>), String> {
         let Some(group) = group else {
             return Ok((vec![], vec![]));
         };
@@ -254,13 +259,17 @@ impl Core {
                 images.push(Image { media_type, base64: base64::engine::general_purpose::STANDARD.encode(&bytes) });
             } else {
                 // Each immutable copy gets one path, so resuming never fills the chat with duplicate files.
-                let relative = format!("attachments/group-{}/{}.txt", group.id, file.id);
+                let name = format!("group-{}/{}.txt", group.id, file.id);
+                let relative = format!("attachments/{name}");
                 let path = cwd.join(&relative);
                 if !crate::permissions::host_write_allowed(cwd, &relative) {
                     return Err("error.projectSandbox".into());
                 }
                 std::fs::create_dir_all(path.parent().expect("attachment folder")).map_err(|_| "error.store.write")?;
                 std::fs::write(&path, &bytes).map_err(|_| "error.store.write")?;
+                if let Some(c) = self.convs.get_mut(conversation_id) {
+                    c.attached.insert(name, FileMark::of(&path).unwrap_or_default());
+                }
                 paths.push(format!("{relative} ({})", file.name));
             }
         }

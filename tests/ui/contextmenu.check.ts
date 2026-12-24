@@ -60,7 +60,7 @@ function sidebar(
   calls: string[],
   running: Accessor<RunningItem[]> = () => [],
   onError: (err: unknown) => void = () => {},
-  onRemove: (id: string, discard?: boolean) => Promise<Unsaved | undefined> | void = (id) => void calls.push(`remove ${id}`),
+  onRemove: (id: string, shown?: Unsaved) => Promise<Unsaved | undefined> | void = (id) => void calls.push(`remove ${id}`),
 ) {
   return render(
     () => [
@@ -874,9 +874,12 @@ check('a conversation whose copy holds unsaved work is deleted only after its ro
   const calls: string[] = [];
   // The engine refuses the first delete: its copy has changes found nowhere else.
   let lost: Unsaved = {};
-  const dispose = sidebar(root, calls, () => [], () => {}, async (id, discard) => {
-    calls.push(discard ? `discard ${id}` : `remove ${id}`);
-    return discard ? undefined : lost;
+  let agreed: Unsaved | undefined;
+  let since: Unsaved | undefined;
+  const dispose = sidebar(root, calls, () => [], () => {}, async (id, shown) => {
+    calls.push(shown ? `discard ${id}` : `remove ${id}`);
+    agreed = shown;
+    return shown ? since : lost;
   });
   try {
     const x = root.querySelector<HTMLButtonElement>('.crow .x')!;
@@ -914,7 +917,7 @@ check('a conversation whose copy holds unsaved work is deleted only after its ro
     await settle();
     equal(root.querySelector('.crow-loss'), null, 'an answered question leaves nothing behind');
 
-    lost = { files: '.env, out/', changes: false };
+    lost = { files: ['.env', 'out/'], changes: false };
     x.click();
     await deliberate();
     x.click();
@@ -927,12 +930,56 @@ check('a conversation whose copy holds unsaved work is deleted only after its ro
     await deliberate();
     x.click();
     await settle();
-    lost = { files: '.venv/', changes: true };
+    lost = { files: ['.venv/'], changes: true };
     x.click();
     await deliberate();
     x.click();
     await settle();
     equal(root.querySelector('.crow-loss')?.textContent, t('side.unsavedWork', { files: '.venv/' }), 'ignored files never hide that changes would go too');
+    equal(root.querySelector('.crow-show'), null, 'nothing was made in a private folder');
+
+    // One click answers for everything, so the files of the private folder and the ones of the copy never hide each other.
+    const [made, names] = [['report.xlsx', 'site/'], 'report.xlsx, site/'];
+    const both: [Unsaved, string][] = [
+      [{ made, files: [], changes: false }, t('side.filesMade', { files: names })],
+      [{ made, files: [], changes: true }, `${t('side.filesMade', { files: names })} ${t('side.unsavedCopy')}`],
+      [{ made, changes: false, files: ['.env'] }, `${t('side.filesMade', { files: names })} ${t('side.unsavedFiles', { files: '.env' })}`],
+      [{ made, changes: true, files: ['a.ts'] }, `${t('side.filesMade', { files: names })} ${t('side.unsavedWork', { files: 'a.ts' })}`],
+      [{ made: [], unread: true, files: [], changes: false }, t('error.chat.folderUnread')],
+      [{ made: [], unread: true, files: [], changes: true }, `${t('error.chat.folderUnread')} ${t('side.unsavedCopy')}`],
+    ];
+    for (const [answer, words] of both) {
+      await deliberate();
+      x.click();
+      await settle();
+      lost = answer;
+      x.click();
+      await deliberate();
+      x.click();
+      await settle();
+      equal(root.querySelector('.crow-loss')?.textContent, words);
+      equal(x.getAttribute('aria-label'), words);
+      ok(root.querySelector('.crow-show'), 'with a way to see them');
+      deepEqual(calls.slice(-1), ['remove c1']);
+    }
+
+    // The yes goes back with what the question said, and work that appeared meanwhile is a new question, not a part of the old yes.
+    const last = lost;
+    since = { made, changes: true, files: ['a.ts'] };
+    await deliberate();
+    x.click();
+    await settle();
+    equal(agreed, last, 'the engine hears what the person agreed to');
+    equal(root.querySelector('.crow-loss')?.textContent, both[3]![1], 'and the row says all of it again');
+    x.click();
+    await settle();
+    equal(agreed, last, 'a click that follows at once does not answer it');
+    since = undefined;
+    await deliberate();
+    x.click();
+    await settle();
+    deepEqual(agreed, { made, changes: true, files: ['a.ts'] });
+    equal(root.querySelector('.crow-loss'), null);
   } finally {
     dispose();
     root.remove();
