@@ -187,6 +187,9 @@ function keepOpen(open: ReadonlySet<string>): void {
 
 /** The sidebar: new conversation, the two areas, the projects with their conversations, the chats by day, and at the
  * bottom Settings and the quota of each connected vendor. */
+/** Asks the sidebar on screen to search the messages for the words in the event's detail: the command box's last row. */
+export const SIDEBAR_SEARCH = 'faber:search-messages';
+
 export function Sidebar(props: Props) {
   let cancelRowFocus: (() => void) | undefined;
   let disposed = false;
@@ -267,6 +270,13 @@ export function Sidebar(props: Props) {
       filterInput?.focus();
     }
   };
+  const searchFor = (event: Event) => {
+    setFilterOpen(true);
+    setQuery((event as CustomEvent<string>).detail);
+    filterInput?.focus();
+  };
+  document.addEventListener(SIDEBAR_SEARCH, searchFor);
+  onCleanup(() => document.removeEventListener(SIDEBAR_SEARCH, searchFor));
   const runs = createMemo(() => new Map(props.running.map((item) => [item.conversationId, item])));
   const rowState = (c: Summary): 'waiting' | 'working' | undefined => {
     if (c.archived) return undefined;
@@ -579,7 +589,7 @@ export function Sidebar(props: Props) {
           <button type="button" class="field palette-trigger" ref={fitHint} aria-haspopup="dialog" onClick={props.onPalette}>
             <Icon name="search" small /><span>{t('side.commandSearch')}</span><kbd>{keysOf('palette')}</kbd>
           </button>
-          <button type="button" class="iconbtn reveal" ref={(el) => (filterButton = el)} aria-label={t('side.messageSearch')} title={t('side.messageSearch')} aria-expanded={filterOpen()} onClick={toggleFilter}><Icon name="down" small /></button>
+          <button type="button" class="iconbtn" ref={(el) => (filterButton = el)} aria-label={t('side.messageSearch')} title={t('side.messageSearch')} aria-expanded={filterOpen()} onClick={toggleFilter}><Icon name="down" small /></button>
         </div>
       </Show>
       <Show when={!props.onPalette || filterOpen()}>
