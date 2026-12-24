@@ -1207,7 +1207,8 @@ impl Engine {
 
     /// Settles the start and gives the conversations saved with Keep going on.
     fn settle(&self) -> Vec<String> {
-        let store = self.with(|c| c.store.clone());
+        let (store, chats) = self.with(|c| (c.store.clone(), c.chat_dir.clone()));
+        copies::finish_deleting(&chats);
         let scan = store.start_scan();
         crate::startup::mark("scan");
         let (parent_reports, quiet_teams) = Core::restore_parent_reports(&store, &scan);
@@ -1872,7 +1873,7 @@ impl Engine {
             Ok(result)
         })
     }
-    /// Deletes a conversation, unless its copy holds work found nowhere else (see `remove_with`).
+    /// Deletes a conversation, unless that would lose files found nowhere else (see `remove_naming`).
     pub fn remove(&self, id: &str) {
         let _ = self.remove_with(id, false);
     }
@@ -2054,8 +2055,14 @@ impl Engine {
         self.with(|c| c.store.get(id).is_some().then(|| c.workspace_of(id)))
     }
     /// A file or folder in the folder any conversation works in (a chat's workspace, a project or its copy), only to be shown in the
-    /// file manager: nothing reads or copies through this path, which a link swapped in afterwards could redirect.
+    /// file manager: nothing reads or copies through this path, which a link swapped in afterwards could redirect. No path is
+    /// what a chat made in its private folder: what the question before deleting it shows (`remove_naming`).
     pub fn folder_file(&self, id: &str, path: &str) -> Option<PathBuf> {
+        if path.is_empty() {
+            return crate::model::valid_id(id)
+                .then(|| self.with(|c| c.scratch_of(id)))
+                .and_then(|folder| copies::made_in(&folder, 1).pop());
+        }
         self.with(|c| inside_folder(&c.conversation_folder(id)?, path)).filter(|p| p.exists())
     }
     pub fn add_project(&self, path: &str) -> Result<Project, String> {
@@ -7216,8 +7223,13 @@ impl Core {
     // Edit a message or redo an answer with another model: a new conversation keeps everything before that message,
     // with the chat workspace copied, and sends the new text. The original stays as it was.
     /// A branch keeps the messages before `req.message_id` and sends `req.text` there; `here` keeps that message too and
-    /// sends nothing ("Branch from here").
-    fn branch(&mut self, req: BranchRequest, copy: Option<(String, crate::project::copy::WorkCopy)>, here: bool) -> Result<String, String> {
+    /// sends nothing ("Branch from here"). `made`: its id, with its private folder already copied under it, and its copy.
+    fn branch(
+        &mut self,
+        req: BranchRequest,
+        made: Option<(String, Option<crate::project::copy::WorkCopy>)>,
+        here: bool,
+    ) -> Result<String, String> {
         if self.installing {
             return Err("error.update.activeOperations".into());
         }
@@ -7227,7 +7239,7 @@ impl Core {
         }
         let group = if source.area == Area::Chat { self.group_for(&source.id)? } else { None };
         let at = source.messages.iter().position(|m| m.id == req.message_id).ok_or("error.messageGone")?;
-        let (id, copy) = copy.map_or_else(|| (new_id(), None), |(id, copy)| (id, Some(copy)));
+        let (id, copy) = made.unwrap_or_else(|| (new_id(), None));
         let retained = &source.messages[..if here { at + 1 } else { at }];
         let calls: Vec<_> = retained
             .iter()
@@ -7300,10 +7312,6 @@ impl Core {
         }
         c.piece_values =
             source.piece_values.iter().filter(|entry| c.messages.iter().any(|message| message.id == entry.message_id)).cloned().collect();
-        // A moved project's earlier file cards still belong to its Chat workspace.
-        if source.working_folder.is_none() && from.is_dir() {
-            copy_dir(&from, &to);
-        }
         // A project keeps attached files under its conversation; the messages kept carry their names, so the files come too.
         if source.area == Area::Project {
             let (from, to) = (self.opts.data_dir.join("attachments").join(&source.id), self.opts.data_dir.join("attachments").join(&id));
@@ -7504,7 +7512,7 @@ impl Core {
             }
             self.convs.remove(&old);
             self.try_seal_rewind(&old);
-            let _ = std::fs::remove_dir_all(self.scratch_of(&old));
+            copies::delete_folder(self.scratch_of(&old));
         }
     }
 
@@ -7645,7 +7653,7 @@ impl Core {
             if !temporary {
                 self.forget_pictures(id);
                 self.forget_sent(id);
-                let _ = std::fs::remove_dir_all(self.scratch_of(id));
+                copies::delete_folder(self.scratch_of(id));
                 let _ = std::fs::remove_dir_all(self.opts.data_dir.join("attachments").join(id));
                 let _ = self.store.transcripts.remove_conversation(id);
             }
@@ -7994,26 +8002,6 @@ fn running_item(
     };
     item.stall_diagnosis = crate::batch::diagnose_running(c, &item, false);
     Some(item)
-}
-
-fn copy_dir(from: &Path, to: &Path) {
-    let _ = std::fs::create_dir_all(to);
-    for entry in std::fs::read_dir(from).into_iter().flatten().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name == ".faber"
-            || name == ".git"
-            || entry.file_type().is_ok_and(|kind| kind.is_symlink())
-            || !crate::permissions::allows(from, "Read", &serde_json::json!({ "file_path": name }))
-        {
-            continue;
-        }
-        let target = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            let _ = std::fs::copy(entry.path(), target);
-        }
-    }
 }
 
 /// The tool `id` of the conversation's replies: the current reply first, then the others from the newest.

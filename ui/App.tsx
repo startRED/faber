@@ -1938,13 +1938,13 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   onMount(() => void retryRemovedDrafts());
 
-  /** Deletes a conversation; answers what would be lost when its copy holds work found nowhere else and the person must say so first. */
+  /** Deletes a conversation, or answers what would be lost with it, which the person must agree to first. */
   const remove = async (id: string, discard = false): Promise<Unsaved | undefined> => {
     try {
       await mutate.run(withoutConversation(id), () => api.remove(id, discard));
     } catch (err) {
       const { key, detail: files, data } = failureOf(err);
-      if (key === 'error.copy.unsaved') return { ...(data as Unsaved | undefined), files };
+      if (key === 'error.copy.unsaved' || key === 'error.chat.hasFiles') return { ...(data as Unsaved | undefined), files };
       setSaveError(failureText(err));
       return;
     }

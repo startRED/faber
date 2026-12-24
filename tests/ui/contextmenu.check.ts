@@ -884,6 +884,29 @@ check('a conversation whose copy holds unsaved work is deleted only after its ro
     x.click();
     await settle();
     equal(root.querySelector('.crow-loss')?.textContent, t('side.unsavedWork', { files: '.venv/' }), 'ignored files never hide that changes would go too');
+    equal(root.querySelector('.crow-show'), null, 'nothing was made in a private folder');
+
+    // One click answers for everything, so the files of the private folder and the ones of the copy never hide each other.
+    const made = 'report.xlsx, site/';
+    const both: [Unsaved, string][] = [
+      [{ made, changes: false }, t('side.filesMade', { files: made })],
+      [{ made, changes: true }, `${t('side.filesMade', { files: made })} ${t('side.unsavedCopy')}`],
+      [{ made, changes: false, files: '.env' }, `${t('side.filesMade', { files: made })} ${t('side.unsavedFiles', { files: '.env' })}`],
+      [{ made, changes: true, files: 'a.ts' }, `${t('side.filesMade', { files: made })} ${t('side.unsavedWork', { files: 'a.ts' })}`],
+    ];
+    for (const [answer, words] of both) {
+      await deliberate();
+      x.click();
+      await settle();
+      lost = answer;
+      x.click();
+      await deliberate();
+      x.click();
+      await settle();
+      equal(root.querySelector('.crow-loss')?.textContent, words);
+      equal(x.getAttribute('aria-label'), words);
+      ok(root.querySelector('.crow-show'), 'with a way to see them');
+    }
   } finally {
     dispose();
     root.remove();

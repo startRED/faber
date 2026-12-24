@@ -368,3 +368,73 @@ check('sidebar: the delete question of a conversation is its button\'s name and 
     }
   });
 });
+
+check('sidebar: a conversation that made files is deleted only after its row says so, with a way to see them', async () => {
+  await temporaryChatScreen(['codex'], async (root) => {
+    const original = { state: api.state, remove: api.remove, showFile: api.showFile };
+    const calls: string[] = [];
+    const made = 'a-quarterly-budget-with-a-very-long-name.xlsx, site/';
+    api.remove = async (id, discard) => { calls.push(`${discard ? 'discard' : 'remove'} ${id}`); if (!discard) throw { key: 'error.chat.hasFiles', data: { changes: false, made } }; };
+    api.state = async () => { throw new Error('the list stays as it is'); };
+    api.showFile = async (id, path) => void calls.push(`show ${id} ${JSON.stringify(path)}`);
+    const row = () => root.querySelector<HTMLElement>('[data-conversation-id="ordinary-temp-proof"]');
+    const cross = () => row()!.querySelector<HTMLButtonElement>('.x')!;
+    const line = () => root.querySelector<HTMLElement>('.crow-loss');
+    const show = () => root.querySelector<HTMLButtonElement>('.crow-show')!;
+    const deliberate = () => new Promise((resolve) => setTimeout(resolve, 520));
+    const ask = async () => {
+      cross().click();
+      await deliberate();
+      cross().focus();
+      cross().click();
+      await frames(4);
+    };
+    try {
+      await ask();
+      equal(calls.join(), 'remove ordinary-temp-proof');
+      ok(line(), 'refused: the row is back and asks about the files');
+      ok(!root.querySelector('[role=alert]'), 'a question, not an error');
+      equal(document.activeElement, show(), 'the keyboard is on the harmless answer');
+      const side = root.querySelector<HTMLElement>('.side')!;
+      side.style.width = '200px';
+      for (const language of LANGUAGES) {
+        useLanguage(language.code);
+        await frames();
+        const words = t('side.filesMade', { files: made });
+        ok(words.includes(made), `${language.code}: it names the files`);
+        equal(line()!.textContent, words, `${language.code}: and speaks of no project copy`);
+        equal(root.querySelector('.delete-said')!.textContent, words, `${language.code}: it is announced`);
+        equal(cross().textContent, t('side.confirmDiscard'), language.code);
+        const edge = row()!.getBoundingClientRect().right;
+        for (const part of [line()!, show()]) {
+          ok(part.scrollWidth <= part.clientWidth + 1, `${language.code}: ${part.textContent} is cut`);
+          ok(part.getBoundingClientRect().right <= edge + 1, `${language.code}: ${part.textContent} leaves the narrowest sidebar`);
+        }
+      }
+      useLanguage('en');
+      side.style.width = '';
+      await frames();
+      show().click();
+      await frames();
+      equal(calls.join(), 'remove ordinary-temp-proof,show ordinary-temp-proof ""', 'seeing them answers nothing');
+      show().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await frames();
+      ok(!line() && !show(), 'Escape keeps the conversation');
+      equal(document.activeElement, row()!.querySelector('.item'));
+      calls.length = 0;
+      await ask();
+      cross().click();
+      await frames();
+      equal(calls.join(), 'remove ordinary-temp-proof', 'a click that follows at once answers nothing');
+      cross().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await frames();
+      ok(!line(), 'Escape on the question itself keeps it too');
+      calls.length = 0;
+      await ask();
+      await deliberate();
+      cross().click();
+      await frames(3);
+      equal(calls.join(), 'remove ordinary-temp-proof,discard ordinary-temp-proof');
+    } finally { Object.assign(api, original); }
+  });
+});

@@ -507,16 +507,15 @@ table! {
     }
     Write Person fn remove(h, id: String, discard: Option<bool>) -> () [Failure] {
         // `error.copy.unsaved`: its copy holds work found nowhere else, and the screen asks before `discard` (R201). The
-        // detail names a few of the files, and `changes` says that work on the project would go too.
+        // detail names a few of the files, and `changes` says that work on the project would go too. `made` names a few of
+        // the files made in its private folder, which go too; `error.chat.hasFiles` when nothing else would.
         let engine = h.engine.clone();
         off("error.copy.failed", move || {
             engine.remove_naming(&id, discard.unwrap_or(false)).map_err(|refused| {
-                let named = !refused.files.is_empty();
-                Failure {
-                    key: refused.key,
-                    detail: named.then(|| refused.files.join(", ")),
-                    data: named.then(|| serde_json::json!({ "changes": refused.changes })),
-                }
+                let named = |files: Vec<String>| (!files.is_empty()).then(|| files.join(", "));
+                let (detail, made) = (named(refused.files), named(refused.made));
+                let data = (detail.is_some() || made.is_some()).then(|| serde_json::json!({ "changes": refused.changes, "made": made }));
+                Failure { key: refused.key, detail, data }
             })?;
             engine.media_close(&id);
             Ok(())

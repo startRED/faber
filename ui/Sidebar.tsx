@@ -148,7 +148,7 @@ interface Props {
   onOpen: (conversation: Summary) => void;
   onMoved?: (conversation: Conversation) => void;
   onMessage?: (hit: MessageHit) => void;
-  /** Deletes a conversation; answers what would be lost when its copy holds work found nowhere else, which needs `discard`. */
+  /** Deletes a conversation; what it answers is what would be lost with it, which needs `discard`. */
   onRemove: (id: string, discard?: boolean) => Promise<Unsaved | undefined> | void;
   /** Opens Settings; the quota of a vendor opens it at the usage limits. */
   onSettings: (section?: 'usage', from?: HTMLElement) => void;
@@ -222,11 +222,15 @@ export function Sidebar(props: Props) {
     queueMicrotask(restore);
   };
   const [confirming, setConfirming] = createSignal<string>();
-  // A delete refused because the conversation's copy holds work found nowhere else: the same row asks once more.
+  // A delete refused because it would lose what exists nowhere else, in the conversation's copy or in its private folder: the
+  // same row asks once more and says all of it, because one answer deletes both.
   const [losing, setLosing] = createSignal<Unsaved & { id: string }>();
   const loss = () => {
-    const { files, changes } = losing() ?? {};
-    return files ? t(changes ? 'side.unsavedWork' : 'side.unsavedFiles', { files }) : t('side.unsavedCopy');
+    const { files, changes, made } = losing() ?? {};
+    const own = made ? t('side.filesMade', { files: made }) : '';
+    if (own && !files && !changes) return own;
+    const copy = files ? t(changes ? 'side.unsavedWork' : 'side.unsavedFiles', { files }) : t('side.unsavedCopy');
+    return own ? `${own} ${copy}` : copy;
   };
   const [renaming, setRenaming] = createSignal<string>();
   const [newGroup, setNewGroup] = createSignal(false);
@@ -372,7 +376,7 @@ export function Sidebar(props: Props) {
   // Each area lists only its own: Chat its conversations, Projects its projects with theirs.
   const inChat = () => props.place.area === 'chat';
   const nothing = () => searching() && !waiting() && !searchFailed() && hits.length === 0;
-  // The first click asks, the second deletes. When the copy holds unsaved work the row asks a third time, saying so.
+  // The first click asks, the second deletes. When that would lose what exists nowhere else, the row asks a third time, saying so.
   // A double click is one gesture: it asks, and never answers the question it has just raised. `clicks` is how many clicks the
   // system counts in that gesture, because the person may have set a slower double click than the half second kept here.
   let askedAt = 0;
@@ -419,6 +423,12 @@ export function Sidebar(props: Props) {
 
   const Row = (row: { c: Summary; child?: boolean }) => {
     let rowEl: HTMLDivElement | undefined;
+    /** Escape keeps a conversation whose row says what would be lost with it. */
+    const keep = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || losing()?.id !== row.c.id) return;
+      setLosing(undefined);
+      rowEl?.querySelector<HTMLButtonElement>('.item')?.focus();
+    };
     const [confirmDamaged, setConfirmDamaged] = createSignal<number>();
     const [removingDamaged, setRemovingDamaged] = createSignal(false);
     const removeDamaged = async () => {
@@ -555,13 +565,20 @@ export function Sidebar(props: Props) {
         aria-label={losing()?.id === row.c.id ? loss() : t(confirming() === row.c.id ? 'side.confirmDeleteName' : 'side.delete', { title: row.c.title })}
         onClick={(e) => remove(row.c.id, e.detail)}
         // A key held down repeats its click: only a new press answers the question.
-        onKeyDown={(e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); }}
+        onKeyDown={(e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); keep(e); }}
       >
         {losing()?.id === row.c.id ? t('side.confirmDiscard') : confirming() === row.c.id ? t('side.confirmDelete') : <Icon name="close" small />}
       </button>
     </div>
-    {/* The button already says it to a screen reader. */}
-    <Show when={losing()?.id === row.c.id}><p class="hint crow-loss" aria-hidden="true">{loss()}</p></Show>
+    <Show when={losing()?.id === row.c.id}>
+      {/* The button already says it to a screen reader. */}
+      <p class="hint crow-loss" aria-hidden="true">{loss()}</p>
+      <Show when={losing()?.made}>
+        {/* The row left while the engine looked, and the keyboard's place went with it: the harmless answer takes it back. */}
+        <button class="btn crow-show" ref={(el) => queueMicrotask(() => { if (document.activeElement === document.body) el.focus(); })}
+          onClick={() => void api.showFile(row.c.id, '').catch((err) => props.onError?.(err))} onKeyDown={keep}>{t('side.showFiles')}</button>
+      </Show>
+    </Show>
     </Show>
     );
   };

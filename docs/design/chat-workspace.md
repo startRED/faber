@@ -2,7 +2,8 @@
 
 On Windows, default Chat work lives outside Faber's data folder. Startup recovers existing work by its recorded
 directory identity before loading conversations; an ambiguous destination refuses startup without replacing either
-folder. Reopening keeps the same files, and removing a chat removes its private work. A folder the person picked
+folder. Reopening keeps the same files, and removing a chat removes its private work, after
+[asking about it](#deleting-the-files-of-a-chat). A folder the person picked
 remains theirs and is never removed with the conversation. On macOS and Linux, startup also moves private Chat
 work to a sibling named by appending `-chat-work` to the resolved data-folder name. A separate
 `chat-workspace-unix.json` record binds the work root by device and inode before
@@ -13,6 +14,19 @@ damaged record or collision refuses startup.
 Both data and work paths resolve system aliases such as `/var` before the sibling is chosen. The data folder
 stays protected in every sandboxed mode; private Chat work needs no exception. Migration runs once per
 startup, holds only a few directory handles temporarily, and starts no background process or timer.
+
+## Deleting the files of a chat
+
+The spreadsheet or site the AI made in a chat with no chosen folder exists only in that private folder, and nothing goes to the
+Recycle Bin. So `remove` without `discard` answers `error.chat.hasFiles`, and deletes nothing, when the folder holds any
+file outside `attachments` (what the person gave) and `.faber`. A chat moved to a project keeps that folder and asks the same;
+a new version of it can have a project copy too, and `error.copy.unsaved` then names these files as well (`RemoveRefused::made`),
+since one answer deletes both. A temporary chat never asks. The row asks in [its line](sidebar.md#a-delete-that-would-lose-files),
+with a few names and **Show files**.
+
+The folder is renamed to `<id>.removing` with the conversation and emptied on a thread of its own, because thousands of files
+take seconds and the engine's lock would freeze every screen. A start finishes the ones a closed Faber left.
+Checks: `engine/tests/conversation_copy.rs`, `engine/tests/engine.rs` (`r107_private_chat_files`).
 
 ## When Faber refuses to start
 

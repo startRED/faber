@@ -2682,7 +2682,7 @@ async fn private_chat_reopens_legacy_files_outside_the_protected_data_folder() {
         let (again, _) = engine_at(&data, &work, vendor, fake(vec![]).spawn, Duration::from_secs(120));
         assert_eq!(again.workspace_file(&id, "answer.txt"), Some(file.clone()));
         assert_eq!(std::fs::read_to_string(file.with_file_name("continued.txt")).unwrap(), "new work");
-        again.remove(&id);
+        again.remove_with(&id, true).unwrap();
         assert!(!file.parent().unwrap().exists(), "removing a chat also removes its private work");
         assert!(again.open(&id).is_none());
         assert!(again.workspace_file(&id, "answer.txt").is_none());
@@ -2756,7 +2756,10 @@ async fn r107_private_chat_files_survive_turns_and_are_cleaned_with_the_conversa
     assert!(scratch.join("answer.txt").is_file());
     assert!(!scratch.join(".faber/tmp").exists());
     assert_eq!(message.files.unwrap(), [faber_engine::model::FileInfo { path: "answer.txt".into(), size: 7 }]);
-    engine.remove(&id);
+    // What the AI made lives only there: deleting it needs a yes of its own.
+    assert_eq!(engine.remove_with(&id, false), Err("error.chat.hasFiles".into()));
+    assert!(scratch.join("answer.txt").is_file() && engine.open(&id).is_some(), "a refused delete keeps the chat and its files");
+    engine.remove_with(&id, true).unwrap();
     assert!(!scratch.exists());
     engine.shutdown();
 }

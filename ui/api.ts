@@ -843,11 +843,13 @@ export interface Failure {
   detail?: string;
   data?: unknown;
 }
-/** What a deleted conversation's copy would take with it: `files` names a few, when there are any, and `changes` says that
- *  work on the project goes too, not only files git ignores. */
+/** What would go with a deleted conversation that exists nowhere else. In its copy: `files` names a few, when there are any,
+ *  and `changes` says that work on the project goes too, not only files git ignores. `made` names a few of the files made in
+ *  its private folder; alone, nothing of a copy would go. */
 export interface Unsaved {
   files?: string;
   changes?: boolean;
+  made?: string | null;
 }
 export type ThemeFile = Appearance & { name: string };
 
@@ -1719,7 +1721,7 @@ export const api = {
   exportConversation: (id: string, words: { you: string; auto: string; attachments: string; files: string; view: string }) => invoke<boolean>('export_conversation', { id, words }),
   showDamagedConversation: (id: string) => invoke<void>('show_damaged_conversation', { id }),
   removeDamagedConversation: (id: string) => invoke<void>('remove_damaged_conversation', { id }),
-  /** Pending rewind recovery always refuses deletion; `discard` only overrides `error.copy.unsaved`, whose detail names files and whose data is the rest of `Unsaved`. */
+  /** Pending rewind recovery always refuses deletion; `discard` only overrides `error.copy.unsaved` and `error.chat.hasFiles`, whose detail names files and whose data is the rest of `Unsaved`. */
   remove: (id: string, discard = false) => invoke<void>('remove', { id, discard }),
   removeQueued: (id: string, turnId: string) => invoke<void>('remove_queued', { id, turnId }),
   editQueued: (id: string, turnId: string, text: string) => invoke<void>('edit_queued', { id, turnId, text }),
