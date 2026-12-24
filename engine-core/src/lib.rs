@@ -48,3 +48,29 @@ pub mod usage_history;
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    fn depth(value: &Value) -> usize {
+        match value {
+            Value::Array(items) => 1 + items.iter().map(depth).max().unwrap_or(0),
+            Value::Object(fields) => 1 + fields.values().map(depth).max().unwrap_or(0),
+            _ => 0,
+        }
+    }
+
+    // RUSTSEC-2026-0650: until serde_json 1.0.157 a crafted text hid its nesting inside the `raw_value` marker, so a page or
+    // a tool's answer could overflow the stack and take Faber down with it.
+    #[test]
+    fn json_from_outside_cannot_hide_nesting_past_the_depth_limit() {
+        let mut text = "1".to_owned();
+        for _ in 0..3 {
+            let layer = format!("{}{text}{}", "[".repeat(120), "]".repeat(120)).replace('\\', "\\u005c").replace('"', "\\u0022");
+            text = format!(r#"{{"$serde_json::private::RawValue":"{layer}"}}"#);
+        }
+        let read = serde_json::from_str::<Value>(&text).map(|value| depth(&value)).unwrap_or(0);
+        assert!(read <= 128, "{read} levels were read past serde_json's limit of 128");
+    }
+}
