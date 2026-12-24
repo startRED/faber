@@ -5,7 +5,7 @@
  * which the search also reads; `keys` is the shortcut printed in its place, which the search does not read. */
 export interface Entry<I = string> {
   id: string;
-  kind: 'conversation' | 'project' | 'action' | 'setting' | 'messages';
+  kind: 'conversation' | 'project' | 'action' | 'setting';
   label: string;
   hint?: string;
   keys?: string;

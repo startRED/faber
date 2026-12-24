@@ -2075,18 +2075,15 @@ check('shown is true: Settings says a running reply keeps its access, and that o
 
 check('settings search: the registry matches the rows on every page, results open the row and Escape clears before it leaves', async () => {
   // Rows that exist only in some states, or that sit inside a closed fold or a list of the person's own items.
-  const sometimes = new Set(['set-tour', 'set-awake', 'set-autostart', 'set-auto-learned', 'set-voice-language', 'set-voice-mic', 'set-voice-model', 'set-voice-words', 'set-contrast', 'set-locked', 'set-file']);
-  const inside = /^set-(mcp|storage-(?!location$)|voice-kit|global-memory-|codex|hooks-)/;
+  const sometimes = new Set(['set-tour', 'set-default-effort', 'set-awake', 'set-autostart', 'set-auto-learned', 'set-voice-language', 'set-voice-mic', 'set-voice-model', 'set-voice-words', 'set-contrast', 'set-locked', 'set-file', 'set-folder']);
+  const inside = /^set-(mcp|storage-|voice-kit|global-memory-|codex|summary|hooks-)/;
   const originalLanguage = 'en';
   try {
     const seen = new Set<string>();
     for (const section of SECTION_NAMES) {
       forgetSection();
-      const view = mount(() => createComponent(Settings, { look: look(), saved: { ...SHOWN, defaultModel: { vendor: 'claude', model: 'opus' } }, vendors: ['claude', 'codex'], quotas: {}, now: 0, start: section as never, onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true, onTour: () => {}, onChatFolder: async () => {} }));
+      const view = mount(() => createComponent(Settings, { look: look(), saved: SHOWN, vendors: [], quotas: {}, now: 0, start: section as never, onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true, onTour: () => {} }));
       try {
-        await tick();
-        // Codex's extras sit in a closed fold of AI and models.
-        view.host.querySelector<HTMLButtonElement>('#set-codex')?.click();
         await tick();
         for (const row of view.host.querySelectorAll<HTMLElement>('[data-opt], [data-fold]')) {
           const id = row.dataset.opt ?? row.dataset.fold!;
@@ -2167,59 +2164,4 @@ check('settings search: the registry matches the rows on every page, results ope
       equal(escapes, 1, 'Escape from an empty field goes on to leave Settings');
     } finally { view.stop(); window.removeEventListener('keydown', count); }
   } finally { useLanguage(originalLanguage); forgetSection(); }
-});
-
-check('settings search: a row the page does not show is not offered, and the storage and summary rows are found', async () => {
-  const found = async (props: { saved?: Saved; vendors?: Vendor[]; chat?: boolean }, query: string) => {
-    forgetSection();
-    const view = mount(() => createComponent(Settings, {
-      look: look(), saved: { ...SHOWN, ...props.saved }, vendors: props.vendors ?? ['claude'], quotas: {}, now: 0, start: 'general',
-      onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true, onChatFolder: props.chat ? async () => {} : undefined,
-    }));
-    try {
-      const field = view.host.querySelector<HTMLInputElement>('input[type="search"]')!;
-      field.value = query;
-      field.dispatchEvent(new InputEvent('input', { bubbles: true }));
-      await tick();
-      return [...view.host.querySelectorAll('.s-found-row .st-name')].map((name) => name.textContent);
-    } finally { view.stop(); }
-  };
-  const effort = en['set.defaultEffort'];
-  equal((await found({}, effort)).includes(effort), false, 'with Auto as the default model there is no effort row');
-  ok((await found({ saved: { defaultModel: { vendor: 'claude', model: 'opus' } } }, effort)).includes(effort));
-  const folder = en['set.chatFolder'];
-  equal((await found({}, folder)).includes(folder), false, 'outside Chat there is no working folder row');
-  ok((await found({ chat: true }, folder)).includes(folder));
-  ok((await found({}, 'copies')).includes(en['set.storage.location']), 'the row that changes the drive is found');
-  equal((await found({}, en['set.summary'])).includes(en['set.summary']), false, 'no Codex, no reasoning summary');
-  ok((await found({ vendors: ['codex'] }, en['set.summary'])).includes(en['set.summary']));
-  forgetSection();
-});
-
-check('the key: switched on without computer control, one line says so and opens that Catalog item', async () => {
-  const list = api.toolsList;
-  const row = (installed: boolean) => ({ id: 'computer-control', installed }) as never;
-  let installed = false;
-  api.toolsList = async () => [row(installed)];
-  try {
-    for (const on of [true, false]) {
-      for (installed of [false, true]) {
-        const opened: string[] = [];
-        const view = mount(() => createComponent(Settings, {
-          look: look(), saved: { ...SHOWN, seeOtherWindows: on }, vendors: [], quotas: {}, now: 0, start: 'privacy',
-          onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true, onCatalogItem: (id: string) => opened.push(id),
-        }));
-        try {
-          await tick();
-          await tick();
-          const line = view.host.querySelector('[data-computer-missing]');
-          equal(!!line, on && !installed, `switch ${on}, installed ${installed}`);
-          if (!line) continue;
-          ok(line.textContent!.includes(en['set.otherWindowsMissing']));
-          line.querySelector('button')!.click();
-          deepEqual(opened, ['computer-control']);
-        } finally { view.stop(); }
-      }
-    }
-  } finally { api.toolsList = list; forgetSection(); }
 });

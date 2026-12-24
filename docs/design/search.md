@@ -5,7 +5,7 @@ How the sidebar search, command box (Ctrl+K), find in a conversation (Ctrl+F) an
 
 ## Sidebar search
 
-The sidebar’s search button opens the command palette. The small button beside it, always on screen, opens the title and message filter below it, with focus in the filter. Escape clears and closes the filter and returns focus to that button. The command box's last row opens the same filter with the typed words in it, showing the sidebar first when it is put away.
+The sidebar’s search button opens the command palette. Its adjacent disclosure opens the title and message filter below it, with focus in the filter. Escape clears and closes the filter and returns focus to the disclosure.
 
 The existing search field filters titles and project names immediately, including archived conversations. After a
 180 ms pause it also searches the messages of the open area only, up to 30 hits below the title matches. Each row
@@ -57,11 +57,7 @@ query replaces the waiter and cancels the running scan between files. No index f
   8 px of air above when it follows rows): "Actions", "Conversations", "Settings", "Projects". Empty, it lists what the
   board lists: the actions that work from anywhere, the three conversations that wait for the person first, then the newest,
   and the two pages of Settings people look for (the theme and the AI and models page). Typing ranks every action,
-  conversation, page of Settings (all of them, from the one table in `ui/settings-sections.ts`) and project together, eight
-  rows at most, the kind of the best match first. Under them one last row, headed "In messages", says Search “…” in
-  messages with the area it searches (Chat or Projects) at the right, so a word found in no name never ends at "Nothing
-  found". The box itself still reads no messages. Running that row brings the sidebar back at once if it was hidden, inert
-  under a column over the stage, or folded by a wide view (that column closes), and puts the typing in its search field.
+  conversation, page of Settings and project together, eight rows at most, the kind of the best match first.
 - The actions are the ones the shell already has: new conversation, Faber's browser, the changes and the model menu of
   the open conversation (each only while its own key would act), hide or show the sidebar, go to Chat, Projects or
   Catalog, Settings, the running column, add a project and the list of shortcuts. "View the project's changes…" and "Open

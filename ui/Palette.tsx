@@ -9,9 +9,21 @@ import { openShortcuts } from './Shortcuts.tsx';
 import type { Key } from './locales/en.ts';
 import { keepForExit } from './motion.ts';
 import { type Entry, rank } from './palette.ts';
-import { type Section, SECTIONS } from './settings-sections.ts';
+import type { Section } from './Settings.tsx';
 
 type Item = Entry<Parameters<typeof Icon>[0]['name']>;
+
+// The pages of Settings, in its own order (ui/Settings.tsx).
+const SECTIONS: ReadonlyArray<readonly [Section, Key, Item['icon']]> = [
+  ['general', 'set.general', 'gear'],
+  ['appearance', 'set.appearance', 'palette'],
+  ['accounts', 'set.subscriptions', 'sparkle'],
+  ['access', 'set.nav.access', 'shield'],
+  ['browser', 'set.nav.browser', 'globe'],
+  ['projects', 'set.projects', 'folder'],
+  ['notifications', 'set.nav.notifications', 'bell'],
+  ['privacy', 'set.privacy', 'lock'],
+];
 
 /** The heading of each kind of row, and the order of the groups in an empty box. */
 const GROUPS: ReadonlyArray<readonly [Item['kind'], Key]> = [
@@ -19,12 +31,11 @@ const GROUPS: ReadonlyArray<readonly [Item['kind'], Key]> = [
   ['conversation', 'palette.conversations'],
   ['setting', 'set.label'],
   ['project', 'area.projects'],
-  ['messages', 'side.messages'],
 ];
 
 /** What the empty box lists (board 2-06): the actions that work from anywhere, the conversations that wait for the person
  * before the newest ones, and the two pages of Settings people look for. Every other action is one `>` away, and typing
- * finds every name at once; the messages are one more row, which hands the words to the sidebar's search. */
+ * finds everything at once. */
 const FIRST = { conversations: 3 };
 /** Opens the palette in command mode (a leading ">"): the composer's "Ver todos os comandos" row sends it. */
 export const PALETTE_COMMANDS = 'faber:palette-commands';
@@ -43,9 +54,6 @@ interface Props {
   onArea: (area: Area) => void;
   onCatalog: () => void;
   onSettings: (section?: Section) => void;
-  /** Looks for the typed words in the messages of the area on screen, which `area` names: the box itself reads names only. */
-  onSearchMessages: (text: string) => void;
-  area: Area;
   onRunning: () => void;
   onAddProject: () => void;
   /** Whether a conversation waits for the person: its row says so in amber. */
@@ -161,12 +169,6 @@ export function Palette(props: Props) {
       : words
         ? rank([...list, ...settings(), ...projects(), ...all], words)
         : [...list.filter((a) => PRIMARY.has(a.id)), ...waiting.slice(0, FIRST.conversations), ...settings().filter((s) => FIRST_SETTINGS.has(s.id))];
-    // The words may sit inside a message, so the list never ends at "Nothing found": the last row looks there.
-    if (words && !commands) {
-      // A long pasted text is cut in the row's name only; the search gets all of it.
-      const text = words.length > 40 ? `${words.slice(0, 40)}…` : words;
-      found.push({ id: 'messages', kind: 'messages', label: t('palette.searchMessages', { text }), hint: t(props.area === 'chat' ? 'area.chat' : 'area.projects'), icon: 'search', run: () => props.onSearchMessages(words) });
-    }
     const kinds = [...new Set(found.map((entry) => entry.kind))];
     return kinds.flatMap((kind) =>
       found.filter((entry) => entry.kind === kind).map((entry, i) => ({ entry, heading: i === 0 ? GROUPS.find(([k]) => k === kind)![1] : undefined })),

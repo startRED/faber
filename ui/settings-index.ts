@@ -15,7 +15,6 @@ export const SETTINGS_ROWS: readonly SettingsRow[] = [
   ['set-resume-interrupted', 'set.resumeInterrupted', 'set.resumeInterruptedHint', 'general'],
   ['set-update-check', 'set.updateCheck', undefined, 'general'],
   ['set-previews', 'set.previews', 'set.previewsHint', 'general'],
-  ['set-storage-location', 'set.storage.location', undefined, 'general'],
   ['set-accent', 'set.accent', undefined, 'appearance'],
   ['set-ground', 'set.ground', undefined, 'appearance'],
   ['set-text-font', 'set.textFont', undefined, 'appearance'],
@@ -34,7 +33,6 @@ export const SETTINGS_ROWS: readonly SettingsRow[] = [
   ['set-stronger', 'set.strongerWhenStuck', 'set.strongerWhenStuckHint', 'accounts'],
   ['set-reply-style', 'set.replyStyle', 'set.replyStyle.line', 'accounts'],
   ['set-web', 'set.webSearch', 'set.webSearch.line', 'accounts'],
-  ['set-summary', 'set.summary', undefined, 'accounts', 'set-codex'],
   ['set-global-memory', 'set.globalMemory', 'set.globalMemoryHint', 'accounts'],
   ['set-local-add', 'local.file', 'local.file.line', 'local'],
   ['set-local-search', 'local.search', 'local.search.line', 'local'],
@@ -79,13 +77,11 @@ export const SETTINGS_ROWS: readonly SettingsRow[] = [
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-/** The rows whose name, line or section title, in the language now, hold every word of the query. `shown` leaves out a row
- * the page does not draw in the state it is in. */
-export function findSettings(query: string, sectionName: (id: string) => string, shown: (id: string) => boolean = () => true): SettingsRow[] {
+/** The rows whose name, line or section title, in the language now, hold every word of the query. */
+export function findSettings(query: string, sectionName: (id: string) => string): SettingsRow[] {
   const words = plain(query).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
-  return SETTINGS_ROWS.filter(([id, label, hint, section]) => {
-    if (!shown(id)) return false;
+  return SETTINGS_ROWS.filter(([, label, hint, section]) => {
     const text = plain(`${t(label)} ${hint ? t(hint) : ''} ${sectionName(section)}`);
     return words.every((word) => text.includes(word));
   });
