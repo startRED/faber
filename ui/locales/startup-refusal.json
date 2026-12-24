@@ -7,7 +7,6 @@
     "damaged": "This file tells Faber where the files from your chats are, and it can no longer be read:\n{path}\n\nIf you have a backup of this file, put it back and open Faber again. If not:\n1. Move the file to the Desktop, together with this folder:\n{work}\n2. Open Faber again. Your conversations will be there.\n3. To get their files back, copy what is inside the folder you moved into the new folder Faber made in the same place.",
     "link": "Faber needs a real folder here, but found a link that leads somewhere else:\n{path}\n\nWhat to do: give the link another name, put the real folder here with the name the link had, and open Faber again.",
     "other": "Faber keeps your conversations and settings in this folder:\n{path}\n\nWhat to do: restart the computer and open Faber again. If this message comes back, tell us at github.com/startRED/faber/issues and include this line:\n{detail}",
-    "window": "Faber could not open its window. It is still running next to the clock, and any work in progress goes on.\n\nWhat to do: click Faber’s icon next to the clock to try again (it may be behind the small arrow). If the window still does not open, right-click the icon, choose “Quit Faber” and open Faber again. Quitting stops work that is still running.",
     "open": "Open the folder",
     "close": "Close"
   },
@@ -19,7 +18,6 @@
     "damaged": "Este arquivo diz ao Faber onde estão os arquivos das suas conversas, e não dá mais para ler o que há nele:\n{path}\n\nSe você tem um backup deste arquivo, coloque-o de volta e abra o Faber de novo. Se não tem:\n1. Mova o arquivo para a Área de Trabalho, junto com esta pasta:\n{work}\n2. Abra o Faber de novo. Suas conversas vão estar lá.\n3. Para ter os arquivos delas de volta, copie o que está dentro da pasta que você moveu para a pasta nova que o Faber criou no mesmo lugar.",
     "link": "O Faber precisa de uma pasta de verdade aqui, mas encontrou um atalho que leva a outro lugar:\n{path}\n\nO que fazer: dê outro nome ao atalho, coloque aqui a pasta de verdade com o nome que o atalho tinha e abra o Faber de novo.",
     "other": "O Faber guarda suas conversas e configurações nesta pasta:\n{path}\n\nO que fazer: reinicie o computador e abra o Faber de novo. Se esta mensagem voltar, conte para a gente em github.com/startRED/faber/issues e inclua esta linha:\n{detail}",
-    "window": "O Faber não conseguiu abrir a janela. Ele continua ligado perto do relógio, e o trabalho em andamento segue.\n\nO que fazer: clique no ícone do Faber perto do relógio para tentar de novo (ele pode estar atrás da setinha). Se a janela ainda não abrir, clique no ícone com o botão direito, escolha “Sair do Faber” e abra o Faber de novo. Ao sair, o trabalho em andamento para.",
     "open": "Abrir a pasta",
     "close": "Fechar"
   },
@@ -31,7 +29,6 @@
     "damaged": "Este archivo le dice a Faber dónde están los archivos de tus conversaciones, y ya no se puede leer:\n{path}\n\nSi tienes una copia de seguridad de este archivo, vuelve a ponerla y abre Faber otra vez. Si no:\n1. Mueve el archivo al Escritorio, junto con esta carpeta:\n{work}\n2. Abre Faber otra vez. Tus conversaciones estarán ahí.\n3. Para recuperar sus archivos, copia lo que hay dentro de la carpeta que moviste en la carpeta nueva que Faber creó en el mismo lugar.",
     "link": "Faber necesita una carpeta real aquí, pero encontró un enlace que lleva a otro lugar:\n{path}\n\nQué hacer: cámbiale el nombre al enlace, pon aquí la carpeta real con el nombre que tenía el enlace y vuelve a abrir Faber.",
     "other": "Faber guarda tus conversaciones y ajustes en esta carpeta:\n{path}\n\nQué hacer: reinicia el equipo y vuelve a abrir Faber. Si este mensaje aparece otra vez, cuéntanoslo en github.com/startRED/faber/issues e incluye esta línea:\n{detail}",
-    "window": "Faber no pudo abrir su ventana. Sigue en marcha junto al reloj, y el trabajo en curso continúa.\n\nQué hacer: haz clic en el icono de Faber junto al reloj para intentarlo de nuevo (puede estar detrás de la flechita). Si la ventana sigue sin abrirse, haz clic derecho en el icono, elige «Salir de Faber» y vuelve a abrir Faber. Al salir, el trabajo en curso se detiene.",
     "open": "Abrir la carpeta",
     "close": "Cerrar"
   },
@@ -43,7 +40,6 @@
     "damaged": "Ce fichier indique à Faber où sont les fichiers de vos conversations, et il n’est plus lisible :\n{path}\n\nSi vous avez une sauvegarde de ce fichier, remettez-la en place, puis rouvrez Faber. Sinon :\n1. Déplacez le fichier sur le Bureau, avec ce dossier :\n{work}\n2. Rouvrez Faber. Vous retrouverez vos conversations.\n3. Pour récupérer leurs fichiers, copiez le contenu du dossier déplacé dans le nouveau dossier que Faber a créé au même endroit.",
     "link": "Faber a besoin d’un vrai dossier ici, mais il a trouvé un lien qui mène ailleurs :\n{path}\n\nQue faire : renommez le lien, mettez ici le vrai dossier avec le nom que portait le lien, puis rouvrez Faber.",
     "other": "Faber garde vos conversations et vos réglages dans ce dossier :\n{path}\n\nQue faire : redémarrez l’ordinateur et rouvrez Faber. Si ce message revient, signalez-le sur github.com/startRED/faber/issues avec cette ligne :\n{detail}",
-    "window": "Faber n’a pas pu ouvrir sa fenêtre. Il tourne toujours près de l’horloge, et le travail en cours continue.\n\nQue faire : cliquez sur l’icône de Faber près de l’horloge pour réessayer (elle peut être cachée derrière la petite flèche). Si la fenêtre ne s’ouvre toujours pas, faites un clic droit sur l’icône, choisissez « Quitter Faber » et rouvrez Faber. Quitter arrête le travail en cours.",
     "open": "Ouvrir le dossier",
     "close": "Fermer"
   },
@@ -55,7 +51,6 @@
     "damaged": "Diese Datei sagt Faber, wo die Dateien aus deinen Unterhaltungen liegen, und sie lässt sich nicht mehr lesen:\n{path}\n\nWenn du eine Sicherung dieser Datei hast, lege sie zurück und öffne Faber noch einmal. Wenn nicht:\n1. Verschiebe die Datei auf den Desktop, zusammen mit diesem Ordner:\n{work}\n2. Öffne Faber noch einmal. Deine Unterhaltungen sind dann da.\n3. Um ihre Dateien zurückzuholen, kopiere den Inhalt des verschobenen Ordners in den neuen Ordner, den Faber an derselben Stelle angelegt hat.",
     "link": "Faber braucht hier einen echten Ordner, hat aber eine Verknüpfung gefunden, die an einen anderen Ort führt:\n{path}\n\nWas du tun kannst: Benenne die Verknüpfung um, lege den echten Ordner mit ihrem alten Namen hierher und öffne Faber noch einmal.",
     "other": "Faber bewahrt deine Unterhaltungen und Einstellungen in diesem Ordner auf:\n{path}\n\nWas du tun kannst: Starte den Computer neu und öffne Faber noch einmal. Wenn diese Meldung wieder erscheint, melde sie auf github.com/startRED/faber/issues und gib diese Zeile an:\n{detail}",
-    "window": "Faber konnte sein Fenster nicht öffnen. Es läuft neben der Uhr weiter, und laufende Arbeit wird fortgesetzt.\n\nWas du tun kannst: Klicke auf das Faber-Symbol neben der Uhr, um es noch einmal zu versuchen (es kann hinter dem kleinen Pfeil liegen). Öffnet sich das Fenster immer noch nicht, klicke mit der rechten Maustaste auf das Symbol, wähle „Faber beenden“ und öffne Faber noch einmal. Beim Beenden wird laufende Arbeit abgebrochen.",
     "open": "Ordner öffnen",
     "close": "Schließen"
   }

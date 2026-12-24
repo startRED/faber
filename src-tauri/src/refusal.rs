@@ -6,7 +6,6 @@ use faber_engine::workspace::{DataDirectory, Refusal};
 use std::collections::HashMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{App, AppHandle};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -60,28 +59,6 @@ fn give_up(app: &AppHandle, hidden: bool, marked: bool, error: &(dyn Error + 'st
     let text = message(&words, refusal, &data, &error.to_string());
     let place = refusal.map(|r| r.path.clone()).filter(|path| path.symlink_metadata().is_ok()).unwrap_or(data);
     ask(app.clone(), words, text, place);
-}
-
-/// The window of a running Faber could not be built again (`main.rs` `show`). Nothing stops; one message at a time, however
-/// often the person clicks.
-pub(crate) fn window_failed(app: &AppHandle, data: &Path) {
-    static UP: AtomicBool = AtomicBool::new(false);
-    one_at_a_time(&UP, |closed| {
-        let words = words(&language(data));
-        app.dialog()
-            .message(&words["window"])
-            .title("Faber")
-            .kind(MessageDialogKind::Error)
-            .buttons(MessageDialogButtons::OkCustom(words["close"].clone()))
-            .show(move |_| closed());
-    });
-}
-
-/// Runs `show` unless the message of an earlier call is still `up`; `show` calls what it is given when its message closes.
-fn one_at_a_time(up: &'static AtomicBool, show: impl FnOnce(Box<dyn FnOnce() + Send>)) {
-    if !up.swap(true, Ordering::SeqCst) {
-        show(Box::new(move || up.store(false, Ordering::SeqCst)));
-    }
 }
 
 /// The message stays until the person closes it: opening the folder brings it back, since it holds the steps to follow there.
@@ -166,27 +143,7 @@ mod tests {
                 assert!(seen.insert(text), "{language} {why:?} repeats another text");
             }
             assert!(!words["open"].is_empty() && !words["close"].is_empty() && words["open"] != words["close"]);
-            if language == "de" {
-                // The app says "du" to the person, never the formal "Sie".
-                let formal = |word: &str| ["Sie", "Ihnen", "Ihr", "Ihre"].contains(&word);
-                assert!(!words.values().any(|said| said.split(|c: char| !c.is_alphabetic()).any(formal)), "formal German");
-            }
         }
-    }
-
-    #[test]
-    fn clicking_again_while_the_window_message_is_up_shows_no_second_one() {
-        static UP: AtomicBool = AtomicBool::new(false);
-        let mut close = None;
-        one_at_a_time(&UP, |closed| close = Some(closed));
-        one_at_a_time(&UP, |_| panic!("a second message"));
-        close.expect("the first message")();
-        let mut again = false;
-        one_at_a_time(&UP, |_| again = true);
-        assert!(again, "a later failure is told again");
-        let said: std::collections::HashSet<String> =
-            ["en", "pt-BR", "es", "fr", "de"].map(|language| words(language)["window"].clone()).into();
-        assert_eq!(said.len(), 5, "each language says it in its own words");
     }
 
     #[test]

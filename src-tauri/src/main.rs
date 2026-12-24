@@ -812,17 +812,7 @@ fn show(app: &AppHandle) {
     let fresh = existing.is_none();
     let window = existing.or_else(|| {
         let faber = app.state::<Faber>();
-        built_or_told(
-            || create_window(app, faber.hidden, &faber.data_dir),
-            || std::thread::sleep(Duration::from_secs(1)),
-            |error| {
-                update::log_to(&faber.data_dir, update::STARTUP_LOG, "window", &error.to_string());
-                if !faber.hidden {
-                    refusal::window_failed(app, &faber.data_dir);
-                }
-            },
-        )
-        .map(|w| w.as_ref().window())
+        create_window(app, faber.hidden, &faber.data_dir).ok().map(|w| w.as_ref().window())
     });
     // A window not shown yet (built just now, or a second launch before its first paint) shows through `reveal`, which also
     // brings it forward; the page paints its own static frame, so even the failsafe never shows a blank one (R157).
@@ -892,26 +882,6 @@ async fn legacy_draft_export(app: AppHandle, completed: Vec<String>) -> Res<Opti
     }
 }
 
-/// The first window's size in logical pixels on a work area (the screen less the taskbar) of `work` physical pixels at
-/// `scale`: 1280x800, less on a smaller screen. The window has no system title bar (`decorations(false)`), so beyond this
-/// size Windows adds only the invisible resize border, which the 8 px left free on each side hold once centred.
-fn opening_size(work: tauri::PhysicalSize<u32>, scale: f64) -> (f64, f64) {
-    let room = work.to_logical::<f64>(scale);
-    ((room.width - 16.0).min(1280.0).floor(), (room.height - 16.0).min(800.0).floor())
-}
-
-/// The window `build` makes, tried once more after `wait`: a web view being replaced or a profile still held passes by
-/// itself. `told` hears the second failure, so a click never ends in silence.
-fn built_or_told<W, E>(mut build: impl FnMut() -> Result<W, E>, wait: impl FnOnce(), told: impl FnOnce(&E)) -> Option<W> {
-    build()
-        .or_else(|_| {
-            wait();
-            build()
-        })
-        .inspect_err(told)
-        .ok()
-}
-
 fn create_window(app: &AppHandle, hidden: bool, data_dir: &Path) -> tauri::Result<tauri::WebviewWindow> {
     app.state::<Faber>().revealed.store(hidden, std::sync::atomic::Ordering::SeqCst);
     // The first paint already has the theme's own colour.
@@ -922,15 +892,11 @@ fn create_window(app: &AppHandle, hidden: bool, data_dir: &Path) -> tauri::Resul
         if std::env::var_os("FABER_CHECKS_OUT").is_some() { WebviewUrl::App("index.html?checks".into()) } else { WebviewUrl::default() };
     #[cfg(not(feature = "test-hooks"))]
     let url = WebviewUrl::default();
-    // A hidden run keeps its fixed size offscreen, so the screen's checks always measure the same window.
-    let screen = if hidden { None } else { app.primary_monitor().ok().flatten() };
-    let (width, height) = screen.map_or((1280.0, 800.0), |screen| opening_size(screen.work_area().size, screen.scale_factor()));
     let mut builder = WebviewWindowBuilder::new(app, "main", url)
         .initialization_script_for_all_frames(include_str!("visual.js"))
         .title("Faber")
-        .inner_size(width, height)
-        // A screen smaller than the usual minimum still holds the whole window.
-        .min_inner_size(width.min(720.0), height.min(480.0))
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(720.0, 480.0)
         .background_color(Color(r, g, b, 0xff))
         // Shown after the screen's first paint (`reveal`), so there is never a blank window.
         .visible(hidden)
@@ -965,9 +931,6 @@ fn create_window(app: &AppHandle, hidden: bool, data_dir: &Path) -> tauri::Resul
     // or share state between runs.
     if hidden {
         builder = builder.position(-32000.0, -32000.0).skip_taskbar(true).focused(false);
-    } else {
-        // Left to the system, a window as tall as the screen can start low enough to end under the taskbar.
-        builder = builder.center();
     }
     // macOS treats a window placed past the desktop as occluded, and WebKit suspends the page of an occluded window after a
     // while (the checks page's whole event loop froze mid-run on CI). The test build there sits on the screen's corner under
@@ -1421,47 +1384,5 @@ mod crash_record_wiring_tests {
         // The host ends the crash marker first of all (its own test checks the order).
         assert!(body_of("pub(crate) fn shut_down(").contains("host.shut_down();"));
         assert!(body_of("fn main() {").contains("RunEvent::Exit=event{shut_down(app);"));
-    }
-}
-
-#[cfg(test)]
-mod window_opening_tests {
-    use super::*;
-
-    #[test]
-    fn the_first_window_fits_the_work_area_of_common_laptops() {
-        // Screen, taskbar taken off, and scale. The invisible resize borders of a centred window need 8 logical px a side.
-        for (width, height, scale) in [(1920, 1008, 1.5), (1366, 720, 1.0), (2560, 1504, 2.0), (1920, 1128, 1.5)] {
-            let (w, h) = opening_size(tauri::PhysicalSize::new(width, height), scale);
-            let (room_w, room_h) = (f64::from(width) / scale, f64::from(height) / scale);
-            assert!(w + 16.0 <= room_w && h + 16.0 <= room_h, "{width}x{height} at {scale}: {w}x{h}");
-            assert!(w >= 720.0 && h >= 480.0, "{width}x{height} at {scale}: {w}x{h}");
-        }
-        assert_eq!(opening_size(tauri::PhysicalSize::new(1920, 1032), 1.0), (1280.0, 800.0), "a roomy screen keeps the usual size");
-    }
-
-    #[test]
-    fn a_window_that_fails_twice_is_told_once_and_one_that_fails_once_just_opens() {
-        let data = tempfile::tempdir().unwrap();
-        for (failures, window, told_once) in [(0, true, 0), (1, true, 0), (2, false, 1)] {
-            let _ = std::fs::remove_file(data.path().join(update::STARTUP_LOG));
-            let (mut tries, waits, said) = (0, std::cell::Cell::new(0), std::cell::Cell::new(0));
-            let built = built_or_told(
-                || {
-                    tries += 1;
-                    if tries > failures { Ok(()) } else { Err("the profile is locked") }
-                },
-                || waits.set(waits.get() + 1),
-                |error| {
-                    said.set(said.get() + 1);
-                    update::log_to(data.path(), update::STARTUP_LOG, "window", error);
-                },
-            );
-            assert_eq!(built.is_some(), window, "{failures} failures");
-            assert_eq!(said.get(), told_once, "{failures} failures");
-            assert_eq!(waits.get(), failures.min(1), "{failures} failures");
-            let lines = std::fs::read_to_string(data.path().join(update::STARTUP_LOG)).map_or(0, |log| log.lines().count());
-            assert_eq!(lines, told_once, "{failures} failures");
-        }
     }
 }
