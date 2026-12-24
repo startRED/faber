@@ -983,3 +983,28 @@ test('a landing takes the next free build folder before a lane that waited longe
   await (await lane).release();
   for (const lease of held) await lease.release();
 });
+
+test('commands take a free build folder in the order they came, and a killed one holds nobody back', async (t) => {
+  const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'faber-queue-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const held = [];
+  for (let i = 0; i < 3; i++) held.push(await launcher.acquireTarget(root, {}));
+  // Another command that came first and still waits; a second one was killed a minute ago and left its file.
+  const first = path.join(root, 'target', '.faber-queue-000000000000001-1-first');
+  const killed = path.join(root, 'target', '.faber-queue-000000000000000-1-killed');
+  await writeFile(first, '');
+  await writeFile(killed, '');
+  await utimes(killed, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  const order = [];
+  const later = launcher.acquireTarget(root, {}).then((lease) => { order.push('later'); return lease; });
+  await held.pop().release();
+  await new Promise((done) => setTimeout(done, 700));
+  assert.deepEqual(order, [], 'the free folder is left to the command that came first');
+  assert.equal(existsSync(killed), false, 'the file of the killed command is gone');
+  const queued = (await readdir(path.join(root, 'target'))).filter((name) => name.startsWith('.faber-queue-'));
+  assert.equal(queued.length, 2, 'the later command says that it waits');
+  await rm(first);
+  await (await later).release();
+  assert.deepEqual((await readdir(path.join(root, 'target'))).filter((name) => name.startsWith('.faber-queue-')), [], 'nobody waits any more');
+  for (const lease of held) await lease.release();
+});

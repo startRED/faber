@@ -271,15 +271,47 @@ export async function landingWaits(folder, own = process.pid) {
   return waits;
 }
 
+// The other commands take turns in the order they came. When whoever looked first after a release won, one test run lost
+// that draw for 72 minutes while eleven commands waited (2026-12-24). Each waiting command keeps a file named after its
+// arrival and writes it again every few seconds; one left by a killed command goes stale and counts for nothing.
+const QUEUE_BEAT = 5_000;
+const QUEUE_STALE = 30_000;
+
+export function queueTurn(folder, now = Date.now) {
+  const own = `.faber-queue-${String(now()).padStart(15, '0')}-${process.pid}-${randomUUID().slice(0, 8)}`;
+  let beat = 0;
+  return {
+    async mine() {
+      for (const name of (await readdir(folder).catch(() => [])).filter((name) => name.startsWith('.faber-queue-')).sort()) {
+        if (name >= own) return true;
+        const seen = await lstat(path.join(folder, name)).catch(() => null);
+        if (seen && now() - seen.mtimeMs < QUEUE_STALE) return false;
+        if (seen) await rm(path.join(folder, name), { force: true });
+      }
+      return true;
+    },
+    async wait() {
+      if (now() - beat < QUEUE_BEAT) return;
+      beat = now();
+      await writeFile(path.join(folder, own), String(beat));
+    },
+    leave: () => rm(path.join(folder, own), { force: true }),
+  };
+}
+
 export async function acquireTarget(root, env, signal, prefer = []) {
-  if (env.CARGO_TARGET_DIR || !env.FABER_CARGO_AFFINITY) return leaseTarget(root, env, signal, prefer, !env.CARGO_TARGET_DIR);
+  if (env.CARGO_TARGET_DIR) return leaseTarget(root, env, signal, prefer);
+  if (!env.FABER_CARGO_AFFINITY) {
+    const turn = queueTurn(path.join(root, 'target'));
+    try { return await leaseTarget(root, env, signal, prefer, turn); } finally { await turn.leave(); }
+  }
   const mark = path.join(root, 'target', `.faber-landing-${process.pid}`);
   await directory(path.dirname(mark));
   await writeFile(mark, '');
-  try { return await leaseTarget(root, env, signal, prefer, false); } finally { await rm(mark, { force: true }); }
+  try { return await leaseTarget(root, env, signal, prefer); } finally { await rm(mark, { force: true }); }
 }
 
-async function leaseTarget(root, env, signal, prefer, yields) {
+async function leaseTarget(root, env, signal, prefer, turn) {
   let ancestor = systemTemp;
   for (;;) {
     try { await lstat(path.join(ancestor, '.git')); throw new Error(`Temporary directory is inside a Git working tree: ${systemTemp}`); } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -295,7 +327,8 @@ async function leaseTarget(root, env, signal, prefer, yields) {
   targets = await bySlotAffinity(await Promise.all(targets.map((target) => realpath(target))), prefer);
   for (let waited = false; ; waited = true) {
     signal?.throwIfAborted();
-    for (const target of yields && await landingWaits(path.join(root, 'target')) ? [] : targets) {
+    const yields = turn && (await landingWaits(path.join(root, 'target')) || !await turn.mine());
+    for (const target of yields ? [] : targets) {
       const lease = path.join(target, '.faber-lease');
       try { await mkdir(lease); } catch (error) {
         if (error.code !== 'EEXIST') throw error;
@@ -344,7 +377,8 @@ async function leaseTarget(root, env, signal, prefer, yields) {
         },
       };
     }
-    if (!waited) console.error(`Waiting for a build folder: other builds hold ${targets.map((target) => path.basename(target)).join(', ')}, or a landing goes first.`);
+    if (!waited) console.error(`Waiting for a build folder: other builds hold ${targets.map((target) => path.basename(target)).join(', ')}, or a landing or an earlier command goes first.`);
+    await turn?.wait();
     await setTimeout(250, undefined, { signal });
   }
 }
