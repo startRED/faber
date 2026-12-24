@@ -966,7 +966,6 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
       <Show when={m().pace}>{(pace) => <p class="pace">{t(`reason.pace.${pace().kind}`, { vendor: vendorName(pace().vendor), other: m().vendor ? vendorName(m().vendor!) : t('model.auto') })}</p>}</Show>
       <Show when={m().mode}><p class="pace">{fromEngine(m().mode)}</p></Show>
       <QuotaCard id={props.conversationId} m={m()} usage={props.usage ?? []} />
-      <SignInCard m={m()} />
       <Show when={hasKit()}>
         <details class="kit disclosure">
           <summary>{t('kit.details')}</summary>
@@ -1157,6 +1156,8 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
         {/* A limit is told calmly (C001); a failure keeps the red bar. */}
         <div class="note" classList={{ err: m().error !== 'reason.turnLimit' && m().error !== 'reason.budget' }}>{fromEngine(m().error, { when: m().waitUntil ? untilReset(m().waitUntil!) : t('quota.unknown') })}</div>
       </Show>
+      {/* The way out stands right under why the reply stopped, where the eye is after a long one. */}
+      <Show when={props.last}><SignInCard m={m()} /></Show>
       {/* "Keep going" stopped by itself after this reply: why, in one calm line (C001). */}
       <Show when={m().halt}>
         <p class="woke halt">

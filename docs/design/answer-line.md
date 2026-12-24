@@ -47,6 +47,11 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
   style; a failure (`reason.failed`, and `reason.other` for an unknown ending) keeps the red note (C001).
   A plan limit is the quota card's, and an ending the CLI reports as a stop says nothing. The line is a sentence from
   `ui/locales/`, never the CLI's own word.
+- The last reply carries its own way out when only the person's account or CLI can clear the stop (`ui/SignInCard.tsx`);
+  older replies carry no card. A refused account that is signed out (`error.billingUnknown`) offers Sign in. An expired
+  sign-in (`reason.fail.signIn`) offers Sign in at once and keeps it after the press, so a closed window can be opened again;
+  the CLI's status, which can still say signed in, is never read and the card never says the sign-in worked. A Claude Code too old for the model (`reason.fail.cliTooOld`) offers
+  How to update, the official page: Faber's install does not replace a copy that a package manager put earlier on PATH.
 - A Codex reconnect notice with `willRetry: true` keeps the reply working and adds no error to its history. If retries
   fail, the turn's completion still reports the connection failure in the answer's usual error line.
   [App-server errors](https://learn.chatgpt.com/docs/app-server#errors)

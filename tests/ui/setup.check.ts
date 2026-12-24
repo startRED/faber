@@ -273,6 +273,33 @@ check('setup: a rejected install without a progress event can be retried', async
   } finally { api.setupCheck = oldCheck; api.setupInstall = oldInstall; }
 });
 
+// Details showed the shell's own key, `error.setup.signIn`, to someone on their first run (2026-12-23).
+check('setup: a refused sign-in or status check says what to do and draws no Details with a key', async () => {
+  const before = { check: api.setupCheck, signIn: api.setupSignIn };
+  const host = document.createElement('div');
+  document.body.append(host);
+  noteSetupProgress({ type: 'setup', vendor: 'claude', step: 'done' });
+  try {
+    for (const failing of ['error.setup.signIn', 'error.setup.check'] as const) {
+      api.setupCheck = async (vendor) => {
+        if (failing === 'error.setup.check') throw failing;
+        return { vendor, installed: true, account: 'signedOut', canInstall: true };
+      };
+      api.setupSignIn = async () => { throw 'error.setup.signIn'; };
+      const dispose = render(() => createComponent(Setup, { mode: 'manage', first: 'claude', onFinish: () => {} }), host);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (failing === 'error.setup.signIn') host.querySelector<HTMLButtonElement>('.setup-card-actions .primary')!.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        equal(host.querySelector('.setup-error-msg')?.textContent, t(failing));
+        equal(host.querySelector('.setup-details'), null, failing + ': the key is not a detail');
+        const again = [...host.querySelectorAll<HTMLButtonElement>('.setup-card-actions button')].map((b) => b.textContent!.trim());
+        deepEqual(again, [t(failing === 'error.setup.signIn' ? 'setup.signIn' : 'setup.checkAgain')], failing + ': the card has the button to try again');
+      } finally { dispose(); }
+    }
+  } finally { host.remove(); api.setupCheck = before.check; api.setupSignIn = before.signIn; }
+});
+
 check('setup: without agy, Antigravity is offered with Install, and a failed install offers its official page', async () => {
   const oldCheck = api.setupCheck, oldInstall = api.setupInstall, oldLink = api.openLink;
   const installs: string[] = [], links: string[] = [];

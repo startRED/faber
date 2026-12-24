@@ -128,7 +128,8 @@ export function setupCard(
   }
 
   if (!check) {
-    return { status: 'checking', actions: [], error };
+    // A check that failed leaves no answer to act on: the card offers to ask again.
+    return { status: 'checking', actions: error ? ['checkAgain'] : [], error };
   }
 
   if (!check.installed) {
