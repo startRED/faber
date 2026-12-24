@@ -1,7 +1,11 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
-import type { Project, Summary } from '../../ui/api.ts';
+import changesFixture from '../fixtures/conversation-changes.json';
+import { api, type Conversation, type FileChange, type Project, type Summary } from '../../ui/api.ts';
+import { App } from '../../ui/App.tsx';
+import type { Key } from '../../ui/locales/en.ts';
+import { SECTION_NAMES } from '../../ui/Settings.tsx';
 import { PALETTE_COMMANDS, Palette } from '../../ui/Palette.tsx';
 import { rank } from '../../ui/palette.ts';
 import { t } from '../../ui/i18n.ts';
@@ -41,6 +45,8 @@ function mount(root: HTMLElement, calls: string[], enabled: () => boolean = () =
         onNew: () => calls.push('new'),
         onArea: (area) => calls.push(`area ${area}`),
         onCatalog: () => calls.push('catalog'),
+        area: 'chat',
+        onSearchMessages: (text: string) => calls.push(`messages ${text}`),
         onSettings: (section) => calls.push(`settings ${section ?? ''}`),
         onRunning: () => calls.push('running'),
         onAddProject: () => calls.push('add'),
@@ -62,6 +68,7 @@ function mount(root: HTMLElement, calls: string[], enabled: () => boolean = () =
 
 const box = () => document.querySelector<HTMLInputElement>('.pal input');
 const options = () => [...document.querySelectorAll<HTMLElement>('.pal [role=option]')].map((o) => o.querySelector('.pal-t')!.textContent);
+const inMessages = (text: string) => t('palette.searchMessages', { text });
 const type = (text: string) => {
   const input = box()!;
   input.value = text;
@@ -132,17 +139,17 @@ check('palette: Ctrl+K opens one box (actions, recent conversations, Settings pa
     await settle();
     // Typing ranks over both areas, the projects and the actions.
     type('garden');
-    deepEqual(options(), ['Garden app', 'Garden notes', 'Fix the login']);
-    deepEqual([...document.querySelectorAll('.pal-head')].map((h) => h.textContent), [t('area.projects'), t('palette.conversations')], 'the kinds found keep their headings, the best match first');
+    deepEqual(options(), ['Garden app', 'Garden notes', 'Fix the login', inMessages('garden')]);
+    deepEqual([...document.querySelectorAll('.pal-head')].map((h) => h.textContent), [t('area.projects'), t('palette.conversations'), t('side.messages')], 'the kinds found keep their headings, the best match first');
     type('appear');
-    deepEqual(options(), [t('set.appearance'), t('set.kindTheme')]);
+    deepEqual(options(), [t('set.appearance'), t('set.kindTheme'), inMessages('appear')]);
     type('zzzz');
-    equal(options().length, 0);
-    ok(document.querySelector('.pal-none'), 'a search that finds nothing says so');
+    deepEqual(options(), [inMessages('zzzz')], 'a word in no name can still be looked for in the messages');
+    equal(document.querySelector('.pal-none'), null, '"Nothing found" never stands alone');
     type('fix lo');
     equal(document.querySelector('.pal [aria-selected=true]')?.textContent?.startsWith('Fix the login'), true);
     equal(press({ key: 'ArrowDown' }, box()!), false);
-    equal(box()!.getAttribute('aria-activedescendant'), 'pal-0', 'one result keeps the choice on it');
+    equal(box()!.getAttribute('aria-activedescendant'), 'pal-1', 'the messages row follows the one match');
     type('c');
     const before = box()!.getAttribute('aria-activedescendant');
     press({ key: 'ArrowDown' }, box()!);
@@ -185,7 +192,7 @@ check('palette: Catalog uses the same browse action as the sidebar', async () =>
   try {
     ctrlK(); await settle();
     type(t('area.catalog'));
-    equal(options().length, 1);
+    equal(options().length, 2, 'the action, and the look in the messages');
     press({ key: 'Enter' }, box()!);
     deepEqual(calls, ['catalog']);
     await settle(300);
@@ -226,7 +233,10 @@ check('palette: a row shows its key or where it lives, a waiting conversation is
     press({ key: 'ArrowDown' }, box()!);
     ok(foot().includes(t('palette.projectChanges')), 'and follows the choice');
     type('?');
-    equal(options().length, 0, 'the keys are not searched');
+    deepEqual(options(), [inMessages('?')], 'the keys are not searched');
+    type('> zzzz');
+    equal(options().length, 0, 'commands only: no messages');
+    ok(document.querySelector('.pal-none'), 'a search that finds nothing says so');
     equal(document.querySelector('.pal-foot'), null, 'with nothing found there is nothing for Enter to do');
     type(t('side.hide'));
     press({ key: 'Enter' }, box()!);
@@ -430,5 +440,144 @@ check('palette: the composer footer opens the box in command mode: the ">" prefi
   } finally {
     dispose();
     root.remove();
+  }
+});
+
+check('palette: every page of Settings is found by its name', async () => {
+  const titles: Record<string, Key> = {
+    general: 'set.general', appearance: 'set.appearance', accounts: 'set.subscriptions', local: 'set.nav.local', access: 'set.nav.access',
+    automatic: 'set.nav.automatic', browser: 'set.nav.browser', terminal: 'set.nav.terminal', projects: 'set.projects', voice: 'set.voice',
+    notifications: 'set.nav.notifications', privacy: 'set.privacy', about: 'set.nav.about',
+  };
+  deepEqual(Object.keys(titles), [...SECTION_NAMES], 'one name for each page');
+  const root = stage();
+  const calls: string[] = [];
+  const dispose = mount(root, calls);
+  try {
+    for (const id of SECTION_NAMES) {
+      ctrlK(); await settle();
+      type(t(titles[id]!));
+      const row = [...document.querySelectorAll<HTMLElement>('.pal-row')].find((r) => r.id && r.querySelector('.pal-t')!.textContent === t(titles[id]!));
+      ok(row, `${id} has a row`);
+      calls.length = 0;
+      row!.click();
+      deepEqual(calls, [`settings ${id}`]);
+      await settle(300);
+    }
+  } finally { dispose(); root.remove(); }
+});
+
+check('palette: the messages row opens the sidebar search with the same words and runs it', async () => {
+  const original = { searchMessages: api.searchMessages, setClock: api.setClock, recents: api.recents };
+  const place = localStorage.getItem('faber.place');
+  const searched: [string, string][] = [];
+  api.searchMessages = async (query, area) => (searched.push([query, area]), { ready: true, hits: [] });
+  api.setClock = async () => {};
+  api.recents = async () => ({ folders: [], environments: [] });
+  localStorage.setItem('faber.place', JSON.stringify({ area: 'chat' }));
+  // The app dresses the whole page; the checks after this one find it as it was.
+  const page = document.documentElement;
+  const dressed = [...page.attributes].map((a) => [a.name, a.value] as const);
+  const root = stage();
+  const dispose = render(() => createComponent(App, {
+    initial: {
+      vendors: ['claude'], models: [], quotas: [], projects: [], conversations: [], version: '0.0.0', running: { revision: 0, items: [] },
+      settings: { setup: 'done', tutorialDone: true, language: 'en' }, look: { vars: themes.css.base, scheme: 'dark', motion: 'none', effects: { ambient: false, texture: false, glow: false }, checks: [], notices: [], appearance: { base: 'sala' } } as never,
+    },
+    inbox: { take: () => {} },
+  }), root);
+  try {
+    await settle(100);
+    ctrlK(); await settle();
+    type('destreza');
+    press({ key: 'Enter' }, box()!);
+    for (let i = 0; i < 200 && !searched.length; i++) await settle(20);
+    deepEqual(searched[0], ['destreza', 'chat']);
+    const field = root.querySelector<HTMLInputElement>('.side .field.search input')!;
+    equal(field.value, 'destreza');
+    equal(document.activeElement, field, 'the words can be changed at once');
+  } finally {
+    dispose();
+    root.remove();
+    for (const name of page.getAttributeNames()) page.removeAttribute(name);
+    for (const [name, value] of dressed) page.setAttribute(name, value);
+    Object.assign(api, original);
+    if (place === null) localStorage.removeItem('faber.place');
+    else localStorage.setItem('faber.place', place);
+  }
+});
+
+check('palette: the messages row gets the sidebar back from a column over it, or from a wide view that folded it', async () => {
+  const original = { searchMessages: api.searchMessages, setClock: api.setClock, recents: api.recents, open: api.open, warm: api.warm, routeDraft: api.routeDraft, setShellTexts: api.setShellTexts, changes: api.changes };
+  const place = localStorage.getItem('faber.place');
+  const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!;
+  const searched: string[] = [];
+  const conversation = structuredClone(changesFixture.conversation) as Conversation;
+  api.searchMessages = async (query) => (searched.push(query), { ready: true, hits: [] });
+  api.setClock = async () => {}; api.setShellTexts = async () => {}; api.warm = async () => {}; api.routeDraft = async () => {};
+  api.recents = async () => ({ folders: [], environments: [] });
+  api.open = async () => conversation;
+  api.changes = async () => ({ files: changesFixture.changes as FileChange[], incomplete: false });
+  const page = document.documentElement;
+  const dressed = [...page.attributes].map((a) => [a.name, a.value] as const);
+  // Full motion whatever the machine asks: a column that leaves with an animation is the case that stays in the way.
+  const preference = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, 'matches')!;
+  Object.defineProperty(MediaQueryList.prototype, 'matches', { ...preference, get(this: MediaQueryList) {
+    return this.media === '(prefers-reduced-motion: reduce)' ? false : preference.get!.call(this);
+  } });
+  const run = async (window_: number, at: unknown, column: (root: HTMLElement) => Promise<void>) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: window_ });
+    window.dispatchEvent(new Event('resize'));
+    localStorage.setItem('faber.place', JSON.stringify(at));
+    searched.length = 0;
+    const root = stage('full');
+    const dispose = render(() => createComponent(App, {
+      initial: {
+        vendors: ['claude'], models: [], quotas: [], usage: [], version: '0.0.0', running: { revision: 0, items: [] },
+        projects: [{ id: 'p1', name: 'Greeting', path: 'E:/greeting' }],
+        conversations: [conversation].map(({ id, title, area, projectId, updatedAt }) => ({ id, title, area, projectId, updatedAt })),
+        settings: { setup: 'done', tutorialDone: true, language: 'en' }, look: { vars: themes.css.base, scheme: 'dark', motion: 'full', effects: { ambient: false, texture: false, glow: false }, checks: [], notices: [], appearance: { base: 'sala' } } as never,
+      },
+      inbox: { take: () => {} },
+    }), root);
+    try {
+      await settle(100);
+      await column(root);
+      const aside = root.querySelector<HTMLElement>('aside.side')!;
+      ok(aside.inert, `${window_}: the sidebar is out of reach before the search`);
+      ctrlK(); await settle();
+      type('destreza');
+      press({ key: 'Enter' }, box()!);
+      for (let i = 0; i < 200 && !searched.length; i++) await settle(20);
+      await settle(100);
+      const field = aside.querySelector<HTMLInputElement>('.field.search input')!;
+      equal(aside.inert, false, `${window_}: the sidebar can be used`);
+      equal(field.value, 'destreza');
+      equal(document.activeElement, field, `${window_}: the words can be changed at once`);
+    } finally { dispose(); root.remove(); }
+  };
+  try {
+    await run(1000, { area: 'chat' }, async () => {
+      ctrlK(); await settle();
+      type(t('run.toggle'));
+      press({ key: 'Enter' }, box()!);
+      await settle(300);
+    });
+    await run(1280, { area: 'project', projectId: 'p1', id: conversation.id }, async (root) => {
+      root.querySelector<HTMLButtonElement>('.run-btn')!.click();
+      await settle(100);
+      (root.querySelector<HTMLButtonElement>('.pane-changes') ?? root.querySelector<HTMLButtonElement>('#dock-tab-changes'))!.click();
+      await settle(300);
+      ok(root.querySelector('.shell.folded'), 'the wide view folded the sidebar');
+    });
+  } finally {
+    Object.defineProperty(MediaQueryList.prototype, 'matches', preference);
+    for (const name of page.getAttributeNames()) page.removeAttribute(name);
+    for (const [name, value] of dressed) page.setAttribute(name, value);
+    Object.assign(api, original);
+    Object.defineProperty(window, 'innerWidth', width);
+    window.dispatchEvent(new Event('resize'));
+    if (place === null) localStorage.removeItem('faber.place');
+    else localStorage.setItem('faber.place', place);
   }
 });

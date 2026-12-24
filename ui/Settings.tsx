@@ -18,6 +18,7 @@ import { VoiceSettings } from './VoiceSettings.tsx';
 import { showPictureChanges, setShowPictureChanges } from './picture-diff.ts';
 import { Recents } from './Recents.tsx';
 import { findSettings, type SettingsRow } from './settings-index.ts';
+import { GROUPS, type Section, SECTIONS } from './settings-sections.ts';
 import { ReportProblem } from './ReportProblem.tsx';
 import { StorageLocation, StorageUse } from './StorageUse.tsx';
 import type { Quotas } from './sidebar.ts';
@@ -26,30 +27,7 @@ import './settings.css';
 // The line under "Check for updates" for each answer of the one look.
 const LOOKUP = { busy: 'update.checking', none: 'set.updateNone', ready: 'set.updateReady', failed: 'error.update.checkFailed' } as const;
 
-const GROUPS = [
-  ['set.nav.preferences', [
-    ['general', 'set.general', 'gear'],
-    ['appearance', 'set.appearance', 'palette'],
-    ['accounts', 'set.subscriptions', 'spark'],
-    ['local', 'set.nav.local', 'database'],
-    ['access', 'set.nav.access', 'shield'],
-    ['automatic', 'set.nav.automatic', 'wand'],
-  ]],
-  ['set.nav.tools', [
-    ['browser', 'set.nav.browser', 'globe'],
-    ['terminal', 'set.nav.terminal', 'terminal'],
-    ['projects', 'set.projects', 'branch'],
-    ['voice', 'set.voice', 'mic'],
-  ]],
-  ['set.nav.app', [
-    ['notifications', 'set.nav.notifications', 'bell'],
-    ['privacy', 'set.privacy', 'lock'],
-    ['about', 'set.nav.about', 'box'],
-  ]],
-] as const;
-const SECTIONS = [...GROUPS[0][1], ...GROUPS[1][1], ...GROUPS[2][1]];
-
-export type Section = (typeof SECTIONS)[number][0];
+export type { Section };
 /** Every section, as `show_panel` names them. */
 export const SECTION_NAMES: readonly string[] = SECTIONS.map(([name]) => name);
 
@@ -109,6 +87,8 @@ interface Props {
   onOpenSetup: (keep: Keep) => void;
   /** Closes Settings and plays the tutorial again on a new conversation. */
   onTour?: () => void;
+  /** Closes Settings and opens one item of the Catalog. */
+  onCatalogItem?: (id: string) => void;
 }
 
 /** A select for a setting that saves at once: it goes back to the saved value when the save is refused. */
@@ -173,7 +153,14 @@ export function Settings(props: Props) {
   const title = () => t(SECTIONS.find(([id]) => id === section())![1]);
   const [query, setQuery] = createSignal('');
   const sectionName = (id: string) => t(SECTIONS.find(([name]) => name === id)![1]);
-  const found = createMemo(() => findSettings(query(), sectionName));
+  // A row the page does not draw now is not offered: picking it would land on a page without it.
+  const shownRow = (id: string) => {
+    if (id === 'set-default-effort') return defaultEfforts().length > 1;
+    if (id === 'set-folder') return !!props.onChatFolder;
+    if (id === 'set-summary') return props.vendors.includes('codex');
+    return id === 'set-autostart' || id === 'set-awake' ? isWindows() : true;
+  };
+  const found = createMemo(() => findSettings(query(), sectionName, shownRow));
   const searching = () => query().trim() !== '';
   // The count is announced when results appear or run out, not on every key: the text is read once per change of kind.
   const announced = createMemo(() => (!searching() ? '' : found().length ? 'some' : 'none'));
@@ -567,6 +554,7 @@ export function Settings(props: Props) {
             {/* The key (task 303): off by default and only the person's (PERSON_SETTINGS). Once on, the permission mode still decides. */}
             <Group title={t('set.group.otherWindows')}>
               <Toggle id="set-other-windows" label={t('set.otherWindows')} hint={t('set.otherWindowsHint')} more={t('set.otherWindowsMore')} checked={props.saved.seeOtherWindows === true} onChange={(on) => save({ seeOtherWindows: on })} />
+              <Show when={props.saved.seeOtherWindows === true}><ComputerMissing onOpen={props.onCatalogItem} /></Show>
               <OutOfReach saved={props.saved} onSave={save} onError={props.onError} />
             </Group>
             <div class="st-card">
@@ -587,6 +575,21 @@ export function Settings(props: Props) {
         <Show when={startsFresh()}><p class="hint st-note st-later" role="status">{t('set.startsFresh')}</p></Show>
       </div>
     </div>
+  );
+}
+
+/** The key alone does nothing: the eyes and hands are the Catalog's computer control. While it is not installed the key says
+ * so and leads there. The list is read once, only while this line can be needed; a failed reading says nothing. */
+function ComputerMissing(props: { onOpen?: (id: string) => void }) {
+  const [missing, setMissing] = createSignal(false);
+  onMount(() => void api.toolsList().then((rows) => setMissing(rows.some((row) => row.id === 'computer-control' && !row.installed))).catch(() => {}));
+  return (
+    <Show when={missing()}>
+      <div class="st-extra" data-computer-missing>
+        <p class="st-hint">{t('set.otherWindowsMissing')}</p>
+        <button type="button" class="btn" onClick={() => props.onOpen?.('computer-control')}>{t('set.otherWindowsOpen')}</button>
+      </div>
+    </Show>
   );
 }
 

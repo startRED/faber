@@ -1536,6 +1536,7 @@ select.pill option { background: var(--s2); color: var(--ink); }
 .st-pad { padding: 14px 16px; }
 .st-extra { display: grid; gap: 8px; padding: 10px 16px 14px; }
 .st-extra:has(> .recents:empty) { display: none; }
+.st-extra[data-computer-missing] { justify-items: start; }
 .blocked-host-add, .blocked-hosts li { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .blocked-host-add .field { min-width: 0; flex: 1; }
 .blocked-hosts { margin: 0; padding: 12px 16px; }
@@ -2928,18 +2929,19 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .side .areas .area { height: 100%; border-radius: 7px; padding: 0 12px; gap: 6px; font-size: var(--fs-note); font-weight: 500; color: var(--ink-3); }
 .side .areas .area[aria-pressed='true'] { background: var(--s3); color: var(--ink); box-shadow: none; }
 .side .areas .area:hover:not([aria-pressed='true']) { background: transparent; color: var(--ink-2); }
-.side-search { display: flex; align-items: center; }
-.side-search .palette-trigger { display: flex; align-items: center; flex: 1; width: 100%; max-width: none; height: 34px; min-width: 0; padding: 0 12px; gap: 8px; border-radius: 8px; font-size: var(--fs-sm); text-align: start; color: var(--ink-3); background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); }
+.side-search { display: flex; align-items: center; gap: 2px; }
+.side-search > .iconbtn { flex: none; align-self: stretch; width: 24px; height: auto; }
+.side-search .palette-trigger { display: flex; align-items: center; flex: 1; width: 100%; max-width: none; height: 34px; min-width: 0; padding: 0 8px; gap: 6px; border-radius: 8px; font-size: var(--fs-sm); text-align: start; color: var(--ink-3); background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); }
 .palette-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-search .palette-trigger kbd, .side-start .newchat kbd { font: 400 var(--fs-cap) var(--font-ui); padding: 2px 6px; border-radius: 5px; background: var(--soft); border: 0; box-shadow: inset 0 0 0 1px var(--line-2); }
 .side :is(.palette-trigger, .newchat):hover { background: var(--s3); color: var(--ink); }
 .top .side-toggle:active, .caption button:active, .side button:active, .home-resume-row:active { background: var(--s3); color: var(--ink); transition: none; }
-/* The small buttons beside the two top controls (the new-conversation menu, the message search) come out when the pointer or
-   the keyboard is near; they stay in the tab order, over the key hint they replace. */
+/* The new-conversation menu's small button comes out when the pointer or the keyboard is near; it stays in the tab order,
+   over the key hint it replaces. The message search's button always shows: it is the only door to that search. */
 .reveal { opacity: 0; }
-.side-start > .reveal, .side-search > .reveal { position: absolute; inset-block: 4px; inset-inline-end: 4px; width: 28px; height: auto; background: var(--s3); }
-.side-start:is(:hover, :focus-within) > .reveal, .side-search:is(:hover, :focus-within) > .reveal, .reveal:focus-visible { opacity: 1; }
-.side-start:is(:hover, :focus-within) .newchat kbd, .side-search:is(:hover, :focus-within) .palette-trigger kbd { opacity: 0; }
+.side-start > .reveal { position: absolute; inset-block: 4px; inset-inline-end: 4px; width: 28px; height: auto; background: var(--s3); }
+.side-start:is(:hover, :focus-within) > .reveal, .reveal:focus-visible { opacity: 1; }
+.side-start:is(:hover, :focus-within) .newchat kbd { opacity: 0; }
 
 /* The Catalog: a named row under the search, with what it holds said beside it. */
 .side-place { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-2); font: inherit; font-size: var(--fs-sm); text-align: start; }

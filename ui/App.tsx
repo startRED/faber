@@ -75,7 +75,7 @@ import { type Keep, type Section, SECTION_NAMES, Settings } from './Settings.tsx
 import { Setup } from './Setup.tsx';
 import { firstPatch, setupPatch, shouldOpenSetup } from './setup.ts';
 import { Catalog, showInCatalog } from './Catalog.tsx';
-import { openFolded, Sidebar } from './Sidebar.tsx';
+import { openFolded, Sidebar, SIDEBAR_SEARCH } from './Sidebar.tsx';
 import { keepRows, neighbour, seedQuotas, withQuota } from './sidebar.ts';
 import { followStops, stopping, stopRun } from './stopping.ts';
 import { archived as archivedPatch, echoed, keptGoing, optimistic, overEcho, settled, withoutConversation, withoutProject } from './optimistic.ts';
@@ -2692,6 +2692,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
               } : undefined}
               onError={(err) => setSaveError(failureText(err))}
               onClose={closeSettings}
+              onCatalogItem={(id) => { showInCatalog(id); closeSettings(); closeSide(false); setFocus(false); setCatalogOpen(true); }}
               onTour={() => {
                 // The tutorial plays again where it starts, a new conversation, once Settings has gone.
                 void saveSettings({ tutorialDone: false }).then((saved) => {
@@ -3139,6 +3140,19 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         onNew={() => (closeSettings(), closeSide(false), void fresh(place()).then(() => document.querySelector<HTMLElement>('.composer textarea')?.focus()))}
         onArea={switchArea}
         onCatalog={() => { closeSettings(); closeSide(false); setFocus(false); setCatalogOpen(true); }}
+        area={place().area}
+        onSearchMessages={(text) => {
+          closeSettings();
+          if (!sidebarVisible()) toggleSidebar();
+          // A column over the stage, or a wide view that folds the sidebar, keeps it inert until gone: no exit to wait for.
+          if (trapped() || folded()) {
+            closeColumn();
+            cancelColumnExit();
+            finishColumnClose();
+          }
+          // After the sidebar is on screen and whoever takes focus on its way in has taken it.
+          queueMicrotask(() => document.dispatchEvent(new CustomEvent(SIDEBAR_SEARCH, { detail: text })));
+        }}
         onSettings={(at) => (settingsOpen() ? (closeSettings(), queueMicrotask(() => openSettings(at))) : openSettings(at))}
         onRunning={() => (closeSettings(), toggleColumn())}
         onAddProject={() => (closeSettings(), void addProject().catch(fail))}
