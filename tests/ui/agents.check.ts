@@ -561,7 +561,7 @@ check('subagent in the column: its brief, steps and report, back to the list, an
     equal(root.querySelector('.side-meta')!.textContent, 'looks things up · Explore · working · 1 step');
     equal(root.querySelector('.side-brief .you')!.textContent!.trim(), 'Search the folder.', 'the brief, word for word');
     equal(root.querySelectorAll('.side-body .tools > span').length, 1);
-    equal(root.querySelector('.side-tell p')!.textContent, "A subagent can't be written to while it works, so what you say goes to the main agent.");
+    equal(root.querySelector('.side-tell p')!.textContent, t('agent.side.note'));
     showAgent({ conversationId: 'column', messageId: 'm', callId: 'a1' });
     root.querySelector<HTMLButtonElement>('.side-tell .btn')!.click();
     deepEqual(told, [''], 'it goes through the app, which makes way for the box, and writes nothing in it');
@@ -998,17 +998,17 @@ check('team messages: helper row waits for the lead and the running view keeps e
   }), detail);
   try {
     equal(root.querySelector('.team-title')!.textContent, 'Review the parser');
-    ok(root.querySelector('.team-state')!.textContent!.includes('waiting for lead'));
+    ok(root.querySelector('.team-state')!.textContent!.includes(t('team.waitingLead')));
     equal(agentState(agentSteps([tool()])[0]!, true), 'waitingLead', 'distinct from waiting on the person');
     const status = workStatus({ agent: agentSteps([tool()])[0]!, streaming: true });
     equal(status.state, 'waitingLead');
     equal(stateKind(status.state), 'working', 'waiting for the lead never uses the amber needs-you glyph');
     equal(status.need, false, 'a question for the lead never asks the person to intervene');
     const lines = [...root.querySelectorAll('.side-body .side-meta')].map((line) => line.textContent);
-    deepEqual(lines.filter((line) => line?.includes('→')), ['Parser → Lead: May I rename foo?', 'Caller → Parser: I use bar now.']);
+    deepEqual(lines.filter((line) => line?.includes('→')), [`Parser → ${t('agent.team.lead')}: May I rename foo?`, 'Caller → Parser: I use bar now.']);
     setTeam({ ...team(), state: 'running', messages: [...messages.map((m) => m.id === 'q' ? { ...m, state: 'answered' as const } : m), { id: 'a', from: 'lead', to: 'h1', fromName: 'lead', toName: 'Parser', kind: 'answer', text: 'Use bar.', at: 12, question: 'q' }] });
-    ok(!root.querySelector('.team-state')!.textContent!.includes('asked the lead; waiting'));
-    ok(root.querySelector('.side-body')!.textContent!.includes('Lead → Parser: Use bar.'));
+    ok(!root.querySelector('.team-state')!.textContent!.includes(t('agent.waitingLead')));
+    ok(root.querySelector('.side-body')!.textContent!.includes(`${t('agent.team.lead')} → Parser: Use bar.`));
   } finally {
     dispose(); close(); root.remove(); showAgent();
   }

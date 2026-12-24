@@ -100,7 +100,7 @@ can run at once. There is no resident process. Older Codex threads can retain a 
 recipient call ids (or lead/engine), their display names, kind, text, Unix milliseconds, and the question link;
 questions retain waiting, answered or lapsed. These travel in normal reply updates, persist with the conversation,
 and copy with helper calls into a new conversation. Restore marks unfinished helpers ended and pending questions lapsed.
-The state word says "asked the lead; waiting", with the working glyph rather than the amber needs-you glyph. The existing helper view lists
+The state word says "asked the main AI; waiting", with the working glyph rather than the amber needs-you glyph. The existing helper view lists
 exchanges as quiet sender-to-recipient lines, using its existing type and colours; there is no new panel or control.
 
 A waiting helper retains its existing CLI process, estimated 230–260 MB, for at most 15 minutes from a question's

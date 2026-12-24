@@ -191,6 +191,25 @@ check('rewind: waiting names running work and the existing Stop asks before inte
   } finally { dispose(); root.remove(); restore(); }
 });
 
+check('rewind: a conversation being summed up is said that way, never as being saved', async () => {
+  const restore = mocks();
+  const language = lang();
+  const saving = /sav(?:e|ing)|salva|guarda|enregistr|speicher/i;
+  try {
+    for (const locale of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
+      useLanguage(locale);
+      const root = stage();
+      api.rewindPreview = async () => preview({ running: [{ conversationId: 'other-conversation', writers: ['compaction'], unknown: false }] });
+      const dispose = confirm(root);
+      try {
+        await settle();
+        const line = dialog(root).querySelector('.rewind-running p')!.textContent!;
+        ok(line.endsWith(t('rewind.writer.compaction')) && !saving.test(line), `${locale}: ${line}`);
+      } finally { dispose(); root.remove(); }
+    }
+  } finally { useLanguage(language); restore(); }
+});
+
 check('rewind: preview and restore failures show their translated error key', async () => {
   const restore = mocks();
   try {

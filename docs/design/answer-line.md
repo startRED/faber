@@ -47,6 +47,10 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
   style; a failure (`reason.failed`, and `reason.other` for an unknown ending) keeps the red note (C001).
   A plan limit is the quota card's, and an ending the CLI reports as a stop says nothing. The line is a sentence from
   `ui/locales/`, never the CLI's own word.
+- The reasons, Auto's choice and Faber's own lines call things by one name: Auto, the main AI, a helper and the AI's
+  memory; never router, contract, lead or context. A reply that stopped says what to do next: send a message, press
+  the queue's own buttons by their names, or pick another AI when the same limit would stop it again. The card of a
+  held step (R549) says nothing runs yet. `tests/ui/i18n.check.ts` holds this in every language.
 - A Codex reconnect notice with `willRetry: true` keeps the reply working and adds no error to its history. If retries
   fail, the turn's completion still reports the connection failure in the answer's usual error line.
   [App-server errors](https://learn.chatgpt.com/docs/app-server#errors)
