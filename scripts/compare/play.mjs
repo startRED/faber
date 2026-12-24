@@ -1,0 +1,202 @@
+// Plays one case on one engine in a world folder of its own, and answers the transcript that is compared.
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { calls, Engine, ROOT } from './engine.mjs';
+import { folded, LEFT_OUT, Normal } from './normal.mjs';
+
+const GIT = { GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' };
+
+function git(world, cwd, args) {
+  const env = { ...process.env, ...GIT, HOME: path.join(world, 'home'), USERPROFILE: path.join(world, 'home') };
+  return execFileSync('git', args, { cwd, env, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function write(world, name, content) {
+  const file = path.join(world, name);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, typeof content === 'string' || Buffer.isBuffer(content) ? content : `${JSON.stringify(content, null, 2)}\n`);
+}
+
+/**
+ * The folder a case starts from: `files` are `{path: text or JSON}`, `copy` is `{path: a folder of the checkout}`, and every
+ * name in `repos` becomes a git repository with one commit of what those put there.
+ */
+function seed(world, { files = {}, copy = {}, repos = [] }) {
+  rmSync(world, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  for (const dir of ['home/AppData/Local', 'home/AppData/Roaming', 'home/.codex', 'tmp', 'data', 'fake']) mkdirSync(path.join(world, dir), { recursive: true });
+  write(world, 'home/.gitconfig', '[user]\n\tname = Ana\n\temail = ana@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[gc]\n\tauto = 0\n');
+  for (const [to, from] of Object.entries(copy)) cpSync(path.join(ROOT, from), path.join(world, to), { recursive: true });
+  let minute = Date.parse('2026-01-02T03:04:05Z') / 1000;
+  const held = world.replaceAll('\\', '\\\\');
+  for (const [name, content] of Object.entries(files)) {
+    write(world, name, JSON.parse(JSON.stringify(content).replaceAll('$world', held)));
+    // Lists are kept by a file's time, so each has one of its own, a minute after the one before.
+    minute += 60;
+    utimesSync(path.join(world, name), minute, minute);
+  }
+  for (const repo of repos) {
+    mkdirSync(path.join(world, repo), { recursive: true });
+    git(world, path.join(world, repo), ['init', '-q']);
+    git(world, path.join(world, repo), ['add', '-A']);
+    git(world, path.join(world, repo), ['commit', '-q', '--allow-empty', '-m', 'first']);
+  }
+}
+
+/** `$name` alone is the saved value itself; inside a longer text it is written there. */
+function filled(value, saved) {
+  if (typeof value === 'function') return value(saved);
+  if (typeof value === 'string') {
+    const whole = /^\$(\w+)$/.exec(value);
+    if (whole && whole[1] in saved) return saved[whole[1]];
+    return value.replace(/\$(\w+)/g, (all, name) => (name in saved ? String(saved[name]) : all));
+  }
+  if (Array.isArray(value)) return value.map((item) => filled(item, saved));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, filled(item, saved)]));
+  return value;
+}
+
+const at = (value, where) => where.split('.').filter(Boolean).reduce((held, name) => (Array.isArray(held) ? held.at(Number(name)) : held?.[name]), value);
+
+/** Every compared file, in an order both runs share before any generated id is known. */
+function listed(world) {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(path.join(world, dir), { withFileTypes: true })) {
+      const name = dir ? `${dir}/${entry.name}` : entry.name;
+      if (LEFT_OUT.some(([rule]) => rule.test(name))) continue;
+      if (entry.isDirectory()) walk(name);
+      else found.push(name);
+    }
+  };
+  walk('');
+  // By name with its generated parts hidden, then by size: the same order in both runs before any id is known.
+  const hidden = (name) => name.replace(/[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{40,64}/gi, '*');
+  const size = (name) => statSync(path.join(world, name), { throwIfNoEntry: false })?.size ?? 0;
+  found.sort((a, b) => hidden(a).localeCompare(hidden(b)) || size(a) - size(b));
+  return found.flatMap((name) => { try { return [[name, readFileSync(path.join(world, name))]]; } catch { return []; } });
+}
+
+function files(found, normal) {
+  const out = {};
+  for (const [name, bytes] of found) {
+    const text = bytes.toString('utf8');
+    out[normal.text(name)] = bytes.includes(0) || !Buffer.from(text).equals(bytes) ? `bytes ${bytes.length} ${createHash('sha256').update(bytes).digest('hex')}` : normal.file(name, text);
+  }
+  return out;
+}
+
+function repository(world, repo, normal) {
+  const ask = (...args) => { try { return normal.text(git(world, path.join(world, repo), args)).trim().split('\n').sort(); } catch (error) { return [`failed: ${normal.text(String(error.stderr)).trim()}`]; } };
+  return {
+    branches: ask('for-each-ref', '--format=%(refname) %(subject)'),
+    commits: ask('log', '--all', '--format=%s | %an | %D'),
+    worktrees: ask('worktree', 'list', '--porcelain').filter((line) => /^(worktree|branch) /.test(line)),
+    status: ask('status', '--porcelain'),
+  };
+}
+
+/** What a session's process was given and sent; which of two starts first is a matter of time, so they are sorted. */
+function started(world, normal, stops) {
+  // An engine that ends says goodbye to its processes and ends them: whether one still reads that is a race.
+  const ending = (at) => stops.some(([from, to]) => at >= from && at <= to);
+  return calls(world).map(({ vendor, args, cwd, env, sent: lines, mismatches }) => {
+    const sent = lines.filter((line) => !ending(line.at)).map((line) => line.in);
+    const kept = Object.fromEntries(Object.entries(env).filter(([name]) => !/^FABER_(CLI|DATA_DIR|HIDDEN|SETUP_SOURCE)/.test(name) && name !== 'CODEX_HOME'));
+    // Settings travel as JSON inside an argument.
+    const words = args.map((arg) => (/^[[{]/.test(arg) ? (() => { try { return normal.value(JSON.parse(arg)); } catch { return normal.text(arg); } })() : normal.text(arg)));
+    return { vendor, args: words, cwd: normal.text(cwd), env: normal.value(kept), sent: normal.value(sent), ...(mismatches.length ? { mismatches: normal.value(mismatches) } : {}) };
+  }).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+}
+
+/**
+ * Plays `test` on `kind` in `world`. `{transcript, problems}`: the problems are the case's own (a command that should have
+ * worked did not), whatever the other engine says.
+ */
+export async function play(test, kind, world, { keep = false } = {}) {
+  const begun = Date.now();
+  seed(world, test.seed ?? {});
+  const clis = test.clis ?? [];
+  const saved = { world, data: path.join(world, 'data'), home: path.join(world, 'home'), site: path.join(world, 'site'), missing: '00000000-0000-4000-8000-00000000dead', ...test.vars };
+  const steps = [];
+  const problems = [];
+  const said = [];
+  let engine = new Engine(kind, world, clis);
+  let from = 0;
+  const trace = [];
+  const stops = [];
+  const end = async () => {
+    const at = Date.now();
+    const code = await engine.stop();
+    stops.push([at, Date.now()]);
+    if (code !== 0) problems.push(`the engine ended with ${code}: ${engine.stderr.slice(-300)}`);
+    said.push(...engine.said);
+  };
+  try {
+    await engine.started();
+    await engine.idle(test.quiet);
+    for (const step of typeof test.steps === 'function' ? test.steps(saved) : test.steps) {
+      const label = step.cmd ?? Object.keys(step)[0];
+      const t = Date.now();
+      if (step.cmd) {
+        from = engine.said.length;
+        const args = filled(step.args ?? {}, saved);
+        const by = filled(step.by, saved);
+        let answer = await engine.call(step.cmd, args, by);
+        // Asked again until it says what the step waits for: work that ends in the background.
+        for (const deadline = Date.now() + 15_000; step.until && !step.until(answer.ok, saved) && Date.now() < deadline;) {
+          await new Promise((done) => setTimeout(done, 60));
+          answer = await engine.call(step.cmd, args, by);
+        }
+        if (step.until && !step.until(answer.ok, saved)) problems.push(`${step.cmd} never answered what the step waits for: ${JSON.stringify(answer).slice(0, 300)}`);
+        if (!step.either && 'error' in answer !== Boolean(step.bad)) problems.push(`${step.cmd} ${JSON.stringify(args).slice(0, 200)} answered ${JSON.stringify(answer).slice(0, 300)}`);
+        for (const [name, where] of Object.entries(step.save ?? {})) {
+          saved[name] = typeof where === 'function' ? where(answer.ok) : at(answer.ok, where);
+          if (saved[name] === undefined) problems.push(`${step.cmd} has no ${where} to save as ${name}: ${JSON.stringify(answer).slice(0, 300)}`);
+        }
+        steps.push({ command: step.cmd, ...(step.by ? { by } : {}), ...(step.skip ? { answered: step.skip } : answer) });
+      } else if ('idle' in step) await engine.idle(typeof step.idle === 'number' ? step.idle : test.quiet);
+      else if (step.wait) {
+        const heard = await engine.heard(filled(step.wait, saved), step.fromStart ? 0 : from);
+        for (const [name, where] of Object.entries(step.save ?? {})) saved[name] = at(heard, where);
+      } else if (step.use) {
+        const file = path.join(world, 'fake', 'use.json');
+        writeFileSync(file, JSON.stringify({ ...(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}), ...step.use }));
+      } else if (step.release) writeFileSync(path.join(world, 'fake', 'release'), '');
+      else if (step.write) for (const [name, content] of Object.entries(filled(step.write, saved))) write(world, name, content);
+      else if (step.append) for (const [name, content] of Object.entries(filled(step.append, saved))) appendFileSync(path.join(world, name), content);
+      else if (step.remove) rmSync(path.join(world, filled(step.remove, saved)), { recursive: true, force: true });
+      else if (step.git) git(world, path.join(world, step.in ?? 'site'), filled(step.git, saved));
+      else if (step.read) steps.push({ file: step.read, text: readFileSync(path.join(world, filled(step.read, saved)), 'utf8') });
+      else if (step.kill) {
+        const found = calls(world).filter((call) => call.vendor === step.kill).at(-1);
+        try { process.kill(found.pid); } catch { problems.push(`no ${step.kill} to end`); }
+      } else if (step.restart) {
+        await end();
+        const next = step.engine === 'other' ? (engine.kind === 'rust' ? 'ts' : 'rust') : engine.kind;
+        engine = new Engine(test.alone ? kind : next, world, clis);
+        from = 0;
+        await engine.started();
+        await engine.idle(test.quiet);
+      } else throw new Error(`unknown step ${JSON.stringify(step)}`);
+      if (Date.now() - t > 1500) trace.push(`${label} ${Date.now() - t} ms`);
+    }
+    await engine.idle(test.quiet);
+  } catch (error) {
+    problems.push(error.message);
+  }
+  await end();
+  const normal = new Normal(world, begun);
+  const found = listed(world);
+  normal.learn(found.map(([name, bytes]) => [name, bytes.toString('utf8')]));
+  let says;
+  try { says = folded(said); } catch (error) { problems.push(error.message); }
+  const answers = steps.map((step) => normal.value(step));
+  const speech = {};
+  for (const name of Object.keys(says ?? {}).sort((a, b) => normal.text(a).localeCompare(normal.text(b), 'en', { numeric: true }))) speech[normal.text(name)] = normal.value(says[name]);
+  const transcript = { steps: answers, says: speech, calls: started(world, normal, stops), files: files(found, normal) };
+  if (test.seed?.repos?.length) transcript.repos = Object.fromEntries(test.seed.repos.map((repo) => [repo, repository(world, repo, normal)]));
+  if (!keep) rmSync(world, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  return { transcript: JSON.parse(JSON.stringify(transcript)), problems, ms: Date.now() - begun, trace };
+}
