@@ -7,7 +7,7 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
 
 - Under the answer, one line that never wraps, at a 760 px column or a 720 px window: three icon buttons from
   `ui/Glyphs.tsx` (read aloud, retry, open in terminal, each with a tooltip and an accessible name), a short
-  "Retry stronger" when a step up is offered (or, on the newest answer, "Check the work" when its code changed with
+  "Retry with a stronger model" when a step up is offered (or, on the newest answer, "Check the work" when its code changed with
   nothing checking it, or "Look around" after a fix, in the same style; never two of them; both only start the box
   with a request the person reads and sends, R565), then the time sent, how long it took and the cost in the faint data
   style. The tokens and how long the cache stays warm are the cost's tooltip; the whole date is the time's. There is no

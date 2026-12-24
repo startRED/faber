@@ -155,6 +155,29 @@ async fn damaged_conversation_commands_only_accept_screen_ids_and_keep_the_origi
     assert!(!host.engine.state().conversations.iter().any(|c| c.id == "x"));
 }
 
+/// What the screen asks with comes in the refusal, and goes back with the yes, which counts for that and no more.
+#[tokio::test]
+async fn a_refused_delete_tells_the_screen_which_files_would_go() {
+    let (host, dir) = host().await;
+    let picked = dir.path().join("picked");
+    std::fs::create_dir(&picked).unwrap();
+    let id = host.engine.chat_folder(None, Some(&picked)).unwrap().id;
+    let folder = if cfg!(windows) { "chat-work" } else { "data-chat-work" };
+    let folder = dir.path().join(folder).join(&id);
+    std::fs::create_dir_all(folder.join("site")).unwrap();
+    std::fs::write(folder.join("report.xlsx"), "1").unwrap();
+    std::fs::write(folder.join("site/index.html"), "1").unwrap();
+    let refused = host.dispatch("remove", json!({ "id": id })).await.unwrap_err();
+    let shown = json!({ "files": [], "changes": false, "made": ["report.xlsx", "site/"], "unread": false });
+    assert_eq!((refused.key.as_str(), refused.detail, refused.data), ("error.chat.hasFiles", None, Some(shown.clone())));
+    let of_a_copy = json!({ "files": [".env"], "changes": false, "made": [], "unread": false });
+    let again = host.dispatch("remove", json!({ "id": id, "discard": true, "shown": of_a_copy })).await.unwrap_err();
+    assert_eq!((again.key.as_str(), again.data), ("error.chat.hasFiles", Some(shown.clone())), "a yes to something else is not one");
+    assert!(folder.join("report.xlsx").is_file());
+    host.dispatch("remove", json!({ "id": id, "discard": true, "shown": shown })).await.unwrap();
+    assert!(!folder.exists());
+}
+
 /// A host over a real engine in a temporary data folder, with no CLI, no window and a hidden run's rules.
 async fn host() -> (Host, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();

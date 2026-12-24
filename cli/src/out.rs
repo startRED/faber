@@ -9,6 +9,8 @@ pub const UNREACHED: i32 = 3;
 pub const PERSON: i32 = 4;
 pub const TIMEOUT: i32 = 5;
 pub const STOPPED: i32 = 130;
+/// A delete that would take the files made in a conversation's private folder.
+const MADE_FILES: &str = "error.chat.hasFiles";
 pub struct Out {
     pub json: bool,
     pub words: Words,
@@ -38,9 +40,9 @@ impl Out {
         PERSON
     }
     pub fn fail(&self, key: &str, code: i32) -> i32 {
-        self.fail_detail(key, None, code)
+        self.fail_detail(key, None, None, code)
     }
-    pub fn fail_detail(&self, key: &str, detail: Option<&str>, code: i32) -> i32 {
+    pub fn fail_detail(&self, key: &str, detail: Option<&str>, data: Option<&Value>, code: i32) -> i32 {
         if self.json {
             let english = Words::new("en");
             let message = english.get(key);
@@ -49,12 +51,25 @@ impl Out {
             if let Some(detail) = detail {
                 output["detail"] = json!(detail);
             }
+            if let Some(data) = data {
+                output["data"] = data.clone();
+            }
             self.line(&output);
         } else {
             let message = self.words.get(key);
             eprintln!("{}", if message == key { self.words.get("cli.error.refused") } else { message });
             if let Some(detail) = detail {
                 eprintln!("{detail}");
+            }
+            // A refused delete names the files of the conversation's private folder too: the detail holds only its copy's.
+            let made: Vec<&str> = data.and_then(|data| data["made"].as_array()).into_iter().flatten().filter_map(Value::as_str).collect();
+            if !made.is_empty() {
+                if key != MADE_FILES {
+                    eprintln!("{}", self.words.get(MADE_FILES));
+                }
+                eprintln!("{}", made.join(", "));
+            } else if data.is_some_and(|data| data["unread"] == true) {
+                eprintln!("{}", self.words.get("error.chat.folderUnread"));
             }
         }
         code
