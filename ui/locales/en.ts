@@ -3858,6 +3858,7 @@ export const en = {
 
   "set.nav.shortcuts": "Shortcuts",
   "set.search": "Search settings",
+  "set.search.field": "Search settings",
   "set.search.results": "Results",
   "set.search.count": { one: "{n} setting found", other: "{n} settings found" },
   "set.search.none": "Nothing matches. Try another word, or open a section.",

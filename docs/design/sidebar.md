@@ -100,6 +100,21 @@ remain usable from the keyboard in both areas.
 - Search filters titles and project names, then message text, and opens the message ([search.md](search.md#sidebar-search)). The percentage and "stopped" tails
   come with the progress view in Phase 3.
 
+## Small windows
+
+At window heights of 600 px and below (720x480, or a small screen with text scaled up) the list comes first: the foot
+takes at most 40% of the sidebar, its rows are lower, and the quota heading and the sentence of an account with no
+reading leave the screen (a screen reader still hears them; the line's tooltip says why). The quota bars stay. At
+720x480 at least three conversation rows are in sight (`tests/ui/sidebar-navigation.check.ts`).
+
+The search button says its words whole in every language, at the sidebar's usual width, with room for its key.
+Inside Settings the words of the empty search field are short (`set.search.field`; its accessible name stays
+`set.search`), whole down to a 720 px window, and would end in an ellipsis rather than mid-letter.
+
+The work panel's tabs beside the stage stay on one row at every width. Where the names do not all fit (a panel under
+about 580 px with four or five tabs, under 420 px with three), only the open tab says its name and the others are their
+icons; each keeps its name for a screen reader and in its tooltip.
+
 ## Damaged conversations
 
 An unreadable conversation stays in the sidebar as one quiet line, “This conversation could not be read.” Show the file reveals its preserved copy. Remove changes to “Remove the damaged copy?” and needs a separate activation; Escape or leaving the row cancels. A failed removal keeps the row. Both buttons remain visible and wrap within the sidebar, including its narrow-window overlay, without new motion. The original record stays untouched; dismissal lasts for the app run or until that record changes. Its unknown area falls back to Chat. It is absent from the homes’ pick-up lists and command search.

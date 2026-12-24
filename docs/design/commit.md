@@ -1,5 +1,8 @@
 # Saving a commit from Changes
 
+In a short window the files and the diff keep at least 180 px and the whole Changes view scrolls down to the commit box,
+so a file row is in sight and both buttons can be reached at the window's minimum, 720x480 (`tests/ui/changes.check.ts`).
+
 The local half of board `5-19`, in the Changes tab of a project conversation with a separate copy (see [running](running.md)).
 
 - Each file Git can commit has a real check box

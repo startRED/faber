@@ -870,7 +870,7 @@ export const es: Messages = {
   'side.newIn': 'Conversación nueva en {name}',
   'side.actions': 'Acciones de {name}',
   'side.noProjects': 'Aún no hay proyectos',
-  "side.commandSearch": "Buscar o ejecutar un comando…",
+  "side.commandSearch": "Buscar o comando…",
   "side.messageSearch": "Buscar mensajes de las conversaciones",
   "side.chatHistory": "Historial del chat",
   "side.yesterday": "Ayer",
@@ -3978,6 +3978,7 @@ export const es: Messages = {
 
   "set.nav.shortcuts": "Atajos",
   "set.search": "Buscar en los ajustes",
+  "set.search.field": "Buscar ajustes",
   "set.search.results": "Resultados",
   "set.search.count": { one: "{n} ajuste encontrado", other: "{n} ajustes encontrados" },
   "set.search.none": "No hay coincidencias. Prueba otra palabra o abre una sección.",

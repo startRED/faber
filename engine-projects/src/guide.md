@@ -120,7 +120,7 @@ Resume work on opening | Retomar trabalho ao abrir | Retomar el trabajo al abrir
 Keep the PC awake while the AI works | Manter o PC acordado enquanto a IA trabalha | Mantener el PC activo mientras la IA trabaja | Garder le PC éveillé pendant que l’IA travaille | PC wachhalten, während die KI arbeitet
 Open when I sign in to Windows | Abrir ao entrar no Windows | Abrir al iniciar sesión en Windows | Ouvrir à la connexion à Windows | Beim Anmelden bei Windows öffnen
 Receive test versions | Receber versões de teste | Recibir versiones de prueba | Recevoir les versions de test | Testversionen erhalten
-Search or command… | Buscar ou comando… | Buscar o ejecutar un comando… | Rechercher ou lancer une commande… | Suchen oder Befehl eingeben…
+Search or command… | Buscar ou comando… | Buscar o comando… | Chercher ou agir… | Suche oder Befehl…
 Access and security | Acesso e segurança | Acceso y seguridad | Accès et sécurité | Zugriff und Sicherheit
 AI and models | IAs e modelos | IA y modelos | IA et modèles | KI und Modelle
 Local models | Modelos locais | Modelos locales | Modèles locaux | Lokale Modelle

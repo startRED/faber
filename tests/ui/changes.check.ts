@@ -7,6 +7,7 @@ import { Changes, ChangesFiles } from '../../ui/Changes.tsx';
 import { store } from '../../ui/running.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
 import recorded from '../fixtures/conversation-changes.json';
+import { atSize } from './at-size.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
 /** Opens the diff header's more menu and returns its review buttons (board 5-19: no review sits in the header). */
@@ -584,5 +585,80 @@ check('changes: a list that could not be read says so and offers to read it agai
         equal(asked, 1, `${where}: the button asks again`);
       } finally { dispose(); host.remove(); }
     }
+  }
+});
+
+check('changes: in a short window a file row shows and both commit buttons are a scroll away (F42)', async () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const before = { open: api.open, state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts, changes: api.changes, changePatch: api.changePatch, commitFiles: api.commitFiles, commitMessage: api.commitMessage };
+  const storage = localStorage.getItem('faber.place');
+  const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!;
+  const revision = store.list().revision;
+  const c = structuredClone(recorded.conversation) as Conversation;
+  c.copy = { path: 'E:/greeting-copy', branch: 'faber/greeting', base: 'refs/heads/main' } as Conversation['copy'];
+  const initial = {
+    conversations: [{ id: c.id, title: c.title, area: c.area, projectId: 'p1', updatedAt: c.updatedAt }],
+    projects: [{ id: 'p1', name: 'Greeting', path: 'E:/greeting' }], vendors: ['claude'],
+    settings: { setup: 'done', tutorialDone: true, language: 'en', appearance: { base: 'sala' } },
+    running: { revision: revision + 1, items: [] }, quotas: [], usage: [], models: [], version: 'test', look,
+  } as AppState;
+  const files = recorded.changes as FileChange[];
+  api.open = async () => c; api.state = async () => initial;
+  api.warm = async () => {}; api.routeDraft = async () => {}; api.setClock = async () => {}; api.setShellTexts = async () => {};
+  api.changes = async () => ({ files, incomplete: false });
+  api.changePatch = async (_id, path) => ({ text: recorded.patches[path as keyof typeof recorded.patches], binary: false, tooLarge: false });
+  api.commitFiles = async () => files.map((f) => f.path);
+  api.commitMessage = async () => 'feat(greeting): welcome\n\nSays welcome.';
+  localStorage.setItem('faber.place', JSON.stringify({ area: 'project', projectId: 'p1', id: c.id }));
+  store.offer({ revision: revision + 1, items: [] });
+  try {
+    // The window's own minimum, then the other short sizes text scaling gives; French, whose words are the longest here.
+    for (const [w, h, language] of [[720, 480, 'en'], [720, 480, 'fr'], [960, 540, 'de'], [911, 512, 'es'], [720, 480, 'pt-BR']] as const) {
+      useLanguage(language);
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: w });
+      window.dispatchEvent(new Event('resize'));
+      const host = document.createElement('div');
+      host.style.cssText = `position:fixed;inset:0;display:flex;flex-direction:column;width:${w}px;height:${h}px`;
+      host.dataset.motion = 'none';
+      document.body.append(host);
+      applyLook(initial.look, host);
+      const spoken = { ...initial, settings: { ...initial.settings, language } } as AppState;
+      api.state = async () => spoken;
+      const dispose = render(() => createComponent(App, { initial: spoken, inbox: { take: () => {} } }), host);
+      try {
+        await settle();
+        // The column the size before left open is still open.
+        if (!host.querySelector('.changes-view')) host.querySelector<HTMLButtonElement>('.pane-changes')!.click();
+        for (let tries = 0; tries < 40 && !host.querySelector('.commit-actions button'); tries++) await settle();
+        ok(host.querySelector('.commit-actions button'), `${w}x${h} ${language}: the commit box is drawn`);
+        // The real window's width and height rules answer in a frame of that size.
+        await atSize(w, h, host.outerHTML, (page) => {
+          const at = `${w}x${h} ${language}`;
+          const panel = page.querySelector('.dock-panel')!.getBoundingClientRect();
+          const view = page.querySelector<HTMLElement>('.changes-view')!;
+          const inside = (el: Element) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= panel.top - 1 && r.bottom <= Math.min(panel.bottom, h) + 1; };
+          const row = page.querySelector('.change-row')!;
+          const split = page.querySelector('.changes-split-in')!.getBoundingClientRect();
+          ok(inside(row) && row.getBoundingClientRect().bottom <= split.bottom + 1, `${at}: a changed file is on screen (list area ${Math.round(split.height)} px of a ${Math.round(panel.height)} px panel)`);
+          const buttons = [...page.querySelectorAll<HTMLElement>('.commit-actions button')];
+          equal(buttons.length, 2, `${at}: save here and send`);
+          for (const button of buttons) {
+            // Only what a person can scroll counts: a hidden overflow moves by script and never by the wheel.
+            if (!inside(button)) {
+              ok(['auto', 'scroll'].includes(page.defaultView!.getComputedStyle(view).overflowY), `${at}: "${button.textContent}" is below the panel and nothing scrolls to it`);
+              view.scrollTop += button.getBoundingClientRect().bottom - panel.bottom;
+            }
+            ok(inside(button), `${at}: "${button.textContent}" can be reached`);
+          }
+        });
+      } finally { dispose(); host.remove(); }
+    }
+  } finally {
+    Object.assign(api, before);
+    useLanguage('en');
+    Object.defineProperty(window, 'innerWidth', width);
+    window.dispatchEvent(new Event('resize'));
+    store.offer({ revision: store.list().revision + 1, items: [] });
+    if (storage === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', storage);
   }
 });
