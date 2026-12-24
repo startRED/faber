@@ -188,3 +188,12 @@ test('a public page that promises a copy per conversation says it takes a Git re
     assert.deepEqual(promised.filter((block) => !/\bGit\s+repository\b/.test(block)), [], page);
   }
 });
+
+// The screen checks cannot read these pages: every change to a page would build the test screen again.
+test('the pages agents search call the step up by the button on screen', () => {
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const button = `"${/'answer\.nudge': '([^']+)'/.exec(read('ui/locales/en.ts'))[1]}"`;
+  const row = read('docs/product-map.md').split('\n').find((line) => line.startsWith('| Step up |'));
+  assert.ok(row?.includes(button), `the product map's Step up row says ${button}`);
+  assert.ok(read('docs/design/answer-line.md').includes(button), `the answer line's design page says ${button}`);
+});
