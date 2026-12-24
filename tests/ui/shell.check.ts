@@ -5,6 +5,7 @@ import { api, type AppState, type Conversation } from '../../ui/api.ts';
 import { agentWide, showAgent } from '../../ui/AgentChat.tsx';
 import { showSite } from '../../ui/Site.tsx';
 import { App } from '../../ui/App.tsx';
+import { attempt } from '../../ui/refused.ts';
 import { closeMenu } from '../../ui/contextmenu.ts';
 import { LANGUAGES, t, useLanguage, type Lang } from '../../ui/i18n.ts';
 import { store } from '../../ui/running.ts';
@@ -365,6 +366,104 @@ check('shell: with projects in the list and none open, the home says to pick one
     root.querySelectorAll<HTMLButtonElement>('.side .areas .area')[1]!.click(); await settle();
     equal(root.querySelector('.projects-stage.home .empty p')?.textContent, t('empty.pickProjectBody'));
   }, undefined, talk, [{ id: 'p', name: 'bakery', path: 'X:/bakery' }]);
+});
+
+check('shell: New conversation with no project open starts one in the project used last, or adds the first project', async () => {
+  const original = { addProject: api.addProject, startCard: api.startCard };
+  let additions = 0;
+  api.addProject = async () => { additions++; return null; };
+  const press = [
+    (root: HTMLElement) => root.querySelector<HTMLButtonElement>('.newchat')!.click(),
+    () => { key('n', { ctrlKey: true }); },
+  ];
+  const summary = (id: string, projectId: string, updatedAt: number) => ({ id, title: id, area: 'project' as const, projectId, updatedAt });
+  const projects = [{ id: 'old', name: 'bakery', path: 'X:/bakery' }, { id: 'last', name: 'florist', path: 'X:/florist' }, { id: 'lost', name: 'garage', path: 'X:/garage', state: 'missing' as const }];
+  const used = [summary('a', 'old', 5), summary('b', 'last', 9), summary('c', 'lost', 20)];
+  try {
+    for (const act of press) {
+      await shell(['claude'], 'none', async (root) => {
+        root.querySelectorAll<HTMLButtonElement>('.side .areas .area')[1]!.click(); await settle();
+        const before = additions;
+        act(root); await settle();
+        equal(additions, before + 1, 'with no project it opens the folder picker');
+        const catalog = root.querySelector<HTMLButtonElement>('[data-catalog-tab]')!;
+        catalog.click(); await settle();
+        equal(catalog.getAttribute('aria-pressed'), 'true', 'the Catalog covers the home');
+        act(root); await settle();
+        equal(catalog.getAttribute('aria-pressed'), 'false', 'from the Catalog, a picker closed without a folder leaves the home');
+      });
+      await shell(['claude'], 'none', async (root) => {
+        root.querySelectorAll<HTMLButtonElement>('.side .areas .area')[1]!.click(); await settle();
+        const before = additions;
+        act(root); await settle();
+        equal(root.querySelector('.crumb-project')?.textContent, 'florist', 'the project worked in last, leaving out one whose folder is gone');
+        ok(root.querySelector('.welcome .composer textarea'), 'with its new conversation ready to be written in');
+        equal(additions, before, 'and no folder is asked for');
+        root.querySelector<HTMLButtonElement>('.crumb .crumb-link')!.click(); await settle();
+        ok(root.querySelector('.projects-stage.home'), 'the way back to all projects still goes to all projects');
+      }, undefined, talk, projects, 'en', used);
+      await shell(['claude'], 'none', async (root) => {
+        root.querySelectorAll<HTMLButtonElement>('.side .areas .area')[1]!.click(); await settle();
+        act(root); await settle();
+        equal(root.querySelector('.crumb-project')?.textContent, 'bakery', 'a project nobody has talked in yet is enough');
+      }, undefined, talk, [projects[0]!]);
+    }
+  } finally {
+    Object.assign(api, original);
+  }
+});
+
+check('shell: Watch the tutorial again, from the Projects home, asks for no folder and opens no project', async () => {
+  const original = { addProject: api.addProject, saveSettings: api.saveSettings, setupCheck: api.setupCheck };
+  let additions = 0;
+  api.addProject = async () => { additions++; return null; };
+  const effects = { ambient: false, texture: false, glow: false };
+  const look = { vars: themes.css.base, scheme: 'dark' as const, motion: 'none' as const, effects, checks: [], notices: [],
+    appearance: { base: 'sala', ground: 'sala', accent: '#f3f0e8', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none' as const, effects } };
+  api.saveSettings = async (patch) => ({ settings: { setup: 'done', language: 'en', appearance: { base: 'sala' }, ...patch }, look });
+  api.setupCheck = async () => { throw 'not asked here'; };
+  try {
+    for (const projects of [[], [{ id: 'old', name: 'bakery', path: 'X:/bakery' }]]) {
+      await shell(['claude'], 'none', async (root) => {
+        root.querySelectorAll<HTMLButtonElement>('.side .areas .area')[1]!.click(); await settle();
+        key(',', { ctrlKey: true }); await settle();
+        [...root.querySelectorAll<HTMLButtonElement>('.s-nav button')].find((b) => b.textContent!.includes(t('set.nav.about')))!.click(); await settle();
+        const again = [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent!.trim() === t('set.tourAgain'))!;
+        ok(again, 'About offers the tutorial again');
+        again.click(); await settle(60);
+        equal(root.querySelector('.s-nav'), null, 'Settings closes');
+        equal(additions, 0, 'no folder window opens by itself');
+        ok(root.querySelector('.projects-stage.home'), 'and the person stays where they were');
+      }, undefined, talk, projects);
+    }
+  } finally {
+    Object.assign(api, original);
+  }
+});
+
+check('shell: a refused click leaves the screen when the next message goes out, and its notice blocks no click beside it', async () => {
+  const send = api.send;
+  api.send = async () => talk.id;
+  try {
+    await shell(['claude'], 'none', async (root) => {
+      attempt(() => Promise.reject('error.chat.saveFailed')); await settle();
+      attempt(() => Promise.reject('error.link.open')); await settle();
+      const boxes = [...root.querySelectorAll<HTMLElement>('.toasts > .toast')];
+      equal(boxes.length, 2, 'both notices are on screen');
+      const [narrow, wide] = boxes.map((box) => box.getBoundingClientRect()).sort((a, b) => a.width - b.width);
+      ok(wide!.left < narrow!.left - 4, 'one is wider than the other');
+      const beside = document.elementFromPoint((wide!.left + narrow!.left) / 2, narrow!.top + narrow!.height / 2);
+      ok(beside && !beside.closest('.toasts'), 'the empty room beside the narrow one belongs to the page');
+      ok(document.elementFromPoint(narrow!.left + narrow!.width / 2, narrow!.top + narrow!.height / 2)?.closest('.toast'), 'the notice itself takes the click');
+      const field = root.querySelector<HTMLTextAreaElement>('.composer textarea')!;
+      field.value = 'go on'; field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle();
+      ok(!root.textContent!.includes(t('error.link.open')), 'the old refusal does not sit over the new message');
+      ok(root.textContent!.includes(t('error.chat.saveFailed')), 'work not saved is still said');
+    });
+  } finally {
+    api.send = send;
+  }
 });
 
 check('shell: with projects in the list, Add, the project menu and the way back to Projects are all on screen', async () => {

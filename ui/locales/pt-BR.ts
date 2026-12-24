@@ -2960,6 +2960,7 @@ export const ptBR: Messages = {
   "memory.author.person": "Você",
   "error.memory.read": "Não deu pra ler a memória deste projeto.",
   "error.memory.changed": "O arquivo mudou; abra de novo.",
+  'error.followUp.changed': 'Não deu certo. A IA ainda pode estar trabalhando aqui, ou esta tarefa mudou. Abra a conversa para conferir.',
   "error.memory.refused": "Este arquivo ou esta entrada não pode ser alterado aqui.",
   "error.memory.readOnly": "Este arquivo é só de leitura e não pode ser alterado.",
   "error.memory.write": "Não deu pra salvar a entrada de memória.",

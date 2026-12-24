@@ -6,6 +6,7 @@ import { api } from './api.ts';
 import { fileRenderer, showFile } from './fileref.ts';
 import { iconMarkup } from './Glyphs.tsx';
 import { t } from './i18n.ts';
+import { attempt } from './refused.ts';
 import { appear } from './motion.ts';
 import { openViewer } from './Viewer.tsx';
 import { localMedia, ReplyGallery, ReplyMedia, ReplyMediaContext, type MediaRef, type MediaSession } from './Media.tsx';
@@ -71,7 +72,7 @@ export function openLinks(e: MouseEvent) {
   }
   e.preventDefault();
   if (a.dataset.file) showFile(a.dataset.file);
-  else if (/^https?:\/\//.test(a.href)) void api.openLink(a.href);
+  else if (/^https?:\/\//.test(a.href)) attempt(() => api.openLink(a.href));
 }
 
 /** The safe HTML of a whole text. */

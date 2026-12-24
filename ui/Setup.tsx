@@ -4,6 +4,7 @@ import { Stage, Title } from './FirstRun.tsx';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
 import { fromEngine, t } from './i18n.ts';
+import { attempt } from './refused.ts';
 import { animateList } from './motion.ts';
 import {
   OFFICIAL_PAGES,
@@ -236,7 +237,7 @@ export function Setup(props: SetupProps) {
                         <button
                           type="button"
                           class="btn"
-                          onClick={() => void api.openLink(OFFICIAL_PAGES[vendor])}
+                          onClick={() => attempt(() => api.openLink(OFFICIAL_PAGES[vendor]))}
                         >
                           {t('setup.officialPage')}
                         </button>

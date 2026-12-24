@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Show, type Accessor, type ComponentProps } from 'solid-js';
-import { api, errorText, type AgentAsk, type BackgroundCommand, type Conversation, type FileChange, type Follow, type Message, type Project, type RunningItem, type Summary } from './api.ts';
+import { api, type AgentAsk, type BackgroundCommand, type Conversation, type FileChange, type Follow, type Message, type Project, type RunningItem, type Summary } from './api.ts';
 import { AgentChat } from './AgentChat.tsx';
 import { DetailsPane } from './Details.tsx';
 import { ProjectMapPane } from './ProjectMap.tsx';
@@ -14,7 +14,7 @@ import { StateGlyph, stateKind } from './icons/kinds.tsx';
 import { Grip } from './Grip.tsx';
 import type { Limits } from './layout.ts';
 import { everyWhileShown } from './idle.ts';
-import { t } from './i18n.ts';
+import { failureText, t } from './i18n.ts';
 import { Peek } from './Mark.tsx';
 import { planWords } from './Plan.tsx';
 import { QuickQuestion } from './QuickQuestion.tsx';
@@ -372,7 +372,7 @@ export function Running(props: {
                               if (pending()) return;
                               setPending(true); setError(undefined);
                               try { await props.onFollowUp?.(c, file, dismiss); }
-                              catch (err) { setError(errorText(err)); }
+                              catch (err) { setError(failureText(err)); }
                               finally { setPending(false); }
                             };
                             return (

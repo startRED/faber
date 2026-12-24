@@ -2963,6 +2963,7 @@ export const de: Messages = {
   "memory.author.person": "Du",
   "error.memory.read": "Das Gedächtnis dieses Projekts konnte nicht gelesen werden.",
   "error.memory.changed": "Die Datei wurde geändert; öffne sie erneut.",
+  'error.followUp.changed': 'Das hat nicht geklappt. Vielleicht arbeitet die KI hier noch, oder diese Aufgabe hat sich geändert. Öffne die Unterhaltung und sieh nach.',
   "error.memory.refused": "Diese Datei oder dieser Eintrag lässt sich hier nicht ändern.",
   "error.memory.readOnly": "Diese Datei ist schreibgeschützt und kann nicht geändert werden.",
   "error.memory.write": "Der Gedächtniseintrag konnte nicht gespeichert werden.",

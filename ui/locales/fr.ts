@@ -2963,6 +2963,7 @@ export const fr: Messages = {
   "memory.author.person": "Vous",
   "error.memory.read": "Impossible de lire la mémoire de ce projet.",
   "error.memory.changed": "Le fichier a changé ; ouvrez-le à nouveau.",
+  'error.followUp.changed': 'Cela n’a pas abouti. L’IA travaille peut-être encore ici, ou cette tâche a changé. Ouvrez la conversation pour vérifier.',
   "error.memory.refused": "Ce fichier ou cette entrée ne peut pas être modifié ici.",
   "error.memory.readOnly": "Ce fichier est en lecture seule et ne peut pas être modifié.",
   "error.memory.write": "Impossible d’enregistrer l’entrée de mémoire.",

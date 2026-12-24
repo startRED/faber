@@ -58,6 +58,7 @@ import { Shortcuts, shortcutsOpen } from './Shortcuts.tsx';
 import { Projects } from './Projects.tsx';
 import { forgetProject } from './projects.ts';
 import { createOpening, upsert, whole } from './opening.ts';
+import { attempt, onRefused } from './refused.ts';
 import { Running } from './Running.tsx';
 import { openedDetails, showDetails } from './Details.tsx';
 import { openedMap, showMap } from './ProjectMap.tsx';
@@ -293,6 +294,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const [error, setError] = createSignal<string>();
   // The text of the last refused or failed save of settings; the page stays as it was.
   const [saveError, setSaveError] = createSignal<string>();
+  const [refused, setRefused] = createSignal<string>();
   const [retryingDraftRemoval, setRetryingDraftRemoval] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [firstReceipt, setFirstReceipt] = createSignal<Saved>();
@@ -529,10 +531,24 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     await go({ area: 'chat', id: conversation.id });
     document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus();
   };
+  const saveFault = (err: unknown) => ['error.chat.saveFailed', 'error.chat.saveFull'].includes(errorText(err));
+  // A refused click, said over whatever is on screen: the button may be in the sidebar, on a page with no thread, in Settings
+  // or far above the end of the thread. Emptied first, so the same refusal twice is shown and announced twice.
   const fail = (err: unknown) => {
-    const key = errorText(err);
-    if (key === 'error.chat.saveFailed' || key === 'error.chat.saveFull') setSaveError(failureText(err));
+    if (saveFault(err)) return void setSaveError(failureText(err));
+    setRefused(undefined);
+    setRefused(failureText(err));
+  };
+  onCleanup(onRefused((err) => (err === undefined ? void setRefused(undefined) : fail(err))));
+  // A message that did not go out, or a conversation that did not open: said in the thread, where the words or the answer would be.
+  const failInThread = (err: unknown) => {
+    if (saveFault(err)) setSaveError(failureText(err));
     else setError(failureText(err));
+  };
+  // The reasons of what was tried before go away when the person moves on: another page, a message, a branch.
+  const clearErrors = () => {
+    setError(undefined);
+    setRefused(undefined);
   };
   // The sidebar's quota line still names the old usage section: accounts and their limits are one section now.
   let settingsOpener: string | undefined;
@@ -1155,7 +1171,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     batch(() => { setLoading(next.id !== undefined); setTemporary(privateNext); setPlace(next); });
     remember('faber.place', next);
     const token = opening.begin(next.id);
-    setError(undefined);
+    clearErrors();
     stick = true;
     lastScrollTop = 0;
     let snapshot: Conversation | undefined;
@@ -1171,7 +1187,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         snapshot = { ...snapshot, earlier: Math.max(0, snapshot.earlier - older.length), messages: [...older, ...snapshot.messages] };
       }
     } catch (err) {
-      if (generation === historyGeneration) fail(err);
+      if (generation === historyGeneration) failInThread(err);
     }
     // Messages that came while the snapshot was on its way are already in it, merged by `opening`.
     const done = opening.finish(token, snapshot);
@@ -1223,9 +1239,24 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     setChoice(next.id ? done.conversation?.choice ?? recall<Choice | undefined>(`faber.choice.${next.id}`, undefined) : undefined);
     if (done.conversation) queueMicrotask(() => restoreRejected(done.conversation!.id, done.conversation!.messages.at(-1)));
   };
+  // The project worked in last, for a new conversation asked for where none is open; one whose folder is gone is left out.
+  const lastProject = () => {
+    const open = state().projects.filter((p) => p.state !== 'missing' && p.state !== 'disconnected');
+    const latest = state().conversations.filter((c) => !c.reason && open.some((p) => p.id === c.projectId)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    return latest?.projectId ?? open[0]?.id;
+  };
   const fresh = (next: Pick<Place, 'area' | 'projectId' | 'groupId'>) => {
     const group = next.area === 'chat' ? next.groupId ?? (next === place() ? groupForChat()?.id : undefined) : undefined;
     return group ? newGroupChat(group) : go({ area: next.area, projectId: next.projectId, id: undefined });
+  };
+  // New conversation as the person asks for it: the button, its key and the palette. On the Projects home there is nothing
+  // to start one in, so it starts in a project or adds one; `fresh(place())` would go to the page already open.
+  const newConversation = async () => {
+    if (!noProject()) return fresh(place());
+    const projectId = lastProject();
+    if (projectId) return fresh({ area: 'project', projectId });
+    setCatalogOpen(false); // A folder window closed without a choice leaves the home, not the page over it
+    return addProject();
   };
   let temporaryStart = 0;
   const temporaryChat = async () => {
@@ -1238,7 +1269,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   // A session started in a terminal (parity F5) becomes this project's conversation, or opens the one it already is.
   const pickUpSession = async (projectId: string, session: CliSession) => {
-    setError(undefined);
+    clearErrors();
     try {
       const id = await api.pickUp(projectId, session);
       await go({ area: 'project', projectId, id });
@@ -1457,7 +1488,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
           setColumnOpen(false);
           setByUser(false);
         }
-        void fresh(place()).then(focusComposer);
+        void newConversation().then(focusComposer).catch(fail);
       }
       if (pressed(e, 'settings')) openSettings();
       if (pressed(e, 'focus')) {
@@ -1703,7 +1734,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     // rejected answer must not put it back in the box.
     const alongside = engineBusy();
     let accepted = false;
-    setError(undefined);
+    clearErrors();
     clearSearch();
     setUntil(undefined);
     setFrom(Math.max(0, (current()?.messages.length ?? 0) - PAGE));
@@ -1757,7 +1788,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         restoreRejected(id, reply);
       }
     } catch (err) {
-      fail(err);
+      failInThread(err);
       if (echo) setCurrent((c) => (c && c.id === open?.id ? settled(c, undefined, open) : c));
       if (!accepted && !(composerKey() === pendingKey && restore?.(draft)) && !privateChat) {
         void keepRefusedDraft(pendingKey, draft, discarded).catch(fail);
@@ -1775,7 +1806,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     const c = current();
     if (!c) return;
     const at = place();
-    setError(undefined);
+    clearErrors();
     try {
       const id = await api.branch({ conversationId: c.id, messageId, text, choice: picked });
       if (!c.temporary) remember(`faber.choice.${id}`, picked);
@@ -1791,7 +1822,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     const c = current();
     if (!c) return;
     const at = place();
-    setError(undefined);
+    clearErrors();
     try {
       const id = await api.branchHere(c.id, messageId);
       if (!c.temporary) remember(`faber.choice.${id}`, picked());
@@ -1870,7 +1901,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     const project = await api.addProject();
     if (project) {
       closeSide(false);
-      void fresh({ area: 'project', projectId: project.id });
+      await fresh({ area: 'project', projectId: project.id });
     }
   };
   const openProjects = (projects: Project[]) => {
@@ -1878,30 +1909,20 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     closeSide(false);
     void fresh({ area: 'project', projectId: projects[0].id });
   };
-  const findProjectFolder = async (id: string) => {
-    try {
-      await api.repointProject(id);
-      await refresh();
-    } catch (err) {
-      fail(err);
-    }
-  };
-  const removeProjectFromFaber = async (id: string) => {
-    try {
-      await mutate.run(withoutProject(id), () => api.removeProject(id));
-      forgetProject(id);
-      if (projectId() === id) void fresh({ area: 'project', projectId: undefined });
-    } catch (err) {
-      fail(err);
-    }
-  };
+  const findProjectFolder = (id: string) => attempt(async () => {
+    await api.repointProject(id);
+    await refresh();
+  });
+  const removeProjectFromFaber = (id: string) => attempt(async () => {
+    await mutate.run(withoutProject(id), () => api.removeProject(id));
+    forgetProject(id);
+    if (projectId() === id) void fresh({ area: 'project', projectId: undefined });
+  });
   const dismissUncleanExit = () => {
     setState((s) => ({ ...s, uncleanExit: undefined }));
     void api.dismissUncleanExit().catch(() => {});
   };
-  const openLogFolder = () => {
-    void api.openLogFolder().catch(fail);
-  };
+  const openLogFolder = () => attempt(api.openLogFolder);
   const retryRemovedDrafts = async () => {
     if (retryingDraftRemoval()) return;
     setRetryingDraftRemoval(true);
@@ -1983,7 +2004,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // A conversation of a project that is gone from Faber (its folder was removed) still opens, to be read: its words, and a line where the composer was.
   const orphan = () => area() === 'project' && !!place().id && !project();
   // With no AI, Projects says what Chat says ("No AI connected") instead of offering a folder nothing could work in.
-  const needsProject = () => area() === 'project' && !project() && !orphan() && state().vendors.length > 0;
+  const noProject = () => area() === 'project' && !project() && !orphan();
+  const needsProject = () => noProject() && state().vendors.length > 0;
   // The new conversation of a chat with a connected AI is the one place the effects of a look appear.
   const newChat = () => !loading() && !groupPage() && (area() === 'chat' || !!project()) && state().vendors.length > 0 && !current()?.messages.length && !current()?.rewindNotice;
   const showDock = () => !newChat() && !needsProject() && state().vendors.length > 0;
@@ -2210,6 +2232,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     const here = () => canBrowse() && current()?.id === id;
     if (!here()) return undefined;
     const request = ++replyPage;
+    setRefused(undefined);
     pauseReplyMedia();
     let opened: boolean;
     replyLoading++;
@@ -2587,38 +2610,49 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         </Show>
         <WindowControls />
       </header>
-      <Show when={stopAsk()}>
-        {(ask) => (
-          <div class="toast" role="alert">
-            <span>{t('access.stopAsk', { n: ask().live() })}</span>
-            <button type="button" class="toast-retry" onClick={() => ask().answer(false)}>{t('access.stopKeep')}</button>
-            <button type="button" class="toast-retry" onClick={() => ask().answer(true)}>{t('access.stopApply')}</button>
+      {/* What the app says over any screen: one column, so a second notice never hides the first. */}
+      <div class="toasts" ref={animateList}>
+        <Show when={stopAsk()}>
+          {(ask) => (
+            <div class="toast" role="alert">
+              <span>{t('access.stopAsk', { n: ask().live() })}</span>
+              <button type="button" class="toast-retry" onClick={() => ask().answer(false)}>{t('access.stopKeep')}</button>
+              <button type="button" class="toast-retry" onClick={() => ask().answer(true)}>{t('access.stopApply')}</button>
+            </div>
+          )}
+        </Show>
+        <Show when={fullAsk()}>
+          {(ask) => (
+            <div class="toast" role="alert">
+              <span>{t('access.fullConfirm.default')}</span>
+              <button type="button" class="toast-retry" onClick={() => ask()(false)}>{t('access.stopKeep')}</button>
+              <button type="button" class="toast-retry" onClick={() => ask()(true)}>{t('access.fullYes')}</button>
+            </div>
+          )}
+        </Show>
+        <Show when={saveError() || storageNotice()}>
+          <div class="toast" role={saveError() ? 'alert' : 'status'}>
+            <span>{saveError() || t(storageNotice() ?? 'reason.storage.default')}</span>
+            <Show when={saveError() === t('composer.draftRemoveFailed')}>
+              <button type="button" class="toast-retry" disabled={retryingDraftRemoval()} onClick={() => void retryRemovedDrafts()}>{t('changes.retry')}</button>
+            </Show>
+            <button type="button" aria-label={t('toast.dismiss')} onClick={() => {
+              if (saveError()) setSaveError(undefined);
+              else setStorageNotice(undefined);
+            }}>
+              <Icon name="close" small />
+            </button>
           </div>
-        )}
-      </Show>
-      <Show when={fullAsk()}>
-        {(ask) => (
+        </Show>
+        <Show when={refused()}>
           <div class="toast" role="alert">
-            <span>{t('access.fullConfirm.default')}</span>
-            <button type="button" class="toast-retry" onClick={() => ask()(false)}>{t('access.stopKeep')}</button>
-            <button type="button" class="toast-retry" onClick={() => ask()(true)}>{t('access.fullYes')}</button>
+            <span>{refused()}</span>
+            <button type="button" aria-label={t('toast.dismiss')} onClick={() => setRefused(undefined)}>
+              <Icon name="close" small />
+            </button>
           </div>
-        )}
-      </Show>
-      <Show when={saveError() || storageNotice()}>
-        <div class="toast" role={saveError() ? 'alert' : 'status'}>
-          <span>{saveError() || t(storageNotice() ?? 'reason.storage.default')}</span>
-          <Show when={saveError() === t('composer.draftRemoveFailed')}>
-            <button type="button" class="toast-retry" disabled={retryingDraftRemoval()} onClick={() => void retryRemovedDrafts()}>{t('changes.retry')}</button>
-          </Show>
-          <button type="button" aria-label={t('toast.dismiss')} onClick={() => {
-            if (saveError()) setSaveError(undefined);
-            else setStorageNotice(undefined);
-          }}>
-            <Icon name="close" small />
-          </button>
-        </div>
-      </Show>
+        </Show>
+      </div>
       <Show
         when={!step() && !setupOpen()}
         fallback={
@@ -2700,7 +2734,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                   setTourEnded(false);
                   closeSettings();
                   closeSide(false);
-                  void fresh(place());
+                  void fresh(place()).catch(fail);
                 });
               }}
               onOpenSetup={(keep) => {
@@ -2763,14 +2797,14 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                 quotas={quotas()}
                 usage={state().usage ?? []}
                 now={clock()}
-                onNew={() => (closeSide(false), void fresh(place()).catch(fail))}
+                onNew={() => (closeSide(false), void newConversation().catch(fail))}
                 onTemporary={() => { closeSide(false); void temporaryChat().catch(fail); }}
                 onArea={switchArea}
                 onProject={(id) => (closeSide(false), void fresh({ area: 'project', projectId: id }))}
                 onNewIn={(id) => (closeSide(false), void fresh({ area: 'project', projectId: id }))}
-                onAddProject={() => void addProject().catch(fail)}
-                onFindProjectFolder={(id) => void findProjectFolder(id)}
-                onRemoveProject={(id) => void removeProjectFromFaber(id)}
+                onAddProject={() => attempt(addProject)}
+                onFindProjectFolder={(id) => findProjectFolder(id)}
+                onRemoveProject={(id) => removeProjectFromFaber(id)}
                 onProjectTerminal={(id) => openProjectTask(id, 'terminal')}
                 onMap={fromSide(mapOpener())}
                 onKeepGoing={fromSide(keepGoingSwitch())}
@@ -2917,7 +2951,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                                 onCleanup(() => tailWatch().unobserve(el));
                               });
                             }}>
-                              <MissingFolder project={area() === 'project' ? project() : undefined} onFind={(id) => void findProjectFolder(id)} onRemove={(id) => void removeProjectFromFaber(id)} />
+                              <MissingFolder project={area() === 'project' ? project() : undefined} onFind={(id) => findProjectFolder(id)} onRemove={(id) => removeProjectFromFaber(id)} />
                               <Show
                                 when={current()?.messages.length || current()?.rewindNotice ? current() : undefined}
                                 fallback={<Show when={!loading()} fallback={<Show when={!visibleSend()}><div class="note" role="status">{t('feedback.openingConversation')}</div></Show>}><NoAiOrProject vendors={state().vendors.length} area={area()} project={project()} onConnect={openSetup} />{setupReceipt()}<Show when={area() === 'project' && project() && project()!.state !== 'missing' && project()!.state !== 'disconnected' ? project() : undefined}>{(project) => <><ProjectGoals projectId={project().id} /><ProjectMemory projectId={project().id} /></>}</Show></Show>}
@@ -3013,8 +3047,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                             gitReason={state().gitReason}
                             onDismissUncleanExit={dismissUncleanExit}
                             onOpenLogFolder={openLogFolder}
-                            onFindProjectFolder={(id) => void findProjectFolder(id)}
-                            onRemoveProject={(id) => void removeProjectFromFaber(id)}
+                            onFindProjectFolder={(id) => findProjectFolder(id)}
+                            onRemoveProject={(id) => removeProjectFromFaber(id)}
                             sending={!!visibleSend()}
                           >
                             {sendPreview()}
@@ -3074,7 +3108,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                 >
                   <CrashNote exit={state().uncleanExit} onDismiss={dismissUncleanExit} onOpenLogs={openLogFolder} />
                   <For each={state().projects.filter((p) => p.state === 'missing' || p.state === 'disconnected')}>
-                    {(p) => <MissingFolder project={p} onFind={(id) => void findProjectFolder(id)} onRemove={(id) => void removeProjectFromFaber(id)} />}
+                    {(p) => <MissingFolder project={p} onFind={(id) => findProjectFolder(id)} onRemove={(id) => removeProjectFromFaber(id)} />}
                   </For>
                   <Projects
                     vendors={state().vendors}
@@ -3083,7 +3117,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                     running={items()}
                     needs={needSet()}
                     onOpen={openSummary}
-                    onAdd={() => void addProject().catch(fail)}
+                    onAdd={() => attempt(addProject)}
                     onOpened={openProjects}
                     onError={fail}
                   />
@@ -3137,7 +3171,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         projects={state().projects}
         onOpen={openSummary}
         onProject={(id) => (closeSettings(), closeSide(false), void fresh({ area: 'project', projectId: id }))}
-        onNew={() => (closeSettings(), closeSide(false), void fresh(place()).then(() => document.querySelector<HTMLElement>('.composer textarea')?.focus()))}
+        onNew={() => (closeSettings(), closeSide(false), void newConversation().then(() => document.querySelector<HTMLElement>('.composer textarea')?.focus()).catch(fail))}
         onArea={switchArea}
         onCatalog={() => { closeSettings(); closeSide(false); setFocus(false); setCatalogOpen(true); }}
         area={place().area}
@@ -3155,7 +3189,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         }}
         onSettings={(at) => (settingsOpen() ? (closeSettings(), queueMicrotask(() => openSettings(at))) : openSettings(at))}
         onRunning={() => (closeSettings(), toggleColumn())}
-        onAddProject={() => (closeSettings(), void addProject().catch(fail))}
+        onAddProject={() => (closeSettings(), attempt(addProject))}
         needsYou={(c) => !c.archived && needSet().has(c.id)}
         // The rows below exist only while the same key would act (see the key handler above).
         sidebarOpen={narrow() ? sideOverlay() : !focus() && !folded()}

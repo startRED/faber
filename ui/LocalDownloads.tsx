@@ -5,6 +5,7 @@ import { api, type LocalModelsView, type LocalOffer, type LocalVersion } from '.
 import { Group, Opt } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { bytes, compact, failureText, fromEngine, t } from './i18n.ts';
+import { attempt } from './refused.ts';
 import { localDownloadLine, localDownloads } from './local-model.ts';
 
 type Run = (id: string, work: () => Promise<unknown>) => Promise<boolean>;
@@ -119,7 +120,7 @@ export function LocalDownloads(props: { view?: LocalModelsView; busy: boolean; r
                     <Show when={all()} fallback={<Show when={others().length}><button type="button" class="btn ghost" onClick={() => setAll(true)}>{t('local.otherVersions', { n: others().length })}</button></Show>}>
                       <For each={others()}>{(v) => version(offer.repo, v)}</For>
                     </Show>
-                    <button type="button" class="btn ghost" onClick={() => void api.openLink(`https://huggingface.co/${offer.repo}`)}>{t('local.page')}</button>
+                    <button type="button" class="btn ghost" onClick={() => attempt(() => api.openLink(`https://huggingface.co/${offer.repo}`))}>{t('local.page')}</button>
                   </Show>
                 </div>
               </Show>

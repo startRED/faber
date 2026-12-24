@@ -90,6 +90,26 @@ check('details: a reply the person stopped says so and how to go on', async () =
   } finally { dispose(); host.remove(); api.startCard = before; }
 });
 
+check('details: a reply that failed says so in words, never as an internal name', async () => {
+  const { DetailsPane } = await import('../../ui/Details.tsx');
+  const before = api.startCard;
+  api.startCard = async () => null;
+  const host = document.createElement('div'); document.body.append(host);
+  const [error, setError] = createSignal('reason.fail.connection');
+  const dispose = render(() => createComponent(DetailsPane, { conversationId: 'project',
+    get messages() { return [{ id: 'cut', role: 'assistant' as const, at: 1, text: '', status: 'error' as const, error: error() }]; },
+    background: [], changes: { id: 'project', files: [], loading: false }, onBack: () => {}, onClose: () => {} }), host);
+  try {
+    for (const key of ['reason.fail.connection', 'error.memory.changed', 'error.not.written.yet']) {
+      setError(key);
+      await settle();
+      const text = host.querySelector('[data-testid=current-detail]')!.textContent!;
+      ok(!/(error|reason)\.\w/.test(text), `no internal name on screen: ${text}`);
+      if (key === 'reason.fail.connection') ok(text.includes(t(key)), 'the written sentence is there');
+    }
+  } finally { dispose(); host.remove(); api.startCard = before; }
+});
+
 check('details: parsed facts are newest first, refused work and prose are not saved changes', () => {
   const newer: Message = { ...messages[0]!, id: 'a2', commits: ['save'], tools: [
     { id: 'save', name: 'commandExecution', input: 'git commit -m "Document greeting"', ok: true },

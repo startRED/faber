@@ -2,7 +2,8 @@ import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import { Empty } from '../../ui/Empty.tsx';
-import type { Summary } from '../../ui/api.ts';
+import { App } from '../../ui/App.tsx';
+import { api, type AppState, type Summary } from '../../ui/api.ts';
 import { ResumeRow, since, Welcome } from '../../ui/Welcome.tsx';
 import { lang, t, useLanguage } from '../../ui/i18n.ts';
 import { de } from '../../ui/locales/de.ts';
@@ -253,4 +254,61 @@ check('the chat home takes no click on what moves while a message goes out, so a
     await frames(2);
     equal(at(), button, 'and it takes it again when the message is out');
   } finally { dispose(); root.remove(); }
+});
+
+check('homes: a folder action Faber refuses on the Projects screen says why, every time it is pressed', async () => {
+  const before = { addProject: api.addProject, openFolders: api.openFolders, repointProject: api.repointProject, recents: api.recents, setClock: api.setClock, setShellTexts: api.setShellTexts };
+  const place = localStorage.getItem('faber.place');
+  const effects = { ambient: false, texture: false, glow: false };
+  const initial = {
+    vendors: ['claude'], models: [], quotas: [], usage: [], version: '0.0.0', running: { revision: 0, items: [] }, conversations: [],
+    projects: [{ id: 'gone', name: 'bakery', path: 'X:/bakery', state: 'missing' }],
+    settings: { setup: 'done', tutorialDone: true, language: 'de', appearance: { base: 'sala' } },
+    look: { vars: themes.css.base, scheme: 'dark', motion: 'none', effects, checks: [], notices: [],
+      appearance: { base: 'sala', ground: 'sala', accent: '#f3f0e8', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects } },
+  } as unknown as AppState;
+  let refusal = '';
+  let asked = 0;
+  const refuse = async () => { asked++; throw refusal; };
+  Object.assign(api, { addProject: refuse, openFolders: refuse, repointProject: refuse, setClock: async () => {}, setShellTexts: async () => {},
+    recents: async () => ({ folders: [{ path: 'X:/work/alpha', name: 'alpha', parent: 'X:/work' }], environments: [] }) });
+  localStorage.setItem('faber.place', JSON.stringify({ area: 'project' }));
+  const root = document.createElement('div');
+  root.style.cssText = 'position:fixed;left:0;top:0;width:720px;height:640px';
+  root.dataset.motion = 'none';
+  for (const [name, value] of Object.entries(themes.css.base)) root.style.setProperty(`--${name}`, value);
+  document.body.append(root);
+  const dispose = render(() => createComponent(App, { initial, inbox: { take: () => {} } }), root);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+  const said = () => [...root.querySelectorAll<HTMLElement>('[role=alert]')];
+  try {
+    await settle();
+    useLanguage('de');
+    for (const [selector, key] of [
+      ['.projects-stage .empty > .btn, .projects-stage .empty .btn.primary', 'error.workingFolder'],
+      ['.projects-stage .rec-main', 'error.recents.gone'],
+      ['[data-action="find-folder"]', 'error.workingFolder'],
+    ] as const) {
+      refusal = key;
+      const button = root.querySelector<HTMLButtonElement>(selector)!;
+      ok(button, `${selector} is on the home`);
+      const calls = asked;
+      let first: HTMLElement | undefined;
+      for (const press of [1, 2]) {
+        button.click(); await settle();
+        equal(asked, calls + press, `${selector} asks the engine`);
+        equal(said().length, 1, `${selector} leaves one alert on screen`);
+        ok(said()[0]!.textContent!.includes(t(key)), `${selector} says why: ${said()[0]!.textContent}`);
+        if (press === 1) first = said()[0];
+        else ok(said()[0] !== first, 'the second refusal is announced again');
+      }
+      const box = said()[0]!.getBoundingClientRect();
+      ok(box.height > 0 && box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight, 'the whole reason is in the window');
+      said()[0]!.querySelector<HTMLButtonElement>(`button[aria-label="${t('toast.dismiss')}"]`)!.click(); await settle();
+      equal(said().length, 0, 'and it can be put away');
+    }
+  } finally {
+    dispose(); root.remove(); Object.assign(api, before);
+    if (place === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', place);
+  }
 });

@@ -2902,6 +2902,7 @@ export const en = {
   "memory.author.person": "You",
   "error.memory.read": "Could not read this project’s memory.",
   "error.memory.changed": "The file changed; open it again.",
+  'error.followUp.changed': 'This did not go through. The AI may still be at work here, or this task has changed. Open the conversation to check.',
   "error.memory.refused": "This file or entry cannot be changed here.",
   "error.memory.readOnly": "This file is read-only and cannot be changed.",
   "error.memory.write": "Could not save the memory entry.",

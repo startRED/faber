@@ -4,6 +4,7 @@ import { api } from './api.ts';
 import { keepFocusIn } from './focus.ts';
 import { Icon } from './Glyphs.tsx';
 import { t } from './i18n.ts';
+import { attempt } from './refused.ts';
 import { level, millis } from './motion.ts';
 
 // The full-screen picture viewer. Its DOM exists only while it is open: opening mounts it on the body, closing takes it away.
@@ -153,7 +154,7 @@ function Viewer(props: { shots: Shot[]; index: number; origin: HTMLElement; full
         <Show when={source()} keyed fallback={<span role="status">
           {t(loaded()?.shot === shot() ? 'media.gone' : 'file.loading')}
           <Show when={loaded()?.shot === shot() && shot().href}>{href =>
-            <> · <a class="link" href={href()} onClick={event => { event.preventDefault(); void api.openLink(href()); }}>{shot().alt}</a></>
+            <> · <a class="link" href={href()} onClick={event => { event.preventDefault(); attempt(() => api.openLink(href())); }}>{shot().alt}</a></>
           }</Show>
         </span>}>
           {(src) => {
