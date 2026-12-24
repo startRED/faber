@@ -9,7 +9,8 @@ import { Composer } from '../../ui/Composer.tsx';
 import {
   buildHints, createVoice, fileNames, HOLD_MS, insertSpoken, MAX_SECONDS, normalizeSpoken, type Recogniser, RATE, Segmenter, WARN_SECONDS,
 } from '../../ui/dictation.ts';
-import { LANGUAGES, t } from '../../ui/i18n.ts';
+import { bytes, LANGUAGES, t } from '../../ui/i18n.ts';
+import { kept } from '../../ui/unsent.ts';
 import { VoiceSettings } from '../../ui/VoiceSettings.tsx';
 import { check, deepEqual, equal, ok } from './check.ts';
 
@@ -458,9 +459,13 @@ check('voice: leaving the draft while it listens ends the dictation and releases
     await settle();
     ok(host.querySelector('.voice-strip'), 'it listens');
     equal(f.stopped(), false);
+    f.words = ['stays here'];
+    f.feed(join(tone(1), hush(1)));
+    await settle();
     setKey('draft-b');
     await settle();
     equal(host.querySelector('.voice-strip'), null, 'the strip is gone with the draft');
+    equal(kept('draft-a'), 'Stays here', 'leaving a draft is not a cancel: its words stay');
     equal(f.stopped(), true, 'the microphone is released at once, not at the next phrase');
   } finally {
     dispose();
@@ -471,18 +476,24 @@ check('voice: leaving the draft while it listens ends the dictation and releases
 // --- first use: the speech tool is missing ---------------------------------------------------------------------------------------
 
 /** What the engine answers on a computer without the speech kit; `uv` is the helper program its install needs. */
-function kitStatus(uv: boolean): DictationStatus {
+function kitStatus(uv: boolean, recommended = 'base'): DictationStatus {
   return {
     kit: { installed: false, available: true, uv, size: 170_000_000 },
-    models: [{ id: 'tiny', installed: false, size: 0, recommended: false }, { id: 'base', installed: false, size: 145_000_000, recommended: true }],
+    models: ([['tiny', 0], ['base', 145_000_000], ['small', 484_000_000]] as const).map(([id, size]) => ({ id, size, installed: false, recommended: id === recommended })),
     cores: 8, freeMb: 8000,
   } as DictationStatus;
 }
 
-async function firstUse(run: (calls: { uv: boolean; links: string[]; installs: string[]; linkFails?: boolean }) => Promise<void>) {
-  const real = { dictationStatus: api.dictationStatus, openLink: api.openLink, toolsInstall: api.toolsInstall };
-  const calls: { uv: boolean; links: string[]; installs: string[]; linkFails?: boolean } = { uv: false, links: [], installs: [] };
-  api.dictationStatus = async () => kitStatus(calls.uv);
+interface FirstUse { uv: boolean; links: string[]; installs: string[]; linkFails?: boolean; recommended?: string; modelFails?: boolean }
+
+async function firstUse(run: (calls: FirstUse) => Promise<void>) {
+  const real = { dictationStatus: api.dictationStatus, openLink: api.openLink, toolsInstall: api.toolsInstall, dictationModelInstall: api.dictationModelInstall };
+  const calls: FirstUse = { uv: false, links: [], installs: [] };
+  api.dictationStatus = async () => kitStatus(calls.uv, calls.recommended);
+  api.dictationModelInstall = async (id) => {
+    calls.installs.push(id);
+    if (calls.modelFails) throw { key: 'error.dictation.download' };
+  };
   api.openLink = async (url) => { if (calls.linkFails) throw { key: 'error.tools.host' }; calls.links.push(url); };
   api.toolsInstall = (async (id: string) => { calls.installs.push(id); }) as typeof api.toolsInstall;
   try {
@@ -520,14 +531,205 @@ check('voice: without uv the message box says what is needed, opens its page, an
     calls.uv = true;
     press(note(), t('setup.checkAgain'));
     await settle();
-    deepEqual(labels(note()), [t('voice.installNow')]);
+    deepEqual(labels(note()), [t('voice.installNow'), t('voice.installBasic', { size: bytes(170_000_000) })]);
     press(note(), t('voice.installNow'));
     await settle();
-    deepEqual(calls.installs, ['faster-whisper']);
+    deepEqual(calls.installs, ['faster-whisper', 'base']);
+    dismissModel(box.host);
   } finally {
     box.dispose();
   }
 }));
+
+/** The line about the better model stays until the person closes it. */
+const dismissModel = (host: Element) => host.querySelector<HTMLButtonElement>('[data-voice-notice="model"] .iconbtn')?.click();
+
+async function askToInstall(calls: FirstUse, recommended: string) {
+  calls.uv = true;
+  calls.recommended = recommended;
+  const box = mount(fake({ start: { key: 'error.dictation.notInstalled' } }), []);
+  box.host.querySelector<HTMLButtonElement>('.voice-btn')!.click();
+  await settle();
+  return { box, note: () => box.host.querySelector('[data-voice-notice="install"]')! };
+}
+
+check('voice: the first install brings the speech tool and the model that understands the language, with the total size', () => firstUse(async (calls) => {
+  const { box, note } = await askToInstall(calls, 'small');
+  try {
+    ok(note().textContent!.includes(bytes(654_000_000)), `the total of both downloads: ${note().textContent}`);
+    press(note(), t('voice.installNow'));
+    await settle();
+    deepEqual(calls.installs, ['faster-whisper', 'small']);
+    const model = box.host.querySelector('[data-voice-notice="model"]');
+    ok(model?.textContent?.includes(t('voice.modelReady')), `it says the better model arrived: ${model?.textContent}`);
+    dismissModel(box.host);
+  } finally {
+    box.dispose();
+  }
+}));
+
+check('voice: the person may take the small download, and a computer too weak for a better model is offered only that', () => firstUse(async (calls) => {
+  const strong = await askToInstall(calls, 'small');
+  try {
+    press(strong.note(), t('voice.installBasic', { size: bytes(170_000_000) }));
+    await settle();
+    deepEqual(calls.installs, ['faster-whisper']);
+  } finally {
+    strong.box.dispose();
+  }
+  calls.installs = [];
+  const weak = await askToInstall(calls, 'tiny');
+  try {
+    ok(weak.note().textContent!.includes(t('voice.install', { size: bytes(170_000_000) })), weak.note().textContent!);
+    deepEqual(labels(weak.note()), [t('voice.installNow')]);
+    press(weak.note(), t('voice.installNow'));
+    await settle();
+    deepEqual(calls.installs, ['faster-whisper']);
+  } finally {
+    weak.box.dispose();
+  }
+}));
+
+check('voice: a better model that does not download leaves voice working, says so and can be tried again', () => firstUse(async (calls) => {
+  calls.modelFails = true;
+  const { box, note } = await askToInstall(calls, 'small');
+  try {
+    press(note(), t('voice.installNow'));
+    await settle();
+    const model = () => box.host.querySelector('[data-voice-notice="model"]')!;
+    equal(box.host.querySelector('[data-voice-notice="install"]'), null, 'the tool is in, so the install is not asked again');
+    ok(model().textContent!.includes(t('voice.modelFailed', { reason: t('error.dictation.download') })), model().textContent!);
+    calls.modelFails = false;
+    press(model(), t('catalog.retry'));
+    await settle();
+    ok(model().textContent!.includes(t('voice.modelReady')));
+    deepEqual(calls.installs, ['faster-whisper', 'small', 'small']);
+    dismissModel(box.host);
+  } finally {
+    box.dispose();
+  }
+}));
+
+check('voice: the line about a bigger model downloads it right there', () => firstUse(async (calls) => {
+  calls.recommended = 'small';
+  const f = fake({ better: true });
+  f.words = ['Sim'];
+  const box = mount(f, []);
+  try {
+    box.host.querySelector<HTMLButtonElement>('.voice-btn')!.click();
+    await settle();
+    f.feed(tone(1));
+    box.host.querySelectorAll<HTMLButtonElement>('.voice-strip .btn')[1]!.click();
+    await settle();
+    await later(30);
+    const better = box.host.querySelector('[data-voice-notice="better"]')!;
+    press(better, t('voice.getBetter', { size: bytes(484_000_000) }));
+    await settle();
+    deepEqual(calls.installs, ['small']);
+    ok(box.host.querySelector('[data-voice-notice="model"]')?.textContent?.includes(t('voice.modelReady')));
+    equal(box.host.querySelector('[data-voice-notice="better"]'), null);
+    dismissModel(box.host);
+  } finally {
+    box.dispose();
+  }
+}));
+
+/** One dictation in a box, its first phrase already written into the message. */
+async function dictate(f: Fake, box: ReturnType<typeof mount>) {
+  box.host.querySelector<HTMLButtonElement>('.voice-btn')!.click();
+  await settle();
+  f.feed(join(tone(1), hush(1)));
+  await settle();
+}
+const cancelButton = (host: Element) => host.querySelector<HTMLButtonElement>('.voice-strip .btn')!.click();
+const escape = (field: Element) => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+
+check('voice: Cancel and Escape take back the words already written, and only those', async () => {
+  const f = fake();
+  f.words = ['the sidebar'];
+  const box = mount(f, []);
+  try {
+    box.type('Fix ');
+    await dictate(f, box);
+    equal(box.field.value, 'Fix the sidebar', 'the phrase is in the message while it still listens');
+    cancelButton(box.host);
+    await settle();
+    equal(box.field.value, 'Fix ', 'Cancel takes it back');
+
+    await dictate(f, box);
+    escape(box.field);
+    await settle();
+    equal(box.field.value, 'Fix ', 'so does Escape');
+
+    box.type('keep this and that');
+    box.field.setSelectionRange(5, 9);
+    await dictate(f, box);
+    escape(box.field);
+    await settle();
+    equal(box.field.value, 'keep this and that', 'what the words replaced comes back');
+
+    box.type('Fix ');
+    await dictate(f, box);
+    box.type('Please: Fix the sidebar');
+    box.type('Please: Fix the sidebar today');
+    cancelButton(box.host);
+    await settle();
+    equal(box.field.value, 'Please: Fix  today', 'typing around the words stays');
+
+    box.type('Fix ');
+    await dictate(f, box);
+    box.type('Fix the side panel');
+    cancelButton(box.host);
+    await settle();
+    equal(box.field.value, 'Fix the side panel', 'words edited since are the person\'s now');
+  } finally {
+    box.dispose();
+  }
+});
+
+check('voice: Cancel takes back every phrase of this dictation, and keeps the one before', async () => {
+  const f = fake();
+  f.words = ['one', 'two'];
+  const box = mount(f, []);
+  try {
+    await dictate(f, box);
+    box.host.querySelectorAll<HTMLButtonElement>('.voice-strip .btn')[1]!.click();
+    await settle();
+    await later(30);
+    await dictate(f, box);
+    f.feed(join(tone(1), hush(1)));
+    await settle();
+    equal(box.field.value, 'One one two');
+    cancelButton(box.host);
+    await settle();
+    equal(box.field.value, 'One');
+  } finally {
+    box.dispose();
+  }
+});
+
+check('voice: Escape while a send waits for the last words sends nothing', async () => {
+  const f = fake();
+  f.words = ['one', 'two'];
+  const sent: string[] = [];
+  const box = mount(f, sent);
+  try {
+    box.type('Hi.');
+    await dictate(f, box);
+    f.hold = true;
+    f.feed(tone(1));
+    await settle();
+    box.field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    escape(box.field);
+    await settle();
+    await later(40);
+    deepEqual(sent, []);
+    equal(box.field.value, 'Hi.');
+  } finally {
+    box.dispose();
+  }
+});
 
 check('voice: in Settings, without uv there is a way forward, and the smallest model has no empty download', () => firstUse(async (calls) => {
   const host = document.createElement('div');

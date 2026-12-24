@@ -14,7 +14,9 @@ shared box is described in [composer.md](composer.md); the kit is pinned and ins
 - While it listens, a strip under the text shows a level bar, the elapsed time, Cancel and Done. The state words
   (getting ready, listening, writing down the last words) sit in a polite live region that changes once per state, never
   per level or per second, so a screen reader hears three short lines. With reduced motion the bar is still and dimmed;
-  the words and the time say the rest. Escape cancels and writes nothing.
+  the words and the time say the rest. Cancel and Escape end it and take back what this dictation wrote, giving back a
+  selection the words replaced; a phrase edited since stays, and a send waiting for the last words is called off.
+  Every other end (Done, a send, leaving the draft, a failure) keeps the words.
 - Text arrives phrase by phrase, cut where the person pauses. Each phrase goes in at the caret (replacing a selection,
   as typing does), with one space from the word before, a capital letter only where a sentence starts and a small one in
   the middle of a sentence, and a name that has its own capitals unchanged. Words the person typed are never changed.
@@ -33,6 +35,10 @@ shared box is described in [composer.md](composer.md); the kit is pinned and ins
 - Every failure says what happened and what to do: microphone not allowed (open the system's privacy settings), none
   found (plug one in or pick one in Settings), taken by another app, lost while recording (the words so far stay), the
   speech tool missing (an Install button with its size), no model, a phrase too long, or the tool not starting.
+- When the model suggested for this computer and language is above `tiny`, Install brings the speech tool and then that
+  model, with the total size in the question; "Basic only" installs the tool alone. Voice works as soon as the tool is
+  in, and a line under the box follows the model: downloading, ready, or not downloaded with why and "Try again". The
+  download goes on when the box that asked is closed, and the line is in the next one.
 - Installing the speech tool needs `uv`, which Faber does not install ([audio-runtimes.md](audio-runtimes.md)). Without
   it the line under the box, like Settings > Voice, says so and offers "Install uv" (its official install page; a page
   that does not open says why) and "Check again", which reads the computer anew and brings the Install button. A check
@@ -65,7 +71,8 @@ Faber loads the person's pick when it is installed, else the best installed mode
 smallest installed one. The suggestion depends on the language too: for Portuguese and every other language but English
 (and for detection) the floor is `small` from 2 cores and 1.5 GB free, and an installed `small` is used even below the
 suggestion, because `base` got 58% of the words of technical Portuguese wrong. When only a smaller model is installed the
-start says so (`better`), and the strip tells the person once, at the end, that a bigger one is in Settings, Voice. The
+start says so (`better`), and a line under the box says so at the end, with a button that downloads the suggested model
+with its size (on a computer whose suggestion is `tiny`, it points to Settings, Voice instead). The
 model loads when the microphone is pressed, the speech is kept from that moment, and the strip says "loading" until the
 model is ready; the phrases are then written in order. `turbo` (large-v3-turbo) was measured and is not offered: no more
 exact than `medium` here, slower and bigger.

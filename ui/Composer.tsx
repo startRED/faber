@@ -698,6 +698,15 @@ export function Composer(props: Props) {
   // dictation belongs to the draft it started in: when the box moves to another draft or the message is sent, it ends.
   let voiceRev = 0;
   let startedRev = 0;
+  // What this dictation wrote and where, with what it replaced, so the person's own Cancel or Escape can take it back.
+  let written: { at: number; put: string; was: string }[] = [];
+  // Each edit moves the pieces after it; a piece that was itself edited no longer matches and is left alone.
+  createComputed(on(() => draft().text, (text, before) => {
+    for (const piece of written) {
+      const moved = piece.at + text.length - (before?.length ?? 0);
+      if (!text.startsWith(piece.put, piece.at) && text.startsWith(piece.put, moved)) piece.at = moved;
+    }
+  }, { defer: true }));
   const [offer, setOffer] = createSignal<{ name: string; path: string }>();
   const within = <T,>(ask: (signal: AbortSignal) => Promise<T> | undefined, fallback: T): Promise<T> => {
     const stop = new AbortController();
@@ -726,6 +735,7 @@ export function Composer(props: Props) {
       const end = Math.min(value.length, field.selectionEnd ?? start);
       const put = insertSpoken(value, start, end, words);
       editDraft((d) => ({ ...d, text: put.value }));
+      written.push({ at: start, put: put.value.slice(start, put.value.length - (value.length - end)), was: value.slice(start, end) });
       warm();
       queueMicrotask(() => field?.setSelectionRange(put.caret, put.caret));
     },
@@ -752,16 +762,34 @@ export function Composer(props: Props) {
     });
   };
   const startVoice = (how: 'toggle' | 'press') => {
-    if (voice.state() === 'idle') startedRev = voiceRev;
+    if (voice.state() === 'idle') { startedRev = voiceRev; written = []; }
     if (how === 'press') voice.press(); else voice.toggle();
   };
   let sendingAfterVoice = false;
+  // Cancel and Escape, never the other ends of a dictation (another draft, a send, the box closing), where the words stay.
+  // A send that was waiting for the last words is called off with them.
+  const discardVoice = () => {
+    voice.cancel();
+    sendingAfterVoice = false;
+    setOffer(undefined);
+    for (const piece of written.reverse()) {
+      const { at, put, was } = piece;
+      if (!draft().text.startsWith(put, at)) continue;
+      editDraft((d) => ({ ...d, text: d.text.slice(0, at) + was + d.text.slice(at + put.length) }));
+      queueMicrotask(() => field?.setSelectionRange(at, at + was.length));
+    }
+    written = [];
+  };
   // Sending while it listens finishes the dictation first, so the last words are in the message that goes.
   const send = () => {
     if (!voice.active()) return sendNow();
     if (sendingAfterVoice) return;
     sendingAfterVoice = true;
-    void voice.confirm().then(() => { sendingAfterVoice = false; if (alive) sendNow(); }, () => { sendingAfterVoice = false; });
+    void voice.confirm().then(() => {
+      if (!sendingAfterVoice) return;
+      sendingAfterVoice = false;
+      if (alive) sendNow();
+    }, () => { sendingAfterVoice = false; });
   };
   const sendNow = () => {
     if (!canSend() || historyMode() === 'search') return;
@@ -1057,7 +1085,7 @@ export function Composer(props: Props) {
           if (e.key === 'Escape' && voice.active()) {
             e.preventDefault();
             e.stopPropagation();
-            voice.cancel();
+            discardVoice();
             return;
           }
           if (props.onHistory && pressed(e, 'search')) {
@@ -1145,7 +1173,7 @@ export function Composer(props: Props) {
           queueMicrotask(() => el.focus());
         }}
       />
-      <VoiceStrip voice={voice} />
+      <VoiceStrip voice={{ ...voice, cancel: discardVoice }} />
       <VoiceNotice voice={voice} offer={offer()} onOffer={takeOffer} onDismissOffer={() => setOffer(undefined)} />
       <Show when={slow() && !mentions().length}>
         <p class="mentions waiting" role="status">{t('composer.mentionsWaiting')}</p>
