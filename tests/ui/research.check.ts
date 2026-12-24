@@ -4,6 +4,7 @@ import { Composer } from '../../ui/Composer.tsx';
 import { Thread } from '../../ui/Thread.tsx';
 import { api, type Message, type PermissionMode, type Vendor } from '../../ui/api.ts';
 import { t } from '../../ui/i18n.ts';
+import { appWith, settle as wait } from './app-with.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
@@ -111,4 +112,24 @@ check('research: the shared plan card edits through the composer, approves once 
       } finally { dispose(); root.remove(); }
     }
   } finally { api.approvePlan = before; }
+});
+
+check('research: offered only when an AI that can run Plan is there to do it, so never by Antigravity alone', async () => {
+  const cases: [string, Vendor[], Parameters<typeof appWith>[2], boolean][] = [
+    ['only Antigravity', ['gemini'], {}, false],
+    ['Antigravity and Claude', ['gemini', 'claude'], {}, true],
+    ['Antigravity picked, Claude connected', ['gemini', 'claude'], { defaultModel: { vendor: 'gemini', model: 'gemini-helium' } }, false],
+  ];
+  for (const [name, vendors, settings, offered] of cases) {
+    const app = await appWith(vendors, undefined, settings);
+    try {
+      const field = app.host.querySelector<HTMLTextAreaElement>('.composer textarea')!;
+      field.focus();
+      field.value = '/res'; field.setSelectionRange(4, 4);
+      field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      await wait(400);
+      const rows = [...app.host.querySelectorAll('.mentions [role="option"] span')].map((s) => s.textContent);
+      equal(rows.includes('/research'), offered, `${name}: /research ${offered ? 'is' : 'is not'} in the menu`);
+    } finally { app.close(); }
+  }
 });

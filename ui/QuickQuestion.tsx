@@ -1,8 +1,10 @@
 import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
-import { api, errorText, type Aside, type Conversation } from './api.ts';
+import { api, errorText, type Aside, type Conversation, type Vendor } from './api.ts';
+import { runsSmallJobs } from './Automatic.tsx';
 import { Icon, VendorMark } from './Glyphs.tsx';
 import { fromEngine, t } from './i18n.ts';
+import type { Key } from './locales/en.ts';
 import { Markdown, openLinks } from './markdown.tsx';
 import { prettyModel, vendorName, type Option } from './models.ts';
 import { animateList } from './motion.ts';
@@ -49,6 +51,8 @@ const SUGGESTIONS = [
  * thread's last turns, and nothing goes back to it unless the person sends an answer to the agent's box (`onTell`). */
 export function QuickQuestion(props: {
   conversation?: Conversation;
+  /** The vendors that are connected. */
+  vendors: Vendor[];
   /** The models of the person's AIs; the chip offers those of the conversation's own AI. */
   options: Option[];
   onClose: () => void;
@@ -59,6 +63,11 @@ export function QuickQuestion(props: {
   const asides = () => lists[id() ?? ''] ?? [];
   const running = () => asides().find((a) => a.state === 'running');
   const models = () => props.options.filter((o) => o.choice.vendor === vendor());
+  // Why no question can be asked here, as the engine would refuse it: then the panel says so and offers none.
+  const why = (): Key | undefined =>
+    vendor() === 'local' ? 'error.aside.local'
+      : !runsSmallJobs(props.vendors) ? 'ai.needsClaudeOrCodex'
+        : vendor() === 'gemini' ? 'error.aside.unsupported' : undefined;
   const [text, setText] = createSignal('');
   const [model, setModel] = createSignal('');
   const [error, setError] = createSignal('');
@@ -133,7 +142,7 @@ export function QuickQuestion(props: {
     if (!open?.question) return;
     setOpened({ conversationId: open.conversationId });
     const from = open.question === t('aside.recapQuestion') ? 'suggestion' : 'btw';
-    if (vendor()) void ask(open.question, from);
+    if (vendor() && !why()) void ask(open.question, from);
     else if (from === 'btw' && !text().trim()) write(open.question);
   }));
   return (
@@ -157,7 +166,7 @@ export function QuickQuestion(props: {
         data-surface="aside"
         onScroll={(e) => (pinned = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 48)}
       >
-        <Show when={vendor()} fallback={<p class="side-meta side-empty">{t('aside.none')}</p>}>
+        <Show when={vendor() && !why()}>
           <Show when={asides().length === 0}>
             <div class="side-empty">
               <p>{t('aside.note')}</p>
@@ -172,6 +181,11 @@ export function QuickQuestion(props: {
               </div>
             </div>
           </Show>
+        </Show>
+        <Show when={why() ?? (vendor() ? undefined : 'aside.none' as const)}>
+          {(key) => <p class="side-meta side-empty">{t(key())}</p>}
+        </Show>
+        <Show when={vendor()}>
           <ol class="side-thread" ref={animateList}>
             <For each={asides()}>
               {(a) => (
@@ -213,12 +227,12 @@ export function QuickQuestion(props: {
           </ol>
         </Show>
       </div>
-      <Show when={vendor()}>
+      <Show when={why() ? text() : vendor()}>
         <form
           class="side-compose"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!running()) void ask(text(), 'box');
+            if (!running() && !why()) void ask(text(), 'box');
           }}
         >
           <textarea
@@ -232,7 +246,7 @@ export function QuickQuestion(props: {
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
               e.preventDefault();
-              if (!running()) void ask(text(), 'box');
+              if (!running() && !why()) void ask(text(), 'box');
             }}
           />
           <Show when={error()}>
@@ -254,7 +268,7 @@ export function QuickQuestion(props: {
             <Show
               when={running()}
               fallback={
-                <button type="submit" class="send" disabled={!text().trim()} aria-label={t('aside.ask')}>
+                <button type="submit" class="send" disabled={!!why() || !text().trim()} aria-label={t('aside.ask')}>
                   <span aria-hidden="true">{t('aside.ask')}</span>
                   <Icon name="up" small />
                 </button>

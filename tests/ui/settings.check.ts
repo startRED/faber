@@ -640,7 +640,7 @@ check('settings: everything Faber does alone has its own switch, on by default, 
   const patches: Saved[] = [];
   let accept = true;
   const view = mount(() => createComponent(Settings, {
-    look: look(), get saved() { return saved(); }, vendors: [], quotas: {}, now: 0,
+    look: look(), get saved() { return saved(); }, vendors: ['claude'], quotas: {}, now: 0,
     start: 'automatic', onClose: () => {}, onOpenSetup: () => {},
     onSave: async (patch) => {
       patches.push(patch);

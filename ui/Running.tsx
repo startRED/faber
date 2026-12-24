@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Show, type Accessor, type ComponentProps } from 'solid-js';
-import { api, type AgentAsk, type BackgroundCommand, type Conversation, type FileChange, type Follow, type Message, type Project, type RunningItem, type Summary } from './api.ts';
+import { api, type AgentAsk, type BackgroundCommand, type Conversation, type FileChange, type Follow, type Message, type Project, type RunningItem, type Summary, type Vendor } from './api.ts';
 import { AgentChat } from './AgentChat.tsx';
 import { DetailsPane } from './Details.tsx';
 import { ProjectMapPane } from './ProjectMap.tsx';
@@ -72,7 +72,7 @@ export function Running(props: {
   runApp?: boolean;
   visual?: { answer: VisualAnswer; open: OpenVisual };
   /** The quick question on the side (R250), opened from the topbar, Ctrl+; or `/btw`, shown the same way. */
-  aside?: { conversation?: Conversation; options: Option[] };
+  aside?: { conversation?: Conversation; vendors: Vendor[]; options: Option[] };
   /** A file a reply named (parity P2), shown the same way. */
   file?: { conversationId: string; at: string };
   /** The conversation's changes, opened from the topbar. */
@@ -422,7 +422,7 @@ export function Running(props: {
           </Show>}>
             {(file) => <FilePane conversationId={file().conversationId} at={file().at} onBack={() => props.onBack?.()} onClose={props.onClose} />}
           </Show>}>
-            {(aside) => <QuickQuestion conversation={aside().conversation} options={aside().options} onClose={props.onClose} onTell={(text) => props.onTell?.(text)} />}
+            {(aside) => <QuickQuestion conversation={aside().conversation} vendors={aside().vendors} options={aside().options} onClose={props.onClose} onTell={(text) => props.onTell?.(text)} />}
           </Show>}>
             {(site) => <Show when={!site().restoring} fallback={
               <div class="rc-body" aria-busy="true"><h2 id="running-title" class="sr-only">{t('site.browser')}</h2><StateGlyph state="working" /></div>

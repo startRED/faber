@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from 'solid-js';
-import { api, type ContextFill } from './api.ts';
+import { api, type ContextFill, type Vendor } from './api.ts';
 import { near, partsOf, percentOf } from './context.ts';
 import { amount, catalogName, t } from './i18n.ts';
 import { en, type Key } from './locales/en.ts';
@@ -8,12 +8,14 @@ import { TopMeter } from './TopMeter.tsx';
 /** A thin bar and a percent: how full the open conversation's own agent's context is (the caller shows it once the CLI has
  * said both numbers). A click opens what fills it, as far as the CLI counts it, and "Compact now", which hands the
  * conversation to the CLI's own compaction (task 190). Under them, the catalog tools the agent has now, each opening its Catalog
- * detail. The panel is in the page only while open, and reads the tools once each time it opens: no timer, no new process. */
-export function ContextMeter(props: { id: string; fill: ContextFill; busy: boolean; onFail: (err: unknown) => void; onCatalog?: (id: string) => void }) {
+ * detail. The panel is in the page only while open, and reads the tools once each time it opens: no timer, no new process.
+ * `vendor` is that agent's: Antigravity has no compaction Faber can start, so its panel says what to do instead. */
+export function ContextMeter(props: { id: string; vendor?: Vendor; fill: ContextFill; busy: boolean; onFail: (err: unknown) => void; onCatalog?: (id: string) => void }) {
   // Unread until the engine answers, so the empty line never flashes before a list.
   const [tools, setTools] = createSignal<[string, string][]>();
   const pct = () => percentOf(props.fill);
-  const tip = () => t('ctx.tip', { used: amount(props.fill.used, 0), window: amount(props.fill.window, 0) });
+  const canCompact = () => props.vendor !== 'gemini';
+  const tip = () => t(canCompact() ? 'ctx.tip' : 'ctx.tipNoSum', { used: amount(props.fill.used, 0), window: amount(props.fill.window, 0) });
   const read = () => {
     // Only Claude Code counts the parts; they arrive as an event and fill the list in place.
     void api.contextParts(props.id).catch(() => {});
@@ -74,12 +76,14 @@ export function ContextMeter(props: { id: string; fill: ContextFill; busy: boole
             </section>
           )}
         </Show>
-        <div class="ctx-act">
-          <button type="button" class="btn" disabled={props.busy} onClick={() => { close(true); void api.compactNow(props.id).catch(props.onFail); }}>
-            {t('ctx.compact')}
-          </button>
-          <span class="ctx-hint">{t(props.busy ? 'ctx.compactBusy' : 'ctx.compactHint')}</span>
-        </div>
+        <Show when={canCompact()}>
+          <div class="ctx-act">
+            <button type="button" class="btn" disabled={props.busy} onClick={() => { close(true); void api.compactNow(props.id).catch(props.onFail); }}>
+              {t('ctx.compact')}
+            </button>
+            <span class="ctx-hint">{t(props.busy ? 'ctx.compactBusy' : 'ctx.compactHint')}</span>
+          </div>
+        </Show>
       </>}
     </TopMeter>
   );
