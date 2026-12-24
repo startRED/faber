@@ -3,7 +3,7 @@ import { microphone, type Capture } from './capture.ts';
 import { buildHints, createVoice, fileNames, insertSpoken, normalizeSpoken, type Recogniser } from './dictation.ts';
 import { engineRecogniser, MicButton, primeVoice, VoiceNotice, VoiceStrip, voiceDevice } from './Voice.tsx';
 import { batch, createComputed, createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show } from 'solid-js';
-import { accessChoices, DEFAULT_EFFORT, type Choice, type Command, type Mention, PERMISSION_MODES, type PermissionMode, type Vendor } from './api.ts';
+import { accessChoices, DEFAULT_EFFORT, type Choice, type Command, type Mention, type PermissionMode, type Vendor } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 import { failureText, t } from './i18n.ts';
 import { type Option, vendorName } from './models.ts';
@@ -191,13 +191,13 @@ export function StopAsk(props: { helpers: number; onStop: () => void; onKeep: ()
 
 /** The mode picker. In the composer (with `onSettings`) it is this conversation's access (board F08): four levels, a stored
  * Accept edits kept while chosen, Full access confirmed when turned on, and a footer naming the default for new
- * conversations. Elsewhere (the plan card) it lists the modes it is given. */
+ * conversations. Elsewhere (the plan card) it lists the modes it is given, by the same names. */
 export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: PermissionMode) => unknown; modes?: readonly PermissionMode[]; caption?: string; disabled?: boolean; onSettings?: () => void; onOpen?: (open: boolean) => void; defaultMode?: PermissionMode; note?: string }) {
   const id = createUniqueId();
   const access = () => !props.caption && !!props.onSettings;
-  const name = (m: PermissionMode) => t(access() ? `access.level.${m}` : `set.permissions.${m}`);
+  const name = (m: PermissionMode) => t(`access.level.${m}`);
   const line = (m: PermissionMode) => t(access() ? `access.level.${m}.line` : `set.permissions.${m}.line`);
-  const choices = () => props.modes ?? (access() ? accessChoices(props.mode) : PERMISSION_MODES);
+  const choices = () => props.modes ?? accessChoices(props.mode);
   // Full access asks once per change; the chip shows it while the question is open and goes back if the answer is no.
   const [confirm, setConfirm] = createSignal<(yes: boolean) => void>();
   let chip: HTMLDivElement | undefined;
@@ -220,7 +220,7 @@ export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: Per
   return (
     <div class="permission-chip" ref={(el) => (chip = el)} data-mode={props.mode} title={props.note ?? line(props.mode)}>
       <Show when={props.caption}><span>{props.caption}</span></Show>
-      <PickMenu id={id} label={props.caption ?? (access() ? t('access.title') : t('composer.mode'))} value={props.mode}
+      <PickMenu id={id} label={props.caption ?? t('access.title')} value={props.mode}
         options={choices().map((m): [PermissionMode, string, string, string?] => [m, name(m), line(m), access() && (m === 'auto' || m === 'dontAsk') ? t(`access.level.${m}.detail`) : undefined])}
         onPick={pick} onOpen={props.onOpen} disabled={props.disabled || !!confirm()} compact
         header={access() ? t('access.title') : undefined}

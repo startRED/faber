@@ -41,13 +41,13 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   Stored copy for saved web results, and named limit periods. The hook hint and help explain that Claude Code keeps automatic actions off outside Full access to protect saved approvals; the stored switch still applies to other backends. Incomplete readings say "at least" instead of a symbol once they are no longer recent (9 minutes on the screen’s clock, which moves once a minute, so never past 10 minutes old); a recent one shows the share as read (R580).
   The account total keeps the shared "in API value" wording and immediately explains the estimate and that it is not a bill.
   Both access menus show every choice's description, with Ask's existing approvals and Full access's file, command and
-  internet access stated in plain words. Long security warnings and all five existing modes, including Plan, remain. The Full access explanation also says in every language that the AI can bypass approval of project preferences and lessons.
+  internet access stated in plain words. Long security warnings remain. Names and choices: [access.md](access.md). The Full access explanation also says in every language that the AI can bypass approval of project preferences and lessons.
   The permission row's closed details explain the requested CLI policies and their limits; they do not claim machine isolation has been verified.
-- Settings has these groups. General starts with *You* (language, name, profile). *Access and security* (Permissions as a menu of the five modes,
+- Settings has these groups. General starts with *You* (language, name, profile). *Access and security* (the default access: four levels,
   automatic actions (hooks), "Full trust for Faber’s own setup" (one switch with one short line and a "?": off by default; it only skips the cards for the agent’s catalog installs, installed-tool switches, reversible removals and bounded web-search preference changes, and never covers sending, publishing, paying or deleting; it is written only here, and it is not a wall against an agent in Full access, which can edit the settings file as it can edit any file)). Projects and Git keeps the Chat working folder and its recents where their control exists. AI and models has Reply style, Web search and a closed Codex fold with the reasoning summary. Notifications has Notify me and Play a sound. General has startup options and *Updates* (one switch, "Receive previews", off by default,
   for daily and urgent previews, R591). Changing it checks the selected channel and discards any queued update the new choice forbids.
   Windows rechecks before installing and keeps the download if preparation fails. "Check now" retries immediately. "Full access" is the default for new and
-  existing settings; "Ask" preserves the previous behavior. Choices save at once and stay at the saved
+  existing settings; "Ask for everything" keeps the previous behavior. Choices save at once and stay at the saved
   value if the save fails. R107 applies the same default to Chat. Chat uses its chosen canonical folder
   (fixed before the first message), or private per-conversation scratch; deletion/draft cleanup never removes a chosen
   folder. Projects and Git explains the rule and offers the folder choice.

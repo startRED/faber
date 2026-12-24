@@ -52,14 +52,14 @@ fn do_not_ask_text(ctx: &mut Ctx) -> Result {
     ensure(page.count(&css(".hint").has_text(&dont_ask_body))? == 0, || "the long risk text is on the page while closed".into())?;
     page.click(&css("#set-permissions-q"))?;
     page.wait_visible(&css(".hint").has_text(&dont_ask_body))?;
-    let full_access = page.text_of("set.permissions.dontAsk")?;
+    let full_access = page.text_of("access.level.dontAsk")?;
     same(page.eval(PICKED)?.as_str(), Some(full_access.as_str()), "Do not ask is the default")?;
     // Choosing the other mode swaps the details; choosing this one again brings them back.
-    pick_mode(page, 1)?;
+    pick_mode(page, 2)?;
     let ask_body = page.text_of("set.permissionsAskBody")?;
     page.wait_visible(&css(".hint").has_text(&ask_body))?;
     ensure(page.count(&css(".hint").has_text(&dont_ask_body))? == 0, || "the old details are still on screen".into())?;
-    pick_mode(page, 5)?;
+    pick_mode(page, 4)?;
     // Making Full access the default asks once (board F08); nothing changes before the answer.
     let asked = page.text_of("access.fullConfirm.default")?;
     let confirm = css(".toast[role=alert]").has_text(&asked);
@@ -69,13 +69,27 @@ fn do_not_ask_text(ctx: &mut Ctx) -> Result {
     page.click(&confirm.clone().role("button", &yes).exact())?;
     page.wait_gone(&confirm)?;
     page.wait_visible(&css(".hint").has_text(&dont_ask_body))?;
-    ensure(page.count(&css(".hint").has_text(&ask_body))? == 0, || "the details of the other mode are still on screen".into())
+    ensure(page.count(&css(".hint").has_text(&ask_body))? == 0, || "the details of the other mode are still on screen".into())?;
+    // The levels say what the AI may do alone: in a narrow window no word of them runs off the page.
+    page.cdp.call(
+        "Emulation.setDeviceMetricsOverride",
+        serde_json::json!({ "width": 720, "height": 700, "deviceScaleFactor": 1, "mobile": false }),
+    )?;
+    page.wait_for("a narrow window", "innerWidth === 720")?;
+    page.click(&css("#set-permissions-pick"))?;
+    page.wait_for("the access menu whole inside the narrow page", MENU_INSIDE)
 }
+
+const MENU_INSIDE: &str = "(() => {
+    const menu = document.querySelector('#set-permissions-pick-list')?.getBoundingClientRect();
+    const page = document.querySelector('.s-main').getBoundingClientRect();
+    return !!menu && menu.left >= page.left && menu.right <= page.right;
+})()";
 
 /// The mode the permissions menu shows as picked.
 const PICKED: &str = "document.querySelector('#set-permissions-pick').textContent.trim()";
 
-/// Opens the permissions menu and picks the mode at that place in its list (1 = Ask, 5 = Full access).
+/// Opens the permissions menu and picks the mode at that place in its list (2 = Ask for everything, 4 = Full access).
 pub(super) fn pick_mode(page: &mut Page, place: usize) -> Result {
     page.click(&css("#set-permissions-pick"))?;
     page.click(&css(&format!("#set-permissions-pick-list [role=option]:nth-child({place})")))
@@ -131,9 +145,9 @@ fn answers_a_card(ctx: &mut Ctx) -> Result {
     page.click(&access)?;
     let pick = css("#set-permissions-pick");
     page.wait_visible(&pick)?;
-    let (full_access, ask_mode) = (page.text_of("set.permissions.dontAsk")?, page.text_of("set.permissions.ask")?);
+    let (full_access, ask_mode) = (page.text_of("access.level.dontAsk")?, page.text_of("access.level.ask")?);
     same(page.eval(PICKED)?.as_str(), Some(full_access.as_str()), "older settings default to Don't ask")?;
-    pick_mode(page, 1)?;
+    pick_mode(page, 2)?;
     page.wait_for("the permissions choice to be saved", &format!("({PICKED}) === {}", serde_json::json!(ask_mode)))?;
     page.reload()?;
     page.wait_visible(&settings)?;

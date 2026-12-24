@@ -11,7 +11,7 @@ Faber runs the person's own Claude Code, Codex and Antigravity accounts. The sid
 - "Quick question" (or /btw) asks without interrupting the agent.
 
 ## The message box
-"AI: choose for me" (Auto) picks the model and effort for the first message; picking a model by hand shows "Effort". "Permission mode" picks how much the AI may do (below). @ points at files and folders; / lists the chosen AI's commands and skills. Drop or attach files. Enter sends, Shift+Enter adds a line, Up recalls earlier messages, Ctrl+R searches them, "Stop" or Esc ends the answer. The meter at the top opens "Room left in this conversation"; "Sum up now" makes room.
+"AI: choose for me" (Auto) picks the model and effort for the first message; picking a model by hand shows "Effort". The chip beside it shows the access level: how much the AI may do (below). @ points at files and folders; / lists the chosen AI's commands and skills. Drop or attach files. Enter sends, Shift+Enter adds a line, Up recalls earlier messages, Ctrl+R searches them, "Stop" or Esc ends the answer. The meter at the top opens "Room left in this conversation"; "Sum up now" makes room.
 
 ## Projects
 - "Keep going" (a chip in a project conversation): Faber sends the next turn itself while the person is away. Out of quota, it switches AI or waits for the reset. It stops once the work is done and checked, or after repeated failures. A question unanswered for ten minutes gets its first choice. "Stop" ends it.
@@ -39,7 +39,7 @@ Open with Ctrl+, or the "Settings" gear; Esc goes back. Groups: Preferences, Too
 - "Voice": language, microphone, speech models, your words.
 - "Privacy": "Let the AI see other windows" (off; only the person turns it on) and "Kept out of reach"; AI tool logins are never read.
 
-Permission modes: "Ask" (each change waits for OK), "Accept edits" (edits run, commands ask), "Plan" (plans, changes wait), "Auto" (the AI's reviewer approves safe actions), "Full access" (default: no cards, whole computer). Changes apply next message. "Reply style" has four choices, one in your own words. "Web search" is "Off" or "Live" (Codex also has a cached copy).
+Access levels: "Read and plan only" (plans, changes wait), "Ask for everything" (each change waits for OK), "Edits on its own" (the AI's reviewer approves safe actions), "Full access" (default: no cards, whole computer). Changes apply next message. "Reply style" has four choices, one in your own words. "Web search" is "Off" or "Live" (Codex also has a cached copy).
 
 ## Catalog
 Say in its search what you want to do, or pick "Everything", "Installed", a subject or "Ready-made requests". Open a card and use "Install", "Remove" (with "Undo") and the "Available to agents" switch. The agent picks an installed skill when it fits; nothing updates itself. Tool servers need Node.js and run only in "Full access". "Add server" there adds your own (Projects, "Full access").
@@ -80,7 +80,6 @@ Go back before this message | Voltar pra antes desta mensagem | Volver a antes d
 Quick question | Pergunta rápida | Pregunta rápida | Question rapide | Kurze Frage
 AI: choose for me | IA: escolher por mim | IA: elegir por mí | IA : choisir pour moi | KI: für mich wählen
 Effort | Esforço | Esfuerzo | Effort | Aufwand
-Permission mode | Modo de permissão | Modo de permisos | Mode d’autorisation | Berechtigungsmodus
 Stop | Parar | Detener | Arrêter | Stoppen
 Room left in this conversation | Espaço desta conversa | Espacio de esta conversación | Place dans cette conversation | Platz in dieser Unterhaltung
 Sum up now | Resumir agora | Resumir ahora | Résumer maintenant | Jetzt zusammenfassen
@@ -142,10 +141,9 @@ Extensions in developer mode | Extensões em modo desenvolvedor | Extensiones en
 Reload the extension on save | Recarregar a extensão ao salvar | Recargar la extensión al guardar | Recharger l’extension à l’enregistrement | Erweiterung beim Speichern neu laden
 Let the AI see other windows | Deixar a IA ver outras janelas | Dejar que la IA vea otras ventanas | Laisser l’IA voir les autres fenêtres | Die KI andere Fenster sehen lassen
 Kept out of reach | Fora do alcance | Fuera de alcance | Tenus à l’écart | Außer Reichweite
-Ask | Perguntar | Preguntar | Demander | Nachfragen
-Accept edits | Aceitar edições | Aceptar ediciones | Accepter les modifications | Änderungen annehmen
-Plan | Planejar | Planificar | Planifier | Planen
-Auto | Automático | Automático | Auto | Auto
+Read and plan only | Só ler e planejar | Solo leer y planificar | Lire et planifier seulement | Nur lesen und planen
+Ask for everything | Pergunta tudo | Pregunta todo | Demande tout | Fragt bei allem
+Edits on its own | Edita sozinho | Edita por su cuenta | Modifie seul | Ändert selbstständig
 Full access | Acesso total | Acceso total | Accès total | Vollzugriff
 Off | Desligada | Desactivada | Désactivée | Aus
 Live | Ao vivo | En vivo | En direct | Live

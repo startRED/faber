@@ -857,7 +857,7 @@ export type Experience = 'beginner' | 'experienced';
 export type Profile = 'chat' | 'browser' | 'tools';
 /** How a CLI may act in Chat (R140). `dontAsk` is Full access and the default when nothing is saved. */
 export type PermissionMode = 'ask' | 'acceptEdits' | 'plan' | 'auto' | 'dontAsk';
-/** The modes in the order they are listed, strictest first; full access is the default. */
+/** Every mode the engine runs; what a person is offered is `accessChoices`. */
 export const PERMISSION_MODES: PermissionMode[] = ['ask', 'acceptEdits', 'plan', 'auto', 'dontAsk'];
 /** The four access levels a person picks (board F08), strictest first. Accept edits is no longer offered; a stored one is
  * listed while it is the current choice, so nothing changes what the CLI may do until the person picks again. */
