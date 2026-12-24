@@ -43,7 +43,7 @@ pub fn settle(base: Option<&CostBase>, session: &str, fresh: bool, total: Option
 
 /// The part of a turn's prompt that came from the CLI's cache; None when the turn had no prompt.
 pub fn cache_share(input: u64, read: u64) -> Option<f64> {
-    (input > 0).then(|| read as f64 / input as f64)
+    (input > 0).then_some(read as f64 / input as f64)
 }
 
 /// Below this share of the prompt read from cache, something is probably breaking the prefix (Anthropic's guidance: agent
