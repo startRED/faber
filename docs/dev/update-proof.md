@@ -34,5 +34,7 @@ with the app executable extracted from that same signed installer on an isolated
 Confirm that the window restores the fixture and that the final manifest's Windows URL and signature match
 both hosted reports before copying the verified `sha256:…` into the repository Actions variable
 `FABER_TAURI_VERIFIED_WINDOWS_INSTALLER` and re-run only the failed jobs of that release. The gate compares the
-digest with the draft's Windows installer before publishing either channel. Keep the gate until the transition
-works for an Electron installation that skipped earlier releases.
+digest with the draft's Windows installer before publishing either channel. Every build has a new digest, so the first
+run of each release stops here. Its `stuck` job then opens an issue labelled `stuck-release`, or comments on the open
+one, with the version, the digest and these steps; close it once the release is public. Keep the gate until the
+transition works for an Electron installation that skipped earlier releases.

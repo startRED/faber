@@ -22,6 +22,7 @@ import {
   releases,
   stableOf,
   stables,
+  stuckNote,
   userFacing,
 } from './channel.mjs';
 
@@ -203,7 +204,7 @@ function repo(steps) {
     execFileSync('git', ['commit', '-q', '-m', subject], { cwd: dir, env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
     if (tag) git('tag', tag);
   });
-  // The published releases the promotion reads: `[tag, hoursAgoPublished, kind?]`, kind 'draft' or 'partial' for a release that does not count.
+  // The published releases the promotion reads: `[tag, hoursAgoPublished, kind?]`, kind 'draft', 'building' or 'partial' for a release that does not count.
   const feed = join(dir, '.git', 'releases.json');
   const platforms = Object.fromEntries(PLATFORMS.map((name) => [name, { url: 'u', signature: 's' }]));
   const publish = (rows) =>
@@ -212,7 +213,8 @@ function repo(steps) {
       JSON.stringify(
         rows.map(([tag, hours, kind]) => ({
           tagName: tag,
-          isDraft: kind === 'draft',
+          isDraft: kind === 'draft' || kind === 'building',
+          building: kind === 'building',
           publishedAt: new Date(Date.now() - hours * 3600_000).toISOString(),
           manifest: { version: tag.slice(1), platforms: kind === 'partial' ? { 'linux-x86_64': {} } : platforms },
         }))
@@ -301,6 +303,74 @@ test('the promotion counts from the release, skipping drafts and builds that did
     assert.equal(r.run('promotion').status, 3);
   } finally {
     r.stop();
+  }
+});
+
+test('code whose only build is stuck as a draft still gets a preview, under a new number', () => {
+  const r = repo([
+    ['feat: first', 'ui/a.ts', 'v0.3.15', 300],
+    ['fix: b', 'engine/b.rs', 'v0.3.16-preview.1', 60],
+    ['docs: words', 'docs/x.md', null, 30],
+  ]);
+  const fixed = r.git('rev-parse', 'v0.3.16-preview.1^{commit}').trim();
+  const tip = r.git('rev-parse', 'HEAD').trim();
+  const due = (sha) => {
+    const out = r.run('due-preview', sha);
+    return out.status === 0 ? out.stdout.trim() : out.status;
+  };
+  try {
+    r.publish([['v0.3.15', 299], ['v0.3.16-preview.1', 59, 'draft']]);
+    assert.equal(due(fixed), 'v0.3.16-preview.2', 'the draft reached nobody, and its number is taken');
+    assert.equal(due(tip), 'v0.3.16-preview.2', 'nor is it the last build that newer code is compared with');
+    r.publish([['v0.3.15', 299], ['v0.3.16-preview.1', 59]]);
+    assert.equal(due(fixed), 3, 'a published one covers its code');
+    assert.equal(due(tip), 3);
+    r.publish([['v0.3.15', 299], ['v0.3.16-preview.1', 0, 'building']]);
+    assert.equal(due(fixed), 3, 'a draft whose run has not ended may still go out');
+    r.publish([['v0.3.15', 299], ['v0.3.16-preview.1', 59, 'draft'], ['v0.3.16-preview.1', 58]]);
+    assert.equal(due(fixed), 3, 'running every job again leaves a second draft beside the public release');
+    r.publish([['v0.3.15', 299, 'draft'], ['v0.3.16-preview.1', 59, 'draft']]);
+    assert.equal(due(tip), 'v0.3.16-preview.2', 'with nothing public yet the whole history counts');
+    writeFileSync(join(r.dir, '.git', 'releases.json'), 'not json');
+    assert.equal(due(fixed), 1, 'an unreadable list stops the run instead of guessing');
+  } finally {
+    r.stop();
+  }
+});
+
+test('a release run that leaves a draft opens or updates one issue, away from the signing key', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replaceAll('\r', '');
+  const jobs = Object.fromEntries(workflow.split('\njobs:\n')[1].split(/^(?=  [a-z]+:$)/m).filter((job) => /^  [a-z]+:\n/.test(job)).map((job) => [job.slice(2, job.indexOf(':')), job]));
+  const { stuck, publish } = jobs;
+  assert.ok(stuck, 'the job is there');
+  assert.match(stuck, /\n    needs: publish\n    if: always\(\) && needs\.publish\.result != 'success'\n/, 'after a failed, skipped or cancelled publish');
+  assert.match(stuck, /\n    permissions:\n      contents: read\n      issues: write\n    \w/, 'nothing else to write');
+  assert.doesNotMatch(stuck, /TAURI_SIGNING|vars\.|draft=false/);
+  assert.deepEqual(Object.keys(jobs).filter((job) => /issues: write/.test(jobs[job])), ['stuck']);
+  assert.match(stuck, /releases\/tags\/\$GITHUB_REF_NAME" --silent 2>\/dev\/null; then exit 0/, 'a public release is not stuck');
+  assert.match(stuck, /gh issue list --label stuck-release --state open[\s\S]+gh issue comment[\s\S]+else[\s\S]+gh issue create/);
+  // The digest leaves the publish job before the gate stops it.
+  assert.match(publish, /\n    outputs:\n      digest: \$\{\{ steps\.gate\.outputs\.digest \}\}\n/);
+  assert.match(publish, /id: gate\n/);
+  const refused = publish.slice(publish.indexOf('!= "$VERIFIED_INSTALLER"'));
+  assert.ok(refused.indexOf('echo "digest=$digest" >> "$GITHUB_OUTPUT"') > 0);
+  assert.ok(refused.indexOf('echo "digest=$digest"') < refused.indexOf('exit 1'));
+  assert.match(stuck, /DIGEST: \$\{\{ needs\.publish\.outputs\.digest \}\}/);
+});
+
+test('the issue names the version, the waiting digest and the next step of update-proof.md', () => {
+  const digest = `sha256:${'a1'.repeat(32)}`;
+  const waiting = stuckNote('v0.3.16-preview.4', '77', 'o/r', digest);
+  for (const part of ['v0.3.16-preview.4', digest, 'https://github.com/o/r/actions/runs/77', '-f cutover_tag=v0.3.16-preview.4', `FABER_TAURI_VERIFIED_WINDOWS_INSTALLER --body ${digest}`, 'gh run rerun 77 --failed', 'docs/dev/update-proof.md']) {
+    assert.ok(waiting.includes(part), part);
+  }
+  const proof = readFileSync(new URL('../docs/dev/update-proof.md', import.meta.url), 'utf8');
+  for (const name of ['cutover_tag', 'FABER_TAURI_VERIFIED_WINDOWS_INSTALLER']) assert.ok(proof.includes(name), name);
+  // A build that failed has no installer to confirm, so nobody is told to confirm one.
+  for (const none of [undefined, '', 'null']) {
+    const failed = stuckNote('v0.3.16', '78', 'o/r', none);
+    assert.match(failed, /v0\.3\.16[\s\S]+actions\/runs\/78[\s\S]+gh run rerun 78 --failed/);
+    assert.doesNotMatch(failed, /FABER_TAURI|sha256/);
   }
 });
 

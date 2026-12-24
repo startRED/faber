@@ -13,11 +13,14 @@
 //   node scripts/channel.mjs kind <tag>                  prints stable or preview; exits 1 for any other tag
 //   node scripts/channel.mjs next-preview                prints the tag the next preview takes (reads git tags)
 //   node scripts/channel.mjs due-preview <green-sha>      prints the next tag if this green base needs a preview, else exits 3
+//                                                        (a build still waiting as a draft does not count; read like promotion)
 //   node scripts/channel.mjs notes-base <tag>            prints the tag whose "what's new" entries the release notes start after
 //   node scripts/channel.mjs promotion [<preview-tag>]   prints the stable tag to push and the commit; exits 3 when none is due
 //                                                        (reads the releases with `gh`, or the file named by FABER_CHANNEL_RELEASES)
 //   node scripts/channel.mjs user-facing <from> <to>     exits 3 unless a feat, fix or perf touching what ships landed in from..to
 //   node scripts/channel.mjs newest <tag>...             prints the tag whose build is the newest of those given
+//   node scripts/channel.mjs stuck-note <tag> <run-id> <owner/repo> [<digest>]
+//                                                        prints what the issue says about a release its run left as a draft
 //
 // Nothing here goes through a shell: git runs with an argument list, and every tag is checked against TAG before it is used.
 
@@ -119,6 +122,43 @@ export function duePreview(tags, covered, last, changed) {
   return nextPreview(tags);
 }
 
+/**
+ * The release tags nobody could install: the release is still a draft and its run has ended. A release being built is a draft
+ * too, so the tags in `building` are left out, and so is a tag that also has a public release (running every job of a release
+ * again adds a second one). `rows` is the output of `gh release list --json tagName,isDraft`.
+ */
+export function stuckDrafts(rows, building) {
+  const reached = new Set([...building, ...rows.filter((row) => row.isDraft !== true).map((row) => row.tagName)]);
+  return [...new Set(rows.map((row) => row.tagName))].filter((tag) => parse(tag ?? '') && !reached.has(tag));
+}
+
+/** What the issue says about a release its run left as a draft. With `digest`, the installer waits for its confirmation. */
+export function stuckNote(tag, run, repo, digest) {
+  const url = `https://github.com/${repo}`;
+  if (!/^sha256:[a-f0-9]{64}$/.test(digest ?? '')) {
+    return `${tag} has not reached anyone: its release run stopped before the release could go out.
+
+Open [the run](${url}/actions/runs/${run}) and see which job failed. If it was a one-off failure, run it again with \`gh run rerun ${run} --failed\`. If it was a defect, land the fix on \`dev\` and let a new release carry it.
+
+Close this issue once the release, or a newer one, is public.`;
+  }
+  return `${tag} is built, but nobody can install it yet: it stays a draft until its Windows installer is confirmed by hand.
+
+- Installer: \`Faber_${tag.slice(1)}_x64-setup.exe\`
+- Digest waiting: \`${digest}\`
+- Release run: ${url}/actions/runs/${run}
+
+What to do next, from [update-proof.md](${url}/blob/dev/docs/dev/update-proof.md#previous-desktop-installations):
+
+1. Test the draft's installer on GitHub: \`gh workflow run ci.yml --ref dev -f cutover_tag=${tag}\`
+2. Run the legacy draft screen scenario by hand on an isolated Windows desktop, with the app taken from that same installer.
+3. Check that the window restored the fixture, that both reports from step 1 passed with the digest above, and that the Windows address and signature in the draft's \`latest.json\` match them.
+4. Only then confirm it: \`gh variable set FABER_TAURI_VERIFIED_WINDOWS_INSTALLER --body ${digest}\`
+5. Publish it: \`gh run rerun ${run} --failed\`
+
+Close this issue once the release, or a newer one, is public.`;
+}
+
 /** The tag whose "what's new" entries the notes of `tag` start after (see scripts/release-notes.mjs). */
 export function notesBase(tag, all, nearest) {
   // A stable tells everything since the previous stable, since that is what its people last installed. A preview tells what
@@ -150,6 +190,18 @@ function releaseSource() {
     }
   };
   return { rows, manifest };
+}
+
+/** The stuck drafts right now, from the same place. Listing drafts needs a token that can write to the releases. */
+function stuckNow() {
+  const file = process.env.FABER_CHANNEL_RELEASES;
+  const rows = JSON.parse(file ? readFileSync(file, 'utf8') : gh('release', 'list', '--limit', '200', '--json', 'tagName,isDraft'));
+  const building = file
+    ? rows.filter((row) => row.building).map((row) => row.tagName)
+    : JSON.parse(gh('run', 'list', '--workflow', 'release.yml', '--limit', '50', '--json', 'headBranch,status'))
+        .filter((run) => run.status !== 'completed')
+        .map((run) => run.headBranch);
+  return stuckDrafts(rows, building);
 }
 
 function git(...args) {
@@ -206,9 +258,11 @@ function main([command, ...args]) {
     case 'due-preview': {
       const sha = args[0];
       if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('expected a full green base commit SHA');
-      const tagged = (...options) => git('tag', '--list', ...options, 'v*').split('\n').filter(Boolean);
+      // A build that reached nobody covers no code. Its tag stays in `all`, so the next preview never takes its number.
+      const stuck = stuckNow();
+      const tagged = (...options) => git('tag', '--list', ...options, 'v*').split('\n').filter((tag) => tag && !stuck.includes(tag));
       const all = tags();
-      const excluded = all.filter((tag) => !parse(tag)).map((tag) => `--exclude=${tag}`);
+      const excluded = all.filter((tag) => !parse(tag) || stuck.includes(tag)).map((tag) => `--exclude=${tag}`);
       const last = releases(tagged('--merged', sha)).length
         ? git('describe', '--tags', '--abbrev=0', '--match=v*', ...excluded, sha)
         : null;
@@ -223,6 +277,8 @@ function main([command, ...args]) {
           return '';
         }
       });
+    case 'stuck-note':
+      return stuckNote(need(args[0]), args[1], args[2], args[3]);
     case 'user-facing':
       return changedForPeople(args[0], args[1]) ? undefined : process.exit(3);
     case 'newest':

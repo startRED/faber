@@ -172,6 +172,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # Set only when the installer waits for its confirmation; the `stuck` job names it.
+    outputs:
+      digest: ${{ steps.gate.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -200,6 +203,7 @@ jobs:
       # Leave both live feeds on the previous desktop until this exact signed Windows installer passes
       # the installed-profile transition proof. A failed gate retains the draft and all its assets.
       - name: Publish the verified installer
+        id: gate
         run: |
           set -euo pipefail
           # Run again to add the Mac files to a release that is out: it was verified then, and an older one must not become the latest.
@@ -208,6 +212,7 @@ jobs:
           digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" --paginate \
             --jq ".[] | select(.name == \"$installer\") | .digest")
           if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ || "$digest" != "$VERIFIED_INSTALLER" ]]; then
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
             echo "::error::Tauri release remains a draft. The signed Windows installer needs the installed-profile transition proof."
             exit 1
           fi
@@ -219,6 +224,39 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ needs.create.outputs.id }}
           VERIFIED_INSTALLER: ${{ vars.FABER_TAURI_VERIFIED_WINDOWS_INSTALLER }}
+
+  # A run that ends without publishing leaves a draft nobody can install, and the app shows nothing wrong. It keeps one issue
+  # open, labelled `stuck-release`, that says which version waits and what to do; each later one adds a comment to it.
+  stuck:
+    needs: publish
+    if: always() && needs.publish.result != 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          # A tag answers here only once its release is public: a run again for the Mac files can fail after that.
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --silent 2>/dev/null; then exit 0; fi
+          note=$(node scripts/channel.mjs stuck-note "$GITHUB_REF_NAME" "$GITHUB_RUN_ID" "$GITHUB_REPOSITORY" "$DIGEST")
+          title="Release $GITHUB_REF_NAME has not reached anyone"
+          gh label create stuck-release --color B60205 --description 'A release run ended with its release still a draft' 2>/dev/null || true
+          open=$(gh issue list --label stuck-release --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$open" -f title="$title" --silent
+            gh issue comment "$open" --body "$note"
+          else
+            gh issue create --label stuck-release --title "$title" --body "$note"
+          fi
 
   # After the release is public, in both channels: the checksums and build provenance of what was uploaded. Every release gets
   # its own, so this job has no concurrency group: GitHub cancels a pending run when a newer one queues in the same group, and
