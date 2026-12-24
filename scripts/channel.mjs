@@ -140,7 +140,7 @@ export function stuckNote(tag, run, repo, digest) {
 
 Open [the run](${url}/actions/runs/${run}) and see which job failed. If it was a one-off failure, run it again with \`gh run rerun ${run} --failed\`. If it was a defect, land the fix on \`dev\` and let a new release carry it.
 
-Close this issue once the release, or a newer one, is public.`;
+This issue closes by itself once the release, or a newer one, is public.`;
   }
   return `${tag} is built, but nobody can install it yet: it stays a draft until its Windows installer is confirmed by hand.
 
@@ -156,7 +156,7 @@ What to do next, from [update-proof.md](${url}/blob/dev/docs/dev/update-proof.md
 4. Only then confirm it: \`gh variable set FABER_TAURI_VERIFIED_WINDOWS_INSTALLER --body ${digest}\`
 5. Publish it: \`gh run rerun ${run} --failed\`
 
-Close this issue once the release, or a newer one, is public.`;
+This issue closes by itself once the release, or a newer one, is public.`;
 }
 
 /** The tag whose "what's new" entries the notes of `tag` start after (see scripts/release-notes.mjs). */

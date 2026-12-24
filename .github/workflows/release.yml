@@ -261,6 +261,23 @@ jobs:
   # After the release is public, in both channels: the checksums and build provenance of what was uploaded. Every release gets
   # its own, so this job has no concurrency group: GitHub cancels a pending run when a newer one queues in the same group, and
   # a release would lose its SHA256SUMS.txt and attestation. Only the preview manifest below is serialized.
+  # The notice above asks to be closed once its release, or a newer one, is public. That is now, so it closes itself.
+  unstuck:
+    needs: publish
+    if: always() && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for open in $(gh issue list --label stuck-release --state open --json number --jq '.[].number'); do
+            gh issue close "$open" --comment "$GITHUB_REF_NAME is public: https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME"
+          done
+
   checksums:
     needs: [create, publish]
     if: always() && !cancelled() && needs.publish.result == 'success'

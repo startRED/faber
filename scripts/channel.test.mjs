@@ -346,7 +346,10 @@ test('a release run that leaves a draft opens or updates one issue, away from th
   assert.match(stuck, /\n    needs: publish\n    if: always\(\) && needs\.publish\.result != 'success'\n/, 'after a failed, skipped or cancelled publish');
   assert.match(stuck, /\n    permissions:\n      contents: read\n      issues: write\n    \w/, 'nothing else to write');
   assert.doesNotMatch(stuck, /TAURI_SIGNING|vars\.|draft=false/);
-  assert.deepEqual(Object.keys(jobs).filter((job) => /issues: write/.test(jobs[job])), ['stuck']);
+  assert.deepEqual(Object.keys(jobs).filter((job) => /issues: write/.test(jobs[job])), ['stuck', 'unstuck']);
+  assert.match(jobs.unstuck, /\n    needs: publish\n    if: always\(\) && needs\.publish\.result == 'success'\n/, 'only once the release is public');
+  assert.match(jobs.unstuck, /\n    permissions:\n      issues: write\n    \w/, 'nothing else to write');
+  assert.match(jobs.unstuck, /gh issue list --label stuck-release --state open[\s\S]+gh issue close/);
   assert.match(stuck, /releases\/tags\/\$GITHUB_REF_NAME" --silent 2>\/dev\/null; then exit 0/, 'a public release is not stuck');
   assert.match(stuck, /gh issue list --label stuck-release --state open[\s\S]+gh issue comment[\s\S]+else[\s\S]+gh issue create/);
   // The digest leaves the publish job before the gate stops it.

@@ -52,7 +52,7 @@ belongs to them.
 - No release goes out by itself yet, preview or stable: each one stays a draft, which nobody can install, until a person
   confirms its Windows installer ([how](../dev/update-proof.md#previous-desktop-installations)). When a release run ends
   with the release still a draft, for this or because a build failed, `release.yml` opens an issue labelled
-  `stuck-release`, or comments on the open one, with the version, the digest to confirm and the next step. A stuck draft
+  `stuck-release`, or comments on the open one, with the version, the digest to confirm and the next step, and closes it when one is public. A stuck draft
   does not hold back its code: the next daily preview builds it again under a new number. A draft whose run has not
   ended still counts as a build.
 - A release waits for Windows and Linux only (R621). When GitHub has no Mac machine, it goes out without the Mac files and
