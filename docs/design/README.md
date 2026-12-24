@@ -37,10 +37,7 @@ The shared message box's lists and earlier messages live in [composer.md](compos
 Saved per-answer file comparisons follow [answer-review.md](answer-review.md).
 Native pieces and generated pages have their own [visual-answer rules](visual-answers.md).
 
-- Every text on screen lives in `ui/locales/`, written by hand in each language, with one name per thing: Auto is "Auto" everywhere, a
-  text that sends the person to a page or a button uses its label, and a review never shares its word with the checks. Spanish says "PC",
-  "skill" and "la terminal"; French says "vous", "assistant" (helper), "relecture" (review) and "un skill"; German says "du",
-  "Unterhaltung", "Skill" and "Review". `tests/ui/i18n.check.ts` refuses the other words. A kind of step, a state and who is speaking each
+- Every text on screen lives in `ui/locales/`, written by hand in each language. A kind of step, a state and who is speaking each
   has one drawing, chosen through `ui/icons/kinds.tsx` and listed in [icons.md](icons.md); the words stay beside it.
 - Choice buttons use `aria-pressed`, or native radio groups. Switches are native checkboxes. "Open file" is a real
   button. Theme thumbnails are `aria-hidden`, and each theme card is named by its name and its description.

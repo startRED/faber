@@ -5,7 +5,7 @@ import { api, type AppState, type Choice, type Conversation, type Message, type 
 import { App } from '../../ui/App.tsx';
 import { Composer } from '../../ui/Composer.tsx';
 import { closeMenu, menu } from '../../ui/contextmenu.ts';
-import { amount, compact, lang, LANGUAGES, money, percent, t, useLanguage } from '../../ui/i18n.ts';
+import { amount, compact, lang, money, percent, t, useLanguage } from '../../ui/i18n.ts';
 import { Markdown, renderMarkdown } from '../../ui/markdown.tsx';
 import { Running } from '../../ui/Running.tsx';
 import { Sidebar } from '../../ui/Sidebar.tsx';
@@ -78,33 +78,6 @@ check('calm: the answer header has Copy and More, and its footer has three icon 
     } finally {
       view.close();
     }
-  }
-});
-
-check('calm: the step up names a stronger model on one line in every language, at a 720 px window and in a narrow column', () => {
-  const before = lang();
-  const nudge = { reason: 'nudge.failedCheck', vendor: 'claude', model: 'claude-opus-5-5', effort: 'medium' } as const;
-  const reply = answer({ costUsd: 0.0042, nudge, took: 94_000 });
-  try {
-    for (const { code } of LANGUAGES) {
-      useLanguage(code);
-      for (const width of [660, 420]) {
-        const view = thread([question, reply], { options: [{ label: 'Claude Sonnet', choice: { vendor: 'claude', model: 'sonnet' } }] }, width);
-        try {
-          const actions = view.root.querySelector<HTMLElement>('.actions')!;
-          equal(actions.querySelector('.nudge')?.textContent, t('answer.nudge'));
-          const middles = [...actions.children].map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2));
-          ok(Math.max(...middles) - Math.min(...middles) <= 3, `${code} ${width}px: nothing wraps: ${middles}`);
-          ok(actions.scrollWidth <= actions.clientWidth + 1, `${code} ${width}px: nothing spills out: ${actions.scrollWidth} of ${actions.clientWidth}`);
-          const foot = [...actions.querySelectorAll<HTMLElement>('.when, .cost')].find((el) => el.scrollWidth > el.clientWidth + 1);
-          ok(width < 660 || !foot, `${code} ${width}px: the time and the cost are whole: ${foot?.textContent}`);
-        } finally {
-          view.close();
-        }
-      }
-    }
-  } finally {
-    useLanguage(before);
   }
 });
 

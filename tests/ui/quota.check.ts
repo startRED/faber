@@ -264,8 +264,8 @@ check('quota: Auto never alarms about quota that is far from the limit (C002)', 
     try { return host.querySelector('.pace')!.textContent!; } finally { dispose(); }
   };
   useLanguage('pt-BR');
-  equal(said('fast'), 'O Codex está gastando rápido esta semana; o Auto usou o Claude para poupar.');
-  equal(said('low'), 'O Codex está perto do limite; o Auto usou o Claude.');
+  equal(said('fast'), 'O Codex está gastando rápido esta semana; o Automático usou o Claude para poupar.');
+  equal(said('low'), 'O Codex está perto do limite; o Automático usou o Claude.');
   for (const language of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
     useLanguage(language);
     ok(!/acabando|running out|running low|agotando|épuis|ausgeht/i.test(said('fast')), `${language}: "${said('fast')}" must not alarm`);
