@@ -129,7 +129,7 @@ check('save error: a failed draft removal is recovered after reopening and can b
 });
 
 check('save error: refusing conversation deletion keeps its drafts, while a confirmed deletion retries both saved drafts', async () => {
-  const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
   const id = 'check-conversation-removal';
   const keys = [id, `aside.${id}`];
   const host = document.createElement('div');
@@ -156,7 +156,7 @@ check('save error: refusing conversation deletion keeps its drafts, while a conf
     await settle();
     const remove = () => [...host.querySelectorAll<HTMLButtonElement>('.crow button')].find((button) => button.getAttribute('aria-label') === t('side.delete', { title: 'Remove draft check' }))!;
     ok(remove(), 'the existing conversation deletion control is present');
-    remove().click(); await settle(560);
+    remove().click(); await settle();
     remove().click(); await settle();
     for (const key of keys) {
       equal(kept(key), 'private unsent words', 'engine refusal never discards unsent words');
@@ -164,7 +164,7 @@ check('save error: refusing conversation deletion keeps its drafts, while a conf
     }
     refuse = false;
     IDBFactory.prototype.open = () => { throw new Error('storage unavailable'); };
-    remove().click(); await settle(560);
+    remove().click(); await settle();
     remove().click(); await settle();
     equal(host.querySelector('.toast span')?.textContent, t('composer.draftRemoveFailed'));
     for (const key of keys) equal(localStorage.getItem(`faber.unsent-attachments.${key}`), 'forget', 'confirmed removal keeps its complete deletion intent');

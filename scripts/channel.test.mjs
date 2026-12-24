@@ -324,11 +324,6 @@ test('desktop runtime directories count as shipped', async () => {
   for (const dir of ['ui', 'engine', 'host', 'src-tauri']) assert.ok(SHIPS.includes(dir), dir);
 });
 
-// Without a seal over the whole bundle, a Mac with Apple silicon calls the download damaged and offers no way to open it.
-test('the Mac app is sealed, so a person can allow the download in System Settings', () => {
-  assert.equal(conf.bundle.macOS.signingIdentity, '-');
-});
-
 test('the Windows installer shows Faber and speaks the languages of the app', () => {
   const nsis = conf.bundle.windows.nsis;
   const read = (file) => readFileSync(new URL(`../src-tauri/${file}`, import.meta.url));

@@ -64,12 +64,6 @@ test('both public channels stay behind the signed Windows installer proof', () =
   assert.match(workflow.split('\n  manifest:\n')[1], /needs: \[create, publish\]/);
 });
 
-test('the Linux packages are built on the oldest system they open on', () => {
-  const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replaceAll('\r', '');
-  const systems = [...workflow.split('\n  build:\n')[1].split('\n  mac:\n')[0].matchAll(/^ +- os: (.+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(systems, ['windows-latest', 'ubuntu-22.04']);
-});
-
 test('the signed release builds both Mac chips with one runner allocation', () => {
   const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replaceAll('\r', '');
   const mac = workflow.split('\n  mac:\n')[1].split('\n  publish:\n')[0];

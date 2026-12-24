@@ -498,8 +498,6 @@ fn deletes_after_asking(ctx: &mut Ctx) -> Result {
     page.click(&x)?;
     let confirm = page.text_of("side.confirmDelete")?;
     same(page.inner_text(&x)?, confirm, "the first click asks")?;
-    // Past the time a double click takes: the row never takes one as its answer.
-    pause(0.6);
     page.click(&x)?;
     page.wait_for("the list to be empty", "document.querySelectorAll('.list .item').length === 0")
 }
@@ -1241,7 +1239,6 @@ fn copy_per_conversation(ctx: &mut Ctx) -> Result {
     page.hover(&first.clone().css(".item"))?;
     let x = first.clone().css(".x");
     page.click(&x)?;
-    pause(0.6);
     page.click(&x)?;
     // The row leaves at once and comes back if Faber asks first. On a slow runner a reply that has just been stopped can
     // still count as at work (CI 2026-11-11, three runs in thirteen): then the row asks to discard, and a person says yes.
@@ -1253,7 +1250,6 @@ fn copy_per_conversation(ctx: &mut Ctx) -> Result {
         if !asked && page.count(&first.clone().css(".x.confirm"))? > 0 {
             asked = true;
             page.hover(&first.clone().css(".item"))?;
-            pause(0.6);
             page.click(&first.clone().css(".x"))?;
         }
         pause(0.25);

@@ -7,7 +7,7 @@ import { api, type AppState, type Choice, type Conversation } from '../../ui/api
 import { lang, t, useLanguage } from '../../ui/i18n.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
-const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 /** Waits until `done` holds, up to `limit` ms: a deletion clears the saved choice only after the state refresh that follows it,
  * which takes longer than one settle on a slow machine. */
 const until = async (done: () => boolean, limit = 3000) => {
@@ -128,7 +128,6 @@ check('effort: choices restore independently; review 8: successful deletion remo
       await settle();
       const button = root.querySelector<HTMLButtonElement>('.crow .x')!;
       button.click();
-      await settle(560);
       button.click();
       await settle();
       ok(localStorage.getItem('faber.choice.effort-one'), 'a pending deletion keeps the saved choice');

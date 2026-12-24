@@ -941,7 +941,6 @@ const QUIET: &[&str] = &[
     "system/task_updated",
     "system/thinking_tokens",
     "system/ui_invalidate",
-    "system/vcs_state_changed",
 ];
 
 /// A finished turn. `usage` describes the main response only, while `modelUsage` adds the sub-model work of the same turn
@@ -2227,8 +2226,7 @@ mod allow_tests {
             "subtype":"can_use_tool","tool_name":"PowerShell","input":{"command":"Write-Output 'ready'","run_in_background":true,
                 "dangerouslyDisableSandbox":disabled}}})
         };
-        // Only a stall ends here: a dozen answers and folder moves took over 5 s on a busy machine.
-        tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::time::timeout(Duration::from_secs(5), async {
             registration(&mut lines).await;
             let args = launched.lock().unwrap().join(" ");
             let store = crate::permissions::claude_rule_path(&crate::project::git::native_path(&data.path().canonicalize().unwrap()));
@@ -2615,7 +2613,7 @@ mod allow_tests {
     #[test]
     fn a_call_to_redraw_a_plugins_own_screen_is_no_step_and_a_kind_without_a_name_still_is() {
         let said = |subtype: &str| parse_claude_message(&json!({ "type": "system", "subtype": subtype, "event": "ui.render" }));
-        assert!(said("ui_invalidate").is_empty() && said("vcs_state_changed").is_empty());
+        assert!(said("ui_invalidate").is_empty());
         assert_eq!(said("something_new").len(), 1);
     }
 

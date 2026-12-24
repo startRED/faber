@@ -251,7 +251,7 @@ impl Engine {
                     if current.iter().any(|p| p.id == project.id && p.path == project.path)
                         && states.get(&project.id) == previous.get(&project.id)
                     {
-                        changed |= states.insert(project.id.clone(), project.folder_now()) != Some(project.folder_now());
+                        changed |= states.insert(project.id.clone(), project.state()) != Some(project.state());
                     }
                 }
                 states.retain(|id, _| current.iter().any(|p| &p.id == id));

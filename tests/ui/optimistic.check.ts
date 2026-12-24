@@ -7,7 +7,7 @@ import { App } from '../../ui/App.tsx';
 import { Segmented } from '../../ui/controls.tsx';
 import { check, equal, ok } from './check.ts';
 
-const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 const now = Date.now();
 
 // Mounts the whole screen over a fake engine whose `remove` answers when the check says so, and whose state still lists
@@ -45,7 +45,7 @@ check('optimistic: deleting a conversation removes its row before the engine ans
   let answer!: () => void;
   const calls: string[] = [];
   await withApp(async ({ root, hear, server, ask }) => {
-    ask.click(); await settle(560);
+    ask.click(); await settle();
     ask.click(); await settle();
     deepEqualCalls(calls, ['doomed']);
     equal(root.querySelector('[data-conversation-id="doomed"]'), null, 'the row is gone while the call is still pending');
@@ -61,7 +61,7 @@ check('optimistic: deleting a conversation removes its row before the engine ans
 check('optimistic: a refused delete brings the row back where it was and says why', async () => {
   let refuse!: (reason: unknown) => void;
   await withApp(async ({ root, ask }) => {
-    ask.click(); await settle(560);
+    ask.click(); await settle();
     ask.click(); await settle();
     equal(root.querySelector('[data-conversation-id="doomed"]'), null, 'gone at once');
     refuse('error.chat.saveFailed'); await settle();

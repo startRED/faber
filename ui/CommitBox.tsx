@@ -22,10 +22,9 @@ export function CommitBox(props: {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal('');
   let turn = 0;
-  // Words in either field are a message: git takes the first line written as the title.
-  const message = () => [subject().trim(), body().trim()].filter(Boolean).join('\n\n');
+  const message = () => (body().trim() ? `${subject().trim()}\n\n${body().trim()}` : subject().trim());
   const byAi = () => !!drafted() && message() === drafted();
-  const canSave = () => props.paths.length > 0 && !!message() && !saving();
+  const canSave = () => props.paths.length > 0 && !!subject().trim() && !saving();
 
   // Asked when the box shows (and again when the person asks), for the files ticked now. A draft never replaces words the
   // person already typed, unless they asked for it to be written again.

@@ -64,9 +64,7 @@ jobs:
           # Windows also ships the command line as bin/faber.exe (scripts/cli-bin.mjs).
           - os: windows-latest
             args: --config src-tauri/tauri.cli.conf.json
-          # The oldest Linux the AppImage opens on: it carries this machine's libraries and asks for this glibc at least (2.35).
-          # `ubuntu-latest` moved to 26.04 and shut out every Linux before it.
-          - os: ubuntu-22.04
+          - os: ubuntu-latest
             args: ''
     runs-on: ${{ matrix.os }}
     steps:

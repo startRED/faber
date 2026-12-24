@@ -704,8 +704,6 @@ export interface ProjectLimits {
 
 export interface Project {
   state?: 'present' | 'missing' | 'disconnected';
-  /** Whether the folder is in a Git repository with a commit; without one, tasks work in the folder itself. */
-  repository?: boolean;
   id: string;
   name: string;
   path: string;

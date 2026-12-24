@@ -1,5 +1,6 @@
 /* Voice input in the message box (ui/Voice.tsx, docs/design/voice.md). */
-.cbar-end > .voice-btn { flex: none; }
+.cbar > .voice-btn { margin-left: auto; flex: none; }
+.cbar > .voice-btn ~ .send { margin-left: 0; }
 .voice-btn.on { background: var(--accent-soft); color: var(--accent-text); }
 
 .voice-strip { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 4px 16px 8px; font-size: var(--fs-sm); color: var(--ink-2); }

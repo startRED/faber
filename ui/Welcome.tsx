@@ -67,8 +67,6 @@ export function Welcome(props: {
   const live = (id: string) => props.running.find((item) => item.conversationId === id);
   const where = (c: Summary) => props.projects.find((p) => p.id === c.projectId)?.name ?? t('area.projects');
   const presentProject = () => (props.project && props.project.state !== 'missing' && props.project.state !== 'disconnected' ? props.project : undefined);
-  // A copy is promised only where the engine can make one: a folder outside Git is worked on directly.
-  const copies = (p: Project) => p.separateCopies !== false && p.repository !== false && !props.gitReason;
   /** The project's current task, as the board puts it on top: the one waiting for the person, else the latest. */
   const task = createMemo(() => (presentProject() ? rows()[0] : undefined));
   const [server] = createResource(() => task()?.id, (id) => api.runAppStatus(id).then((view) => (view.phase === 'running' ? view.url : undefined)).catch(() => undefined));
@@ -101,7 +99,7 @@ export function Welcome(props: {
           <Show when={props.project}>
             <h2 class="home-section">{t('projects.newTask')}</h2>
             <Show when={presentProject()}>{(p) =>
-              <p class="lead">{t(copies(p()) ? 'projects.newTaskCopy' : 'projects.chat.lead')}</p>
+              <p class="lead">{t(p().separateCopies !== false && !props.gitReason ? 'projects.newTaskCopy' : 'projects.chat.lead')}</p>
             }</Show>
           </Show>
           {props.children}
@@ -113,7 +111,7 @@ export function Welcome(props: {
               <Icon name="folder" small />
               <span class="original-text">
                 <span class="original-path">{project().path}</span>
-                <span class="original-line">{t(copies(project()) ? 'projects.originalKept' : 'projects.originalDirect')}</span>
+                <span class="original-line">{t(project().separateCopies !== false && !props.gitReason ? 'projects.originalKept' : 'projects.originalDirect')}</span>
               </span>
               <span class="task-link">{t('menu.openFolder')}<Icon name="right" small /></span>
             </button>

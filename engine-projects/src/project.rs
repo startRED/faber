@@ -22,7 +22,7 @@ pub mod run_app;
 pub mod seed;
 
 use crate::model::Project;
-pub use crate::model::{Extra, FolderNow, FolderState, ProcessId, valid_id};
+pub use crate::model::{Extra, FolderState, ProcessId, valid_id};
 use std::path::{Component, Path, PathBuf};
 
 /// Checks a project folder with one metadata call, plus one for the volume root only when missing on a mounted-volume path.
@@ -39,31 +39,9 @@ fn folder_state_with(path: &Path, metadata: &mut impl FnMut(&Path) -> std::io::R
     }
 }
 
-/// Whether `path` is in a git repository with a commit, told by names on the disk and without starting git. It answers what
-/// `copy::make` will do for the project's home: elsewhere a conversation works in the folder itself.
-/// shortcut: a folder its repository does not track also gets no copy, and only git knows that; ask it here if it matters.
-pub fn in_repository(path: &Path) -> bool {
-    let Some(git) = path.ancestors().map(|dir| dir.join(".git")).find(|git| git.exists()) else { return false };
-    // A file leads to a repository kept elsewhere (a worktree, a submodule). A folder names a branch once it has a commit.
-    git.is_file()
-        || ["packed-refs", "reftable"].iter().any(|name| git.join(name).exists())
-        || std::fs::read_dir(git.join("refs/heads")).is_ok_and(|mut heads| heads.next().is_some())
-}
-
-/// A project's folder as it is now, for the screen.
-pub fn folder_now(path: &Path) -> FolderNow {
-    let state = folder_state(path);
-    (state, state.is_present() && in_repository(path))
-}
-
-/// Fills what the screen says about each project's folder from the folder itself and, when needed, its volume root.
+/// Fills each project's live `state` from its folder and, when needed, its volume root.
 pub fn with_folder_states(projects: Vec<Project>) -> Vec<Project> {
-    let mut projects = with_folder_states_using(projects, &mut |p| std::fs::metadata(p).map(|m| m.is_dir()));
-    for project in &mut projects {
-        let state = project.state();
-        project.set_folder_now((state, state.is_present() && in_repository(Path::new(&project.path))));
-    }
-    projects
+    with_folder_states_using(projects, &mut |p| std::fs::metadata(p).map(|m| m.is_dir()))
 }
 
 fn with_folder_states_using(mut projects: Vec<Project>, metadata: &mut impl FnMut(&Path) -> std::io::Result<bool>) -> Vec<Project> {
@@ -129,31 +107,6 @@ fn volume_root(path: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The project's home promises a separate copy only where `copy::make` gives one: in a repository with a commit.
-    #[test]
-    fn a_folder_has_a_repository_once_git_there_or_above_has_a_commit() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("site");
-        let sub = root.join("app/web");
-        std::fs::create_dir_all(&sub).unwrap();
-        assert!(!in_repository(&sub), "no git anywhere");
-        // As `git init` leaves it: every folder, no branch yet.
-        std::fs::create_dir_all(root.join(".git/refs/heads")).unwrap();
-        std::fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-        assert_eq!(folder_now(&root), (FolderState::Present, false), "nothing saved yet, so nothing to copy");
-        std::fs::write(root.join(".git/refs/heads/main"), "0123").unwrap();
-        assert!(in_repository(&root) && in_repository(&sub), "the first commit names the branch, for every folder inside");
-        // A clone keeps its branches in one file, and a worktree's `.git` is a file that leads to the repository.
-        std::fs::remove_file(root.join(".git/refs/heads/main")).unwrap();
-        std::fs::write(root.join(".git/packed-refs"), "").unwrap();
-        assert!(in_repository(&root));
-        let worktree = dir.path().join("worktree");
-        std::fs::create_dir(&worktree).unwrap();
-        std::fs::write(worktree.join(".git"), "gitdir: elsewhere").unwrap();
-        assert!(in_repository(&worktree));
-        assert_eq!(folder_now(&dir.path().join("gone")), (FolderState::Missing, false));
-    }
 
     #[test]
     fn recovery_320_twenty_project_refresh_uses_twenty_metadata_calls_and_zero_content_reads() {

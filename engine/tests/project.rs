@@ -89,12 +89,6 @@ async fn recovery_320_missing_project_folder_refuses_send_and_warm_before_spawni
     let project = e.open_folder(&folder_str).unwrap();
     let initial = serde_json::to_value(e.state()).unwrap();
     assert_eq!(initial["projects"][0]["state"], "present");
-    assert_eq!(initial["projects"][0]["repository"], false, "outside git the home does not promise a separate copy");
-    let stored = fs::read_to_string(tmp.path().join("data/projects.json")).unwrap();
-    assert!(
-        !stored.contains("\"state\"") && !stored.contains("\"repository\""),
-        "what was read about the folder is never stored: {stored}"
-    );
 
     events.lock().unwrap().clear();
     fs::remove_dir_all(&folder).unwrap();

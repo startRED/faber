@@ -1,4 +1,4 @@
-import { createComponent, createSignal, For } from 'solid-js';
+import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { App } from '../../ui/App.tsx';
 import { api, type AppState, type Conversation, type Message, type SiteTabs, type ToolUse } from '../../ui/api.ts';
@@ -37,45 +37,6 @@ check('blocked sites: page and app cards explain a blocked host without opening 
     await frames();
     equal(root.querySelector('[role="alert"]')?.textContent, t('error.browser.blockedHost'));
     equal(openedSite(), undefined);
-  } finally { stop(); root.remove(); Object.assign(api, original); }
-});
-
-check('live preview card: beside the changed files, an error line takes room from the picture and never pushes the button out', async () => {
-  const original = { siteOpen: api.siteOpen, sitePicture: api.sitePicture };
-  api.siteOpen = async () => false;
-  // A tall picture, as an agent takes of a page: 640 by 900.
-  api.sitePicture = async () => `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="900"><rect width="640" height="900" fill="teal"/></svg>')}`;
-  const root = document.createElement('div');
-  root.style.cssText = 'position:fixed;left:0;top:0;width:620px';
-  root.innerHTML = '<div class="answer-artifacts"><div class="files"></div><div class="answer-changes">Files</div></div>';
-  document.body.append(root);
-  const files = root.querySelector<HTMLElement>('.files')!;
-  const site = (port: number) => ({ conversationId: 'c', tool: { ...BROWSE, id: `w${port}` }, site: { url: `http://localhost:${port}/`, title: t('site.app') } });
-  const [ports, setPorts] = createSignal([3000]);
-  const stop = render(() => createComponent(For, { get each() { return ports(); }, children: (port: number) => createComponent(SiteCard, site(port)) }), files);
-  const inside = (why: string) => {
-    const box = root.querySelector('.answer-artifacts')!.getBoundingClientRect();
-    for (const button of files.querySelectorAll('.site-open')) {
-      const at = button.getBoundingClientRect();
-      ok(at.height > 20 && at.top >= box.top && at.bottom <= box.bottom, `${why}: ${Math.round(at.bottom)} of ${Math.round(box.bottom)}`);
-    }
-  };
-  try {
-    useLanguage('en');
-    for (let i = 0; i < 20 && !files.querySelector('img')?.naturalHeight; i++) await frames();
-    const picture = files.querySelector('img')!;
-    ok(picture.naturalHeight, 'the picture is on the card');
-    inside('the button of a page with a picture');
-    equal(Math.round(files.getBoundingClientRect().height), 222, 'the card keeps the size it was drawn with');
-    const before = picture.getBoundingClientRect().height;
-    files.querySelector<HTMLButtonElement>('.site-open')!.click();
-    await frames();
-    equal(files.querySelector('[role="alert"]')?.textContent, t('site.openFailed'));
-    inside('the button after the page failed to open');
-    ok(picture.getBoundingClientRect().height < before, 'the picture gave the room');
-    setPorts([3000, 3001]);
-    await frames();
-    inside('the buttons of two pages');
   } finally { stop(); root.remove(); Object.assign(api, original); }
 });
 

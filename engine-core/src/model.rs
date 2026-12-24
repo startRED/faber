@@ -2829,10 +2829,6 @@ impl FolderState {
     }
 }
 
-/// A project's folder as it is now: where it stands, and whether it is in a git repository with a commit (without one no
-/// conversation can have a separate copy).
-pub type FolderNow = (FolderState, bool);
-
 impl Project {
     pub fn state(&self) -> FolderState {
         self.extra.get("state").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or(FolderState::Present)
@@ -2842,21 +2838,6 @@ impl Project {
         if let Ok(val) = serde_json::to_value(state) {
             self.extra.insert("state".into(), val);
         }
-    }
-
-    pub fn folder_now(&self) -> FolderNow {
-        (self.state(), self.extra.get("repository").and_then(serde_json::Value::as_bool).unwrap_or(false))
-    }
-
-    pub fn set_folder_now(&mut self, (state, repository): FolderNow) {
-        self.set_state(state);
-        self.extra.insert("repository".into(), repository.into());
-    }
-
-    /// What was read about the folder travels with the project to the screen and is never stored.
-    pub fn forget_folder_now(&mut self) {
-        self.extra.remove("state");
-        self.extra.remove("repository");
     }
 }
 

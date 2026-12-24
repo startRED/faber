@@ -92,20 +92,6 @@ check('commit from changes: with no AI the box is empty and says so, and nothing
   } finally { restore(); }
 });
 
-check('commit from changes: a message typed only in the larger field is a message too', async () => {
-  const { host, spies, restore } = await mount({ draft: () => Promise.reject({ key: 'error.commit.noAi' }) });
-  try {
-    const save = [...host.querySelectorAll<HTMLButtonElement>('.commit-actions button')].find((b) => b.textContent === t('commit.save'))!;
-    ok(save.disabled, 'no words, nothing to save');
-    type(host.querySelector<HTMLTextAreaElement>('.commit-box textarea')!, '  Close the menu on Escape\n\nIt stayed open.  ');
-    await settle();
-    ok(!save.disabled, 'words in either field can be saved');
-    save.click();
-    await settle();
-    deepEqual(spies.saved.map((call) => call[2]), ['Close the menu on Escape\n\nIt stayed open.'], 'its first line is the title');
-  } finally { restore(); }
-});
-
 check('commit from changes: a refused save keeps the box and the words, and says why in the person\'s words', async () => {
   const { host, spies, restore } = await mount({ save: () => Promise.reject({ key: 'error.commit.failed', detail: 'lint says no' }) });
   try {

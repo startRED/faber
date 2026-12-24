@@ -46,14 +46,7 @@ impl Core {
             let line = serde_json::json!({ "at": now(), "vendor": vendor, "kind": kind, "call": call, "payload": payload });
             crate::store::append_bounded(&dir.join("native.jsonl"), NATIVE_LOG_BYTES, &line);
         }
-        // A notice written for a person, such as a warning, is its own sentence, then its reason when it has one; the log
-        // above keeps the rest.
-        let line = |key: &str| payload[key].as_str().filter(|said| !said.trim().is_empty());
-        let text = match (line("message"), line("decision_reason")) {
-            (Some(said), Some(why)) => format!("{said}\n{why}"),
-            (Some(said), None) => said.into(),
-            _ => serde_json::to_string_pretty(&payload).unwrap_or_default(),
-        };
+        let text = serde_json::to_string_pretty(&payload).unwrap_or_default();
         let text: String = text.chars().take(TOOL_OUTPUT_CHARS).collect();
         let Some(m) = self.turn(conv).filter(|m| m.status == Some(Status::Streaming)) else { return };
         let at = m.text.encode_utf16().count();
@@ -361,25 +354,17 @@ mod tests {
         let dir = crate::workspace::TestRoot::new();
         let (engine, _) = engine(&dir);
         let id = seed(&engine, stub(vec![]).session.clone(), &[("t1", &[])]);
-        let tell = |kind: &str, payload: serde_json::Value| {
-            let event = EngineEvent::native(Vendor::Codex, kind, None, &payload);
+        let tell = |kind: &str, n: u32| {
+            let event = EngineEvent::native(Vendor::Codex, kind, None, &serde_json::json!({ "n": n }));
             engine.with(|c| c.handle(&id, 1, event));
         };
-        tell("warning", serde_json::json!({ "message": "The sandbox is off.", "threadId": "t" }));
-        tell("denied", serde_json::json!({ "message": "The change was refused.", "decision_reason": "It leaves the folder." }));
-        tell("turn/plan/updated", serde_json::json!({ "n": 2 }));
-        tell("turn/plan/updated", serde_json::json!({ "n": 3 }));
+        tell("warning", 1);
+        tell("turn/plan/updated", 2);
+        tell("turn/plan/updated", 3);
         let steps = engine.open(&id).unwrap().messages.last().unwrap().tools.clone().unwrap();
         let shown: Vec<_> = steps.iter().map(|t| (t.name.as_str(), t.output.as_deref().unwrap())).collect();
-        assert_eq!(
-            shown,
-            [
-                ("warning", "The sandbox is off."),
-                ("denied", "The change was refused.\nIt leaves the folder."),
-                ("turn/plan/updated", "{\n  \"n\": 3\n}")
-            ]
-        );
+        assert_eq!(shown, [("warning", "{\n  \"n\": 1\n}"), ("turn/plan/updated", "{\n  \"n\": 3\n}")]);
         let log = std::fs::read_to_string(dir.path().join("attachments").join(&id).join("native.jsonl")).unwrap();
-        assert!(log.lines().count() == 4 && log.contains("threadId"), "the log keeps the whole notice");
+        assert_eq!(log.lines().count(), 3);
     }
 }

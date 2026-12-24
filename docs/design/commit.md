@@ -13,7 +13,7 @@ The local half of board `5-19`, in the Changes tab of a project conversation wit
   when no message field took it. The footer counts the included files with their totals. The box shows with the list and asks the cheapest allowed model once when it shows (counted as a title in the ledger) for a draft from the
   chosen files' counts, a 6 KiB piece of their diff and the repository's last subjects, in their language; it is a
   draft the person edits (the "written by the AI" tag goes with the first edit), "Write again" asks again, and with no
-  AI the box is empty and says so. Words in either field are a message; with only the details, their first line is the title. "Save local commit" stages exactly the
+  AI the box is empty and says so. "Save local commit" stages exactly the
   ticked files and commits them on the conversation's own branch with the person's git identity, the repository's own
   hooks and a 3 minute limit; it never uses `--no-verify` or `--amend` and never pushes ("Only on this computer."). A
   failed hook, a missing identity, a changed list or a running reply are said in the person's words and the box keeps

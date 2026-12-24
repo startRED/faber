@@ -4,8 +4,7 @@ The same message box serves Chat and Projects, at home and below a conversation.
 listed in the Composer row of [product-map.md](../product-map.md); placement follows [layout.md](layout.md).
 
 The box uses the 16 px message radius and one action row when space allows. A plus opens the file picker, the model and
-access chips sit beside it, and a round arrow sends. In a narrow box the chips wrap; the microphone
-and Send stay together at the end of the last line. Send and Stop keep their accessible names; while a reply streams,
+access chips sit beside it, and a round arrow sends. Send and Stop keep their accessible names; while a reply streams,
 a draft can still be queued beside Stop. An open conversation aligns the composer with the reading column and uses a
 reply placeholder. In a new Chat, the prompt is both the placeholder and the first idle hint. Quick suggestions sit
 immediately below the box.
@@ -19,7 +18,7 @@ From 660 px wide through heights of 540 px, the conversation box uses a 26 px mi
 strip with a localized count beside Send or Stop. Opening the count reserves a row for the attachment panel above the
 draft and below the transcript. The first removal target takes focus. Escape or clicking the count closes the panel and
 returns focus to the count. Removing the last attachment returns it to the draft. The panel and the draft can scroll
-internally when long.
+internally when long. The home composition, file picker, paste and drop, and draft recovery use the existing behavior.
 When a resize hides a focused attachment in the strip, focus moves to the compact count.
 
 After the first answer, an ordinary new conversation may receive a title of at most six words in the first message's

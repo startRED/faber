@@ -42,8 +42,7 @@ remain usable from the keyboard in both areas.
 - Whatever the right-click offers on a project, group or conversation, the ⋯ of its row offers too, from the same list (R627).
   ⋯ sits left of the row's last button and shows on hover or focus; the project or group the person is in keeps ⋯ and + out,
   in place of its count. A project's menu has New conversation, Open folder, Open terminal (its latest conversation's; absent
-  before the first one) and Remove. The row's × asks "Delete?" and a second click deletes; the two
-  clicks of a double click, however slow the system lets it be, and a held Enter only ask (`tests/ui/contextmenu.check.ts`). ⋯ leaves while the row asks or is being renamed
+  before the first one) and Remove. ⋯ leaves while the row asks "Delete?" or is being renamed
   (`tests/ui/shell.check.ts`, `shell: with projects in the list` and `shell: a conversation row has a button`).
 - In Projects the earlier parts of the titlebar's breadcrumb are buttons: "Projects" goes to all projects, the project's name to
   its home (R627). The first one's accessible name is "All projects", so it never shares a name with the area switch.

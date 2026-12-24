@@ -910,7 +910,7 @@ struct Core {
     pr_gh: pr_view::PrGh,
     rewind: rewind::State,
     unclean_exit: Option<crate::crash::UncleanExit>,
-    project_states: Mutex<HashMap<String, crate::project::FolderNow>>,
+    project_states: Mutex<HashMap<String, FolderState>>,
     project_refresh_generation: u64,
     project_refresh_running: bool,
     chat_dir: PathBuf,
@@ -2166,9 +2166,9 @@ impl Engine {
             let mut projects = c.store.projects_checked().map_err(|e| e.key().to_string())?;
             if let Some(pos) = projects.iter().position(|p| p.id == project.id) {
                 let mut before = before.clone();
-                before.forget_folder_now();
+                before.extra.remove("state");
                 let mut project = project.clone();
-                project.forget_folder_now();
+                project.extra.remove("state");
                 if projects[pos] != before {
                     return Err("error.project.changed".into());
                 }
@@ -3175,8 +3175,8 @@ impl Core {
         let states = self.project_states.lock().unwrap_or_else(|e| e.into_inner());
         let mut projects = self.store.projects();
         for project in &mut projects {
-            if let Some(now) = states.get(&project.id) {
-                project.set_folder_now(*now);
+            if let Some(state) = states.get(&project.id) {
+                project.set_state(*state);
             }
         }
         projects
@@ -7703,16 +7703,16 @@ impl Core {
         self.note_folder(path);
         if let Some(found) = projects.iter().find(|p| crate::recents::same_place(&p.path, path)) {
             let mut found = found.clone();
-            found.set_folder_now(crate::project::folder_now(Path::new(&found.path)));
+            found.set_state(crate::project::folder_state(Path::new(&found.path)));
             return Ok(found);
         }
         let name = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string());
         let mut project = Project::new(new_id(), name, path.to_string());
-        let now = crate::project::folder_now(Path::new(path));
-        project.set_folder_now(now);
+        let state = crate::project::folder_state(Path::new(path));
+        project.set_state(state);
         projects.push(project.clone());
         self.store.save_projects(&projects).map_err(|e| e.key().to_string())?;
-        self.project_states.lock().unwrap_or_else(|e| e.into_inner()).insert(project.id.clone(), now);
+        self.project_states.lock().unwrap_or_else(|e| e.into_inner()).insert(project.id.clone(), state);
         self.list_changed();
         Ok(project)
     }
@@ -7723,8 +7723,7 @@ impl Core {
         if crate::permissions::forbidden_folder(p) {
             return Err("error.workingFolder".into());
         }
-        let now = crate::project::folder_now(p);
-        match now.0 {
+        match crate::project::folder_state(p) {
             FolderState::Present => {}
             FolderState::Disconnected => return Err("error.project.disconnected".into()),
             FolderState::Missing => return Err("error.project.missing".into()),
@@ -7747,7 +7746,7 @@ impl Core {
         projects[pos].path = resolved.clone();
         projects[pos].name = name;
         self.store.save_projects(&projects).map_err(|e| e.key().to_string())?;
-        projects[pos].set_folder_now(now);
+        projects[pos].set_state(FolderState::Present);
         let mut recents = self.store.recents();
         if recents.replace_folder(&old_path, &resolved).is_some() {
             let _ = self.store.save_recents(&recents);
@@ -7760,7 +7759,7 @@ impl Core {
         }
         self.goals.loaded = None;
         self.mcp_servers.retain(|(project, _), _| project != id);
-        self.project_states.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), now);
+        self.project_states.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), FolderState::Present);
         self.list_changed();
         Ok(projects.swap_remove(pos))
     }
@@ -7773,15 +7772,15 @@ impl Core {
         if project.paused {
             return Err("reason.project.paused".into());
         }
-        let now = crate::project::folder_now(Path::new(&project.path));
+        let state = crate::project::folder_state(Path::new(&project.path));
         let changed = {
             let mut map = self.project_states.lock().unwrap_or_else(|e| e.into_inner());
-            map.insert(project.id, now) != Some(now)
+            map.insert(project.id, state) != Some(state)
         };
         if changed {
             self.list_changed();
         }
-        match now.0 {
+        match state {
             FolderState::Present => Ok(()),
             FolderState::Disconnected => Err("error.project.disconnected".into()),
             FolderState::Missing => Err("error.project.missing".into()),

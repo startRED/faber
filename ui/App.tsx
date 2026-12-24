@@ -578,13 +578,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const workingCount = createMemo(() => items().filter((i) => i.state === 'working' && !isWaiting(i)).length);
   // Every live turn, waiting ones too: a stricter save stops them all.
   const liveTurns = () => items().length;
-  // One whose project left Faber waits for nobody: it has no box to answer in, and no row of the sidebar leads to it.
-  const answerable = createMemo(() => {
-    const known = new Set(state().projects.map((p) => p.id));
-    return state().conversations.filter((c) => c.area !== 'project' || known.has(c.projectId ?? ''));
-  });
   // The one set of conversations waiting for the person: the tray, the pills, the rows, the home lists and the palette all read it.
-  const needSet = createMemo(() => needsYouSet(answerable(), items(), agentAsks().map((a) => a.conversation)));
+  const needSet = createMemo(() => needsYouSet(state().conversations, items(), agentAsks().map((a) => a.conversation)));
   const needing = () => needSet().size;
   const allWaitingKeys = () => [...waitingKeys(items()), ...agentAsks().map((a) => `agent-ask:${a.id}`)];
   // A run that ended while nobody looked stays a done card in the column and a dot on its sidebar row (task 016) until the person
@@ -595,10 +590,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     const covered = windowHidden() || catalogOpen() || settingsOpen() || setupOpen() || !!step() || loading();
     return !id || covered || current()?.id !== id ? undefined : id;
   };
-  // A helper's question has its own line on top of the list, so its conversation is not counted twice.
-  const parked = createMemo(() => needsYouSet(answerable(), items()));
-  // A reply at work refreshes the list many times a second: a card that still says the same stays, with its focus and its clicks.
-  const done = createMemo<Summary[]>((held) => keepRows(held, doneCards(state().conversations, every(), onScreen(), parked())), []);
+  const done = createMemo(() => doneCards(state().conversations, every(), onScreen()));
   createEffect(() => {
     const id = onScreen();
     if (id && state().conversations.some((c) => c.id === id && c.ended)) void api.seen(id).catch(() => {});
@@ -839,11 +831,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     finishColumnView();
     openColumn(true);
     if (attention) queueMicrotask(() => {
-      // A question first: live, then one that waits since its reply ended (a card with no ×). A run that failed comes last.
-      const row = ['.ri.need:not(.done), [data-testid="agent-ask-notice"]', '.ri.need:not(:has(.dismiss))', '.ri.need']
-        .map((rows) => column?.querySelector<HTMLElement>(rows)).find(Boolean);
+      const row = column?.querySelector<HTMLElement>('.ri.need:not(.done), [data-testid="agent-ask-notice"]');
       row?.scrollIntoView({ block: 'nearest' });
-      (row?.querySelector<HTMLElement>('.name') ?? row?.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+      row?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
     });
   };
   // The composer's model menu, opened by its own chip (Ctrl M and the palette share it).
@@ -2041,7 +2031,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     setNotes([]);
   };
   const setupReceipt = () => (
-    <Show when={area() === 'chat' && state().vendors.length > 0 && firstReceipt()}>
+    <Show when={area() === 'chat' && firstReceipt()}>
       <FirstReceipt saved={firstReceipt()!} vendors={state().vendors} away={tourOpen()} onSettings={(section) => openSettings(section)} onSeeOtherWindows={(on) => void saveSettings({ seeOtherWindows: on })} />
     </Show>
   );
@@ -2406,7 +2396,6 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       agentAsks={agentAsks()}
       onOpenAsk={(id) => { const c = state().conversations.find((item) => item.id === id); if (c) { if (!docked()) closeColumn(); openSummary(c); } }}
       done={done()}
-      waiting={parked()}
       projects={state().projects}
       conversations={state().conversations}
       background={state().background?.items ?? []}

@@ -833,16 +833,11 @@ check('a conversation whose copy holds unsaved work is deleted only after its ro
     x.click();
     await settle();
     equal(x.textContent, t('side.confirmDelete'), 'the first click asks as always');
-    await deliberate();
     x.click();
     await settle();
     deepEqual(calls, ['remove c1']);
     equal(x.textContent, t('side.confirmDiscard'), 'refused: the row now says what would be lost');
     equal(x.getAttribute('aria-label'), t('side.unsavedCopy'));
-    x.click();
-    await settle();
-    deepEqual(calls, ['remove c1'], 'a click that follows at once does not answer the new question');
-    await deliberate();
     x.click();
     await settle();
     deepEqual(calls, ['remove c1', 'discard c1'], 'only the click on that question discards');
@@ -857,32 +852,6 @@ check('a conversation whose copy holds unsaved work is deleted only after its ro
     await settle();
     deepEqual(calls, ['remove c1'], 'the menu asks the engine the same way');
     equal(x.textContent, t('side.confirmDiscard'), 'and the row asks the question');
-  } finally {
-    dispose();
-    root.remove();
-  }
-});
-
-check('sidebar: a double click on the cross of a conversation asks, and never deletes it', async () => {
-  const root = stage();
-  const calls: string[] = [];
-  const dispose = sidebar(root, calls);
-  try {
-    const x = root.querySelector<HTMLButtonElement>('.crow .x')!;
-    x.click();
-    x.click();
-    await settle();
-    deepEqual(calls, [], 'two quick clicks are one gesture');
-    equal(x.textContent, t('side.confirmDelete'), 'the question waits for a deliberate click');
-    await deliberate();
-    x.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }));
-    await settle();
-    deepEqual(calls, [], 'nor does the second click of a slow double click, as the system counts it');
-    const enter = (repeat: boolean) => x.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true, cancelable: true }));
-    ok(enter(false) && !enter(true), 'a held Enter presses once: its repeats never answer');
-    x.click();
-    await settle();
-    deepEqual(calls, ['remove c1'], 'a later click deletes');
   } finally {
     dispose();
     root.remove();

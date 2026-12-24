@@ -355,26 +355,17 @@ export function Sidebar(props: Props) {
   const inChat = () => props.place.area === 'chat';
   const nothing = () => searching() && !waiting() && !searchFailed() && hits.length === 0;
   // The first click asks, the second deletes. When the copy holds unsaved work the row asks a third time, saying so.
-  // A double click is one gesture: it asks, and never answers the question it has just raised. `clicks` is how many clicks the
-  // system counts in that gesture, because the person may have set a slower double click than the half second kept here.
-  let askedAt = 0;
-  const remove = (id: string, clicks: number) => {
-    if (losing() !== id && confirming() !== id) {
-      askedAt = Date.now();
-      return setConfirming(id);
-    }
-    if (clicks > 1 || Date.now() - askedAt < 500) return;
+  const remove = (id: string) => {
     if (losing() === id) {
       setLosing(undefined);
       return void props.onRemove(id, true);
     }
+    if (confirming() !== id) return setConfirming(id);
     setConfirming(undefined);
     void ask(id);
   };
   const ask = async (id: string) => {
-    if ((await props.onRemove(id)) !== 'unsaved') return;
-    askedAt = Date.now();
-    setLosing(id);
+    if ((await props.onRemove(id)) === 'unsaved') setLosing(id);
   };
 
   // One quiet line for the helpers a conversation started; the choice is kept per parent in the same stored set as the projects.
@@ -525,9 +516,7 @@ export function Sidebar(props: Props) {
         classList={{ confirm: confirming() === row.c.id || losing() === row.c.id }}
         aria-label={losing() === row.c.id ? t('side.unsavedCopy') : t('side.delete', { title: row.c.title })}
         title={losing() === row.c.id ? t('side.unsavedCopy') : undefined}
-        onClick={(e) => remove(row.c.id, e.detail)}
-        // A key held down repeats its click: only a new press answers the question.
-        onKeyDown={(e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); }}
+        onClick={() => remove(row.c.id)}
       >
         {losing() === row.c.id ? t('side.confirmDiscard') : confirming() === row.c.id ? t('side.confirmDelete') : <Icon name="close" small />}
       </button>

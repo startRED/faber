@@ -91,7 +91,7 @@ export function FirstReceipt(props: { saved: Settings; vendors?: Vendor[]; away?
     return !choice || choice.vendor === 'auto' ? t('model.autoShort') : [vendorName(choice.vendor), choice.model].filter(Boolean).join(' ');
   };
   const rows = (): [string, string, Section][] => [
-    [t('first.receipt.profile'), t(`first.profile.${props.saved.profile ?? 'browser'}` as Key), 'general'],
+    [t('first.receipt.profile'), t(`first.profile.${props.saved.profile ?? 'browser'}` as Key), 'accounts'],
     [t('composer.model'), model(), 'accounts'],
     [t('first.receipt.access'), t(`set.permissions.${props.saved.permissions ?? 'dontAsk'}` as Key), 'access'],
     [t('area.projects'), t('first.copies'), 'projects'],
@@ -104,7 +104,7 @@ export function FirstReceipt(props: { saved: Settings; vendors?: Vendor[]; away?
         <Show when={connected()}>
           <span class="first-connected">{t((props.vendors ?? []).length === 1 ? 'first.connected.one' : 'first.connected', { names: connected() })}</span>
         </Show>
-        <button type="button" class="btn ghost" data-restore="first-receipt-settings" onClick={() => props.onSettings('general')}>{t('first.adjustProfile')}</button>
+        <button type="button" class="btn ghost" data-restore="first-receipt-settings" onClick={() => props.onSettings('accounts')}>{t('first.adjustProfile')}</button>
       </header>
       <dl>
         <For each={rows()}>

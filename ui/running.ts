@@ -88,13 +88,11 @@ export function blocksOf(items: RunningItem[], done: Summary[] = []): Block[] {
 }
 
 /** The done cards (task 016): conversations whose last run ended while nobody looked, newest end first. Not one at work again,
- * not one put away, and not the one on screen while the window shows it (the screen tells the engine it was seen). One that
- * still waits for the person (`waiting`, from `needsYouSet`) stays, seen or on screen: the count of "Needs you" opens this list. */
-export function doneCards(all: Summary[], items: RunningItem[], onScreen?: string, waiting?: ReadonlySet<string>): Summary[] {
+ * not one put away, and not the one on screen while the window shows it (the screen tells the engine it was seen). */
+export function doneCards(all: Summary[], items: RunningItem[], onScreen?: string): Summary[] {
   const busy = new Set(items.filter((i) => !i.settled).map((i) => i.conversationId));
-  const waits = (c: Summary) => !!waiting?.has(c.id);
-  return all.filter((c) => !c.archived && !busy.has(c.id) && ((c.ended && c.id !== onScreen) || waits(c) || c.followUps?.some((t) => t.ready && !t.sent)))
-    .map((c) => c.ended ? c : { ...c, ended: { at: c.updatedAt, kind: waits(c) ? 'needsYou' as const : 'done' as const, workMs: 0 } })
+  return all.filter((c) => !c.archived && !busy.has(c.id) && ((c.ended && c.id !== onScreen) || c.followUps?.some((t) => t.ready && !t.sent)))
+    .map((c) => c.ended ? c : { ...c, ended: { at: c.updatedAt, kind: 'done' as const, workMs: 0 } })
     .sort((a, b) => b.ended!.at - a.ended!.at);
 }
 
