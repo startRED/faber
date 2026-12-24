@@ -81,7 +81,7 @@ import { Catalog, showInCatalog } from './Catalog.tsx';
 import { openFolded, Sidebar, SIDEBAR_SEARCH } from './Sidebar.tsx';
 import { keepRows, neighbour, seedQuotas, withQuota } from './sidebar.ts';
 import { followStops, stopping, stopRun } from './stopping.ts';
-import { archived as archivedPatch, echoed, keptGoing, optimistic, overEcho, settled, withoutConversation, withoutProject } from './optimistic.ts';
+import { archived as archivedPatch, echoed, keptGoing, optimistic, overEcho, settled, projectPaused, withoutConversation, withoutProject } from './optimistic.ts';
 import { ToEnd } from './Floating.tsx';
 import { followTail, readingPoint, readingWindow, restoreReading, savedReading, type Reading } from './reading.ts';
 import { Thread } from './Thread.tsx';
@@ -95,7 +95,7 @@ import { ProjectGoals } from './ProjectGoals.tsx';
 import { ProjectMemory } from './ProjectMemory.tsx';
 import { WhatsNew } from './WhatsNew.tsx';
 import { mac, WindowControls } from './WindowControls.tsx';
-import { keepGoingWarning } from './keep-going.ts';
+import { keepGoingWarning, mayGoTo } from './keep-going.ts';
 import { KeepGoingNote } from './KeepGoingNote.tsx';
 
 // Small per-window conveniences; storage can be missing, and the app works without it.
@@ -1913,6 +1913,24 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     closeSide(false);
     void fresh({ area: 'project', projectId: projects[0].id });
   };
+  const [resuming, setResuming] = createSignal(false);
+  const resumeProject = (id: string) => {
+    if (resuming()) return;
+    setResuming(true);
+    clearErrors();
+    void mutate.run(projectPaused(id, false), () => api.projectPause(id, false)).catch(fail).finally(() => setResuming(false));
+  };
+  /** Above the message box while the project is paused: a message is refused until it goes on, and this is where it goes on. */
+  const pausedLine = () => (
+    <Show when={project()?.paused && project()}>
+      {(p) => (
+        <div class="archived-bar paused-bar" role="status">
+          <span>{t('projects.pausedLine')}</span>
+          <button type="button" class="btn" disabled={resuming()} onClick={() => resumeProject(p().id)}>{t('projects.resume')}</button>
+        </div>
+      )}
+    </Show>
+  );
   const findProjectFolder = (id: string) => attempt(async () => {
     await api.repointProject(id);
     await refresh();
@@ -1990,7 +2008,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const keepGoingWarn = createMemo(() => {
     const c = current();
     if (keepGoing() === undefined || !c) return undefined;
-    return keepGoingWarning(state().usage ?? [], items().find((r) => r.conversationId === c.id));
+    const usage = mayGoTo(state().usage ?? [], c.access?.level ?? defaultMode(), state().projects.find((p) => p.id === c.projectId)?.limits?.requirePublishApproval);
+    return keepGoingWarning(usage, items().find((r) => r.conversationId === c.id));
   });
   const [askKeepGoing, setAskKeepGoing] = createSignal(false);
   createEffect(on(() => current()?.id, () => setAskKeepGoing(false)));
@@ -3060,6 +3079,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                             sending={!!visibleSend()}
                           >
                             {sendPreview()}
+                            {pausedLine()}
                             {composer()}
                             {setupReceipt()}
                           </Welcome>
@@ -3098,7 +3118,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                             onNo={() => setAskKeepGoing(false)}
                           />
                           <Show when={orphan()} fallback={
-                            <Show when={archived() && !busy()} fallback={composer()}>
+                            <Show when={archived() && !busy()} fallback={<>{pausedLine()}{composer()}</>}>
                               <div class="archived-bar" role="status">
                                 <span>{t('archive.line')}</span>
                                 <button type="button" class="btn" onClick={unarchive}>

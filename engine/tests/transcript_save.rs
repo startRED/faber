@@ -1,9 +1,10 @@
 //! A conversation record is written at most every two seconds while helpers work, and at once at every point that needs it.
 //! The pages of a helper's transcript are written as they arrive, so what a crash leaves out of the record is found again.
+//! The reply itself has no such pages: its words and steps are only in the record, which follows them while it runs.
 
 use crate::support::{self, Pipe, next_pipe, pipes};
 use faber_engine::cli::Cli;
-use faber_engine::model::{Area, Permissions, Settings, Vendor};
+use faber_engine::model::{Area, Message, Permissions, Settings, Status, Vendor};
 use faber_engine::router::Choice;
 use faber_engine::{Engine, EngineOptions, SendRequest};
 use serde_json::{Value, json};
@@ -62,6 +63,53 @@ fn send(engine: &Engine, id: Option<String>) -> String {
             choice,
         })
         .unwrap()
+}
+
+fn words(text: &str) -> Value {
+    json!({ "type": "stream_event", "event": { "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": text } } })
+}
+
+/// Starts a turn that says two pieces of a sentence and runs one command to its end, and nothing after it.
+async fn at_work(dir: &support::DataFolder) -> (Engine, Pipe, String) {
+    let (engine, made) = engine(dir);
+    let id = send(&engine, None);
+    let mut pipe = next_pipe(&made).await;
+    for line in [
+        json!({ "type": "system", "subtype": "init", "session_id": "s", "model": "haiku" }),
+        words("I will count "),
+        words("the files."),
+        json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "role": "assistant", "content": [
+            { "type": "tool_use", "id": CALL, "name": "Bash", "input": { "command": "ls" } }] } }),
+        json!({ "type": "user", "parent_tool_use_id": null, "message": { "role": "user", "content": [
+            { "type": "tool_result", "tool_use_id": CALL, "content": "a.txt" }] } }),
+    ] {
+        pipe.say(line).await;
+    }
+    wait(|| {
+        let tool = |m: &Message| m.tools.iter().flatten().any(|t| t.id == CALL && t.ok.is_some());
+        engine.open(&id).is_some_and(|c| c.messages.iter().any(tool))
+    })
+    .await;
+    (engine, pipe, id)
+}
+
+/// The conversations as they are on disk now, in a folder of their own: what a computer that lost power starts from.
+fn power_cut(dir: &support::DataFolder) -> support::DataFolder {
+    let after = support::DataFolder::new();
+    let (from, to) = (dir.path().join("conversations"), after.path().join("conversations"));
+    std::fs::create_dir_all(&to).unwrap();
+    for file in std::fs::read_dir(from).unwrap().map(|f| f.unwrap()).filter(|f| f.file_type().unwrap().is_file()) {
+        std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
+    }
+    after
+}
+
+/// The reply a new start of Faber shows.
+fn reopened(dir: &support::DataFolder, id: &str) -> Message {
+    let (engine, _) = engine(dir);
+    let reply = engine.open(id).unwrap().messages.last().unwrap().clone();
+    engine.shutdown();
+    reply
 }
 
 fn child_line(content: Value) -> Value {
@@ -134,6 +182,25 @@ fn reloaded(dir: &Path, id: &str) -> Option<(u64, usize)> {
     let tools: Vec<_> = saved.messages.iter().flat_map(|m| m.tools.iter().flatten()).collect();
     let pages = tools.iter().find(|t| t.id == CALL)?.transcript.as_ref()?.pages;
     Some((pages, tools.iter().filter(|t| t.parent.as_deref() == Some(CALL)).count()))
+}
+
+#[tokio::test]
+async fn an_answer_in_progress_keeps_its_words_and_steps_when_the_power_goes() {
+    let dir = support::DataFolder::new();
+    let (engine, _pipe, id) = at_work(&dir).await;
+    // No event comes after the step, and nothing closes this Faber: only its own timer can have written it.
+    let _ = tokio::time::timeout(Duration::from_secs(10), async {
+        while !std::fs::read_to_string(record_path(dir.path(), &id)).is_ok_and(|record| record.contains("a.txt")) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    let after = power_cut(&dir);
+    engine.shutdown();
+    let reply = reopened(&after, &id);
+    assert_eq!((reply.text.as_str(), reply.status, reply.closed), ("I will count the files.", Some(Status::Stopped), true));
+    let steps: Vec<_> = reply.tools.iter().flatten().map(|t| (t.id.as_str(), t.ok, t.output.as_deref())).collect();
+    assert_eq!(steps, [(CALL, Some(true), Some("a.txt"))]);
 }
 
 #[tokio::test]

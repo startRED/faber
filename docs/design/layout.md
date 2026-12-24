@@ -166,6 +166,6 @@ with amber text and edge on failure.
 
 When closing interrupts a column's width glide, the exit temporarily fixes its currently painted box in a manual native top layer, with no DOM reparenting. Ongoing parent grid reflow cannot pull the departing real content backwards; cancelling the exit restores ordinary layout without inline geometry.
 
-- The unclean-exit home note includes when the unfinished run was detected and whether a panic was recorded, without its text.
+- The unclean-exit home note says when Faber noticed it, on opening again, and whether it had an internal error, without its text.
 
 The sidebar and running column use the shared state drawings with their existing words; the project working mark has an accessible label.

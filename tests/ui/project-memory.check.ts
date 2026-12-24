@@ -57,7 +57,8 @@ check('project memory: stale file references show plain words without changing t
   const dispose = render(() => createComponent(ProjectMemory, { projectId: 'memory-project' }), root);
   try {
     button(root, 'memory.title').click(); await settle();
-    equal(root.querySelector('.memory-stale')?.textContent, 'File may no longer exist; left out of the start card.');
+    const english = t('memory.stale');
+    equal(root.querySelector('.memory-stale')?.textContent, english);
     equal(root.querySelectorAll('.memory-stale').length, 2, 'person-authored words need no suffix to show the mark');
     equal(root.querySelector('.memory-text')?.textContent, '- Keep `src/gone.rs`');
     button(root, 'memory.edit').click(); await settle();
@@ -72,7 +73,7 @@ check('project memory: stale file references show plain words without changing t
       useLanguage(language);
       button(root, 'memory.refresh').click(); await settle();
       equal(root.querySelector('.memory-stale')?.textContent, t('memory.stale'));
-      ok(t('memory.stale') !== 'File may no longer exist; left out of the start card.');
+      ok(t('memory.stale') !== english);
     }
   } finally { dispose(); root.remove(); api.projectMemory = before; useLanguage('en'); }
 });

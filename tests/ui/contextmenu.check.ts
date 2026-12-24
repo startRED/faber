@@ -567,7 +567,7 @@ check('archive: the pick-up lists leave out an archived conversation', () => {
   deepEqual(pickUp(recent, [], 3).map((c) => c.id), ['b', 'c']);
 });
 
-check('right-click: a project offers a new conversation, its folder and removal, which asks twice', async () => {
+check('right-click: a project offers a new conversation, its folder, a pause and removal, which asks twice', async () => {
   const root = stage();
   setArea('project');
   const calls: string[] = [];
@@ -579,7 +579,7 @@ check('right-click: a project offers a new conversation, its folder and removal,
     const row = root.querySelector('.prow')!;
     equal(rightClick(row), false);
     await settle();
-    deepEqual(labels(), [t('menu.newHere'), t('menu.openFolder'), t('menu.removeProject')]);
+    deepEqual(labels(), [t('menu.newHere'), t('menu.openFolder'), t('set.projects.pause'), t('menu.removeProject')]);
     entry(t('menu.newHere')).click();
     await settle();
     rightClick(row);

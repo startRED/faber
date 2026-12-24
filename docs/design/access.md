@@ -49,6 +49,7 @@ approval card still offers only the modes allowed there.
 Plan approved at the default on a conversation that followed the default before Plan (research's or the person's) lets
 it follow the default again (`access.wasDefault`). Auto's vendors and its router's cached guesses follow the default, so the
 turn's own level (its conversation's, or research's Plan) moves a pick off Antigravity when Antigravity lacks that level;
-with Antigravity the only AI, the turn refuses with `error.access.noAi`. Every level of its own is created with its own
+with Antigravity the only AI, the turn refuses with `error.access.noAi`. Work out of quota moves to
+Antigravity by the conversation's own level alone (`may_run`). Every level of its own is created with its own
 grants token, so an unreadable settings file, which comes back with a fresh token, voids only the grants of the
 conversations that follow the default.

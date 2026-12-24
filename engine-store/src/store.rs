@@ -206,6 +206,8 @@ struct SnapshotWrites {
     written: Mutex<Option<u64>>,
     /// The parts of the conversation on disk (`records`). Held for a whole save, and always taken before `group_move`.
     parts: Mutex<Vec<records::Known>>,
+    /// The size of the main file this session last wrote: what every save writes again (`Store::saved_bytes`).
+    bytes: std::sync::atomic::AtomicU64,
 }
 
 /// A file's length and last change: the same pair means the file was not written since.
@@ -703,7 +705,9 @@ impl Store {
             .filter_map(|path| {
                 let now_stamp = stamp(&path)?;
                 match cache.get(&path) {
-                    Some((kept, index)) if *kept == now_stamp => {
+                    // Faber is writing it: its row comes with the end of that save. Reading it here meanwhile decoded a long
+                    // conversation whole, with every click waiting for it.
+                    Some((kept, index)) if *kept == now_stamp || self.being_saved(&path) => {
                         unreadable.remove(&path);
                         Some(index.row.clone())
                     }
@@ -1150,6 +1154,13 @@ impl Store {
         self.snapshot_writes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(id.to_owned()).or_default().clone()
     }
 
+    /// Whether a save of the conversation in this file is under way. It never waits for it.
+    fn being_saved(&self, path: &Path) -> bool {
+        let Some(id) = path.file_stem().and_then(|id| id.to_str()) else { return false };
+        let writes = self.snapshot_writes.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).cloned();
+        writes.is_some_and(|writes| matches!(writes.parts.try_lock(), Err(std::sync::TryLockError::WouldBlock)))
+    }
+
     /// Reserve a generation before taking a snapshot, using the same sequence as synchronous saves.
     pub fn next_generation(&self, id: &str) -> u64 {
         self.snapshot_lock(id)
@@ -1157,6 +1168,12 @@ impl Store {
             .try_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |n| n.checked_add(1))
             .expect("conversation generation exhausted")
             + 1
+    }
+
+    /// About how many bytes the next save of this conversation writes: the size of the main file the last one wrote, 0 before
+    /// the first. A long conversation's older messages are in parts and are not written again.
+    pub fn saved_bytes(&self, id: &str) -> u64 {
+        self.snapshot_lock(id).bytes.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Writes a snapshot only if no equal or newer generation has been written for this conversation.
@@ -1182,8 +1199,8 @@ impl Store {
         if superseded(&lock.written.lock().unwrap_or_else(std::sync::PoisonError::into_inner)) {
             return Ok(());
         }
-        let index = IndexedSummary::new(conversation);
         // Everything slow happens before the locks that other conversations also take.
+        let (index, words) = (IndexedSummary::new(conversation), crate::search::source(conversation));
         let record = records::prepare(&*self.disk, &self.conversations, conversation, &parts)?;
         let row = &index.row;
         let _move = self.group_move.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1197,10 +1214,12 @@ impl Store {
         {
             self.recover_group_move_locked(&row.id)?;
         }
+        let bytes = record.main.len() as u64;
         self.publish(&row.id, record, &mut parts, patient)?;
+        lock.bytes.store(bytes, std::sync::atomic::Ordering::Relaxed);
         *written = Some(generation);
         self.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.search.saved_metadata(&row.id, row.area, row.project_id.clone(), row.updated_at, row.temporary);
+        self.search.saved_metadata(&row.id, row.area, row.project_id.clone(), row.updated_at, row.temporary, words);
         self.written_summary(self.file(&conversation.id), index);
         // After the row is known: a list asked for meanwhile would read the whole conversation for it.
         records::tidy(&self.conversations, &conversation.id, &parts);
@@ -2151,6 +2170,46 @@ mod tests {
         assert_eq!(reopened.get("ordinary").unwrap(), chat);
         assert_eq!(fs::read(ordinary_file).unwrap(), ordinary_bytes, "listing and reopening never rewrite ordinary conversations");
         assert!(reopened.get("private").unwrap().temporary, "this slice filters without deleting any conversation");
+    }
+
+    #[test]
+    fn a_list_during_a_save_never_reads_the_conversation_being_written() {
+        use std::sync::mpsc::{Receiver, Sender, channel};
+        /// Stops the second save once its file is in place and its row is not known yet.
+        struct Held(std::sync::atomic::AtomicUsize, Sender<()>, Mutex<Receiver<()>>);
+        impl Disk for Held {
+            fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+                RealDisk.write(path, bytes)
+            }
+            fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+                RealDisk.rename(from, to)?;
+                if self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+                    self.1.send(()).unwrap();
+                    self.2.lock().unwrap().recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+                }
+                Ok(())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let ((entered, seen), (release, wait)) = (channel(), channel());
+        let store = Store::with_disk(dir.path(), Arc::new(Held(0.into(), entered, Mutex::new(wait))));
+        let chat = |title: &str| -> Conversation {
+            serde_json::from_value(
+                serde_json::json!({ "id": "chat", "title": title, "area": "chat", "createdAt": 0, "updatedAt": 1, "messages": [] }),
+            )
+            .unwrap()
+        };
+        let title = || store.list().into_iter().map(|row| row.title).collect::<Vec<_>>();
+        store.save_checked(&chat("Before")).unwrap();
+        std::thread::scope(|scope| {
+            let save = scope.spawn(|| store.save_checked(&chat("After, and longer")));
+            seen.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+            let during = title();
+            release.send(()).unwrap();
+            save.join().unwrap().unwrap();
+            assert_eq!(during, ["Before"], "the row it knew, without opening the new file");
+        });
+        assert_eq!(title(), ["After, and longer"]);
     }
 
     #[test]

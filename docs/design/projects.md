@@ -60,9 +60,9 @@ The [request map and its capture comparison](request-map.md) show where the AI c
 
 ### Standing goals
 
-A short line beneath each title explains standing goals, memory and terminal sessions whether the fold is open or closed. Above Memory, one more quiet fold (`ui/ProjectGoals.tsx`) built the same way: a text button, the shared Collapse, one
+A short line beneath each title explains standing goals, memory and terminal sessions whether the fold is open or closed. Above Memory, a quiet fold (`ui/ProjectGoals.tsx`) built the same way: a text button, the shared Collapse, one
 column, read on open and on Refresh, nothing polling. Each goal is a row of the person's words, then one small line: the
-state word (Holding, Checking, Broke and being fixed, Needs you, Paused), when it was last checked and its check as code.
+state word (Still true, Checking, Broke and being fixed, Needs you, Paused), when it was last checked and its check as code.
 Needs you is the only state word set heavier (the ink colour at weight 580, no amber) and carries its reason in plain
 words under the row. A goal that waits for the person or was paused offers Watch again; Remove asks once more with Cancel
 beside it (500 ms and the key released, as in Memory). The form is one field for the words, one list of the confirmed

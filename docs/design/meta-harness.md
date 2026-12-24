@@ -123,10 +123,10 @@ work, and the last progress when available. The engine uses conversation, runnin
 Opening the disclosure adds no request, process, timer, or approval action.
 
 
-
-Settings > Projects > Rules accepts whole directives entered in its editor, one per line. Applying the text patches the
-latest saved limits. Conversation prompts, quoted lines and examples embedded in other text do not configure a project.
-The editor shows the saved limits and can clear them.
+The person sets the rules in Settings ([project controls](project-controls.md)); `set_project_limits` replaces the whole
+record. The `rules` argument of `project_limits` still takes whole directives, one per line, and patches the saved
+limits; no screen uses it. Conversation prompts, quoted lines and examples embedded in other text do not configure a
+project.
 
 A child start or resume under the proposal rule shows its title and brief on the conversation's consent card. Approval
 spends that proposal once and rechecks admission, including pause, concurrency, and pending reviews. A new turn or a

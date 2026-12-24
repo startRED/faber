@@ -2,12 +2,29 @@
 //! entry (`Engine::with`) and the transcript timer write what they changed right after they let go of it. Everything else
 //! that takes the lock by itself, a CLI's event or a timer, leaves a snapshot to a writer behind it (`save_behind`): those
 //! used to write a whole conversation under the lock, up to 9 seconds with every click waiting (2026-12-21).
+//!
+//! A reply is written while it runs (`reply_changed`), so a power cut or a crash keeps the words and steps the
+//! person watched. The transcript timer does it, at a pace that keeps the disk quiet.
 use super::*;
 use crate::store::Fault;
 use std::sync::Condvar;
 
 /// How long a save that nobody waits for may wait for the next one.
 const BEHIND: Duration = Duration::from_millis(100);
+
+/// How long the words of a running reply may wait to be on disk. A step waits only for the next tick of the timer.
+const WORDS_WAIT: Duration = Duration::from_secs(6);
+/// Each save writes the main file again: usually well under 1 MB, up to about 3 MB and the newest messages. Following a
+/// reply may write about this many bytes a second, so a longer file is saved less often: 3 MB every 30 seconds.
+const BYTES_PER_SEC: u64 = 100_000;
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
+
+/// What a running reply just got.
+#[derive(Clone, Copy)]
+pub(super) enum Added {
+    Words,
+    Step,
+}
 
 #[derive(Default)]
 pub(super) struct Saves {
@@ -19,6 +36,9 @@ pub(super) struct Saves {
     pub(super) flights: Arc<Flights>,
     pub(super) pending: Mutex<HashMap<String, u64>>,
     pub(super) completed: Mutex<HashMap<String, (u64, bool)>>,
+    /// When the timer may write a conversation in `dirty_transcripts`; one that is not here goes with the next tick. The
+    /// runtime's clock, as the timer's.
+    pub(super) due: Mutex<HashMap<String, tokio::time::Instant>>,
 }
 
 pub(super) struct Requested {
@@ -134,6 +154,41 @@ impl Drop for Batch {
 }
 
 impl Core {
+    /// The running reply of `id` changed, which only memory knows: the timer writes it soon. A temporary conversation is
+    /// gone after a crash anyway, so its words wait for the end of the turn.
+    pub(super) fn reply_changed(&mut self, id: &str, added: Added) {
+        if self.convs.get(id).is_none_or(|c| c.temporary) {
+            return;
+        }
+        let size = Duration::from_millis(self.store.saved_bytes(id) * 1000 / BYTES_PER_SEC).min(LONGEST_WAIT);
+        self.record_behind(
+            id,
+            match added {
+                Added::Words => size.max(WORDS_WAIT),
+                Added::Step => size,
+            },
+        );
+    }
+
+    /// Memory holds more of `id` than its record: the timer writes it once `wait` has passed, or sooner if it was already
+    /// going to.
+    pub(super) fn record_behind(&mut self, id: &str, wait: Duration) {
+        let due = tokio::time::Instant::now() + wait;
+        self.saves.due.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).and_modify(|at| *at = due.min(*at)).or_insert(due);
+        self.dirty_transcripts.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), self.store.next_generation(id));
+        self.save_soon();
+    }
+
+    /// Whether the timer writes `id` at this tick; what the reply gets after it waits its own time again.
+    pub(super) fn take_due(&self, id: &str) -> bool {
+        let mut due = self.saves.due.lock().unwrap_or_else(|e| e.into_inner());
+        let now = due.get(id).is_none_or(|at| *at <= tokio::time::Instant::now());
+        if now {
+            due.remove(id);
+        }
+        now
+    }
+
     pub(super) fn take_saves(&mut self) -> Batch {
         let pending = self.saves.deferred.take().map(|pending| pending.into_inner().unwrap_or_else(|e| e.into_inner())).unwrap_or_default();
         let mut queue = self.saves.flights.queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -895,6 +950,132 @@ mod tests {
         engine.shutdown();
     }
 
+    /// A conversation whose reply runs, already on disk, and an engine that never starts a CLI.
+    fn at_work(root: &crate::workspace::TestRoot) -> (Engine, String) {
+        let (engine, _) = super::answer::tests::engine(root);
+        let id = super::answer::tests::seed(&engine, Session::from_fn(|_| {}), &[("reply", &[])]);
+        engine.with(|c| c.try_save(&id)).unwrap();
+        (engine, id)
+    }
+
+    /// An event of the CLI, as it comes: under the lock and outside any entry of the engine.
+    fn hear(engine: &Engine, id: &str, event: EngineEvent) {
+        engine.core.lock().unwrap().handle(id, 1, event);
+    }
+
+    fn step(engine: &Engine, id: &str, call: &str) {
+        hear(
+            engine,
+            id,
+            EngineEvent::Tool { id: call.into(), name: "Bash".into(), input: serde_json::json!({ "command": "ls" }), parent: None },
+        );
+    }
+
+    fn on_disk(root: &crate::workspace::TestRoot, id: &str) -> Message {
+        Store::new(root.path()).get(id).unwrap().messages.last().unwrap().clone()
+    }
+
+    /// Lets the paused clock run, and the writes it starts end.
+    async fn after(engine: &Engine, time: Duration) {
+        tokio::time::sleep(time).await;
+        let flights = engine.with(|c| c.saves.flights.clone());
+        tokio::task::spawn_blocking(move || flights.wait()).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_words_of_a_running_reply_are_written_every_few_seconds_and_a_step_at_the_next_tick() {
+        let root = crate::workspace::TestRoot::new();
+        let (engine, id) = at_work(&root);
+        let before = engine.conversation_writes();
+        for _ in 0..4 {
+            hear(&engine, &id, EngineEvent::Text("word ".into()));
+            after(&engine, Duration::from_secs(1)).await;
+        }
+        assert_eq!(engine.conversation_writes(), before, "words alone do not write at every tick");
+        after(&engine, WORDS_WAIT).await;
+        assert_eq!((engine.conversation_writes() - before, on_disk(&root, &id).text.as_str()), (1, "word word word word "));
+        for _ in 0..60 {
+            hear(&engine, &id, EngineEvent::Text("more ".into()));
+            after(&engine, Duration::from_secs(1)).await;
+        }
+        let writes = engine.conversation_writes() - before;
+        assert!((7..=11).contains(&writes), "a minute of words wrote the record {writes} times");
+        after(&engine, WORDS_WAIT * 2).await;
+        let before = engine.conversation_writes();
+        hear(&engine, &id, EngineEvent::Text("then".into()));
+        step(&engine, &id, "call");
+        after(&engine, TRANSCRIPT_SAVE_EVERY * 2).await;
+        let saved = on_disk(&root, &id);
+        assert!(saved.text.ends_with("more then") && saved.tools.is_some_and(|t| t[0].id == "call"), "the step takes the words with it");
+        after(&engine, Duration::from_secs(60)).await;
+        assert_eq!(engine.conversation_writes(), before + 1, "nothing new, nothing written");
+        engine.shutdown();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_running_reply_in_a_long_record_is_written_less_often() {
+        let root = crate::workspace::TestRoot::new();
+        let (engine, id) = at_work(&root);
+        engine.with(|c| {
+            c.convs.get_mut(&id).unwrap().messages.insert(0, Message::new("long".into(), Role::User, "x".repeat(2_000_000), 0));
+            c.try_save(&id).unwrap();
+        });
+        let before = engine.conversation_writes();
+        for n in 0..60 {
+            step(&engine, &id, &format!("call-{n}"));
+            after(&engine, Duration::from_secs(1)).await;
+        }
+        let writes = engine.conversation_writes() - before;
+        assert!((2..=3).contains(&writes), "a minute of steps wrote 2 MB {writes} times");
+        engine.shutdown();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_running_reply_in_a_temporary_chat_is_not_written() {
+        let root = crate::workspace::TestRoot::new();
+        let (engine, id) = at_work(&root);
+        engine.with(|c| c.convs.get_mut(&id).unwrap().temporary = true);
+        let before = engine.conversation_writes();
+        hear(&engine, &id, EngineEvent::Text("private".into()));
+        step(&engine, &id, "call");
+        after(&engine, Duration::from_secs(60)).await;
+        assert_eq!(engine.conversation_writes(), before);
+        engine.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_card_is_written_with_the_reply_so_far_and_never_under_the_lock() {
+        let root = crate::workspace::TestRoot::new();
+        let (engine, id) = at_work(&root);
+        let (entered, release) = slow(&engine, root.path(), false);
+        hear(&engine, &id, EngineEvent::Text("May I?".into()));
+        let ask =
+            EngineEvent::Permission { request_id: "ask".into(), tool: "Write".into(), input: serde_json::json!({ "file_path": "a.txt" }) };
+        let asking = (engine.clone(), id.clone());
+        let (heard, hearing) = channel();
+        std::thread::spawn({
+            let runtime = tokio::runtime::Handle::current();
+            move || {
+                let _inside = runtime.enter();
+                hear(&asking.0, &asking.1, ask);
+                let _ = heard.send(());
+            }
+        });
+        let free = hearing.recv_timeout(Duration::from_secs(10));
+        let writing = entered.recv_timeout(Duration::from_secs(10));
+        // What comes during the write is not lost to it, nor written over by it.
+        hear(&engine, &id, EngineEvent::Text(" Yes.".into()));
+        engine.core.lock().unwrap().turn(&id).unwrap().status = Some(Status::Done);
+        engine.core.lock().unwrap().save(&id);
+        release.send(()).unwrap();
+        assert!(free.is_ok() && writing.is_ok(), "the card shows while the disk is still busy with it");
+        after(&engine, BEHIND).await;
+        let saved = on_disk(&root, &id);
+        engine.shutdown();
+        assert_eq!((saved.text.as_str(), saved.status), ("May I? Yes.", Some(Status::Done)));
+        assert_eq!(saved.permissions.unwrap()[0].request_id, "ask");
+    }
+
     #[tokio::test]
     async fn a_file_reader_flushes_an_explicit_save_without_helper_activity() {
         let root = crate::workspace::TestRoot::new();
@@ -948,6 +1129,92 @@ mod tests {
         engine.shutdown();
         assert!(Store::new(root.path()).get("save-check").is_some());
         assert!(Store::new(root.path()).get("second").is_some());
+    }
+
+    /// Not a check: what following a running reply costs the disk, the processor and the memory, beside the same minute in a
+    /// temporary chat, which is not followed. Message search runs, as in the app. Run with `--ignored --nocapture`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore]
+    async fn measure_a_minute_of_a_running_reply() {
+        let pid = sysinfo::get_current_pid().unwrap();
+        let mut system = sysinfo::System::new();
+        // Processor in ms, MB read, MB of memory in use.
+        let mut used = || {
+            system.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+            let me = system.process(pid).unwrap();
+            (me.accumulated_cpu_time(), me.disk_usage().total_read_bytes / 1_000_000, me.memory() / 1_000_000)
+        };
+        for (mb, followed) in [(0, false), (0, true), (2, true), (98, false), (98, true)] {
+            let root = crate::workspace::TestRoot::new();
+            let (engine, id) = at_work(&root);
+            engine.with(|c| {
+                let conversation = c.convs.get_mut(&id).unwrap();
+                for n in 0..mb * 10 {
+                    let mut old = Message::new(format!("old-{n}"), Role::Assistant, "x".repeat(1000), 0);
+                    old.status = Some(Status::Done);
+                    let tool = |t| ToolUse {
+                        id: format!("old-{n}-{t}"),
+                        name: "Bash".into(),
+                        input: serde_json::json!({ "command": "cargo test" }),
+                        ok: Some(true),
+                        output: Some("x".repeat(1900)),
+                        ..Default::default()
+                    };
+                    old.tools = Some((0..48).map(tool).collect());
+                    conversation.messages.insert(0, old);
+                }
+                c.try_save(&id).unwrap();
+                c.convs.get_mut(&id).unwrap().temporary = !followed;
+            });
+            // The words of what was just saved are read once, before the minute starts.
+            let mut before = used();
+            loop {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                let now = used();
+                let quiet = now.1 == before.1;
+                before = now;
+                if quiet {
+                    break;
+                }
+            }
+            let (writes, started) = (engine.conversation_writes(), std::time::Instant::now());
+            let (mut bytes, mut seen, mut peak) = (0, writes, before.2);
+            // Ten words a second and a step with 2 KB of output every second.
+            for n in 0..600u32 {
+                hear(&engine, &id, EngineEvent::Text("word ".into()));
+                if n % 10 == 0 {
+                    step(&engine, &id, &format!("call-{n}"));
+                    let end = crate::events::ToolResult {
+                        id: format!("call-{n}"),
+                        ok: true,
+                        declined: false,
+                        exit_code: None,
+                        text: "x".repeat(2000),
+                        parts: vec![],
+                    };
+                    hear(&engine, &id, EngineEvent::ToolResult(end));
+                }
+                let now = engine.conversation_writes();
+                bytes += (now - seen) * engine.with(|c| c.store.saved_bytes(&id));
+                seen = now;
+                if n % 3 == 0 {
+                    peak = peak.max(used().2);
+                }
+                tokio::time::sleep((Duration::from_millis(100) * (n + 1)).saturating_sub(started.elapsed())).await;
+            }
+            let after = used();
+            eprintln!(
+                "{mb} MB, followed {followed}: {} writes, {} KB, {} ms of processor, {} MB read, memory {} MB, peak {peak} MB, in {:?}; slow locks {:?}",
+                seen - writes,
+                bytes / 1000,
+                after.0 - before.0,
+                after.1 - before.1,
+                before.2,
+                started.elapsed(),
+                std::fs::read_to_string(root.path().join("engine-slow.log")).unwrap_or_default()
+            );
+            engine.shutdown();
+        }
     }
 
     #[tokio::test]

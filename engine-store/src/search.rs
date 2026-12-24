@@ -4,6 +4,7 @@ use crate::model::{Area, Conversation, Role, Status, Vendor};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -33,6 +34,7 @@ struct Index {
     payload: usize,
 }
 
+#[derive(Clone)]
 struct Document {
     area: Area,
     project_id: Option<String>,
@@ -40,6 +42,8 @@ struct Document {
     words: Box<str>,
     complete: bool,
     revision: u64,
+    /// The `source` of the save these words come from, or are about to. `None`: the next save has them read.
+    source: Option<u64>,
 }
 
 // Search reads saved text and its location without materializing tools, images or other conversation state.
@@ -166,10 +170,23 @@ fn has_prefix(sorted: &str, prefix: &str) -> bool {
     false
 }
 
+/// A reply that still runs has no final answer to find yet.
+fn running(role: Role, status: Option<Status>, finished_at: Option<u64>) -> bool {
+    role == Role::Assistant && status == Some(Status::Streaming) && finished_at.is_none()
+}
+
+/// Stands for all the text a conversation is found by (`visible`): while it stays the same, so do the words. A running reply
+/// is saved every few seconds, and reading a long conversation again each time cost far more than the save itself.
+pub(crate) fn source(c: &Conversation) -> u64 {
+    let mut hash = DefaultHasher::new();
+    for m in c.messages.iter().filter(|m| m.wake.is_none() && !running(m.role, m.status, m.finished_at)) {
+        (m.activity_end, &m.text).hash(&mut hash);
+    }
+    hash.finish()
+}
+
 fn visible(message: &SearchMessage) -> &str {
-    if message.wake.is_some()
-        || (message.role == Role::Assistant && message.status == Some(Status::Streaming) && message.finished_at.is_none())
-    {
+    if message.wake.is_some() || running(message.role, message.status, message.finished_at) {
         return "";
     }
     let start = if message.role == Role::Assistant { message.activity_end.unwrap_or(0) } else { 0 };
@@ -204,6 +221,7 @@ fn document(c: &SearchRecord) -> Document {
         words: distinct.into_iter().collect::<Vec<_>>().join("\n").into_boxed_str(),
         complete,
         revision: 0,
+        source: None,
     }
 }
 
@@ -232,6 +250,7 @@ impl Index {
                     project_id: old.project_id.clone(),
                     updated: old.updated,
                     revision: old.revision,
+                    source: None,
                 }),
             );
         }
@@ -315,11 +334,15 @@ impl Search {
                     .filter(|c| c.id == id && !c.temporary)
                     .map(|c| document(&c));
                 let mut index = search.state.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(mut doc) = doc
-                    && index.documents.get(&id).is_some_and(|d| d.revision == revision)
-                {
-                    doc.revision = revision;
-                    index.insert(id, doc);
+                if let Some(saved) = index.documents.get_mut(&id).filter(|d| d.revision == revision) {
+                    match doc {
+                        // Only the words come from the file: a newer save with the same ones may have told the rest meanwhile.
+                        Some(Document { words, complete, .. }) => {
+                            let doc = Document { words, complete, ..Document::clone(saved) };
+                            index.insert(id, doc);
+                        }
+                        None => Arc::make_mut(saved).source = None,
+                    }
                 }
                 search.wake.notify_all();
             }
@@ -360,10 +383,11 @@ impl Search {
     }
 
     pub fn saved(&self, c: &Conversation) {
-        self.saved_metadata(&c.id, c.area, c.project_id.clone(), c.updated_at, c.temporary);
+        self.saved_metadata(&c.id, c.area, c.project_id.clone(), c.updated_at, c.temporary, source(c));
     }
 
-    pub fn saved_metadata(&self, id: &str, area: Area, project_id: Option<String>, updated: u64, temporary: bool) {
+    /// The words are read again, by the worker, only when `source` changed.
+    pub(crate) fn saved_metadata(&self, id: &str, area: Area, project_id: Option<String>, updated: u64, temporary: bool, source: u64) {
         if temporary {
             self.removed(id);
             return;
@@ -375,13 +399,16 @@ impl Search {
         if !index.ready {
             index.touched.insert(id.to_string());
         }
+        if let Some(known) = index.documents.get_mut(id).filter(|d| d.source == Some(source)) {
+            let known = Arc::make_mut(known);
+            (known.area, known.project_id, known.updated) = (area, project_id, updated);
+            return;
+        }
         index.revision += 1;
         let revision = index.revision;
         // Only metadata crosses the save path. Pending records remain searchable through the file fallback.
-        if let Some(old) = index
-            .documents
-            .insert(id.to_string(), Arc::new(Document { area, project_id, updated, words: "".into(), complete: false, revision }))
-        {
+        let waiting = Document { area, project_id, updated, words: "".into(), complete: false, revision, source: Some(source) };
+        if let Some(old) = index.documents.insert(id.to_string(), Arc::new(waiting)) {
             index.payload -= old.words.len();
         }
         index.pending.insert(id.to_string());
@@ -767,6 +794,60 @@ mod tests {
         drop(index);
         drop(store);
         assert!(search.state.lock().unwrap().stopped, "the worker must stop with its store");
+    }
+
+    /// The index once `done` says the worker did what the test waits for.
+    fn index_when(search: &Search, done: impl Fn(&Index) -> bool) -> std::sync::MutexGuard<'_, Index> {
+        let index = search.state.lock().unwrap();
+        let (index, timeout) = search.wake.wait_timeout_while(index, std::time::Duration::from_secs(10), |index| !done(index)).unwrap();
+        assert!(!timeout.timed_out(), "the worker did not get there");
+        index
+    }
+
+    #[test]
+    fn a_running_reply_is_saved_without_reading_the_conversation_again_and_its_end_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        let search = store.search();
+        let read = |index: &Index| index.documents["work"].complete;
+        let mut c = conversation("work", &["the question"]);
+        let mut reply = Message::new("reply".into(), Role::Assistant, "starting".into(), 1);
+        reply.status = Some(Status::Streaming);
+        c.messages.push(reply);
+        search.start().unwrap().recv().unwrap();
+        store.save(&c);
+        let first = index_when(&search, read).documents["work"].revision;
+        for n in 2..6 {
+            c.messages[1].text.push_str(" halfway");
+            c.updated_at = n;
+            store.save(&c);
+            let index = index_when(&search, read);
+            let doc = &index.documents["work"];
+            assert_eq!((doc.revision, doc.updated), (first, n), "a save of a running reply made the worker read it all again");
+        }
+        let found = |word: &str| search.query(word, Area::Chat).unwrap().hits.len();
+        assert_eq!((found("question"), found("halfway")), (1, 0));
+        // What the person says meanwhile is found, and so is the reply once it ends.
+        c.messages.push(Message::new("2".into(), Role::User, "an interruption".into(), 1));
+        store.save(&c);
+        assert!(index_when(&search, read).documents["work"].words.contains("interruption"));
+        c.messages[1].status = Some(Status::Done);
+        store.save(&c);
+        assert!(index_when(&search, read).documents["work"].words.contains("halfway"));
+        assert_eq!((found("interruption"), found("halfway")), (1, 1));
+    }
+
+    #[test]
+    fn a_conversation_the_worker_could_not_read_is_read_at_the_next_save_though_it_says_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        let search = store.search();
+        let c = conversation("busy", &["needle"]);
+        search.start().unwrap().recv().unwrap();
+        search.saved(&c);
+        drop(index_when(&search, |index| index.documents["busy"].source.is_none()));
+        store.save(&c);
+        assert_eq!(&*index_when(&search, |index| index.documents["busy"].complete).documents["busy"].words, "needle");
     }
 
     #[test]

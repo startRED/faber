@@ -4,7 +4,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
 
 ## Settings
 
-- A search field tops the side navigation. It matches each word of the query against a row's name and line in the screen's language (case and accents ignored) and lists the rows with their section. A result, or Enter for the first, opens its section and focuses the row. The count is announced once, not per key. Escape clears the search, then leaves Settings. Rows come from one registry, `ui/settings-index.ts`, which a check compares with every page; fold contents and per-project rows are not in it.
+- A search field tops the side navigation. It matches each word of the query against a row's name and line in the screen's language (case and accents ignored) and lists the rows with their section. A result, or Enter for the first, opens its section and focuses the row. The count is announced once, not per key. Escape clears the search, then leaves Settings. Rows come from one registry, `ui/settings-index.ts`, which a check compares with every page; fold contents and per-project rows are not in it: one entry, "Your projects", stands for them.
 - About offers Report a problem. Its dialog shows the exact version and environment fields before Open launches the bug form in the external browser; Cancel opens nothing. A recovery notice also offers it with only the newest crash kind, source file and line. No message or path is included and Faber sends nothing.
 
 - Boards 6-20 to 6-25, controls from 7-24: nav 172 to 272 px, 34 px items, a 36 px search box; About ends the list
@@ -103,7 +103,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   commands announced after replacement: their output and Stop still belong to that driver;
   an old thread waiting for that shared server to close does not keep the current idle session alive.
   No new motion or restart prompt.
-- Projects contains only each project's own closed card: checks, separate copies and one switch, "Fix a broken goal by itself" (off by default; its short line always shows the daily limit and today's spending, US$2 a day per project, and its "?" says what runs and when). The goals themselves are on the project's page. Skills and tool servers are managed in the sidebar's [Catalog](catalog.md) tab; the old catalog cards are removed.
+- Projects and Git lists "Your projects"; opening one shows its pause, rules, model and access, goal fixing and checks ([project controls](project-controls.md)). Skills and tool servers are in the sidebar's [Catalog](catalog.md) tab.
   Refreshing a project's saved data retains its open card, unsent check editor and keyboard focus by project identity;
   removing an earlier project cannot transfer those controls to another project. Saved copy preferences still update.
 - Permission choices and their safeguards are described in [permissions.md](permissions.md).

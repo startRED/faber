@@ -474,10 +474,6 @@ fn with_history_intro(history: &[crate::messages::Shared], text: &str, place: &d
         .map(|m| {
             let mut line = crate::handover::transcript(std::slice::from_ref(m));
             line += &attachment_notes(std::slice::from_ref(m), place);
-            match m.images.as_ref().map_or(0, |i| i.len()) {
-                0 => {}
-                n => line += &format!("\n[{n} image(s) sent here are not included]"),
-            }
             line
         })
         .collect::<Vec<_>>()
@@ -485,8 +481,14 @@ fn with_history_intro(history: &[crate::messages::Shared], text: &str, place: &d
     format!("{intro}\n\n{lines}\n\nNow the user says:\n{text}")
 }
 
+/// What came with these messages and is not in their text: where each file is, and how many images are left out.
 pub(super) fn attachment_notes(history: &[crate::messages::Shared], place: &dyn Fn(&str) -> String) -> String {
-    history.iter().flat_map(|m| m.attachments.iter().flatten()).map(|file| format!("\n[attached file: {}]", place(file))).collect()
+    let files: String =
+        history.iter().flat_map(|m| m.attachments.iter().flatten()).map(|file| format!("\n[attached file: {}]", place(file))).collect();
+    match history.iter().flat_map(|m| m.images.iter().flatten()).count() {
+        0 => files,
+        n => format!("{files}\n[{n} image(s) sent here are not included]"),
+    }
 }
 
 /// Where a stored attachment can be opened: the working folder's own `attachments` in Chat, the data folder's in Projects.
@@ -555,9 +557,10 @@ const WARM_MARGIN_MS: u64 = 5_000;
 /// How often the quota ledger is written while readings keep coming.
 const LEDGER_EVERY: f64 = 30.0;
 
-/// How long a conversation may hold helper transcript activity the record does not show yet. Each kept page is already on
-/// disk, so this only bounds how much a crash can leave out of the record; writing a long conversation whole for every
-/// helper step took most of a second under the engine lock (measured 2026-10-29: 102 MB, 280 ms to serialize, 510 ms to write).
+/// How often the timer looks for conversations whose record lacks what memory holds: what a helper did, at each tick, and
+/// what the running reply got, at its own pace (`save.rs`). It bounds how much a crash can leave out of the record. Writing a
+/// long conversation whole for every helper step took most of a second under the engine lock (measured 2026-10-29: 102 MB,
+/// 280 ms to serialize, 510 ms to write).
 const TRANSCRIPT_SAVE_EVERY: Duration = Duration::from_secs(2);
 
 /// The readings the ledger remembers that have not reset yet, so Settings has numbers before the first answer.
@@ -666,8 +669,8 @@ struct Core {
     me: Weak<slow_lock::Timed<Core>>,
     /// Conversations in use, the source of truth while the app runs.
     convs: HashMap<String, Conversation>,
-    /// The conversations whose helper transcript activity is not in their record yet. Any successful save of a conversation,
-    /// or its leaving memory, takes it out; `transcript_timer` says a save is already waiting for them.
+    /// The conversations whose helper activity, or whose running reply, is not in their record yet. Any successful save of a
+    /// conversation, or its leaving memory, takes it out; `transcript_timer` says a save is already waiting for them.
     dirty_transcripts: Mutex<HashMap<String, u64>>,
     /// The conversation `Engine::preload` read, until the entry it was read for takes it.
     preloaded: Option<(Conversation, crate::store::Version)>,
@@ -2494,18 +2497,16 @@ impl Core {
         if let Some(call) = self.tool_of(conv, call) {
             call.transcript = Some(status);
         }
-        self.dirty_transcripts.lock().unwrap_or_else(|e| e.into_inner()).insert(conv.to_string(), self.store.next_generation(conv));
+        self.record_behind(conv, Duration::ZERO);
         if failed {
             // The record must say the history is incomplete; later events of a call that already failed wait like the rest.
             self.save(conv);
-        } else {
-            self.save_soon();
         }
         self.push(conv, Some(&message), false);
     }
 
-    /// Writes the conversations with helper activity the record lacks, once `TRANSCRIPT_SAVE_EVERY` has passed since the first
-    /// of it. One timer at a time, and none while nothing is dirty: it ends after one save and the next event starts another.
+    /// Writes the conversations whose record lacks something and whose time has come, once `TRANSCRIPT_SAVE_EVERY` has passed.
+    /// One timer at a time, and none while nothing is dirty: it goes on until all is written and the next event starts another.
     fn save_soon(&mut self) {
         if self.transcript_timer {
             return;
@@ -2613,11 +2614,14 @@ impl Core {
         }
     }
 
-    /// Writes every conversation that holds helper activity its record lacks. A write that fails leaves it dirty, told like
-    /// any failed save, and the timer tries it again.
+    /// Writes every conversation that holds something its record lacks: the timer, those whose time has come (`take_due`);
+    /// `shutdown`, all. A write that fails leaves it dirty, told like any failed save, and the timer tries it again.
     fn save_dirty(&self, patient: bool) {
         let ids: Vec<_> = self.dirty_transcripts.lock().unwrap_or_else(|e| e.into_inner()).keys().cloned().collect();
         for id in ids {
+            if !self.closing && !self.take_due(&id) {
+                continue;
+            }
             let patient = patient || !self.save_failed.lock().unwrap_or_else(|e| e.into_inner()).contains(&id);
             if !self.defer_save(&id, Some(patient), false) {
                 let _ = self.save_result(&id, patient);
@@ -3036,6 +3040,7 @@ impl Core {
     /// The record of `id` holds every page it counts, or the conversation is gone from memory: nothing waits for the timer.
     pub(super) fn transcript_saved(&self, id: &str) {
         self.dirty_transcripts.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        self.saves.due.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         self.saves.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         self.saves.flights.queue.lock().unwrap_or_else(|e| e.into_inner()).pending.remove(id);
         if let Some(pending) = &self.saves.deferred {
@@ -3043,8 +3048,8 @@ impl Core {
         }
     }
 
-    /// Writes a conversation at once when helper activity is waiting for the timer: for a path that reads its file, or needs
-    /// the person to see a card that survives a crash. Costs nothing when nothing waits.
+    /// Writes a conversation at once, under the lock, when something is waiting for the timer: for a path that reads its file.
+    /// Costs nothing when nothing waits.
     fn flush_transcript(&self, id: &str) -> Result<(), String> {
         let dirty = self.dirty_transcripts.lock().unwrap_or_else(|e| e.into_inner()).contains_key(id);
         let pending = self.saves.pending.lock().unwrap_or_else(|e| e.into_inner()).contains_key(id);
@@ -3095,6 +3100,7 @@ impl Core {
             let mut dirty = self.dirty_transcripts.lock().unwrap_or_else(|e| e.into_inner());
             if dirty.get(id).is_some_and(|changed| *changed <= generation) {
                 dirty.remove(id);
+                self.saves.due.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
             }
             let mut pending = self.saves.pending.lock().unwrap_or_else(|e| e.into_inner());
             if pending.get(id).is_some_and(|changed| *changed <= generation) {
@@ -4025,6 +4031,9 @@ impl Core {
                     delta
                 };
                 self.append_stream_text(conv, &visible);
+                if !visible.is_empty() {
+                    self.reply_changed(conv, save::Added::Words);
+                }
             }
             EngineEvent::Thinking(delta) => {
                 if !delta.is_empty()
@@ -4043,6 +4052,7 @@ impl Core {
                         m.thinking_marks.push(crate::model::ThinkingMark { from: thinking.encode_utf16().count(), at, steps });
                     }
                     thinking.push_str(&delta);
+                    self.reply_changed(conv, save::Added::Words);
                 }
             }
             EngineEvent::Tool { id, name, input, parent } => {
@@ -4109,6 +4119,7 @@ impl Core {
                 {
                     self.keep_child_event(conv, &parent, crate::transcript::TranscriptKind::Tool, Some(&id), "");
                 }
+                self.reply_changed(conv, save::Added::Step);
             }
             // A subagent's own words go where its steps go (this turn's message, and nothing once the turn is done), onto its call,
             // after the steps it has run so far. A call from an earlier turn keeps none: its later steps are not shown with it either.
@@ -4209,6 +4220,7 @@ impl Core {
                 self.settle_facts(conv, &id);
                 self.watch_ended(conv, &id);
                 self.pr_seen(conv, &id, &text);
+                self.reply_changed(conv, save::Added::Step);
                 self.hand_over_at_step(conv);
             }
             EngineEvent::App { id, server, tool, uri, result } => {
@@ -4391,7 +4403,8 @@ impl Core {
                 if let Some(m) = self.turn(conv) {
                     m.permissions.get_or_insert_default().push(Permission { request_id, tool, input, asked_at: Some(now()), epoch });
                 }
-                let _ = self.flush_transcript(conv);
+                // Away from the lock: the reply's words and steps up to the card, which may wait for the person for hours.
+                self.save(conv);
                 self.weigh(conv);
                 return self.push(conv, turn_id.as_deref(), true);
             }

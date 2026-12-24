@@ -6,7 +6,7 @@ How Faber tells the person that a tool update stopped part of Faber from reachin
 
 ## What the person sees
 
-- One calm line per broken part, on that tool's card in Settings > Accounts and limits, under its name, where the AI's
+- One calm line per broken part, on that tool's card in Settings > AI and models, under its name, where the AI's
   state already is (C001: never error styling, no new screen, no new setting). It says what stopped working with which
   tool since its last update, and that the rest works: "Since its last update, Claude no longer loads Faber's guide.
   Faber now gives it another way; everything else works."

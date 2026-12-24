@@ -182,8 +182,8 @@ phase.
 
 A project agent can hand reading, building or review to a helper, and is told to give it building and review. With quota factors in the price, reading gets a low-cost model that clears the reading bar and building the project work bar, preferring one no stronger than the lead (an open piece gets the hard bar, as in Auto, not in economy). Review uses the other connected AI when possible. Economy lowers the build bar one level and the review bar. Helpers use the one AI when only one is connected. The agent's own CLI subagents get the same reading and building picks on its AI (`helper::subagents`); a model named on the call wins. Reply token totals include the helpers' cached input and cache writes.
 
-These rules hold today. When work changes vendor, the conversation carries its earlier messages or their summary
-(`engine-core/src/handover.rs`), and a helper gets a brief. The silence cutoff protects commands, other tools, helper
+These rules hold today. Work out of quota [moves to any AI with room](../design/keep-going.md#out-of-quota), with
+its earlier messages or their summary; a helper gets a brief. The silence cutoff protects commands, other tools, helper
 processes and quick questions. A project plan gives an estimate. Past 150% of it, Faber warns once and switches to economy
 until `wrap_up` reports done (`engine/src/engine/plan.rs`, `engine-drivers/src/progress.rs`). The running total covers turns,
 helpers and quick questions in the conversation and those it started. Unpriced work counts as zero and a rewind restores

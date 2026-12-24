@@ -89,6 +89,17 @@ pub fn plan(history: &[crate::messages::Shared]) -> Plan {
     Plan::Summarise(format!("{first}\n\n[...]\n\n{tail}"))
 }
 
+/// A history too long to go whole when no AI can summarise it: how it began and its newest messages, within `FULL_LIMIT`.
+pub fn recent(history: &[crate::messages::Shared]) -> String {
+    let first = history.first().map(|m| transcript(std::slice::from_ref(m))).unwrap_or_default();
+    let all = transcript(history);
+    let gap = "\n\n[Earlier messages are left out here: the conversation is too long.]\n\n";
+    let first = cut(&first, FULL_LIMIT / 6);
+    let room = FULL_LIMIT - first.chars().count() - gap.len();
+    let tail: String = all.chars().skip(all.chars().count().saturating_sub(room)).collect();
+    format!("{first}{gap}{tail}")
+}
+
 pub fn with_full(history: &str, text: &str, done: &Partial) -> String {
     with(&format!("Earlier in this conversation, with another assistant:\n\n{history}"), text, done)
 }

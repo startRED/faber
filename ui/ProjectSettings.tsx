@@ -1,5 +1,6 @@
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from 'solid-js';
-import { accessChoices, api, type Choice, errorText, type GoalsView, type PermissionMode, type Project, type ProofView } from './api.ts';
+import { accessChoices, api, type Choice, errorText, type GoalsView, type PermissionMode, type Project, type ProjectLimits, type ProofView } from './api.ts';
+import { inOrder } from './appearance.ts';
 import { Collapse, Opt, PickMenu, Toggle } from './controls.tsx';
 import { ModelMenu } from './ModelMenu.tsx';
 import { availableChoice, type Option } from './models.ts';
@@ -8,8 +9,8 @@ import { fromEngine, money, t } from './i18n.ts';
 import { animateList } from './motion.ts';
 import { keep, kept, release, useDraft } from './unsent.ts';
 
-// Settings, Projects: whether each project's conversations work in separate copies, and the checks Faber runs on their
-// work. The project screen itself shows none of it.
+// Settings, Projects: whether each project's conversations work in separate copies and, inside each project, its pause, its
+// rules, its own model and access and the checks Faber runs on its work. The project screen itself shows none of it.
 
 /** How many checks a project has and where they were read from, in one short line. */
 export const proofCount = (p: ProofView) =>
@@ -62,8 +63,10 @@ export function ProjectsSection(props: { projects: Project[]; review?: JSX.Eleme
         </div>
       </section>
       {props.review}
-      <section class="st-group" aria-labelledby="set-checks-title">
-        <h3 class="st-title" id="set-checks-title">{t('set.group.projectChecks')}</h3>
+      {/* The whole list is one row of the Settings search: what a project holds is behind its Open. */}
+      <section class="st-group" data-opt="set-projects" aria-labelledby="set-projects-title">
+        <h3 class="st-title" id="set-projects-title">{t('set.group.yourProjects')}</h3>
+        <p class="st-hint">{t('set.projects.listHint')}</p>
         <div class="psets" ref={animateList}>
           <div class="pset-cols" aria-hidden="true">
             <span>{t('set.projects.colFolder')}</span>
@@ -111,7 +114,7 @@ function CopyRow(props: { project: Project }) {
   );
 }
 
-/** One project as a row of the table: its folder, the first of its checks and Edit, which opens the rest. It reads its checks
+/** One project as a row of the table: its folder, whether it is paused, the first of its checks and Open, which shows the rest. It reads its checks
  * when the page opens (one small file read per project). */
 function Entry(props: { project: Project; starts?: Starts }) {
   const [open, setOpen] = createSignal(false);
@@ -126,6 +129,7 @@ function Entry(props: { project: Project; starts?: Starts }) {
         <span class="pset-who">
           <Icon name="folder" small />
           <span class="t" title={props.project.path}>{props.project.name}</span>
+          <Show when={props.project.paused}><span class="paused-tag">{t('projects.paused')}</span></Show>
         </span>
         <span class="s">
           <Show when={first()} fallback={proof() ? t('set.projects.noneYet') : ''}>
@@ -133,7 +137,7 @@ function Entry(props: { project: Project; starts?: Starts }) {
             <Show when={(proof()?.commands.length ?? 0) > 1}> +{(proof()?.commands.length ?? 1) - 1}</Show>
           </Show>
         </span>
-        <span class="btn" aria-hidden="true">{t('projects.proof.edit')}</span>
+        <span class="btn" aria-hidden="true">{t(open() ? 'set.projects.close' : 'set.projects.open')}</span>
       </button>
       <Collapse open={open()}>
         <Body project={props.project} starts={props.starts} onProof={setProof} />
@@ -285,8 +289,6 @@ function Body(props: { project: Project; starts?: Starts; onProof: (p: ProofView
       <Show when={error()}>
         <p class="note err" role="alert">{fromEngine(error())}</p>
       </Show>
-      <ProjectRules project={props.project} />
-      <Show when={props.starts}>{(starts) => <StartRows project={props.project} starts={starts()} />}</Show>
       <Toggle
         id={row('pause')}
         label={t('set.projects.pause')}
@@ -295,6 +297,8 @@ function Body(props: { project: Project; starts?: Starts; onProof: (p: ProofView
         disabled={busy()}
         onChange={togglePause}
       />
+      <RuleRows project={props.project} />
+      <Show when={props.starts}>{(starts) => <StartRows project={props.project} starts={starts()} />}</Show>
       <Toggle
         id={row('goals')}
         label={t('set.projects.goals')}
@@ -369,55 +373,46 @@ function Body(props: { project: Project; starts?: Starts; onProof: (p: ProofView
   );
 }
 
-function ProjectRules(props: { project: Project }) {
-  const [rules, setRules] = createSignal('');
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string>();
-  const [saved, setSaved] = createSignal(false);
-  const [limits, setLimits] = createSignal(props.project.limits ?? {});
+// What the engine accepts (engine-core/src/project_guard.rs): a higher number would be cut to these.
+const MAX_CONCURRENT = 16;
+const MAX_REVIEWS = 20;
+
+/** The project's rules, each a row of its own. The engine replaces the whole record, so a save carries every rule; saves go one
+ * at a time, each built from what the one before stored, so two quick changes both stay. */
+function RuleRows(props: { project: Project }) {
+  const [limits, setLimits] = createSignal<ProjectLimits>(props.project.limits ?? {});
   createEffect(() => setLimits(props.project.limits ?? {}));
-  const save = async (clear = false) => {
-    if (busy()) return;
-    setBusy(true);
+  const [error, setError] = createSignal<string>();
+  const inTurn = inOrder();
+  const save = (change: ProjectLimits) => inTurn(async () => {
     setError(undefined);
-    setSaved(false);
     try {
-      const updated = await api.projectLimits(props.project.id, clear ? {} : rules().trim());
-      setLimits(updated.limits ?? {});
-      setRules('');
-      setSaved(true);
+      // A rule that is off leaves the record.
+      const next = Object.fromEntries(Object.entries({ ...limits(), ...change }).filter(([, on]) => on)) as ProjectLimits;
+      setLimits((await api.projectLimits(props.project.id, next)).limits ?? {});
+      return true;
     } catch (err) {
       setError(errorText(err));
-    } finally {
-      setBusy(false);
+      return false;
     }
-  };
-  const id = () => `pset-${props.project.id}-rules`;
+  });
+  const row = (name: string) => `pset-${props.project.id}-${name}`;
+  const upTo = (max: number) => [['0', t('set.projects.noLimit'), ''], ...Array.from({ length: max }, (_, i) => [`${i + 1}`, `${i + 1}`, ''])] as [string, string, string][];
   return (
-    <More label={t('set.projects.rules')}>
-      <div class="st-extra">
-        <label for={id()}>{t('set.projects.rulesInput')}</label>
-        <p class="hint" id={`${id()}-hint`} style={{ 'white-space': 'pre-line' }}>{t('set.projects.rulesHint')}</p>
-        <textarea id={id()} aria-describedby={`${id()}-hint`} class="field proof-draft" rows={3} disabled={busy()}
-          value={rules()} onInput={(e) => { setRules(e.currentTarget.value); setSaved(false); }} />
-        <ul class="proof-list">
-          <Show when={limits().maxConcurrent}>{(n) => <li>{t('set.projects.rulesConcurrent', { n: n() })}</li>}</Show>
-          <Show when={limits().maxPendingReviews}>{(n) => <li>{t('set.projects.rulesReviews', { n: n() })}</li>}</Show>
-          <Show when={limits().proposeBeforeStart}><li>{t('set.projects.rulesProposal')}</li></Show>
-          <Show when={limits().requirePublishApproval}><li>{t('set.projects.rulesPublish')}</li></Show>
-        </ul>
-        <p class="hint">{t('set.projects.rulesCoverage')}</p>
-        <span class="pset-acts">
-          <button type="button" class="btn primary" disabled={busy() || !rules().trim()} onClick={() => void save()}>
-            {t('set.projects.rulesApply')}
-          </button>
-          <Show when={Object.keys(limits()).length}>
-            <button type="button" class="btn" disabled={busy()} onClick={() => void save(true)}>{t('set.projects.rulesClear')}</button>
-          </Show>
-        </span>
-        <Show when={saved()}><p class="hint" role="status">{t('set.projects.rulesSaved')}</p></Show>
-        <Show when={error()}><p class="note err" role="alert">{fromEngine(error())}</p></Show>
-      </div>
-    </More>
+    <>
+      <Toggle id={row('propose')} label={t('set.projects.rulesProposal')} hint={t('set.projects.rulesProposalHint')}
+        checked={limits().proposeBeforeStart === true} onChange={(on) => save({ proposeBeforeStart: on })} />
+      <Toggle id={row('publish')} label={t('set.projects.rulesPublish')} hint={t('set.projects.rulesPublishHint')} more={t('set.projects.rulesCoverage')}
+        checked={limits().requirePublishApproval === true} onChange={(on) => save({ requirePublishApproval: on })} />
+      <Opt id={row('concurrent')} label={t('set.projects.rulesConcurrent')} hint={t('set.projects.rulesConcurrentHint')}>
+        <PickMenu id={`${row('concurrent')}-pick`} label={t('set.projects.rulesConcurrent')} value={`${limits().maxConcurrent ?? 0}`}
+          options={upTo(MAX_CONCURRENT)} onPick={(n) => save({ maxConcurrent: Number(n) })} />
+      </Opt>
+      <Opt id={row('reviews')} label={t('set.projects.rulesReviews')} hint={t('set.projects.rulesReviewsHint')}>
+        <PickMenu id={`${row('reviews')}-pick`} label={t('set.projects.rulesReviews')} value={`${limits().maxPendingReviews ?? 0}`}
+          options={upTo(MAX_REVIEWS)} onPick={(n) => save({ maxPendingReviews: Number(n) })} />
+      </Opt>
+      <Show when={error()}><p class="note err" role="alert">{fromEngine(error())}</p></Show>
+    </>
   );
 }

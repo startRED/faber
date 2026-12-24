@@ -50,22 +50,22 @@ Engine (Rust crates inside the app)
   process or a large DOM alive needs a reason and a measurement. Measured on 2026-10-10 as Task Manager counts it
   (private working set): 89 MB idle, 114 MB with a thousand-message conversation open (only the last 40 messages are
   drawn, more on scrolling up), 4 MB closed to the tray (the screen is freed; the engine keeps running and the window
-  comes back where it was). For comparison, the Claude desktop app used 2.5 GB that day. A streaming reply reaches the
-  screen up to 30 times a second, so an update carries only the steps that changed since the last one
-  (`host/src/feed.rs`): sent whole, a long agent reply (thousands of steps, 11 MB) was parsed by the webview at each
-  update, and on 2026-10-22 the window grew to 8.3 GB after a few hours of such replies. The engine keeps in memory
-  only the conversation on screen and the ones something is still working on (`engine/src/engine/evict.rs`, R461),
-  checked again every five minutes. Every conversation used to
-  stay until Faber closed: 707 MB in the engine after three hours (2026-10-27). The sidebar's list reads only the files
-  that changed since it last read them (`Store::list`), instead of decoding all of them (202 MB) twice a turn. The
-  screen check `long session` opens twelve big conversations in turn and fails if the app keeps them.
+  comes back where it was). A streaming reply reaches the screen up to 30 times a second, so an update carries only the
+  steps that changed since the last one (`host/src/feed.rs`): sent whole, long agent replies (11 MB) once grew the
+  window to 8.3 GB in a few hours. The engine keeps in memory only the conversation on screen and the ones something is
+  still working on (`engine/src/engine/evict.rs`, R461), checked again every five minutes. The
+  sidebar's list reads only the files that changed since it last read them (`Store::list`). The screen check
+  `long session` opens twelve big conversations in turn and fails if the app keeps them.
 - **One lock, and nothing heavy under it.** Every click, CLI event and timer takes the engine's lock, so whatever holds
   it freezes the screen. A conversation's messages are shared pointers (`engine-core/src/messages.rs`): a snapshot
   copies pointers and a change copies one message. Reading, writing and preparing a conversation for the screen happen
   on a snapshot, after the lock is released (`Engine::preload`, `engine/src/engine/save.rs`). Saves made close together
   become one, about 100 ms later, and a save writes only the part of a long conversation that changed
-  (`engine-store/src/records.rs`). A wait or a hold of 200 ms or more is written to `engine-slow.log`. Before
-  (2026-12-21), each event of a 101 MB conversation wrote the whole file with the lock held.
+  (`engine-store/src/records.rs`). A wait or a hold of 200 ms or more is written to `engine-slow.log`.
+- **A running reply is on disk too.** Its words are written about every 6 seconds and each step within about 2, less often
+  as the main file grows (3 MB: every 30 seconds), so a power cut keeps what the person watched (`Core::reply_changed`).
+  Neither the sidebar list nor message search reads the conversation again for these saves (`source` in
+  `engine-store/src/search.rs`).
 - **CLIs that cost almost nothing while idle.** A Claude Code process takes about 120 MB just waiting (more in long
   sessions, and each session starts its own copies of the user's MCP servers), and it has no way to serve two
   conversations. So Faber never starts it when the window opens (a Chat
@@ -124,8 +124,8 @@ Engine (Rust crates inside the app)
   ([spec](../history/superpowers/specs/2026-10-24-cli-tools-live-manifest.md)).
 - **Catalog tools** never update on their own. The Catalog's **Check for updates** offers only versions pinned by
   Faber, and replacing an item shows the current and the new version and keeps one previous copy
-  ([catalog updates](../design/catalog-updates.md)). Planned, not built yet: suggesting an update at a good moment and
-  showing what changed inside it.
+  ([catalog updates](../design/catalog-updates.md)). Planned, not built yet: suggesting an update at a good moment,
+  showing what changed inside it and holding the new version in quarantine before it replaces the old.
 
 [Installed update verification](../dev/update-proof.md) tracks the transition from the previous shell
 and the packaged Windows update cases.
@@ -174,8 +174,7 @@ A Codex role is a Faber-written file holding only instructions (Codex documents 
 byte for byte at launch; Codex reads it again when a subagent spawns, so a rewrite after the thread started by something
 with write access to the shared kit folder is the same integrity limit as for skills Codex reads lazily.
 The implementation is `engine-projects/src/tools/plugins.rs` and `engine-projects/src/tools/plugin_delivery.rs`; local-fixture lifecycle
-and delivery checks are `engine/tests/plugins.rs` and `tests/ui/plugins.check.ts`. No extra process or idle work is added;
-native full-app memory and processor measurements remain the lead's validation.
+and delivery checks are `engine/tests/plugins.rs` and `tests/ui/plugins.check.ts`. No extra process or idle work is added.
 
 - **Faber's catalog is a pinned list.** Each item has one source commit, a digest and a license, shown on screen, and
   nothing ships in the installer: an item downloads from its original source when it is installed. The digest is
@@ -199,11 +198,8 @@ native full-app memory and processor measurements remain the lead's validation.
   also hold [its own skills](../design/project-skills.md): one that came with the folder stays off until you turn it on.
   - Planned, not built yet: adding a GitHub link, a folder, a package or a plugin marketplace, pointing Faber at other
     catalogs (a team's or a friend's), and a security scan that warns about what you add.
-- Catalog items never update on their own.
-  - Planned, not built yet: showing the difference and holding a new version in quarantine before it replaces the old.
 - Proposal, not built (R148): a weekly scout also looks for new practices on coherence, review and harness
-  quality, judges each against the project's rules, and asks the owner a yes or no before any becomes a rule. It then
-  replaces the owner's own weekly scout that does this for Faber today.
+  quality, judges each against the project's rules, and asks the owner a yes or no before any becomes a rule.
 - Planned, not built yet: a public repository that publishes signed static files (no backend): the catalog, a nightly
   compatibility matrix built from recorded sessions against the newest CLI versions (users only move to green
   versions), a per-provider policy switch, and declarative driver descriptors so a CLI format change can be fixed

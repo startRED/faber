@@ -41,6 +41,7 @@ export const withoutConversation = (id: string): Patch => (s) => ({ ...s, conver
 export const withoutProject = (id: string): Patch => (s) => ({
   ...s, projects: s.projects.filter((p) => p.id !== id), conversations: s.conversations.filter((c) => c.projectId !== id),
 });
+export const projectPaused = (id: string, on: boolean): Patch => (s) => ({ ...s, projects: s.projects.map((p) => p.id === id ? { ...p, paused: on } : p) });
 const groups = (change: (list: ChatGroup[]) => ChatGroup[]): Patch => (s) => ({ ...s, groups: change(s.groups ?? []) });
 export const movedToGroup = (id: string, groupId?: string) => groups((list) => list.map((g) => {
   const rest = g.conversationIds.filter((c) => c !== id);

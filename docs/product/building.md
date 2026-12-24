@@ -81,7 +81,7 @@ models during a running task. Checks: `helper::mixing_tests`, the engine helper 
 - A stuck attempt is dropped while what it produced stays. The lead tries another path (another approach, a stronger
   model or one from the other vendor, a clean session) and only then asks the user about that one point, while the rest
   goes on.
-- When a quota runs out, the work moves to the other subscription, or waits and resumes by itself at the renewal.
+- When a quota runs out, the work moves to another subscription with room, or waits and resumes by itself at the renewal.
 
 **Decision list.** Every project keeps a decision list with authors. The AI's decisions show as "not reviewed".
 The list is `.faber/decisions.md`: each entry ends with a short mark, `[by AI]` or `[by person]`, so the file reads
