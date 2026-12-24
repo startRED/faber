@@ -1,0 +1,29 @@
+name: check-draft
+on:
+  push:
+    branches: ["check/mar-proof-2.0.1-preview.2-241804"]
+jobs:
+  draft:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    permissions:
+      # GitHub only lists drafts for callers with release write access.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v2.0.1-preview.2 --pattern 'Faber_2.0.1-preview.2_x64-setup.exe' --output "$RUNNER_TEMP/setup.exe"
+      - run: node scripts/draft.mjs
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: window
+          path: ${{ runner.temp }}/window.png
+          if-no-files-found: warn
