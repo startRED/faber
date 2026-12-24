@@ -88,6 +88,12 @@ export function Terminal(props: {
       setClosing(false);
     }
   };
+  // Nothing ran and no shell is on screen: the panel says what it is for, and its one button is there and not in the list.
+  const blank = () => picked() !== 'shell' && !shown();
+  const Opener = () => <>
+    <Show when={picked() !== 'shell' && failure()}><p class="bad" role="alert">{failure()}</p></Show>
+    <button type="button" class="btn term-open" classList={{ primary: blank() }} disabled={closing()} onClick={() => (open() ? setPicked('shell') : openShell())}><Icon name="terminal" small /> {t('terminal.openShell', { shell: label() })}</button>
+  </>;
   return (
     <div class="rc-body terminal-view">
       <h2 id="running-title" class="sr-only">{t('terminal.title')}</h2>
@@ -108,10 +114,8 @@ export function Terminal(props: {
             )}</For>
           </ul>
         </Show>
-        <p class="term-label term-label-gap">{t('terminal.interactive')}</p>
-        <Show when={open()} fallback={
-          <button type="button" class="btn term-open" onClick={openShell}><Icon name="terminal" small /> {t('terminal.openShell', { shell: label() })}</button>
-        }>
+        <Show when={open() || !blank()}><p class="term-label term-label-gap">{t('terminal.interactive')}</p></Show>
+        <Show when={open()} fallback={<Show when={!blank()}><Opener /></Show>}>
           <button type="button" class="term-run" classList={{ on: picked() === 'shell' }} aria-current={picked() === 'shell' ? 'true' : undefined}
             aria-label={`${label()}, ${t('terminal.state.running')}`} onClick={() => setPicked('shell')}>
             <span class="term-mark" data-state="running" aria-hidden="true"><i /></span>
@@ -120,7 +124,15 @@ export function Terminal(props: {
         </Show>
       </nav>
       <Show when={picked() === 'shell'} fallback={
-        <section class="term-detail" aria-labelledby="term-detail-name">
+        <section class="term-detail" aria-labelledby={shown() ? 'term-detail-name' : undefined}>
+          {/* The runs come with the first reading of the server: the empty panel waits for it, so it never flashes before them. */}
+          <Show when={blank() && server()}>
+            <div class="term-blank">
+              <Icon name="terminal" />
+              <p>{t('terminal.empty')}</p>
+              <Opener />
+            </div>
+          </Show>
           <Show when={shown()}>{(row) => <>
             <header class="term-head">
               <div class="term-head-text">

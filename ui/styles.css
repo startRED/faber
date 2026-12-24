@@ -543,7 +543,8 @@ details.side-brief .you { margin: 0 12px 12px; }
 .pr-merge > .btn { justify-self: start; }
 .pr-confirm { display: grid; gap: 8px; }
 .pr-confirm p { margin: 0; }
-.term-open { width: 100%; justify-content: flex-start; }
+.term-list .term-open { width: 100%; justify-content: flex-start; }
+.term-list > .bad { margin: 0; padding: 4px 10px; font-size: var(--fs-sm); }
 .term-dot { display: inline-block; width: 6px; height: 6px; margin-left: 4px; border-radius: var(--r-pill); background: var(--accent); }
 .term-shell { gap: 8px; }
 /* The emulator fills the column; its own sheet (`@xterm/xterm/css/xterm.css`) loads with it. The colours come from the look's tokens. */
@@ -1017,9 +1018,12 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 .site-view { flex: 1; min-height: 0; border-radius: var(--r-sm); background: var(--s3); box-shadow: inset 0 0 0 1px var(--line-2); overflow: hidden; }
 /* No page yet: the box stays where the page will be, calm, with what it is for in its middle. */
 .site-view.blank { display: grid; place-items: center; background: none; box-shadow: inset 0 0 0 1px var(--line); }
-.site-empty { display: grid; justify-items: center; gap: 10px; max-width: 280px; padding: 24px; color: var(--ink-3); font-size: var(--fs-sm); text-align: center; text-wrap: balance; }
-.site-empty svg.i { width: 22px; height: 22px; color: var(--ink-2); }
-.site-empty p { margin: 0; }
+:is(.site-empty, .term-blank) { display: grid; justify-items: center; gap: 10px; max-width: 280px; padding: 24px; color: var(--ink-3); font-size: var(--fs-sm); text-align: center; text-wrap: balance; }
+:is(.site-empty, .term-blank) > svg.i { width: 22px; height: 22px; color: var(--ink-2); }
+:is(.site-empty, .term-blank) p { margin: 0; }
+.term-blank { grid-row: 1 / -1; place-self: center; min-width: 0; }
+:is(.term-blank, .term-list) > .bad { color: var(--ink); overflow-wrap: anywhere; }
+.term-blank > .btn { margin-top: 6px; }
 /* Bringing sign-ins from Firefox: the rewind dialog's surface, a short list of sites with the sensitive ones marked. */
 .cookies { width: min(520px, calc(100vw - 32px)); }
 .cookies-from { display: grid; gap: 6px; }
@@ -1350,9 +1354,6 @@ select.pill option { background: var(--s2); color: var(--ink); }
 .dock > .composer .attach-row { gap: 8px 12px; padding: 3px 0 6px; }
 .dock > .composer .attach-row .thumb { height: 40px; }
 .dock > .composer .attach-row .thumb-text { display: flex; align-items: baseline; gap: 6px; }
-@media (min-width: 1600px) {
-  .dock > .composer .cbar :is(.chip, .send) { font-size: var(--fs-read); }
-}
 @media (max-height: 540px) {
   .dock > .composer { --composer-pad-y: 2px; margin-block: 3px 6px; }
   .dock > .composer textarea { height: 26px; min-height: 26px; padding-block: 2px; line-height: 1.35; }
@@ -1544,6 +1545,7 @@ select.pill option { background: var(--s2); color: var(--ink); }
 .blocked-hosts li { justify-content: space-between; }
 .blocked-hosts li span { min-width: 0; overflow-wrap: anywhere; }
 .blocked-hosts .btn { flex: none; }
+.blocked-hosts .btn:is(:hover, :focus-visible):not(:disabled) { color: var(--danger); }
 .out-of-reach-empty { margin: 0; }
 .st-note { padding: 12px 16px 0; }
 .st-val { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink-2); }
@@ -1658,7 +1660,7 @@ textarea.field { height: auto; max-width: none; padding: 8px 10px; resize: verti
 .lt.amber { color: var(--amber-ink); background: var(--amber-soft); box-shadow: inset 0 0 0 1px var(--amber-line); }
 .filerow { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 /* Appearance: the controls beside the preview, and the two actions in a bar that stays in view. */
-.ap-main { grid-column: 1; grid-row: 2; display: grid; gap: 22px; align-content: start; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 18px 28px 28px; }
+.ap-main { grid-column: 1; grid-row: 2 / span 2; display: grid; gap: 22px; align-content: start; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 18px 28px 28px; }
 .ap-main > * { max-width: var(--st-w); }
 .st-ctl .contrast { min-width: 330px; }
 .s-prev { grid-column: 2; grid-row: 1 / span 2; display: grid; gap: 14px; align-content: start; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 24px 28px 20px; border-left: 1px solid var(--line); }
@@ -2062,7 +2064,6 @@ html.away-win :is(.amb, .amb *) { animation-play-state: paused !important; }
 .env-tray .hint { flex-basis: 100%; }
 .empty:has(.recents) { padding-top: 4vh; gap: 12px; }
 
-.projects-stage.home > .welcome-grid { max-width: 640px; }
 /* The project's folder is one quiet line under Curioso's ledge: the sidebar and the crumb already name the project, so the
    header never says it a third time. */
 .welcome-grid .p-meta { font-size: var(--fs-sm); color: var(--ink-3); }
@@ -2961,7 +2962,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .list > section > .group-h > svg { width: 13px; height: 13px; flex: none; }
 .side-scroll .crow > .item { height: 32px; min-height: 32px; padding: 0 10px 0 8px; gap: 8px; border-radius: 8px; font-size: var(--fs-body); font-weight: 400; color: var(--ink-2); }
 .side-scroll .crow > .item:hover { background: var(--s2); color: var(--ink); }
-.side-scroll .crow > .item[aria-current='true'] { background: var(--s2); color: var(--ink); }
+.side-scroll .crow > .item[aria-current='true'] { background: var(--s3); color: var(--ink); font-weight: 500; }
 .list > section.dim .crow > .item { color: var(--ink-3); }
 .side-scroll :is(.crow, .prow):is(:hover, :focus-within) > .item { padding-right: 56px; }
 .side-scroll .crow > .item.needs-you, .foot-status.needs-you { color: var(--amber-ink); }
@@ -3011,9 +3012,14 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 /* The homes: one column in the stage (Dark Room mounts no light, hole or dust on them; the other looks keep theirs). The
    title sits where the board's block (title, composer and five rows: 420 px) is centred in the stage (50vh less the bar,
    the margins, the 64 px foot and half of 420), and stays there however many rows come under the composer. */
-.thread.welcome:has(.welcome-grid) { align-content: start; justify-items: center; padding: max(24px, calc(50vh - 269px)) 40px 64px; }
-.thread.welcome:has(.welcome-grid.project) { align-content: start; padding: 92px 40px 40px; }
-.thread.welcome > .welcome-grid { width: min(100%, 780px); }
+/* The bar's room is kept on both sides, so what opens at the foot of a home (More, a list that loads) moves nothing sideways. */
+.thread.welcome:has(.welcome-grid) { --home-side: calc(40px - var(--scrollbar-w)); align-content: start; justify-items: center; scrollbar-gutter: stable both-edges; padding: max(24px, calc(50vh - 269px)) var(--home-side) 64px; }
+.thread.welcome:has(.welcome-grid.project) { align-content: start; padding: 92px var(--home-side) 40px; }
+.projects-stage.home { justify-items: center; scrollbar-gutter: stable both-edges; padding-inline: calc(clamp(24px, 4vw, 60px) - var(--scrollbar-w)); }
+:is(.thread.welcome, .projects-stage.home) > .welcome-grid { width: min(100%, 780px); }
+/* With no project open, the drawing's ledge, the line and the folders are as wide as the conversations under them. */
+.projects-stage.home :is(.peek, .recents) { width: 100%; }
+.projects-stage.home .empty > p { max-width: none; }
 .welcome-grid .w-main { display: flex; flex-direction: column; gap: 18px; }
 .welcome-grid.project .w-main { gap: 29px; }
 .welcome-grid .w-main > * { margin: 0; }
@@ -3055,7 +3061,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .home-resume-row .s { gap: 8px; flex-wrap: nowrap; font-size: var(--fs-note); line-height: 15px; }
 .home-resume-row .resume-mark { grid-row: span 2; display: grid; place-items: center; width: 14px; }
 .home-resume-row .resume-mark svg { width: 13px; height: 13px; }
-.home-resume-row .resume-mark .st { color: var(--amber); }
+.home-resume-row .resume-mark .st-concluded { color: var(--ink-3); }
 .home-resume-row .resume-mark > svg { color: var(--ink-3); }
 .home-resume-row.needs .resume-state { color: var(--amber-ink); }
 .try { margin-top: 6px; }
@@ -3127,7 +3133,6 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .dock-tab > svg { flex: none; }
 .dock-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dock-tab:is([aria-selected='true'], :active) { background: var(--s2); color: var(--ink); }
-.dock-tab.need { color: var(--amber-ink); }
 .topbar :is(.stage-pane, .run-btn):active, .dock-head .dock-tab:active { transition: none; }
 .dock-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .dock-panel .pane-close { display: none; }
@@ -3409,7 +3414,8 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .dock-panel .change-menu button:disabled { color: var(--ink-3); }
 .dock-panel .change-view > .side-meta, .dock-panel .change-view > .change-patch { margin-inline: 12px; }
 .dock-panel .change-patch { font-size: var(--fs-sm); }
-.dock-panel .numbered-patch .patch-line { line-height: 1.8; }
+/* Whole pixels: a row that ends on a fraction lets the panel show through as a hairline. */
+.dock-panel .numbered-patch .patch-line { line-height: round(1.8em, 1px); }
 .dock-panel .commit-foot { flex: none; margin: 0; padding: 12px 14px; border-top: 1px solid var(--line); background: var(--s1); }
 .dock-panel .commit-head h3 { font-size: var(--fs-ui); font-weight: 500; color: var(--ink); }
 .dock-panel .commit-ai { padding: 0; border-radius: 0; background: none; color: var(--ink-2); font-size: var(--fs-sm); }
@@ -3462,7 +3468,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .dock-panel .term-shell > .bad { margin: 10px 14px; }
 .dock-panel .term-detail > :is(.term-checks, .term-ai, .term-empty) { padding: 12px 16px; margin: 0; align-content: start; overflow: auto; }
 .dock-panel .term-detail :is(.term-checks, .term-ai) .term-output { height: auto; padding: 10px 12px; border-radius: var(--r-sm); background: var(--s1); font-size: var(--fs-sm); }
-.dock-panel .term-open { height: var(--h-sm); justify-content: center; border: 1px solid var(--line-3); background: none; border-radius: 8px; }
+.dock-panel .term-list .term-open { height: var(--h-sm); justify-content: center; border: 1px solid var(--line-3); background: none; border-radius: 8px; }
 
 /* A stage button the dock stands in for is kept mounted (so focus stays on it) and hidden while the dock shows (board 5-15). */
 .topbar .stage-pane[hidden] { display: none; }
@@ -3487,7 +3493,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .settings .s-nav-group .item[aria-current='true'] { background: var(--s3); color: var(--ink); font-weight: 580; }
 .settings .s-nav-group .item:hover:not([aria-current='true']) { background: var(--s2); color: var(--ink); }
 .settings .s-nav .item[aria-current='true']::before { content: none; }
-.settings > .s-main:not(.wide) { gap: 32px; padding: 25px 0 48px; scrollbar-gutter: stable both-edges; }
+.settings > .s-main:not(.wide) { gap: 32px; padding: 25px 0 var(--s-foot); scrollbar-gutter: stable both-edges; }
 .settings > .s-main::-webkit-scrollbar { width: 10px; }
 .settings > .s-main::-webkit-scrollbar-thumb { min-height: 40px; border-width: 8px 6px 8px 0; border-radius: 2px; background-color: var(--ink-3); }
 .settings > .s-main:not(.wide) > :not(.sr-only) { width: min(800px, calc(100% - 40px)); }
@@ -3513,6 +3519,10 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .settings .seg-ctl { height: var(--h-md); padding: 3px; gap: 2px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); }
 .settings .seg-ctl button { flex: none; padding: 0 12px; border-radius: 7px; color: var(--ink-3); font-size: var(--fs-note); font-weight: 500; }
 .settings .seg-ctl button[aria-pressed='true'] { background: var(--s3); color: var(--ink); box-shadow: none; }
+/* The backgrounds, each named beside its colour: they take a second line where one is not enough, never the row's own name. */
+.settings .st-opt:has(.grounds) { grid-template-columns: max-content minmax(0, 1fr); }
+.settings .seg-ctl.grounds { flex-wrap: wrap; height: auto; padding: 2px; }
+.settings .seg-ctl.grounds button { height: var(--h-sm); }
 /* Switch (board 7-24): on is ink with a 14 px knob in the frame colour; off is a 1.5 px ink2 outline with a 10 px ink3 knob. */
 .sw2::before { inset: calc(50% - 10px) 0; background: transparent; box-shadow: inset 0 0 0 1.5px var(--ink-2); }
 .sw2::after { left: 4px; top: calc(50% - 5px); width: 10px; height: 10px; background: var(--ink-3); }

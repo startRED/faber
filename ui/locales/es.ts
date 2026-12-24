@@ -973,6 +973,7 @@ export const es: Messages = {
   "terminal.title": "Terminal",
   'terminal.runs': "Lo que se ejecutó aquí",
   "terminal.none": "Todavía no se ha ejecutado nada en esta conversación.",
+  'terminal.empty': "Lo que se ejecute en esta conversación aparecerá aquí. Para escribir tus propios comandos, abre una terminal.",
   'terminal.server': "Servidor del proyecto",
   "terminal.checks": "Comprobaciones",
   "terminal.ai": "Comandos de la IA",

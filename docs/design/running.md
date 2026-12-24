@@ -105,7 +105,7 @@ See the [product map](../product-map.md) and [layout](layout.md) for data and wi
   focus and controls available and hides the horizontal resize grip. A manually opened view still uses the modal column;
   docked and full-stage views keep their layouts (`tests/ui/changes.check.ts`).
   If the user closes it
-  while questions are waiting, those questions never reopen it. Only the button stays amber.
+  while questions are waiting, those questions never reopen it. The sidebar's tray stays amber.
 - Waits wrap in the sidebar, column, thread and child rows. Missing, overdue or blocked waits are amber.
   Blockers replace child counts. Account and quota blockers open accounts. Delivery opens accounts or the draft.
   Stop and archive stay calm. No spinner.

@@ -1,6 +1,6 @@
 # Sidebar
 
-New conversation sits above the Chat and Projects switch. Search or command opens the existing Ctrl+K palette, and its adjacent control reveals the existing message search. Chat history starts with the group controls and the Pinned, Today, Yesterday, This week and Earlier sections as data allows. Projects show folder names and conversation counts. The current conversation uses the second surface. Running rows have a dot, and rows needing attention have a speech icon and amber text.
+New conversation sits above the Chat and Projects switch. Search or command opens the existing Ctrl+K palette, and its adjacent control reveals the existing message search. Chat history starts with the group controls and the Pinned, Today, Yesterday, This week and Earlier sections as data allows. Projects show folder names and conversation counts. The current conversation uses the third surface and medium weight; a row under the pointer uses the second. Running rows have a dot, and rows needing attention have a speech icon and amber text.
 
 The area’s conversation lists keep pinning, export and archive. Window widths and the sidebar overlay stay in
 [layout.md](layout.md). Search details are in [search.md](search.md).

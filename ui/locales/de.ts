@@ -807,6 +807,7 @@ export const de: Messages = {
   "terminal.title": "Terminal",
   'terminal.runs': "Was hier lief",
   "terminal.none": "In dieser Unterhaltung lief noch nichts.",
+  'terminal.empty': "Was in dieser Unterhaltung läuft, erscheint hier. Um eigene Befehle einzugeben, öffne ein Terminal.",
   'terminal.server': "Projektserver",
   "terminal.checks": "Prüfungen",
   "terminal.ai": "Befehle der KI",

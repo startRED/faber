@@ -1,3 +1,4 @@
+import { atSize } from './at-size.ts';
 import { check, equal, ok } from './check.ts';
 
 // The checks that look at the real stylesheet (styles.css is part of the test build): a piece of markup is placed on the
@@ -116,4 +117,45 @@ check('home: the greeting stays at the same height however much sits under the c
         </div></div></div></div>`, (root) => root.querySelector('h1')!.getBoundingClientRect().top);
     equal(top(0), top(1600), `${width}x${height}: a tall block under the composer does not move the heading`);
   }
+});
+
+check('sidebar: the open conversation looks different from a row under the pointer', () => {
+  // A check cannot hover, so the two rules are read, and the open row is then asked for its colour.
+  const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((r): r is CSSStyleRule => r instanceof CSSStyleRule);
+  const ground = (selector: string) => rules.find((r) => r.selectorText === selector)?.style.getPropertyValue('background');
+  const [hover, open] = [ground('.side-scroll .crow > .item:hover'), ground('.side-scroll .crow > .item[aria-current="true"]')];
+  ok(hover && open && hover !== open, `under the pointer ${hover}, open ${open}`);
+  onPage('<div class="side-scroll"><div class="crow"><button class="item" aria-current="true">a</button></div><i style="background:var(--s3)"></i></div>', (root) => {
+    equal(getComputedStyle(root.querySelector('.item')!).backgroundColor, getComputedStyle(root.querySelector('i')!).backgroundColor, 'the same surface as the open page in Settings');
+  });
+});
+
+check('work panel: the Activity tab does not outshine the open tab when something waits somewhere', () => {
+  onPage(`<div class="dock-tabs"><button class="btn ghost dock-tab" aria-selected="true">Changes</button>
+    <button class="btn ghost dock-tab" aria-selected="false">Terminal</button><button class="btn ghost dock-tab need" aria-selected="false">Activity</button></div>`, (root) => {
+    const [open, other, activity] = [...root.querySelectorAll('.dock-tab')].map((tab) => getComputedStyle(tab).color);
+    equal(activity, other, 'the same ink as its neighbour');
+    ok(open !== other, 'and the open tab is the one that stands out');
+  });
+});
+
+check('changes: every line of a diff ends on a whole pixel, so no hairline crosses a red or green block', () => {
+  for (const size of [12, 13, 14, 16, 18]) {
+    onPage(`<div class="dock-panel"><pre class="change-patch numbered-patch" style="font-size:${size}px"><span class="patch-line del" style="content-visibility:visible">-a</span></pre></div>`, (root) => {
+      for (const line of root.querySelectorAll('.patch-line')) {
+        const { height } = line.getBoundingClientRect();
+        equal(height, Math.round(height), `text of ${size} px gives rows of ${height} px`);
+      }
+    });
+  }
+});
+
+check('composer: its choices keep their text size when the conversation starts, on a full-HD window', async () => {
+  const composer = '<form class="composer"><div class="cbar"><button type="button" class="chip model-chip">Auto</button><button type="button" class="send">Send</button></div></form>';
+  await atSize(1920, 1000, `<div class="work"><div class="thread welcome"><div class="welcome-grid">${composer}</div></div><div class="dock">${composer}</div></div>`, (page) => {
+    for (const part of ['.model-chip', '.send']) {
+      const [home, conversation] = [...page.querySelectorAll(part)].map((el) => page.defaultView!.getComputedStyle(el).fontSize);
+      equal(conversation, home, `${part} in a conversation against the home`);
+    }
+  });
 });

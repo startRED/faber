@@ -973,6 +973,7 @@ export const en = {
   "terminal.title": "Terminal",
   'terminal.runs': "What ran here",
   "terminal.none": "Nothing has run in this conversation yet.",
+  'terminal.empty': "What runs in this conversation shows up here. To type commands yourself, open a terminal.",
   'terminal.server': "Project server",
   "terminal.checks": "Checks",
   "terminal.ai": "AI commands",

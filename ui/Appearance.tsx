@@ -151,18 +151,17 @@ export function AppearanceSection(props: Props) {
           </Opt>
         </Group>
         <Group title={t('set.group.type')}>
-          <Opt id="set-ground" label={t('set.ground')} hint={t(groundKey(a().ground) as Key)}>
-            <div class="seg-ctl chips" role="group" aria-labelledby="set-ground-name">
+          <Opt id="set-ground" label={t('set.ground')} hint={controls.grounds.includes(a().ground) ? undefined : t(groundKey(a().ground) as Key)}>
+            <div class="seg-ctl grounds" role="group" aria-labelledby="set-ground-name">
               <For each={controls.grounds}>
                 {(id) => (
                   <button
                     type="button"
                     aria-pressed={a().ground === id}
-                    aria-label={t(`look.ground.${id}` as Key)}
-                    title={t(`look.ground.${id}` as Key)}
                     onClick={() => change({ ...props.draft(), ground: id })}
                   >
                     <span class="sq" style={{ background: groundColor(id) }} />
+                    {t(`look.ground.${id}` as Key)}
                   </button>
                 )}
               </For>

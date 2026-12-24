@@ -19,6 +19,7 @@ import { forgetSection, SECTION_NAMES, Settings } from '../../ui/Settings.tsx';
 import { SETTINGS_ROWS } from '../../ui/settings-index.ts';
 import { closeShortcuts } from '../../ui/Shortcuts.tsx';
 import { MovingTools } from '../../ui/MovingTools.tsx';
+import { atSize } from './at-size.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
 
 check('R107: Settings names Chat and Projects and discloses the shared default', () => {
@@ -369,6 +370,8 @@ check('the key: Privacy has the other-windows switch, off until saved on, and th
         equal(document.activeElement, input);
         const remove = view.host.querySelector<HTMLButtonElement>('.out-of-reach button')!;
         equal(remove.getAttribute('aria-label'), words['set.outOfReachRemove'].replace('{name}', 'keepass.exe'));
+        equal(view.host.querySelector('.out-of-reach .btn.danger'), null, 'taking a program off the protected list is not the loudest thing on the page');
+        equal(getComputedStyle(remove).boxShadow, 'none', 'at rest the button is quiet');
         remove.click();
         await tick();
         deepEqual(saved().programsOutOfReach, ['bitwarden.exe', 'Vault.exe']);
@@ -2222,4 +2225,70 @@ check('the key: switched on without computer control, one line says so and opens
       }
     }
   } finally { api.toolsList = list; forgetSection(); }
+});
+
+check('settings: Appearance scrolls to the bottom of the page, with no row cut above an empty band', async () => {
+  const [draft, setDraft] = createSignal<Appearance>({ base: 'sala' });
+  const view = section({ look: look(), saved: undefined, draft, setDraft, onUse: async () => true, request: async () => look() });
+  try {
+    await atSize(1440, 900, `<div class="settings" style="position:fixed;inset:0"><nav class="s-nav"></nav><div class="s-main wide"><h1 class="s-title">Appearance</h1>${view.host.innerHTML}</div></div>`, (page) => {
+      const [page_, list, bar] = ['.s-main.wide', '.ap-main', '.ap-bar'].map((part) => page.querySelector(part)!.getBoundingClientRect());
+      ok(Math.abs(list!.bottom - page_!.bottom) <= 1, `the list ends at ${list!.bottom}, the page at ${page_!.bottom}`);
+      ok(Math.abs(bar!.bottom - page_!.bottom) <= 1 && bar!.left >= list!.right - 1, 'the two actions stay at the foot of the other column');
+    });
+  } finally { view.stop(); }
+});
+
+check('settings: every background is named beside its colour, in every language, and fits at 720 px', async () => {
+  try {
+    for (const language of ['en', 'pt-BR', 'es', 'fr', 'de']) {
+      useLanguage(language);
+      const [draft, setDraft] = createSignal<Appearance>({ base: 'sala' });
+      const view = section({ look: look(), saved: undefined, draft, setDraft, onUse: async () => true, request: async () => look() });
+      try {
+        const buttons = [...view.host.querySelectorAll<HTMLButtonElement>('[aria-labelledby="set-ground-name"] button')];
+        deepEqual(buttons.map((button) => button.textContent), themes['user-controls'].grounds.map((id) => t(groundKey(id) as Parameters<typeof t>[0])), `${language}: the names are on screen`);
+        ok(buttons.every((button) => button.querySelector('.sq')), 'each with its colour');
+        equal(view.host.querySelector('[data-opt="set-ground"] .st-hint'), null, 'and the chosen name is not said twice');
+        await atSize(720, 640, `<div class="settings" style="position:fixed;inset:0"><nav class="s-nav"></nav><div class="s-main wide">${view.host.innerHTML}</div></div>`, (page) => {
+          const main = page.querySelector<HTMLElement>('.s-main')!;
+          ok(main.scrollWidth <= main.clientWidth, `${language}: the page is ${main.scrollWidth} px wide in ${main.clientWidth}`);
+          const group = page.querySelector('[aria-labelledby="set-ground-name"]')!;
+          const box = group.getBoundingClientRect();
+          ok(page.querySelector('#set-ground-name')!.getBoundingClientRect().right <= box.left, `${language}: the row keeps its own name clear`);
+          for (const button of group.children) {
+            const own = button.getBoundingClientRect();
+            ok(own.left >= box.left && own.right <= box.right && own.top >= box.top && own.bottom <= box.bottom, `${language}: "${button.textContent}" stays inside its control`);
+          }
+        });
+      } finally { view.stop(); }
+    }
+  } finally { useLanguage('en'); }
+});
+
+check('settings: a look with a background of its own still says its name', () => {
+  const own = look();
+  own.appearance = { ...own.appearance, base: 'alto', ground: 'alto' };
+  const [draft, setDraft] = createSignal<Appearance>({ base: 'alto' });
+  const view = section({ look: own, saved: { base: 'alto' }, draft, setDraft, onUse: async () => true, request: async () => own });
+  try {
+    equal(view.host.querySelector('[aria-labelledby="set-ground-name"] [aria-pressed="true"]'), null, 'none of the backgrounds offered is on');
+    equal(view.host.querySelector('[data-opt="set-ground"] .st-hint')?.textContent, t('look.alto.name'));
+  } finally { view.stop(); }
+});
+
+check('settings: the fade that says there is more sits at the foot of the page, never across a row', async () => {
+  const page_ = '<div class="settings" style="position:fixed;inset:0"><nav class="s-nav"></nav><div class="s-main can-scroll-down"><div class="tall" style="height:3000px"></div></div></div>';
+  for (const width of [1440, 560]) {
+    await atSize(width, 900, page_, (page) => {
+      const main = page.querySelector<HTMLElement>('.s-main')!;
+      const styles = page.defaultView!.getComputedStyle(main, '::after');
+      // A pseudo-element has no box to ask for: a sticky one stops at the inner edge of the padding, less `bottom`, and is then moved.
+      const down = parseFloat(styles.translate.split(' ')[1] ?? '0') - parseFloat(styles.bottom);
+      equal(down, parseFloat(page.defaultView!.getComputedStyle(main).paddingBottom), `${width}: the fade reaches the real bottom`);
+      const tall = main.scrollHeight;
+      main.classList.remove('can-scroll-down');
+      equal(main.scrollHeight, tall, `${width}: and the page is as long with it as without it`);
+    });
+  }
 });

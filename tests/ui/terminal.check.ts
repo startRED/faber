@@ -259,3 +259,51 @@ check('terminal tab: output piled up past the cap is dropped whole and the engin
     dispose(); host.remove(); Object.assign(api, before);
   }
 });
+
+check('terminal tab: with nothing to show, the panel says what it is for and offers the shell once', async () => {
+  const settle = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
+  const before = { runAppStatus: api.runAppStatus, runAppOutput: api.runAppOutput };
+  api.runAppStatus = async () => ({ phase: 'idle' });
+  api.runAppOutput = async () => ({ text: '', since: 0, command: '' });
+  let asked = 0;
+  const link: TerminalLink = {
+    open: async () => { asked++; throw new Error('The shell could not start'); },
+    write: async () => {}, resize: async () => {}, detach: async () => {}, close: async () => {}, status: async () => false,
+    hear: async () => () => {},
+  };
+  const failed = async (host: HTMLElement) => {
+    for (let tries = 0; tries < 100 && !host.querySelector('[role="alert"]'); tries++) await settle(40);
+    return host.querySelector('[role="alert"]')?.textContent ?? '';
+  };
+  try {
+    // The longest language in the narrowest panel, then the same failure in a conversation that already ran something.
+    for (const messages of [[], [reply({ checks: { state: 'passed', passed: 3 } })]]) {
+      useLanguage('de');
+      const host = document.createElement('div');
+      host.className = 'dock-panel';
+      host.style.cssText = 'position:fixed;left:0;top:0;width:460px;height:420px';
+      document.body.append(host);
+      const dispose = render(() => createComponent(Terminal, { conversationId: 'blank', messages, background: [], onPreview: async () => true, link, windows: true }), host);
+      try {
+        await settle();
+        const opener = () => [...host.querySelectorAll<HTMLButtonElement>('button')].filter((button) => button.textContent!.includes(t('terminal.openShell', { shell: 'PowerShell' })));
+        equal(opener().length, 1, 'one button opens the shell');
+        const detail = host.querySelector<HTMLElement>('.term-detail')!;
+        if (!messages.length) {
+          ok(detail.contains(opener()[0]!), 'it is in the empty panel, not in a corner');
+          ok(detail.textContent!.includes(t('terminal.empty')) && detail.querySelector('svg'), 'under what the panel is for');
+          ok(detail.scrollWidth <= detail.clientWidth && detail.scrollHeight <= detail.clientHeight, 'and it fits');
+          const [inner, outer] = [opener()[0]!.getBoundingClientRect(), detail.getBoundingClientRect()];
+          ok(Math.abs(inner.left - outer.left - (outer.right - inner.right)) < 2, 'centred');
+        }
+        for (const named of host.querySelectorAll('[aria-labelledby]')) ok(host.querySelector(`#${named.getAttribute('aria-labelledby')}`), `${named.getAttribute('aria-labelledby')} names something on the page`);
+        const times = asked;
+        opener()[0]!.click();
+        ok((await failed(host)).includes('The shell could not start'), 'a shell that did not start says why');
+        equal(asked, times + 1);
+        equal(host.querySelectorAll('[role="alert"]').length, 1, 'once');
+        equal(opener().length, 1, 'and can be tried again');
+      } finally { dispose(); host.remove(); }
+    }
+  } finally { Object.assign(api, before); useLanguage('en'); }
+});

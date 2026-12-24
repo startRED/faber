@@ -647,7 +647,7 @@ function BlockedSites(props: Pick<Props, 'saved' | 'onSave' | 'onError'>) {
       <ul class="st-extra blocked-hosts" aria-labelledby="set-blocked-hosts-name">
         <For each={hosts()}>{(entry) => <li>
           <span>{entry}</span>
-          <button class="btn danger" disabled={saving()} aria-label={t('set.blockedHostsRemove', { host: entry })} onClick={() => void save(hosts().filter((host) => host !== entry))}>{t('set.blockedHostsRemoveButton')}</button>
+          <button class="btn ghost" disabled={saving()} aria-label={t('set.blockedHostsRemove', { host: entry })} onClick={() => void save(hosts().filter((host) => host !== entry))}>{t('set.blockedHostsRemoveButton')}</button>
         </li>}</For>
       </ul>
     </Show>
@@ -685,7 +685,7 @@ function OutOfReach(props: Pick<Props, 'saved' | 'onSave' | 'onError'>) {
       <ul class="st-extra blocked-hosts out-of-reach" aria-labelledby="set-out-of-reach-name">
         <For each={programs()}>{(entry) => <li>
           <span>{entry}</span>
-          <button class="btn danger" disabled={saving()} aria-label={t('set.outOfReachRemove', { name: entry })} onClick={() => void save(programs().filter((program) => program !== entry))}>{t('set.outOfReachRemoveButton')}</button>
+          <button class="btn ghost" disabled={saving()} aria-label={t('set.outOfReachRemove', { name: entry })} onClick={() => void save(programs().filter((program) => program !== entry))}>{t('set.outOfReachRemoveButton')}</button>
         </li>}</For>
       </ul>
     </Show>

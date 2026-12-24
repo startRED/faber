@@ -25,8 +25,8 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   Catalog is the sidebar's tab. The version titles About. The title bar's sidebar button hides the Settings nav. Ctrl comma opens Settings, a vendor quota opens AI and models, and Esc or
   Back to Faber returns to the opener. With native select options open, the first Esc dismisses only those options.
   Sections switch immediately and open at the top, with no animated copies. Each page has a 34 px heading (41 px line), an 800 px
-  reading column (Appearance keeps its preview), 32 px between groups and 48 px of bottom space. A fade marks more
-  content below. At phone widths navigation wraps above the page.
+  reading column (Appearance keeps its preview), 32 px between groups and 48 px of bottom space. A fade on the
+  window's last 24 px marks more content below. At phone widths navigation wraps above the page.
 - One grammar for every section (`ui/controls.tsx`). A group lays out rows under a
   16 px title; each option is a row at least 48 px high, or 60 px with a description: the name and one short line (one line, 70 characters at most) at the left
   and the control at the right, rows divided by hairlines. The longer text of an option unfolds under its row from a small
@@ -110,8 +110,8 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
 - Permission choices and their safeguards are described in [permissions.md](permissions.md).
 - Appearance is a draft, in the same cards and rows as the other sections. The first card, Look, has the six looks as small
   live renders (one look card, shared with the first run) and the accent with a hex field; the second, Text and layout, has
-  the background, the two fonts, text size, density, corners and motion. A closed "Advanced" fold holds the measured contrast
-  of text, faint text and the accent, the three effect switches, the fixed-meaning colours and the theme file. The controls
+  the background (each colour with its name beside it), the two fonts, text size, density, corners and motion. A closed
+  "Advanced" fold holds the measured contrast of text, faint text and the accent, the three effect switches, the fixed-meaning colours and the theme file. The controls
   change the draft, and the preview panel on the right wears the answer of `preview_look`. The panel
   says "Not applied yet" until "Use this look", which sits in a bar that stays in view. "Back to default" returns the
   draft to Dark Room. The three meaning colours are shown read-only, with their shapes and words.
@@ -140,7 +140,7 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
   figures are read (counting delay, shared account, incomplete meters, learning, foreign use, extra usage, each window's
   projection and age) is behind one "Details" fold per card. Inside it, a second fold shows the last 30 days of Faber’s API value as daily bars and explains that replies of unknown cost are excluded. "Manage accounts" appears once in the section. After the cards comes one more card titled "Auto", with one row, "What Auto learned": a Forget button (it reads "Forgotten" for 2.5 s and cannot be pressed twice; an error shows under the row). It sits here because Auto's picks follow these limits.
 - Browser has one Blocked sites row: one short line, details behind its ?, a field limited to 253 characters and Add, then the saved hosts with a named Remove button each (at most 50). Removing returns focus to the add field. It blocks hosts and their subdomains in Faber’s browser only.
-- Privacy has an "Other windows" group, the key (R586). "Let the AI see other windows" is a switch, off by default; its line says what is on screen goes to the AI, and its ? says it is the AI of the person's own subscription and that text on screen written to trick an AI can try to steer it. "Kept out of reach" has the Blocked sites grammar: an add field of 128 characters and Add, then one row per program with a named Remove (at most 100), or one line when the list is empty. It starts with password managers, authenticators, disk encryption and key tools, a finance app; the engine keeps each entry's file name in lower case. A failed save keeps the typed name. Both are Person reach only (`PERSON_SETTINGS`). On while the Catalog's computer control is not installed, a line says so and its button opens that item. Search offers only rows the page draws now.
+- Privacy has an "Other windows" group, the key (R586). "Let the AI see other windows" is a switch, off by default; its line says what is on screen goes to the AI, and its ? says it is the AI of the person's own subscription and that text on screen written to trick an AI can try to steer it. "Kept out of reach" has the Blocked sites grammar: an add field of 128 characters and Add, then one row per program with a named Remove, quiet until it is pointed at or focused (at most 100), or one line when the list is empty. It starts with password managers, authenticators, disk encryption and key tools, a finance app; the engine keeps each entry's file name in lower case. A failed save keeps the typed name. Both are Person reach only (`PERSON_SETTINGS`). On while the Catalog's computer control is not installed, a line says so and its button opens that item. Search offers only rows the page draws now.
 - [Computer control](computer-control.md) reads the key and the list. Accepted limit, as for Full trust: in Full access an AI can edit `settings.json` like any file the person can.
 - Privacy then has three statements: no telemetry, history stays on this PC, and Faber never reads the CLI logins.
 

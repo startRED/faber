@@ -10,7 +10,9 @@ See [running](running.md) for the tab row and [layout](layout.md) for widths. Bo
   a check, a cross, or the terminal drawing for the AI's commands): the dev server (named by its confirmed command,
   for example `npm run dev`), "Checks" (Faber's newest run of the project's fast checks on a reply that checked something, with how long ago it
   ended) and "AI commands" (the commands the conversation's agent runs, with their count and how the last ended). A run
-  that never happened has no row; with none, the list says so.
+  that never happened has no row; with none, the list says so and the right side is an empty state: the terminal drawing, one
+  line on what shows up there and the button that opens the person's shell, which is then only there and not in the list.
+- A shell that cannot start says why beside that button, in the empty state or in the list, and the button tries again.
 - Right, the chosen run: its name, "Running since 14:02" for the server, a lock and "Only shows what it printed", and its output
   as plain text (at most the last 20 lines and 8 KB, as the engine keeps them; never HTML). The server has "Stop server"
   and, once it printed a local address, "Open preview", which opens that address in the Browser tab. Checks show the

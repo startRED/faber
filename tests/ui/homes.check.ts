@@ -2,7 +2,8 @@ import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import { Empty } from '../../ui/Empty.tsx';
-import type { Summary } from '../../ui/api.ts';
+import { Projects } from '../../ui/Projects.tsx';
+import { api, type Summary } from '../../ui/api.ts';
 import { ResumeRow, since, Welcome } from '../../ui/Welcome.tsx';
 import { lang, t, useLanguage } from '../../ui/i18n.ts';
 import { de } from '../../ui/locales/de.ts';
@@ -12,6 +13,7 @@ import { es } from '../../ui/locales/es.ts';
 import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
 import { type Box, placeCard, placeStep, tourFor } from '../../ui/tour.ts';
+import { atSize } from './at-size.ts';
 import { check, equal, frames, ok } from './check.ts';
 
 // Delivery 3a of the calm screens (docs/superpowers/specs/2026-10-16-calm-screens-design.md): one empty state, a tutorial
@@ -253,4 +255,57 @@ check('the chat home takes no click on what moves while a message goes out, so a
     await frames(2);
     equal(at(), button, 'and it takes it again when the message is out');
   } finally { dispose(); root.remove(); }
+});
+
+check('homes: a finished conversation has a quiet check, and only what waits for the person is in amber', () => {
+  const host = document.createElement('div');
+  host.dataset.motion = 'none';
+  for (const [name, value] of Object.entries(themes.css.base)) host.style.setProperty(`--${name}`, value);
+  document.body.append(host);
+  const row = (id: string, state: Summary['state']) => createComponent(ResumeRow, { needs: state === 'waiting', conversation: { id, title: id, area: 'project', projectId: 'p1', updatedAt: Date.now(), state }, onOpen: () => {} });
+  const dispose = render(() => [row('done', 'concluded'), row('asks', 'waiting')], host);
+  try {
+    const ink = (name: string) => { const probe = document.createElement('i'); probe.style.color = `var(--${name})`; host.append(probe); return getComputedStyle(probe).color; };
+    const [done, asks] = [...host.querySelectorAll('.resume-mark svg')].map((mark) => getComputedStyle(mark).color);
+    equal(done, ink('ink-3'), 'the check of a finished conversation is quiet');
+    equal(asks, ink('amber-ink'), 'the mark of the one that waits for the person is as amber as its words');
+  } finally { dispose(); host.remove(); }
+});
+
+check('homes: the Projects start screen is a centred column like the other homes, at 1920 and at 720 px', async () => {
+  useLanguage('de');
+  const before = api.recents;
+  api.recents = async () => ({ folders: [{ path: 'X:/work/bakery', name: 'bakery', parent: 'X:/work' }], environments: [] });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const conversation: Summary = { id: 'p1', title: 'Login with Google', area: 'project', projectId: 'a', updatedAt: Date.now(), state: 'waiting' };
+  const dispose = render(() => createComponent(Projects, { vendors: ['claude'], projects: [{ id: 'a', name: 'bakery', path: 'X:/bakery' }], recent: [conversation], running: [],
+    onOpen: () => {}, onAdd: () => {}, onOpened: () => {}, onError: () => {} }), host);
+  try {
+    await frames();
+    for (const width of [1920, 720]) {
+      await atSize(width, 1000, `<div style="position:fixed;inset:0">${host.innerHTML}</div>`, (page) => {
+        const stage = page.querySelector<HTMLElement>('.projects-stage')!;
+        const [outer, inner] = [stage.getBoundingClientRect(), page.querySelector('.projects-stage > .welcome-grid')!.getBoundingClientRect()];
+        const [left, right] = [inner.left - outer.left, outer.right - inner.right];
+        ok(Math.abs(left - right) < 16, `${width}: ${left} px on the left, ${right} px on the right`);
+        ok(inner.width <= 780.5 && inner.width >= Math.min(780, width - 120) - 0.5, `${width}: the column is ${inner.width} px wide`);
+        ok(stage.scrollWidth <= stage.clientWidth, `${width}: nothing goes past the side`);
+      });
+    }
+  } finally { dispose(); host.remove(); api.recents = before; }
+});
+
+check('homes: what opens at the foot of a home scrolls without nudging the page sideways', async () => {
+  for (const project of ['', ' project']) {
+    await atSize(1160, 700, `<div class="thread welcome" style="position:fixed;inset:0"><div class="welcome-grid${project}"><div class="w-main"><h1 class="hello">bakery</h1><div class="more"></div></div></div></div>`, (page) => {
+      const thread = page.querySelector<HTMLElement>('.thread')!;
+      const at = () => { const box = page.querySelector('.hello')!.getBoundingClientRect(); return `${box.left} to ${box.right}`; };
+      const closed = at();
+      equal(thread.scrollHeight, thread.clientHeight, 'closed, the page does not scroll');
+      page.querySelector<HTMLElement>('.more')!.style.height = '1200px';
+      ok(thread.scrollHeight > thread.clientHeight, 'open, it does');
+      equal(at(), closed, `the heading stays where it was${project}`);
+    });
+  }
 });

@@ -972,6 +972,7 @@ export const ptBR: Messages = {
   "terminal.title": "Terminal",
   'terminal.runs': "O que rodou aqui",
   "terminal.none": "Nada rodou nesta conversa ainda.",
+  'terminal.empty': "O que rodar nesta conversa aparece aqui. Para digitar seus próprios comandos, abra um terminal.",
   'terminal.server': "Servidor do projeto",
   "terminal.checks": "Verificações",
   "terminal.ai": "Comandos da IA",
