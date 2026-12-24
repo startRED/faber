@@ -2,7 +2,7 @@ import { AUTOMATIONS } from '../../ui/Automatic.tsx';
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
-import { api, type AppState, type Appearance, type CheckResult, type Look, type PermissionMode, type QuotaReading, type Settings as Saved, stricterPick, type Vendor, type VendorUsage } from '../../ui/api.ts';
+import { api, type AppState, type Appearance, type CheckResult, type Look, type PermissionMode, type Project, type QuotaReading, type Settings as Saved, stricterPick, type Vendor, type VendorUsage } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
 import { AppearanceSection } from '../../ui/Appearance.tsx';
 import { previewer } from '../../ui/appearance.ts';
@@ -256,7 +256,7 @@ check('settings: the new sections are written in every language, and the file hi
     'set.group.yourAis',
     'set.group.newChats',
     'set.group.copies',
-    'set.group.projectChecks',
+    'set.group.yourProjects',
     'set.group.review',
     'set.acct.view',
     'set.previews',
@@ -2151,7 +2151,7 @@ check('settings search: the registry matches the rows on every page, results ope
     const seen = new Set<string>();
     for (const section of SECTION_NAMES) {
       forgetSection();
-      const view = mount(() => createComponent(Settings, { look: look(), saved: { ...SHOWN, defaultModel: { vendor: 'claude', model: 'opus' } }, vendors: ['claude', 'codex'], quotas: {}, now: 0, start: section as never, onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true, onTour: () => {}, onChatFolder: async () => {} }));
+      const view = mount(() => createComponent(Settings, { look: look(), saved: { ...SHOWN, defaultModel: { vendor: 'claude', model: 'opus' } }, vendors: ['claude', 'codex'], quotas: {}, now: 0, start: section as never, onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true, onTour: () => {}, onChatFolder: async () => {}, projects: [{ id: 'p1', name: 'Demo', path: 'C:/fixture/demo' }] }));
       try {
         await tick();
         // Codex's extras sit in a closed fold of AI and models.
@@ -2239,11 +2239,11 @@ check('settings search: the registry matches the rows on every page, results ope
 });
 
 check('settings search: a row the page does not show is not offered, and the storage and summary rows are found', async () => {
-  const found = async (props: { saved?: Saved; vendors?: Vendor[]; chat?: boolean }, query: string) => {
+  const found = async (props: { saved?: Saved; vendors?: Vendor[]; chat?: boolean; projects?: Project[] }, query: string) => {
     forgetSection();
     const view = mount(() => createComponent(Settings, {
       look: look(), saved: { ...SHOWN, ...props.saved }, vendors: props.vendors ?? ['claude'], quotas: {}, now: 0, start: 'general',
-      onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true, onChatFolder: props.chat ? async () => {} : undefined,
+      onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true, onChatFolder: props.chat ? async () => {} : undefined, projects: props.projects,
     }));
     try {
       const field = view.host.querySelector<HTMLInputElement>('input[type="search"]')!;
@@ -2262,6 +2262,14 @@ check('settings search: a row the page does not show is not offered, and the sto
   ok((await found({}, 'copies')).includes(en['set.storage.location']), 'the row that changes the drive is found');
   equal((await found({}, en['set.summary'])).includes(en['set.summary']), false, 'no Codex, no reasoning summary');
   ok((await found({ vendors: ['codex'] }, en['set.summary'])).includes(en['set.summary']));
+  const projects = [{ id: 'p1', name: 'Demo', path: 'C:/fixture/demo' }];
+  deepEqual(await found({}, 'pause'), [], 'with no project there is nothing to pause');
+  try {
+    for (const [language, words] of Object.entries({ en: ['pause', 'resume', 'rules', 'checks'], 'pt-BR': ['pausar', 'retomar', 'regras', 'verificações'], es: ['pausar', 'reanudar', 'reglas', 'comprobaciones'], fr: ['pause', 'reprendre', 'règles', 'vérifications'], de: ['pausieren', 'fortsetzen', 'regeln', 'prüfungen'] })) {
+      useLanguage(language);
+      for (const word of words) ok((await found({ projects }, word)).includes(t('set.group.yourProjects')), `${language}: "${word}" finds the projects`);
+    }
+  } finally { useLanguage('en'); }
   forgetSection();
 });
 

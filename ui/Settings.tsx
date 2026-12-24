@@ -157,6 +157,7 @@ export function Settings(props: Props) {
   const shownRow = (id: string) => {
     if (id === 'set-default-effort') return defaultEfforts().length > 1;
     if (id === 'set-folder') return !!props.onChatFolder;
+    if (id === 'set-projects') return !!props.projects?.length;
     if (id === 'set-summary') return props.vendors.includes('codex');
     return id === 'set-autostart' || id === 'set-awake' ? isWindows() : true;
   };

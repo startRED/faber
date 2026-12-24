@@ -1299,6 +1299,8 @@ select.pill option { background: var(--s2); color: var(--ink); }
 .archived-bar { width: min(calc(100% - 48px), var(--col-w)); margin: 0 auto calc(18px * var(--dens)); display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; background: var(--card-bg); border-radius: var(--r-lg); box-shadow: var(--lift-shadow); color: var(--ink-2); font-size: var(--fs-sm); }
 .archived-bar span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .archived-bar .btn { flex: none; height: var(--h-sm); }
+/* On a project's home the message box fills its column, and the line over it does too. */
+.new-task .paused-bar { width: 100%; margin-bottom: 0; }
 .composer textarea::placeholder { color: var(--ink-3); }
 /* `@` in the composer (parity T4): the context menu's surface over the box. It opens on a keystroke, so it does not move. */
 .mentions { position: absolute; inset-inline: 0; bottom: calc(100% + 8px); z-index: 2; display: grid; gap: 1px; max-height: min(320px, 40vh); overflow-y: auto; margin: 0; padding: 7px; list-style: none; border-radius: var(--r-lg); background: var(--s2); color: var(--ink); box-shadow: var(--lift-shadow), inset 0 0 0 1px var(--line-2); }
@@ -2081,7 +2083,7 @@ html.away-win :is(.amb, .amb *) { animation-play-state: paused !important; }
 .more:hover { color: var(--ink); }
 /* Settings, Projects: one closed entry per project; inside, one short line per option. */
 .psets { display: grid; gap: 0; }
-.pset-cols, .pset-head { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) 80px; align-items: center; gap: 12px; }
+.pset-cols, .pset-head { display: grid; grid-template-columns: minmax(168px, 1fr) minmax(0, 2fr) 80px; align-items: center; gap: 12px; }
 .pset-cols { padding-block: 10px 8px; font-size: var(--fs-sm); color: var(--ink-3); }
 .pset-head { width: 100%; padding: 10px 0; text-align: start; }
 .pset-head .btn { justify-self: end; }
@@ -2090,6 +2092,8 @@ html.away-win :is(.amb, .amb *) { animation-play-state: paused !important; }
 .pset-head .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: var(--fs-sm); color: var(--ink); }
 .pset-head .s { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink-2); }
 .settings .psets .pset.st-card { border-radius: 0; background: transparent; box-shadow: inset 0 1px 0 var(--line); }
+/* A list of numbers scrolls in itself instead of running past the window. */
+:is([data-opt$='-concurrent'], [data-opt$='-reviews']) .st-menu { max-height: min(260px, 40vh); overflow-y: auto; }
 .pset-acts { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .pset-checks > .st-extra { border-top: 0; padding-top: 0; }
 .pset-body .proof-cmds { justify-self: stretch; }
@@ -2581,6 +2585,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .goal-add .btn { white-space: normal; height: auto; min-height: var(--h-sm); }
 .goal-add .goal-words { flex-basis: 100%; margin: 0; }
 .prow.gone > .item { color: var(--ink-3); }
+.paused-tag { flex: none; font-size: var(--fs-xs); font-weight: 500; color: var(--ink-2); }
 .proj-missing, .project-missing-card, .crash-note { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--s1); color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .proj-missing { margin: 4px 0 8px; padding: 10px 12px; }
 .project-missing-card, .crash-note { margin: 0 0 14px; }

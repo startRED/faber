@@ -675,6 +675,7 @@ export function Sidebar(props: Props) {
                 const gone = () => p.state === 'missing' || p.state === 'disconnected';
                 const findFolder = () => (props.onFindProjectFolder ? props.onFindProjectFolder(p.id) : void api.repointProject(p.id).catch((err) => props.onError?.(err)));
                 const removeFromFaber = () => (props.onRemoveProject ? props.onRemoveProject(p.id) : void api.removeProject(p.id).then(() => forgetProject(p.id), (err) => props.onError?.(err)));
+                const pause = (on: boolean) => void mutate(opt.projectPaused(p.id, on), () => api.projectPause(p.id, on)).catch((err) => props.onError?.(err));
                 // One list for the right-click and the ⋯ button, so neither knows an action the other lacks.
                 const actions = (): MenuItem[] => gone()
                   ? [
@@ -686,6 +687,10 @@ export function Sidebar(props: Props) {
                       { id: 'open', label: t('menu.openFolder'), run: () => void api.showProject(p.id).catch((err) => props.onError?.(err)) },
                       // The terminal belongs to a conversation, so a project without one has none to open.
                       ...(props.onProjectTerminal && count() > 0 ? [{ id: 'terminal', label: t('menu.openTerminal'), run: () => props.onProjectTerminal?.(p.id) }] : []),
+                      // A pause also cuts a reply that waits for an answer, a helper or a command, so any of them makes it ask once more.
+                      p.paused
+                        ? { id: 'resume', label: t('menu.resumeProject'), run: () => pause(false) }
+                        : { id: 'pause', label: t('set.projects.pause'), confirm: props.running.some((i) => i.area === 'project' && i.projectId === p.id) ? t('projects.pauseConfirm') : undefined, run: () => pause(true) },
                       { id: 'remove', label: t('menu.removeProject'), danger: true, confirm: t('menu.removeConfirm'), disabled: () => tail().running, run: () => void mutate(opt.withoutProject(p.id), () => api.removeProject(p.id)).then(() => forgetProject(p.id), (err) => props.onError?.(err)) },
                     ];
                 return (
@@ -707,6 +712,7 @@ export function Sidebar(props: Props) {
                         }}
                       >
                         <Icon name="folder" small /><span class="t">{p.name}</span>
+                        <Show when={p.paused}><span class="paused-tag">{t('projects.paused')}</span></Show>
                         <span class="project-count num" aria-label={t('side.conversationCount', { n: count() })}>{count()}</span>
                         <Show when={!expanded(p) && tail().running && tail().needs === 0}>
                           <StateGlyph state="working" small label={t('side.running')} />

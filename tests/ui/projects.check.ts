@@ -1,7 +1,7 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
-import { api, type Project } from '../../ui/api.ts';
+import { api, type Conversation, type Project, type RunningItem } from '../../ui/api.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
 import { ProjectsSection } from '../../ui/ProjectSettings.tsx';
 import { Sidebar } from '../../ui/Sidebar.tsx';
@@ -9,6 +9,7 @@ import { ContextMenuHost } from '../../ui/ContextMenu.tsx';
 import { installContextMenu } from '../../ui/contextmenu.ts';
 import { Welcome } from '../../ui/Welcome.tsx';
 import { keep, kept } from '../../ui/unsent.ts';
+import { appWith } from './app-with.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
 const demo: Project = { id: 'review-project', name: 'Review project', path: 'C:/fixture/review' };
@@ -119,7 +120,7 @@ check('settings projects: refreshing a project keeps its open controls, draft an
 });
 
 // Settings, Projects: one closed entry per project; inside, one short line per option and the rest behind Learn more.
-async function withProjectSettings(mock: () => void, run: (root: HTMLElement) => Promise<void>) {
+async function withProjectSettings(mock: () => void, run: (root: HTMLElement) => Promise<void>, projects: Project[] = [demo, { id: 'p2', name: 'Second', path: 'C:/fixture/second' }]) {
   const originals = { ...api };
   mock();
   useLanguage('en');
@@ -128,7 +129,7 @@ async function withProjectSettings(mock: () => void, run: (root: HTMLElement) =>
   root.dataset.motion = 'none';
   for (const [key, value] of Object.entries(themes.css.base)) root.style.setProperty(`--${key}`, value);
   document.body.append(root);
-  const dispose = render(() => createComponent(ProjectsSection, { projects: [demo, { id: 'p2', name: 'Second', path: 'C:/fixture/second' }] }), root);
+  const dispose = render(() => createComponent(ProjectsSection, { projects }), root);
   try { await settle(); await run(root); }
   finally { dispose(); root.remove(); Object.assign(api, originals); }
 }
@@ -139,7 +140,7 @@ check('settings projects: entries and every Learn more start closed, and closed 
     equal(root.querySelectorAll('.pset').length, 2, 'one entry per project');
     equal(root.querySelector('.pset-body'), null, 'every entry starts closed');
     equal(reads, 2, 'each row reads its checks once, for its line in the table: one small file per project, nothing more while closed');
-    ok(root.querySelector('.pset-cols') && root.querySelectorAll('.pset-head .btn').length === 2, 'the checks are a table: a header, and per project a row with Edit');
+    ok(root.querySelector('.pset-cols') && root.querySelectorAll('.pset-head .btn').length === 2, 'the checks are a table: a header, and per project a row with Open');
     equal(root.querySelectorAll('.psets-copies .st-opt').length, 2, 'the copy switch of each project sits in Working copies, not behind its row');
     await click(root.querySelector('.pset-head'));
     const body = root.querySelector('.pset-body')!;
@@ -260,6 +261,120 @@ check('settings projects: the separate copies switch is on by default and turns 
     ok(!box.checked, 'the switch stays off');
   });
 });
+
+check('projects paused: the sidebar row says Paused in every language and its menu pauses and resumes', async () => {
+  installContextMenu();
+  const original = api.projectPause;
+  const calls: unknown[][] = [];
+  const [project, setProject] = createSignal<Project>({ ...demo, paused: true });
+  const [running, setRunning] = createSignal<RunningItem[]>([]);
+  api.projectPause = async (id, on) => { calls.push([id, on]); setProject((p) => ({ ...p, paused: on })); return project(); };
+  const root = document.createElement('div');
+  root.className = 'side';
+  root.dataset.motion = 'none';
+  root.style.cssText = 'position:fixed;left:0;top:0;width:232px;height:600px';
+  for (const [key, value] of Object.entries(themes.css.base)) root.style.setProperty(`--${key}`, value);
+  document.body.append(root);
+  const dispose = render(() => [
+    createComponent(ContextMenuHost, {}),
+    createComponent(Sidebar, {
+      conversations: [], get projects() { return [project()]; }, vendors: ['claude'], version: 'test', place: { area: 'project' },
+      get running() { return running(); }, quotas: {}, now: 1000,
+      onNew: () => {}, onArea: () => {}, onProject: () => {}, onNewIn: () => {}, onAddProject: () => {}, onOpen: () => {}, onRemove: () => {}, onSettings: () => {},
+    }),
+  ], root);
+  const row = () => root.querySelector<HTMLElement>('.prow > .item')!;
+  const menu = async (label: string) => {
+    await click(root.querySelector('.prow > .more'));
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes(label));
+    ok(item, `the menu offers "${label}"`);
+    return item;
+  };
+  try {
+    for (const language of ['pt-BR', 'es', 'fr', 'de', 'en'] as const) {
+      useLanguage(language);
+      await settle();
+      const tag = row().querySelector<HTMLElement>('.paused-tag')!;
+      equal(tag.textContent, t('projects.paused'), language);
+      ok(tag.scrollWidth <= tag.clientWidth && tag.getBoundingClientRect().right <= root.getBoundingClientRect().right, `${language}: the whole word is on the row`);
+      ok(row().querySelector('.t')!.getBoundingClientRect().width > 40, `${language}: the project's name keeps room`);
+    }
+    await click(await menu('Resume project'));
+    deepEqual(calls, [[demo.id, false]]);
+    await settle();
+    equal(row().querySelector('.paused-tag'), null, 'a project that works says nothing');
+    await click(await menu('Pause project'));
+    deepEqual(calls.at(-1), [demo.id, true], 'with nothing at work it pauses at once');
+    setProject({ ...demo });
+    // A pause also cuts a reply that waits for the person's answer, for a helper or for a command still running.
+    const states: Partial<RunningItem>[] = [
+      { state: 'working' }, { state: 'needsYou' }, { state: 'working', waitingOn: { ids: ['c9'] } },
+      { state: 'working', background: { commands: 1, agents: 0, label: 'npm run dev', since: 1 } },
+    ];
+    for (const state of states) {
+      setRunning([{ conversationId: 'c1', projectId: demo.id, area: 'project', title: 'Work', permissions: [], ...state } as unknown as RunningItem]);
+      await settle();
+      (await menu('Pause project')).click();
+      await settle();
+      equal(calls.length, 2, `${JSON.stringify(state)}: work under way is stopped only after a second yes`);
+      ok([...document.querySelectorAll('[role="menuitem"]')].some((el) => el.textContent?.includes(t('projects.pauseConfirm'))), 'and the question says so');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await settle();
+    }
+    setRunning([{ conversationId: 'c2', projectId: 'other', area: 'project', title: 'Elsewhere', state: 'needsYou', permissions: [] } as unknown as RunningItem]);
+    await settle();
+    await click(await menu('Pause project'));
+    equal(calls.length, 3, 'work in another project asks nothing here');
+  } finally { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); dispose(); root.remove(); api.projectPause = original; useLanguage('en'); }
+});
+
+check('projects paused: a conversation of a paused project, and a new one, offer Resume right above the message box', async () => {
+  const original = { projectPause: api.projectPause, projectSettings: api.projectSettings };
+  api.projectSettings = async () => ({ files: [], trusted: true, revision: 'r' });
+  const messages = [{ id: 'm1', role: 'user', text: 'Hello', at: 1, status: 'done' }, { id: 'm2', role: 'assistant', text: 'Hi', at: 2, status: 'done' }];
+  const talk = { id: 'c1', title: 'Talk', area: 'project', projectId: demo.id, messages, queued: [] } as unknown as Conversation;
+  try {
+    for (const conversation of [talk, undefined]) {
+      const calls: unknown[][] = [];
+      let refuse = true;
+      api.projectPause = async (id, on) => { calls.push([id, on]); if (refuse) throw 'error.store.write'; return demo; };
+      const app = await appWith(['claude'], conversation, {}, [{ ...demo, paused: true }]);
+      try {
+        const bar = app.host.querySelector<HTMLElement>('.paused-bar');
+        ok(bar, `${conversation ? 'an open' : 'a new'} conversation says the project is paused`);
+        ok(bar.textContent?.includes(t('projects.pausedLine')));
+        ok(bar.compareDocumentPosition(app.host.querySelector('.composer')!) & Node.DOCUMENT_POSITION_FOLLOWING, 'before the message box');
+        const resume = bar.querySelector('button');
+        await click(resume);
+        await settle();
+        deepEqual(calls, [[demo.id, false]]);
+        ok(app.host.querySelector('.paused-bar'), 'a refused resume leaves the line');
+        ok(app.host.textContent?.includes(t('error.store.write')), 'and says why');
+        refuse = false;
+        const read = await api.state();
+        api.state = async () => ({ ...read, projects: [demo] });
+        await click(app.host.querySelector('.paused-bar button'));
+        await settle();
+        equal(app.host.querySelector('.paused-bar'), null, 'resumed, the line leaves');
+      } finally { app.close(); }
+    }
+    const app = await appWith(['claude'], talk, {}, [demo]);
+    try { equal(app.host.querySelector('.paused-bar'), null, 'a project that works has no line'); } finally { app.close(); }
+  } finally { Object.assign(api, original); }
+});
+
+check('settings projects: a closed row says Paused and offers Open, and the line above says what is inside', () => withProjectSettings(() => {
+  api.projectProof = async () => proofView(true);
+}, async (root) => {
+  const [first, second] = [...root.querySelectorAll<HTMLElement>('.pset-head')];
+  equal(root.querySelector('#set-projects-title')?.textContent, t('set.group.yourProjects'));
+  equal(first!.querySelector('.paused-tag')?.textContent, 'Paused');
+  equal(second!.querySelector('.paused-tag'), null);
+  equal(first!.querySelector('.btn')?.textContent, 'Open');
+  await click(first);
+  equal(first!.querySelector('.btn')?.textContent, 'Close');
+  equal(root.querySelector('.pset-body [data-opt]')?.getAttribute('data-opt'), `pset-${demo.id}-pause`, 'the pause is the first thing inside');
+}, [{ ...demo, paused: true }, { id: 'p2', name: 'Second', path: 'C:/fixture/second' }]));
 
 check('projects recovery_320: a moved or missing project folder offers Find the folder and Remove from Faber, and an unclean exit shows one calm home note', async () => {
   useLanguage('en');

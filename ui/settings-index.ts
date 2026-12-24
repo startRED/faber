@@ -62,6 +62,7 @@ export const SETTINGS_ROWS: readonly SettingsRow[] = [
   ['set-terminal-size', 'terminal.set.fontSize', 'terminal.set.fontSizeHint', 'terminal'],
   ['set-terminal-scrollback', 'terminal.set.scrollback', 'terminal.set.scrollbackHint', 'terminal'],
   ['set-picture-changes', 'beforeAfter.showChanges', undefined, 'projects'],
+  ['set-projects', 'set.group.yourProjects', 'set.projects.listHint', 'projects'],
   ['set-folder', 'set.chatFolder', 'set.chatFolderHint', 'projects'],
   ['set-voice-language', 'set.voice.language', 'set.voice.languageHint', 'voice'],
   ['set-voice-mic', 'set.voice.mic', 'set.voice.micHint', 'voice'],
