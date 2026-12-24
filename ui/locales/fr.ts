@@ -3157,6 +3157,9 @@ export const fr: Messages = {
   "error.chat.saveFailed": "Faber n'a pas pu enregistrer cette conversation. Elle reste en sécurité tant que Faber est ouvert, et Faber réessaie à votre prochaine modification. Ne fermez pas encore Faber.",
   "error.chat.saveFull": "Le disque est plein, donc Faber n'a pas pu enregistrer cette conversation. Elle reste en sécurité tant que Faber est ouvert et sera enregistrée à votre prochaine modification, dès qu'il y a de la place. Ne fermez pas encore Faber.",
   "error.chat.deleteFailed": "Faber n'a pas pu supprimer cette conversation, elle reste donc où elle est. Réessayez dans un instant.",
+  "error.chat.hasFiles": "Les fichiers créés dans cette conversation seraient supprimés aussi.",
+  "error.chat.folderUnread": "Faber n'a pas pu lire le dossier privé de cette conversation et ne peut donc pas dire quels fichiers il contient. Tout son contenu sera supprimé aussi. Cette action est irréversible.",
+  "error.chat.copyFailed": "Faber n'a pas pu copier les fichiers de cette conversation, il n'a donc rien changé. L'un d'eux est peut-être ouvert dans un autre programme, ou le disque est plein. Réessayez dans un instant.",
   // Native speaker must translate (needs native review).
   "reason.interrupted": "En pause au dernier point de contrôle sauvegardé.",
   // Native speaker must translate (needs native review).
@@ -3342,6 +3345,8 @@ export const fr: Messages = {
   "side.unsavedCopy": "Sa copie a des changements enregistrés nulle part ailleurs. Les supprimer avec la conversation ?",
   "side.unsavedFiles": "Certains fichiers ne sont enregistrés que dans sa copie, comme {files}. Les supprimer avec la conversation ?",
   "side.unsavedWork": "Sa copie a des changements enregistrés nulle part ailleurs, ainsi que des fichiers comme {files}. Tout supprimer avec la conversation ?",
+  "side.filesMade": "Les fichiers que cette conversation a créés ou modifiés dans son dossier privé, comme {files}, seront supprimés avec elle. Cette action est irréversible.",
+  "side.showFiles": "Afficher les fichiers",
   "error.copy.failed": "Faber n’a pas pu faire une copie du projet pour cette conversation. Réessayez, ou désactivez les copies à part de ce projet dans les Réglages.",
   "error.copy.unsaved": "La copie de cette conversation a des changements enregistrés nulle part ailleurs.",
   'notes.title': 'Nouveautés',

@@ -291,7 +291,7 @@ fn rebuilt(entry: &str) -> bool {
 }
 
 /// Whether both are plain files with the same bytes. One that cannot be read is not the same.
-fn same_file(a: &Path, b: &Path) -> bool {
+pub fn same_file(a: &Path, b: &Path) -> bool {
     use std::io::Read;
     let size = |path: &Path| std::fs::symlink_metadata(path).ok().filter(|meta| meta.is_file()).map(|meta| meta.len());
     if size(a).is_none() || size(a) != size(b) {

@@ -4,11 +4,12 @@
 use crate::support;
 
 use faber_engine::cli::Cli;
-use faber_engine::model::{Area, Status, Vendor};
+use faber_engine::model::{Area, Conversation, FileInfo, Status, Vendor};
 use faber_engine::proc::Spawner;
 use faber_engine::project::git::{Executor, GitError, Invocation, Output};
 use faber_engine::router::Choice;
-use faber_engine::{AppEvent, BranchRequest, Engine, EngineOptions, SendRequest, WarmRequest};
+use faber_engine::workspace::Attachment;
+use faber_engine::{AppEvent, BranchRequest, Engine, EngineOptions, Loss, SendRequest, WarmRequest};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -1264,4 +1265,364 @@ async fn a_step_whose_copy_could_not_be_made_is_free_again_and_the_leader_hears_
     };
     support::until("the leader was never told", || told(&engine.open(&lead).unwrap())).await;
     engine.shutdown();
+}
+
+/// A chat with history and no chosen folder, and the private folder where it works.
+fn saved_chat(s: &Setup) -> (String, PathBuf) {
+    saved_chat_with(s, |_| {})
+}
+
+fn saved_chat_with(s: &Setup, change: impl FnOnce(&mut Conversation)) -> (String, PathBuf) {
+    let mut record: Conversation = serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
+    (record.area, record.project_id, record.working_folder) = (Area::Chat, None, None);
+    record.messages.iter_mut().for_each(|m| (m.attachments, m.files) = (None, None));
+    change(&mut record);
+    faber_engine::store::Store::new(s.data.path()).save_checked(&record).unwrap();
+    let folder = s.data.scratch_path().join(&record.id);
+    std::fs::create_dir_all(&folder).unwrap();
+    (record.id, folder)
+}
+
+/// What the question about a chat's private folder names, or nothing when deleting it would not ask.
+fn made(engine: &Engine, id: &str) -> Vec<String> {
+    if engine.folder_file(id, "").is_none() {
+        return vec![];
+    }
+    let refused = engine.remove_naming(id, &Loss::default()).unwrap_err();
+    assert_eq!(refused.key, "error.chat.hasFiles");
+    refused.loss.made
+}
+
+fn attach(name: &str, text: &str) -> Attachment {
+    use base64::Engine as _;
+    Attachment { name: name.into(), base64: base64::engine::general_purpose::STANDARD.encode(text) }
+}
+
+/// A chat whose first message carried `budget.xlsx`, and the folder where the AI is told that file is.
+fn chat_with_a_budget(s: &Setup) -> (String, PathBuf) {
+    let first = SendRequest { area: Area::Chat, project_id: None, files: vec![attach("budget.xlsx", "1")], ..ask("", "Fix the totals") };
+    let id = s.engine.send(first).unwrap();
+    let attachments = s.data.scratch_path().join(&id).join("attachments");
+    assert_eq!(std::fs::read_to_string(attachments.join("budget.xlsx")).unwrap(), "1");
+    (id, attachments)
+}
+
+/// The AI fixes an attached file in place or saves the fixed one beside it: that is the only copy of its work. The file as the
+/// person attached it is not.
+#[tokio::test]
+async fn deleting_a_chat_asks_about_an_attachment_it_changed_and_a_file_beside_it() {
+    let s = setup();
+    let (id, attachments) = chat_with_a_budget(&s);
+    let more = SendRequest {
+        conversation_id: Some(id.clone()),
+        area: Area::Chat,
+        project_id: None,
+        files: vec![attach("rates.csv", "2")],
+        ..ask("", "Use these rates")
+    };
+    s.engine.send(more).unwrap();
+    assert_eq!(s.engine.open(&id).unwrap().queued.len(), 1, "attached to a message still waiting");
+    assert!(made(&s.engine, &id).is_empty(), "both are as they were attached");
+    s.engine.shutdown();
+    let engine = start(&s.data, &s.cwds, Git(s.git.clone()));
+    assert!(made(&engine, &id).is_empty(), "and a new start still knows it");
+
+    std::fs::write(attachments.join("budget-fixed.xlsx"), "3").unwrap();
+    assert_eq!(made(&engine, &id), ["attachments/budget-fixed.xlsx"], "a new file beside it");
+    assert_eq!(engine.folder_file(&id, ""), Some(attachments.join("budget-fixed.xlsx")), "which Show files selects");
+    std::fs::remove_file(attachments.join("budget-fixed.xlsx")).unwrap();
+    std::fs::create_dir_all(attachments.join("charts")).unwrap();
+    std::fs::write(attachments.join("charts/a.png"), "4").unwrap();
+    assert_eq!(made(&engine, &id), ["attachments/charts/"]);
+    std::fs::remove_dir_all(attachments.join("charts")).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    std::fs::write(attachments.join("budget.xlsx"), "5").unwrap();
+    assert_eq!(made(&engine, &id), ["attachments/budget.xlsx"], "changed in place, even to the same size");
+    assert_eq!(engine.remove_with(&id, true), Ok(()));
+    assert!(gone(&attachments).await);
+    engine.shutdown();
+}
+
+/// An attachment nobody touched is not news to the person, so the second click deletes the chat.
+#[tokio::test]
+async fn deleting_a_chat_with_an_untouched_attachment_asks_nothing_more() {
+    let s = setup();
+    let (id, attachments) = chat_with_a_budget(&s);
+    assert_eq!(s.engine.remove_with(&id, false), Ok(()));
+    assert!(gone(&attachments).await && s.engine.open(&id).is_none());
+    s.engine.shutdown();
+}
+
+/// A chat saved before Faber kept how it left each file: the time a message was sent vouches for what it carried, a group keeps
+/// the originals of its own, and anything else asks.
+#[tokio::test]
+async fn an_older_chat_asks_only_about_attachments_nothing_vouches_for() {
+    let s = setup();
+    let now = std::time::SystemTime::now();
+    let (id, folder) = saved_chat_with(&s, |record| {
+        record.messages[0].at = now.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        record.messages[0].attachments = Some(vec!["old.csv".into()]);
+    });
+    let (attached, grouped) = (folder.join("attachments"), folder.join("attachments/group-g1/f1.txt"));
+    let original = faber_engine::store::Store::new(s.data.path()).chat_groups_dir().join("g1/f1");
+    for (path, text) in [(&attached.join("old.csv"), "1"), (&grouped, "2"), (&original, "2")] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    assert!(made(&s.engine, &id).is_empty());
+    std::fs::write(&grouped, "3").unwrap();
+    std::fs::write(attached.join("new.csv"), "4").unwrap();
+    std::fs::File::options().write(true).open(attached.join("old.csv")).unwrap().set_modified(now + Duration::from_secs(60)).unwrap();
+    assert_eq!(made(&s.engine, &id), ["attachments/group-g1/f1.txt", "attachments/new.csv", "attachments/old.csv"]);
+    s.engine.shutdown();
+}
+
+/// A new version carries what the AI had made of an attached file, by copy or by sending it again: its delete asks too, since the
+/// chat it came from may be gone by then. One nobody changed stays the person's own.
+#[tokio::test]
+async fn a_new_version_still_knows_which_attachments_were_changed() {
+    let s = setup();
+    let (id, attachments) = chat_with_a_budget(&s);
+    let message = s.engine.open(&id).unwrap().messages[0].id.clone();
+    let retry = || {
+        let choice = ask("", "").choice;
+        let again = BranchRequest { conversation_id: id.clone(), message_id: message.clone(), text: "Fix the totals again".into(), choice };
+        s.engine.branch(again).unwrap()
+    };
+    for version in [s.engine.branch_here(&id, &message).unwrap(), retry()] {
+        assert!(s.data.scratch_path().join(&version).join("attachments/budget.xlsx").is_file());
+        assert!(made(&s.engine, &version).is_empty(), "as the person attached it");
+    }
+    std::fs::write(attachments.join("budget.xlsx"), "fixed").unwrap();
+    for version in [s.engine.branch_here(&id, &message).unwrap(), retry()] {
+        let copied = s.data.scratch_path().join(&version).join("attachments/budget.xlsx");
+        assert_eq!(std::fs::read_to_string(copied).unwrap(), "fixed");
+        assert_eq!(made(&s.engine, &version), ["attachments/budget.xlsx"]);
+    }
+    s.engine.shutdown();
+}
+
+/// The question has room for three names, and the ones that tell the person something come first: what the answers showed, the
+/// newest before, then the rest, and what tools install only when nothing else is left.
+#[tokio::test]
+async fn the_question_names_what_the_answers_showed_before_what_tools_installed() {
+    let s = setup();
+    let shown = |path: &str| Some(vec![FileInfo { path: path.into(), size: 1 }]);
+    let (id, folder) = saved_chat_with(&s, |record| {
+        record.messages[1].files = shown("summary.md");
+        record.messages[3].files =
+            Some([shown(".venv/pyvenv.cfg"), shown("out/report.xlsx"), shown("deleted.txt")].into_iter().flatten().flatten().collect());
+    });
+    for path in
+        [".venv/pyvenv.cfg", "__pycache__/a.pyc", "node_modules/a/index.js", "a.py", "out/data.csv", "out/report.xlsx", "summary.md"]
+    {
+        std::fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
+        std::fs::write(folder.join(path), "1").unwrap();
+    }
+    assert_eq!(made(&s.engine, &id), ["out/report.xlsx", "summary.md", "a.py"]);
+    assert_eq!(s.engine.folder_file(&id, ""), Some(folder.join("out").join("report.xlsx")), "Show files selects the first one named");
+    std::fs::remove_dir_all(folder.join("out")).unwrap();
+    for name in ["a.py", "summary.md"] {
+        std::fs::remove_file(folder.join(name)).unwrap();
+    }
+    assert_eq!(made(&s.engine, &id), [".venv/", "__pycache__/", "node_modules/"], "nothing else is left to name");
+    s.engine.shutdown();
+}
+
+/// What cannot be read may hold anything, so it asks, but the folder's own name (an id) is not a file to tell the person about.
+#[tokio::test]
+async fn a_private_folder_that_cannot_be_read_asks_without_a_name() {
+    let s = setup();
+    let (id, folder) = saved_chat(&s);
+    std::fs::remove_dir(&folder).unwrap();
+    std::fs::write(&folder, "not a folder").unwrap();
+    let refused = s.engine.remove_naming(&id, &Loss::default()).unwrap_err();
+    assert_eq!((refused.key.as_str(), refused.loss), ("error.chat.hasFiles", Loss { unread: true, ..Loss::default() }));
+    assert_eq!(s.engine.folder_file(&id, ""), Some(folder), "Show files shows the folder itself");
+    s.engine.shutdown();
+}
+
+/// The person is asked only about files the chat made: Faber's own folder and empty ones are not news to them.
+#[tokio::test]
+async fn a_chat_folder_with_nothing_made_in_it_is_deleted_without_a_second_question() {
+    let s = setup();
+    let (id, folder) = saved_chat(&s);
+    for kept in ["attachments", ".faber/tmp", "empty/inside"] {
+        std::fs::create_dir_all(folder.join(kept)).unwrap();
+    }
+    std::fs::write(folder.join(".faber/tmp/run.py"), "1").unwrap();
+    assert_eq!(s.engine.folder_file(&id, ""), None, "there is nothing to show");
+    std::fs::write(folder.join("empty/inside/report.xlsx"), "1").unwrap();
+    let refused = s.engine.remove_naming(&id, &Loss::default()).unwrap_err();
+    let only = Loss { made: vec!["empty/".into()], ..Loss::default() };
+    assert_eq!((refused.key.as_str(), refused.loss), ("error.chat.hasFiles", only), "it says what would go, and nothing of a copy");
+    assert_eq!(s.engine.folder_file(&id, "").unwrap(), folder.join("empty"), "Show files selects it in the chat's folder");
+    std::fs::remove_file(folder.join("empty/inside/report.xlsx")).unwrap();
+    assert_eq!(s.engine.remove_with(&id, false), Ok(()));
+    assert!(!folder.exists());
+    s.engine.shutdown();
+}
+
+/// A chat moved to a project keeps its private folder for its earlier files, and deleting it takes them too.
+#[tokio::test]
+async fn a_chat_moved_to_a_project_still_asks_about_the_files_it_made() {
+    let s = setup();
+    let (id, folder) = saved_chat(&s);
+    std::fs::write(folder.join("report.xlsx"), "1").unwrap();
+    s.engine.move_to_project(&id, &s.project).unwrap();
+    assert_eq!(s.engine.remove_with(&id, false), Err("error.chat.hasFiles".into()));
+    assert_eq!(s.engine.folder_file(&id, "").unwrap(), folder.join("report.xlsx"));
+    assert_eq!(s.engine.remove_with(&id, true), Ok(()));
+    assert!(!folder.exists());
+    s.engine.shutdown();
+}
+
+/// A new version of a chat moved to a project has a copy of the project and the files the chat had made. One yes deletes both,
+/// so the question says both, and neither hides the other.
+#[tokio::test]
+async fn a_version_with_a_project_copy_and_a_private_folder_says_both_before_they_go() {
+    let s = setup();
+    let (id, folder) = saved_chat(&s);
+    std::fs::write(folder.join("report.xlsx"), "1").unwrap();
+    s.engine.move_to_project(&id, &s.project).unwrap();
+    let message = s.engine.open(&id).unwrap().messages[0].id.clone();
+    let version = s.engine.branch_here(&id, &message).unwrap();
+    let copy = PathBuf::from(s.engine.open(&version).unwrap().copy.unwrap().path);
+    let report = s.data.scratch_path().join(&version).join("report.xlsx");
+    assert!(copy.is_dir() && report.is_file());
+    let refused = |held, dirty| {
+        {
+            let mut repo = s.git.lock().unwrap();
+            (repo.held, repo.dirty) = (held, dirty);
+        }
+        let refused = s.engine.remove_naming(&version, &Loss::default()).unwrap_err();
+        assert!(copy.is_dir() && report.is_file() && s.engine.open(&version).is_some(), "a refused delete keeps everything");
+        assert_eq!(refused.loss.made, ["report.xlsx"]);
+        (refused.key, refused.loss.files.join(", "), refused.loss.changes)
+    };
+    assert_eq!(refused(true, true), ("error.copy.unsaved".into(), "src/lib.rs".into(), true), "a changed file");
+    assert_eq!(refused(false, false), ("error.copy.unsaved".into(), "".into(), true), "commits on no other branch");
+    assert_eq!(refused(true, false), ("error.chat.hasFiles".into(), "".into(), false), "a copy with nothing of its own");
+    assert_eq!(s.engine.remove_with(&version, true), Ok(()));
+    assert!(gone(&copy).await && !report.exists());
+    assert!(folder.join("report.xlsx").is_file(), "the chat it came from keeps its own");
+    s.engine.shutdown();
+}
+
+/// A new version of a chat never opens with files missing: when one cannot be copied, nothing is made and the caller hears it.
+#[tokio::test]
+async fn a_branch_whose_files_cannot_all_be_copied_is_refused_and_leaves_nothing() {
+    let s = setup();
+    let (id, folder) = saved_chat(&s);
+    let work = s.data.scratch_path();
+    std::fs::create_dir_all(folder.join("site")).unwrap();
+    std::fs::write(folder.join("a.txt"), "copied first").unwrap();
+    let held = folder.join("site/held.txt");
+    std::fs::write(&held, "held").unwrap();
+    #[cfg(windows)]
+    let lock = {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).share_mode(0).open(&held).unwrap()
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let message = s.engine.open(&id).unwrap().messages[0].id.clone();
+    assert_eq!(s.engine.branch_here(&id, &message), Err("error.chat.copyFailed".into()));
+    assert_eq!(s.engine.state().conversations.len(), 1, "no half-made version in the list");
+    let left: Vec<_> = std::fs::read_dir(&work).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert_eq!(left, [std::ffi::OsString::from(&id)], "the partial copy is gone");
+    #[cfg(windows)]
+    drop(lock);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&held, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let branch = s.engine.branch_here(&id, &message).unwrap();
+    assert_eq!(std::fs::read_to_string(work.join(&branch).join("site/held.txt")).unwrap(), "held");
+    s.engine.shutdown();
+}
+
+/// A yes counts for what the question said. Work that appeared in the project copy after a question about the private folder, or
+/// files made there after a question about the copy, are a new question, which says all of it.
+#[tokio::test]
+async fn a_yes_counts_only_for_what_the_question_said() {
+    let s = setup();
+    let (id, folder) = saved_chat(&s);
+    std::fs::write(folder.join("report.xlsx"), "1").unwrap();
+    s.engine.move_to_project(&id, &s.project).unwrap();
+    let message = s.engine.open(&id).unwrap().messages[0].id.clone();
+    let version = s.engine.branch_here(&id, &message).unwrap();
+    let copy = PathBuf::from(s.engine.open(&version).unwrap().copy.unwrap().path);
+    let report = s.data.scratch_path().join(&version).join("report.xlsx");
+    s.git.lock().unwrap().held = true;
+    let folder_only = s.engine.remove_naming(&version, &Loss::default()).unwrap_err().loss;
+    assert_eq!(folder_only, Loss { made: vec!["report.xlsx".into()], ..Loss::default() });
+
+    s.git.lock().unwrap().dirty = true;
+    let all = Loss { files: vec!["src/lib.rs".into()], changes: true, ..folder_only.clone() };
+    let refused = s.engine.remove_naming(&version, &folder_only).unwrap_err();
+    assert_eq!((refused.key.as_str(), &refused.loss), ("error.copy.unsaved", &all), "the copy was clean when it asked");
+    let copy_only = Loss { made: vec![], ..all.clone() };
+    let refused = s.engine.remove_naming(&version, &copy_only).unwrap_err();
+    assert_eq!((refused.key.as_str(), &refused.loss), ("error.copy.unsaved", &all), "nor does a yes about the copy cover the folder");
+    let ignored_only = Loss { changes: false, ..all.clone() };
+    assert_eq!(s.engine.remove_naming(&version, &ignored_only).unwrap_err().loss, all, "nor one about ignored files, the changes");
+    assert!(copy.is_dir() && report.is_file());
+    assert_eq!(s.engine.remove_naming(&version, &all), Ok(()));
+    assert!(gone(&copy).await && !report.exists());
+    s.engine.shutdown();
+}
+
+/// A program that holds the folder refuses the rename that sets it aside. A note beside it says it is to go, so a start finishes it
+/// when Faber closes before the program lets go; a chat that is still there never loses its folder to a note.
+#[tokio::test]
+async fn a_folder_a_program_held_goes_at_a_later_start() {
+    let s = setup();
+    let (id, folder) = saved_chat(&s);
+    let note = |folder: &Path| folder.with_extension("removing");
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let work = SendRequest { area: Area::Chat, project_id: None, ..ask("", "Make a report") };
+        let held = s.engine.send(work).unwrap();
+        let report = s.data.scratch_path().join(&held).join("report.xlsx");
+        std::fs::create_dir_all(report.parent().unwrap()).unwrap();
+        std::fs::write(&report, "1").unwrap();
+        let open = std::fs::OpenOptions::new().read(true).share_mode(0).open(&report).unwrap();
+        assert_eq!(s.engine.remove_with(&held, true), Ok(()));
+        assert!(report.is_file() && note(report.parent().unwrap()).is_file(), "what is left is written down");
+        drop(open);
+        assert!(gone(report.parent().unwrap()).await && gone(&note(report.parent().unwrap())).await, "and goes once it is let go");
+    }
+    s.engine.shutdown();
+    let left = s.data.scratch_path().join("0b5a3f0e-5df0-4d5c-9f0c-3b1f0c3f7a11");
+    std::fs::create_dir_all(left.join("site")).unwrap();
+    std::fs::write(left.join("site/index.html"), "1").unwrap();
+    std::fs::write(folder.join("report.xlsx"), "1").unwrap();
+    std::fs::write(note(&left), "").unwrap();
+    std::fs::write(note(&folder), "").unwrap();
+    let again = start(&s.data, &s.cwds, Git(s.git.clone()));
+    assert!(gone(&left).await && gone(&note(&left)).await);
+    assert!(folder.join("report.xlsx").is_file() && again.open(&id).is_some(), "a chat's own folder stays");
+    again.shutdown();
+}
+
+/// A big folder is deleted away from the engine's lock, so closing Faber can cut it: the next start finishes.
+#[tokio::test]
+async fn a_folder_whose_deletion_was_cut_goes_at_the_next_start() {
+    let s = setup();
+    let (_, folder) = saved_chat(&s);
+    s.engine.shutdown();
+    let work = s.data.scratch_path();
+    let cut = work.join("0b5a3f0e-5df0-4d5c-9f0c-3b1f0c3f7a11.removing");
+    std::fs::create_dir_all(cut.join("node_modules/a")).unwrap();
+    std::fs::write(cut.join("node_modules/a/index.js"), "1").unwrap();
+    let again = start(&s.data, &s.cwds, Git(s.git.clone()));
+    gone(&cut).await;
+    assert!(folder.is_dir(), "a chat's own folder is never swept");
+    again.shutdown();
 }

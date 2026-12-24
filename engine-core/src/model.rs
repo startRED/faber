@@ -1652,6 +1652,10 @@ pub struct Conversation {
     /// Files owned by this temporary conversation, recorded before their contents are written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub temporary_attachments: Vec<String>,
+    /// What Faber wrote under `attachments` in this chat's private folder (the files the person attached, its group's), by path
+    /// there, as Faber left it: anything else found there was made or changed by the AI, and a delete asks about it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attached: BTreeMap<String, FileMark>,
     /// The choice for the next message, retained independently in each conversation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<crate::router::Choice>,
@@ -2708,6 +2712,7 @@ impl Conversation {
     pub fn for_screen(mut self) -> Self {
         self.messages = self.messages.into_iter().map(Message::for_screen).collect();
         self.session_start_cards.clear();
+        self.attached.clear();
         self.codex_goal_intent = None;
         self.plan = self.shown_plan();
         self
@@ -2771,6 +2776,23 @@ pub struct VisualFile {
     pub path: String,
     pub kind: VisualKind,
     pub source: std::sync::Arc<str>,
+}
+
+/// A file as somebody left it: its size and when it was written, in microseconds. Writing it again changes one of them. The
+/// empty one is no file's, so a file kept under it always counts as changed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileMark {
+    pub size: u64,
+    pub written: u64,
+}
+
+impl FileMark {
+    /// `None` when there is no plain file there, or it cannot be asked.
+    pub fn of(path: &std::path::Path) -> Option<FileMark> {
+        let meta = std::fs::symlink_metadata(path).ok().filter(|meta| meta.is_file())?;
+        let written = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some(FileMark { size: meta.len(), written: written.as_micros() as u64 })
+    }
 }
 
 /// Fields a newer Faber wrote that this build does not know, kept as they were.

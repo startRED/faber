@@ -194,7 +194,7 @@ async fn move_chat_to_project_group_commit_recovers_after_interruption() {
             let attachment = dir.scratch_path().join(&chat.id).join("attachments").join("notes.txt");
             std::fs::create_dir_all(attachment.parent().unwrap()).unwrap();
             std::fs::write(&attachment, b"keep these notes").unwrap();
-            assert_eq!(app.remove_with(&chat.id, false).unwrap_err(), "error.chat.deleteFailed");
+            assert_eq!(app.remove_with(&chat.id, true).unwrap_err(), "error.chat.deleteFailed");
             assert!(store.get(&chat.id).is_some(), "a refused deletion retains its conversation record");
             assert_eq!(std::fs::read(&attachment).unwrap(), b"keep these notes", "a refused deletion retains its files too");
             app.shutdown();
@@ -406,11 +406,14 @@ async fn launch_context(vendor: Vendor, grouped: bool, resumed: bool) {
         assert_eq!(std::fs::read_to_string(copied).unwrap(), "A widget is a small tool.");
         let svg = dir
             .scratch_path()
-            .join(id.unwrap())
+            .join(id.as_ref().unwrap())
             .join("attachments")
             .join(format!("group-{}", group.id))
             .join(format!("{}.txt", group.files[2].id));
-        assert_eq!(std::fs::read_to_string(svg).unwrap(), "<svg/>");
+        assert_eq!(std::fs::read_to_string(&svg).unwrap(), "<svg/>");
+        assert_eq!(app.folder_file(id.as_ref().unwrap(), ""), None, "a delete does not ask about the group's own files");
+        std::fs::write(&svg, "<svg>changed by the AI</svg>").unwrap();
+        assert_eq!(app.folder_file(id.as_ref().unwrap(), ""), Some(svg), "but it does about one the AI changed");
     }
     app.shutdown();
 }
