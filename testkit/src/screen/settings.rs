@@ -126,6 +126,10 @@ fn keyboard_traversal(ctx: &mut Ctx) -> Result {
     for (group, item) in sections {
         let nav = css(&format!(".s-nav-group:nth-of-type({}) button:nth-of-type({item})", group + 1));
         page.press_on(&nav, "Enter")?;
+        // Local models asks the PC what it has first, and its Install button comes with the answer, in the middle of the walk.
+        if (group, item) == (1, 4) {
+            page.wait_visible(&css("[data-opt=set-local-engine] .btn:not(.ghost)"))?;
+        }
         for expanded in [false, true] {
             if expanded {
                 let folds = page.eval("[...document.querySelectorAll('.st-fold-head, .pset-head, .st-q, .more')].filter(el => !el.closest('[inert]')).map((el, i) => { el.dataset.keyboardFold = String(i); return i; }).length")?.as_u64().ok_or("missing fold count")?;

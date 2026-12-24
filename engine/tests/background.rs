@@ -316,6 +316,8 @@ async fn move_chat_to_project_refuses_background_writers_after_the_reply_until_t
     .unwrap();
     let before = engine.open(&conversation).unwrap();
     let store = faber_engine::store::Store::new(folder.path());
+    // The reply's own write may still be finishing behind it; from here on only a refused move could change the file.
+    support::until("the reply's write to end", || store.get(&conversation).as_ref() == Some(&before)).await;
     // The task has not announced its row yet, but its background Bash call still owns a writer.
     assert!(engine.background_commands().items.is_empty());
     assert_eq!(engine.move_to_project(&conversation, &project.id), Err("error.moveChat.busy".into()));

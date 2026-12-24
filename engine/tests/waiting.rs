@@ -296,6 +296,8 @@ async fn restarted_recovery_never_uses_a_billing_exception_for_a_scheduled_resen
             let id = r.engine.send(request(None, "auto")).unwrap();
             let m = reply(&r.engine, &id, Status::Error).await;
             assert_eq!(m.error.as_deref(), Some("error.quotaWait"));
+            // Closing waits for the reply's own write, which may still be finishing behind it; the restart reads that file.
+            r.engine.shutdown();
             drop(r);
             if legacy {
                 let store = Store::new(dir.path());
