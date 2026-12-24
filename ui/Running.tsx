@@ -53,6 +53,8 @@ export function Running(props: {
   onOpenAsk?: (id: string) => void;
   /** Runs that ended while nobody looked (`doneCards`): a calm card each, until opened or dismissed. */
   done?: Summary[];
+  /** Of those, the ones that still wait for the person: only opening them helps, so they have no ×. */
+  waiting?: ReadonlySet<string>;
   projects: Project[];
   onOpen: (item: RunningItem) => void;
   onDetails?: (item: RunningItem) => void;
@@ -379,10 +381,12 @@ export function Running(props: {
                                   <StateGlyph state={stateKind(ended(c).kind)} small />
                                   <span class="verb">{endWords(c)}</span>
                                 </span>
-                                <span class="time num">{worked(c)}</span>
-                                <button class="iconbtn dismiss" aria-label={t('run.dismiss', { title: c.title || t('run.untitled') })} title={t('run.dismiss', { title: c.title || t('run.untitled') })} onClick={() => props.onDismiss?.(c)}>
-                                  <Icon name="close" small />
-                                </button>
+                                <Show when={ended(c).workMs}><span class="time num">{worked(c)}</span></Show>
+                                <Show when={!props.waiting?.has(c.id)}>
+                                  <button class="iconbtn dismiss" aria-label={t('run.dismiss', { title: c.title || t('run.untitled') })} title={t('run.dismiss', { title: c.title || t('run.untitled') })} onClick={() => props.onDismiss?.(c)}>
+                                    <Icon name="close" small />
+                                  </button>
+                                </Show>
                               </div>
                               <button class="name" onClick={() => props.onOpenDone?.(c)}>
                                 {c.title || t('run.untitled')}

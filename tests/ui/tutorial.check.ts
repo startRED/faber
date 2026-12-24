@@ -82,6 +82,11 @@ check('tutorial: a card never sits on the main heading, and slides along the anc
   deepEqual(placeCard(composer, card, view, ['top'], [heading]), { x: 480, y: 310 });
 });
 
+// With nothing at work the sidebar's foot has no such button yet: the card must not present it as "this button".
+check('tutorial: the card about running work names the place, never a button that is not there yet', () => {
+  for (const messages of [en, ptBR, es, fr, de]) doesNotMatch(messages['tour.follow.body'], /^(this|este|ce|dieser)\b/i);
+});
+
 // A card whose anchor is missing is centred, so its words must make sense without pointing at anything.
 check('tutorial: no card says "here", in any language', () => {
   const here: Record<string, RegExp> = { en: /\bhere\b/i, 'pt-BR': /\baqui\b/i, es: /\baqu[ií]\b/i, fr: /\bici\b/i, de: /\bhier\b/i };

@@ -1348,15 +1348,9 @@ impl Store {
     }
 
     pub fn save_projects(&self, projects: &[Project]) -> Result<(), Fault> {
-        let mut raw = serde_json::to_value(projects).map_err(|_| Fault::Corrupt)?;
-        if let Some(items) = raw.as_array_mut() {
-            for item in items {
-                if let Some(obj) = item.as_object_mut() {
-                    obj.remove("state");
-                }
-            }
-        }
-        let written = self.write(&self.projects, &raw);
+        let mut stored = projects.to_vec();
+        stored.iter_mut().for_each(Project::forget_folder_now);
+        let written = self.write(&self.projects, &stored);
         // Dropped after the write, so a read that raced it cannot keep the old order.
         *self.project_order.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         written?;

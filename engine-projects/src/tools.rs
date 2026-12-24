@@ -1789,7 +1789,7 @@ mod tests {
         reset.restore(&fresh.id).unwrap();
         assert_eq!(reset.installed().len(), 2);
         let disconnected = temp.join("detached");
-        std::fs::rename(&external, &disconnected).unwrap();
+        retry_busy(|| std::fs::rename(&external, &disconnected)).unwrap();
         assert_eq!(chosen.download_root(&audio), Err("error.storage.unreachable".into()));
         assert_eq!(
             reset.download_root(&fresh),
@@ -1798,7 +1798,7 @@ mod tests {
         );
         assert!(reset.location_unavailable(&fresh.id), "Replace in Catalog says the same");
         reset.remove(&old.id).unwrap();
-        std::fs::rename(disconnected, &external).unwrap();
+        retry_busy(|| std::fs::rename(&disconnected, &external)).unwrap();
         assert_eq!(reset.installed().keys().collect::<Vec<_>>(), [&fresh.id]);
     }
 
@@ -2263,7 +2263,7 @@ mod tests {
         let dir = tmp.path().join("data").join("tools").join("servers").join("measure");
         // The same files elsewhere, where a guarded session could write them after the check.
         let elsewhere = tmp.path().join("workspace");
-        std::fs::rename(&dir, &elsewhere).unwrap();
+        retry_busy(|| std::fs::rename(&dir, &elsewhere)).unwrap();
         #[cfg(unix)]
         let made = std::os::unix::fs::symlink(&elsewhere, &dir);
         #[cfg(windows)]
@@ -2293,7 +2293,7 @@ mod tests {
         // The same manifest elsewhere, where a guarded session could change it after the check.
         let manifest = tmp.path().join("data").join("tools").join("plugin").join(".claude-plugin");
         let elsewhere = tmp.path().join("workspace-manifest");
-        std::fs::rename(&manifest, &elsewhere).unwrap();
+        retry_busy(|| std::fs::rename(&manifest, &elsewhere)).unwrap();
         #[cfg(unix)]
         let made = std::os::unix::fs::symlink(&elsewhere, &manifest);
         #[cfg(windows)]

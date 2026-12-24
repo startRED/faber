@@ -43,8 +43,9 @@ belongs to them.
 - No paid signing for now. Windows shows a SmartScreen notice; the README's [Install](../../README.md#install) section
   says how to go past it. The Microsoft Store and
   a code-signing certificate come back to the table when everything is complete.
-- macOS builds are not notarized, so users allow the app once in System Settings, as the README's
-  [Install](../../README.md#install) section says. Faber updates itself there too. If a
+- macOS builds are sealed with an ad hoc signature (`signingIdentity: "-"`), never notarized, so users allow the app once in
+  System Settings, as the README's [Install](../../README.md#install) section says; without the seal, a Mac with Apple
+  silicon calls the download damaged and offers no way to open it. Faber updates itself there too. If a
   hand test on a real Mac shows that an unsigned update cannot install, macOS falls back to a notification about a new
   version.
 - Later: winget and Flathub.

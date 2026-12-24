@@ -76,6 +76,17 @@ check('running: a run that ended while nobody looked is a done card in its proje
   deepEqual(blocks.map((b) => [b.key, b.items.length, b.done.map((c) => c.id)]), [['p1', 1, ['old']], ['p2', 0, ['new']]]);
 });
 
+check('running: the count of "Needs you" opens a list with every conversation it counted, seen or on screen', () => {
+  const now = 1_000_000;
+  const conv = (id: string, over: Partial<Summary> = {}): Summary => ({ id, title: id, area: 'chat', updatedAt: now, ...over });
+  // Seen by the person (`ended` is gone), or the one on screen: both still wait for an answer.
+  const all = [conv('seen', { state: 'waiting' }), conv('open', { state: 'waiting', updatedAt: now - 1 }), conv('answered'), conv('working', { state: 'waiting' })];
+  const running = [item({ conversationId: 'working' })];
+  const waiting = needsYouSet(all, running, [], now);
+  equal(waiting.size, 2, 'one at work waits for nobody');
+  deepEqual(doneCards(all, running, 'open', waiting).map((c) => [c.id, c.ended!.kind]), [['seen', 'needsYou'], ['open', 'needsYou']]);
+});
+
 check('running: a question is named by conversation, turn and request together', () => {
   const a = item({ conversationId: 'c1', turnId: 'm1', permissions: [ask('0')] });
   const b = item({ conversationId: 'c2', turnId: 'm1', permissions: [ask('0')] });

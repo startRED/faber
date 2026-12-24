@@ -2799,7 +2799,7 @@ export const de: Messages = {
   'tour.projects.title': 'Projekte',
   'tour.projects.body': 'Füge einen Ordner von deinem Computer hinzu, und Faber arbeitet darin wie ein Coding-Agent.',
   'tour.follow.title': 'Im Blick behalten',
-  'tour.follow.body': 'Dieser Knopf öffnet alles, was gerade arbeitet. Bernstein heißt: Etwas braucht dich.',
+  'tour.follow.body': 'Arbeitet etwas, öffnet ein Knopf unten in der Seitenleiste die Liste. Bernstein: Etwas braucht dich.',
   'tour.auto.title': 'Auto',
   'tour.auto.body': 'Auto wählt das Modell für deine erste Nachricht und sagt dir, warum. Du kannst trotzdem selbst eins in der Modellauswahl wählen.',
   'tour.running.title': 'Die laufende Arbeit',

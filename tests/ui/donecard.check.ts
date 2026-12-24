@@ -19,6 +19,24 @@ const card = (id: string, kind: NonNullable<Summary['ended']>['kind'], over: Par
   ...over,
 });
 
+check('done card: a conversation that still waits for the person has no × and no time it did not measure', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const waits = card('login', 'needsYou', { ended: { at: 1, kind: 'needsYou', workMs: 0 } });
+  const dispose = render(() => createComponent(Running, {
+    items: [], done: [waits, card('build', 'failed')], waiting: new Set(['login']), projects: [{ id: 'p1', name: 'Shop', path: '/shop' }],
+    onOpen: () => {}, onOpenDone: () => {}, onDismiss: () => {}, onClose: () => {}, modal: false, ref: () => {},
+  }), root);
+  try {
+    await settle();
+    const [first, second] = [...root.querySelectorAll<HTMLElement>('.ri.done')];
+    equal(first!.querySelector('.dismiss'), null, 'clearing it would leave a question nobody sees');
+    equal(first!.querySelector('.time'), null, 'no "0 seconds"');
+    ok(first!.classList.contains('need') && first!.querySelector('.name'), 'it is amber and opens its conversation');
+    ok(second!.querySelector('.dismiss') && second!.querySelector('.time'), 'one that only ended keeps both');
+  } finally { dispose(); root.remove(); }
+});
+
 check('done card: a run that ended shows how it ended, opens with a click and goes with its ×', async () => {
   const before = lang();
   const [done, setDone] = createSignal<Summary[]>([card('login', 'done'), card('build', 'needsYou')]);

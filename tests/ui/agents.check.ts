@@ -598,7 +598,7 @@ check('subagent in the column: a long brief and a long command wrap instead of b
   document.body.append(box);
   const path = 'crates/engine/src/very/deeply/nested/folder/with_a_long_name/'.repeat(5);
   const command = `cargo test --workspace --all-targets -- --nocapture ${path}`;
-  const call: ToolUse = { ...AGENT, input: { description: 'Find file defining load_config', subagent_type: 'Explore', prompt: `Search ${path} and report.` } };
+  const call: ToolUse = { ...AGENT, input: { description: 'Find file defining load_config', subagent_type: 'Explore', prompt: `Search ${path} and report.\n\nDone when both files are named.\n\nName both.\nStop there.` } };
   const [bash, setBash] = createSignal<ToolUse>({ id: 'b2', name: 'Bash', input: { command }, parent: 'a1', ok: true });
   const dispose = render(() => createComponent(AgentChat, { get step() { return agentSteps([call, bash()])[0]!; }, streaming: false, onBack: () => {}, onClose: () => {} }), box);
   try {
@@ -611,6 +611,10 @@ check('subagent in the column: a long brief and a long command wrap instead of b
     ok(closed > 0 && body.scrollWidth <= body.clientWidth, 'no sideways scroll');
     ok(chip.getBoundingClientRect().right <= body.getBoundingClientRect().right + 1, 'the chip stays inside the column');
     ok(body.querySelector<HTMLElement>('.side-brief .you')!.getBoundingClientRect().right <= body.getBoundingClientRect().right + 1, 'so does the brief');
+    const [asked, done, last] = [...body.querySelectorAll<HTMLElement>('.side-brief .you p')];
+    const gap = done!.getBoundingClientRect().top - asked!.getBoundingClientRect().bottom;
+    ok(gap < parseFloat(getComputedStyle(done!).lineHeight), `the paragraphs of the brief stand close, with no empty lines between them (${gap})`);
+    ok(last!.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(last!).lineHeight), 'a line the AI broke stays broken');
     equal(chip.getAttribute('role'), 'button');
     equal(chip.getAttribute('aria-expanded'), 'false');
     chip.click();

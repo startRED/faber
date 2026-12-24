@@ -80,13 +80,13 @@ check('composer: the short attachment panel keeps the draft clear and returns ke
     chip.click();
     await frames();
     setBusy(true);
-    page.querySelector<HTMLButtonElement>('.cbar > .send.stop')!.click();
+    page.querySelector<HTMLButtonElement>('.cbar-end > .send.stop')!.click();
     await frames();
     page.querySelector<HTMLButtonElement>('.stop-ask .send:last-child')!.click();
     await frames();
     equal(page.querySelector('.stop-ask'), null, 'Keep working closes the stop confirmation');
     equal(chip.getAttribute('aria-expanded'), 'true', 'dismissing the confirmation keeps attachments open');
-    equal(page.activeElement, page.querySelector('.cbar > .send.stop'), 'focus returns to Stop');
+    equal(page.activeElement, page.querySelector('.cbar-end > .send.stop'), 'focus returns to Stop');
     setBusy(false);
     remove.click();
     equal(page.querySelector('.attachment-count'), null, 'the last removal clears the count');
@@ -102,6 +102,63 @@ check('composer: the short attachment panel keeps the draft clear and returns ke
   } finally {
     dispose(); iframe.remove();
   }
+});
+
+check('composer: beside an open panel the choices wrap, and dictation and Send stay together at the end of the row', async () => {
+  const root = document.createElement('div');
+  root.className = 'work';
+  root.dataset.motion = 'none';
+  root.innerHTML = '<div class="dock"></div>';
+  document.body.append(root);
+  const [busy, setBusy] = createSignal(false);
+  const [gone, setGone] = createSignal<string>();
+  const dispose = render(() => createComponent(Composer, {
+    vendors: ['codex'], options: [], choice: { vendor: 'auto' }, get busy() { return busy(); }, get helpers() { return busy() ? 1 : undefined; }, placeholder: '',
+    get modelContext() { return gone() ? { vendors: ['codex'] as Vendor[], gone: gone(), openAccounts: () => {} } : undefined; },
+    mode: 'ask', onMode: () => {}, onSettings: () => {}, keepGoing: true, onKeepGoing: () => {},
+    onChoice: () => {}, onStop: () => {}, onWarm: () => {}, onPause: () => {}, onSend: () => {},
+  }), root.querySelector('.dock')!);
+  const box = (selector: string) => root.querySelector(selector)!.getBoundingClientRect();
+  try {
+    let wrapped = false;
+    for (const width of [900, 520, 440, 380, 340]) {
+      root.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:400px`;
+      await frames();
+      const [mic, send, row] = [box('.voice-btn'), box('.cbar .send'), box('.cbar')];
+      const choices = [...root.querySelectorAll('.cbar .chip.choose')].map((el) => el.getBoundingClientRect());
+      ok(choices.length >= 3, 'the model, the access and keep going');
+      wrapped ||= new Set(choices.map((c) => Math.round(c.top))).size > 1;
+      equal(Math.round(mic.top + mic.height / 2), Math.round(send.top + send.height / 2), `one line at ${width}px`);
+      ok(send.left >= mic.right && send.left - mic.right <= 12, `side by side at ${width}px`);
+      ok(Math.abs(row.right - send.right) <= 20 && Math.abs(Math.max(...choices.map((c) => c.bottom)) - send.bottom) <= 8, `at the end of the last line at ${width}px`);
+      ok(choices.every((c) => c.right <= mic.left + 1) && row.right <= width, `clear of the choices at ${width}px`);
+    }
+    ok(wrapped, 'the narrow boxes did wrap the choices');
+    // What the box says about the model is a sentence: it wraps under the choices and never runs out of the box.
+    setGone('claude-opus-4');
+    await frames();
+    const [said, room] = [box('.model-next'), box('.cbar')];
+    ok(said.height > 20 && said.right <= room.right, `the note about the model wraps: ${Math.round(said.right)} of ${Math.round(room.right)}`);
+    ok(root.querySelector('.model-next')!.scrollWidth <= Math.ceil(said.width), 'and none of its words runs past its own line');
+    setGone(undefined);
+    // The question of Full access opens over the row and moves nothing in it.
+    const mic = box('.voice-btn').left;
+    root.querySelector<HTMLButtonElement>('.permission-chip button')!.click();
+    await frames();
+    [...root.querySelectorAll<HTMLElement>('.permission-chip [role="option"]')].find((o) => o.querySelector('b')!.textContent === t('access.level.dontAsk'))!.click();
+    await frames();
+    ok(root.querySelector('.access-confirm'), 'the question of Full access is open');
+    equal(Math.round(box('.voice-btn').left), Math.round(mic), 'dictation stays beside Send');
+    root.querySelector<HTMLButtonElement>('.access-confirm .send:last-child')!.click();
+    await frames();
+    // The question of Stop is a sentence with two buttons: it fits the box too, below the choices when it has to.
+    setBusy(true);
+    await frames();
+    root.querySelector<HTMLButtonElement>('.send.stop')!.click();
+    await frames();
+    const [ask, row] = [box('.stop-ask'), box('.cbar')];
+    ok(ask.left >= row.left && ask.right <= row.right + 1, `the question of Stop stays inside the box: ${Math.round(ask.right)} of ${Math.round(row.right)}`);
+  } finally { dispose(); root.remove(); }
 });
 
 check('composer: Escape is handled by Stop confirmation before the containing surface', () => {
