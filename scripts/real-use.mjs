@@ -16,8 +16,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readConversation } from './conversation-file.mjs';
 
-/** The first assistant reasons that mean nobody judged the request. */
-const UNJUDGED = new Set(['reason.autoImmediate', 'reason.autoDefault', 'reason.autoOnly']);
+/** The first assistant reasons that mean no router judged the request (Faber's own reading of it included). */
+const UNJUDGED = new Set(['reason.autoImmediate', 'reason.autoSimple', 'reason.autoDefault', 'reason.autoOnly']);
 /** How Faber's own refusals and stops begin; the rest of a failed step's output may hold a person's text. */
 const OWN = /^(No conversation was started|Nothing was done|Nothing to read|The helper stopped|No helper was started|error\.[a-z.]+)\b/i;
 /** Sentences that were bugs, fixed on the date beside each: seeing one again after that date is a regression. */

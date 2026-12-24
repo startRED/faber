@@ -1225,6 +1225,8 @@ export const en = {
   'reason.autoOnly': 'Auto: the only connected subscription',
   'reason.autoSingleProfile': 'Auto: the only option available now',
   'reason.autoImmediate': 'Auto: the usual model for this kind of work',
+  'reason.autoSimple': 'Auto: a small, clear request, so a lighter choice',
+  'reason.autoLate': 'Auto stepped up: the work was harder than it looked',
   'reason.autoEffortRaised': 'Auto raised the effort for this message',
   'reason.autoEffortLowered': 'Auto lowered the effort for this message',
   'reason.autoNamed': 'Auto: the model you asked for',
