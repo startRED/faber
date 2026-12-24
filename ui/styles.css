@@ -796,8 +796,6 @@ html.sizing, html.sizing * { cursor: col-resize !important; user-select: none !i
 .model em { font-style: normal; }
 /* A turn Faber started by itself, or a history it sent again: a quiet loop mark whose tooltip says which; never a row. */
 .model .by-faber { display: inline-flex; color: var(--ink-3); }
-/* An answer's own text and drawings end at its edge, whatever they try: Faber's cards and buttons stand right beside them. */
-.reply-text { overflow: clip; overflow-clip-margin: 4px; }
 .md { overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }

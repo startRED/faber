@@ -122,7 +122,7 @@ The newest finished reply's foot line says its state, its work time and what the
   once per animation frame (`ui/frame.ts`, with a 100 ms fallback while hidden), keeps unchanged timeline parts as the
   same object (`keepParts` in `ui/timeline.ts`), and draws the text block by block (`ui/markdown.tsx`): an unchanged
   block keeps its DOM and only the open one is parsed and sanitised again. A tick that changed only tools builds no text.
-  [What its HTML and links may do](reply-html.md).
+  Everything that reaches the page passes DOMPurify.
 
 - [Queued messages and editing](queue.md).
 - Agent-to-agent recados use that same queue with a quiet origin line while pending, never the person's message

@@ -3091,7 +3091,6 @@ export const en = {
   "menu.removeProject": "Remove from Faber",
   "menu.removeConfirm": "Remove?",
   "menu.copy": "Copy",
-  "menu.copyLink": "Copy link address",
   "menu.cut": "Cut",
   "menu.paste": "Paste",
   "menu.selectAll": "Select all",

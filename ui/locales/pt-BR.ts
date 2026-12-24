@@ -3194,7 +3194,6 @@ export const ptBR: Messages = {
   // Native speaker must translate (needs native review).
   "menu.removeConfirm": "Remover?",
   "menu.copy": "Copiar",
-  "menu.copyLink": "Copiar endereço do link",
   "menu.cut": "Recortar",
   "menu.paste": "Colar",
   "menu.selectAll": "Selecionar tudo",

@@ -898,7 +898,6 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
   const replyMenu = (e: MouseEvent, focus?: HTMLElement) => {
     const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('.md a[href]:not([data-file])') : null;
     const url = link && replyAddress(link.getAttribute('href') ?? '');
-    const address = link && /^https?:\/\//.test(link.href) ? link.href : undefined;
     const web = props.replyWeb;
     openMenu(e, [
       ...(web?.canOpen && url && link ? [openBesideItem(() => {
@@ -906,7 +905,6 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
         if (replyHostBlocked(url.hostname.replace(/\.$/, ''), web.blocked)) return web.onError?.('error.browser.blockedHost');
         void web.open(url.href, link.textContent?.trim() || url.href).then((opened) => { if (opened === false) web.onError?.('media.webPaneUnavailable'); }, (err: unknown) => web.onError?.(err));
       })] : []),
-      ...(address ? [{ id: 'copy-link', label: t('menu.copyLink'), run: () => void navigator.clipboard.writeText(address) }] : []),
       copyItem(copied(m())),
       ...(!working() && props.prompt ? [{ id: 'redo', label: retry(), run: () => props.onBranch(props.prompt!.id, props.prompt!.text) }] : []),
       ...(!working() && props.onBranchHere ? [{ id: 'branch', label: t('answer.branchHere'), run: () => props.onBranchHere!(m().id) }] : []),

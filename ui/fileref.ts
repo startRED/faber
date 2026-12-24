@@ -29,42 +29,6 @@ export function linksFile(href: string): boolean {
   return !SCHEME.test(href) || (namesFile(href) && /^[^:]*\.[A-Za-z][A-Za-z0-9]{0,7}:\d/.test(href));
 }
 
-// A bare `name.word` in a link's words is a site only with an ending people know as one: `console.log` and `os.path` are not.
-const SITE_ENDING = /^(?:[a-z]{2}|com|org|net|edu|gov|mil|int|info|biz|dev|app|cloud|online|site|website|page|shop|store|blog|tech|xyz|bank)$|[^\x00-\x7f]/i;
-const HOST = /^(?:[\p{L}\p{N}-]+\.)+(\p{L}[\p{L}\p{N}-]+)$/u;
-const plainHost = (host: string) => host.toLowerCase().replace(/^www\.|\.$/g, '');
-
-// Endings of source files that are countries too: with a path after it, `docs.rs/serde` is a site and `Node.js/Express` is not.
-const FILE_OR_SITE = /^(?:cc|md|py|rs|sh)$/i;
-// What a reader does not see (invisible characters, spaces of a hair's width) and what looks like the dot or slash of an address.
-const UNSEEN = /(?![\t\n\f\r])[\p{C}\p{Default_Ignorable_Code_Point}\u2005-\u200a\u2028\u2029\u202f\u205f]/gu;
-const asRead = (words: string) => words.replace(UNSEEN, '').normalize('NFKC')
-  .replace(/(?<=[a-z\d])[\u00b7\u2027\u2219\u22c5\u3002](?=[a-z\d])/gi, '.').replace(/[\u2044\u2215\u2571\u29f8]/g, '/');
-
-/** The words without the marks that make a text draw in another order than it reads (`moc.buhtig` drawn as `github.com`). */
-export const inReadingOrder = (words: string) => words.replace(/\p{Bidi_Control}/gu, '');
-
-/** Whether a link's words read as the address of another site than the one it opens: a different host, or the same one spelt
- * with letters of two alphabets, which look like those of a site the person knows. */
-export function namesOtherSite(words: string, url: URL): boolean {
-  return asRead(words).split(/\s+/).some((word) => {
-    const address = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}/]+$/gu, '');
-    const scheme = /^https?:[\\/]*/i.exec(address)?.[0] ?? '';
-    const [, site = '', path = ''] = /^([^\\/?#]*)(.*)$/s.exec(address.slice(scheme.length))!;
-    // `github.com@other.example`, `github.com:80` and `github.com's` read as what comes first, so every part counts.
-    return site.split(/[^\p{L}\p{M}\p{N}._-]+/u).some((part, at) => {
-      const ending = HOST.exec(part)?.[1];
-      if (!ending && !(scheme && at === 0)) return false;
-      if (!scheme && !/^www\./i.test(part)) {
-        const file = namesFile(part);
-        if (path ? file && (!FILE_OR_SITE.test(ending!) || /^#L\d/.test(path)) : file || !SITE_ENDING.test(ending!)) return false;
-      }
-      if (/\p{Script=Latin}/u.test(part) && /[^\p{Script=Latin}\P{L}]/u.test(part)) return true;
-      try { return plainHost(new URL(`http://${part}`).hostname) !== plainHost(url.hostname); } catch { return false; }
-    });
-  });
-}
-
 const attr = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** The Markdown renderer of answers: as marked draws, with file links. */
 export const fileRenderer = new Renderer();

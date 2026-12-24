@@ -1,7 +1,6 @@
 import { For, Match, Show, Switch, createMemo, createSignal } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import type { WebSearch } from './api.ts';
-import { inReadingOrder, namesOtherSite } from './fileref.ts';
 import { Icon } from './Glyphs.tsx';
 import { failureText, t } from './i18n.ts';
 import { mediaKind, ReplyGallery, ReplyMedia, type MediaRef, type MediaSession } from './Media.tsx';
@@ -42,9 +41,7 @@ export function webReply(address: string, title: string, picture: boolean): WebR
   const host = url.hostname.replace(/\.$/, '');
   const site = !picture && videoSites.get(host.replace(/^www\./, '')) || undefined;
   if (!site && !picture && !mediaKind(url.pathname)) return;
-  const words = inReadingOrder(title).trim() || url.href;
-  // The words come from the answer: when they name another site, the real one stands beside them wherever they show.
-  return { url: url.href, title: namesOtherSite(words, url) ? `${words} (${host})` : words, host, picture, site };
+  return { url: url.href, title: title.trim() || url.href, host, picture, site };
 }
 
 export function replyHostBlocked(host: string, blocked: string[]) {
@@ -112,7 +109,7 @@ export function ReplyWebMedia(props: { media: WebReply; session: MediaSession } 
   const reason = () => webReason(props.media, props, kind);
   return <Switch>
     <Match when={props.media.site && !props.canOpen}>
-      <p><a href={props.media.url} title={props.media.url}>{props.media.title}</a></p>
+      <p><a href={props.media.url}>{props.media.title}</a></p>
     </Match>
     <Match when={props.media.site}>
       {(site) => <div class="reply-web-video">
@@ -121,18 +118,18 @@ export function ReplyWebMedia(props: { media: WebReply; session: MediaSession } 
           <Icon name="play" />
         </button>
         <div>
-          <a href={props.media.url} title={props.media.url}>{title()}</a>
+          <a href={props.media.url} title={untitledSite() ? props.media.url : undefined}>{title()}</a>
           <small><Show when={!untitledSite()}>{site()} · </Show>{blocked() ? t('error.browser.blockedHost') : t('media.webSide')}</small>
           <Show when={!blocked() && refused()}><small role="status">{refused()}</small></Show>
         </div>
       </div>}
     </Match>
     <Match when={props.mode === 'off'}>
-      <a data-reply-web-off="" href={props.media.url} title={props.media.url}>{props.media.title}</a>
+      <a data-reply-web-off="" href={props.media.url}>{props.media.title}</a>
     </Match>
     <Match when={!props.media.site}>
       <Show when={!reason()} fallback={<div class="reply-web-notice">
-        <a href={props.media.url} title={props.media.url}>{props.media.title}</a><span class="reply-web-reason"><Icon name="globe" small />{reason()}</span>
+        <a href={props.media.url}>{props.media.title}</a><span class="reply-web-reason"><Icon name="globe" small />{reason()}</span>
       </div>}>
         <ReplyMedia media={{ path: props.media.url, name: props.media.title, kind: kind! }}
           session={props.session} webAllowed={() => !reason()} />
