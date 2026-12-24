@@ -56,7 +56,7 @@ async fn ask(client: &Client, out: &Out, command: &str, args: Value) -> ResultVa
             {
                 return Err(out.ask_refused(request));
             }
-            Err(out.fail_detail(&error.key, error.detail.as_deref(), code))
+            Err(out.fail_detail(&error.key, error.detail.as_deref(), error.data.as_ref(), code))
         }
         Err(_) => Err(out.fail("cli.error.channel", out::UNREACHED)),
     }

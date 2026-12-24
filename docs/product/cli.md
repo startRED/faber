@@ -152,7 +152,8 @@ can handle the wait before the supervisor's request arrives.
 When `--json` is passed or stdout is not a terminal (every AI tool call), `faber` writes one compact JSON value per line
 on stdout, and failures write `{"error":"<key>","message":"<English words>"}` on stdout as well. When stdout is a
 terminal (or `--human` is passed), `faber` prints short lines in the user's language (`cli.*` in `ui/locales/*.ts`) and
-errors on stderr. When a refusal includes a detail, both modes show it; JSON puts it in a separate `detail` field and keeps `error` unchanged.
+errors on stderr. When a refusal includes a detail, both modes show it; JSON puts it in `detail` and the rest in `data`.
+A refused `remove` names the files that would be lost.
 
 A successful `start` or `call start_conversation` returns `{ "event": "conversation_started", "childId": "…" }` in JSON mode. Human mode prints the same JSON marker first, then the id. The engine keeps the first 4,000 characters of a tool result, so emit the marker before lengthy output.
 

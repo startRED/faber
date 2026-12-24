@@ -12,20 +12,229 @@ pub type GitRunner = Arc<dyn Fn() -> Option<Box<dyn Executor + Send>> + Send + S
 /// A copy made for conversation `.0`, not yet recorded on it.
 type Made = Option<(String, WorkCopy)>;
 
-/// Why a conversation was not deleted: the error key and, for `error.copy.unsaved`, what only its copy has.
-#[derive(Debug, PartialEq, Eq)]
-pub struct RemoveRefused {
-    pub key: String,
-    /// A few of the files.
+/// What a deleted conversation would take that exists nowhere else: what the question before the delete says, and then what the
+/// person's yes counts for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Loss {
+    /// A few of the files only its copy has.
     pub files: Vec<String>,
     /// Work on the project would go too (changes, commits, an agent still at it), not only files git ignores.
     pub changes: bool,
+    /// A few of the files made or changed in its private folder. A chat moved to a project can lose these and a copy at once.
+    pub made: Vec<String>,
+    /// Its private folder could not be read, so nobody can say what is in it.
+    pub unread: bool,
+}
+
+impl Loss {
+    /// What a yes to nothing in particular answers for.
+    pub fn everything() -> Loss {
+        Loss { changes: true, unread: true, ..Loss::default() }
+    }
+
+    fn of_copy(&self) -> bool {
+        self.changes || !self.files.is_empty()
+    }
+
+    fn of_folder(&self) -> bool {
+        self.unread || !self.made.is_empty()
+    }
+
+    /// Whether a yes to this one answers for `now` too. The question gives names as examples of all the files in one place, so
+    /// it answers for that place; a place it did not speak of, or changes where it only spoke of ignored files, is news.
+    fn covers(&self, now: &Loss) -> bool {
+        (self.changes || !now.changes) && (self.of_copy() || !now.of_copy()) && (self.of_folder() || !now.of_folder())
+    }
+}
+
+/// Why a conversation was not deleted: the error key and, for `error.copy.unsaved` and `error.chat.hasFiles`, what would go
+/// with it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RemoveRefused {
+    pub key: String,
+    pub loss: Loss,
 }
 
 impl From<String> for RemoveRefused {
     fn from(key: String) -> Self {
-        RemoveRefused { key, files: vec![], changes: false }
+        RemoveRefused { key, loss: Loss::default() }
     }
+}
+
+/// How many files the question before a delete names from each place.
+const NAMED: usize = 3;
+
+/// What a conversation made or changed in its private folder.
+#[derive(Default)]
+pub(super) struct MadeThere {
+    /// The name the person is told, a folder's ending in `/` as git writes one, and where it is.
+    things: Vec<(String, PathBuf)>,
+    /// A part of the folder that has no name to give could not be read.
+    unread: bool,
+    folder: PathBuf,
+}
+
+impl MadeThere {
+    /// What Show files selects in the file manager.
+    pub(super) fn first(self) -> Option<PathBuf> {
+        self.things.into_iter().next().map(|(_, path)| path).or(self.unread.then_some(self.folder))
+    }
+}
+
+/// Whether `name` is in what tools install or cache, which tells nobody what a conversation made.
+fn installed(name: &str) -> bool {
+    name.split('/').any(|part| part.starts_with('.') || matches!(part, "node_modules" | "venv" | "env" | "__pycache__" | "target"))
+}
+
+/// Whether `path`, the file `name` of a chat's `attachments`, is still what Faber wrote there: what the person attached, or a file
+/// of the chat's group (`groups` keeps the originals). One that cannot be vouched for is not, so the delete asks.
+fn as_attached(conv: &Conversation, groups: &Path, name: &str, path: &Path) -> bool {
+    let Some(now) = FileMark::of(path) else { return false };
+    if let Some(left) = conv.attached.get(name) {
+        return *left == now;
+    }
+    // A record from before Faber kept marks. A group's file still has its original; an attached one was written right before its
+    // message. A version may have attached again what the AI had changed, so nothing vouches for its files.
+    if let Some((group, file)) = name.split_once('/') {
+        let original = group.strip_prefix("group-").zip(file.strip_suffix(".txt"));
+        return original.is_some_and(|(group, file)| copy::same_file(path, &groups.join(group).join(file)));
+    }
+    let carries = |names: &Option<Vec<String>>| names.iter().flatten().any(|carried| carried == name);
+    let sent = conv.messages.iter().filter(|m| carries(&m.attachments)).map(|m| m.at);
+    let waiting = conv.queued.iter().filter(|q| carries(&q.attachments)).map(|q| q.at);
+    conv.branch_of.is_none() && sent.chain(waiting).any(|at| now.written.abs_diff(at * 1000) < 2_000_000)
+}
+
+/// What was made or changed in `folder`, a chat's private folder: all but Faber's own folder and the files still as they were
+/// attached. The files its answers showed come first, the newest answer's before, then the rest, and last what tools install:
+/// a `.venv` must not hide the report. What cannot be read counts, since nothing is deleted on a guess.
+fn made_in(folder: PathBuf, conv: Option<&Conversation>, groups: &Path) -> MadeThere {
+    fn holds(entry: std::io::Result<std::fs::DirEntry>) -> bool {
+        let Ok(entry) = entry else { return true };
+        !entry.file_type().is_ok_and(|kind| kind.is_dir()) || std::fs::read_dir(entry.path()).map_or(true, |mut entries| entries.any(holds))
+    }
+    let (mut found, mut unread) = (vec![], false);
+    let mut dirs = vec![(String::new(), folder.clone())];
+    while let Some((inside, dir)) = dirs.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) => {
+                unread |= error.kind() != std::io::ErrorKind::NotFound;
+                continue;
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                unread = true;
+                continue;
+            };
+            let (name, path) = (format!("{inside}{}", entry.file_name().to_string_lossy()), entry.path());
+            let attached = name.strip_prefix("attachments/");
+            if name == ".faber" || attached.zip(conv).is_some_and(|(name, conv)| as_attached(conv, groups, name, &path)) {
+                continue;
+            }
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            if is_folder && (name == "attachments" || attached.is_some_and(|name| name.starts_with("group-") && !name.contains('/'))) {
+                dirs.push((format!("{name}/"), path));
+            } else if holds(Ok(entry)) {
+                found.push((if is_folder { name + "/" } else { name }, path));
+            }
+        }
+    }
+    let holder = |card: &str, name: &str| card == name || name.ends_with('/') && card.starts_with(name);
+    let mut things: Vec<(String, PathBuf)> = vec![];
+    for card in conv.iter().flat_map(|conv| conv.messages.iter().rev()).flat_map(|m| m.files.iter().flatten()) {
+        let new = !installed(&card.path) && !things.iter().any(|(name, _)| *name == card.path);
+        if things.len() < NAMED && new && found.iter().any(|(name, _)| holder(&card.path, name)) {
+            let path = inside_folder(&folder, &card.path).filter(|path| path.is_file());
+            things.extend(path.map(|path| (card.path.clone(), path)));
+        }
+    }
+    found.retain(|(name, _)| !things.iter().any(|(card, _)| holder(card, name)));
+    found.sort_by_cached_key(|(name, _)| (installed(name), name.clone()));
+    things.append(&mut found);
+    MadeThere { things, unread, folder }
+}
+
+/// A private folder set aside to be deleted. A folder a program held cannot be renamed: a file of that name beside it says it is
+/// to go. A start finishes the ones a closed Faber left ([`finish_deleting`]).
+const DELETING: &str = "removing";
+
+/// Deletes the private folder of a conversation that is gone. It is renamed at once and emptied on a thread of its own, since
+/// thousands of files take seconds and the caller holds the engine's lock.
+pub(super) fn delete_folder(folder: PathBuf) {
+    let aside = folder.with_extension(DELETING);
+    match std::fs::rename(&folder, &aside) {
+        Ok(()) => clear(aside, None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        // A CLI just closed can still stand in it, or the person has one of its files open.
+        Err(_) => {
+            let _ = std::fs::write(&aside, "");
+            clear(folder, Some(aside));
+        }
+    }
+}
+
+/// Finishes at a start the deletions a closed Faber cut in `chats`, the folder of the private folders.
+pub(super) fn finish_deleting(chats: &Path, store: &crate::store::Store) {
+    let entries = std::fs::read_dir(chats).into_iter().flatten().flatten().map(|entry| entry.path());
+    for path in entries.filter(|path| path.extension().is_some_and(|end| end == DELETING)) {
+        if path.is_dir() {
+            clear(path, None);
+            continue;
+        }
+        let folder = path.with_extension("");
+        let id = folder.file_name().and_then(|name| name.to_str()).filter(|id| crate::model::valid_id(id));
+        // The note answers for a deleted conversation only: a record there now (a restored backup) keeps its folder.
+        if id.is_some_and(|id| store.head(id).is_none()) {
+            clear(folder, Some(path));
+        }
+    }
+}
+
+/// Empties and removes `folder`, trying again while a program holds it, and then the `note` that said it was to go.
+fn clear(folder: PathBuf, note: Option<PathBuf>) {
+    std::thread::spawn(move || {
+        for _ in 0..10 {
+            match std::fs::remove_dir_all(&folder) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => std::thread::sleep(Duration::from_millis(500)),
+                _ => {
+                    let _ = note.map(std::fs::remove_file);
+                    return;
+                }
+            }
+        }
+    });
+}
+
+/// Copies a chat's private folder for its new version: all of it or an error, so no version opens with files missing. Faber's
+/// own folder, git's, links and files the AI may not read stay behind, and so does a file that went while it was copied.
+fn copy_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    let gone = |path: &Path, error| if path.symlink_metadata().is_err() { Ok(()) } else { Err(error) };
+    std::fs::create_dir_all(to)?;
+    let entries = match std::fs::read_dir(from) {
+        Ok(entries) => entries,
+        Err(error) => return gone(from, error),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let (name, kind) = (entry.file_name(), entry.file_type()?);
+        if name == ".faber"
+            || name == ".git"
+            || kind.is_symlink()
+            || !crate::permissions::allows(from, "Read", &serde_json::json!({ "file_path": name.to_string_lossy() }))
+        {
+            continue;
+        }
+        let target = to.join(&name);
+        if kind.is_dir() {
+            copy_folder(&entry.path(), &target)?;
+        } else if let Err(error) = std::fs::copy(entry.path(), target) {
+            gone(&entry.path(), error)?;
+        }
+    }
+    Ok(())
 }
 
 struct Sweep(Weak<super::slow_lock::Timed<Core>>);
@@ -215,42 +424,64 @@ impl Engine {
     }
 
     fn branch_as(&self, req: BranchRequest, here: bool) -> Result<String, String> {
-        let plan = self.with(|c| {
-            let plan = c.copy_plan_branch(&req)?;
-            c.copying.insert(plan.id.clone(), Held { reply: String::new(), tail: None });
-            Some(plan)
-        });
-        let copying = plan.as_ref().map(|plan| plan.id.clone());
-        let made = Self::make_copy(plan);
-        let (result, stray) = self.with(|c| {
-            if let Some(id) = copying {
-                c.copying.remove(&id);
+        self.branch_with(req, here, copy_folder)
+    }
+
+    /// `branch_as`, with the private folder copied by `copy_files`. A chat's folder can hold thousands of files and a
+    /// project's copy is git's work, so both are made with the engine free; the lock only plans them and records the result.
+    fn branch_with(
+        &self,
+        req: BranchRequest,
+        here: bool,
+        copy_files: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+    ) -> Result<String, String> {
+        let (id, plan, folder) = self.with(|c| {
+            let plan = c.copy_plan_branch(&req);
+            let id = plan.as_ref().map_or_else(new_id, |plan| plan.id.clone());
+            if plan.is_some() {
+                c.copying.insert(id.clone(), Held { reply: String::new(), tail: None });
             }
-            let made = made?;
-            let id = made.as_ref().map(|(id, _)| id.clone());
-            let result = c.branch(req, made.clone(), here);
-            // A branch refused before its conversation existed leaves the copy behind.
-            let stray = made.filter(|_| id.is_some_and(|id| !c.convs.contains_key(&id)));
-            Ok::<_, String>((result, stray))
-        })?;
+            let folder = c.folder_to_branch(&req).map(|from| (from, c.scratch_of(&id)));
+            (id, plan, folder)
+        });
+        let copied = folder.as_ref().map_or(Ok(()), |(from, to)| copy_files(from, to));
+        let made = copied.map_err(|_| "error.chat.copyFailed".to_string()).and_then(|()| Self::make_copy(plan));
+        let (result, stray, kept) = self.with(|c| {
+            c.copying.remove(&id);
+            let (result, made) = match made {
+                Ok(made) => (c.branch(req, Some((id.clone(), made.as_ref().map(|(_, copy)| copy.clone()))), here), made),
+                Err(error) => (Err(error), None),
+            };
+            // A branch refused before its conversation existed leaves its copy and its folder behind.
+            let kept = c.convs.contains_key(&id);
+            (result, made.filter(|_| !kept), kept)
+        });
         self.drop_copy(stray);
+        if let Some((_, to)) = folder.filter(|_| !kept) {
+            let _ = std::fs::remove_dir_all(to);
+        }
         result
     }
 
-    /// Deletes a conversation; see [`Engine::remove_naming`].
+    /// Deletes a conversation; see [`Engine::remove_naming`]. `discard` answers for everything.
     pub fn remove_with(&self, id: &str, discard: bool) -> Result<(), String> {
-        self.remove_naming(id, discard).map_err(|refused| refused.key)
+        let agreed = if discard { Loss::everything() } else { Loss::default() };
+        self.remove_naming(id, &agreed).map_err(|refused| refused.key)
     }
 
-    /// Deletes a conversation. A copy that holds what is found nowhere else (changes not committed, files git ignores, commits
-    /// no other branch has) is never deleted without `discard`: the answer is `error.copy.unsaved` with what would
-    /// be lost, and the screen asks the person. An agent still at work there may write more after any look, so its
-    /// copy counts as unsaved too.
-    pub fn remove_naming(&self, id: &str, discard: bool) -> Result<(), RemoveRefused> {
+    /// Deletes a conversation. What exists nowhere else is never deleted unsaid: the answer says all that would be lost, the
+    /// screen asks the person, and their yes comes back as `agreed`, what the question said. A loss it did not speak of asks again.
+    ///
+    /// `error.copy.unsaved`: its copy holds changes not committed, files git ignores or commits no other branch has. An agent
+    /// still at work there may write more after any look, so its copy counts as unsaved too. `error.chat.hasFiles`: only its
+    /// private folder holds files made or changed there; what is still as the person attached it and Faber's own folder do not count.
+    pub fn remove_naming(&self, id: &str, agreed: &Loss) -> Result<(), RemoveRefused> {
         let found = self.with_rewind_delete(id, |c| Ok::<_, String>(c.copy_state(id).map(|state| (state, c.git.clone()))))?;
-        if let Some(((copy, busy, _), run)) = &found
-            && !discard
-        {
+        let mut loss = Loss::default();
+        if found.is_some() && agreed.changes {
+            // A yes to changes answers for the whole copy, so git is not asked again; a new question still says it.
+            (loss.changes, loss.files) = (true, agreed.files.clone());
+        } else if let Some(((copy, busy, _), run)) = &found {
             let mut exec = run.as_ref().and_then(|run| run());
             let had = exec.is_some();
             let found = exec.as_mut().map(|exec| copy::unsaved(&mut **exec, copy));
@@ -258,22 +489,30 @@ impl Engine {
             // One line for whoever reads the log: which look kept the copy (a person only sees "Delete it all?").
             eprintln!("faber: deleting {id} asks first (at work: {busy}, git answered: {had}, work found nowhere else: {lost})");
             if *busy || lost {
-                let changes = *busy || found.as_ref().is_none_or(copy::Unsaved::work);
-                let files = found.map(|found| found.names(3)).unwrap_or_default();
-                return Err(RemoveRefused { key: "error.copy.unsaved".into(), files, changes });
+                loss.changes = *busy || found.as_ref().is_none_or(copy::Unsaved::work);
+                loss.files = found.map(|found| found.names(NAMED)).unwrap_or_default();
             }
         }
-        // A message sent while git looked may have started the agent again: then the look no longer holds, and it asks.
-        let moved = self.with_rewind_delete(id, |c| {
-            let seen = found.as_ref().map(|((_, _, mark), _)| *mark);
-            let moved = !discard && seen.is_some() && c.copy_state(id).is_some_and(|(_, busy, now)| busy || Some(now) != seen);
-            if !moved {
-                c.remove(id)?;
+        let refused = self.with_rewind_delete(id, |c| {
+            // A message sent while git looked may have started the agent again, or given the conversation its copy: then the
+            // look no longer holds, and it asks.
+            loss.changes |= match (&found, c.copy_state(id)) {
+                (Some(((_, _, seen), _)), Some((_, busy, now))) => busy || now != *seen,
+                (seen, now) => seen.is_none() && now.is_some(),
+            };
+            // Looked at last, with the lock the deletion needs: a file made meanwhile counts.
+            let made = c.made_by(id, NAMED);
+            loss.unread = made.unread;
+            loss.made = made.things.into_iter().map(|(name, _)| name).collect();
+            if !agreed.covers(&loss) {
+                let key = if loss.of_copy() { "error.copy.unsaved" } else { "error.chat.hasFiles" };
+                return Ok(Some(RemoveRefused { key: key.into(), loss: loss.clone() }));
             }
-            Ok::<_, String>(moved)
+            c.remove(id)?;
+            Ok::<_, String>(None)
         })?;
-        if moved {
-            return Err("error.copy.unsaved".to_string().into());
+        if let Some(refused) = refused {
+            return Err(refused);
         }
         self.drop_copy(found.map(|((copy, ..), _)| (id.to_string(), copy)));
         Ok(())
@@ -694,6 +933,19 @@ impl Core {
         })
     }
 
+    /// The private folder a branch takes along: a chat's, or the one a chat moved to a project keeps for its earlier files.
+    /// `None` when there is none, or when `Core::branch` will refuse the request anyway.
+    fn folder_to_branch(&mut self, req: &BranchRequest) -> Option<PathBuf> {
+        if self.installing {
+            return None;
+        }
+        let source = self.load(&req.conversation_id)?;
+        if source.temporary || source.working_folder.is_some() || !source.messages.iter().any(|m| m.id == req.message_id) {
+            return None;
+        }
+        Some(self.scratch_of(&req.conversation_id)).filter(|folder| folder.is_dir())
+    }
+
     fn copy_plan_branch(&mut self, req: &BranchRequest) -> Option<Plan> {
         let run = self.git.clone()?;
         let source = self.load(&req.conversation_id)?.clone();
@@ -725,6 +977,36 @@ impl Core {
         lead.plan.as_ref()?.steps.iter().any(is).then(|| lead.copy.as_ref().map(|c| c.branch.clone()))
     }
 
+    /// The first `limit` things a conversation made or changed in its private folder, which go with it ([`made_in`]). A temporary
+    /// chat keeps nothing, so it has none to say.
+    pub(super) fn made_by(&mut self, id: &str, limit: usize) -> MadeThere {
+        if !crate::model::valid_id(id) {
+            return MadeThere::default();
+        }
+        let (folder, groups) = (self.scratch_of(id), self.store.chat_groups_dir());
+        let conv = self.load(id);
+        if conv.as_ref().is_some_and(|conv| conv.temporary) {
+            return MadeThere::default();
+        }
+        let mut made = made_in(folder, conv.as_deref(), &groups);
+        made.things.truncate(limit);
+        made
+    }
+
+    /// The marks of the files under `attachments` in `id`'s private folder, just copied from `source`, whose new version it is. One
+    /// changed since it was attached stays changed there.
+    pub(super) fn version_marks(&self, source: &Conversation, id: &str) -> BTreeMap<String, FileMark> {
+        let folder = |id| self.scratch_of(id).join("attachments");
+        let (from, to, groups) = (folder(&source.id), folder(id), self.store.chat_groups_dir());
+        let names = source.messages.iter().flat_map(|m| m.attachments.iter().flatten()).chain(source.attached.keys());
+        names
+            .filter_map(|name| {
+                let copied = FileMark::of(&to.join(name))?;
+                Some((name.clone(), if as_attached(source, &groups, name, &from.join(name)) { copied } else { FileMark::default() }))
+            })
+            .collect()
+    }
+
     /// A conversation's copy, whether its agent is at work or about to be (a turn running, a reply still open while Auto
     /// picks who answers, messages queued), and a mark that changes with every message.
     fn copy_state(&mut self, id: &str) -> Option<(WorkCopy, bool, (usize, u64))> {
@@ -746,6 +1028,46 @@ impl Core {
             }
             _ => Some((id.to_string(), copy)),
         }
+    }
+}
+
+#[cfg(test)]
+mod private_folder_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_chat_folder_is_copied_with_the_engine_free_for_other_commands() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let (id, folder) = engine.with(|core| {
+            let id = core.blank(Area::Chat, None);
+            core.convs.get_mut(&id).unwrap().messages.push(Message::new("asked".into(), Role::User, "Make a site".into(), 1));
+            core.save(&id);
+            let folder = core.scratch_of(&id);
+            (id, folder)
+        });
+        std::fs::create_dir_all(folder.join("site")).unwrap();
+        std::fs::write(folder.join("site/index.html"), "<p>").unwrap();
+        let (request, other) = (
+            BranchRequest {
+                conversation_id: id.clone(),
+                message_id: "asked".into(),
+                text: "Make a site".into(),
+                choice: Choice { vendor: "auto".into(), model: None, effort: None },
+            },
+            engine.clone(),
+        );
+        // While the folder is being copied another command asks for the lock; held, it would never come.
+        let branch = engine.branch_with(request, true, move |from, to| {
+            let (answered, answer) = std::sync::mpsc::channel();
+            std::thread::spawn(move || answered.send(other.with(|core| core.convs.len())));
+            let seen = answer.recv_timeout(Duration::from_secs(20)).map_err(|_| std::io::Error::other("the engine was locked"))?;
+            assert_eq!(seen, 1, "the new version is not there before its files are");
+            copy_folder(from, to)
+        });
+        let made = engine.with(|core| core.scratch_of(branch.as_deref().unwrap()));
+        assert_eq!(std::fs::read_to_string(made.join("site/index.html")).unwrap(), "<p>");
+        engine.shutdown();
     }
 }
 
