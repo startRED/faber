@@ -843,11 +843,14 @@ export interface Failure {
   detail?: string;
   data?: unknown;
 }
-/** What a deleted conversation's copy would take with it: `files` names a few, when there are any, and `changes` says that
- *  work on the project goes too, not only files git ignores. */
+/** What would go with a deleted conversation that exists nowhere else (`Loss` in the engine). In its copy: `files` names a few,
+ *  when there are any, and `changes` says that work on the project goes too, not only files git ignores. In its private folder:
+ *  `made` names a few of the files made or changed there, and `unread` says it could not be read. */
 export interface Unsaved {
-  files?: string;
+  files?: string[];
   changes?: boolean;
+  made?: string[];
+  unread?: boolean;
 }
 export type ThemeFile = Appearance & { name: string };
 
@@ -1719,8 +1722,8 @@ export const api = {
   exportConversation: (id: string, words: { you: string; auto: string; attachments: string; files: string; view: string }) => invoke<boolean>('export_conversation', { id, words }),
   showDamagedConversation: (id: string) => invoke<void>('show_damaged_conversation', { id }),
   removeDamagedConversation: (id: string) => invoke<void>('remove_damaged_conversation', { id }),
-  /** Pending rewind recovery always refuses deletion; `discard` only overrides `error.copy.unsaved`, whose detail names files and whose data is the rest of `Unsaved`. */
-  remove: (id: string, discard = false) => invoke<void>('remove', { id, discard }),
+  /** Pending rewind recovery always refuses deletion. `error.copy.unsaved` and `error.chat.hasFiles` carry an `Unsaved`: once the person agrees to it, it goes back as `shown`, and a loss it did not say is refused again. */
+  remove: (id: string, shown?: Unsaved) => invoke<void>('remove', { id, discard: !!shown, shown }),
   removeQueued: (id: string, turnId: string) => invoke<void>('remove_queued', { id, turnId }),
   editQueued: (id: string, turnId: string, text: string) => invoke<void>('edit_queued', { id, turnId, text }),
   /** `cut` stops the reply under way first; the other waiting messages stay as they were. */

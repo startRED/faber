@@ -3173,6 +3173,9 @@ export const es: Messages = {
   "error.chat.saveFailed": "Faber no pudo guardar esta conversación. Está a salvo mientras Faber siga abierto, y Faber lo intenta de nuevo en tu próximo cambio. No cierres Faber todavía.",
   "error.chat.saveFull": "El disco está lleno, así que Faber no pudo guardar esta conversación. Está a salvo mientras Faber siga abierto y se guarda de nuevo en tu próximo cambio, cuando haya espacio. No cierres Faber todavía.",
   "error.chat.deleteFailed": "Faber no pudo borrar esta conversación, así que sigue donde estaba. Inténtalo de nuevo en un momento.",
+  "error.chat.hasFiles": "Los archivos de la carpeta privada de esta conversación también se eliminarían.",
+  "error.chat.folderUnread": "Faber no pudo leer la carpeta privada de esta conversación, así que no puede decir qué archivos contiene. Todo lo que haya en ella también se eliminará. No se puede deshacer.",
+  "error.chat.copyFailed": "Faber no pudo copiar los archivos de esta conversación, así que no cambió nada. Puede que uno esté abierto en otro programa o que el disco esté lleno. Inténtalo de nuevo en un momento.",
   // Native speaker must translate (needs native review).
   "reason.interrupted": "Esta respuesta se detuvo antes de terminar. Lo que escribió está guardado; envía un mensaje para seguir.",
   // Native speaker must translate (needs native review).
@@ -3364,6 +3367,8 @@ export const es: Messages = {
   "side.unsavedCopy": "Su copia tiene cambios que no están guardados en ningún otro sitio. ¿Borrarlos con la conversación?",
   "side.unsavedFiles": "Algunos archivos solo están guardados en su copia, como {files}. ¿Borrarlos con la conversación?",
   "side.unsavedWork": "Su copia tiene cambios que no están guardados en ningún otro sitio, además de archivos como {files}. ¿Borrarlo todo con la conversación?",
+  "side.filesMade": "Los archivos de la carpeta privada de esta conversación, como {files}, también se eliminarán. No se puede deshacer.",
+  "side.showFiles": "Mostrar archivos",
   "error.copy.failed": "Faber no pudo hacer una copia del proyecto para esta conversación. Inténtalo de nuevo, o apaga las copias aparte de este proyecto en Ajustes.",
   "error.copy.unsaved": "La copia de esta conversación tiene cambios que no están guardados en ningún otro sitio.",
   'notes.title': 'Novedades',

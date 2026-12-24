@@ -63,7 +63,12 @@ impl Core {
             return Ok(vec![]);
         }
         if !self.convs.get(id).is_some_and(|c| c.temporary) {
-            return Ok(save_files(root, dir, files));
+            let saved = save_files(root, dir, files);
+            if let Some(c) = self.convs.get_mut(id).filter(|c| c.area == Area::Chat) {
+                let name = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned());
+                c.attached.extend(saved.iter().filter_map(|path| Some((name(path)?, FileMark::of(path)?))));
+            }
+            return Ok(saved);
         }
         let writable = |path: &Path| {
             path.strip_prefix(root).is_ok_and(|relative| crate::permissions::host_write_allowed(root, &relative.to_string_lossy()))

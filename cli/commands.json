@@ -1630,6 +1630,10 @@
       [
         "discard",
         "Option<bool>"
+      ],
+      [
+        "shown",
+        "Option<Loss>"
       ]
     ],
     "inputSchema": {
@@ -1639,6 +1643,10 @@
         },
         "id": {
           "type": "string"
+        },
+        "shown": {
+          "description": "Loss JSON value",
+          "type": "object"
         }
       },
       "required": [
@@ -1647,7 +1655,8 @@
       "type": "object"
     },
     "kind": "write",
-    "reach": "person"
+    "reach": "person",
+    "about": "`shown` is the data of the refusal the person answered: with it, `discard` answers for that and no more."
   },
   {
     "name": "archive",

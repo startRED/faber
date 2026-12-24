@@ -2,7 +2,8 @@
 
 On Windows, default Chat work lives outside Faber's data folder. Startup recovers existing work by its recorded
 directory identity before loading conversations; an ambiguous destination refuses startup without replacing either
-folder. Reopening keeps the same files, and removing a chat removes its private work. A folder the person picked
+folder. Reopening keeps the same files, and removing a chat removes its private work, after
+[asking about it](#deleting-the-files-of-a-chat). A folder the person picked
 remains theirs and is never removed with the conversation. On macOS and Linux, startup also moves private Chat
 work to a sibling named by appending `-chat-work` to the resolved data-folder name. A separate
 `chat-workspace-unix.json` record binds the work root by device and inode before
@@ -13,6 +14,32 @@ damaged record or collision refuses startup.
 Both data and work paths resolve system aliases such as `/var` before the sibling is chosen. The data folder
 stays protected in every sandboxed mode; private Chat work needs no exception. Migration runs once per
 startup, holds only a few directory handles temporarily, and starts no background process or timer.
+
+## Deleting the files of a chat
+
+The spreadsheet or site the AI made in a chat with no chosen folder exists only in that private folder, and nothing goes to the
+Recycle Bin. So `remove` without `discard` answers `error.chat.hasFiles`, and deletes nothing, when the folder holds any
+file but Faber's own (`.faber`) and the ones in `attachments` still as they were attached. The AI is told an attached file is at
+`attachments/<name>`, so it fixes it in place or saves the new one beside it: the conversation keeps the size and time of what
+Faber wrote there (`attached`: the person's files and [their group's](chat-groups.md)), and anything else asks. A new version
+inherits them, and what was changed before it stays changed. In a record from before these marks only
+a group's file equal to the group's original counts as untouched, and any other attachment asks: a version attached again, with
+its own message, what the AI had changed.
+
+A chat moved to a project keeps that folder and asks the same; a new version of it can have a project copy too, and
+`error.copy.unsaved` then names these files as well (`Loss::made`), since one answer deletes both. The answer counts for what the
+question said: it goes back as `shown`, and a place it did not speak of, or changes where it only spoke of ignored files, asks
+again. A temporary chat never asks. The row asks in [its line](sidebar.md#a-delete-that-would-lose-files), with up to three names
+and **Show files**: first what the answers showed as cards, then the rest, and last what tools install or cache (`.venv`,
+`node_modules`). A folder that cannot be read asks too, without a name.
+
+The folder is renamed to `<id>.removing` with the conversation and emptied on a thread of its own, because thousands of files
+take seconds and the engine's lock would freeze every screen. While a program holds the folder it cannot be renamed: it is emptied
+where it is, and an empty file of that name beside it says it is to go. A start finishes both kinds that a closed Faber left, but a
+note never takes more than the person said yes to. It counts only while the conversation's record is gone from the disk: one that
+is there again, even locked or damaged, keeps its folder and drops the note. And when a file in the folder was saved or put there
+after the note, or its time cannot be read, the folder stays where it is and only the note goes.
+Checks: `engine/tests/conversation_copy.rs`, `engine/tests/groups.rs`, `engine/tests/engine.rs` (`r107_private_chat_files`).
 
 ## When Faber refuses to start
 
