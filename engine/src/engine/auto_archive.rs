@@ -130,9 +130,9 @@ impl Engine {
                 continue;
             }
             if let Some(copy) = &due.copy {
-                // A copy git cannot be asked about counts as unsaved.
+                // A copy git cannot be asked about counts as unsaved. Files git ignores do not count: archiving deletes nothing.
                 let exec = git.get_or_insert_with(|| run.as_ref().and_then(|run| run()));
-                if exec.as_mut().is_none_or(|exec| copy::unsaved(&mut **exec, copy)) {
+                if exec.as_mut().is_none_or(|exec| copy::unsaved(&mut **exec, copy).work()) {
                     continue;
                 }
             }

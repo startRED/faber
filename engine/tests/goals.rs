@@ -112,7 +112,7 @@ impl Executor for Git {
                 std::fs::write(std::path::Path::new(path).join(".branch"), branch).unwrap();
                 say("")
             }
-            ["status", "--porcelain", "-z"] => say(if repo.dirty { " M src/lib.rs\0" } else { "" }),
+            ["status", "--porcelain", "-z", ..] => say(if repo.dirty { " M src/lib.rs\0" } else { "" }),
             ["merge-base", "HEAD", "HEAD"] => say(&format!("{HEAD}\n")),
             ["diff", "--name-only", ..] => say(if repo.dirty { "src/lib.rs\0" } else { "" }),
             ["ls-files", ..] => say(""),

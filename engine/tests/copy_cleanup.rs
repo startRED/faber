@@ -33,6 +33,13 @@ struct Repo {
     detached: bool,
     tracked: String,
     ignored: bool,
+    /// Status lines git gives only when asked in full: new files the repository's settings hide, and files it ignores.
+    hidden: String,
+    left: String,
+    /// Git cannot read the copy.
+    unreadable: bool,
+    /// A program uses the copy: git forgets the folder, fails to delete it and leaves the rest.
+    busy: bool,
     /// Runs once while git makes a copy, as if something else happened in the engine at that moment.
     on_add: Option<Box<dyn FnOnce() + Send>>,
     /// Runs once while git reads a copy's status.
@@ -103,13 +110,19 @@ impl Executor for Git {
                 }
                 say("")
             }
-            ["status", "--porcelain", "-z"] if repo.on_status.is_some() => {
+            ["status", "--porcelain", "-z", ..] if repo.unreadable => no(),
+            ["status", "--porcelain", "-z", ..] if repo.on_status.is_some() => {
                 let hook = repo.on_status.take().unwrap();
                 drop(repo);
                 hook();
                 say("")
             }
-            ["status", "--porcelain", "-z"] => say(if repo.dirty { " M src/lib.rs\0" } else { "" }),
+            ["status", "--porcelain", "-z", asked @ ..] => say(&format!(
+                "{}{}{}",
+                if repo.dirty { " M src/lib.rs\0" } else { "" },
+                if asked.contains(&"--untracked-files=all") { repo.hidden.as_str() } else { "" },
+                if asked.contains(&"--ignored=matching") { repo.left.as_str() } else { "" },
+            )),
             ["for-each-ref", "--contains", tip, ..] if *tip == LOOSE => say(""),
             ["for-each-ref", "--contains", _, "--format=%(refname)", ..] => {
                 let own = repo.calls.iter().rev().find_map(|c| c.iter().find(|a| a.starts_with("faber/")).cloned()).unwrap_or_default();
@@ -124,6 +137,10 @@ impl Executor for Git {
                 }
             }
             ["merge-base", ..] | ["diff", ..] => no(),
+            ["worktree", "remove", "--force", "--", path] if repo.busy => {
+                let _ = std::fs::remove_file(Path::new(path).join(".branch"));
+                no()
+            }
             ["worktree", "remove", "--force", "--", path] => {
                 let _ = std::fs::remove_dir_all(path);
                 say("")
@@ -350,6 +367,125 @@ async fn merged_idle_copy(s: &Setup) -> faber_engine::model::Conversation {
     s.engine.shutdown();
     s.git.lock().unwrap().merged = true;
     Store::new(s.data.path()).get(&id).unwrap()
+}
+
+/// Faber opens again and sweeps once.
+fn swept(s: &Setup) -> Engine {
+    let engine = start(&s.data, &s.cwds, Git(s.git.clone()));
+    engine.sweep_copies();
+    engine
+}
+
+#[tokio::test]
+async fn a_merged_copy_holding_files_git_ignores_stays_and_its_delete_asks() {
+    let s = setup();
+    let conversation = merged_idle_copy(&s).await;
+    let path = PathBuf::from(conversation.copy.unwrap().path);
+    std::fs::create_dir(path.join("out")).unwrap();
+    std::fs::write(path.join("out/video.mp4"), "video").unwrap();
+    {
+        let mut repo = s.git.lock().unwrap();
+        (repo.held, repo.left) = (true, "!! node_modules/\0!! out/\0".into());
+    }
+    let engine = swept(&s);
+    assert!(path.join("out/video.mp4").is_file(), "the sweep keeps the only copy of the video");
+    let refused = engine.remove_naming(&conversation.id, false).unwrap_err();
+    assert_eq!((refused.key.as_str(), refused.files), ("error.copy.unsaved", vec!["out/".to_string()]), "and it says what would go");
+    assert!(!refused.changes, "nothing of the project itself would");
+    assert!(engine.open(&conversation.id).is_some() && path.is_dir());
+    engine.shutdown();
+}
+
+#[tokio::test]
+async fn ignored_files_never_hide_the_work_a_delete_would_lose() {
+    let s = setup();
+    let id = merged_idle_copy(&s).await.id;
+    let engine = start(&s.data, &s.cwds, Git(s.git.clone()));
+    let mut refused = |held, dirty, left: &str| {
+        {
+            let mut repo = s.git.lock().unwrap();
+            (repo.held, repo.dirty, repo.left) = (held, dirty, left.into());
+        }
+        let refused = engine.remove_naming(&id, false).unwrap_err();
+        assert_eq!(refused.key, "error.copy.unsaved");
+        (refused.changes, refused.files.join(", "))
+    };
+    assert_eq!(refused(false, false, "!! .venv/\0"), (true, ".venv/".into()), "commits on no other branch");
+    assert_eq!(refused(true, true, "!! .env\0!! .venv/\0!! coverage/\0"), (true, "src/lib.rs, .env, .venv/".into()), "a changed file");
+    assert_eq!(refused(true, false, "!! .venv/\0"), (false, ".venv/".into()), "only a file git ignores");
+    engine.shutdown();
+}
+
+#[tokio::test]
+async fn a_merged_copy_with_only_what_a_build_or_the_project_has_goes() {
+    let s = setup();
+    let path = PathBuf::from(merged_idle_copy(&s).await.copy.unwrap().path);
+    let own = "!! node_modules/\0!! apps/web/dist/\0!! pkg/__pycache__/a.pyc\0!! .faber/verify/1.log\0!! .faber-clean-target/target/\0";
+    s.git.lock().unwrap().left = format!("{own}!! .env\0");
+    let project = s._folder.path().join(".env");
+    std::fs::write(path.join(".env"), "KEY=new").unwrap();
+    swept(&s).shutdown();
+    assert!(path.is_dir(), "the project has no such file");
+    std::fs::write(&project, "KEY=old").unwrap();
+    swept(&s).shutdown();
+    assert!(path.is_dir(), "the project's file says something else");
+    std::fs::write(&project, "KEY=new").unwrap();
+    swept(&s).shutdown();
+    assert!(!path.exists(), "nothing here exists only here");
+}
+
+#[tokio::test]
+async fn a_merged_copy_stays_when_new_files_are_hidden_or_git_cannot_read_it() {
+    let s = setup();
+    let path = PathBuf::from(merged_idle_copy(&s).await.copy.unwrap().path);
+    s.git.lock().unwrap().hidden = "?? notes.txt\0".into();
+    swept(&s).shutdown();
+    assert!(path.is_dir(), "status.showUntrackedFiles=no does not make a new file disappear");
+    {
+        let mut repo = s.git.lock().unwrap();
+        repo.hidden.clear();
+        repo.unreadable = true;
+    }
+    swept(&s).shutdown();
+    assert!(path.is_dir(), "no answer is not a clean copy");
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_removal_a_program_blocked_is_finished_by_the_next_sweep() {
+    use faber_engine::project::copy::{self, WorkCopy};
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let s = setup();
+    let data = s.data.path().canonicalize().unwrap();
+    let (id, theirs) = ("00000000-0000-4000-8000-0000000000aa", "00000000-0000-4000-8000-0000000000bb");
+    let (path, theirs) = (copy::home(&data).join(id), copy::home(&data).join(theirs));
+    for folder in [&path, &theirs] {
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        std::fs::write(folder.join("src/app.js"), "x").unwrap();
+    }
+    std::fs::write(path.join(".branch"), "faber/old-00aa").unwrap();
+    let copy = WorkCopy {
+        path: path.to_string_lossy().into_owned(),
+        branch: "faber/old-00aa".into(),
+        root: s._folder.path().to_string_lossy().into_owned(),
+        sub: String::new(),
+        base: None,
+    };
+    let branch_gone = vec!["branch".to_string(), "-D".into(), copy.branch.clone()];
+    s.git.lock().unwrap().busy = true;
+    let program = std::fs::OpenOptions::new().read(true).share_mode(0).open(path.join("src/app.js")).unwrap();
+    assert_eq!(copy::remove(&mut Git(s.git.clone()), &data, id, &copy), Err("error.copy.busy"));
+    assert!(path.join("src/app.js").exists() && !path.join(".branch").exists(), "git let go of a folder it could not delete");
+    assert!(!s.git.lock().unwrap().calls.contains(&branch_gone));
+    drop(program);
+
+    s.engine.sweep_copies();
+    assert!(!path.exists(), "the program is gone, and so is the leftover");
+    assert!(s.git.lock().unwrap().calls.contains(&branch_gone), "its branch goes too");
+    assert!(copy::accepted(&data, id).is_none(), "nothing is left to finish");
+    assert!(theirs.join("src/app.js").is_file(), "a folder with neither a note nor a repository could be anybody's");
+    s.engine.shutdown();
 }
 
 #[tokio::test]

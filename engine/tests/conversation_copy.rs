@@ -82,13 +82,13 @@ impl Executor for Git {
                 }
                 say("")
             }
-            ["status", "--porcelain", "-z"] if repo.on_status.is_some() => {
+            ["status", "--porcelain", "-z", ..] if repo.on_status.is_some() => {
                 let hook = repo.on_status.take().unwrap();
                 drop(repo);
                 hook();
                 say("")
             }
-            ["status", "--porcelain", "-z"] => say(if repo.dirty { " M src/lib.rs\0" } else { "" }),
+            ["status", "--porcelain", "-z", ..] => say(if repo.dirty { " M src/lib.rs\0" } else { "" }),
             ["for-each-ref", "--contains", tip, ..] if *tip == LOOSE => say(""),
             ["for-each-ref", "--contains", _, "--format=%(refname)", ..] => {
                 let own = repo.calls.iter().rev().find_map(|c| c.iter().find(|a| a.starts_with("faber/")).cloned()).unwrap_or_default();

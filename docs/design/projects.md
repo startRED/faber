@@ -145,14 +145,14 @@ once at start (`Engine::sweep_copies`) when it is clean and every file its branc
 branch or its upstream, which a merge, a fast-forward and a squash all satisfy. The sweep judges each copy alone, so a
 finished copy leaves while other conversations run: one stays while its conversation runs, starts or is sent to, while a
 rewind admission, recovery or final scan, a side question or an unfinished check covers its folder, and when moving it
-aside fails. Uncommitted changes, or commits no other
-branch holds, refuse the delete with `error.copy.unsaved` until the person discards them: the row's × then asks once more,
-"Discard changes?", with the reason as its label and tooltip, and only that click discards. The topbar crumb adds
-"› faber/…", the branch, in the extra-small data font and the crumb's quiet ink, cut before the title is; the copy's
-folder is its tooltip. While the switch is on (the default), every new conversation of the project gets one (parity P3).
-A copy costs the disk of the project's checked-out files, since git's history is shared with the project folder and not
-copied (11.6 MB for Faber's own 688 files on 2026-10-20), plus whatever the agent builds or installs in it, such as a
-dependency or build folder, which can reach gigabytes; all of it goes with the conversation, or once its work is merged.
+aside fails. Uncommitted changes, files git ignores ([which](../product/git-workflow.md#copies-and-storage)), or commits
+no other branch holds, refuse the delete with `error.copy.unsaved` until the person discards them: the row's × then asks
+once more, "Delete it all?", with the reason (changes always said) and up to three file names under the row, and only
+that click deletes. The topbar crumb adds "› faber/…", the branch, in the extra-small data font and the crumb's quiet
+ink, cut before the title is; the copy's folder is its tooltip. While the switch is on (the default), every new
+conversation gets one (parity P3). A copy costs the disk of the project's checked-out files, since git's history is
+shared with the project folder, not copied, plus what the agent builds or installs in it, which can reach gigabytes; all
+of it goes with the conversation, or once its work is merged.
 
 ### What is stored
 

@@ -12,6 +12,22 @@ pub type GitRunner = Arc<dyn Fn() -> Option<Box<dyn Executor + Send>> + Send + S
 /// A copy made for conversation `.0`, not yet recorded on it.
 type Made = Option<(String, WorkCopy)>;
 
+/// Why a conversation was not deleted: the error key and, for `error.copy.unsaved`, what only its copy has.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RemoveRefused {
+    pub key: String,
+    /// A few of the files.
+    pub files: Vec<String>,
+    /// Work on the project would go too (changes, commits, an agent still at it), not only files git ignores.
+    pub changes: bool,
+}
+
+impl From<String> for RemoveRefused {
+    fn from(key: String) -> Self {
+        RemoveRefused { key, files: vec![], changes: false }
+    }
+}
+
 struct Sweep(Weak<super::slow_lock::Timed<Core>>);
 impl Drop for Sweep {
     fn drop(&mut self) {
@@ -221,21 +237,30 @@ impl Engine {
         result
     }
 
-    /// Deletes a conversation. A copy that holds work found nowhere else (changes not committed, commits no other branch
-    /// has) is never deleted without `discard`: the answer is `error.copy.unsaved`, and the screen asks the person. An agent
-    /// still at work there may write more after any look, so its copy counts as unsaved too.
+    /// Deletes a conversation; see [`Engine::remove_naming`].
     pub fn remove_with(&self, id: &str, discard: bool) -> Result<(), String> {
+        self.remove_naming(id, discard).map_err(|refused| refused.key)
+    }
+
+    /// Deletes a conversation. A copy that holds what is found nowhere else (changes not committed, files git ignores, commits
+    /// no other branch has) is never deleted without `discard`: the answer is `error.copy.unsaved` with what would
+    /// be lost, and the screen asks the person. An agent still at work there may write more after any look, so its
+    /// copy counts as unsaved too.
+    pub fn remove_naming(&self, id: &str, discard: bool) -> Result<(), RemoveRefused> {
         let found = self.with_rewind_delete(id, |c| Ok::<_, String>(c.copy_state(id).map(|state| (state, c.git.clone()))))?;
         if let Some(((copy, busy, _), run)) = &found
             && !discard
         {
             let mut exec = run.as_ref().and_then(|run| run());
             let had = exec.is_some();
-            let lost = exec.as_mut().is_none_or(|exec| copy::unsaved(&mut **exec, copy));
-            // One line for whoever reads the log: which look kept the copy (a person only sees "Discard changes?").
+            let found = exec.as_mut().map(|exec| copy::unsaved(&mut **exec, copy));
+            let lost = found.as_ref().is_none_or(copy::Unsaved::any);
+            // One line for whoever reads the log: which look kept the copy (a person only sees "Delete it all?").
             eprintln!("faber: deleting {id} asks first (at work: {busy}, git answered: {had}, work found nowhere else: {lost})");
             if *busy || lost {
-                return Err("error.copy.unsaved".into());
+                let changes = *busy || found.as_ref().is_none_or(copy::Unsaved::work);
+                let files = found.map(|found| found.names(3)).unwrap_or_default();
+                return Err(RemoveRefused { key: "error.copy.unsaved".into(), files, changes });
             }
         }
         // A message sent while git looked may have started the agent again: then the look no longer holds, and it asks.
@@ -248,7 +273,7 @@ impl Engine {
             Ok::<_, String>(moved)
         })?;
         if moved {
-            return Err("error.copy.unsaved".into());
+            return Err("error.copy.unsaved".to_string().into());
         }
         self.drop_copy(found.map(|((copy, ..), _)| (id.to_string(), copy)));
         Ok(())
@@ -332,7 +357,9 @@ impl Engine {
             let known = |c: &Core| c.copying.contains_key(&id) || c.convs.contains_key(&id) || saved.exists();
             if !self.with(|c| known(c)) {
                 // A conversation is deleted only once its copy is saved or the person said so: what is left is removed.
-                if let Some(orphan) = copy::orphan(&mut *exec, &data, &id)
+                // One a program still used was left half removed, and only Faber's own note says whose it was: a folder with
+                // neither that note nor a repository could be anybody's, and stays.
+                if let Some(orphan) = copy::accepted(&data, &id).or_else(|| copy::orphan(&mut *exec, &data, &id))
                     && self.with(|c| c.copy_sweep_allowed() && !known(c))
                 {
                     let _ = copy::remove(&mut *exec, &data, &id, &orphan);
@@ -764,7 +791,7 @@ mod storage_choice_tests {
                     String::new()
                 }
                 ["worktree", "prune"] | ["worktree", "unlock", "--", _] => String::new(),
-                ["status", "--porcelain", "-z"] => " M changed.txt".into(),
+                ["status", ..] => " M changed.txt".into(),
                 other => panic!("unexpected git arguments: {other:?}"),
             };
             Ok(Output { success: true, stdout: text.into_bytes() })
