@@ -133,7 +133,7 @@ export function Team(props: { members: AgentStep[]; streaming: boolean; lead?: V
     <Show when={counts().ended} fallback={<div class="team-head" id={heading}>
       <span>{t('team.label')}</span>
       <span class="team-segments" aria-hidden="true"><For each={props.members.map((step) => step.call.id)}>{(id) => <i data-state={agentState(props.members.find((step) => step.call.id === id)!, props.streaming)} />}</For></span>
-      <span class="team-count">{[counts().working && t('team.working', { n: counts().working }), counts().done && t('team.done', { n: counts().done }), counts().waiting && t('team.questions', { n: counts().waiting })].filter(Boolean).join(' · ')}</span>
+      <span class="team-count">{[counts().working && t('team.working', { n: counts().working }), counts().done && t('team.done', { n: counts().done }), counts().stopped && t('agents.stopped', { n: counts().stopped }), counts().failed && t('agents.failed', { n: counts().failed }), counts().waiting && t('team.questions', { n: counts().waiting })].filter(Boolean).join(' · ')}</span>
     </div>}>
       <button ref={focusFold} type="button" class="team-head team-fold" id={heading} aria-expanded={open()} onClick={() => setExpanded(!expanded())}>
         <Icon name="down" small /><Show when={failures().length} fallback={<Icon name="check" small />}><StateGlyph state="failed" small /></Show><span>{summary()}<For each={failures()}>{(step) => <span class="team-failure"> · {failure(step)}</span>}</For></span>

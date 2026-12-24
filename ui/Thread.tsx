@@ -65,6 +65,7 @@ import { statusOf } from './livework.ts';
 import { agePending, ageNow, footText, saysWork, tickWhile } from './foot.ts';
 import { quotaPending } from './QuotaCard.tsx';
 import { teamCounts } from './team.ts';
+import { stopping, stopRun } from './stopping.ts';
 import { StopAsk } from './Composer.tsx';
 import { agentResult, agentState, agentWord, agentSteps, commandOf, changeOf, filesOf, helpersAtWork, isAgentCall, isProgressCall, middle, REVIEW_TARGET, reviewStop, sameTools, sourcesOf, stepsSummary, testsPassed, thinkingParts, toolLine, toolRow, type AgentStep } from './worklog.ts';
 import { keepParts, timeline, type Item, type Part } from './timeline.ts';
@@ -289,6 +290,10 @@ function startedChild(tool: ToolUse): string | undefined {
   } catch { return undefined; }
 }
 
+/** The line over a run of helpers: how many are at work and how each of the others ended. */
+const agentTally = (c: ReturnType<typeof teamCounts>) => [c.working && t('agents.running', { n: c.working }), c.done && t('agents.ready', { n: c.done }),
+  c.stopped && t('agents.stopped', { n: c.stopped }), c.failed && t('agents.failed', { n: c.failed })].filter(Boolean).join(' · ');
+
 /** Where a conversation this one started stands, in the words of its card. */
 function childStateOf(child: Summary, running?: RunningItem) {
   return child.archived ? 'archived' : child.childState ?? (running?.state === 'needsYou' ? 'waiting' : running ? 'working' : 'done');
@@ -299,18 +304,10 @@ export function ChildCard(props: { child: Summary; running?: RunningItem[]; onOp
   const child = () => props.child;
   const running = () => props.running?.find((r) => r.conversationId === child().id);
   const state = () => childStateOf(child(), running());
-  const [stopping, setStopping] = createSignal(false);
   const [failure, setFailure] = createSignal('');
   const stop = async () => {
-    setStopping(true);
     setFailure('');
-    try {
-      await api.interrupt(child().id);
-    } catch (error) {
-      setFailure(failureText(error));
-    } finally {
-      setStopping(false);
-    }
+    await stopRun(child().id).catch((error) => setFailure(failureText(error)));
   };
   return <div class="child-conversation-row">
     <button type="button" class="btn child-conversation" data-state={state()} onClick={() => props.onOpen(child())}>
@@ -318,8 +315,8 @@ export function ChildCard(props: { child: Summary; running?: RunningItem[]; onOp
       <span classList={{ 'wait-attention': !child().archived && waitNeedsAttention(child().waitingOn) }}>{[running()?.vendor ? vendorName(running()!.vendor!) : child().childChoice?.vendor === 'auto' ? t('model.auto') : child().childChoice?.vendor ? vendorName(child().childChoice!.vendor as 'claude' | 'codex') : '', prettyModel(running()?.model ?? child().childChoice?.model), state() === 'waiting' && child().waitingOn && !child().waitingOn!.note?.trim() ? '' : t(`child.${state()}`), waitWords(child().waitingOn), running()?.now ?? child().childLine].filter(Boolean).join(' · ')}</span>
     </button>
     <Show when={!child().archived && ['working', 'waiting', 'stuck'].includes(state())}>
-      <button type="button" class="btn child-stop" disabled={stopping()} aria-label={t('composer.stop') + ' ' + child().title} onClick={() => void stop()}>
-        {t('composer.stop')}
+      <button type="button" class="btn child-stop" disabled={stopping(child().id)} aria-label={t(stopping(child().id) ? 'commands.stopping' : 'composer.stop') + ' ' + child().title} onClick={() => void stop()}>
+        {t(stopping(child().id) ? 'commands.stopping' : 'composer.stop')}
       </button>
     </Show>
     <Show when={failure()}><span class="note err" role="alert">{failure()}</span></Show>
@@ -1049,7 +1046,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
                     <p>{t(onlyReviews(i) ? 'agents.reviewWhy' : 'agents.why')}</p>
                   </div>
                   <div class="agents-head">
-                    <span>{[teamCounts(agentRun(i), working()).working && t('agents.running', { n: teamCounts(agentRun(i), working()).working }), teamCounts(agentRun(i), working()).done && t('agents.ready', { n: teamCounts(agentRun(i), working()).done })].filter(Boolean).join(' · ')}</span>
+                    <span>{agentTally(teamCounts(agentRun(i), working()))}</span>
                     <button type="button" class="btn ghost agents-activity" aria-controls="running" onClick={() => showAgent({ conversationId: props.conversationId, messageId: m().id, callId: agentRun(i)[0]!.call.id })}>
                       <Icon name="panel" small />{t('agents.activity')}
                     </button>
@@ -1332,7 +1329,7 @@ function Mine(props: {
             </button>
           </div>
           <Show when={props.m().rewind?.coverage.incomplete || props.m().rewind?.coverage.unavailable}>
-            <p class="side-meta rewind-coverage">{t('rewind.coverage')}</p>
+            <p class="side-meta rewind-coverage">{t('rewind.mark')}</p>
           </Show>
           <Show when={props.versions}>{(v) => <VersionArrows v={v()} onGo={(to, by) => props.onVersion?.(to, props.messageIndex, by)} />}</Show>
         </div>
@@ -1472,7 +1469,7 @@ function Queued(props: { conversationId: string; temporary?: boolean; q: QueuedT
       <div class="you queued" classList={{ editing: editing() !== undefined }}>
         <Strip images={props.q.images} files={props.q.attachments} />
         <span class="sr-only" role="status">{moved()}</span>
-        <span class="queue-badge">{t(props.q.sending ? 'queue.handed' : props.q.held ? 'queue.held' : props.q.wake || !(props.busy || props.streaming) ? 'queue.label' : props.q.after ? 'queue.after' : props.stepRunning ? 'queue.waitsStep' : 'queue.asap')}</span>
+        <span class="queue-badge" role="status">{t(props.q.sending ? 'queue.handed' : props.q.held ? 'queue.held' : props.q.wake || !(props.busy || props.streaming) ? 'queue.label' : props.q.after ? 'queue.after' : props.stepRunning ? 'queue.waitsStep' : 'queue.asap')}</span>
         <Show
           when={editing() !== undefined}
           fallback={
@@ -1744,9 +1741,6 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
           )}
         </Show>
         <DetailsLine conversationId={props.conversationId} messages={props.messages} busy={props.busy} background={props.background} quiet={replyWorking()} />
-      </Show>
-      <Show when={props.messages.at(-1)?.status === 'streaming' && props.queued?.some((q) => !q.sending && !q.held && !q.after && !q.wake)}>
-        <p class="note" role="status">{t('feedback.queued')}</p>
       </Show>
       <Show when={props.conversationId} keyed>{(conversationId) =>
         <For each={queuedIds()}>{(id) => {

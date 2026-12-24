@@ -77,7 +77,7 @@ import { firstPatch, setupPatch, shouldOpenSetup } from './setup.ts';
 import { Catalog, showInCatalog } from './Catalog.tsx';
 import { openFolded, Sidebar } from './Sidebar.tsx';
 import { keepRows, neighbour, seedQuotas, withQuota } from './sidebar.ts';
-import { stopping, stopRun } from './stopping.ts';
+import { followStops, stopping, stopRun } from './stopping.ts';
 import { archived as archivedPatch, echoed, keptGoing, optimistic, overEcho, settled, withoutConversation, withoutProject } from './optimistic.ts';
 import { ToEnd } from './Floating.tsx';
 import { followTail, readingPoint, readingWindow, restoreReading, savedReading, type Reading } from './reading.ts';
@@ -1944,6 +1944,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   // What the composer shows: Stop ends the work; once the agent finished (only the CLI's turn is closing) it reads Send, and what is
   // written then waits in the queue like any message written while the engine is busy.
   const busy = () => stopOffered(engineBusy(), every(), current()?.id);
+  // The reply that keeps a conversation at work, open or not: what a pressed Stop waits to see the end of.
+  followStops((id) => items().find((i) => i.conversationId === id && i.state === 'working' && !i.waitUntil && !i.waitingOn)?.turnId
+    ?? (current()?.id === id && engineBusy() ? current()!.messages.at(-1)?.id : undefined));
   // As the running column's head button (R250): any open conversation; before its first answer the tab says to ask once the
   // agent has answered. A boolean memo, so streaming updates never touch the lists that read it.
   const canAside = createMemo(() => !!current());

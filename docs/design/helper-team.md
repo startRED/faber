@@ -3,6 +3,9 @@
 An open helper has Stop this helper beside its message box (`stop_helper`): the others and the lead go on, and the lead
 hears that the person stopped it.
 
+The line over a run of helpers and the head of a team count each ending apart: "1 finished · 2 stopped". A helper that Stop
+cut off, that failed or that was refused is never counted as finished.
+
 Pieces declare read, build, review or advise, their kind, difficulty and tight/open scope. Selection follows the
 [mixed team contract](../product/building.md#building-software-one-voice-a-team-behind-it): the first qualifying piece
 uses the other connected, allowed maker, then the mixed team returns to quota-priced selection. Economy does not force

@@ -1,18 +1,40 @@
-import { createSignal } from 'solid-js';
+import { createEffect, createSignal, onCleanup, untrack } from 'solid-js';
 import { api } from './api.ts';
 
-const [ids, setIds] = createSignal<ReadonlySet<string>>(new Set());
+/** `reply` is the one that was at work at the press; `answered`, that the engine took the request. */
+type Stop = { answered: boolean; reply?: string };
+const [stops, setStops] = createSignal<ReadonlyMap<string, Stop>>(new Map());
+let atWork: (id: string) => string | undefined = () => undefined;
 
-/** Stop was pressed for this conversation and the engine has not answered yet: every Stop button reads "Stopping…" at once. */
-export const stopping = (id?: string) => !!id && ids().has(id);
+const put = (id: string, stop?: Stop) => setStops((held) => {
+  const next = new Map(held);
+  if (stop) next.set(id, stop); else next.delete(id);
+  return next;
+});
 
-/** Stops a conversation's run; the answer, or the refusal for the caller to show, ends the "Stopping…" state. */
+/** Stop was pressed and the reply is not over yet: every Stop button reads "Stopping…". */
+export const stopping = (id?: string) => !!id && stops().has(id);
+
+/** The screen says which reply keeps a conversation at work. The engine answers Stop at once and the CLI ends the turn
+ * later, so "Stopping…" holds until that reply is no longer the one at work: over, gone or followed by a new one. */
+export function followStops(replyAtWork: (id: string) => string | undefined) {
+  atWork = replyAtWork;
+  createEffect(() => {
+    for (const [id, stop] of stops()) if (stop.answered && replyAtWork(id) !== stop.reply) put(id);
+  });
+  onCleanup(() => { atWork = () => undefined; setStops(new Map()); });
+}
+
+/** Stops a conversation's run; a refusal is for the caller to show. */
 export async function stopRun(id: string): Promise<void> {
-  if (ids().has(id)) return;
-  setIds((held) => new Set(held).add(id));
+  if (stops().has(id)) return;
+  const reply = untrack(() => atWork(id));
+  put(id, { answered: false, reply });
   try {
     await api.interrupt(id);
-  } finally {
-    setIds((held) => { const next = new Set(held); next.delete(id); return next; });
+  } catch (error) {
+    put(id);
+    throw error;
   }
+  put(id, reply === undefined ? undefined : { answered: true, reply });
 }

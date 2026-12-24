@@ -84,6 +84,10 @@ check('background review 2 and 4: terminal follows move to saved changes; reply 
       ok(view.host.querySelector(`.saved-changes .follow[data-state="${state}"]`));
       ok(references.querySelector('.live-reference'), 'bare known PR URLs are discovered before LiveText renders them');
     }
+    setMessages([{ ...reply(), status: 'done', tools: [], text: fixture.follow.url, follow: { ...fixture.follow, state: 'stopped' } }]);
+    await settle();
+    equal(view.host.querySelector('.saved-changes .follow'), null, 'a follow that was given up saved nothing');
+    ok(view.host.querySelector('.det-g:not(.saved-changes) > .follow[data-state="stopped"]'), 'it is still told, with the background work');
   } finally { view.close(); }
 });
 

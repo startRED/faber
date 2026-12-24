@@ -163,7 +163,8 @@ check('optimistic: opening a conversation shows a frame before its snapshot', as
       ok(root.querySelector('[data-send-preview]')?.textContent?.includes('Next message'));
       hear({ type: 'queue', conversationId: 'kept', queued: [{ id: 'next', text: 'Next message', at: now, choice: { vendor: 'auto' } }] });
       equal(root.querySelector('[data-send-preview]'), null);
-      equal([...root.querySelectorAll('[role=status]')].filter((node) => node.textContent === t('feedback.queued')).length, 1);
+      equal([...root.querySelectorAll('.thread [role=status]')].filter((node) => node.textContent === t('queue.asap')).length, 1, 'the row says it, once');
+      ok(!root.querySelector('.thread .note[role=status]'), 'no second notice above the queue');
       accept('kept');
       await settle();
       equal(root.querySelectorAll('.you.queued').length, 1);

@@ -31,8 +31,12 @@ export function teamCounts(members: AgentStep[], streaming: boolean) {
   const states = members.map((step) => agentState(step, streaming));
   const working = states.filter((state) => state === 'running' || state === 'background' || state === 'stuck' || state === 'waiting').length;
   const waiting = states.filter((state) => state === 'waitingLead').length;
+  const done = states.filter((state) => state === 'done').length;
+  // A helper that Stop cut off, or that broke or was refused, never finished: each is told as what it is.
+  const stopped = states.filter((state) => state === 'stopped').length;
+  const failed = states.filter((state) => state === 'failed' || state === 'declined').length;
   // A team folds when its own members end, even while the reply goes on: a long reply keeps one line per finished team.
-  return { working, waiting, done: members.length - working - waiting, ended: !working && !waiting };
+  return { working, waiting, done, stopped, failed, ended: !working && !waiting };
 }
 
 export function teamTime(members: AgentStep[]): { start: number; end: number } | undefined {

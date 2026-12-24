@@ -30,7 +30,12 @@ check('team block: rows in the reply, mirrored tells, answers, counts and last e
   const parts = timeline(message, '');
   deepEqual(parts.map((part) => part.kind), ['agent', 'agent', 'agent'], 'each helper is one plain row in the reply');
   equal(keepParts(parts, timeline(message, '')), parts, 'unchanged runs keep their place');
-  deepEqual(teamCounts(steps, true), { working: 2, waiting: 1, done: 0, ended: false });
+  deepEqual(teamCounts(steps, true), { working: 2, waiting: 1, done: 0, stopped: 0, failed: 0, ended: false });
+  const cut = members({ ...message, status: 'stopped', tools: message.tools!.map((tool, i) => i ? { ...tool, team: undefined } : { ...tool, ok: true, team: undefined }) });
+  deepEqual(teamCounts(cut, false), { working: 0, waiting: 0, done: 1, stopped: 2, failed: 0, ended: true }, 'a helper Stop cut off never finished');
+  const broke = members({ ...message, tools: message.tools!.map((tool) => ({ ...tool, ok: false, team: undefined })) });
+  equal(teamCounts(broke, false).failed, 3);
+  equal(teamCounts(broke, false).done, 0);
   const answer: TeamMessage = { id: 'a', from: 'lead', to: 'h1', fromName: 'lead', toName: 'Read config', kind: 'answer', text: 'Keep it compatible.', at: 1300, question: 'q' };
   const updated = members({ ...message, tools: message.tools!.map((tool, i) => i ? tool : { ...tool, team: { ...tool.team!, messages: [{ ...ask, state: 'answered' }, answer] } }) });
   const wire = teamWire(updated);

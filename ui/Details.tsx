@@ -215,7 +215,12 @@ export function DetailsPane(props: {
   const checks = () => d().replies.filter((m) => m.checks && !(m.id === attention()?.id && attentionChecks()) && !work().some((row) => row.id === `${m.id}:checks`));
   const checkTools = () => d().checks.filter((tool) => !work().some((row) => row.id === tool.id));
   const reviews = () => d().reviews.filter((step) => !work().some((row) => row.id === step.call.id));
-  const finishedFollows = () => follows().filter((f) => !work().some((row) => row.follow?.repo.toLowerCase() === f.repo.toLowerCase() && row.follow.number === f.number));
+  const overFollows = () => follows().filter((f) => !work().some((row) => row.follow?.repo.toLowerCase() === f.repo.toLowerCase() && row.follow.number === f.number));
+  // Merged and closed are changes that stayed; a follow that was given up saved nothing, so it is told with the background work.
+  const followIds = (givenUp: boolean) => overFollows().filter((f) => (f.state === 'stopped') === givenUp).map((f) => `${f.repo.toLowerCase()}#${f.number}`);
+  const followLine = (id: string) => <FollowLine conversationId={props.conversationId} f={overFollows().find((f) => `${f.repo.toLowerCase()}#${f.number}` === id)!} />;
+  // Stop leaves nothing to explain the reply by: not an error, not a conclusion, and not a close of Faber.
+  const wasStopped = (m: Message) => m.status === 'stopped' && !m.closed && !m.error && !m.wrapUp;
   const references = createMemo(() => referenceLines(d().replies, cache.lines, follows()));
   return <>
     <div class="rc-head side-head">
@@ -230,6 +235,7 @@ export function DetailsPane(props: {
           <ReasonText text={box().summary?.notDone || box().recap} />
           <Show when={!box().answered && box().ask !== (box().summary?.notDone || box().recap) ? box().ask : undefined}>{(ask) => <p>{ask()}</p>}</Show>
         </>}</Show>
+        <Show when={wasStopped(m())}><p>{t('details.stopped')}</p></Show>
         <Show when={m().error}>{(error) => <p>{errorText(error())}</p>}</Show>
         <Show when={attentionChecks()}>{(checks) => <ChecksLine c={checks()} open />}</Show>
         <Show when={attentionFollow()}>{(follow) => <FollowLine conversationId={props.conversationId} f={follow()} />}</Show>
@@ -255,12 +261,13 @@ export function DetailsPane(props: {
           <PlanList plan={plan()} names={props.conversationNames} onOpen={props.onOpenConversation} inDetails />
         </section>}
       </Show>
-      <Show when={shownWork().length}><section class="det-g"><h3>{t('background.title')}</h3>
+      <Show when={shownWork().length || followIds(true).length}><section class="det-g"><h3>{t('background.title')}</h3>
         <BackgroundList rows={shownWork()} conversationId={props.conversationId} follows={follows()} />
+        <For each={followIds(true)}>{followLine}</For>
       </section></Show>
-      <Show when={d().saved.length || finishedFollows().length}><section class="det-g saved-changes"><h3>{t('details.group.saved')}</h3>
+      <Show when={d().saved.length || followIds(false).length}><section class="det-g saved-changes"><h3>{t('details.group.saved')}</h3>
         <Facts tools={d().saved} follows={follows()} />
-        <For each={finishedFollows().map((f) => `${f.repo.toLowerCase()}#${f.number}`)}>{(id) => <FollowLine conversationId={props.conversationId} f={finishedFollows().find((f) => `${f.repo.toLowerCase()}#${f.number}` === id)!} />}</For>
+        <For each={followIds(false)}>{followLine}</For>
       </section></Show>
       <Show when={references().length}><section class="det-g reply-references"><h3>{t('background.references')}</h3><details class="disclosure" onToggle={(e) => setReferencesOpen(e.currentTarget.open)}><summary>{t('details.open')}</summary><Show when={referencesOpen()}><For each={references()}>{(line) => <p class="technical-reference"><LiveText text={line} follows={follows()} /></p>}</For></Show></details></section></Show>
       <Show when={checkTools().length || checks().length}><section class="det-g"><details class="disclosure" data-testid="checks-history" open={checksOpen()} onToggle={(e) => setChecksOpen(e.currentTarget.open)}><summary>{t('details.group.checks')}</summary>

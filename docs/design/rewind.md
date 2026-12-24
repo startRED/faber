@@ -7,7 +7,8 @@ The message menu's confirmation and its saved-message notice, in Chat and Projec
   offers Redo while its restore can be redone; if it was removed, the last remaining message offers it. Recovery lives there
   instead, including after a restart. An empty conversation keeps that menu on its calm saved-message notice. There
   is no toolbar action, setting or second entry point. A message whose file history is incomplete or unavailable
-  carries a quiet, named mark.
+  carries a quiet, named mark: "If you go back to before this message, some files stay as
+  they are now." The confirmation keeps its own shorter words.
   Non-temporary default Chat folders use the same bounded file history as chosen folders and projects. Temporary chats
   never capture or seal file history. A point is marked ready only after its final file versions are saved. A failed
   scan or save marks only affected, unsaved points unavailable, including if the conversation left memory before the

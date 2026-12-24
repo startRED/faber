@@ -71,6 +71,25 @@ check('details: current attention comes before folded history and clears after a
   } finally { showDetails(undefined); dispose(); host.remove(); api.startCard = before; }
 });
 
+check('details: a reply the person stopped says so and how to go on', async () => {
+  const { DetailsPane } = await import('../../ui/Details.tsx');
+  const before = api.startCard;
+  api.startCard = async () => null;
+  const stopped: Message = { id: 'cut', role: 'assistant', at: 2, text: '', status: 'stopped' };
+  const [list, setList] = createSignal<Message[]>([stopped]);
+  const host = document.createElement('div'); document.body.append(host);
+  const dispose = render(() => createComponent(DetailsPane, { conversationId: 'cut', get messages() { return list(); }, background: [], changes: { id: 'cut', files: [], loading: false }, onBack: () => {}, onClose: () => {} }), host);
+  try {
+    await settle();
+    const issue = () => host.querySelector('[data-testid=current-detail]')!.textContent!;
+    ok(issue().includes(t('details.stopped')), issue());
+    setList([{ ...stopped, closed: true }]); await settle();
+    ok(!issue().includes(t('details.stopped')), 'a reply cut by closing was not stopped by the person');
+    setList([{ ...stopped, error: 'error.quotaOut' }]); await settle();
+    ok(!issue().includes(t('details.stopped')), 'an error speaks for itself');
+  } finally { dispose(); host.remove(); api.startCard = before; }
+});
+
 check('details: parsed facts are newest first, refused work and prose are not saved changes', () => {
   const newer: Message = { ...messages[0]!, id: 'a2', commits: ['save'], tools: [
     { id: 'save', name: 'commandExecution', input: 'git commit -m "Document greeting"', ok: true },

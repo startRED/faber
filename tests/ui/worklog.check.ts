@@ -605,6 +605,12 @@ check('worklog: a reply at work shows its steps open and its helpers as a table'
     equal(rows[0]!.querySelector('.agent-meta')?.textContent, t('agent.row.running'));
     equal(rows[1]!.querySelector('.agent-meta')?.textContent, t('agent.row.ready'));
     ok(rows[1]!.getAttribute('title')?.includes(t('agent.checked')), 'ready only once its checks passed; its kind and word move to the row title');
+    const before = message();
+    setMessage({ ...before, status: 'stopped', tools: [...before.tools!, agent('a3', 'Check the styles')] });
+    equal(root.querySelector('.agents-head > span')?.textContent, `${t('agents.ready', { n: 1 })} · ${t('agents.stopped', { n: 2 })}`, 'helpers Stop cut off are not counted as finished');
+    setMessage({ ...before, tools: before.tools!.map((tool) => tool.id === 'a1' ? { ...tool, ok: false } : tool) });
+    equal(root.querySelector('.agents-head > span')?.textContent, `${t('agents.ready', { n: 1 })} · ${t('agents.failed', { n: 1 })}`);
+    setMessage(before);
     setMessage({ ...message(), status: 'done' });
     equal(head().getAttribute('aria-expanded'), 'false', 'an ended reply folds its steps');
     ok(root.querySelector('.steps-disclosure'), 'and offers to open them');

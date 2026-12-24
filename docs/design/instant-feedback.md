@@ -11,9 +11,10 @@
 
 The waiting states follow the command and its events, without a timer. The engine's new message or queue id replaces
 the preview even if the words change. A pending send only locks its own composer. Refusal returns the draft to that
-composer after navigation too, except for a temporary conversation already left. The queue uses one status announcement
+composer after navigation too, except for a temporary conversation already left. Each queued row announces its own badge once
 and can hand off a message as soon as the running turn can accept it.
 
 An opening conversation uses the destination frame while its snapshot arrives. Settings and access changes say they are saving, Catalog actions signal work and
-Continue shows that it is resuming. Model selection is local and already changes immediately. Stop already says
-“Stopping…” while it waits. These acknowledgements require no motion.
+Continue shows that it is resuming. Model selection is local and already changes immediately. Stop says
+“Stopping…” and stays disabled until the reply it stopped is over, not only until the engine answers (the CLI ends the turn
+seconds later); a refusal, a new reply or a conversation that is gone brings the plain Stop back. These acknowledgements require no motion.

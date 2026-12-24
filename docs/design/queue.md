@@ -1,5 +1,7 @@
 # Queued messages
 
+- The row's badge is the only notice that a message waits, and it is the status a screen reader hears; no second line sits
+  above the queue.
 - While a reply runs, a waiting row's badge says when it goes: "as soon as the AI can take it" (the default, or "when
   its current step ends" while a tool runs) or "after this reply", with one button to switch. A message told to wait
   never enters the running reply; a later one not told to wait may. With more than one of the person's messages waiting,
