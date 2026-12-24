@@ -141,6 +141,10 @@ interface Props {
   onRemoveProject?: (id: string) => void;
   /** Opens the terminal of the project's latest conversation. */
   onProjectTerminal?: (id: string) => void;
+  /** The project map and Keep going of the conversation on screen (`place`), offered in its row's menu. */
+  onMap?: () => void;
+  onKeepGoing?: () => void;
+  keepGoingOn?: boolean;
   onOpen: (conversation: Summary) => void;
   onMoved?: (conversation: Conversation) => void;
   onMessage?: (hit: MessageHit) => void;
@@ -425,6 +429,10 @@ export function Sidebar(props: Props) {
         run: () => void mutate(opt.pinned(row.c.id, row.c.pinnedAt === undefined), () => api.pin(row.c.id, row.c.pinnedAt === undefined)).catch((err) => props.onError?.(err)),
       }] : []),
       { id: 'export', key: 'e', label: t('menu.export'), run: () => void api.exportConversation(row.c.id, { you: t('export.you'), auto: t('model.auto'), attachments: t('export.attachments'), files: t('export.files'), view: t('view.copied', { name: '{name}' }) }).catch((err) => props.onError?.(err)) },
+      ...(row.c.id === props.place.id && props.onMap ? [{ id: 'map', key: 'm', label: t('map.title'), run: props.onMap }] : []),
+      ...(row.c.id === props.place.id && props.onKeepGoing ? [{
+        id: 'keep-going', key: 'k', label: t(props.keepGoingOn ? 'palette.keepGoing.off' : 'palette.keepGoing.on'), hint: t('composer.keepGoing.line'), run: props.onKeepGoing,
+      }] : []),
       ...(row.c.area === 'chat' ? [
         { id: 'move-group', key: 'g', label: t('menu.moveToGroup'), disabled: groups().filter((g) => g.id !== membership(row.c.id)?.id).length === 0, run: () => setMoving(row.c.id) },
         ...(membership(row.c.id) ? [{ id: 'ungroup', key: 'u', label: t('menu.removeFromGroup'), run: () => changeGroup(mutate(opt.movedToGroup(row.c.id), () => api.moveChatToGroup(row.c.id))) }] : []),

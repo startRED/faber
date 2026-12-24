@@ -2190,6 +2190,17 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     // The same conversation's changes again: the signal does not move, so the column is opened here.
     if (!colShown()) openColumn(true);
   };
+  // What the open conversation offers both to the command palette and to its row's menu in the sidebar (R627).
+  const talkOnScreen = () => !catalogOpen() && current()?.id === place().id;
+  const mapOpener = () => (talkOnScreen() && current()?.area === 'project' ? toggleMap : undefined);
+  const flipKeepGoing = () => {
+    const on = !keepGoing();
+    if (on && keepGoingWarn()) return setAskKeepGoing(true);
+    setKeepGoing(on);
+  };
+  const keepGoingSwitch = () => (talkOnScreen() && keepGoing() !== undefined ? flipKeepGoing : undefined);
+  // From the sidebar the overlay of a narrow window makes way first: what was asked for shows on the stage.
+  const fromSide = (run: (() => void) | undefined) => run && (() => (closeSide(false), run()));
   // A reply can open the existing Windows browser pane in either area.
   const canBrowse = () => isWindows && !!current() && current()!.id === place().id;
   let replyPage = 0;
@@ -2760,6 +2771,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                 onFindProjectFolder={(id) => void findProjectFolder(id)}
                 onRemoveProject={(id) => void removeProjectFromFaber(id)}
                 onProjectTerminal={(id) => openProjectTask(id, 'terminal')}
+                onMap={fromSide(mapOpener())}
+                onKeepGoing={fromSide(keepGoingSwitch())}
+                keepGoingOn={!!keepGoing()}
                 onOpen={openSummary}
                 onMoved={(c) => {
                   void refresh();
@@ -3136,13 +3150,9 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         onChanges={paletteShell() && !catalogOpen() && current()?.id === place().id && hasChanges() ? toggleChanges : undefined}
         onTerminal={paletteShell() && !catalogOpen() && current()?.id === place().id && current()?.area === 'project' ? openTerminalTab : undefined}
         onAside={paletteShell() && !catalogOpen() && current()?.id === place().id && !newChat() ? toggleAside : undefined}
-        onKeepGoing={paletteShell() && !catalogOpen() && keepGoing() !== undefined ? () => {
-          const on = !keepGoing();
-          if (on && keepGoingWarn()) return setAskKeepGoing(true);
-          setKeepGoing(on);
-        } : undefined}
+        onKeepGoing={paletteShell() ? keepGoingSwitch() : undefined}
         keepGoingOn={!!keepGoing()}
-        onMap={paletteShell() && !catalogOpen() && current()?.id === place().id && current()?.area === 'project' ? toggleMap : undefined}
+        onMap={paletteShell() ? mapOpener() : undefined}
         onProjectChanges={(id) => openProjectTask(id, 'changes')}
         onProjectTerminal={(id) => openProjectTask(id, 'terminal')}
         onModel={paletteShell() && !catalogOpen() && !trapped() && !sideOverlay() && modelChip() ? () => openModelMenu() : undefined}

@@ -4,6 +4,7 @@ import { api, type Message, type Room } from '../../ui/api.ts';
 import { ProjectMapPane, relativeTo, roomOf } from '../../ui/ProjectMap.tsx';
 import { t } from '../../ui/i18n.ts';
 import { check, equal, frames, ok } from './check.ts';
+import { inApp, item, rowMenu, settle, talked } from './door.ts';
 
 const picture = (name: string) =>
   `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><title>${name}</title><rect width="160" height="100" fill="#39c"/></svg>`)}`;
@@ -128,4 +129,15 @@ check('project-map: a changed file finds its room as the engine places it', () =
   equal(roomOf(nested, 'src/components/forms/Field.tsx')?.name, 'forms', 'the closest part');
   equal(roomOf(nested, 'src/components/Card.tsx')?.name, 'components');
   equal(roomOf(nested, 'src/componentsX/a.ts'), undefined, 'a folder name is matched whole');
+});
+
+check('project-map: a click on the open conversation\'s row menu opens the map', async () => {
+  await inApp(talked('door-map', 'project'), async (root) => {
+    const open = item(await rowMenu(root, 'door-map'), t('map.title'));
+    ok(open, 'the row menu offers the map');
+    open.click();
+    await settle();
+    await until(() => root.querySelector('.map-room'), 'the map with its room');
+    ok(!item(await rowMenu(root, 'other-one'), t('map.title')), 'a conversation that is not open does not offer it');
+  });
 });

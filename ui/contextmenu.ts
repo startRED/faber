@@ -8,6 +8,8 @@ import { browserKey } from './keys.ts';
 export interface MenuItem {
   id: string;
   label: string;
+  /** A line under the label that says what the item does, for one whose name alone does not. */
+  hint?: string;
   run: () => void;
   /** Read again at the moment of choosing, so an item that became unavailable while the menu was open does nothing. */
   disabled?: boolean | (() => boolean);

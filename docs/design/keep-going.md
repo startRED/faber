@@ -4,13 +4,15 @@ How a project conversation that goes on by itself looks, in the composer, the th
 (the engine's side is the Keep going row of [product-map.md](../product-map.md)). The rest of the conversation's layout is
 in [layout.md](layout.md).
 
-Keep going (R199): in a project conversation under way, the composer bar has a "Keep going" chip after the model's,
-with the loop icon; pressed (`aria-pressed`) it takes the accent's soft fill and ink, never the amber, and its tooltip
+Keep going (R199) is turned on from the open project conversation's row menu in the sidebar (its ⋯ or a right-click,
+once it has messages): "Turn on Keep going", with a quiet second line that says what it does, reading "Turn off Keep
+going" while it is on. The command palette has the same switch. While it is on, the composer bar has a "Keep going" chip
+after the model's, with the loop icon; pressed (`aria-pressed`) it takes the accent's soft fill and ink, never the amber, and its tooltip
 says the composer's Stop ends it, and, while a reply runs, that it starts when that reply ends. A message Faber sent by itself takes no row (R241): the reply to it shows the same icon,
 small, after the model's name, with "Faber asked it to keep going" as its tooltip, and a reply to it with nothing in it
 is not drawn. A reply after which it stopped by itself ends with one calm line that says why (C001). Nothing moves.
 When every AI it may use is near its limit, spent faster than its daily line, out, or billed per use (R216), one
-amber line sits right above the composer, at its width, with the loop icon: before it turns on, the chip's first click shows it with
+amber line sits right above the composer, at its width, with the loop icon: before it turns on, the menu row (or the palette) shows it with
 "Keep going anyway" and "Not now" (turning it off never asks); while it is on, the same line stays without buttons and
 says until when it waits once every AI is out. When recent outside use holds it, the same line and running row say it is waiting for the account. The sidebar and the running column say "Waiting for quota until …".
 It wraps at 720 px and does not move.

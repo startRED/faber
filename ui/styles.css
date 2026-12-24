@@ -2032,6 +2032,7 @@ html.away-win :is(.amb, .amb *) { animation-play-state: paused !important; }
 @keyframes cmenu-in { from { opacity: 0; transform: scale(var(--motion-scale)); } }
 @keyframes cmenu-out { to { opacity: 0; transform: scale(var(--motion-scale)); } }
 .cm-item { display: block; width: 100%; min-width: 0; padding: 8px 12px; border-radius: var(--r-xs); color: var(--ink-2); font-size: var(--fs-sm); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.cm-hint { display: block; color: var(--ink-3); font-size: var(--fs-xs); }
 .cm-item:is(:hover, :focus-visible):not(:disabled) { background: var(--s3); color: var(--ink); }
 .cm-item:focus-visible { outline-offset: -2px; }
 .cm-item:disabled { color: var(--ink-3); opacity: 0.55; }

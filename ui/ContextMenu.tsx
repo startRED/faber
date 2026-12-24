@@ -90,7 +90,7 @@ function Panel(props: { m: OpenMenu; leaving: boolean }) {
             onFocusOut={() => armed() === item.id && setArmed(undefined)}
             onClick={() => choose(item)}
           >
-            {armed() === item.id ? item.confirm : item.label}
+            {armed() === item.id ? item.confirm : item.hint ? <span>{item.label}<small class="cm-hint">{item.hint}</small></span> : item.label}
           </button>
         )}
       </For>

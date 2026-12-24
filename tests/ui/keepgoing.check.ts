@@ -8,6 +8,7 @@ import { keepGoingOutlook } from '../../ui/keep-going.ts';
 import { KeepGoingNote } from '../../ui/KeepGoingNote.tsx';
 import { t } from '../../ui/i18n.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
+import { inApp, item, lowQuota, rowMenu, talked } from './door.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
 
@@ -185,4 +186,43 @@ check('keep going: its row in the running column shows how far it has come and w
     dispose();
     root.remove();
   }
+});
+
+check('keep going: a click on the open conversation\'s row menu turns it on, with what it does in words, and off again', async () => {
+  await inApp(talked('door-chat', 'project'), async (root, asked) => {
+    const on = item(await rowMenu(root, 'door-chat'), t('palette.keepGoing.on'));
+    ok(on, 'the row menu offers it');
+    ok(on.textContent?.includes(t('composer.keepGoing.line')), 'and says what it does');
+    on.click();
+    await settle();
+    deepEqual(asked, [['door-chat', true]]);
+    equal(root.querySelector('.composer button.keep')?.getAttribute('aria-pressed'), 'true', 'the composer says it is on');
+    const off = item(await rowMenu(root, 'door-chat'), t('palette.keepGoing.off'));
+    ok(off, 'the menu says it is on');
+    off.click();
+    await settle();
+    deepEqual(asked.at(-1), ['door-chat', false]);
+    ok(!item(await rowMenu(root, 'other-one'), t('palette.keepGoing.on')), 'a conversation that is not open does not offer it');
+  });
+});
+
+check('keep going: turned on from the row menu with little quota left, it asks first', async () => {
+  await inApp(talked('door-poor', 'project'), async (root, asked) => {
+    item(await rowMenu(root, 'door-poor'), t('palette.keepGoing.on'))!.click();
+    await settle();
+    deepEqual(asked, [], 'nothing turned on yet');
+    ok(root.querySelector('.kg-note'), 'the question is on screen');
+    root.querySelector<HTMLButtonElement>('.kg-yes')!.click();
+    await settle();
+    deepEqual(asked, [['door-poor', true]]);
+  }, [lowQuota]);
+});
+
+check('keep going: a Chat conversation\'s row menu does not offer it', async () => {
+  await inApp(talked('door-talk', 'chat'), async (root) => {
+    const items = await rowMenu(root, 'door-talk');
+    ok(item(items, t('menu.rename')), 'the menu is open');
+    ok(!item(items, t('palette.keepGoing.on')));
+    ok(!item(items, t('map.title')), 'nor a project map');
+  });
 });
