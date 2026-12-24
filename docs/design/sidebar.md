@@ -76,7 +76,7 @@ remain usable from the keyboard in both areas.
   Background commands and unconfirmed writers keep the conversation busy after its reply ends; a Stop request waits for confirmed completion.
   A restore in progress instead asks the person to try again when it ends. A successful
   move puts the row under its project, keeping its title and pin; if open, it stays open in Projects with that project
-  expanded. It leaves its Chat group, whose instructions and files stay with the group. Earlier file cards keep
+  expanded, and focus waits for its row there instead of going to another chat (`tests/ui/pace.check.ts`, `move chat to project`). It leaves its Chat group, whose instructions and files stay with the group. Earlier file cards keep
   their source folder for Save, Show and image previews. The next turn uses the
   project's folder, checks and tools, applying the separate-copy setting as it is at that first project turn, whether
   sent by the person, Keep going or another conversation. Warm-up waits for the sent message's file baseline. Archived

@@ -71,8 +71,16 @@ export async function runAll(
   return results;
 }
 
+/** An element says who it is: as JSON every one of them reads `{}`. */
+const element = (el: Element): string => {
+  const names = ['id', 'class', 'role', 'aria-label', 'data-action', 'data-conversation-id'].filter((name) => el.getAttribute(name));
+  const words = (el instanceof HTMLElement && el !== document.body ? el.innerText : '').replace(/\s+/g, ' ').trim();
+  return `<${[el.localName, ...names.map((name) => `${name}=${JSON.stringify(el.getAttribute(name))}`)].join(' ')}>${words.length > 60 ? `${words.slice(0, 60)}…` : words}`;
+};
+
 const show = (value: unknown): string => {
   if (value === undefined) return 'undefined';
+  if (value instanceof Element) return element(value);
   try {
     return JSON.stringify(value) ?? String(value);
   } catch {

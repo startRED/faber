@@ -39,7 +39,7 @@ function Panel(props: { m: OpenMenu; leaving: boolean }) {
       return setArmed(item.id);
     }
     if (item.confirm && (needsRelease || performance.now() - armedAt < SAME_GESTURE)) return;
-    closeMenu(true);
+    closeMenu(true, item.follows);
     item.run();
   };
   return (

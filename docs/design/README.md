@@ -72,7 +72,9 @@ Native pieces and generated pages have their own [visual-answer rules](visual-an
   by changing its own text; the second activation must be a separate gesture (one that follows within half a second is ignored).
   Go back and Redo instead open the shared confirmation described in [rewind.md](rewind.md);
   an empty conversation after going back keeps Redo on its saved-message notice's menu. The engine refuses to remove a project while a conversation or a mission works in it, and "Open folder" only reveals a folder that exists on this computer (never a program, address or network share). The menu opens at the pointer, or by the Menu key
-  and Shift+F10 on a focused row; arrows move, Enter chooses, Esc and a click outside close it. Scrolling the menu's
+  and Shift+F10 on a focused row; arrows move, Enter chooses, Esc and a click outside close it. Closing gives focus back to where it was;
+  when the chosen item takes that row away, focus goes to the nearest control left, unless the person moved it first or the
+  row takes it along (Move to project on the open chat). Scrolling the menu's
   originating area or the viewport closes it; scrolling another area (including automatic conversation scrolling) or
   the menu itself keeps it open (`tests/ui/contextmenu.check.ts`). It stays inside the
   window. It uses the normal entrance and exit and is instant in reduced and no motion.

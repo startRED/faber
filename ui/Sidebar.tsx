@@ -461,7 +461,8 @@ export function Sidebar(props: Props) {
       ...(row.c.area === 'chat' && !row.c.archived && props.projects.length ? [{
         id: 'move', key: 'm', label: t('menu.moveToProject'),
         run: () => openMenu(e, props.projects.map((p) => ({
-          id: p.id, label: p.name,
+          // The screen goes along with the open chat only; any other one just leaves this list.
+          id: p.id, label: p.name, follows: props.place.id === row.c.id,
           run: () => void mutate(opt.movedToProject(row.c.id, p.id), () => api.moveToProject(row.c.id, p.id)).then((c) => {
             setQuery('');
             toggle(p.id, true);

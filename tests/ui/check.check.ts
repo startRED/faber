@@ -42,6 +42,16 @@ check('check: an ordinary failure still allows the next body to run', async () =
   deepEqual(results.map(({ ok }) => ok), [false, true]);
 });
 
+check('check: a failure that compares elements names both of them', () => {
+  const button = document.createElement('button');
+  button.className = 'plus';
+  button.setAttribute('aria-label', 'Add project folder');
+  button.textContent = 'New\n  folder';
+  let message = '';
+  try { equal<Element>(button, document.body, 'focus'); } catch (error) { message = (error as Error).message; }
+  matches(message, /^focus: expected <body.*>, got <button class="plus" aria-label="Add project folder">New folder$/);
+});
+
 check('check: a name filter executes only matching bodies and no filter executes every body', async () => {
   let selected = 0, second = 0, other = 0;
   const checks = [

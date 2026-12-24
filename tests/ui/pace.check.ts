@@ -17,22 +17,33 @@ check('move chat to project: App restores keyboard focus after its delayed refre
   const before = { open: api.open, state: api.state, moveToProject: api.moveToProject, setClock: api.setClock, setShellTexts: api.setShellTexts, notesSeen: api.notesSeen };
   const storage = localStorage.getItem('faber.place');
   const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
+  // A busy page draws a frame late and a quick one draws it before the engine answers, so the check says when a frame comes.
+  const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
+  const due = new Map<number, FrameRequestCallback>();
+  let frame = 0;
+  const draw = () => { const now = [...due.values()]; due.clear(); for (const run of now) run(performance.now()); };
+  window.requestAnimationFrame = (run) => { due.set(++frame, run); return frame; };
+  window.cancelAnimationFrame = (id) => { due.delete(id); };
   try {
-    for (const focusElsewhere of [false, true]) {
+    for (const person of ['waits', 'moves focus', 'has another chat open'] as const) {
+      const opened = person !== 'has another chat open';
       const c: Conversation = { id: 'moving-open-chat', title: 'Trip notes', area: 'chat', createdAt: 1, updatedAt: 1, sessions: {}, messages: [] };
       const moved: Conversation = { ...c, area: 'project', projectId: 'garden' };
-      const initial = { conversations: [{ id: c.id, title: c.title, area: c.area, updatedAt: 1 }], projects: [{ id: 'garden', name: 'Garden', path: 'X:/garden' }], vendors: ['claude'],
+      const other: Conversation = { ...c, id: 'other-chat', title: 'Shopping list' };
+      const summary = (from: Conversation) => ({ id: from.id, title: from.title, area: from.area, updatedAt: 1 });
+      const initial = { conversations: [summary(c), summary(other)], projects: [{ id: 'garden', name: 'Garden', path: 'X:/garden' }], vendors: ['claude'],
     settings: { setup: 'done', tutorialDone: true, language: 'en', appearance: { base: 'sala' } }, running: { revision: 0, items: [] }, quotas: [], usage: [], models: [], version: 'test',
         look: { vars: {}, scheme: 'dark', motion: 'none', checks: [], notices: [], effects: { ambient: false, texture: false, glow: false },
           appearance: { base: 'sala', ground: 'sala', accent: '#ffffff', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects: { ambient: false, texture: false, glow: false } } }
       } as AppState;
+      let answer: (() => void) | undefined;
       let moving = false;
       let finishRefresh: ((s: AppState) => void) | undefined;
-      api.open = async () => moving ? moved : c;
-      api.moveToProject = async () => { moving = true; return moved; };
+      api.open = async (id) => id === other.id ? other : moving ? moved : c;
+      api.moveToProject = () => new Promise((resolve) => { answer = () => { moving = true; resolve(moved); }; });
       api.state = () => new Promise<AppState>((resolve) => { finishRefresh = resolve; });
       api.setClock = async () => {}; api.setShellTexts = async () => {}; api.notesSeen = async () => Number.MAX_SAFE_INTEGER;
-      localStorage.setItem('faber.place', JSON.stringify({ area: 'chat', id: c.id }));
+      localStorage.setItem('faber.place', JSON.stringify({ area: 'chat', id: opened ? c.id : other.id }));
       const host = document.createElement('div');
       // Keep the fixture in view: focus scrolling would dismiss the keyboard menu, especially in WebKit.
       host.style.cssText = 'position:fixed;inset:0';
@@ -41,8 +52,8 @@ check('move chat to project: App restores keyboard focus after its delayed refre
       const dispose = render(() => [createComponent(App, { initial, inbox: { take: () => {} } }), createComponent(ContextMenuHost, {})], host);
       try {
         await tick();
-        const row = host.querySelector<HTMLButtonElement>('.crow .item')!;
-        ok(row, 'the open Chat row exists'); row.focus({ preventScroll: true });
+        const row = host.querySelector<HTMLButtonElement>(`[data-conversation-id="${c.id}"] .item`)!;
+        ok(row, 'the Chat row exists'); row.focus({ preventScroll: true });
         equal(document.activeElement, row, 'the Chat row has focus before its keyboard menu opens');
         row.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
         await tick();
@@ -55,24 +66,36 @@ check('move chat to project: App restores keyboard focus after its delayed refre
         };
         entry(t('menu.moveToProject')).click(); await tick();
         entry('Garden').click(); await tick();
+        ok(answer && !row.isConnected, 'the row leaves Chat before the engine answers');
+        if (!opened) {
+          draw();
+          equal(document.activeElement, host.querySelector(`[data-conversation-id="${other.id}"] .item`), 'the row went where nobody follows it: focus stays in the list');
+          continue;
+        }
+        if (person === 'waits') { draw(); equal<Element | null>(document.activeElement, document.body, 'no other row takes the focus before the engine answers'); }
+        answer(); await tick();
         ok(finishRefresh, 'App requested an asynchronous refresh');
-        ok(!host.querySelector('.crow'), 'the area changed before the row snapshot arrived');
-        if (focusElsewhere) {
+        ok(!host.querySelector(`[data-conversation-id="${c.id}"]`), 'the moved row is nowhere on screen until the refresh arrives');
+        if (person === 'moves focus') {
           elsewhere.focus({ preventScroll: true });
           equal(document.activeElement, elsewhere, 'the person moved focus to another control');
           // Hidden Chromium can change activeElement without emitting focusin.
           elsewhere.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
           elsewhere.blur();
         }
-        finishRefresh({ ...initial, conversations: [{ ...initial.conversations[0]!, area: 'project', projectId: 'garden' }] });
-        await tick();
+        draw();
+        equal<Element | null>(document.activeElement, document.body, 'no other control takes the focus while the row is on its way');
+        finishRefresh({ ...initial, conversations: [{ ...initial.conversations[0]!, area: 'project', projectId: 'garden' }, initial.conversations[1]!] });
+        await tick(); draw();
         const destination = host.querySelector<HTMLButtonElement>('.proj-chats .crow .item');
         ok(destination, 'the refreshed project has the moved row');
-        equal(document.activeElement, focusElsewhere ? document.body : destination,
-          focusElsewhere ? 'the row must not reclaim focus after the person focused and blurred another control' : 'delayed focus follows the moved row');
+        equal(document.activeElement, person === 'moves focus' ? document.body : destination,
+          person === 'moves focus' ? 'the row must not reclaim focus after the person focused and blurred another control' : 'delayed focus follows the moved row');
       } finally { dispose(); host.remove(); elsewhere.remove(); }
     }
   } finally {
+    window.requestAnimationFrame = request; window.cancelAnimationFrame = cancel;
+    draw(); // what still waits for a frame gets it, so nothing is left half done for the next check
     Object.assign(api, before);
     if (storage === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', storage);
   }

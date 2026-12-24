@@ -19,6 +19,8 @@ export interface MenuItem {
   confirm?: string;
   /** One letter that chooses the item while the menu is open, shown at the item's end (a destructive item still needs its second press). */
   key?: string;
+  /** The item sends its row somewhere the screen follows, and the list gives it the focus there: the menu finds no other place for it. */
+  follows?: boolean;
 }
 
 export interface OpenMenu {
@@ -36,18 +38,31 @@ export interface OpenMenu {
 const [menu, setMenu] = createSignal<OpenMenu>();
 export { menu };
 
+// The look for another place for the focus, owed on the next frame. A busy page draws that frame late, so whatever takes the
+// focus first ends it: a frame that found nothing focused could not tell an item's dropped focus from a person's own choice.
+let looking = 0;
+function stopLooking(): void {
+  cancelAnimationFrame(looking);
+  document.removeEventListener('focusin', stopLooking);
+}
+
 /** Closes the menu; `refocus` gives focus back to where it was, or, when the chosen item takes that element away (archive,
- * delete), to the first control of the nearest place that is left, so the focus never falls to the page. */
-export function closeMenu(refocus = false): void {
+ * delete), to the first control of the nearest place that is left, so the focus never falls to the page. `follows`: the row
+ * takes the focus along (see `MenuItem`). */
+export function closeMenu(refocus = false, follows = false): void {
   const open = menu();
   setMenu(undefined);
   const from = open?.focus;
   if (!refocus || !from) return;
   if (from.isConnected) from.focus({ preventScroll: true });
+  stopLooking();
+  if (follows) return;
   const around: Element[] = [];
   for (let up = from.parentElement; up && around.length < 4; up = up.parentElement) around.push(up);
   // The item runs after this call: look again once it has had its way.
-  requestAnimationFrame(() => {
+  document.addEventListener('focusin', stopLooking);
+  looking = requestAnimationFrame(() => {
+    stopLooking();
     if (from.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
     around.find((el) => el.isConnected)?.querySelector<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), [tabindex="0"]')?.focus({ preventScroll: true });
   });

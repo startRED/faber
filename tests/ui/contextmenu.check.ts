@@ -1088,7 +1088,7 @@ check('right-click: an item that takes its own row away leaves focus in the list
   const list = document.createElement('div');
   list.innerHTML = '<div class="r"><button>One</button></div><div class="r"><button>Two</button></div><div class="r"><button>Three</button></div>';
   root.append(list);
-  const [one, two] = [...list.querySelectorAll<HTMLButtonElement>('button')];
+  const [one, two, three] = [...list.querySelectorAll<HTMLButtonElement>('button')];
   try {
     one!.focus();
     openMenu(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 40 }), [{ id: 'gone', label: 'Remove', run: () => one!.parentElement!.remove() }], one!);
@@ -1097,6 +1097,17 @@ check('right-click: an item that takes its own row away leaves focus in the list
     await frames(3);
     ok(!one!.isConnected, 'the row is gone');
     equal(document.activeElement, two, 'focus went to the first control that is left in the list');
+    // Here the person is faster than the next frame: they focus another control and let go of it, and nothing pulls them back.
+    openMenu(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 40 }), [{ id: 'gone', label: 'Remove', run: () => two!.parentElement!.remove() }], two!);
+    await settle();
+    entry('Remove').click();
+    three!.focus();
+    // Hidden Chromium can change activeElement without emitting focusin.
+    three!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    three!.blur();
+    await frames(3);
+    equal<Element | null>(document.activeElement, document.body, 'focus the person moved and let go of stays where they left it');
+    three!.focus();
     // A menu opened with nothing focused takes nothing: the page keeps its focus where it was.
     (document.activeElement as HTMLElement).blur();
     openMenu(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 40 }), [{ id: 'noop', label: 'Nothing', run: () => {} }], document.body);
