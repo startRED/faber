@@ -3157,6 +3157,9 @@ export const de: Messages = {
   "error.chat.saveFailed": "Faber konnte diese Unterhaltung nicht speichern. Sie bleibt sicher, solange Faber geöffnet ist, und Faber versucht es bei deiner nächsten Änderung erneut. Schließe Faber noch nicht.",
   "error.chat.saveFull": "Der Datenträger ist voll, deshalb konnte Faber diese Unterhaltung nicht speichern. Sie bleibt sicher, solange Faber geöffnet ist, und wird bei deiner nächsten Änderung gespeichert, sobald wieder Platz ist. Schließe Faber noch nicht.",
   "error.chat.deleteFailed": "Faber konnte diese Unterhaltung nicht löschen, deshalb bleibt sie, wo sie ist. Versuche es gleich noch einmal.",
+  "error.chat.hasFiles": "Die in dieser Unterhaltung erstellten Dateien würden ebenfalls gelöscht.",
+  "error.chat.folderUnread": "Faber konnte den privaten Ordner dieses Gesprächs nicht lesen und kann deshalb nicht sagen, welche Dateien darin liegen. Alles darin wird ebenfalls gelöscht. Das lässt sich nicht rückgängig machen.",
+  "error.chat.copyFailed": "Faber konnte die Dateien dieser Unterhaltung nicht kopieren und hat deshalb nichts geändert. Vielleicht ist eine davon in einem anderen Programm geöffnet, oder der Datenträger ist voll. Versuche es gleich noch einmal.",
   // Native speaker must translate (needs native review).
   "reason.interrupted": "Am letzten gespeicherten Prüfpunkt pausiert.",
   // Native speaker must translate (needs native review).
@@ -3342,6 +3345,8 @@ export const de: Messages = {
   "side.unsavedCopy": "Seine Kopie hat Änderungen, die nirgends sonst gespeichert sind. Mit dem Gespräch löschen?",
   "side.unsavedFiles": "Einige Dateien sind nur in seiner Kopie gespeichert, zum Beispiel {files}. Mit dem Gespräch löschen?",
   "side.unsavedWork": "Seine Kopie hat Änderungen, die nirgends sonst gespeichert sind, und dazu Dateien wie {files}. Alles mit dem Gespräch löschen?",
+  "side.filesMade": "Die Dateien, die dieses Gespräch in seinem privaten Ordner erstellt oder geändert hat, zum Beispiel {files}, werden mit ihm gelöscht. Das lässt sich nicht rückgängig machen.",
+  "side.showFiles": "Dateien anzeigen",
   "error.copy.failed": "Faber konnte keine Kopie des Projekts für dieses Gespräch erstellen. Versuch es noch einmal, oder schalte die eigenen Kopien für dieses Projekt in den Einstellungen aus.",
   "error.copy.unsaved": "Die Kopie dieses Gesprächs hat Änderungen, die nirgends sonst gespeichert sind.",
   'notes.title': 'Neuigkeiten',

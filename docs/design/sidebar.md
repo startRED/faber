@@ -100,6 +100,24 @@ remain usable from the keyboard in both areas.
 - Search filters titles and project names, then message text, and opens the message ([search.md](search.md#sidebar-search)). The percentage and "stopped" tails
   come with the progress view in Phase 3.
 
+## A delete that would lose files
+
+When something would go that exists nowhere else, the second click deletes nothing: the row comes back with its × reading "Delete
+it all?" and a line under it that names a few files. One line says all that the answer deletes:
+
+- the files made or changed in its private folder ([why](chat-workspace.md#deleting-the-files-of-a-chat)), or that Faber could
+  not read it, and that this cannot be undone;
+- the changes and ignored files only its project copy has ([which](../product/git-workflow.md#copies-and-storage));
+- both, for a new version of a chat that was moved to a project: it has a private folder and a copy.
+
+That click answers for what the line said. Work that appeared meanwhile brings the row back once more with a line that says all
+of it, and a click right after the first never answers the new question.
+
+Files in a private folder add a Show files button under the line (the file manager, on the first of them); its words wrap in the
+narrowest sidebar. When the keyboard's place went with the row it comes back on that button. The menu's Delete ends in the same
+question. Escape, or the pointer leaving the list, keeps the conversation. Checks: `tests/ui/sidebar-exit.check.ts` (`made files`),
+`tests/ui/contextmenu.check.ts` (`copy holds unsaved work`).
+
 ## Damaged conversations
 
 An unreadable conversation stays in the sidebar as one quiet line, “This conversation could not be read.” Show the file reveals its preserved copy. Remove changes to “Remove the damaged copy?” and needs a separate activation; Escape or leaving the row cancels. A failed removal keeps the row. Both buttons remain visible and wrap within the sidebar, including its narrow-window overlay, without new motion. The original record stays untouched; dismissal lasts for the app run or until that record changes. Its unknown area falls back to Chat. It is absent from the homes’ pick-up lists and command search.
@@ -110,4 +128,4 @@ In Chat, the quiet arrow beside New conversation is named Conversation options f
 
 ## Row actions answer at once
 
-Pin, archive, rename, delete, move to a project or a group, and create, rename or delete a group change the sidebar in the same frame as the click (`ui/optimistic.ts`). The change stays laid over every state read while the call is in flight, so a refresh cannot bring a deleted row back or flash the old title; if the engine refuses, the lists go back as they were and the usual error shows. Delete keeps its inline confirm, and a copy with unsaved work puts the row back for the third ask, with a line under it that says what would be lost. Stop reads "Stopping…" until the engine answers (`ui/stopping.ts`); Segmented and PickMenu show the pick first and revert on a failed save; the project Goals and Memory folds patch their lists locally and never blank them. Screen proof: `tests/ui/optimistic.check.ts`.
+Pin, archive, rename, delete, move to a project or a group, and create, rename or delete a group change the sidebar in the same frame as the click (`ui/optimistic.ts`). The change stays laid over every state read while the call is in flight, so a refresh cannot bring a deleted row back or flash the old title; if the engine refuses, the lists go back as they were and the usual error shows. Delete keeps its inline confirm, and a delete that would lose files puts the row back for [the third ask](#a-delete-that-would-lose-files). Stop reads "Stopping…" until the engine answers (`ui/stopping.ts`); Segmented and PickMenu show the pick first and revert on a failed save; the project Goals and Memory folds patch their lists locally and never blank them. Screen proof: `tests/ui/optimistic.check.ts`.

@@ -111,6 +111,25 @@ impl Backend for Fake {
                 Err(faber_channel::wire::Error { key: "error.reach.ask".into(), detail: None, data: Some(json!({"request":"abcd1234"})) })
             });
         }
+        if cmd == "remove" {
+            let refused = |key: &str, detail: Option<&str>, data| faber_channel::wire::Error {
+                key: key.into(),
+                detail: detail.map(Into::into),
+                data: Some(data),
+            };
+            let error = match args["id"].as_str() {
+                Some("both") => refused(
+                    "error.copy.unsaved",
+                    Some(".env"),
+                    json!({"files":[".env"],"changes":false,"made":["report.xlsx"],"unread":false}),
+                ),
+                Some("unread") => refused("error.chat.hasFiles", None, json!({"files":[],"changes":false,"made":[],"unread":true})),
+                _ => {
+                    refused("error.chat.hasFiles", None, json!({"files":[],"changes":false,"made":["report.xlsx","site/"],"unread":false}))
+                }
+            };
+            return Box::pin(async { Err(error) });
+        }
         let answer = self.dispatch(who, cmd, args);
         Box::pin(async move { answer.await.map_err(Into::into) })
     }
@@ -128,6 +147,37 @@ async fn refusal_detail_reaches_json_and_human_output() {
     let (human, _) = faber(false, &["call", "detailed_refusal", "--human"], "", &[]).await;
     assert_eq!(human.code, 1);
     assert!(human.stderr.contains("The request cannot go ahead."));
+}
+
+/// What `key` says in each language: the command line speaks the one of the PC that runs this.
+fn said(key: &str) -> Vec<&'static str> {
+    let languages = [
+        include_str!("../../ui/locales/en.ts"),
+        include_str!("../../ui/locales/pt-BR.ts"),
+        include_str!("../../ui/locales/es.ts"),
+        include_str!("../../ui/locales/fr.ts"),
+        include_str!("../../ui/locales/de.ts"),
+    ];
+    let start = format!("\"{key}\": \"");
+    languages.iter().map(|text| text.lines().find_map(|line| line.trim().strip_prefix(&start)?.strip_suffix("\",")).unwrap()).collect()
+}
+
+/// Whoever deletes from a terminal reads which files would go, and each place has its own words.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_delete_names_the_files_that_would_go() {
+    let (made, copy, unread) = (said("error.chat.hasFiles"), said("error.copy.unsaved"), said("error.chat.folderUnread"));
+    for (id, words) in [
+        ("chat", [made.clone(), vec!["report.xlsx, site/"]].to_vec()),
+        ("both", [copy, vec![".env"], made.clone(), vec!["report.xlsx"]].to_vec()),
+        ("unread", [made, unread].to_vec()),
+    ] {
+        let (run, _) = faber(false, &["call", "remove", &json!({ "id": id }).to_string(), "--human"], "", &[]).await;
+        assert_eq!(run.code, 1);
+        let told: Vec<&str> = run.stderr.lines().collect();
+        assert!(told.len() == words.len() && told.iter().zip(&words).all(|(line, any)| any.contains(line)), "{id}: {told:?}");
+    }
+    let (run, _) = faber(false, &["call", "remove", r#"{"id":"chat"}"#, "--json"], "", &[]).await;
+    assert_eq!(lines(&run.stdout)[0]["data"]["made"], json!(["report.xlsx", "site/"]));
 }
 
 struct Run {

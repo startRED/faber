@@ -11,4 +11,8 @@ stored.
   small icon button from `ui/Glyphs.tsx` with a tooltip and an accessible name, dimmed at either end; the row's name
   says "Version 2 of 3". An arrow opens that version's conversation at the same message, with the search outline, and
   the left and right arrow keys walk them while focus is on the row. The row has no motion of its own.
+- A chat's private folder is copied for its new version, away from the engine's lock like a project's copy, so the rest of
+  Faber keeps answering. The version opens only with every file there: when one cannot be copied (open in another program, a
+  full disk) the partial copy goes, no conversation is made and `error.chat.copyFailed` says so
+  (`engine/tests/conversation_copy.rs`, `a_branch_whose_files`; `engine/src/engine/copies.rs`, `private_folder_tests`).
 - The versions are found when a conversation opens; an archived conversation shows as no version.
