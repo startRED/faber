@@ -3167,6 +3167,9 @@ export const ptBR: Messages = {
   "error.chat.saveFailed": "O Faber não conseguiu salvar esta conversa. Ela fica segura enquanto o Faber estiver aberto, e o Faber tenta de novo na sua próxima alteração. Não feche o Faber ainda.",
   "error.chat.saveFull": "O disco está cheio, então o Faber não conseguiu salvar esta conversa. Ela fica segura enquanto o Faber estiver aberto e é salva de novo na sua próxima alteração, assim que houver espaço. Não feche o Faber ainda.",
   "error.chat.deleteFailed": "O Faber não conseguiu apagar esta conversa, então ela continua onde está. Tente de novo daqui a pouco.",
+  "error.chat.hasFiles": "Os arquivos da pasta privada desta conversa também seriam apagados.",
+  "error.chat.folderUnread": "O Faber não conseguiu ler a pasta privada desta conversa, então não sabe dizer quais arquivos estão nela. Tudo o que estiver lá também será apagado. Não dá para desfazer.",
+  "error.chat.copyFailed": "O Faber não conseguiu copiar os arquivos desta conversa, então não mudou nada. Um deles pode estar aberto em outro programa, ou o disco pode estar cheio. Tente de novo daqui a pouco.",
   // Native speaker must translate (needs native review).
   "reason.interrupted": "Esta resposta foi interrompida antes do fim. O que ela escreveu está guardado; envie uma mensagem para continuar.",
   // Native speaker must translate (needs native review).
@@ -3344,6 +3347,8 @@ export const ptBR: Messages = {
   "side.unsavedCopy": "A cópia dela tem mudanças que não estão salvas em nenhum outro lugar. Apagar junto com a conversa?",
   "side.unsavedFiles": "Alguns arquivos só estão salvos na cópia dela, como {files}. Apagar junto com a conversa?",
   "side.unsavedWork": "A cópia dela tem mudanças que não estão salvas em nenhum outro lugar, além de arquivos como {files}. Apagar tudo junto com a conversa?",
+  "side.filesMade": "Os arquivos da pasta privada desta conversa, como {files}, também serão apagados. Não dá para desfazer.",
+  "side.showFiles": "Mostrar arquivos",
   "error.copy.failed": "O Faber não conseguiu fazer uma cópia do projeto para esta conversa. Tente de novo, ou desligue as cópias separadas deste projeto nas Configurações.",
   "error.copy.unsaved": "A cópia desta conversa tem mudanças que não estão salvas em nenhum outro lugar.",
   'notes.title': 'Novidades',

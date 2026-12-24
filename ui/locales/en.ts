@@ -3079,6 +3079,9 @@ export const en = {
   "error.chat.saveFull": "The disk is full, so Faber could not save this conversation. It stays safe while Faber is open and saves again at your next change once there is room. Do not close Faber yet.",
   "error.chat.deleteFailed": "Faber could not delete this conversation, so it stays where it is. Try again in a moment.",
   "reason.interrupted": "This answer was stopped before it finished. What it wrote is kept; send a message to go on.",
+  "error.chat.hasFiles": "Files in this conversation's private folder would be deleted too.",
+  "error.chat.folderUnread": "Faber could not read this conversation's private folder, so it cannot say which files are in it. Everything in it will be deleted too. This cannot be undone.",
+  "error.chat.copyFailed": "Faber could not copy the files of this conversation, so it changed nothing. One of them may be open in another program, or the disk may be full. Try again in a moment.",
   // Right-click menus (ui/ContextMenu.tsx).
   "menu.label": "Actions",
   "menu.rename": "Rename",
@@ -3237,6 +3240,8 @@ export const en = {
   "side.unsavedCopy": "Its copy has changes not saved anywhere else. Delete them with the conversation?",
   "side.unsavedFiles": "Some files are saved only in its copy, such as {files}. Delete them with the conversation?",
   "side.unsavedWork": "Its copy has changes not saved anywhere else, as well as files such as {files}. Delete it all with the conversation?",
+  "side.filesMade": "The files in this conversation's private folder, such as {files}, will be deleted too. This cannot be undone.",
+  "side.showFiles": "Show files",
   "error.copy.failed": "Faber could not make a copy of the project for this conversation. Try again, or turn off separate copies for this project in Settings.",
   "error.copy.unsaved": "This conversation's copy has changes not saved anywhere else.",
   'notes.title': 'What’s new',

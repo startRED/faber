@@ -531,6 +531,11 @@ impl Store {
         self.conversations.join(format!("{id}.json"))
     }
 
+    /// Whether conversation `id` has a record on the disk, also one that cannot be read (locked, damaged).
+    pub fn recorded(&self, id: &str) -> io::Result<bool> {
+        self.file(id).try_exists()
+    }
+
     /// The id is generated here; caller text can never select a filesystem path.
     pub fn save_creative_review(&self, value: &serde_json::Value) -> Result<String, Fault> {
         let id = uuid::Uuid::new_v4().to_string();

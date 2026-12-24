@@ -624,6 +624,7 @@ fn seed(dir: &Path, long: bool) -> Conversation {
         titled_by_faber: false,
         temporary: false,
         temporary_attachments: vec![],
+        attached: BTreeMap::new(),
         follow_ups: vec![],
         session_kits: Default::default(),
         session_start_cards: Default::default(),

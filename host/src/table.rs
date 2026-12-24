@@ -7,7 +7,7 @@ use crate::{dictation, folder, look, project_commands, setup, terminal, tools, v
 use base64::Engine as _;
 use faber_engine::model::{Area, Conversation, Project, Role};
 use faber_engine::project::checks;
-use faber_engine::{AppState, BranchRequest, SendRequest, WarmRequest};
+use faber_engine::{AppState, BranchRequest, Loss, SendRequest, WarmRequest};
 use look::{Look, ThemeFile};
 use serde_json::Map;
 use std::path::{Path, PathBuf};
@@ -505,18 +505,21 @@ table! {
         h.engine.rename(&id, &title);
         Ok(())
     }
-    Write Person fn remove(h, id: String, discard: Option<bool>) -> () [Failure] {
-        // `error.copy.unsaved`: its copy holds work found nowhere else, and the screen asks before `discard` (R201). The
-        // detail names a few of the files, and `changes` says that work on the project would go too.
+    /// `shown` is the data of the refusal the person answered: with it, `discard` answers for that and no more.
+    Write Person fn remove(h, id: String, discard: Option<bool>, shown: Option<Loss>) -> () [Failure] {
+        // `error.copy.unsaved`: its copy holds work found nowhere else, and the screen asks before `discard` (R201).
+        // `error.chat.hasFiles`: only its private folder holds files made there. The detail names a few of the copy's files, and
+        // the data says all of it (`Loss`).
         let engine = h.engine.clone();
         off("error.copy.failed", move || {
-            engine.remove_naming(&id, discard.unwrap_or(false)).map_err(|refused| {
-                let named = !refused.files.is_empty();
-                Failure {
-                    key: refused.key,
-                    detail: named.then(|| refused.files.join(", ")),
-                    data: named.then(|| serde_json::json!({ "changes": refused.changes })),
-                }
+            let agreed = match discard {
+                Some(true) => shown.unwrap_or_else(Loss::everything),
+                _ => Loss::default(),
+            };
+            engine.remove_naming(&id, &agreed).map_err(|refused| {
+                let detail = (!refused.loss.files.is_empty()).then(|| refused.loss.files.join(", "));
+                let data = (refused.loss != Loss::default()).then(|| serde_json::json!(refused.loss));
+                Failure { key: refused.key, detail, data }
             })?;
             engine.media_close(&id);
             Ok(())

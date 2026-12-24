@@ -10,7 +10,7 @@ use faber_engine::project::git::{Executor, GitError, Invocation, Output};
 use faber_engine::router::Choice;
 use faber_engine::store::Store;
 use faber_engine::verify::{Level, Request, Runner, Spec, Started, Verifier};
-use faber_engine::{AppEvent, Engine, EngineOptions, SendRequest};
+use faber_engine::{AppEvent, Engine, EngineOptions, Loss, SendRequest};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
@@ -389,9 +389,9 @@ async fn a_merged_copy_holding_files_git_ignores_stays_and_its_delete_asks() {
     }
     let engine = swept(&s);
     assert!(path.join("out/video.mp4").is_file(), "the sweep keeps the only copy of the video");
-    let refused = engine.remove_naming(&conversation.id, false).unwrap_err();
-    assert_eq!((refused.key.as_str(), refused.files), ("error.copy.unsaved", vec!["out/".to_string()]), "and it says what would go");
-    assert!(!refused.changes, "nothing of the project itself would");
+    let refused = engine.remove_naming(&conversation.id, &Loss::default()).unwrap_err();
+    assert_eq!((refused.key.as_str(), refused.loss.files), ("error.copy.unsaved", vec!["out/".to_string()]), "and it says what would go");
+    assert!(!refused.loss.changes, "nothing of the project itself would");
     assert!(engine.open(&conversation.id).is_some() && path.is_dir());
     engine.shutdown();
 }
@@ -406,9 +406,9 @@ async fn ignored_files_never_hide_the_work_a_delete_would_lose() {
             let mut repo = s.git.lock().unwrap();
             (repo.held, repo.dirty, repo.left) = (held, dirty, left.into());
         }
-        let refused = engine.remove_naming(&id, false).unwrap_err();
+        let refused = engine.remove_naming(&id, &Loss::default()).unwrap_err();
         assert_eq!(refused.key, "error.copy.unsaved");
-        (refused.changes, refused.files.join(", "))
+        (refused.loss.changes, refused.loss.files.join(", "))
     };
     assert_eq!(refused(false, false, "!! .venv/\0"), (true, ".venv/".into()), "commits on no other branch");
     assert_eq!(refused(true, true, "!! .env\0!! .venv/\0!! coverage/\0"), (true, "src/lib.rs, .env, .venv/".into()), "a changed file");
