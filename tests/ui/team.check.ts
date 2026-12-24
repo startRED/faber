@@ -117,8 +117,8 @@ check('team block: question, answer, lapsed question, earlier wire and distinct 
     const card = () => root.querySelector<HTMLButtonElement>('[data-call=h1]')!;
     const wire = () => root.querySelector<HTMLButtonElement>('[data-message=q] .team-wire')!;
     equal(card().dataset.state, 'waitingLead');
-    ok(card().textContent!.includes('waiting for lead'));
-    ok(wire().textContent!.includes('asked the lead; waiting'));
+    ok(card().textContent!.includes(t('team.waitingLead')));
+    ok(wire().textContent!.includes(t('agent.waitingLead')));
     const leadInk = getComputedStyle(card().querySelector('.st')!).color;
     const style = getComputedStyle(document.documentElement);
     const normal = style.getPropertyValue('--ink-2').trim();
@@ -172,7 +172,7 @@ check('team rows: tally updates do not repeat a helper transition', () => {
       setMessage({ ...message(), text: 'More words.' });
       equal(observer.takeRecords().length, 0, 'streamed words never repeat a transition');
       setMessage({ ...message(), tools: message().tools!.map((tool, i) => i ? tool : { ...tool, team: { ...tool.team!, state: 'waitingLead' } }) });
-      equal(helper.textContent, 'Read config: asked the lead; waiting');
+      equal(helper.textContent, `Read config: ${t('agent.waitingLead')}`);
       ok(observer.takeRecords().length, 'the next transition still announces');
     } finally { observer.disconnect(); }
   } finally { dispose(); root.remove(); }
@@ -300,7 +300,7 @@ check('team block: lead names its real model, uses urgent and running sentences,
   const dispose = render(() => createComponent(Team, { get members() { return members(message()); }, streaming: true, lead: 'claude', leadModel: 'claude-sonnet-5-5', conversationId: 'team', messageId: 'team-reply' }), root);
   const sentence = () => root.querySelector('.team-lead-sentence')!.textContent;
   try {
-    equal(root.querySelector('.team-lead > span:not(.mk)')!.textContent, 'Lead');
+    equal(root.querySelector('.team-lead > span:not(.mk)')!.textContent, t('agent.team.lead'));
     equal(root.querySelector('.team-lead .team-model')!.textContent, 'Sonnet 5.5');
     equal(root.querySelector<HTMLElement>('.team-lead')!.tabIndex, -1);
     equal(sentence(), 'Answering Read config');
@@ -329,7 +329,7 @@ check('team block: segments, drops, pill words and glyphs agree with every membe
     ok(root.querySelector('[data-call=h3] .st-concluded'), 'finished has a check even without counted checks');
     equal(root.querySelector('[data-call=h3] .team-outcome')!.textContent, 'Delivered the screen.');
     equal(root.querySelector('[data-call=h3] .team-duration')!.textContent, '3 s');
-    equal(root.querySelector('[data-call=h1] .team-state')!.textContent, 'waiting for lead');
+    equal(root.querySelector('[data-call=h1] .team-state')!.textContent, t('team.waitingLead'));
     ok(root.querySelector('[data-call=h2] .st-waiting'));
     const rail = () => getComputedStyle(root.querySelector('.team-grid')!, '::before');
     equal(rail().borderTopWidth, '1px');
@@ -348,8 +348,8 @@ check('team block: visible named addresses and all typed chips, with answers nes
   try {
     deepEqual([...root.querySelectorAll('.team-chip')].map((chip) => chip.textContent), ['Note', 'Question', 'Answer']);
     equal(root.querySelector('[data-message=t] .team-address')!.textContent, 'Build screen → Review changes');
-    equal(root.querySelector('[data-message=q] .team-address')!.textContent, 'Read config → Lead');
-    equal(root.querySelector('[data-message=q] .team-answer .team-address')!.textContent, 'Lead → Read config');
+    equal(root.querySelector('[data-message=q] .team-address')!.textContent, `Read config → ${t('agent.team.lead')}`);
+    equal(root.querySelector('[data-message=q] .team-answer .team-address')!.textContent, `${t('agent.team.lead')} → Read config`);
     equal(root.querySelectorAll('[data-message=t]').length, 1);
     equal(root.querySelectorAll('[data-message=q] .team-answer').length, 1);
     ok(!root.querySelector('.team-address .sr-only'), 'names are visible');

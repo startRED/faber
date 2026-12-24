@@ -55,6 +55,10 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
   sign-in (`reason.fail.signIn`) offers Sign in at once and keeps it after the press, so a closed window can be opened again;
   the CLI's status, which can still say signed in, is never read and the card never says the sign-in worked. A Claude Code too old for the model (`reason.fail.cliTooOld`) offers
   How to update, the official page: Faber's install does not replace a copy that a package manager put earlier on PATH.
+- The reasons, Auto's choice and Faber's own lines call things by one name: Auto, the main AI, a helper and the AI's
+  memory; never router, contract, lead or context. A reply that stopped says what to do next: send a message, press
+  the queue's own buttons by their names, or pick another AI when the same limit would stop it again. The card of a
+  held step (R549) says nothing runs yet. `tests/ui/i18n.check.ts` holds this in every language.
 - A Codex reconnect notice with `willRetry: true` keeps the reply working and adds no error to its history. If retries
   fail, the turn's completion still reports the connection failure in the answer's usual error line.
   [App-server errors](https://learn.chatgpt.com/docs/app-server#errors)

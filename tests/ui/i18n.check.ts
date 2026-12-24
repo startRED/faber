@@ -227,3 +227,79 @@ check('i18n: German says "du" to the person', () => {
   none('de', /[^.!?:\n„“"]\s(?:Sie|Ihnen|Ihr(?:e|em|en|er|es)?)(?!\p{L})/u, 'says Sie');
   none('de', /^Sie können/u, 'a news line says Sie', (key) => !key.startsWith('notes.'));
 });
+
+// What the AI and Faber say inside a conversation is read by people who do not program: no builder's word, and a way on after a stop.
+type Spoken = keyof typeof en;
+const spoken = (messages: (typeof LANGUAGES)[number]['messages'], key: Spoken) => forms(messages[key]).join(' | ');
+const barred = (keys: Spoken[], words: RegExp) => {
+  const found = LANGUAGES.flatMap(({ code, messages }) => keys.filter((key) => words.test(spoken(messages, key))).map((key) => `${code} ${key}: ${spoken(messages, key)}`));
+  ok(found.length === 0, `${found.length}: ${found.slice(0, 6).join('; ')}`);
+};
+
+check('i18n: choosing the model is never told as a router, a judged request or a piece', () => {
+  // In Portuguese "roteador" is the box that brings the Wi-Fi.
+  barred(['act.why.routerTimeout', 'act.router'], /router|roteador|enrutador|routeur/i);
+  barred(['act.wake.stronger', 'wake.stronger'], /\bpiece\b|\bturnos?\b|\bturns?\b|\btours?\b|\brunden\b/i);
+  barred(['wake.childQueued'], /\bteam|\bequip[eo]\b|équipe/i);
+  barred(['reason.autoImmediate'], /judg|avaliar|evaluar|évaluer|bewert/i);
+});
+
+check('i18n: Auto is called Auto wherever it says why it chose', () => {
+  const keys: Spoken[] = ['reason.autoDefault', 'reason.autoOnly', 'reason.autoSingleProfile', 'reason.autoImmediate', 'reason.autoConducting', 'reason.route'];
+  for (const { code, messages } of LANGUAGES) {
+    const auto = messages['model.autoShort'];
+    equal(messages['model.auto'], auto, `${code} model.auto`);
+    for (const key of keys) ok(new RegExp(`^${auto}\\s?:`, 'u').test(spoken(messages, key)), `${code} ${key}: ${spoken(messages, key)}`);
+  }
+  barred(['reason.autoTookOver', 'reason.pace.fast', 'reason.pace.low', 'reason.pace.learned', 'reason.pace.limit', 'error.billingUnknown', 'error.billedPerUse',
+    'usage.billedPerUse', 'usage.authNeeded', 'set.autoLearned', 'set.autoLearned.line', 'set.autoLearned.more'], /automátic|automatisch|automatique/i);
+});
+
+check('i18n: a held step asks for the plan in plain words and says nothing runs yet', () => {
+  barred(['plan.contractQuestion', 'plan.stateContract', 'plan.contractDefault', 'plan.raised', 'plan.boundary.unknown', 'wake.planContract'],
+    /contra[ct]|classif|classé|einordnen|vereinbarung|lo acordado/i);
+  const nothing = { en: 'Nothing runs yet', 'pt-BR': 'Nada roda ainda', es: 'Todavía no se ejecuta nada', fr: 'Rien n’est encore exécuté', de: 'Noch wird nichts ausgeführt' };
+  for (const { code, messages } of LANGUAGES) ok(messages['plan.contractDefault'].startsWith(nothing[code]), `${code}: ${messages['plan.contractDefault']}`);
+});
+
+check('i18n: a conversation has a main AI and helpers, under no other name', () => {
+  barred(['team.waitingLead', 'agent.waitingLead', 'agent.team.lead', 'agent.side.note', 'agent.history', 'tool.agent', 'catalog.part.agent', 'catalog.pluginProjectsOnly',
+    'catalog.pluginClaudeUnavailable', 'catalog.accessAgent', 'set.strongerWhenStuckHint', 'set.strongerWhenStuckMore'],
+  /\blead\b|\bagente?n?s?\b|sub-?agent|sous-agent|unteragent|hauptagent|líder|responsable|leitung|leitende/i);
+  const main = { en: 'main AI', 'pt-BR': 'IA principal', es: 'IA principal', fr: 'IA principale', de: 'Haupt-KI' };
+  for (const { code, messages } of LANGUAGES) {
+    for (const key of ['team.waitingLead', 'agent.waitingLead', 'agent.team.lead', 'agent.side.note', 'agent.tell'] as const) {
+      ok(spoken(messages, key).toLowerCase().includes(main[code].toLowerCase()), `${code} ${key}: ${spoken(messages, key)}`);
+    }
+  }
+});
+
+check('i18n: a reply that stopped says what to do next', () => {
+  barred(['reason.sharedServiceStopped', 'reason.sharedServiceDeliveryUnknown', 'reason.codexStartupTimeout', 'reason.codexThreadOpenTimeout', 'reason.codexConfigTimeout', 'reason.interrupted'],
+    /servi[cç]|dienst\b|checkpoint|control guardado|point de contrôle|prüfpunkt/i);
+  const send = { en: 'Send', 'pt-BR': 'Envie', es: 'Envía', fr: 'Envoyez', de: 'Schick' };
+  const another = { en: 'Pick another AI', 'pt-BR': 'Escolha outra IA', es: 'Elige otra IA', fr: 'Choisissez une autre IA', de: 'Wähle eine andere KI' };
+  for (const { code, messages } of LANGUAGES) {
+    for (const key of ['reason.other', 'reason.turnLimit', 'reason.interrupted', 'reason.sharedServiceStopped', 'reason.codexStartupTimeout', 'reason.codexThreadOpenTimeout', 'reason.codexConfigTimeout'] as const) {
+      ok(new RegExp(`(?:^|\\s)${send[code]}\\s`, 'iu').test(messages[key]), `${code} ${key}: ${messages[key]}`);
+    }
+    // The same limit would stop "continue" again.
+    ok(messages['reason.budget'].includes(another[code]), `${code} reason.budget: ${messages['reason.budget']}`);
+    for (const key of ['reason.sharedServiceDeliveryUnknown', 'reason.keepGoing.deliveryUnknown'] as const) {
+      for (const name of ['queue.sendNow', 'queue.remove'] as const) ok(messages[key].includes(messages[name]), `${code} ${key} names the button "${messages[name]}": ${messages[key]}`);
+    }
+    ok(messages['reason.keepGoing.deliveryUnknown'].startsWith(messages['composer.keepGoing']), `${code} names Keep going as its switch does`);
+    for (const key of ['error.rewind.budget', 'wrap.proof.noCheck'] as const) ok(/[.] \p{Lu}/u.test(messages[key]), `${code} ${key} ends with what to do: ${messages[key]}`);
+  }
+  barred(['wrap.proof.noCheck'], /execut|ejecut|exécut|ausführ/i);
+});
+
+check('i18n: the memory of the AI is called its memory, and how full a conversation is never names the Chat area', () => {
+  barred(['act.wake.cleared', 'wake.cleared', 'tool.clear', 'tool.context'], /[ck]ontext/i);
+  ok(!en['ctx.share'].includes(en['area.chat']), en['ctx.share']);
+});
+
+check('i18n: Stronger AI if stuck says what it does on and off', () => {
+  const states = { en: ['On:', 'Off:'], 'pt-BR': ['Ligado:', 'Desligado:'], es: ['Activado:', 'Desactivado:'], fr: ['Activé :', 'Désactivé :'], de: ['An:', 'Aus:'] };
+  for (const { code, messages } of LANGUAGES) for (const state of states[code]) ok(messages['set.strongerWhenStuckHint'].includes(state), `${code} "${state}": ${messages['set.strongerWhenStuckHint']}`);
+});
