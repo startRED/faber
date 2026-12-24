@@ -307,7 +307,7 @@ export function ReplyMedia(props: { media: MediaRef; session?: Session; thumb?: 
       <Show when={!props.tile || (props.webAllowed && (status() === 'error' || status() === 'gone'))}>
         <figcaption>
           <Show when={props.webAllowed} fallback={<span>{props.media.name}</span>}>
-            <a href={props.media.path}>{props.media.name}</a>
+            <a href={props.media.path} title={props.media.path}>{props.media.name}</a>
           </Show>
           <Show when={props.media.kind === 'audio'}><small>{(props.webAllowed ? new URL(props.media.path).pathname : props.media.path).split('.').at(-1)?.toUpperCase()}</small></Show>
         </figcaption>

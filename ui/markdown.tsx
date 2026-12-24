@@ -3,7 +3,7 @@ import { Lexer, type Links, marked, type Token, type Tokens } from 'marked';
 import { createContext, createRenderEffect, onCleanup, useContext, type Accessor } from 'solid-js';
 import { render } from 'solid-js/web';
 import { api } from './api.ts';
-import { fileRenderer, showFile } from './fileref.ts';
+import { fileRenderer, inReadingOrder, namesOtherSite, showFile } from './fileref.ts';
 import { iconMarkup } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import { appear } from './motion.ts';
@@ -20,9 +20,31 @@ const quiet = (h3: string, text: string) => {
   const words = text.split(' ');
   return words.length < 3 ? h3 : `<h3>${words.slice(0, -2).join(' ')} <em>${words.slice(-2).join(' ')}</em></h3>`;
 };
+// An answer is drawn in the window that also holds Faber's own warnings and buttons, so its HTML keeps what a text needs and
+// loses what could restyle that window, stand over it, look like a sign-in box or pass for a piece of Faber: only the classes
+// and data the renderer itself writes stay.
 const tidy = (markup: string) => DOMPurify.sanitize(markup, {
-  FORBID_ATTR: ['data-reply-web-off', 'data-reply-picture-list', 'data-reply-picture-only'],
+  FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'option', 'dialog', 'mpadded', 'bdo'],
+  FORBID_ATTR: ['style', 'id', 'name', 'for', 'role', 'overflow'],
+  ADD_ATTR: ['data-file', 'data-reply-media'],
+  // `Thread.tsx:42` and `C:/notes.md` read like addresses with a scheme, but this one is never followed as an address.
+  ADD_URI_SAFE_ATTR: ['data-file'],
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: false,
 }).replace(/<h3>([^<]*)<\/h3>/g, quiet);
+
+DOMPurify.addHook('uponSanitizeElement', (node) => {
+  // The one field an answer has is the box of a task list, which nobody can tick.
+  if (node instanceof Element && node.localName === 'input' && !node.matches('[type="checkbox" i][disabled]')) node.remove();
+  // Straight inside a drawing this moves all of it, as `transform` below does; inside one of its shapes it stays in the box.
+  if (node instanceof Element && node.localName === 'animateTransform' && node.parentElement?.localName === 'svg') node.remove();
+});
+DOMPurify.addHook('uponSanitizeAttribute', (node, attribute) => {
+  if (attribute.attrName === 'class') attribute.attrValue = attribute.attrValue.split(/\s+/).filter((name) => /^(?:file-ref$|language-)/.test(name)).join(' ');
+  if (attribute.attrName === 'class' || attribute.attrName === 'data-file') attribute.keepAttr = !!attribute.attrValue;
+  // On a whole drawing, unlike on its parts, these paint it over what is around it (a filter can draw a shifted copy).
+  if ((attribute.attrName === 'transform' || attribute.attrName === 'filter') && node.localName === 'svg') attribute.keepAttr = false;
+});
 
 // Short texts that are drawn again and again (a narration, a report) are parsed once. Small and bounded: this is not a cache
 // of the thread.
@@ -100,9 +122,49 @@ export function pressImage(e: KeyboardEvent) {
   openViewer(e.target);
 }
 
+// What may format the words of a link: nothing that hides, shrinks to nothing, reorders or replaces some of them.
+const LINK_KEEPS = 'b, strong, i, em, u, s, del, ins, mark, span, br, code:not(code code), div[data-reply-media]';
+
+// The words of a link as text and as drawn are made the same, or comparing them with its address would prove nothing.
+function straighten(link: HTMLAnchorElement) {
+  link.removeAttribute('class');
+  link.dir = 'auto';
+  for (const inner of link.querySelectorAll('*')) {
+    if (!inner.matches(LINK_KEEPS)) inner.replaceWith(' ', ...(inner instanceof HTMLImageElement ? [inner.alt] : inner.childNodes), ' ');
+    else if (inner.localName === 'br') inner.before(' ');
+    for (const name of inner.getAttributeNames()) if (name !== 'data-reply-media') inner.removeAttribute(name);
+  }
+  const texts = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const text = texts.currentNode as Text;
+    const plain = inReadingOrder(text.data);
+    if (plain !== text.data) text.data = plain;
+  }
+}
+
+// A link's words and title come from the answer, and the window has no status line to show an address: the title becomes the
+// real address, with the site first, and words that name another site get the real one beside them. Done on the drawn nodes,
+// so a link written as HTML counts too.
+function sayDestination(link: HTMLAnchorElement) {
+  let url: URL;
+  try { url = new URL(link.getAttribute('href')!, document.baseURI); } catch { return; }
+  if (!/^https?:$/.test(url.protocol) || url.origin === location.origin) return;
+  straighten(link);
+  const address = url.origin + url.pathname + url.search + url.hash;
+  link.title = address.length > 300 ? address.slice(0, 300) + '…' : address;
+  const words = link.textContent!.trim();
+  if (words ? !namesOtherSite(words, url) : link.querySelector('[data-reply-media]')) return;
+  const site = document.createElement('span');
+  site.dir = 'ltr';
+  site.textContent = `(${url.hostname})`;
+  if (words) link.append(' ', site); else link.replaceChildren(site);
+}
+
 // A code block gets a bar above it: the language it was written in, when it says one, and a button that copies that block only.
 // A picture can be reached and opened with the keyboard.
 function dress(root: DocumentFragment) {
+  // A link inside a drawing opens nothing, so only the page's own links count.
+  for (const link of root.querySelectorAll('a[href]:not([data-file])')) if (link instanceof HTMLAnchorElement) sayDestination(link);
   for (const img of root.querySelectorAll('img')) {
     if (img.closest('a')) continue;
     img.tabIndex = 0;
@@ -514,7 +576,7 @@ export const MarkdownReferences = createContext<Accessor<Links>>();
 
 export function Markdown(props: { text: string; links?: Links }) {
   // The element exists before the first draw: a render effect runs as soon as it is made.
-  const root = (<div />) as HTMLDivElement;
+  const root = (<div class="reply-text" />) as HTMLDivElement;
   const references = useContext(MarkdownReferences);
   const media = useContext(ReplyMediaContext);
   let session: MediaSession | undefined;
