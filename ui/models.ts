@@ -14,8 +14,6 @@ export interface Option {
 const VENDOR_NAME = { claude: 'Claude', codex: 'Codex' };
 const ANTIGRAVITY_MODELS = ['gemini-4-neon', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon'] as const;
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh'];
-// shortcut: Auto profile ids are mirrored here; share metadata when the account model list exposes profiles.
-const AUTO_MODELS = new Set(['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.3-astra']);
 
 // What every model scored, from the engine's table (`route.rs`). Claude Code has no model list, so its aliases are fixed, and the
 // engine runs an alias as the version this table names; ChatGPT's list comes from the account.
@@ -26,6 +24,41 @@ const aliasVersion = (alias: string) => profiles().map((p) => new RegExp(`^claud
 const [localNames, setLocalNames] = createSignal<Record<string, string>>({});
 export const noteLocal = (models: LocalChoice[] = []): void => { setLocalNames(Object.fromEntries(models.map((m) => [m.id, m.name]))); };
 
+/** An Antigravity variant as one model and one effort: "gemini-4-neon-medium" is "Gemini 4 Neon" at medium. */
+function variantOf({ id, label }: ModelInfo) {
+  const effort = EFFORTS.find((level) => id.endsWith(`-${level}`));
+  return {
+    id: effort ? id.slice(0, -effort.length - 1) : id,
+    effort,
+    label: (effort ? label.replace(/\s*\((?:low|medium|high|xhigh|extra high)\)$/i, '') : label).trim(),
+  };
+}
+
+// The same for the Antigravity account's list: a reply is signed with the name its model was picked by. Claude Code's
+// replies carry the same Claude ids, so those keep their own names.
+const [accountNames, setAccountNames] = createSignal<Record<string, string>>({});
+export const noteAntigravity = (models: ModelInfo[] = []): void => {
+  setAccountNames(Object.fromEntries(models.flatMap((m) => {
+    const { id, label } = variantOf(m);
+    return label && !id.startsWith('claude-') ? [[id, label], [m.id, label]] : [];
+  })));
+};
+
+// ChatGPT's ids name a version and a family: "gpt-6.3-astra". A model is superseded only when the account also lists a
+// newer one of its family (a bare "gpt-5": any newer one), so a model that arrives tomorrow is current.
+const gptId = (id: string) => /^gpt-(\d+(?:\.\d+)*)(?:-(.+))?$/.exec(id);
+const newer = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true }) > 0;
+
+function currentGpt(model: ModelInfo, listed: ModelInfo[]): boolean {
+  // Until the engine's scores arrive, nothing says what Auto can still pick: fold nothing.
+  if (model.isDefault || !profiles().length || profiles().some((p) => p.vendor === 'codex' && p.model === model.id)) return true;
+  const own = gptId(model.id);
+  return !own || !listed.some((other) => {
+    const one = gptId(other.id);
+    return !!one && (!own[2] || one[2] === own[2]) && newer(one[1]!, own[1]!);
+  });
+}
+
 export function modelOptions(vendors: Vendor[], codexModels: ModelInfo[] = [], antigravityModels?: ModelInfo[], local: LocalChoice[] = []): Option[] {
   const options: Option[] = [{ label: t('model.autoChoose'), choice: { vendor: 'auto' } }];
   if (vendors.includes('claude')) {
@@ -35,7 +68,7 @@ export function modelOptions(vendors: Vendor[], codexModels: ModelInfo[] = [], a
   }
   if (vendors.includes('codex')) {
     // Each model by its own name, once the account lists them; Auto covers the moment before.
-    for (const m of codexModels) options.push({ label: prettyModel(m.id), choice: { vendor: 'codex', model: m.id }, current: m.isDefault || AUTO_MODELS.has(m.id) });
+    for (const m of codexModels) options.push({ label: prettyModel(m.id), choice: { vendor: 'codex', model: m.id }, current: currentGpt(m, codexModels) });
   }
   if (vendors.includes('gemini')) {
     if (antigravityModels === undefined) {
@@ -43,10 +76,8 @@ export function modelOptions(vendors: Vendor[], codexModels: ModelInfo[] = [], a
     } else {
       const families = new Map<string, { label: string; efforts: Set<Effort> }>();
       for (const variant of antigravityModels) {
-        const effort = EFFORTS.find((level) => variant.id.endsWith(`-${level}`));
-        const id = effort ? variant.id.slice(0, -effort.length - 1) : variant.id;
-        const label = (effort ? variant.label.replace(/\s*\((?:low|medium|high|xhigh|extra high)\)$/i, '') : variant.label).trim() || prettyModel(id);
-        const family = families.get(id) ?? { label, efforts: new Set<Effort>() };
+        const { id, effort, label } = variantOf(variant);
+        const family = families.get(id) ?? { label: label || prettyModel(id), efforts: new Set<Effort>() };
         if (effort) family.efforts.add(effort);
         families.set(id, family);
       }
@@ -143,6 +174,8 @@ export function prettyModel(model: string | undefined): string {
   // "codex" is what the engine reports when the CLI named no model: that is no name to show.
   if (!model || model === 'codex') return t('model.default');
   if (model.startsWith('local-')) return localNames()[model] ?? t('model.thisPc');
+  const listed = accountNames()[model];
+  if (listed) return listed;
   if (model === 'gemini-pro-orchestrator-neon') return 'Orchestrator (Neon)';
   if (model === 'gemini-pro-orchestrator-g1-pro') return 'Orchestrator (Argon)';
   if (model === 'gpt-oss-120b' || model === 'gpt-oss-120b-medium') return 'GPT-OSS 120B';

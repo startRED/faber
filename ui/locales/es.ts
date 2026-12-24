@@ -2177,7 +2177,7 @@ export const es: Messages = {
   'site.turn.payment': 'Te toca: el pago lo haces tú',
   'site.steps': 'Lo que hizo el agente en sus páginas',
   'site.live': 'Volver a la página en vivo',
-  'site.history.label': 'Historial de imágenes',
+  'site.history.label': 'Imágenes anteriores',
   'site.history.back': 'Imagen anterior',
   'site.history.forward': 'Imagen siguiente',
   'site.history.live': 'En vivo',

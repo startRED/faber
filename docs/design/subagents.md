@@ -132,7 +132,7 @@ helper tool existed keeps its Codex thread without it, since Codex takes dynamic
 The page's head has an expand button, the subagent's own: the page fills the work area over the conversation, the composer
 below, and the same button (then "Back to the side column") returns it. Its More menu names the screen size the page is drawn at
 and opens the existing list of sizes; a desktop size is drawn whole and shrunk to fit the box, so 1920×1080 in a 560 px column
-shows the full page small.
+shows the full page small. A blank tab has no "Earlier pictures" row.
 
 An active emulated screen size stays visible above the live page as “Preview: PC · 1920 × 1080”, with “Fit to panel” beside it. The normal panel size needs no notice; recorded pictures keep their own size labels. Reset uses the same size command as the menu, ignores repeated activation while pending, keeps the confirmed size and shows a translated error if it fails, and returns keyboard focus to the address after success.
 

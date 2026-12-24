@@ -11,8 +11,12 @@ The saved comparison attached to an answer in Chat and Projects. The surrounding
   labeled page buttons and status text work with a keyboard and a screen reader at 720 px and reduced motion.
   Paging keeps focus during loading and on the last page; unavailable controls announce their state and ignore repeated activation.
   A failed page can go back without retrying. Retry keeps focus while pending or after retryable failures; success returns it to the disclosure only if the person has not moved it.
-  Loading, interrupted capture, expired history, binary or oversized files and retryable read failures use calm words.
-  Copied or expired points explain missing history without an ineffective retry; transient read failures can retry.
+  Loading, interrupted capture, binary or oversized files and retryable read failures use calm words.
+  A copied or expired point with nothing to list adds no row: the screen cannot tell it from a reply that changed
+  nothing, and a box under every old answer reads as lost files. The Go back dialog explains the expired history. A card
+  already on screen whose point goes keeps the explanation, without an ineffective retry; transient read failures can retry.
+  Beside a page the answer opened, the preview keeps a narrow column; once the list wraps under it, each fills the row.
+  In the closed card a long path ends in an ellipsis, so the card never grows wider than the reply.
   Empty files and property-only changes say what changed instead of showing an empty content diff as "No changes".
   Restoring remains the existing Go back before this message confirmation, with its per-file conflict choices,
   redo and recovery; reading a saved comparison changes no project files.

@@ -51,7 +51,7 @@ import { createWindowWidth, dockable, fit, isWide, type Kind, limitsOf, paneUsua
 import { Mark } from './Mark.tsx';
 import { isFirstInstall, newestId, NOTES, type Note, whatsNew } from './notes.ts';
 import { heardLocalDownload, localStatus, setLocalStatus } from './local-model.ts';
-import { autoDecision, availableChoice, modelOptions, noteLocal, noteProfiles, prettyModel, vendorName } from './models.ts';
+import { autoDecision, availableChoice, modelOptions, noteAntigravity, noteLocal, noteProfiles, prettyModel, vendorName } from './models.ts';
 import { animateDetails, animateList, keepForExit, leaveColumn, sentMessage, swapping, watchMotion } from './motion.ts';
 import { Palette } from './Palette.tsx';
 import { Shortcuts, shortcutsOpen } from './Shortcuts.tsx';
@@ -1932,6 +1932,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const options = createMemo(() => (lang(), modelOptions(state().vendors, state().models, state().antigravityModels, state().localModels)));
   createEffect(() => noteProfiles(state().profiles));
   createEffect(() => noteLocal(state().localModels));
+  createEffect(() => noteAntigravity(state().antigravityModels));
   // Only for a window that heard nothing yet: what the model says by itself is always newer.
   createEffect(() => { const now = state().localStatus; if (now && !untrack(localStatus)) setLocalStatus(now); });
   const project = () => state().projects.find((p) => p.id === projectId());

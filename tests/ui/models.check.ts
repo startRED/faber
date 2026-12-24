@@ -1,4 +1,4 @@
-import { availableChoice, bars, modelOptions, modelRole, noteProfiles, scoreOf, vendorName } from '../../ui/models.ts';
+import { availableChoice, bars, modelOptions, modelRole, noteAntigravity, noteProfiles, prettyModel, scoreOf, vendorName } from '../../ui/models.ts';
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { ModelMenu } from '../../ui/ModelMenu.tsx';
@@ -47,6 +47,7 @@ check('models: before the account lists its models, Auto stands in for them', ()
 });
 
 check('models: current models include Auto profiles and the account default, leaving older ids folded', () => {
+  noteProfiles(measured('gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.2-astra'));
   const options = modelOptions(['claude', 'codex'], [
     { id: 'gpt-5', label: 'GPT-5', isDefault: false },
     { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', isDefault: false },
@@ -56,6 +57,38 @@ check('models: current models include Auto profiles and the account default, lea
   ]);
   deepEqual(options.filter((option) => option.current).map((option) => option.choice.model), ['fable', 'opus', 'sonnet', 'haiku', 'gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.2-astra', 'account-model']);
   equal(options.find((option) => option.choice.model === 'gpt-5')?.current, false);
+  noteProfiles();
+});
+
+const measured = (...ids: string[]): ModelProfile[] => ids.map((model) => ({ vendor: 'codex', model, effort: 'medium', iq: 1, agent: 1, secs: 1, cost: 1 }));
+
+// A model that arrives tomorrow must not be filed under "Older models" until the next release, nor a superseded one stay up.
+check('models: only a model the account lists a newer one of is older, so a brand-new one is current', () => {
+  const listed = ['gpt-6.3-sol', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-astra', 'gpt-6.10-terra', 'gpt-6.9-terra']
+    .map((id) => ({ id, label: id, isDefault: false }));
+  const older = () => modelOptions(['codex'], listed).filter((o) => o.current === false).map((o) => o.choice.model);
+  try {
+    deepEqual(older(), [], 'before the scores arrive nothing is folded');
+    noteProfiles(measured('gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol'));
+    // Auto can still pick 6.1-sol and 6.2-astra; 6.3-sol has no score yet.
+    deepEqual(older(), ['gpt-6-sol', 'gpt-6-astra', 'gpt-6.9-terra']);
+  } finally { noteProfiles(); }
+});
+
+check('models: a reply is signed with the name the account lists, not one made from its id', () => {
+  noteAntigravity([
+    { id: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)', isDefault: false },
+    { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)', isDefault: true },
+    { id: 'claude-opus-5-5-low', label: 'Claude Opus 5.5 (Low)', isDefault: false },
+  ]);
+  try {
+    equal(prettyModel('gemini-pro-orchestrator'), 'Orchestrator (Carbon)');
+    equal(prettyModel('gemini-4-neon'), 'Gemini 4 Neon');
+    equal(prettyModel('gemini-4-neon-medium'), 'Gemini 4 Neon', 'without the effort suffix');
+    // The same id signs Claude Code's replies, which keep their own name.
+    equal(prettyModel('claude-opus-5-5'), 'Opus 5.5');
+    equal(prettyModel('gemini-pro-orchestrator-neon'), 'Orchestrator (Neon)', 'an old conversation keeps its name');
+  } finally { noteAntigravity(); }
 });
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -65,11 +98,13 @@ check('models: grouped menu folds older models, searches partial names, and keep
   root.style.cssText = 'position:fixed;left:16px;top:12px;width:min(720px,calc(100vw - 32px))';
   root.dataset.motion = 'none';
   document.body.append(root);
+  noteProfiles(measured('gpt-6.1-sol'));
   const options = modelOptions(['claude', 'codex'], [
     { id: 'gpt-5', label: 'GPT-5', isDefault: false },
     { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', isDefault: true },
     ...Array.from({ length: 5 }, (_, index) => ({ id: `older-${index}`, label: `Older ${index}`, isDefault: false })),
   ]);
+  noteProfiles();
   const [choice, setChoice] = createSignal<Choice>({ vendor: 'auto' });
   const [locked, setLocked] = createSignal(false);
   const dispose = render(() => createComponent(ModelMenu, { options, get choice() { return choice(); }, get disabled() { return locked(); }, onChoice: setChoice }), root);

@@ -2175,7 +2175,7 @@ export const en = {
   'site.turn.payment': 'Your turn: the payment is yours to make',
   'site.steps': 'What the agent did on its pages',
   'site.live': 'Back to the live page',
-  'site.history.label': 'Picture history',
+  'site.history.label': 'Earlier pictures',
   'site.history.back': 'Previous picture',
   'site.history.forward': 'Next picture',
   'site.history.live': 'Live',

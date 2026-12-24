@@ -120,7 +120,10 @@ export function AnswerChanges(props: { conversationId: string; messageId: string
     if (!data?.total || data.coverage.incomplete || data.total !== data.files.length || data.files.some((file) => file.countsKnown === false || file.binary)) return;
     return data.files.reduce((total, file) => ({ added: total.added + file.added, removed: total.removed + file.removed }), { added: 0, removed: 0 });
   };
-  const visible = () => metadata() && (metadata()!.sealed && (metadata()!.total > 0 || metadata()!.coverage.incomplete) || metadata()!.coverage.unavailable) || error();
+  // A saved copy that expired leaves nothing to list, and a box under an old reply reads as lost files; Go back says it.
+  const visible = () => metadata()
+    ? metadata()!.sealed && (metadata()!.total > 0 || metadata()!.coverage.incomplete) || metadata()!.coverage.unavailable || error()
+    : error() && !error()!.unavailable;
   return <Show when={visible()}>
     <details class="answer-changes disclosure" open={open()} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>

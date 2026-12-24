@@ -2011,7 +2011,7 @@ export const de: Messages = {
   'site.turn.payment': 'Du bist dran: Die Zahlung machst du selbst',
   'site.steps': 'Was der Agent auf seinen Seiten getan hat',
   'site.live': 'Zurück zur Live-Seite',
-  'site.history.label': 'Bildverlauf',
+  'site.history.label': 'Frühere Bilder',
   'site.history.back': 'Vorheriges Bild',
   'site.history.forward': 'Nächstes Bild',
   'site.history.live': 'Live',

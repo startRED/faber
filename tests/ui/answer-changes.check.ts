@@ -60,16 +60,16 @@ check('answer changes: complete zero-change points stay quiet; partial, expired 
   } finally { dispose(); root.remove(); api.answerChanges = before; }
 });
 
-check('answer changes: a copied or expired saved point explains its absence without an endless retry', async () => {
+check('answer changes: a copied or expired saved point with nothing to list draws no box and is read once', async () => {
   const before = api.answerChanges;
   let calls = 0;
   api.answerChanges = async () => { calls++; throw 'error.rewind.unavailable'; };
   const root = stage();
   const dispose = render(() => createComponent(AnswerChanges, { conversationId: 'branch', messageId: 'question', point }), root);
   try {
-    await settle(); await open(root);
-    ok(root.textContent?.includes(t('error.rewind.unavailable')));
-    equal(root.querySelectorAll('button').length, 0, 'an absent source point cannot be recovered by retrying the copied conversation');
+    await settle();
+    // After 30 days every old reply has a marker and no copy, even one that changed nothing. Go back still says why.
+    equal(root.querySelector('.answer-changes'), null, 'a box here reads as lost files');
     equal(calls, 1);
   } finally { dispose(); root.remove(); api.answerChanges = before; }
 });

@@ -586,6 +586,9 @@ check('picture history: Back and Forward show one capture with its time and posi
     equal(loaded.length, 0, 'live mode does not fetch picture bytes');
     const [back, forward, live] = buttons();
     ok(back && forward && live, 'the head has picture history controls');
+    // Two rows of arrows are the pane's own: the upper one says in words what it steps through.
+    const label = [...root.querySelectorAll<HTMLElement>('.site-picture-history span')].find((s) => s.textContent === t('site.history.label'));
+    ok(label?.checkVisibility(), 'the row is named on screen');
     equal(live.getAttribute('aria-pressed'), 'true');
     window.dispatchEvent(new Event('resize'));
     const livePlaces = placed;
@@ -630,6 +633,13 @@ check('picture history: Back and Forward show one capture with its time and posi
     equal(page().querySelector('img'), null);
     ok(placed > livePlaces, 'Live places the original page again');
     deepEqual(loaded, ['this-project/live-change', 'this-project/opened-app', 'this-project/live-change']);
+    const fresh = document.createElement('div');
+    document.body.append(fresh);
+    const unmount = render(() => createComponent(SitePane, { site: { conversationId: 'this-project', url: '', title: '' }, onClose: () => {} }), fresh);
+    try {
+      await frames();
+      equal(fresh.querySelector('.site-picture-history'), null, 'a blank tab has one pair of arrows');
+    } finally { unmount(); fresh.remove(); }
   } finally {
     stop();
     root.remove();

@@ -88,3 +88,21 @@ check('results: a chat conversation shows no note, and a project lists only conv
     noNote(); note.remove();
   }
 });
+
+check('results: the preview fills its row once the changed files wrap under it, and keeps its width beside them', async () => {
+  const root = document.createElement('div');
+  root.innerHTML = '<div class="answer-artifacts"><div class="files"><div class="file site"><div>Preview</div></div></div><details class="answer-changes disclosure"><summary><span class="answer-change-preview"><span class="answer-change-row"><svg></svg><span>src/components/sign-in/a-very-long-folder/another-long-folder/SignInWithTheAccountButton.tsx</span></span><span class="answer-change-link">Review changes</span></span></summary></details></div>';
+  document.body.append(root);
+  const width = (part: string) => Math.round(root.querySelector(part)!.getBoundingClientRect().width);
+  try {
+    // The side panel open at 1440 px leaves a card too narrow for both.
+    root.style.width = '460px';
+    equal(width('.files'), width('.answer-artifacts'), 'no empty half box beside the picture');
+    equal(width('.answer-changes'), width('.answer-artifacts'));
+    const edge = (part: string) => root.querySelector(part)!.getBoundingClientRect().right;
+    ok(edge('.answer-change-link') <= edge('.answer-artifacts') + 1, 'a long path is shortened, never pushing the card wider than itself');
+    root.style.width = '760px';
+    ok(Math.abs(width('.files') - 254) <= 2, `beside the list the preview stays narrow: ${width('.files')}`);
+    ok(width('.answer-changes') >= 500, `and the list takes the rest: ${width('.answer-changes')}`);
+  } finally { root.remove(); }
+});

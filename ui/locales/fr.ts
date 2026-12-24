@@ -2011,7 +2011,7 @@ export const fr: Messages = {
   'site.turn.payment': 'À vous : le paiement, c’est vous qui le faites',
   'site.steps': 'Ce que l’agent a fait sur ses pages',
   'site.live': 'Revenir à la page en direct',
-  'site.history.label': 'Historique des captures',
+  'site.history.label': 'Captures précédentes',
   'site.history.back': 'Capture précédente',
   'site.history.forward': 'Capture suivante',
   'site.history.live': 'En direct',

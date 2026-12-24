@@ -1034,8 +1034,10 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
             <Icon name="close" />
           </button>
         </div>
-        <Show when={pictures()?.length || historyPick()}>
+        {/* A blank tab has no page to look back on, and its own arrows are enough. */}
+        <Show when={(pictures()?.length && !blank()) || historyPick()}>
           <div class="site-preview site-picture-history" role="group" aria-label={t('site.history.label')}>
+            <span>{t('site.history.label')}</span>
             <button class="iconbtn" aria-label={t('site.history.back')} title={t('site.history.back')}
               aria-disabled={!historyMove(-1)} onClick={() => showPicture(-1)}><Icon name="left" /></button>
             <button class="iconbtn" aria-label={t('site.history.forward')} title={t('site.history.forward')}

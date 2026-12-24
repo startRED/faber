@@ -2174,7 +2174,7 @@ export const ptBR: Messages = {
   'site.turn.payment': 'Sua vez: o pagamento é com você',
   'site.steps': 'O que o agente fez nas páginas',
   'site.live': 'Voltar à página ao vivo',
-  'site.history.label': 'Histórico de imagens',
+  'site.history.label': 'Imagens anteriores',
   'site.history.back': 'Imagem anterior',
   'site.history.forward': 'Próxima imagem',
   'site.history.live': 'Ao vivo',
