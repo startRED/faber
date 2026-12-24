@@ -999,7 +999,8 @@ fn idle_memory_with(ctx: &mut Ctx, reduce: bool) -> Result {
         .call("Emulation.setDeviceMetricsOverride", json!({ "width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": false }))?;
     app.page.wait_for("the loom to be drawn", "getComputedStyle(document.querySelector('.amb-loom')).display !== 'none'")?;
     // The memory below is only worth something while the loom really moves, and it stops with the window or its focus.
-    let states = "getComputedStyle(document.querySelector('.loom-shuttle')).animationPlayState";
+    // The shuttle has two animations, its crossing and its fade: one word here means that both say it.
+    let states = "[...new Set(getComputedStyle(document.querySelector('.loom-shuttle')).animationPlayState.split(', '))].join(', ')";
     let place = "document.querySelector('.loom-shuttle').getBoundingClientRect().x";
     let hide = |page: &mut Page, on: bool| {
         page.eval(&format!(
