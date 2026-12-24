@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -322,4 +322,20 @@ test('user-facing and notes-base read the real history', () => {
 test('desktop runtime directories count as shipped', async () => {
   const { SHIPS } = await import('./channel.mjs');
   for (const dir of ['ui', 'engine', 'host', 'src-tauri']) assert.ok(SHIPS.includes(dir), dir);
+});
+
+test('the Windows installer shows Faber and speaks the languages of the app', () => {
+  const nsis = conf.bundle.windows.nsis;
+  const read = (file) => readFileSync(new URL(`../src-tauri/${file}`, import.meta.url));
+  for (const icon of [nsis.installerIcon, nsis.uninstallerIcon]) assert.deepEqual([...read(icon).subarray(0, 4)], [0, 0, 1, 0], icon);
+  // The only sizes the installer draws, as plain 24-bit bitmaps.
+  for (const [file, width, height] of [[nsis.headerImage, 150, 57], [nsis.sidebarImage, 164, 314]]) {
+    const bmp = read(file);
+    const shape = [bmp.toString('latin1', 0, 2), bmp.readInt32LE(18), bmp.readInt32LE(22), bmp.readUInt16LE(28), bmp.readUInt32LE(30)];
+    assert.deepEqual(shape, ['BM', width, height, 24, 0], file);
+  }
+  const names = { en: 'English', 'pt-BR': 'PortugueseBR', es: 'Spanish', fr: 'French', de: 'German' };
+  const app = readdirSync(new URL('../ui/locales', import.meta.url)).filter((f) => f.endsWith('.ts')).map((f) => names[f.slice(0, -3)] ?? f);
+  assert.deepEqual([...nsis.languages].sort(), app.sort());
+  assert.equal(nsis.languages[0], 'English', 'what a system in any other language gets');
 });

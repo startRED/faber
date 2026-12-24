@@ -23,6 +23,9 @@ belongs to them.
 - GitHub Releases on every tag, downloaded directly: an `.exe` (NSIS) installer for Windows, one `.dmg` for each Mac
   processor (Apple silicon and Intel), AppImage and `.deb` for Linux. Windows comes first, and macOS and Linux
   compatibility is kept from now on. arm64 Windows and `.rpm` come later.
+- The Windows installer opens in the system's language when it is one of the app's five, else in English, with Faber's icon,
+  mark and name. Its two pictures in `src-tauri/windows/` are drawn from `docs/brand/` at the only sizes NSIS takes: 150 by 57
+  and 164 by 314 pixels, 24-bit bitmaps.
 - One preview is scheduled daily and a stable follows weekly (R591). When the newest green `dev` commit on
   `main` includes new changes from a `feat`, `fix` or `perf` touching the shipped app since the last release tag,
   `auto-release.yml` tags `vX.Y.(Z+1)-preview.N` and starts the
