@@ -16,14 +16,14 @@ Connect Claude, Codex or Antigravity, alone or together. Antigravity runs in Cha
 
 ### Auto: a blind router
 
-Settings > General sets the starting model for new Chat and Projects conversations. The composer can override it.
+Settings > General sets the starting model for new conversations. The composer can override it.
 
 Each vendor's model tends to prefer its own company's models, so in Auto no model ever sees a model's name or a vendor's
-name. Auto aims to pick a model that does the task well, without waste and quickly.
+name. Auto aims for a model that does the task well, fast and without waste.
 
 - A small, fast model that is already running (GPT-6 Luna or Haiku at medium effort, whichever is connected) reads the
   request alone and says what kind of task it is, how hard, and whether its scope is tight or open. It never sees the candidates.
-- A fixed table then picks the model, tuned for quality first: each model's profile has general intelligence and
+- A fixed table then picks the model, tuned for quality first: each profile has general intelligence and
   agentic coding scores, seconds per task, and cost per task priced by the quota left on its subscription right now, so
   a nearly spent subscription hands work to one with room (`engine-core/src/route.rs`).
 - Measured on 10/10/2026 with the real router on 22 requests, run twice: 81 of 88 picks right, half the routes under
@@ -65,20 +65,20 @@ name. Auto aims to pick a model that does the task well, without waste and quick
   models that clear it is cheapest, and keeps a long conversation on its model when spare quota elsewhere would not pay for
   reading it all again.
 - No local or hosted classifier: routing spends only the subscriptions, and never picks a [model on this PC](../design/local-models.md).
-- Routing runs on the first message and reads later drafts for effort. Only while an easy model was needed (a
-  greeting first) may a later verdict also select a stronger model, inside the same subscription so the CLI keeps the history. Once a message
+- Routing runs on the first message and reads later drafts for effort. Only after a light start (a greeting, a small
+  request) may a later verdict also select a stronger model, inside the same subscription so the CLI keeps the history. Once a message
   needed more, the conversation stays with that model. One usable model/effort profile needs no classifier. Otherwise,
   the native router runs while the person types, with up to 30 s for CLI startup and inference. Sending reuses a finished,
-  still-matching draft verdict; a first message with none (pasted, sent at once, a brief nobody typed), in Chat or a project, asks on send and
+  still-matching draft verdict; a first message with none (pasted, sent at once, a brief nobody typed) asks on send and
   waits at most 1 s. With no verdict a first message runs the table's row for its area's usual work (hard code, medium
-  chat); a later one keeps its choice. Reusing an easy route preserves its eligibility for later drafts, even
+  chat), or a lighter one for a [plainly small request](auto-task-guide.md); a later one keeps its choice, but not that light one. Reusing an easy route preserves its eligibility for later drafts, even
   after an immediate send or a temporary single-profile limit; the displayed explanation is separate from that marker.
   Later sends only read finished verdicts. The first answer shows the chosen model and why. While the person types, the
   draft is routed at most twice per message. An accepted send, including queueing or steering into a running answer,
   resets that conversation's count and discards its queued draft classification; other conversations keep theirs
-  (done, `engine/src/engine/auto.rs`).
+  (`engine/src/engine/auto.rs`).
   Later messages never warm a spare router on keystrokes: a draft classification opens it only when it fires. Each later
-  Auto message may ask the router up to twice, where previously it asked none. The router uses a thread on the shared
+  Auto message may ask the router up to twice. The router uses a thread on the shared
   Codex app-server when Luna is available and allowed, otherwise a separate Claude Haiku process for that request.
 - Open hard work gets the expert bar, and open medium work the hard one (the everyday model: Opus at medium or Sol at xhigh), except
   chat, which stays fast, and easy work, which stays easy: the smaller models are for work whose result one sentence can
@@ -125,7 +125,7 @@ name. Auto aims to pick a model that does the task well, without waste and quick
 - The router is measured too: on the benchmark of real requests, its picks must match always using the strongest
   model while spending less quota.
 
-The router's task guide, what counts as well-defined or open work, and the makers' guidance it follows are in
+The router's task guide, well-defined and open work, missed requests and the makers' guidance are in
 [auto-task-guide.md](auto-task-guide.md).
 
 ## Rules for driving the CLIs
@@ -156,7 +156,7 @@ phase.
    finished verdict. Its technical details retain kind, difficulty, scope and check. If its model cannot clear the bar, the
    completed answer offers the existing stronger retry on a new branch once per conversation when a rung is available.
    Other changes still need the person's picker, permission mode or setting, revoked or changed Codex catalog tools,
-   a plan-limit hand-over (rule 4), Faber's guide arriving in a session, Auto's one move up after an easy greeting, or
+   a plan-limit hand-over (rule 4), Faber's guide arriving in a session, Auto's one move up after a light start or a late verdict, or
    Auto's model by role (R612, `by_role`).
    Proof: `engine/tests/auto.rs`, `a_second_message_without_a_verdict_keeps_the_process_model_and_effort` and `auto_effort_`.
 4. **Hand work to another model through a written summary or a diff, not the conversation.** Thinking blocks are tied to

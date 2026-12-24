@@ -10,6 +10,9 @@ use crate::model::{PaceNote, Vendor};
 use crate::router::Pick;
 use serde::{Deserialize, Serialize};
 
+mod simple;
+pub use simple::simple;
+
 /// One way to run a model, from Artificial Analysis Intelligence Index v5.1 (read 2026-12-21), one scale for every vendor:
 /// `iq` is the index, `agent` the mean of its two coding tests (Terminal-Bench 4.1 and FrontierCode 2.0) in percent, both
 /// rounded; `secs` is seconds per task and `cost` US$ per task at API prices. No `max`: its extra quota and time are outside

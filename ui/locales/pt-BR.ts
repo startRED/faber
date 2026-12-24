@@ -1224,6 +1224,8 @@ export const ptBR: Messages = {
   'reason.autoOnly': 'Auto: a única assinatura conectada',
   'reason.autoSingleProfile': 'Auto: só há uma opção de modelo e esforço',
   'reason.autoImmediate': 'Auto: escolha usual, sem avaliar o pedido',
+  'reason.autoSimple': 'Auto: pedido pequeno e claro, uma escolha mais leve',
+  'reason.autoLate': 'O Auto reforçou a escolha: o trabalho era mais difícil do que parecia',
   'reason.autoEffortRaised': 'O Auto aumentou o esforço pra esta mensagem',
   'reason.autoEffortLowered': 'O Auto reduziu o esforço pra esta mensagem',
   'reason.autoNamed': 'Auto: o modelo que você pediu',

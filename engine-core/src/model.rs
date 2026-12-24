@@ -1516,7 +1516,8 @@ pub struct QueuedTurn {
     /// The person's own message that Stop, an error or a close left waiting: it goes only when the person sends it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
-    /// The person chose that it waits for the running reply to end, rather than going into it at the next step.
+    /// It waits for the running reply to end, rather than going into it at the next step: the person chose that, or Auto's light
+    /// model runs the reply and this message may need more (`Core::past_light`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub after: bool,
     /// Faber queued it by itself: the message it becomes carries this.

@@ -13,7 +13,8 @@ use crate::usage::UsagePart;
 use tokio::sync::oneshot;
 
 /// How long a sent message may wait for the router to read it, the first of a conversation too: past it the answer starts
-/// on the usual model of its area (or the one the conversation has) and a late verdict is dropped.
+/// on Faber's own reading of the request (`Core::unjudged`) or the model the conversation has, and a late verdict counts
+/// for the conversation's next message (`Core::by_role`).
 pub(super) const ROUTE_BUDGET: Duration = Duration::from_secs(1);
 /// Draft work includes CLI startup and inference (recorded medians exceed the send budget).
 const ASK_LIMIT: Duration = Duration::from_secs(30);
@@ -59,6 +60,8 @@ pub(super) struct Guess {
     only: Option<Vendor>,
     /// Stops the router's session when nobody waits for its answer any more.
     stop: Option<Stop>,
+    /// The conversation whose first answer started without this route: the verdict is kept for its next message.
+    late: Option<String>,
 }
 
 /// A newer draft to route once the one in flight is done.
@@ -85,6 +88,15 @@ struct AuxEvents {
     answer: oneshot::Receiver<Option<String>>,
     asked: Arc<Mutex<Option<f64>>>,
     stop: Stop,
+}
+
+/// The table's row of a model as a conversation keeps it, which may carry the CLI's context suffix (`claude-fable-5-2[1m]`).
+fn profile_of(vendor: Vendor, model: Option<&str>, effort: &str) -> Option<&'static Profile> {
+    PROFILES.iter().find(|p| p.vendor == vendor && model.is_some_and(|m| crate::router::same_model(p.model, m)) && p.effort == effort)
+}
+
+fn rank(p: &Profile) -> (u8, u8) {
+    (p.iq, p.agent)
 }
 
 /// A draft's route still holds for the sent text when the text only grew a little past it.
@@ -215,10 +227,18 @@ impl Core {
 
     /// A later Auto turn's model by what the turn does (`turn_role`), and the lighter model it wants, to record. Returns no
     /// pick when the held model stays. When a change is worth it: at once for the first Auto turn after a hand pick, a model
-    /// the person names and a raise for planning; a lighter model for conducting only on the
-    /// second turn in a row that wants it, because a model change makes the CLI read the whole conversation again. Never
-    /// over the agent's own background commands, which a restart would end.
-    pub(super) fn by_role(&self, id: &str, reply_id: &str, held: &Pick, routed: Option<&Routed>) -> (Option<Pick>, Option<&'static str>) {
+    /// the person names, a raise for planning, for a `late` verdict on the first message or for a message nobody judged after
+    /// a light start; a lighter model for conducting only on the second turn in a row that wants it, because a model change
+    /// makes the CLI read the whole conversation again. Never over the agent's own background commands, which a restart would
+    /// end; a raise from a `light` start and one for a late verdict wait less (`step_up_waits`).
+    fn by_role(
+        &self,
+        id: &str,
+        reply_id: &str,
+        held: &Pick,
+        routed: Option<&Routed>,
+        late: Option<Asked>,
+    ) -> (Option<Pick>, Option<&'static str>) {
         let Some(c) = self.convs.get(id) else { return (None, None) };
         let Some(at) = c.messages.iter().position(|m| m.id == reply_id) else { return (None, None) };
         let question = at.checked_sub(1).map(|i| &c.messages[i]).filter(|m| m.role == Role::User);
@@ -233,30 +253,45 @@ impl Core {
             open_hard: routed.is_some_and(|r| crate::route::scoped(r.kind, r.difficulty, r.scope) == "expert"),
         };
         let switched = held.reason == "reason.chosen";
-        let role = crate::route::turn_role(&turn, held.vendor);
-        let (verdict, reason) = match role {
-            Some(TurnRole::Named(_)) => (crate::route::usual(project), "reason.autoNamed"),
-            Some(TurnRole::Planning) => (crate::route::PLANNING, "reason.autoPlanning"),
-            Some(TurnRole::Conducting) => (crate::route::usual(project), "reason.autoConducting"),
-            None if switched => (crate::route::usual(project), "reason.autoTookOver"),
-            None => return (None, None),
+        let light = self.light(id, held.vendor);
+        // A named model this account cannot run now says nothing about the work, so the rest decides.
+        let runs = |p: &Profile| self.route_profiles(Some(held.vendor)).contains(p);
+        let role = crate::route::turn_role(&turn, held.vendor).filter(|r| !matches!(r, TurnRole::Named(p) if !runs(p)));
+        let current = profile_of(held.vendor, held.model.as_deref(), &held.effort);
+        let row = |verdict: &Asked| {
+            let reading = self.reading(id, 0, 0, 0, Some(held));
+            self.table_for(verdict, Some(held.vendor), false, false, project, &reading, |_| true).map(|r| r.profile)
         };
-        let usable = self.route_profiles(Some(held.vendor));
-        let target = match role {
-            Some(TurnRole::Named(p)) => usable.into_iter().find(|u| *u == p),
-            _ => {
-                let reading = self.reading(id, 0, 0, 0, Some(held));
-                self.table_for(&verdict, Some(held.vendor), false, false, project, &reading, |_| true).map(|r| r.profile)
+        let usual = crate::route::usual(project);
+        let (target, reason) = match role {
+            Some(TurnRole::Named(p)) => (Some(p), "reason.autoNamed"),
+            Some(TurnRole::Planning) => (row(&crate::route::PLANNING), "reason.autoPlanning"),
+            Some(TurnRole::Conducting) => (row(&usual), "reason.autoConducting"),
+            None if switched => (row(&usual), "reason.autoTookOver"),
+            // Nobody asked for another model, so one is worth it only as a raise: a lighter one would read the whole
+            // conversation again to save little.
+            None => {
+                // A light model an update took out of the table ranks below every row in it.
+                let raises =
+                    |p: &Profile| current.map_or(light, |c| rank(p) > rank(c)) && routed.is_none_or(|r| rank(p) > rank(&r.profile));
+                let late = late.as_ref().and_then(row).filter(raises);
+                // The light model answers the small request Faber read, not the ones after it: a message nobody judged stays
+                // there only when it is plainly small too.
+                let unread = || {
+                    let small = question.is_some_and(|q| {
+                        let attached = q.images.as_ref().map_or(0, Vec::len) + q.attachments.as_ref().map_or(0, Vec::len);
+                        crate::route::simple(&q.text, attached).is_some()
+                    });
+                    let judged = routed.is_some() || self.last_reads.contains_key(id);
+                    (!small && !judged && light).then(|| row(&usual)).flatten().filter(raises)
+                };
+                match late {
+                    Some(late) => (Some(late), "reason.autoLate"),
+                    None => (unread(), "reason.autoImmediate"),
+                }
             }
         };
-        // The held model may carry the CLI's context suffix (`claude-fable-5-2[1m]`).
-        let current = PROFILES.iter().find(|p| {
-            p.vendor == held.vendor
-                && held.model.as_deref().is_some_and(|m| crate::router::same_model(p.model, m))
-                && p.effort == held.effort
-        });
         let Some(target) = target.filter(|t| Some(t) != current || switched) else { return (None, None) };
-        let rank = |p: &Profile| (p.iq, p.agent);
         let lighter = current.is_some_and(|c| rank(&target) < rank(c));
         let at_once = switched || matches!(role, Some(TurnRole::Named(_)));
         // Planning never lowers. Conducting goes to the everyday model either way: a building
@@ -270,7 +305,10 @@ impl Core {
             .find(|m| m.role == Role::Assistant && m.effort.is_some())
             .and_then(|m| m.acts.iter().rev().find_map(|a| a.params.get("wantedModel")))
             .is_some_and(|w| w == target.model);
-        if self.background.running_in(id) || (!at_once && lighter && !wanted) {
+        // What began light moves up the same way whatever asks for it: a plan under way or a model the person names too.
+        let step_up = (role.is_none() && !switched) || (light && !lighter);
+        let waits = if step_up { self.step_up_waits(id) } else { self.background.running_in(id) };
+        if waits || (!at_once && lighter && !wanted) {
             return (None, lighter.then_some(target.model));
         }
         let pick = Pick {
@@ -281,6 +319,74 @@ impl Core {
             pace: None,
         };
         (Some(pick), lighter.then_some(target.model))
+    }
+
+    /// Whether the one step up after a first message waits for the agent's background commands, which the CLI's restart ends.
+    /// It does for work that ends by itself (`work_to_lose`). A server left on may run for days, so there the person's own
+    /// message goes first, as one the router judged does, and so does their go-ahead for a plan; a turn nobody asked for never
+    /// takes the server down.
+    fn step_up_waits(&self, id: &str) -> bool {
+        let asked = self.convs.get(id).and_then(|c| c.messages.iter().rev().find(|m| m.role == Role::User));
+        let by_faber = asked.is_none_or(|m| m.wake.as_ref().is_some_and(|w| w.why != "wake.approvedPlan"));
+        self.work_to_lose(id) || (by_faber && self.background.running_in(id))
+    }
+
+    /// Whether conversation `id` began on the lighter row of a small request Faber read by itself (`unjudged`) and every answer
+    /// since ran below its area's usual row, with nobody asking for another model. Like one begun by a greeting it still moves
+    /// up when a message needs more; nothing here holds it on the light model. An answer of the model on this PC settles nothing:
+    /// Auto goes back to the one before it (`auto_before`).
+    fn light(&self, id: &str, vendor: Vendor) -> bool {
+        let Some(c) = self.convs.get(id) else { return false };
+        let answered = |m: &&Message| m.role == Role::Assistant && m.model.is_some() && m.vendor != Some(Vendor::Local);
+        let mut ran = c.messages.iter().filter(answered).peekable();
+        if ran.peek().is_none_or(|m| picked_for(m) != Some("reason.autoSimple")) {
+            return false;
+        }
+        let project = c.area == Area::Project;
+        let usual = self.table_for(&crate::route::usual(project), Some(vendor), false, false, project, &Reading::default(), |_| true);
+        usual.is_some_and(|usual| {
+            ran.all(|m| {
+                let by_auto = picked_for(m)
+                    .is_some_and(|r| r == "reason.autoSimple" || r.starts_with("reason.route.") || r.starts_with("reason.autoEffort"));
+                // An answer that never reached its CLI has no effort and settles nothing, nor does a model the table lost.
+                let below = m
+                    .effort
+                    .as_deref()
+                    .is_none_or(|effort| profile_of(vendor, m.model.as_deref(), effort).is_none_or(|p| rank(p) < rank(&usual.profile)));
+                by_auto && below
+            })
+        })
+    }
+
+    /// Whether a message that waits while the light model answers (`light`) keeps a turn of its own: its verdict needs a stronger
+    /// model, or nobody judged it and it is not plainly small too. It waits as one the person told to wait does, so the same
+    /// button still hands it to the running answer.
+    pub(super) fn past_light(&self, id: &str, q: &QueuedTurn) -> bool {
+        if q.sending || q.wake.is_some() || q.choice.vendor != "auto" {
+            return false;
+        }
+        let Some(held) = self.next_route(id).flatten().filter(|held| self.light(id, held.vendor)) else { return false };
+        let attached = q.images.as_ref().map_or(0, Vec::len) + q.attachments.as_ref().map_or(0, Vec::len);
+        let Some(Some((Some(read), _))) = self.finished_draft(&q.text, attached, Some(held.vendor)) else {
+            return crate::route::simple(&q.text, attached).is_none();
+        };
+        let project = self.convs.get(id).is_some_and(|c| c.area == Area::Project);
+        let current = profile_of(held.vendor, held.model.as_deref(), &held.effort);
+        self.table(&read.asked, Some(held.vendor), project).is_some_and(|r| current.is_none_or(|c| rank(&r.profile) > rank(c)))
+    }
+
+    /// Gives a turn of its own to each waiting message (or to `only`) that the light model may not answer.
+    pub(super) fn set_apart(&mut self, id: &str, only: Option<&str>) {
+        let Some(c) = self.convs.get(id) else { return };
+        let named = |q: &&QueuedTurn| only.is_none_or(|only| q.id == only);
+        let apart: Vec<String> = c.queued.iter().filter(named).filter(|q| self.past_light(id, q)).map(|q| q.id.clone()).collect();
+        if apart.is_empty() {
+            return;
+        }
+        if let Some(c) = self.convs.get_mut(id) {
+            c.queued.iter_mut().filter(|q| apart.contains(&q.id)).for_each(|q| q.after = true);
+        }
+        self.emit_queue(id);
     }
 
     /// The one door before a request reaches a CLI (3.4): may this vendor and family be asked for this purpose now.
@@ -316,17 +422,23 @@ impl Core {
         self.table_for(verdict, only, false, true, project, reading, |_| true)
     }
 
-    /// The pick of a first message nobody judged (no route ready, the router too slow or refused): the table's row for
-    /// the usual work of its area on the quota of this moment, never a fixed model. A person's own pick passes through.
-    pub(super) fn unjudged(&self, area: Area, fallback: &Pick) -> Pick {
+    /// The pick of a message nobody judged (no route ready, the router too slow or refused): the table's row for the usual
+    /// work of its area on the quota of this moment, never a fixed model. In a project, where that row is made for hard
+    /// code, a conversation's `first` message (its text and how many files came with it) that is plainly small starts on the
+    /// lighter row of what it is (`route::simple`). A person's own pick passes through.
+    pub(super) fn unjudged(&self, area: Area, fallback: &Pick, first: Option<(&str, usize)>) -> Pick {
         if !matches!(fallback.reason.as_str(), "reason.autoDefault" | "reason.autoOnly") {
             return fallback.clone();
         }
         let project = area == Area::Project;
-        match self.table_first(&crate::route::usual(project), None, project, &Reading::default()) {
-            Some(routed) => Pick { reason: "reason.autoImmediate".into(), ..routed.pick() },
-            None => fallback.clone(),
-        }
+        let row = |verdict: &Asked| self.table_first(verdict, None, project, &Reading::default());
+        let Some(usual) = row(&crate::route::usual(project)) else { return fallback.clone() };
+        let usual = Pick { reason: "reason.autoImmediate".into(), ..usual.pick() };
+        first
+            .filter(|_| project)
+            .and_then(|(text, attached)| row(&crate::route::simple(text, attached)?))
+            .filter(|simple| simple.weaker_than(&usual))
+            .map_or(usual, |simple| Pick { reason: "reason.autoSimple".into(), ..simple.pick() })
     }
 
     /// What the next answer of conversation `id` must read: the new message (`chars` of text, `images`, `file_bytes` of
@@ -349,12 +461,12 @@ impl Core {
     ) -> Option<Routed> {
         if let Some(before) = before {
             let c = self.convs.get(id)?;
-            // The greeting exception ends permanently after the first non-easy answer.
-            let locked = c
-                .messages
-                .iter()
-                .filter(|m| m.role == Role::Assistant && m.model.is_some())
-                .any(|m| m.reason.as_deref().is_some_and(|r| r != "reason.routing" && !r.ends_with(".easy")));
+            // The greeting exception ends permanently after the first non-easy answer, a light start's once it moved up (`light`).
+            let locked = !self.light(id, before.vendor)
+                && c.messages
+                    .iter()
+                    .filter(|m| m.role == Role::Assistant && m.model.is_some())
+                    .any(|m| m.reason.as_deref().is_some_and(|r| r != "reason.routing" && !r.ends_with(".easy")));
             if locked {
                 let current = PROFILES
                     .iter()
@@ -513,7 +625,8 @@ impl Core {
         match &self.guess {
             Some(g) if g.request == text && g.only == only => {}
             _ if spent >= DRAFT_ROUTES && !replaces => {}
-            Some(g) if g.result.is_none() => {
+            // A verdict kept for a later message never holds back the draft being typed.
+            Some(g) if g.result.is_none() && g.late.is_none() => {
                 self.next_draft = Some(Draft { request: text, warm: id.clone(), only });
                 if !replaces {
                     self.draft_routes.insert(id, spent + 1);
@@ -600,6 +713,11 @@ impl Core {
         let Some(g) = self.guess.as_mut().filter(|g| g.request == request && g.only == only && g.result.is_none()) else { return };
         let routed = attempted.then(|| (verdict.clone(), g.actor.clone()));
         g.result = Some(routed.clone());
+        if let (Some(id), Some(read)) = (g.late.take(), &verdict)
+            && self.convs.contains_key(&id)
+        {
+            self.late_routes.insert(id, read.asked);
+        }
         let (waiters, warm) = (std::mem::take(&mut g.waiters), g.warm.take());
         for waiter in waiters {
             let _ = waiter.send(routed.clone());
@@ -629,7 +747,9 @@ impl Core {
         // Availability and quota can leave one model/effort profile, even with several subscriptions.
         let (answer, stop, actor) =
             if cands.len() > 1 { self.ask_router(question(&request, attached)) } else { (None, None, crate::act::Actor::Faber) };
-        if let Some(old) = self.guess.replace(Guess { request: request.clone(), result: None, actor, waiters: vec![], warm, only, stop }) {
+        if let Some(old) =
+            self.guess.replace(Guess { request: request.clone(), result: None, actor, waiters: vec![], warm, only, stop, late: None })
+        {
             stop_router(old.stop);
         }
         let me = self.me.clone();
@@ -894,18 +1014,39 @@ impl Core {
         if self.project_requires_publish_approval(id) && routed.as_ref().is_some_and(|r| r.pick().vendor == Vendor::Gemini) {
             routed = None;
         }
-        // Nobody else waits for a route that came too late: its session stops now.
-        if routed.is_none()
-            && let Some(g) =
-                self.guess.as_mut().filter(|g| g.result.is_none() && g.warm.is_none() && g.waiters.iter().all(|w| w.is_closed()))
-        {
-            stop_router(g.stop.take());
-        }
         let later = self
             .convs
             .get(id)
             .is_some_and(|c| c.messages.iter().any(|m| m.id != reply_id && m.role == Role::Assistant && m.effort.is_some()));
-        let (role, wanted_model) = if later { self.by_role(id, reply_id, &fallback.0, routed.as_ref()) } else { (None, None) };
+        // One message uses the late verdict, or leaves it; only the agent's own background work makes it wait. A first
+        // message sent again starts without the old one.
+        let late = if later && self.step_up_waits(id) { None } else { self.late_routes.remove(id) };
+        // A first answer that started without its route leaves the router to finish (`ASK_LIMIT` at most): the verdict counts
+        // for the next message. For any other, nobody waits for a route that came too late, so its session stops now.
+        if routed.is_none()
+            && let Some(g) = self.guess.as_mut()
+        {
+            let asked = self.convs.get(id).and_then(|c| c.messages.iter().rev().find(|m| m.role == Role::User));
+            let own = !later && asked.is_some_and(|m| covers(&g.request, &m.text));
+            match &g.result {
+                // It came between the end of the wait and this moment.
+                Some(Some((Some(read), _))) if own && fallback.2 => drop(self.late_routes.insert(id.to_string(), read.asked)),
+                None if g.waiters.iter().all(|w| w.is_closed()) => {
+                    if own {
+                        g.late = Some(id.to_string());
+                    } else if g.warm.is_none() && g.late.is_none() {
+                        stop_router(g.stop.take());
+                    }
+                }
+                _ => {}
+            }
+        }
+        // A light first answer that never reached its CLI holds nothing either.
+        let (role, wanted_model) = if later || self.light(id, fallback.0.vendor) {
+            self.by_role(id, reply_id, &fallback.0, routed.as_ref(), late)
+        } else {
+            (None, None)
+        };
         let by_role = role.is_some();
         if let Some(pick) = role {
             (routed, fallback) = (None, (pick, crate::act::Actor::Faber, false));
@@ -941,7 +1082,7 @@ impl Core {
                     pace: None,
                 };
             }
-        } else if previous.is_none() && !from_router && !fallback.2 && profiles.len() > 1 {
+        } else if previous.is_none() && !from_router && !fallback.2 && profiles.len() > 1 && pick.reason != "reason.autoSimple" {
             pick.reason = "reason.autoImmediate".into();
         }
         if pick.vendor == Vendor::Gemini && !self.auto_antigravity_ready(Some(id)) {
@@ -993,11 +1134,13 @@ impl Core {
                     > ["low", "medium", "high", "xhigh"].iter().position(|e| e == effort);
                 m.reason = Some(if raised { "reason.autoEffortRaised" } else { "reason.autoEffortLowered" }.into());
             }
-            if fallback.2 && shown_pick.reason != "reason.autoSingleProfile" {
+            if fallback.2 && !matches!(shown_pick.reason.as_str(), "reason.autoSingleProfile" | "reason.autoSimple") {
                 act.why = Some("act.why.routerTimeout".into());
             }
             m.acts.push(act);
         }
+        // Sent while this pick was still being made.
+        self.set_apart(id, None);
         self.save(id);
         if let Err(error) = self.dispatch(id, reply_id, &pick, text, images, false) {
             self.fail_reply(id, reply_id, error);
@@ -1752,6 +1895,7 @@ mod tests {
                 warm: Some("sent".into()),
                 only: None,
                 stop: None,
+                late: None,
             });
             let mut pending = c.route_for("sent", "question", 0, None);
             assert!(pending.try_recv().is_err(), "the send waits for the classifier that is reading its text");
@@ -2001,6 +2145,7 @@ mod tests {
                     warm: Some("draft".into()),
                     only: None,
                     stop: None,
+                    late: None,
                 });
                 core.guessed("fix", None, Some(OneRead::from_asked(verdict)), true);
                 assert!(core.live.is_empty(), "a guessed draft route waits for its baseline in either area");
@@ -2257,11 +2402,16 @@ mod tests {
     /// One later Auto turn through the path every sender shares (`next_route`, then `after_route`), the person's `text` or
     /// a turn Faber started; the answer as it was routed.
     fn role_turn(c: &mut Core, id: &str, text: &str, by_faber: bool, routed: Option<Routed>) -> Message {
+        turn_by(c, id, text, by_faber.then_some("wake.keepGoing"), routed)
+    }
+
+    /// The same for a turn Faber started for the reason `wake`.
+    fn turn_by(c: &mut Core, id: &str, text: &str, wake: Option<&str>, routed: Option<Routed>) -> Message {
         let before = c.next_route(id).expect("an Auto turn is routed").expect("the conversation is under way");
         let n = c.convs[id].messages.len();
         let conv = c.convs.get_mut(id).unwrap();
         let mut question = Message::new(format!("q{n}"), Role::User, text.into(), n as u64);
-        question.wake = by_faber.then(|| Wake::of("wake.keepGoing"));
+        question.wake = wake.map(Wake::of);
         conv.messages.push(question);
         let mut reply = Message::new(format!("r{n}"), Role::Assistant, String::new(), n as u64);
         reply.status = Some(Status::Streaming);
@@ -2289,6 +2439,271 @@ mod tests {
             });
             engine.shutdown();
         }
+    }
+
+    #[tokio::test]
+    async fn a_later_message_leaves_the_router_a_first_answer_did_not_wait_for() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let id = role_conversation(&engine, "claude-sonnet-5-6", "low", "reason.autoSimple", false);
+        engine.with(|c| {
+            let stop: Stop = Arc::new(Mutex::new(Some(Session::from_fn(|_| {}))));
+            let mut running = |late: Option<String>| {
+                c.guess = Some(Guess {
+                    request: "first".into(),
+                    result: None,
+                    actor: crate::act::Actor::Faber,
+                    waiters: vec![],
+                    warm: None,
+                    only: None,
+                    stop: Some(stop.clone()),
+                    late,
+                });
+                role_turn(c, &id, "And the other folder", false, None);
+                c.guess.as_ref().unwrap().stop.is_some()
+            };
+            assert!(running(Some("first".into())), "its verdict still counts for that conversation's next message");
+            assert!(!running(None), "a route nobody will use stops");
+            // A verdict kept for later never holds back what the person types now.
+            running(Some("first".into()));
+            let choice = Choice { vendor: "auto".into(), model: None, effort: None };
+            let typing = WarmRequest { conversation_id: Some(id.clone()), area: Area::Project, project_id: None, choice };
+            c.route_draft(typing, "And the photos too".into());
+            assert_eq!(c.guess.as_ref().unwrap().request, "And the photos too");
+        });
+        engine.shutdown();
+    }
+
+    const BIG: &str = "Now add customer accounts with login, password reset and card payments";
+    const SMALL: &str = "Change the title color of the page to blue";
+
+    /// Leaves `command` running in the background of a conversation since `started`.
+    fn left_on(c: &mut Core, id: &str, command: &str, started: u64) {
+        let start = crate::background::Update::Start { id: "run".into(), command: command.into(), stoppable: true, turn_ended: true };
+        c.background.update(id, 1, Vendor::Claude, &Session::from_fn(|_| {}), start, started);
+    }
+
+    /// A dev server left on runs until someone stops it, so it cannot keep the work after a small first request on the light
+    /// model, with a plan under way too. A command that ends by itself is worth waiting for, and a turn nobody wrote never
+    /// takes the server down.
+    #[tokio::test]
+    async fn a_server_left_on_does_not_hold_the_light_model_and_a_test_run_does() {
+        use crate::background::{State as Run, Update};
+        let named = format!("use o opus. {BIG}");
+        let hard = Asked { kind: "code", difficulty: "hard", check: "machine", scope: "tight", confidence: 0.95 };
+        for (command, text, by_faber, late, under_way, raised) in [
+            ("npm run dev", BIG, false, false, false, Some("reason.autoImmediate")),
+            ("node server.js", BIG, false, false, false, Some("reason.autoImmediate")),
+            ("npm run dev", SMALL, false, true, false, Some("reason.autoLate")),
+            ("npm run dev", SMALL, false, false, false, None),
+            ("npm run dev", "", true, true, false, None),
+            ("cargo test", BIG, false, false, false, None),
+            ("cargo test", SMALL, false, true, false, None),
+            // A plan under way asks for the everyday model by itself, and so does a model the person names.
+            ("npm run dev", BIG, false, false, true, Some("reason.autoConducting")),
+            ("npm run dev", CARRY_ON, false, false, true, Some("reason.autoConducting")),
+            ("npm run dev", "", true, false, true, None),
+            ("cargo test", BIG, false, false, true, None),
+            ("npm run dev", named.as_str(), false, false, false, Some("reason.autoNamed")),
+            ("npm run dev", named.as_str(), false, false, true, Some("reason.autoNamed")),
+        ] {
+            let case = format!("{command} / {text} / by Faber {by_faber} / late {late} / plan {under_way}");
+            let dir = crate::workspace::TestRoot::new();
+            let (engine, _) = super::super::answer::tests::engine(&dir);
+            let id = role_conversation(&engine, "claude-sonnet-5-6", "low", "reason.autoSimple", under_way);
+            engine.with(|c| {
+                let session = Session::from_fn(|_| {});
+                left_on(c, &id, command, now());
+                if late {
+                    c.late_routes.insert(id.clone(), hard);
+                }
+                let next = role_turn(c, &id, text, by_faber, None);
+                let light = (Some("claude-sonnet-5-6"), Some("low"), Some("reason.autoSimple"));
+                let up = |reason| (Some("claude-opus-5-6"), Some("medium"), Some(reason));
+                assert_eq!((next.model.as_deref(), next.effort.as_deref(), next.reason.as_deref()), raised.map_or(light, up), "{case}");
+                if raised.is_none() && (late || by_faber || text == BIG) {
+                    // Nothing is lost by the wait: the person's next message moves up once the command ended.
+                    c.background.update(&id, 1, Vendor::Claude, &session, Update::End { id: "run".into(), state: Run::Done }, 2);
+                    assert_eq!(role_turn(c, &id, text.trim(), false, None).model.as_deref(), Some("claude-opus-5-6"), "{case}");
+                }
+            });
+            engine.shutdown();
+        }
+    }
+
+    /// Every other state between a small first request and the big one after it: none of them may leave the light model to
+    /// answer it.
+    #[tokio::test]
+    async fn nothing_between_a_small_request_and_a_big_one_holds_the_light_model() {
+        type Between = fn(&mut Core, &str);
+        const OPUS_SPENT: &str = "the usual model's own limit is spent";
+        fn first(c: &mut Core, id: &str, change: impl FnOnce(&mut Message)) {
+            change(c.convs.get_mut(id).unwrap().messages.last_mut().unwrap());
+        }
+        fn done(c: &mut Core, id: &str) {
+            let ended = serde_json::json!({"recap": "Done", "done": true, "outcome": "done"});
+            first(c, id, |m| m.wrap_up = Some(serde_json::from_value(ended).unwrap()));
+        }
+        let fable = format!("use o fable. {BIG}");
+        let cases: [(&str, &str, Option<&str>, Between); 10] = [
+            ("an answer of the model on this PC", BIG, None, |c, id| {
+                let mut local = Message::new("local".into(), Role::Assistant, "Hi".into(), 5);
+                (local.vendor, local.model, local.effort) = (Some(Vendor::Local), Some("qwen".into()), Some("medium".into()));
+                (local.reason, local.status) = (Some("reason.chosen".into()), Some(Status::Done));
+                c.convs.get_mut(id).unwrap().messages.extend([Message::new("ask".into(), Role::User, "Hi".into(), 4), local]);
+            }),
+            ("a plan limit that ended the first answer", BIG, None, |c, id| {
+                let pick = Pick {
+                    vendor: Vendor::Claude,
+                    model: Some("claude-sonnet-5-6".into()),
+                    effort: "low".into(),
+                    reason: "reason.autoSimple".into(),
+                    pace: None,
+                };
+                first(c, id, |m| {
+                    m.acts = vec![
+                        crate::act::FaberAct::route(&pick, crate::act::Actor::Faber),
+                        crate::act::FaberAct::recovery("act.recovery.waited", None),
+                    ];
+                    (m.reason, m.status) = (Some("reason.waiting".into()), Some(Status::Error));
+                });
+            }),
+            ("an update that took the light model out of the table", BIG, None, |c, id| {
+                first(c, id, |m| m.model = Some("claude-sonnet-5-1".into()));
+            }),
+            ("a first answer that never reached its CLI", BIG, None, |c, id| {
+                first(c, id, |m| (m.effort, m.status) = (None, Some(Status::Error)));
+            }),
+            ("a server with a name of its own", BIG, None, |c, id| {
+                done(c, id);
+                left_on(c, id, "node index.js", now());
+            }),
+            ("a test run that hangs for a day", BIG, None, |c, id| left_on(c, id, "cargo test", now() - 86_400_000)),
+            ("a named model whose limit is spent", fable.as_str(), None, |c, _| {
+                let resets_at = unix_secs() + 86_400.0;
+                c.ledger.of_mut(Vendor::Claude).record("seven_day_fable", 1.0, resets_at, unix_secs(), 0);
+            }),
+            ("the person's go-ahead for a plan, with a server on", "Go ahead with the plan.", Some("wake.approvedPlan"), |c, id| {
+                left_on(c, id, "npm run dev", now());
+            }),
+            // Recovery goes on with the same reply on the account's next model, and the reply keeps its reason.
+            ("the light model's own limit, spent during its answer", BIG, None, |c, id| {
+                c.note_limit(Vendor::Claude, "You've hit your Sonnet limit");
+                first(c, id, |m| m.model = Some("claude-opus-5-6".into()));
+            }),
+            (OPUS_SPENT, BIG, None, |c, _| c.note_limit(Vendor::Claude, "You've hit your Opus limit")),
+        ];
+        for (case, text, wake, between) in cases {
+            let dir = crate::workspace::TestRoot::new();
+            let (engine, _) = super::super::answer::tests::engine(&dir);
+            let id = role_conversation(&engine, "claude-sonnet-5-6", "low", "reason.autoSimple", false);
+            engine.with(|c| {
+                between(c, &id);
+                // With the usual model spent, the next one the table gives for the same work.
+                let routed = c.table(&crate::route::usual(true), Some(Vendor::Claude), true).unwrap();
+                assert!(routed.clears_bar(), "{case}");
+                let usual = routed.profile;
+                assert_eq!((usual.model, usual.effort) == ("claude-opus-5-6", "medium"), case != OPUS_SPENT, "{case}");
+                let next = turn_by(c, &id, text, wake, None);
+                let up = (Some(usual.model), Some(usual.effort), Some("reason.autoImmediate"));
+                assert_eq!((next.model.as_deref(), next.effort.as_deref(), next.reason.as_deref()), up, "{case}");
+            });
+            engine.shutdown();
+        }
+    }
+
+    /// A command the last answer still waits for is no server left on, whatever its name: the restart would lose it.
+    #[tokio::test]
+    async fn a_command_the_answer_waits_for_is_not_lost_to_the_step_up() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let id = role_conversation(&engine, "claude-sonnet-5-6", "low", "reason.autoSimple", false);
+        engine.with(|c| {
+            let summary = serde_json::json!({"did": "Mixed", "result": "Mixed", "notDone": "Render running", "verified": ""});
+            let ended = serde_json::json!({"recap": "Mixed", "outcome": "needsYou", "summary": summary});
+            c.convs.get_mut(&id).unwrap().messages.last_mut().unwrap().wrap_up = Some(serde_json::from_value(ended).unwrap());
+            left_on(c, &id, "hyperframes render .", now());
+            assert_eq!(role_turn(c, &id, BIG, false, None).model.as_deref(), Some("claude-sonnet-5-6"));
+        });
+        engine.shutdown();
+    }
+
+    /// What the person sends while the light model works joins that answer only when the light model may answer it. The rest
+    /// waits for a turn of its own, on the model it needs, and the person can still hand it over.
+    #[tokio::test]
+    async fn a_message_past_the_light_model_waits_for_its_own_turn() {
+        let verdict = |difficulty| Asked { kind: "code", difficulty, check: "machine", scope: "tight", confidence: 0.95 };
+        for (reason, text, judged, after) in [
+            ("reason.autoSimple", BIG, None, true),
+            ("reason.autoSimple", BIG, Some("hard"), true),
+            ("reason.autoSimple", "Leave the 2020 folder alone", Some("medium"), false),
+            ("reason.autoSimple", SMALL, None, false),
+            ("reason.route.code.medium", BIG, None, false),
+        ] {
+            let case = format!("{reason} / {text} / {judged:?}");
+            let dir = crate::workspace::TestRoot::new();
+            let (engine, _) = super::super::answer::tests::engine(&dir);
+            let id = role_conversation(&engine, "claude-sonnet-5-6", "low", reason, false);
+            engine.with(|c| {
+                c.convs.get_mut(&id).unwrap().messages.last_mut().unwrap().status = Some(Status::Streaming);
+                c.guess = judged.map(|difficulty| Guess {
+                    request: text.into(),
+                    result: Some(Some((Some(OneRead::from_asked(verdict(difficulty))), crate::act::Actor::Faber))),
+                    actor: crate::act::Actor::Faber,
+                    waiters: vec![],
+                    warm: None,
+                    only: Some(Vendor::Claude),
+                    stop: None,
+                    late: None,
+                });
+                c.enqueue(&id, auto_send(text)).unwrap();
+                assert_eq!(c.convs[&id].queued[0].after, after, "{case}");
+                // Rewritten while it waits, it is read again.
+                let turn = c.convs[&id].queued[0].id.clone();
+                c.time_queued(&id, &turn, false).unwrap();
+                assert!(!c.convs[&id].queued[0].after, "{case}: the person's word goes");
+                c.edit_queued(&id, &turn, BIG).unwrap();
+                assert_eq!(c.convs[&id].queued[0].after, reason == "reason.autoSimple", "{case}");
+            });
+            engine.shutdown();
+        }
+        // Sent in the second before the first answer had its model.
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let id = role_conversation(&engine, "claude-sonnet-5-6", "low", "reason.autoSimple", false);
+        engine.with(|c| {
+            c.convs.get_mut(&id).unwrap().queued.push(queued("big", BIG, auto_send("").choice, None));
+            role_turn(c, &id, SMALL, false, None);
+            assert!(c.convs[&id].queued[0].after);
+        });
+        engine.shutdown();
+    }
+
+    /// The verdict can land after the wait ended and before the answer starts: it is as late as one that comes a second later.
+    #[tokio::test]
+    async fn a_verdict_that_lands_as_the_wait_ends_counts_for_the_next_message() {
+        let dir = crate::workspace::TestRoot::new();
+        let (engine, _) = super::super::answer::tests::engine(&dir);
+        let (id, pick) = effort_conversation(&engine);
+        engine.with(|c| {
+            let hard = Asked { kind: "code", difficulty: "hard", check: "machine", scope: "tight", confidence: 0.95 };
+            c.guess = Some(Guess {
+                request: "first".into(),
+                result: Some(Some((Some(OneRead::from_asked(hard)), crate::act::Actor::Faber))),
+                actor: crate::act::Actor::Faber,
+                waiters: vec![],
+                warm: None,
+                only: None,
+                stop: None,
+                late: None,
+            });
+            let mut reply = Message::new("reply".into(), Role::Assistant, String::new(), 1);
+            reply.status = Some(Status::Streaming);
+            c.convs.get_mut(&id).unwrap().messages = vec![Message::new("q".into(), Role::User, "first".into(), 1), reply].into();
+            c.after_route(&id, "reply", None, (pick, crate::act::Actor::Faber, true), "first".into(), vec![]);
+            assert_eq!(c.late_routes.get(&id), Some(&hard));
+        });
+        engine.shutdown();
     }
 
     #[tokio::test]

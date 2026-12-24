@@ -1059,6 +1059,8 @@ export const de: Messages = {
   'reason.autoOnly': 'Auto: das einzige verbundene Abo',
   'reason.autoSingleProfile': 'Auto: nur eine Kombination aus Modell und Aufwand verfügbar',
   'reason.autoImmediate': 'Auto: übliche Wahl, ohne die Anfrage zu bewerten',
+  'reason.autoSimple': 'Auto: eine kleine, klare Aufgabe, daher eine leichtere Wahl',
+  'reason.autoLate': 'Auto hat nachgelegt: Die Arbeit war schwieriger als gedacht',
   'reason.autoEffortRaised': 'Auto hat den Aufwand für diese Nachricht erhöht',
   'reason.autoEffortLowered': 'Auto hat den Aufwand für diese Nachricht gesenkt',
   'reason.autoNamed': 'Auto: das Modell, das du verlangt hast',

@@ -1059,6 +1059,8 @@ export const fr: Messages = {
   'reason.autoOnly': 'Auto : le seul abonnement connecté',
   'reason.autoSingleProfile': 'Auto : un seul choix de modèle et d’effort disponible',
   'reason.autoImmediate': 'Auto : choix habituel, sans évaluer la demande',
+  'reason.autoSimple': 'Auto : une petite demande bien précise, un choix plus léger',
+  'reason.autoLate': 'Auto a renforcé son choix : le travail était plus difficile qu’il n’y paraissait',
   'reason.autoEffortRaised': 'Auto a augmenté l’effort pour ce message',
   'reason.autoEffortLowered': 'Auto a réduit l’effort pour ce message',
   'reason.autoNamed': 'Auto : le modèle que vous avez demandé',
