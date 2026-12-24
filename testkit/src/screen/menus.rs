@@ -169,7 +169,7 @@ fn composer_menus(ctx: &mut Ctx) -> Result {
     app.page.press("Escape")?;
     app.page.wait_for(
         "Escape restores the home and navigation",
-        "['.home-heading', '#main-sidebar'].every(s => getComputedStyle(document.querySelector(s)).opacity === '1')",
+        "['.home-heading', '.home-resume', '#main-sidebar'].every(s => getComputedStyle(document.querySelector(s)).opacity === '1')",
     )?;
     app.page.fill(&field, "/res")?;
     app.page.wait_visible(&css(".mentions [role=option]").has_text("/research"))?;
@@ -243,7 +243,7 @@ fn wait_home_menu(page: &mut Page, selector: &str) -> Result {
                 const sidebar = document.querySelector('#main-sidebar');
                 const idle = !sidebar.matches(':hover, :focus-within');
                 return opacity('{selector}') === 1 && opacity('.composer') === 1
-                    && opacity('.home-heading') === (dim ? .42 : 1)
+                    && ['.home-heading', '.home-resume'].every(s => opacity(s) === (dim ? .42 : 1))
                     && opacity('#main-sidebar') === (dim && idle ? .78 : 1);
             }})()"#
         ),

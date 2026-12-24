@@ -371,7 +371,7 @@ svg.i.sm { width: 14px; height: 14px; }
 .run-btn .seg + .seg { border-left: 1px solid var(--line-2); }
 /* With nothing running it is only quiet words; its outline comes back under the pointer, the keyboard or while the column is open. */
 /* Work that waits between turns: a hollow mark that breathes slowly, so it reads as alive but not answering. */
-.hold { width: 7px; height: 7px; border-radius: 1px; box-shadow: inset 0 0 0 1.5px var(--ink-2); animation: pulse var(--dur-pulse) var(--ease-io) infinite; }
+.hold { width: 7px; height: 7px; border-radius: 1px; box-shadow: inset 0 0 0 1.5px var(--ink-2); animation: pulse var(--dur-pulse) steps(4) infinite; }
 .run-btn:not(:has(.live, .hold)) { background: transparent; box-shadow: none; color: var(--ink-2); font-weight: 400; transition: color var(--dur-fast), box-shadow var(--dur-fast); }
 .run-btn:not(:has(.live, .hold)):is(:hover, :focus-visible, [aria-expanded='true']) { color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
 .live { width: 7px; height: 7px; border-radius: 1px; background: var(--accent); animation: var(--live-anim); }
@@ -381,7 +381,7 @@ svg.i.sm { width: 14px; height: 14px; }
 .run-btn.need .ask { color: var(--amber-ink); background: var(--amber-soft); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 .run-btn.need .seg + .seg { border-left-color: var(--amber-line); }
 /* The icon of "needs you" breathes slowly; the words beside it carry the meaning. */
-.run-btn.need .seg.ask .i { animation: pulse var(--dur-pulse) var(--ease-io) infinite; }
+.run-btn.need .seg.ask .i { animation: pulse var(--dur-pulse) steps(4) infinite; }
 
 /* The running column: beside the stage from 1,100 px, over it (above the composer) below that. */
 .runcol { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--s1); }
@@ -1875,14 +1875,16 @@ html[data-motion='full'] .amb-glow { will-change: opacity; }
 .amb-loom svg { position: absolute; right: 0; bottom: 0; width: 660px; height: 600px; }
 .loom-warp line { stroke: var(--ink); stroke-width: 1; opacity: 0.11; }
 .loom-cloth line, .loom-row { stroke: var(--accent); stroke-width: 2.2; stroke-dasharray: 16 16; opacity: 0.5; }
-.loom-row { animation: weave var(--dur-weave) var(--ease-io) infinite; }
-.loom-shuttle { fill: var(--accent); animation: shuttle var(--dur-weave) var(--ease-io) infinite; }
+/* The shuttle crosses 640 px in 20 steps of 32 px, one dash and its gap, so each step lays about one thread. */
+.loom-row { animation: weave var(--dur-weave) steps(20) infinite; }
+.loom-shuttle { fill: var(--accent); animation: shuttle var(--dur-weave) steps(20) infinite, shuttle-fade var(--dur-weave) steps(2) infinite; }
 @keyframes weave { 0% { clip-path: inset(0 100% 0 0); } 80%, 100% { clip-path: inset(0 0 0 0); } }
-@keyframes shuttle { 0% { transform: translateX(0); opacity: 0; } 8% { opacity: 1; } 80% { transform: translateX(640px); opacity: 1; } 90%, 100% { transform: translateX(640px); opacity: 0; } }
+@keyframes shuttle { 0% { transform: translateX(0); } 80%, 100% { transform: translateX(640px); } }
+@keyframes shuttle-fade { 0%, 88%, 100% { opacity: 0; } 8%, 80% { opacity: 1; } }
 .amb-flow { display: var(--amb-flow); right: 60px; top: 60px; width: 340px; height: 200px; }
 .amb-flow svg { width: 100%; height: 100%; overflow: visible; }
 .flow-path { fill: none; stroke: var(--line-3); stroke-width: 1.4; }
-.flow-trace { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 22 360; animation: trace var(--dur-weave) linear infinite; }
+.flow-trace { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 22 360; animation: trace var(--dur-weave) steps(18) infinite; }
 @keyframes trace { from { stroke-dashoffset: 382; } to { stroke-dashoffset: 0; } }
 .flow-label { font: 500 var(--fs-xs) var(--font-ui); fill: var(--ink-3); }
 .flow-node { fill: var(--bg); stroke: var(--line-3); stroke-width: 1.4; }
@@ -3033,9 +3035,10 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 /* Boards 3-07 to 3-10 keep the field fully lit. Navigation comes back as soon as the person reaches for it. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
   [data-base='sala'][data-ground='sala'] .shell[data-screen='chat.new'] {
-    & .home-heading { transition: opacity var(--dur-move) var(--ease); }
-    &:has(.composer :is(.model-menu:popover-open, .permission-chip .st-menu:not(.leaving), .mention-head)) {
-      & .home-heading { opacity: .42; }
+    & :is(.home-heading, .home-resume) { transition: opacity var(--dur-move) var(--ease); }
+    /* A class (ui/App.tsx), never a :has() here: see "One grammar" in docs/design/looks.md. */
+    &.home-menu {
+      & :is(.home-heading, .home-resume) { opacity: .42; }
       @media (min-width: 900px) {
         /* Keep even the small group labels legible on the sidebar's raised surfaces. */
         &:not(.focus, .folded) > .side:not(:hover, :focus-within) { --ink-3: var(--ink-2); opacity: .78; }
@@ -3260,6 +3263,7 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 /* What waits on the person is the sidebar tray's amber now; the button still says it to a screen reader. */
 .topbar:not(.bare) .run-btn.need { color: var(--ink-2); }
 .topbar:not(.bare) .run-btn .seg.ask { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.topbar:not(.bare) .run-btn .seg.ask .i { animation: none; }
 .work:has(> .thread > .col) { --thread-start: 68px; }
 .thread > .col { gap: 20px; }
 .col .ai { gap: 20px; }

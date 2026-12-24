@@ -15,7 +15,8 @@ import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
 import { type Box, placeCard, placeStep, tourFor } from '../../ui/tour.ts';
 import { atSize } from './at-size.ts';
-import { check, equal, frames, ok } from './check.ts';
+import { check, deepEqual, equal, frames, ok } from './check.ts';
+import { settle } from './door.ts';
 
 // Delivery 3a of the calm screens (docs/superpowers/specs/2026-10-16-calm-screens-design.md): one empty state, a tutorial
 // card that points at its target at every width, and two what's-new entries that each say only their own news.
@@ -365,5 +366,85 @@ check('homes: a folder action Faber refuses on the Projects screen says why, eve
   } finally {
     dispose(); root.remove(); Object.assign(api, before);
     if (place === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', place);
+  }
+});
+
+check('homes: an open composer menu dims the title, the recent list and the sidebar of the Chat home, and all come back when it closes', async () => {
+  const original = { state: api.state, setClock: api.setClock, commands: api.commands, open: api.open };
+  const place = localStorage.getItem('faber.place');
+  const effects = { ambient: false, texture: false, glow: false };
+  const initial: AppState = {
+    vendors: ['claude'], models: [], quotas: [], usage: [], version: '0.0.0', running: { revision: 0, items: [] },
+    projects: [{ id: 'shop', name: 'Shop', path: 'C:\\work\\shop' } as AppState['projects'][number]],
+    conversations: [{ id: 'p', title: 'Fix the cart', area: 'project', projectId: 'shop', updatedAt: 1 }, { id: 'c', title: 'A chat', area: 'chat', updatedAt: 1 }],
+    settings: { setup: 'done', tutorialDone: true, language: 'en', appearance: { base: 'sala' } },
+    look: {
+      vars: themes.css.base, scheme: 'dark', motion: 'none', effects, checks: [], notices: [],
+      appearance: { base: 'sala', ground: 'sala', accent: '#f3f0e8', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects },
+    },
+  };
+  useLanguage('en');
+  api.state = async () => initial;
+  api.setClock = async () => {};
+  api.open = async (id) => ({ id, title: 'A chat', area: 'chat', sessions: {}, createdAt: 0, updatedAt: 1, messages: [{ id: 'q', role: 'user', text: 'Hello', at: 0 }] });
+  api.commands = async () => [{ name: 'review', description: 'Review the changes', skill: false, vendor: 'claude' }];
+  localStorage.setItem('faber.place', JSON.stringify({ area: 'chat' }));
+  const root = document.createElement('div');
+  root.style.cssText = 'position:fixed;inset:0';
+  root.dataset.motion = 'none';
+  root.dataset.base = root.dataset.ground = 'sala';
+  for (const [key, value] of Object.entries(themes.css.base)) root.style.setProperty(`--${key}`, value);
+  document.body.append(root);
+  const dispose = render(() => createComponent(App, { initial, inbox: { take: () => {} } }), root);
+  try {
+    await settle(80);
+    const seen = () => ['.home-heading', '.home-resume', '.side', '.composer'].map((part) => Number(getComputedStyle(root.querySelector(part)!).opacity));
+    const lit = [1, 1, 1, 1];
+    // The sidebar keeps its light under 900 px, where it is a drawer.
+    const dim = [0.42, 0.42, innerWidth >= 900 ? 0.78 : 1, 1];
+    const field = root.querySelector<HTMLTextAreaElement>('.composer textarea')!;
+    deepEqual(seen(), lit, 'at rest');
+    const model = root.querySelector<HTMLButtonElement>('.composer .model-chip')!;
+    model.click();
+    await settle();
+    deepEqual(seen(), dim, 'the model menu');
+    model.click();
+    await settle();
+    deepEqual(seen(), lit, 'the model menu closed');
+    const access = root.querySelector<HTMLButtonElement>('.composer .permission-chip [role=combobox]')!;
+    access.click();
+    await settle();
+    deepEqual(seen(), dim, 'the access menu');
+    access.click();
+    await settle();
+    deepEqual(seen(), lit, 'the access menu closed');
+    const write = async (text: string) => {
+      field.focus();
+      field.value = text;
+      field.setSelectionRange(text.length, text.length);
+      field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      for (let i = 0; i < 40 && !!root.querySelector('.mention-head') !== text.startsWith('/'); i++) await settle();
+    };
+    await write('/rev');
+    deepEqual(seen(), dim, 'the / menu');
+    await write('');
+    deepEqual(seen(), lit, 'the / menu closed');
+    // The conversation opened from the sidebar takes the box and its menu with it: nothing stays dim on the way back.
+    model.click();
+    await settle();
+    deepEqual(seen(), dim, 'the model menu again');
+    root.querySelector<HTMLButtonElement>('.side .crow .item')!.click();
+    await settle(120);
+    ok(root.querySelector('.shell[data-screen="chat.thread"]'), 'the conversation is on the screen');
+    equal(getComputedStyle(root.querySelector('.side')!).opacity, '1');
+    root.querySelector<HTMLButtonElement>('.side .newchat')!.click();
+    await settle(120);
+    deepEqual(seen(), lit, 'the Chat home again');
+  } finally {
+    dispose();
+    root.remove();
+    Object.assign(api, original);
+    if (place === null) localStorage.removeItem('faber.place');
+    else localStorage.setItem('faber.place', place);
   }
 });

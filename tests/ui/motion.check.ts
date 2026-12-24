@@ -2,7 +2,7 @@ import { createComponent, createSignal, Show } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import { animateDetails, animateList, leaveColumn, sentMessage } from '../../ui/motion.ts';
-import { check, equal, finished, frames, ok } from './check.ts';
+import { check, deepEqual, equal, finished, frames, ok } from './check.ts';
 
 check('motion: the helper Latest action stays under the pointer when press feedback is neutral', () => {
   const root = document.createElement('aside');
@@ -577,6 +577,58 @@ check('motion: a press shows whole in its first frame, rows dim instead of givin
   document.body.append(root);
   try {
     equal(getComputedStyle(root.firstElementChild!).transitionDuration.split(',').every((d) => d.trim() === '0s'), true, 'and nothing eases there');
+  } finally {
+    root.remove();
+  }
+});
+
+check('motion: whatever moves for as long as Faber is open moves in steps, so an idle window does not draw at full screen rate', () => {
+  const bad: string[] = [];
+  let seen = 0;
+  const judge = (where: string, animation: string) => {
+    for (const one of animation.split(/,(?![^(]*\))/)) {
+      if (!/\binfinite\b/.test(one)) continue;
+      seen++;
+      if (!/\bsteps\(/.test(one)) bad.push(`${where}: ${one.trim()}`);
+    }
+  };
+  const walk = (rules: CSSRuleList) => {
+    for (const rule of rules) {
+      if (rule instanceof CSSStyleRule) {
+        // A shorthand that holds a var() keeps its words; the longhand alone is a loop whose timing is written elsewhere.
+        const { animation, animationIterationCount: count, animationTimingFunction: timing } = rule.style;
+        judge(rule.selectorText, animation || `${count} ${timing}`);
+      }
+      if (!(rule instanceof CSSFontFaceRule) && 'cssRules' in rule) walk((rule as CSSGroupingRule).cssRules);
+    }
+  };
+  for (const sheet of document.styleSheets) walk(sheet.cssRules);
+  // The working dot takes its loop from the look.
+  const looks = (value: unknown, path: string) => {
+    if (!value || typeof value !== 'object') return;
+    for (const [key, inner] of Object.entries(value)) {
+      if (key === 'live-anim') judge(`themes.json ${path}`, String(inner));
+      else looks(inner, `${path}.${key}`);
+    }
+  };
+  looks(themes, 'themes');
+  ok(seen >= 8, `the loops of the stylesheet and of the looks are read (${seen})`);
+  equal(bad.join('\n'), '', 'an endless animation has steps() (docs/design/looks.md, "Effects")');
+});
+
+check('motion: the running button animates only the marks a person can see', () => {
+  const root = document.createElement('div');
+  root.style.cssText = 'position:fixed;left:0;top:0;width:900px';
+  for (const [key, value] of Object.entries(themes.css.base)) root.style.setProperty(`--${key}`, value);
+  const button = `<button class="btn ghost run-btn need"><span class="seg"><span class="live"></span>1 running</span><span class="seg wait"><span class="hold"></span>1 waiting</span>
+    <span class="seg ask"><svg class="i sm" viewBox="0 0 16 16"></svg>1 needs you</span></button>`;
+  root.innerHTML = `<div class="topbar bare"><div class="right">${button}</div></div><div class="topbar"><div class="right">${button}</div></div>`;
+  document.body.append(root);
+  try {
+    const loops = root.getAnimations({ subtree: true }).filter((one) => one.effect!.getComputedTiming().iterations === Infinity).map((one) => (one.effect as KeyframeEffect).target!);
+    const clipped = (el: Element) => { const box = el.closest('.seg')!.getBoundingClientRect(); return box.width <= 1 || box.height <= 1; };
+    deepEqual(loops.filter((el) => !clipped(el)).map((el) => el.classList[0]), ['live', 'hold', 'i'], 'on a home the three marks breathe');
+    deepEqual(loops.filter(clipped).map((el) => el.parentElement!.className), [], 'nothing moves in a segment left only for a screen reader');
   } finally {
     root.remove();
   }

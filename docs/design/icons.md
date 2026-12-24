@@ -34,7 +34,7 @@ drawing means what). Decided 2026-10-31 in the rework, by the owner.
 
 | State | Drawing | Ink | Moves |
 | :--- | :--- | :--- | :--- |
-| Working | an open ring | accent | turns (`spin`, `--dur-spin`), twice as slowly in reduced motion; the open ring is the cue without motion |
+| Working | an open ring | accent | turns in twelve steps (`spin`, `--dur-spin`), twice as slowly in reduced motion; the open ring is the cue without motion |
 | Waiting for you | the speech bubble with "?" | amber (locked: needs you) | no |
 | Stuck (works and gets nowhere) | an hourglass | amber | no |
 | Concluded (the AI gave its conclusion) | a ring with a check | full ink | no |

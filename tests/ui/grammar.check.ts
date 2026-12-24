@@ -56,6 +56,52 @@ check('grammar: a row or a button does not brighten on hover, and only the scrim
   equal(bad.join('\n'), '');
 });
 
+/** `text` cut at `mark` wherever no bracket is open. */
+function cut(text: string, mark: RegExp): string[] {
+  const parts = [''];
+  let open = 0;
+  for (const char of text) {
+    if ('([])'.includes(char)) open += '(['.includes(char) ? 1 : -1;
+    if (!open && mark.test(char)) parts.push('');
+    else parts[parts.length - 1] += char;
+  }
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+/** Every selector of the page as the browser reads it, a nested one with its parents in front of it. */
+function selectors(): string[] {
+  const found: string[] = [];
+  const walk = (rules: CSSRuleList, parents: string[]) => {
+    for (const rule of rules) {
+      let own = parents;
+      if (rule instanceof CSSStyleRule) {
+        const written = cut(rule.selectorText, /,/);
+        own = parents.length ? parents.flatMap((parent) => written.map((one) => (one.includes('&') ? one.replaceAll('&', parent) : `${parent} ${one}`))) : written;
+        found.push(...own);
+      }
+      if (!(rule instanceof CSSFontFaceRule) && 'cssRules' in rule) walk((rule as CSSGroupingRule).cssRules, own);
+    }
+  };
+  for (const sheet of document.styleSheets) walk(sheet.cssRules, []);
+  return found;
+}
+
+// The browser watches every element inside one that a `:has()` hangs on. On the shell that is the whole window, and it goes
+// on after the rule stops matching: each block of a streamed answer then restyles every row of the sidebar.
+const WHOLE_WINDOW = /(\.shell|\.app|#root|:root)(?![\w-])|(^|[\s(,])(html|body)(?![\w-])/;
+const watchesWindow = (selector: string) => cut(selector, /[\s>+~]/).some((compound) =>
+  /:has\(/.test(compound) && WHOLE_WINDOW.test(compound.replace(/:(has|not)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, '')));
+
+check('grammar: no :has() hangs on the shell or the page, where a streamed answer would restyle the whole window', () => {
+  for (const one of ['.shell:has(.composer .menu:not(.leaving))', "[data-base='sala'] .shell[data-screen='chat.new']:has(.x) .side", 'html:has(dialog)', ':is(.app, .x):has(> .y)', ':root:has(.x)'])
+    ok(watchesWindow(one), `${one} is refused`);
+  for (const one of ['.shell .crow:has(.x.confirm) > .item', '.main:not(.shell):has(.x)', '.row:has(.shell)', '.fr-body:has(.x)'])
+    ok(!watchesWindow(one), `${one} is fine`);
+  const all = selectors();
+  ok(all.some((one) => /\.shell\S* .*\.home-heading/.test(one)), 'nested rules are read with their parents');
+  equal(all.filter(watchesWindow).join('\n'), '', 'say it with a class that ui/App.tsx sets (docs/design/looks.md, "One grammar")');
+});
+
 const HEIGHTS: [string, string][] = [
   ['.btn', '--h-md'], ['.btn.big', '--h-lg'], ['.ap-bar .btn', '--h-lg'], ['.iconbtn', '--h-md'], ['.chip', '--h-sm'], ['.chip.choose', '--h-sm'],
   ['.pill', '--h-sm'], ['.send', '--h-md'], ['.seg-ctl', '--h-md'], ['.field', '--h-md'], ['.field.sm', '--h-sm'], ['.field.hex', '--h-sm'],

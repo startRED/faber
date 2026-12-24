@@ -178,7 +178,7 @@
     pointer-events: none;
   }
   .plan-map-pulse :is([data-state='now'], [data-state='redo']) > .plan-map-card::after,
-  .plan-map-pulse .plan-map-live strong::before { animation: plan-map-pulse var(--dur-pulse) var(--ease) infinite; }
+  .plan-map-pulse .plan-map-live strong::before { animation: plan-map-pulse var(--dur-pulse) steps(4) infinite; }
   @keyframes plan-map-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 }
 @container (max-width: 640px) {

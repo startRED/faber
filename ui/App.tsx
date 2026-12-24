@@ -760,6 +760,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   let columnExit: Animation | undefined;
   // Reactive twin of columnExit: the topbar browser button stays up while the column is leaving, so a reopen can reach it.
   const [leaving, setLeaving] = createSignal(false);
+  // A menu of the composer is open: the Chat home dims around it (ui/styles.css).
+  const [composerMenu, setComposerMenu] = createSignal(false);
   let columnExitTimer: ReturnType<typeof setTimeout> | undefined;
   const cancelColumnExit = () => {
     clearTimeout(columnExitTimer);
@@ -2130,6 +2132,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         defaultMode={defaultMode()}
         accessNote={picked().vendor === 'gemini' && accessMode() !== 'ask' && accessMode() !== 'dontAsk' ? t('access.antigravity') : undefined}
         onSettings={() => openSettings('access')}
+        onMenu={setComposerMenu}
         busy={busy() && !loading()}
         helpers={helpersAtWork(current()?.messages)}
         locked={loading() || closingPrivate()}
@@ -2751,7 +2754,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
           <div
             class="shell"
             data-screen={catalogOpen() ? 'catalog' : `${area() === 'chat' ? 'chat' : 'project'}.${newChat() ? 'new' : 'thread'}`}
-            classList={{ docked: colShown() && docked() && !wide(), focus: focus(), folded: folded(), glide: glide(), floated: peeking(), under: settingsOpen() }}
+            classList={{ docked: colShown() && docked() && !wide(), focus: focus(), folded: folded(), glide: glide(), floated: peeking(), under: settingsOpen(), 'home-menu': composerMenu() }}
             style={{ '--side-w': `${sideWidth()}px`, '--run-w': `${runWidth()}px`, ...(folded() ? { '--side-track': '0px' } : {}) }}
             inert={tourOpen() || notesOpen() || settingsOpen()}
             ref={animateList}

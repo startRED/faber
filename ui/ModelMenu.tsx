@@ -20,7 +20,7 @@ interface ConversationModels {
 
 const VENDORS: Vendor[] = ['claude', 'codex', 'gemini', 'local'];
 
-export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?: boolean; modelOnlyLabel?: string; conversation?: ConversationModels; onChoice: (choice: Choice) => void }) {
+export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?: boolean; modelOnlyLabel?: string; conversation?: ConversationModels; onChoice: (choice: Choice) => void; onOpen?: (open: boolean) => void }) {
   const id = createUniqueId();
   const [open, setOpen] = createSignal(false);
   const [query, setQuery] = createSignal('');
@@ -81,6 +81,8 @@ export function ModelMenu(props: { options: Option[]; choice: Choice; disabled?:
   createEffect(() => {
     if (props.disabled) close();
   });
+  createEffect(() => props.onOpen?.(open()));
+  onCleanup(() => props.onOpen?.(false));
   createEffect(() => {
     if (!open()) return;
     setQuery('');

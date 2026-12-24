@@ -94,7 +94,7 @@
       "dur-move": "320ms",
       "dur-arrive": "400ms",
       "arrive-y": "6px",
-      "live-anim": "pulse 3.2s ease-in-out infinite",
+      "live-anim": "pulse 3.2s steps(4) infinite",
       "accent-soft": "color-mix(in srgb,var(--accent) 11%,transparent)",
       "accent-line": "color-mix(in srgb,var(--accent) 42%,transparent)",
       "amber-soft": "color-mix(in srgb,var(--amber) 12%,transparent)",
@@ -181,7 +181,7 @@
         "dur-move": "340ms",
         "dur-arrive": "400ms",
         "arrive-y": "0px",
-        "live-anim": "pulse 1.6s ease-in-out infinite"
+        "live-anim": "pulse 1.6s steps(4) infinite"
       },
       "bancada": {
         "amb-hole": "none",
@@ -252,7 +252,7 @@
         "dur-move": "280ms",
         "dur-arrive": "360ms",
         "arrive-y": "4px",
-        "live-anim": "pulse 2s ease-in-out infinite"
+        "live-anim": "pulse 2s steps(4) infinite"
       }
     },
     "presets": {

@@ -157,6 +157,8 @@ accident. `tests/ui/grammar.check.ts` reads the real stylesheet and fails on a b
   Settings, the project's proof commands, the plan question, the rename of a row, the folder set name, a question's
   own answer). `.field.sm` is the 28 px one, `.field.hex` the colour code and `.field.search` the sidebar search, a
   box that holds an icon and an input. The composer and the edit box of a sent message sit inside their own bubbles.
+- **No `:has()` on the shell or the page:** once it has matched, each block of a streamed answer restyles the whole
+  sidebar. A state of the window is a class from `ui/App.tsx`, as `home-menu` is while a composer menu is open.
 - **Hover:** a row or a button changes its background or its colour on hover and never its brightness.
 - **Blur:** a panel that is at least 94 % opaque draws no backdrop blur; only the scrim has one.
 
@@ -196,8 +198,8 @@ app, or another process's window covers its whole monitor (a borderless game). F
   project session, never behind text the user reads. Every animation, including the composer's idle life, pauses while the
   window is hidden (`html.hidden-win` sets `animation-play-state: paused`); the effects also stop while another app has the
   focus (`html.away-win`), and they are gone with reduced or no motion.
-- Slow ambient loops step on a shared 1 s beat (`steps()`) instead of drawing 60 frames a second: idle CPU follows the
-  frames per second, not what changes in them.
+- Every endless animation, the working dots and ring included, steps (`steps()`) instead of drawing at the screen's full
+  rate: idle CPU follows the frames per second. A mark kept only for a screen reader stands still.
 - The Projects home is a place to work, like a terminal: it has no beam, dust or drifting light. Its loom runs slower
   and its flow line reads "Your goal". A look with no effect of its own gets a faint drifting light when the ambient
   switch is on.

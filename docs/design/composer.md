@@ -9,8 +9,8 @@ and Send stay together at the end of the last line. Send and Stop keep their acc
 a draft can still be queued beside Stop. An open conversation aligns the composer with the reading column and uses a
 reply placeholder. In a new Chat, the prompt is both the placeholder and the first idle hint. Quick suggestions sit
 immediately below the box.
-On the default Dark Room Chat home at normal contrast, model, access and slash menus dim the heading and, from
-900 px, the idle sidebar (78%, legible; boards 3-07 to 3-10 say 52%). Hover or focus restores it.
+On the default Dark Room Chat home at normal contrast, model, access and slash menus dim the heading, the recent
+list and, from 900 px, the idle sidebar (78%, legible; boards 3-07 to 3-10 say 52%). Hover or focus restores it.
 File attachments use pills; images retain their preview and removal controls.
 A microphone before Send dictates into the draft ([voice.md](voice.md)).
 Esc in the box stops the reply like the Stop button, once no list or panel is open to close.

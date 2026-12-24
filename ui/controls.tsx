@@ -201,7 +201,7 @@ export function Fold(props: { id: string; title: string; hint?: string; children
 
 /** A select whose open menu shows each choice with its own line. Focus stays on the button (a select-only combobox); the
  * arrows move, Enter or Space picks, and Esc closes the menu without leaving Settings. */
-export function PickMenu<T extends string>(props: { id: string; label: string; value: T; options: [T, string, string, string?][]; onPick: (v: T) => unknown; disabled?: boolean; compact?: boolean; face?: string; header?: JSX.Element; footer?: { text: string; action: string; onAction: () => void } }) {
+export function PickMenu<T extends string>(props: { id: string; label: string; value: T; options: [T, string, string, string?][]; onPick: (v: T) => unknown; onOpen?: (open: boolean) => void; disabled?: boolean; compact?: boolean; face?: string; header?: JSX.Element; footer?: { text: string; action: string; onAction: () => void } }) {
   const [chosen, save] = leading(() => props.value, (v) => props.onPick(v));
   const [open, setOpen] = createSignal(false);
   const [active, setActive] = createSignal(0);
@@ -237,6 +237,8 @@ export function PickMenu<T extends string>(props: { id: string; label: string; v
   };
   const move = (step: number) => setActive((i) => Math.min(props.options.length - 1, Math.max(0, i + step)));
   createEffect(() => { if (props.disabled) setOpen(false); });
+  createEffect(() => props.onOpen?.(open()));
+  onCleanup(() => props.onOpen?.(false));
   createEffect(() => {
     if (props.disabled || !owed) return;
     owed = false;

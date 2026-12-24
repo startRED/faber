@@ -38,6 +38,8 @@ interface Props {
   defaultMode?: PermissionMode;
   /** Changes that default, from the footer of the access menu ("Change default"). */
   onSettings?: () => void;
+  /** The model, access or `/` menu opened, or none of them is open any more. */
+  onMenu?: (open: boolean) => void;
   /** Why the chosen level does not run as named (Antigravity runs only Ask for everything and Full access). */
   accessNote?: string;
   busy: boolean;
@@ -190,7 +192,7 @@ export function StopAsk(props: { helpers: number; onStop: () => void; onKeep: ()
 /** The mode picker. In the composer (with `onSettings`) it is this conversation's access (board F08): four levels, a stored
  * Accept edits kept while chosen, Full access confirmed when turned on, and a footer naming the default for new
  * conversations. Elsewhere (the plan card) it lists the modes it is given. */
-export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: PermissionMode) => unknown; modes?: readonly PermissionMode[]; caption?: string; disabled?: boolean; onSettings?: () => void; defaultMode?: PermissionMode; note?: string }) {
+export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: PermissionMode) => unknown; modes?: readonly PermissionMode[]; caption?: string; disabled?: boolean; onSettings?: () => void; onOpen?: (open: boolean) => void; defaultMode?: PermissionMode; note?: string }) {
   const id = createUniqueId();
   const access = () => !props.caption && !!props.onSettings;
   const name = (m: PermissionMode) => t(access() ? `access.level.${m}` : `set.permissions.${m}`);
@@ -220,7 +222,7 @@ export function PermissionChip(props: { mode: PermissionMode; onMode: (mode: Per
       <Show when={props.caption}><span>{props.caption}</span></Show>
       <PickMenu id={id} label={props.caption ?? (access() ? t('access.title') : t('composer.mode'))} value={props.mode}
         options={choices().map((m): [PermissionMode, string, string, string?] => [m, name(m), line(m), access() && (m === 'auto' || m === 'dontAsk') ? t(`access.level.${m}.detail`) : undefined])}
-        onPick={pick} disabled={props.disabled || !!confirm()} compact
+        onPick={pick} onOpen={props.onOpen} disabled={props.disabled || !!confirm()} compact
         header={access() ? t('access.title') : undefined}
         footer={access() ? { text: t('access.default', { level: name(props.defaultMode ?? 'dontAsk') }), action: t('access.changeDefault'), onAction: props.onSettings! } : undefined} />
       <Show when={confirm()}>
@@ -494,6 +496,10 @@ export function Composer(props: Props) {
     setMentions([]);
   };
   onCleanup(closeMentions);
+  const [modelMenu, setModelMenu] = createSignal(false);
+  const [accessMenu, setAccessMenu] = createSignal(false);
+  createEffect(() => props.onMenu?.(modelMenu() || accessMenu() || (kind() === 'command' && mentions().length > 0)));
+  onCleanup(() => props.onMenu?.(false));
   const loadHistory = () => {
     if (history) return history;
     const focus = historyFocus;
@@ -1227,12 +1233,12 @@ export function Composer(props: Props) {
           if (e.currentTarget.files) void add(e.currentTarget.files);
           e.currentTarget.value = '';
         }} />
-        <ModelMenu options={props.options} choice={props.choice} conversation={props.modelContext} disabled={props.locked} onChoice={(choice) => {
+        <ModelMenu options={props.options} choice={props.choice} conversation={props.modelContext} disabled={props.locked} onOpen={setModelMenu} onChoice={(choice) => {
           props.onChoice(choice);
           warmed = false;
         }} />
         <Show when={props.mode && props.onMode}>
-          <PermissionChip mode={props.mode!} onMode={props.onMode!} onSettings={props.onSettings} defaultMode={props.defaultMode} note={props.accessNote} disabled={props.savingMode} />
+          <PermissionChip mode={props.mode!} onMode={props.onMode!} onSettings={props.onSettings} onOpen={setAccessMenu} defaultMode={props.defaultMode} note={props.accessNote} disabled={props.savingMode} />
           <Show when={props.always?.length && props.onForget}><AlwaysAllowed tools={props.always!} onForget={props.onForget!} /></Show>
           <Show when={props.savingMode}><span class="note" role="status">{t('feedback.saving')}</span></Show>
         </Show>
