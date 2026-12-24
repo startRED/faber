@@ -3420,7 +3420,10 @@ impl Core {
         let Some(cli) = self.opts.clis.get(&Vendor::Claude).cloned() else { return };
         // The answer belongs to the CLI as it is now: if it changes again before the read ends, the newer read decides.
         let stamp = cli.stamp();
-        self.claude_stamp = Some(stamp.clone());
+        // A process that only got ready before the CLI changed is still the old version, and has no work to lose.
+        if self.claude_stamp.replace(stamp.clone()).is_some_and(|read| read != stamp) {
+            self.live.values_mut().filter(|l| l.prepared && l.vendor.driver() == Vendor::Claude).for_each(|l| l.retiring = true);
+        }
         let (me, spawn, cwd) = (self.me.clone(), self.opts.spawn.clone(), self.opts.data_dir.clone());
         self.opts.runtime.spawn(async move {
             let Some((flags, fork)) = account::claude_launch_support(&cli, &spawn, &cwd, Duration::from_secs(20)).await else { return };
@@ -4545,8 +4548,14 @@ impl Core {
                 if let Some(sign) = offered {
                     self.count_look("offered", &sign, area);
                 }
-                if !ok && !by_person && vendor == Vendor::Codex && why == Some("reason.fail.overloaded") && self.retry_overload(conv) {
+                if !ok && !by_person && self.retry_overload(conv, why) {
                     return;
+                }
+                // An update leaves a running process on the old version: the next message starts the updated program.
+                if why == Some(crate::failure::Failure::CliTooOld.key())
+                    && let Some(l) = self.retire(conv)
+                {
+                    l.session.close();
                 }
                 if let Some(reply) = looked {
                     self.look_around(conv, &reply);
@@ -4561,8 +4570,7 @@ impl Core {
                     return;
                 }
                 if !ok && recovery::plan_limit(&reason) {
-                    self.ledger.of_mut(vendor).reach = Reach::Out(None);
-                    self.save_ledger(true);
+                    self.note_limit(vendor, &reason);
                     self.stop_helpers(conv, true);
                     if let Some(l) = self.retire(conv) {
                         l.session.close();
@@ -4646,7 +4654,7 @@ impl Core {
                     self.claude_fork = false;
                     self.probe_claude_flags();
                 }
-                let limited = fatal && !rejected && recovery::plan_limit(&message);
+                let limited = (fatal && !rejected && recovery::plan_limit(&message)).then(|| message.clone());
                 // Killed for not answering the person's own Stop: it stopped, as asked.
                 let ended = fatal && message == "error.cli.interruptTimeout";
                 let stopped = (rejected || ended || agy::interrupted(vendor, &message)) && self.convs.get(conv).is_some_and(|c| c.stopped);
@@ -4673,15 +4681,14 @@ impl Core {
                         self.emit_queue(conv);
                     }
                     let unattended = self.convs.get(conv).is_some_and(|c| c.keep_going.is_some());
-                    if self.transfers.get(conv).is_some_and(|t| t.moving) && !(unattended && limited) {
+                    if self.transfers.get(conv).is_some_and(|t| t.moving) && !(unattended && limited.is_some()) {
                         if let Some(reply) = turn_id {
                             self.move_failed(conv, &reply);
                         }
                         return;
                     }
-                    if limited {
-                        self.ledger.of_mut(vendor).reach = Reach::Out(None);
-                        self.save_ledger(true);
+                    if let Some(words) = limited {
+                        self.note_limit(vendor, &words);
                         if let Err(e) = self.recover(conv, false)
                             && let Some(reply) = turn_id
                         {

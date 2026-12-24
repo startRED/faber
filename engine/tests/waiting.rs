@@ -502,6 +502,56 @@ async fn reply(engine: &Engine, id: &str, status: Status) -> Message {
     .await;
     found.unwrap()
 }
+/// A Claude turn that ends at once as Claude Code reports a plan limit: the account's event, when it sends one, then the
+/// result whose words name the limit.
+fn cut_at(event: Option<serde_json::Value>, words: &str) -> Vec<support::Entry> {
+    let out = |msg| support::Entry { input: false, msg };
+    let mut entries = vec![
+        fixture("claude", "chat")[0].clone(),
+        out(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-opus-5-6"})),
+    ];
+    entries.extend(event.map(|info| out(json!({"type":"rate_limit_event","rate_limit_info":info}))));
+    entries.push(out(json!({"type":"result","subtype":"success","is_error":true,"terminal_reason":"completed","result":words,
+        "total_cost_usd":0.0,"usage":{}})));
+    entries
+}
+#[tokio::test]
+async fn a_session_limit_waits_for_the_reset_the_cli_gave() {
+    let dir = support::DataFolder::new();
+    let info = json!({"status":"rejected","rateLimitType":"five_hour","resetsAt":WHEN + 3600,"overageStatus":"rejected"});
+    let r = sources(&dir, &[Vendor::Claude], fake(cut_at(Some(info), "You've hit your session limit · resets 3:45pm")), fake(vec![]));
+    let id = r.engine.send(request(None, "auto")).unwrap();
+    support::until("the reply never waited", || {
+        r.engine.open(&id).is_some_and(|c| c.messages.last().is_some_and(|m| m.reason.as_deref() == Some("reason.waiting")))
+    })
+    .await;
+    let m = r.engine.open(&id).unwrap().messages.last().unwrap().clone();
+    assert_eq!((m.status, m.wait_until, m.error.as_deref()), (Some(Status::Streaming), Some((WHEN + 3600) as f64), None));
+    assert_eq!(r.engine.ledger().claude.reach, Reach::Out(Some((WHEN + 3600) as f64)), "the reset the CLI gave is kept");
+    r.engine.shutdown();
+}
+#[tokio::test]
+async fn a_limit_of_one_model_family_leaves_the_rest_of_the_account_open() {
+    // The CLI's own event names the family's window, or only its words name the family.
+    let event = json!({"status":"rejected","rateLimitType":"seven_day_opus","resetsAt":WHEN + 7200,"overageStatus":"rejected"});
+    for (info, resets) in [(Some(event), WHEN + 7200), (None, WHEN + 3600)] {
+        let dir = support::DataFolder::new();
+        let limited = fake(cut_at(info, "You've hit your Opus limit · resets 3:45pm"));
+        let verdict = r#"{"kind":"code","difficulty":"hard","check":"blind","confidence":0.95}"#;
+        let r = asking(&dir, &[Vendor::Claude], limited, fake(vec![]), verdict);
+        r.engine.send(request(None, "auto")).unwrap();
+        support::until("the turn never moved to another model", || r.claude.args.lock().unwrap().len() > 1).await;
+        let args = r.claude.args.lock().unwrap().clone();
+        let model = |n: usize| args[n][args[n].iter().position(|a| a == "--model").unwrap() + 1].clone();
+        assert!(model(0).contains("opus"), "the control: the work started on the family that ran out: {}", model(0));
+        assert!(!model(1).contains("opus"), "the same family again: {}", model(1));
+        let ledger = r.engine.ledger().claude;
+        assert_eq!(ledger.reach, Reach::Clear, "the account itself still answers");
+        let family = &ledger.readings["seven_day_opus"];
+        assert_eq!((family.used, family.resets_at), (1.0, resets as f64));
+        r.engine.shutdown();
+    }
+}
 #[tokio::test]
 async fn a_message_for_a_vendor_that_resets_soon_waits_and_sends_itself() {
     let dir = support::DataFolder::new();
