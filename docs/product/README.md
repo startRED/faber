@@ -3,9 +3,11 @@
 What Faber is, its principles and goals, and the order of work. Each part of the plan has its own page in this folder;
 [docs/README.md](../README.md) says which page answers what.
 
-Status: Phase 1 (the new base) is in progress. The base app already works: the engine, the Tauri shell, Chat, Projects,
-Auto, the [command line](cli.md), five languages and the updater. What these pages describe beyond that base is still to
-be built, in the order of [Phases](#phases).
+Status: Faber 2.0, the first beta, came out on 2026-12-23. It has the engine, the Tauri shell, Chat, Projects with the
+lead agent, Auto, the [command line](cli.md), five languages and the updater, and the first pieces of later phases:
+dictation, models on the person's own PC and, on Windows, computer control. The README's
+[table](../../README.md#what-20-has-and-what-is-missing) says what is missing. What these pages describe beyond 2.0 is
+still to be built, in the order of [Phases](#phases).
 
 ## What Faber is
 
@@ -97,11 +99,11 @@ each version, the benchmark measures it, and the version ships only with the mai
 | 2 | Full Chat | the benchmark, visual answers, asking Faber about Faber (built, a file of Faber's own every session can read), search, moving a chat to a project, Auto learning from approvals (built) and reporting failed writes of conversation and project files (built) |
 | 3 | Projects with the lead agent | the lead agent, toolbox, 15 powers, modes, guardrails and big-work rules, the rules for running many workers, the progress view, watching the agent work (living sentences, side chat, Faber's browser and app pane), the decision list, the catalog, learning and the `.faber/` folder, and rules 4 and 7 | |
 | 4 | Excellent software | generalize the self-development workflow; risk-sized independent plan review and delivery-to-plan checks, starting with a measured Faber pilot ([implementation proposal](../history/superpowers/specs/2026-10-26-independent-plan-review.md)); nightly CLI version tests and the live manifest, shared project MCP infrastructure, and qualified department writers |
-| 5 | First public version | |
+| 5 | First public version | 1.0 on 2026-11-21; 2.0, the first beta with the new design, on 2026-12-23 |
 | 6 | Image and design | creative drafts, blind judging and comparison views |
 | 7 | Phone and routines | the phone as a remote control, messaging channels and routines |
 | 8 | Video | |
-| 9 | PC apps | |
+| 9 | PC apps | begun in 2.0: the AI uses other Windows apps once the person turns it on ([computer control](../design/computer-control.md)) |
 | 10 | Mods and reverse engineering | |
 
 Not planned yet: community themes listed in the catalog, code signing and the Microsoft Store, and animations for the

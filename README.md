@@ -9,12 +9,12 @@
 
 Faber is a free, lightweight desktop app that runs Claude Code, Codex and Antigravity on the plans you already pay
 for.<br />You say what you want and judge the result. Faber does the expert's part: it picks the model, plans the job,
-puts a small team on it, checks that "done" is true and asks another AI to review.
+puts a small team on it, checks that "done" is true and has other AIs review the risky parts.
 
-**[Download today's build](#install)** · [What works today](#what-works-today-and-what-is-being-built) ·
+**[Download Faber 2.0](#install)** · [What 2.0 has](#what-20-has-and-what-is-missing) ·
 [Discord](https://discord.gg/BqAefcJFkf) · [Roadmap](docs/product/README.md)
 
-[![Status: Faber 2.0 in progress](https://img.shields.io/badge/status-Faber%202.0%20in%20progress-e8a33d?style=flat-square&labelColor=141a11)](#what-works-today-and-what-is-being-built)
+[![Status: Faber 2.0, beta](https://img.shields.io/badge/status-Faber%202.0%20beta-e8a33d?style=flat-square&labelColor=141a11)](#what-20-has-and-what-is-missing)
 [![Latest release](https://img.shields.io/github/v/release/startRED/faber?style=flat-square&color=d6dc48&labelColor=141a11)](https://github.com/startRED/faber/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/startRED/faber/ci.yml?branch=main&style=flat-square&label=CI&labelColor=141a11)](https://github.com/startRED/faber/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-f3f0e8?style=flat-square&labelColor=141a11)](LICENSE)
@@ -22,16 +22,20 @@ puts a small team on it, checks that "done" is true and asks another AI to revie
 </div>
 
 > [!IMPORTANT]
-> **Work in progress: Faber 2.0 is being built in the open.** The pictures on this page are its new design, drawn
-> before the code. The stable download still has the older look and already does most of what you see here. The new
-> parts reach the preview builds first, and [one table](#what-works-today-and-what-is-being-built) says where each
-> one stands. Things will break. When they do, [tell us on Discord](https://discord.gg/BqAefcJFkf) or send a
+> **Faber 2.0 is out, and it is the first real beta.** One person builds it, so things will break. When they do,
+> [tell us on Discord](https://discord.gg/BqAefcJFkf) or send a
 > [one-minute bug report](https://github.com/startRED/faber/issues/new?template=bug_report.yml).
+> [One table](#what-20-has-and-what-is-missing) says what 2.0 has and what is missing.
+>
+> <!-- older versions -->
+> **Coming from an older version?** Version 1.0.3 on Windows cannot update itself, even when it says "Update ready,
+> restart", and neither can any 1.0 on a Mac or Linux. Quit Faber from its icon by the clock, download the file
+> [below](#install) and install it over the one you have. Your conversations and settings stay.
 
-<img src="docs/media/v2/request-map.png" alt="The Faber 2.0 design: a project conversation where one big request, an online shop for a bakery, is split into parts. A bar reads 9 of 15 parts of the request working. The cart is open: adding and removing items works, with a link to see the proof; the total with the delivery fee failed and Faber is fixing it; saving the cart has not started." width="100%" />
+<img src="docs/media/app/request-map.png" alt="Faber with one big request, an online shop for a bakery, split into parts: 9 of 15 working, 1 being redone, 3 being done now, 2 missing. The cart is open: adding and removing items works, with a link to its proof; the total with the delivery fee is being redone, with the reason it came back; saving the cart is missing." width="100%" />
 
-<p align="center"><sub>The Faber 2.0 design, with a made-up bakery project. One request, fifteen parts, nine already
-working and one being fixed while you watch.</sub></p>
+<p align="center"><sub>A made-up bakery project: one request, fifteen parts, nine already working and one being redone while
+you watch. The screenshots on this page are the app itself; the project and the AIs' answers are examples.</sub></p>
 
 ## Why Faber exists
 
@@ -46,43 +50,39 @@ and nothing about your use is reported to us. You sign in to each tool the way i
 reads those sign-in files.
 
 It is built to stay light: a Rust engine and a native window instead of a bundled browser, so it opens fast and
-stays out of the way while the AI tools do the heavy work. One person builds it, with AI agents doing most of the
-typing, and Faber is the tool used to build Faber.
+stays out of the way while the AI tools do the heavy work. AI agents do most of the typing, and Faber is the tool
+used to build Faber.
 
 ## One request, start to finish
 
-The pictures below follow a single request through the 2.0 design. Most of what they show already runs in the
-stable build, with the older look.
-
 ### You say what you want, and Faber picks the model
 
-<img src="docs/media/v2/auto.png" alt="The Faber 2.0 chat home asks: What shall we build today? A request is typed, and Auto's panel is open under it: for this request Sonnet 5.5 at medium effort, because the change is small and Claude has 62% of its quota free. A switch sets Auto's priority to save quota, balance or quality, and a note says Auto uses Codex if Claude's quota runs out." width="100%" />
-
 Chat is for asking, writing and thinking something through. Projects is where the AI works in a folder on your
-computer. Either way you type the request, paste a screenshot or point at a file, and the sidebar counts what is
-running and what is waiting for you.
+computer. Either way you type the request or say it out loud, paste a screenshot or point at a file, and the sidebar
+counts what is running and what is waiting for you.
 
 Auto chooses the model for each conversation and the effort for each message, from the quota you have left, and
-tells you which one and why. On Claude and ChatGPT plans it spends about a seventh of the weekly quota a day, so the
-week does not end on Wednesday. If one plan runs out, the conversation moves to another tool you have connected and
-goes on there. Paid credit is never spent without two clicks from you.
+tells you which one and why. On Claude and ChatGPT plans it aims at a seventh of the weekly quota a day, and what is
+left over carries on. If one plan runs out, the conversation goes on in another tool you have connected. Paid credit
+is never spent without two clicks from you.
 
 ### Big work gets a plan you can read
 
-<img src="docs/media/v2/plan.png" alt="A plan in the Faber 2.0 design, shown before anything runs: Google sign-in in four steps, each with the file it touches, a note that the real test needs your Google Client ID, and two buttons, Ask for changes and Approve and run." width="100%" />
+<img src="docs/media/app/plan.png" alt="A plan in Faber, shown before anything changes: Send the receipt by email, in four steps, each with the file it touches, and a note that the test with a real email needs an account from you. Three buttons: Keep planning, Edit plan, and Approve and run." width="100%" />
 
-A big request becomes a plan first, then a map of parts (the picture at the top of this page). Each part turns
-from "being done" to "working" as you watch, and opening one shows what was run to prove it. Today the approval
-step shows in Plan mode; in 2.0 it comes before any big job.
+A big request becomes a map of parts (the picture at the top of this page). Each part turns from "being done" to
+"working" as you watch, and opening one shows what was run to prove it. To see the plan before anything changes, set
+the conversation to **Read and plan only**: you can edit the plan, and the work starts when you approve it. Faber does
+not stop for that by itself before a big job yet.
 
 ### A small team does the work
 
-<img src="docs/media/v2/team.png" alt="A team in the Faber 2.0 design: 9 of 15 parts working and three parts with the team. Codex builds the test card payment, a Claude model waits in the queue to send the email receipt once payment is done, and another Claude model tests the holiday calendar. Each row shows its model and since when it runs." width="100%" />
+<img src="docs/media/app/team.png" alt="A team at work in Faber. The lead, Opus 5.6, handed out three pieces: GPT-6.1 Sol builds the card payment, and two Sonnet 5.6 helpers build the holiday calendar and the menu search. One asked the lead a question and got its answer. Beside the conversation, what the payment helper was asked and the steps it ran." width="100%" />
 
 The lead keeps your conversation. Up to three helpers at a time take the pieces, 30 minutes each, and with Claude
 Code and Codex both connected they work on the same team. A helper starts from a short brief of its own, never from
-your whole chat, and answers in a short report, so no agent drags the whole history around. Antigravity reads and
-reviews for the team; it does not build pieces yet.
+your whole chat, and answers in a short report, so no agent drags the whole history around. Antigravity reads,
+advises and reviews for the team; it does not build pieces yet.
 
 ### "Done" has to be proven
 
@@ -93,95 +93,92 @@ worker, and a rule for when to stop. In Projects, Faber runs that loop for you, 
 flowchart LR
   ask([Your request]) --> build[The AI builds]
   build --> proof{"Is 'done' proven<br/>by what really ran?"}
-  proof -- "no: sent back, up to twice" --> build
-  proof -- yes --> review["Two reviewers that did not<br/>write it score it out of 25"]
+  proof -- "no: sent back, up to three times" --> build
+  proof -- yes --> review["Up to two reviewers that did<br/>not write it score it out of 25"]
   review -- "a problem, with evidence" --> build
   review -- "21 of 25, or three rounds" --> done(["Delivered: what was and<br/>was not confirmed, in plain words"])
 ```
 
-A switched-off test, a placeholder or a file changed outside the plan is flagged. An unproven "done" ends as "Done,
-but not confirmed", never as done. A loop that goes nowhere gets caught too: the same check failing three times, or
-ten quiet minutes, and Faber says so with Stop beside it.
+A switched-off test, a placeholder or a file changed outside the plan is flagged. An unproven "done" ends as "Needs
+you", with the reason, never as done. A loop that goes nowhere gets caught too: the same check failing three times,
+or ten quiet minutes, and Faber says so with Stop beside it.
 
-<img src="docs/media/v2/review.png" alt="A review in the Faber 2.0 design: 3 problems found by 2 AIs that did not write the code, over 2 rounds. The two problems both reviewers saw are fixed. The third, seen by one reviewer and confirmed by Faber, waits for the person with two buttons: Fix now and Put off the fix." width="100%" />
+<img src="docs/media/app/review.png" alt="A review in Faber. In the first round two reviewers, one from Codex and one from Claude, scored the work 19 of 25 and confirmed two problems, each with its evidence: clicking Pay twice charges the card twice, and a pickup time that has passed can still be ordered. After the fixes, the second round scored 24 of 25." width="100%" />
 
-With a second maker's tool connected, the first reviewer comes from that other maker. Two labs' models tend to miss
-different things, which is what a second opinion is for. A problem goes back to the builder only with evidence, and
-one that a single reviewer raised waits for your call.
+The review grows with the risk: none for small safe work, one reviewer for medium work, two for risky work. With a
+second maker's tool connected, the first one comes from that maker, because two labs' models tend to miss different
+things. A problem goes back to the builder only with evidence, and one that a single reviewer raised is checked
+against the code first.
 
 ### It closes the job and keeps the lesson
 
-<img src="docs/media/v2/closing.png" alt="The end of a big job in the Faber 2.0 design: 14 of 15 parts working, what was confirmed in plain sentences, one item put off as the person chose, and the totals: 23 files, 19 checks passed, 2 h 57 min. Below, the memory for this project: one lesson kept, with Undo, and one suggested, with Keep and No." width="100%" />
+<img src="docs/media/app/closing.png" alt="The end of a big job in Faber: 14 of 15 parts work, three things confirmed in the open page, and one not done, the receipt by email, with the reason. Below, the score of the review and a lesson from this task, Turn a button off while its payment runs, with two buttons: Yes, from now on, and No thanks." width="100%" />
 
 The closing says in plain words what was confirmed and what was not. When the work ended proven, Faber writes down
-what it learned for this project, and you can undo any lesson. The notes are plain files in your project's `.faber/`
-folder, readable by you and by any AI.
+what it learned for this project, and you can undo any lesson. Lessons and project notes are plain files in your
+project's folder, readable by you and by any AI.
 
 ## The tools around the conversation
 
-Faber 2.0 puts the rest of the work in one panel beside the conversation, so you stop jumping between windows.
+The rest of the work sits in one panel beside the conversation, so you stop jumping between windows.
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/media/v2/commit.png" alt="The Changes tab in the Faber 2.0 design: five changed files with checkboxes, the added and removed lines of one file, a commit message written by the AI, and two buttons: Save local commit and Review the push to GitHub." />
-      <p><b>Changes and commit.</b> Every file and line that changed, and a way back to before any message of yours
-      for 30 days. In 2.0 you also save and publish from here.</p>
+      <img src="docs/media/app/commit.png" alt="The Changes tab in Faber: five changed files with checkboxes, the added and removed lines of one file, a commit message written by the AI, and two buttons: Save local commit and Review the send to GitHub." />
+      <p><b>Changes and commit.</b> Every file and line that changed, with a way back for 30 days. Save a local
+      commit, or have the AI prepare the send to GitHub: it shows what will be published and waits for your OK.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/media/v2/pull-request.png" alt="The PR tab in the Faber 2.0 design: pull request 412, Google sign-in, with three checks. One failed and has a Prepare a fix button on its row; build and test passed. Below are a reviewer's comment, the description, and a Merge into main button locked until the failed check is fixed." />
-      <p><b>Pull requests.</b> Faber follows the pull requests the AI opens and wakes the conversation when a
-      check fails. In 2.0 the checks and comments get their own tab, with the fix one click away.</p>
+      <img src="docs/media/app/pull-request.png" alt="The PR tab in Faber: a pull request with three checks, one failed, with a Prepare a fix button, and two passed. Below, a reviewer's comment, the description, and a Merge into main button that stays off until the failed check is fixed." />
+      <p><b>Pull requests.</b> Faber follows the ones the AI opens and wakes the conversation when a check fails.
+      Checks and comments have their own tab: one click prepares the fix, and the merge stays locked until all pass.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/media/v2/browser.png" alt="The Browser tab in the Faber 2.0 design: the bakery's sign-in page beside the conversation. The Continue with Google button is picked and attached to the message This button does nothing, and the developer tools below show two console errors, also attached." />
-      <p><b>Browser.</b> The AI opens your app, reads it, clicks through it and takes before and after pictures
-      (Windows today). In 2.0 you point at the thing that looks wrong and say what you want.</p>
+      <p><b>Browser</b> (Windows only). The AI opens your app, reads it, clicks through it and takes before and
+      after pictures. You point at the thing that looks wrong and say what you want, or hand it the page's errors.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/media/v2/terminal.png" alt="The Terminal tab in the Faber 2.0 design: the list of runs, with the dev server running and the tests passed, and the server's output, where one line is marked as the error and a later line as fixed. A button opens an interactive terminal." />
-      <p><b>Terminal.</b> What the AI ran and what came back, in the same window. New in 2.0, along with
-      speaking a request instead of typing it.</p>
+      <p><b>Terminal.</b> What the AI ran and what came back, and a terminal of your own beside it.</p>
     </td>
   </tr>
 </table>
 
 Six looks, your own accent and fonts, and five languages: English, Brazilian Portuguese, Spanish, French and German.
 
-## What works today, and what is being built
+## What 2.0 has, and what is missing
 
-Stable is [the latest version](https://github.com/startRED/faber/releases/latest). Preview builds come out most
-days, and a stable one follows about each week.
+<a name="what-works-today-and-what-is-being-built"></a>New parts reach the preview builds first, up to one a day, and
+[the stable version](https://github.com/startRED/faber/releases/latest) about each week.
 
-| On this page | Where it stands |
+| On this page | In 2.0 |
 | :--- | :--- |
-| Claude Code, Codex and Antigravity in one app, on your own plans | In the stable build |
-| Auto picks the model and the effort and says why; the weekly quota is paced | In the stable build |
-| The request map, with proof for each part | In the stable build |
-| A team of helpers from two makers | In the stable build |
-| "Done" checked against what ran; review by two AIs out of 25 | In the stable build |
-| Changed files and lines; back to before any message for 30 days | In the stable build |
-| Pull requests followed; a failed check wakes the conversation | In the stable build, through your GitHub CLI |
-| Faber's own browser; before and after pictures | In the stable build, Windows only |
-| Lessons per project, with undo | In the preview build |
-| The new look: sidebar, conversation, composer, settings, command palette | In the code; reaches the next preview build |
-| A plan you approve before it runs | Partly: today only in Plan mode |
-| Commit and publish from the app | Being built |
-| The pull request tab and the terminal tab | Being built |
-| Developer tools and pointing at an element in the browser | Being built |
-| Voice | Being built |
-| A first run that asks one question; four clear access levels; Auto's priority switch | Being built |
-| Scheduled agents, workflows with approval steps, a usage ledger | Planned after 2.0, [designed in the open](docs/product/orchestration.md) |
+| Claude Code, Codex and Antigravity in one app, on your own plans | Yes |
+| Auto picks the model and the effort and says why; the weekly quota is paced | Yes |
+| The request map, with proof for each part; a team of helpers from two makers | Yes, in Projects |
+| "Done" checked against what ran; a review sized by the risk; lessons with undo | Yes, in Projects |
+| A first run that asks one question; four access levels for each conversation | Yes; Antigravity has two of the four |
+| A plan you edit and approve before anything changes | In **Read and plan only**, with Claude Code and Codex |
+| Changed files and lines; a local commit; back to before any message for 30 days | Yes |
+| Sending to GitHub; a tab with the pull request's checks and comments | Yes, through your GitHub CLI |
+| A terminal tab; dictation that never leaves your computer | Yes; dictation is tested on Windows only |
+| Faber's own browser; before and after pictures; pointing at an element; page errors | Yes, Windows only |
+| Local models, found on your computer or downloaded in the app | Yes, [with limits](#faq) |
+| Your own tool servers, and their apps inside a reply | Yes, in Projects with Full access |
+| The AI using your other Windows apps | Yes, off until you turn it on; not with Codex |
+| A plan to approve before every big job; full developer tools in the browser | Not yet |
+| Auto's priority switch: save quota, balance or quality | Not yet, [open to build](https://github.com/startRED/faber/issues/747) |
+| Scheduled agents, workflows with approval steps, a usage page | Not yet, [designed in the open](docs/product/orchestration.md) |
 
-Not in Faber today and not part of 2.0: a phone app, image creation, Copilot, Cursor, local models and API keys
-(that last one on purpose). The full list is in [parity](docs/product/parity.md), and every limit and number on this page is explained
-in [Why Faber, in depth](docs/product/why-faber.md).
+Not in Faber: a phone app, image creation of its own, a spoken conversation, Copilot, Cursor and API keys (that last
+one on purpose). The full list is in [parity](docs/product/parity.md); how each promise works and where it stops is in
+[Why Faber, in depth](docs/product/why-faber.md).
 
 ## The honest numbers
 
-Measured on Faber itself; the method and date of each are in
+Measured on Faber itself, before 2.0; the method and date of each are in
 [the numbers](docs/product/why-faber.md#the-numbers-including-the-ones-we-lose).
 
 | What | Result |
@@ -198,12 +195,12 @@ Faber's goal is the same work for 70% of the plain tools' cost, and it is not th
 for you, in plain words.
 
 **Pick [T3 Code](https://github.com/pingdotgg/t3code)** if you are at home with git and want the most reach: many
-coding agents (Cursor, OpenCode and more), agents in parallel copies or on other machines, a phone app and scheduled
-tasks. It is the bigger project, with far more users. Both run on the same plans, so you can use both.
+coding agents (OpenCode, Grok Build and more), agents in parallel copies or on other machines, a phone app and
+scheduled tasks. It is the bigger project, with far more users. Both run on the same plans, so you can use both.
 
-**Pick something else** for any provider or local models with API keys ([OpenCode](https://opencode.ai)), many
-parallel agents on a Mac ([Conductor](https://www.conductor.build)), or cloud sessions and control of your other
-apps (each maker's own app). As of November 2026, from each project's own pages.
+**Pick something else** for any provider with API keys ([OpenCode](https://opencode.ai)), many parallel agents on a Mac
+([Conductor](https://www.conductor.build)), or cloud sessions (each maker's own app). As of December 2026, from each
+project's own pages.
 
 ## Install
 
@@ -214,22 +211,24 @@ other files: they serve updates and download checks.
 | Computer | File |
 | :--- | :--- |
 | Windows | `Faber_<version>_x64-setup.exe` |
-| Mac with Apple silicon (Apple menu > About This Mac says "Chip") | `Faber-<version>-arm64.dmg` |
-| Mac with an Intel processor (About This Mac says "Processor") | `Faber-<version>.dmg` |
-| Linux | `Faber_<version>_x86_64.AppImage`, or `Faber_<version>_amd64.deb` on Debian and Ubuntu |
+| Mac with Apple silicon (Apple menu > About This Mac says "Chip") | `Faber_<version>_aarch64.dmg` |
+| Mac with an Intel processor (About This Mac says "Processor") | `Faber_<version>_x64.dmg` |
+| Linux | `Faber_<version>_amd64.AppImage`, or `Faber_<version>_amd64.deb` on Debian and Ubuntu |
 
 - **Windows:** run the `.exe`. Faber is not code-signed yet, so Windows may say "Windows protected your PC": click
   **More info**, then **Run anyway**.
 - **Mac:** open the `.dmg` and drag Faber into **Applications**. Faber is not notarized by Apple yet: if the Mac says
   it cannot check the app, open **System Settings > Privacy & Security**, click **Open Anyway** next to Faber, and
-  open it again.
-- **Linux:** mark the `.AppImage` as executable and open it, or install the `.deb`.
+  open it again. A release can come out without the Mac files: take
+  [the newest one](https://github.com/startRED/faber/releases) that has them.
+- **Linux:** Ubuntu 22.04, Debian 12 or anything newer. Mark the `.AppImage` as executable and open it, or install
+  the `.deb`.
 - **First start:** connect one of your plans: Claude Pro or Max for Claude Code, ChatGPT Plus or Pro for Codex, or
   Google AI Pro or Ultra for Antigravity (its free plan works too, with a smaller weekly limit). If a tool is
   missing, **Install** downloads the official program and checks it is the original; **Sign in** opens that tool's
-  own sign-in. Faber updates itself after that.
+  own sign-in. Faber updates itself after that; the `.deb` does not yet, so download the new one by hand.
 
-Windows is the best tested system and the only one tried on a clean install; macOS and Linux have seen less use.
+Windows is the best tested system. The macOS and Linux files open on clean machines, but have seen less use.
 Keep a backup of your projects (git, or a copy). Every release carries build provenance:
 `gh attestation verify <file> --repo startRED/faber`.
 
@@ -239,23 +238,22 @@ Keep a backup of your projects (git, or a copy). Every release carries build pro
 the plans you already have.
 
 **Does Faber see my login or send my data anywhere?** Your conversations and projects are files on your computer.
-Your requests go to the AI tools you connect, so they can answer, and nowhere else. You sign in through each tool's
-own sign-in, Faber reads none of their sign-in files, and it has no telemetry.
+Your requests go to the AI tools and servers you connect, so they can answer, and nowhere else. You sign in through
+each tool's own sign-in, Faber reads none of their sign-in files, and it has no telemetry.
 
-**Is it safe to let the AI change my files?** You choose. A new install starts in Full access, which does not ask
-before each change; Ask shows every change for you to allow or deny. In a Git repository each project conversation
-works on its own branch by default, Faber never merges by itself, and you can go back to before any message of
-yours. In Faber's browser the AI can read, click and type, but sign-ins, captchas and payments stay your turn.
+**Is it safe to let the AI change my files?** You choose, for each conversation. A new install starts in Full access,
+which does not ask before each change; **Ask for everything** waits for your OK each time, and **Read and plan only**
+changes nothing. In a Git repository each project conversation works on its own branch by default, Faber never merges
+by itself, and you can go back to before any message of yours. In Faber's browser, sign-ins, captchas and payments
+stay your turn.
 
-**Can I see the app as it runs today?** Yes: [a 30-second tour](docs/media/faber-demo.gif) made from real
-screenshots, and the [project](docs/media/hero.png), [team](docs/media/team.png), [review](docs/media/review.png)
-and [changes](docs/media/changes.png) screens, all from before the redesign.
+**Can I use a model on my own computer?** Yes, if the computer can hold it. Faber finds the files you have or
+downloads one, and runs it through the Claude Code program, with no Claude plan. It works only when you pick it,
+cannot see pictures or search the web, and is slow on most home computers. Faber installs the engine on Windows; on
+other systems you choose it yourself.
 
-**Do I have to wait for 2.0?** No. The stable build does most of what this page describes, with the older look, and
-it updates itself as the new parts arrive.
-
-**When is 2.0 done?** There is no date. It ships in pieces through the preview builds, and
-[the table above](#what-works-today-and-what-is-being-built) changes as each piece arrives.
+**Can I see the real app?** Yes: every screenshot on this page is the app itself. There is also
+[a 30-second tour](docs/media/faber-demo.gif), from before the redesign.
 
 ## Help Faber grow
 
@@ -264,7 +262,7 @@ Faber is early, so each person who shows up now changes what gets built next.
 - Star the repository if you want to see where this goes. It is how other people find a project this small.
 - When Faber breaks, freezes, loses something or does what you did not ask,
   [open a bug report](https://github.com/startRED/faber/issues/new?template=bug_report.yml). It takes a minute.
-- [Join the Discord](https://discord.gg/BqAefcJFkf) to see 2.0 screens before they ship and ask for help, or say
+- [Join the Discord](https://discord.gg/BqAefcJFkf) to see new screens before they ship and ask for help, or say
   what you expected in [Discussions](https://github.com/startRED/faber/discussions).
 - Try Faber on a Mac or Linux, or correct your own language in the app: both are in
   [help wanted](https://github.com/startRED/faber/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
@@ -279,7 +277,7 @@ privately as described in [SECURITY.md](SECURITY.md).
 | Question | Answer |
 | :--- | :--- |
 | What it is | A desktop app (Rust engine, SolidJS screen, Tauri 2 shell) that drives the official Claude Code, Codex and Antigravity command-line tools, unmodified, never through a shell, on the user's own subscriptions |
-| What it is not | An API client, a model host or a fork of those tools. It holds no API key and reads none of their sign-in files |
+| What it is not | An API client or a fork of those tools. It holds no API key, reads none of their sign-in files and ships no model |
 | Harness rules | A rule like "never touch this folder" denies Claude Code's file edits there in every mode, and Codex keeps it read-only in its guarded modes. Not yet on Codex in Full access, on Antigravity, or on commands the AI runs |
 | Long runs | Keep going stops by itself after 200 working turns or six failures in a row. A standing goal tied to one of your checks opens at most two fixes a day, and none once the day's cost reaches US$2 at API prices |
 | Where data lives | JSON files on the user's computer; project memory in the project's `.faber/` folder |

@@ -22,10 +22,10 @@ costs no model call.
   files changed outside the plan. An unproven or failing "done" is sent back up to three times with the failing command,
   exit code and error output; if checks still fail, Faber stops the task as "Needs you" (never "Done"). In Full access,
   Faber runs the project's checks itself at the "done" boundary if `verify` has not passed since the last edit.
-- **Review by reviewers that did not write the code.** Two fresh sessions; the first is the other maker's AI when
-  Claude Code and Codex are both connected and it has quota left. They score the change out of 25 on five plain
-  lines. A problem goes back to be fixed only with evidence and, when both reviewers answered, only if both found it.
-  It stops at 21 of 25 or three rounds.
+- **Review by reviewers that did not write the code**, sized by the risk: none on small safe work, one fresh session on
+  medium work, two on risky work. The first is the other maker's AI when Claude Code and Codex are both connected and it
+  has quota left. They score the change out of 25 on five plain lines. A problem goes back only with evidence, and the AI
+  that builds judges one that a single reviewer saw against the code. It stops at 21 of 25 or three rounds.
 - **A loop gets noticed.** The same step six times, the same check failing three times, or ten quiet minutes (thirty
   while a command runs), and Faber says so, with Stop beside it. It stops a reply by itself only after 15 silent
   minutes.
@@ -48,17 +48,17 @@ costs no model call.
 
 <img src="../media/changes.png" alt="The Changes pane beside a project conversation: five changed files, one of them open with the lines added and removed" width="100%" />
 
-- **Faber's own browser**, on Windows today. A pane with tabs beside the conversation. In Projects with Full access
-  (the default) the AI can read, click and type in it; sign-ins, captchas and payments stay "Your turn".
+- **Faber's own browser**, on Windows today. In Projects with Full access (the default) the AI can read, click and type
+  in it; sign-ins, captchas and payments stay "Your turn". You can point at what looks wrong or send it the page's errors.
 - **Before and after pictures.** On Windows, Faber keeps each known local page of your app before and after a finished
   project answer, up to three pages, and the AI shows them when the change is worth seeing.
-- **What changed, listed.** Changed files under each answer, a Changes pane in Projects that shows the exact lines,
-  and a work log in plain words, with the AI asked to answer without commit hashes or jargon.
+- **What changed, listed.** Changed files under each answer, a Changes tab in Projects with the exact lines, a local
+  commit and the send to GitHub, and a work log in plain words, with the AI asked to answer without jargon.
 - **Go back.** Return to before a message of yours with its saved files restored (kept 30 days, up to 1 GB), and Redo
   while it lasts.
 
 <details>
-<summary>More: Run my app, answers you can use, permission modes</summary>
+<summary>More: Run my app, answers you can use, access levels</summary>
 
 <br />
 
@@ -68,8 +68,8 @@ costs no model call.
   and SVG previews with versions, and Mermaid diagrams when web access is on (not yet on Linux).
 - **Stay in the conversation while it works.** Queue up to ten messages and edit them. With Claude Code or Codex,
   steer the work at its next step or ask a quick side question.
-- **Five permission modes.** A new install does not ask before each change (Full access). Pick Ask, Accept edits,
-  Plan or Auto whenever you want a tighter hand (Antigravity: Ask or Full access only).
+- **Four access levels, for each conversation.** A new install does not ask before each change (Full access). Pick Edits
+  on its own, Ask for everything or Read and plan only for a tighter hand (Antigravity: Ask for everything or Full access).
 
 </details>
 
@@ -85,8 +85,8 @@ costs no model call.
   conversation (the prompt cache), and changing the model throws that discount away. So Auto keeps a conversation on
   one model unless you change it or quota runs out. Changing the effort keeps the discount, and a tool Faber closed
   after two idle minutes costs nothing to resume within the hour: both measured on the real tools.
-- **Pacing.** For Claude and ChatGPT, Auto keeps you under about a seventh of your weekly quota per day, hands work
-  to the other tool when one runs low, and never goes below what the task needs without telling you.
+- **Pacing.** For Claude and ChatGPT, each day adds a seventh of your weekly quota and unused days carry over. Auto hands
+  work to the other tool when one runs low, and never goes below what the task needs without telling you.
 - **Out of quota is not the end.** With a second tool connected, the conversation goes on there, from the earlier
   messages or a summary of them. Faber never chooses paid credit for you: that takes two clicks, for one message.
 
@@ -178,8 +178,8 @@ conversation. [How teams work](../design/helper-team.md).
 
 ## 6. Light on your computer, and yours
 
-- **About 110 MB with no AI tool running**, and Faber's own end-to-end test fails any build above 400 MB. A waiting
-  AI tool is closed after two idle minutes and resumed on your next message.
+- **Light, with no fixed number promised.** A Rust engine in a native window, with no browser bundled. A waiting AI tool
+  is closed after two idle minutes and resumed on your next message.
 - **Your login stays yours.** You sign in through each tool's own sign-in. Faber reads none of the tools' credential
   files; it only asks each tool whether you are signed in. Installing a tool from inside Faber downloads the official
   program and checks it against the maker's own checksum.
@@ -217,7 +217,7 @@ tool used on its own, without Faber. Where a goal is not met yet, the table says
 
 | What | Result | Read more |
 | :--- | :--- | :--- |
-| Memory with no AI tool running | 107 and 114 MB in CI (November 2026); the test fails above 400 MB | [release checklist](../dev/release-1.0.md#numbers) |
+| Memory with no AI tool running | The end-to-end test fails any build above 400 MB | [architecture](./architecture.md#architecture) |
 | Auto picking the right model | 81 of 88 picks right in October 2026, on 22 requests with the real router; half the routes under 2.8 s. The table has changed since | [models](./models.md) |
 | Prompt cache across a change of effort, Claude Code | The whole earlier conversation still read from the cache (10,876 tokens read both times); Codex showed no loss beyond its usual variance | [cache and router](./cache-router.md) |
 | Rereading a page in Faber's browser | 67 tokens, against 899 and 2,254 for the whole page again; the first read is larger | [benchmark](../dev/benchmark.md#browser-reads) |

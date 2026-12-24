@@ -44,7 +44,7 @@ Size: S small, M medium, L large. Wave: 1 next, 2 after, 3 later or with its pha
 | # | Gap | Who has it | Faber today | Way | Size | Wave |
 |---|---|---|---|---|---|---|
 | C1 | What fills the context, and "compact now" from the meter (`/context`, `/compact`) | Claude Code, Codex, Claude app | Done: the meter opens what fills the context (Claude Code's parts) and "Compact now" for both CLIs; the `/` entries stay | Extends Context meter | S | 2 |
-| C3 | Usage over days and weeks, per model and area (`/usage` stats, `/insights`) | Claude Code, Codex | Quota now and spend today | Extends Accounts and limits | M | 3 |
+| C3 | Usage over days and weeks, per model and area (`/usage` stats, `/insights`) | Claude Code, Codex | Quota now, spend today and the API value of the last 30 days, a day at a time per account; nothing per model or area yet | Extends Accounts and limits | M | 3 |
 
 ## Finding and keeping
 
@@ -61,7 +61,7 @@ Size: S small, M medium, L large. Wave: 1 next, 2 after, 3 later or with its pha
 | # | Gap | Who has it | Faber today | Way | Size | Wave |
 |---|---|---|---|---|---|---|
 | P3 | Each conversation in its own copy of the project, on its own branch (`--worktree`) | Claude Code, Claude app, Codex | Done: every new project conversation, its branch in Technical details | Extends the separate copy | M | 2 |
-| P4 | Watch the pull request: CI, review comments, fix on red | Claude app (Auto-fix) | Followed pull requests notify | Extends the tray notice | M | 3 |
+| P4 | Watch the pull request: CI, review comments, fix on red | Claude app (Auto-fix) | Done: a failed check wakes the conversation, and the PR tab shows checks, comments and the description, prepares a fix and merges on the person's click ([design/pr-tab.md](../design/pr-tab.md)) | A tab of the work panel, through the person's gh | M | 3 |
 | P5 | Background work started by the agent, kept after the reply (`Ctrl+B`, `/background`) | Claude Code | A reply waits for the subagents its agent left in the background; no `/background` | Owner's call (process cost) | M | 3 |
 | P6 | Work in a folder on another machine over SSH | Claude app | This PC only | The CLI runs there, Faber drives it | L | 3 |
 
@@ -69,8 +69,8 @@ Size: S small, M medium, L large. Wave: 1 next, 2 after, 3 later or with its pha
 
 | # | Gap | Who has it | Faber today | Way | Size | Wave |
 |---|---|---|---|---|---|---|
-| X1 | See and switch MCP servers and connectors, with their status (`/mcp`, apps) | all four | Project MCP server list and catalog switches; connectors later | The catalog, MCP part | M | 2 |
-| X2 | See, add and remove skills and plugins (`/skills`, `/plugin`) | both CLIs, both apps | Catalog tab: install/remove/Undo/on-off for whole checked plugins as well as skills and servers, per-item reinstall status and per-source discovery; cards and work logs share localized item names. The Plugins filter is ready with no placeholder cards: the catalog contains 114 skills, one server and zero approved plugins. Parts and access limits are shown. Claude Projects uses the private session plugin for commands and agents; Codex gets skills and checked subagent roles through session configuration, but no plugin command prompts. Chat gets only selected catalog skill text. Personal command/agent folders and CLI configuration stay untouched. Session kits deliver selected instructions, and Projects discovers all enabled skills lazily with a separate cap and checked descriptions, including oversized instructions. Older CLIs use the checked Read fallback. External overrides and Codex plugin state stay explicitly unreported | Store, screen and session delivery with checks (`engine/tests/plugins.rs`, `tests/ui/plugins.check.ts`); no plugin ships yet; full live CLI plugin state still needs a supported passive report | M | 2 |
+| X1 | See and switch MCP servers and connectors, with their status (`/mcp`, apps) | all four | Servers done: the project list, the catalog's switches, and the person's own servers with a switch per project, in Projects with Full access ([design/own-servers.md](../design/own-servers.md)); connectors later | The catalog, MCP part | M | 2 |
+| X2 | See, add and remove skills and plugins (`/skills`, `/plugin`) | both CLIs, both apps | Catalog tab: install/remove/Undo/on-off for whole checked plugins as well as skills and servers, per-item reinstall status and per-source discovery; cards and work logs share localized item names. The catalog contains 118 skills, four servers and one approved plugin. Parts and access limits are shown. Claude Projects uses the private session plugin for commands and agents; Codex gets skills and checked subagent roles through session configuration, but no plugin command prompts. Chat gets only selected catalog skill text. Personal command/agent folders and CLI configuration stay untouched. Session kits deliver selected instructions, and Projects discovers all enabled skills lazily with a separate cap and checked descriptions, including oversized instructions. Older CLIs use the checked Read fallback. External overrides and Codex plugin state stay explicitly unreported | Store, screen and session delivery with checks (`engine/tests/plugins.rs`, `tests/ui/plugins.check.ts`); full live CLI plugin state still needs a supported passive report | M | 2 |
 | X5 | Reply style: concise, explanatory, a custom one (`/output-style`, styles, personality) | all four | Done: shared reply style in Settings | Settings, passed through each CLI's persona instructions; Codex also gets length | S | 2 |
 | X6 | Hooks: see which run and where they come from (`/hooks`) | both CLIs | Done: the hooks row's help lists each command hook's event, command, length and file from user and project settings (Codex hooks are not listed) | Extends the hooks row | S | 3 |
 
@@ -78,12 +78,12 @@ Size: S small, M medium, L large. Wave: 1 next, 2 after, 3 later or with its pha
 
 | # | Gap | Who has it | Faber today | Way | Size | Wave |
 |---|---|---|---|---|---|---|
-| M1 | Visual answers: a page or app beside the chat, with versions, and native pieces within the reply (artifacts, canvas, inline visuals) | all four | Done: HTML/SVG/Mermaid reply blocks, bounded saved file versions, HTTPS through the existing web choice and ten inline pieces with saved controls | Extends the running column's pane; the lead's 27 Windows screen checks passed, including real Live Mermaid rendering and measured memory/processor cost ([design](../design/visual-answers.md)) | L | 2 |
+| M1 | Visual answers: a page or app beside the chat, with versions, and native pieces within the reply (artifacts, canvas, inline visuals) | all four | Done: HTML/SVG/Mermaid reply blocks, bounded saved file versions, HTTPS through the existing web choice, and drawings the AI places in the reply on all three AIs ([design/show-view.md](../design/show-view.md)) | Extends the running column's pane; the lead's 27 Windows screen checks passed, including real Live Mermaid rendering and measured memory/processor cost ([design](../design/visual-answers.md)) | L | 2 |
 | M2 | Deep research with a plan you can edit and a cited report | claude.ai, ChatGPT, `/deep-research`, Codex | Done: `/research` shows a plan to edit or approve, then a report with its sources | A Faber power over both CLIs | M | 2 |
-| M3 | Create and edit images | ChatGPT, Codex | None | Codex's image tool; phase 6 | L | 3 |
+| M3 | Create and edit images | ChatGPT, Codex | A picture Codex's own image tool makes shows in its step; nothing of Faber's own | Codex's image tool; phase 6 | L | 3 |
 | M4 | Documents: Word, slides, sheets, PDF, ready to send | claude.ai, Codex templates | Only what a CLI skill writes | Catalog skills plus a file card | M | 3 |
 | M5 | Comments on a selected part of an answer for the AI to act on | ChatGPT canvas | None | With M1 | M | 3 |
-| M6 | The agent sees and uses the PC's other apps, with the person's approval per app (computer use) | Claude app, Codex app | Faber's browser only | Phase 9, with the browser's turn rules | L | 3 |
+| M6 | The agent sees and uses the PC's other apps, with the person's approval per app (computer use) | Claude app, Codex app | Done on Windows for Claude Code and Antigravity: Computer control, off until the person turns it on, in Projects with Full access; a list of private programs stays out of reach, with no approval per app ([design/computer-control.md](../design/computer-control.md)) | A pinned tool server from the Catalog behind Faber's guard | L | 3 |
 
 ## Away from the PC and over time
 
