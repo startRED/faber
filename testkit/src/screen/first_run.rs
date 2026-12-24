@@ -137,6 +137,8 @@ fn one_screen(ctx: &mut Ctx) -> Result {
     same(page.attr(&profile("browser"), "aria-checked")?.as_deref(), Some("true"), "Chat and browser starts picked")?;
     let access = page.text_of("access.level.dontAsk")?;
     ensure(page.inner_text(&css(".first-foot"))?.contains(&access), || format!("the foot names the default access, {access}"))?;
+    let allows = page.text_of("set.permissions.dontAsk.line")?;
+    ensure(page.inner_text(&css(".first-foot"))?.contains(&allows), || format!("the foot says what it allows, {allows}"))?;
     // The account cards are folded, and nothing of them is in the page until opened.
     same(page.count(&css(".first-install"))?, 0, "the cards while folded")?;
     button_in_view(page)?;

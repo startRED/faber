@@ -16,7 +16,7 @@ check('sent: each thing Faber added has a plain name and reads its text only whe
   ] }), root);
   try {
     deepEqual([...root.querySelectorAll('summary')].map((s) => s.textContent), [t('sent.kind.instructions'), t('sent.kind.server', { name: 'own-docs' })]);
-    equal(root.querySelector('.sent-line')!.textContent, t('sent.kind.mode', { name: t('set.permissions.ask') }));
+    equal(root.querySelector('.sent-line')!.textContent, t('sent.kind.mode', { name: t('access.level.ask') }));
     equal(read.length, 0);
     const first = root.querySelector('details')!;
     first.open = true;

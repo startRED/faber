@@ -346,6 +346,10 @@ check('first run: one question, three radio cards with Chat and browser picked, 
         ok(radios[1]!.textContent!.includes(text(words, 'first.profile.recommended')), 'it says it is recommended');
         const foot = host.querySelector('.first-foot')!;
         ok(foot.textContent!.includes(text(words, 'first.access').replace('{mode}', text(words, 'access.level.auto'))), `${language}: the foot names the default access by its level`);
+        // Under the name, what the level lets the AI do and where it changes, in one plain line (nobody was asked, R618).
+        const said = foot.querySelector('.first-access-line')?.textContent ?? '';
+        ok(said.startsWith(text(words, 'set.permissions.auto.line')), `${language}: the foot says what that level allows: ${said}`);
+        ok(said.includes(text(words, 'settings.open').replace(/…$/, '')), `${language}: and that Settings changes it: ${said}`);
         ok(foot.querySelector('.btn.primary kbd'), 'Continue shows its Enter key');
         // Arrows move the pick and the focus, and wrap.
         radios[1]!.focus();
@@ -393,7 +397,7 @@ check('first run: the receipt says what Faber decided (the AIs, the model, the a
   try {
     const rows = [...host.querySelectorAll('dl > div')].map((row) => [row.querySelector('dt')!.textContent, row.querySelector('dd')!.textContent]);
     // The board's receipt: the profile, the model, the access and the copy per task, then the other-windows switch.
-    deepEqual(rows, [[t('first.receipt.profile'), t('first.profile.browser')], [t('composer.model'), t('model.auto')], [t('first.receipt.access'), t('set.permissions.dontAsk')], [t('area.projects'), t('first.copies')]]);
+    deepEqual(rows, [[t('first.receipt.profile'), t('first.profile.browser')], [t('composer.model'), t('model.auto')], [t('first.receipt.access'), t('access.level.dontAsk')], [t('area.projects'), t('first.copies')]]);
     ok(host.querySelector('.first-connected')!.textContent!.includes('Claude') && host.querySelector('.first-connected')!.textContent!.includes('Codex'), 'the AIs it found');
     for (const button of host.querySelectorAll<HTMLButtonElement>('.first-adjust')) button.click();
     host.querySelector<HTMLButtonElement>('header .btn')!.click();

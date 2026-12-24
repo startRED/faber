@@ -3504,6 +3504,10 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .settings .st-opt:hover .st-q, .settings .st-q:focus-visible, .settings .st-q[aria-expanded='true'] { opacity: 1; }
 .settings .st-ctl { gap: 14px; }
 .settings .st-ctl :is(.field:not(.hex), select.pill, .st-pick-btn.pill) { width: 160px; max-width: 100%; height: var(--h-md); border-radius: 8px; background-color: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); font-size: var(--fs-sm); }
+/* A menu's button grows with the name picked, so a level is never cut short; the cap leaves the row its own words. */
+.settings .st-ctl .st-pick-btn.pill { width: auto; min-width: 160px; max-width: 240px; }
+/* The control stays at the right of its row at every width, so its menu opens leftward: under 960 px it ran off the page. */
+.settings .st-ctl .st-menu { inset-inline: auto 0; transform-origin: 100% 0; }
 .settings .st-ctl .field:not(.hex) { padding: 0 12px; }
 .settings .st-ctl :is(select.pill, .st-pick-btn.pill) { padding: 0 30px 0 10px; text-align: start; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238d8c86' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-position: calc(100% - 11px) 50%; background-size: 13px 13px; background-repeat: no-repeat; }
 .settings .st-ctl .st-pick-btn.pill > svg.i { display: none; }

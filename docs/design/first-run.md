@@ -17,7 +17,8 @@ How the first run's one screen and the tutorial look and behave. The Settings sc
   while the person types, and stays out of the Catalog, focus mode, a view already open and a narrow window. Arrows move
   the pick and the focus and wrap; Tab stops once, on the picked card; Enter on a card or the heading continues.
 - Under a line, the foot: "Default access: …" names the access new conversations start with by its level (Full access
-  unless changed), with "Customize installation" folded under it; Continue with its Enter key is on the right. The profile
+  unless changed), one line under it says what that level lets the AI do (the level's Settings hint) and that Settings
+  changes it, since nobody is asked, and "Customize installation" is folded under both; Continue with its Enter key is on the right. The profile
   never changes the access.
 - "Customize installation" opens the account cards under the foot; they are not in the page while folded, so nothing is
   checked until the person opens them. The cards are 70 px with a ring (a check when picked), the name and one line about

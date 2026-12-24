@@ -36,10 +36,12 @@ count within 2,048 characters, and a decision list that cannot be read keeps the
 start). A helper keeps the paths its lead started with, even if the list lost them since. Only path fields (`source` and `destination` too) and command lines are compared, never a description; a command line
 that only mentions the name, as in a commit message, is refused too.
 
-- R140 (Chat; the person's own project sessions take the same modes, and mission roles never do): the Permissions choice is a
-  menu of five modes, each with one plain line and its long text behind the closed "?" of the row, which is not in the page
+- R140 (Chat; the person's own project sessions take the same modes, and mission roles never do): the default access is a
+  menu of the four levels (R617; a stored Accept edits is listed while it is the choice), each with one plain line and its long text behind the closed "?" of the row, which is not in the page
   while closed. The composer of Chat carries the same choice as a chip. Mode by CLI (the CLI that lacks a mode runs the
-  nearest safer one and the reply says so, `mode.fallback.auto`):
+  nearest safer one and the reply says so, `mode.fallback.auto`; it tells what happened and names no cause, because the
+  same note comes while the flags of a just updated Claude Code are unread). The screen names them only by `access.level.*`: Ask is "Ask
+  for everything", Plan "Read and plan only", Auto "Edits on its own"; the names below are the engine's:
 
   | Mode | Claude Code `--permission-mode` | Codex approvalPolicy / sandbox / approvalsReviewer |
   |---|---|---|

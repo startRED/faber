@@ -11,7 +11,7 @@ function label(part: SentPart): string {
   if (part.kind === 'server') return t('sent.kind.server', { name });
   if (part.kind === 'skills') return name ? t('sent.kind.skillList', { list: name }) : t('sent.kind.skills');
   if (part.kind === 'faberTools') return t('sent.kind.faberTools', { list: name.split(',').map((tool) => known(TOOLS, tool) ? t(`sent.tool.${tool}`) : tool).join(', ') });
-  if (part.kind === 'mode') return t('sent.kind.mode', { name: known(MODES, name) ? t(`set.permissions.${name}`) : name });
+  if (part.kind === 'mode') return t('sent.kind.mode', { name: known(MODES, name) ? t(`access.level.${name}`) : name });
   return t(`sent.kind.${part.kind}`);
 }
 

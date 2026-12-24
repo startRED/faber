@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from 'solid-js';
-import { api, type Choice, errorText, type GoalsView, PERMISSION_MODES, type PermissionMode, type Project, type ProofView } from './api.ts';
+import { accessChoices, api, type Choice, errorText, type GoalsView, type PermissionMode, type Project, type ProofView } from './api.ts';
 import { Collapse, Opt, PickMenu, Toggle } from './controls.tsx';
 import { ModelMenu } from './ModelMenu.tsx';
 import { availableChoice, type Option } from './models.ts';
@@ -171,7 +171,7 @@ function StartRows(props: { project: Project; starts: Starts }) {
             </Opt>
             <Opt id={row('starts-access')} label={t('set.projects.startsAccess')} hint={t(`set.permissions.${own().access}.line`)}>
               <PickMenu id={`${row('starts-access')}-pick`} label={t('set.projects.startsAccess')} value={own().access}
-                options={PERMISSION_MODES.map((m): [PermissionMode, string, string] => [m, t(`set.permissions.${m}`), t(`set.permissions.${m}.line`)])}
+                options={accessChoices(own().access).map((m): [PermissionMode, string, string] => [m, t(`access.level.${m}`), t(`set.permissions.${m}.line`)])}
                 onPick={(access) => save({ ...own(), access })} />
             </Opt>
           </>

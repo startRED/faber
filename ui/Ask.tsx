@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show, untrack, type Signal } from 'solid-js';
 import { PlanList } from './Plan.tsx';
-import { api, PERMISSION_MODES, type AgentAsk, type Parked, type Permission, type PermissionMode, type Plan } from './api.ts';
+import { accessChoices, api, PERMISSION_MODES, type AgentAsk, type Parked, type Permission, type PermissionMode, type Plan } from './api.ts';
 import { PermissionChip } from './Composer.tsx';
 import { Markdown, openLinks } from './markdown.tsx';
 import { motion } from './appearance.ts';
@@ -422,8 +422,9 @@ export function PlanCard(props: { conversationId: string; turnId: string; permis
     queueMicrotask(() => { if (area?.isConnected) area.focus(); });
   };
   const changedPlan = () => edited() !== undefined && edited()!.trim() !== plan().trim();
-  const modes = PERMISSION_MODES.filter((m) => m !== 'plan');
-  const [mode, setMode] = createSignal<PermissionMode>(modes.find((m) => m === input()?.mode) ?? 'ask');
+  const before = PERMISSION_MODES.find((m) => m !== 'plan' && m === input()?.mode) ?? 'ask';
+  const modes = accessChoices(before).filter((m) => m !== 'plan');
+  const [mode, setMode] = createSignal<PermissionMode>(before);
   const [sending, setSending] = createSignal(false);
   const [changed, setChanged] = createSignal(false);
   const [dropped, setDropped] = createSignal(false);
@@ -645,7 +646,7 @@ export function Parkeds(props: { parked: Parked[]; more?: number; surface?: stri
           )}
         </For>
         <Show when={props.more}>{(n) => <span class="note">{t('parked.more', { n: n() })}</span>}</Show>
-        <span class="note">{t('ask.parkedHint', { mode: t('set.permissions.ask') })}</span>
+        <span class="note">{t('ask.parkedHint', { mode: t('access.level.ask') })}</span>
         <Show when={props.seen}>
           {(send) => (
             <div>
