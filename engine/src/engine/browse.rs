@@ -361,6 +361,87 @@ fn stage_browse_pictures(dir: &Path, call: &str, page: &browser::Page) -> Pendin
     pending
 }
 
+/// What the person does to the tabs of a conversation's browser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TabStep {
+    New,
+    Bring(String),
+    Close(String),
+    CloseOthers(String),
+    Reopen,
+    /// The page of a reply's card: its own tab when one has it, else the blank one in front, else a new one.
+    Show(String),
+    /// "Clear this conversation's browsing data": every tab and every closed one go.
+    Clear,
+}
+
+impl Engine {
+    /// Does `step` to conversation `id`'s tabs and answers them with the tab it concerns (the new, reopened or shown one, or
+    /// the one in front after a close); none when the conversation is gone or the step names no tab of it. Closing the
+    /// last tab leaves none, and the screen closes the pane.
+    pub fn browser_tab(&self, id: &str, step: TabStep) -> Option<(browser::tabs::Tabs, Option<String>)> {
+        self.with(|c| {
+            let conversation = c.load(id)?;
+            let tabs = conversation.browser.get_or_insert_default();
+            let (known, tab) = match &step {
+                TabStep::New => (true, Some(tabs.new_tab())),
+                TabStep::Bring(tab) => (tabs.bring(tab), Some(tab.clone())),
+                TabStep::Close(tab) => (tabs.close(tab), tabs.front.clone()),
+                TabStep::CloseOthers(tab) => (tabs.close_others(tab), Some(tab.clone())),
+                TabStep::Reopen => {
+                    let tab = tabs.reopen();
+                    (tab.is_some(), tab)
+                }
+                TabStep::Clear => {
+                    *tabs = browser::tabs::Tabs::default();
+                    (true, None)
+                }
+                TabStep::Show(url) => {
+                    let tab = browser::tabs::kept_url(url).map(|url| tabs.show(&url));
+                    (tab.is_some(), tab)
+                }
+            };
+            let answer = tabs.clone();
+            if tabs.tabs.is_empty() && tabs.closed.is_empty() {
+                conversation.browser = None;
+            }
+            if !known {
+                return None;
+            }
+            if answer.tabs.is_empty()
+                && let Some(browser) = &c.browser
+            {
+                browser.clear_live_reload(id);
+            }
+            c.save(id);
+            Some((answer, tab))
+        })
+    }
+
+    /// A conversation's tabs in Faber's browser (`browser::tabs`); none for one that is gone or never had a page.
+    pub fn browser_tabs(&self, id: &str) -> Option<browser::tabs::Tabs> {
+        self.with(|c| c.load(id)?.browser.clone())
+    }
+
+    /// A page finished loading in tab `tab` of conversation `id`'s browser (the front one when none), with its title when it is
+    /// known: kept in the conversation's file, so the pane opens it again. A load that changes nothing writes nothing, and a
+    /// page loading never moves the conversation in the sidebar. Answers whether the tabs changed.
+    pub fn browser_seen(&self, id: &str, tab: Option<&str>, url: &str, title: Option<&str>) -> bool {
+        self.with(|c| {
+            let Some(conversation) = c.load(id) else { return false };
+            let tabs = conversation.browser.get_or_insert_default();
+            let changed = tabs.record(tab, url, title);
+            if tabs.tabs.is_empty() && tabs.closed.is_empty() {
+                conversation.browser = None;
+            }
+            if changed {
+                c.save(id);
+            }
+            changed
+        })
+    }
+}
+
 #[cfg(test)]
 mod capture_tests {
     use super::*;
@@ -594,86 +675,5 @@ mod capture_tests {
         };
         let pending = stage_browse_pictures(dir.path(), &call, &page);
         assert_eq!(pending.len(), 2, "a sizes-only call has both the size image and its representative");
-    }
-}
-
-/// What the person does to the tabs of a conversation's browser.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TabStep {
-    New,
-    Bring(String),
-    Close(String),
-    CloseOthers(String),
-    Reopen,
-    /// The page of a reply's card: its own tab when one has it, else the blank one in front, else a new one.
-    Show(String),
-    /// "Clear this conversation's browsing data": every tab and every closed one go.
-    Clear,
-}
-
-impl Engine {
-    /// Does `step` to conversation `id`'s tabs and answers them with the tab it concerns (the new, reopened or shown one, or
-    /// the one in front after a close); none when the conversation is gone or the step names no tab of it. Closing the
-    /// last tab leaves none, and the screen closes the pane.
-    pub fn browser_tab(&self, id: &str, step: TabStep) -> Option<(browser::tabs::Tabs, Option<String>)> {
-        self.with(|c| {
-            let conversation = c.load(id)?;
-            let tabs = conversation.browser.get_or_insert_default();
-            let (known, tab) = match &step {
-                TabStep::New => (true, Some(tabs.new_tab())),
-                TabStep::Bring(tab) => (tabs.bring(tab), Some(tab.clone())),
-                TabStep::Close(tab) => (tabs.close(tab), tabs.front.clone()),
-                TabStep::CloseOthers(tab) => (tabs.close_others(tab), Some(tab.clone())),
-                TabStep::Reopen => {
-                    let tab = tabs.reopen();
-                    (tab.is_some(), tab)
-                }
-                TabStep::Clear => {
-                    *tabs = browser::tabs::Tabs::default();
-                    (true, None)
-                }
-                TabStep::Show(url) => {
-                    let tab = browser::tabs::kept_url(url).map(|url| tabs.show(&url));
-                    (tab.is_some(), tab)
-                }
-            };
-            let answer = tabs.clone();
-            if tabs.tabs.is_empty() && tabs.closed.is_empty() {
-                conversation.browser = None;
-            }
-            if !known {
-                return None;
-            }
-            if answer.tabs.is_empty()
-                && let Some(browser) = &c.browser
-            {
-                browser.clear_live_reload(id);
-            }
-            c.save(id);
-            Some((answer, tab))
-        })
-    }
-
-    /// A conversation's tabs in Faber's browser (`browser::tabs`); none for one that is gone or never had a page.
-    pub fn browser_tabs(&self, id: &str) -> Option<browser::tabs::Tabs> {
-        self.with(|c| c.load(id)?.browser.clone())
-    }
-
-    /// A page finished loading in tab `tab` of conversation `id`'s browser (the front one when none), with its title when it is
-    /// known: kept in the conversation's file, so the pane opens it again. A load that changes nothing writes nothing, and a
-    /// page loading never moves the conversation in the sidebar. Answers whether the tabs changed.
-    pub fn browser_seen(&self, id: &str, tab: Option<&str>, url: &str, title: Option<&str>) -> bool {
-        self.with(|c| {
-            let Some(conversation) = c.load(id) else { return false };
-            let tabs = conversation.browser.get_or_insert_default();
-            let changed = tabs.record(tab, url, title);
-            if tabs.tabs.is_empty() && tabs.closed.is_empty() {
-                conversation.browser = None;
-            }
-            if changed {
-                c.save(id);
-            }
-            changed
-        })
     }
 }

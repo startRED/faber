@@ -396,7 +396,7 @@ impl Core {
                 l.session.interrupt();
             }
         }
-        self.show_compaction(conv, (took >= NOTICE).then(|| (took / 60.0) as u32));
+        self.show_compaction(conv, (took >= NOTICE).then_some((took / 60.0) as u32));
         true
     }
 

@@ -138,63 +138,6 @@ impl Run {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn plan() -> Workflow {
-        Workflow {
-            id: "weekly".into(),
-            title: "Weekly report".into(),
-            revision: 1,
-            steps: vec![
-                Step::Check { title: "Run checks".into(), confirmed: "check".into() },
-                Step::Approval { title: "Send".into(), question: "Is it ready?".into() },
-            ],
-        }
-    }
-
-    fn attempt(id: &str) -> Attempt {
-        Attempt { id: id.into(), conversation: None }
-    }
-
-    fn receipt(id: &str) -> Receipt {
-        Receipt { attempt: id.into(), detail: "Finished".into(), evidence: vec!["proof".into()] }
-    }
-
-    #[test]
-    fn reloading_a_checkpoint_keeps_finished_steps_and_the_original_revision() {
-        let mut spec = plan();
-        let mut run = Run::new("run".into(), &spec).unwrap();
-        assert!(run.claim(attempt("first")));
-        assert!(run.complete(receipt("first")));
-        assert!(run.claim(attempt("question")));
-        spec.revision = 2;
-        spec.steps.clear();
-        let mut saved: Run = serde_json::from_value(serde_json::to_value(run).unwrap()).unwrap();
-        saved.recover();
-        assert_eq!(saved.status, Status::Waiting);
-        assert_eq!(saved.workflow.revision, 1);
-        assert!(!saved.complete(receipt("first")));
-        assert!(saved.complete(receipt("question")));
-        assert_eq!(saved.status, Status::Done);
-    }
-
-    #[test]
-    fn a_check_interrupted_by_restart_requires_a_new_explicit_attempt() {
-        let mut run = Run::new("run".into(), &plan()).unwrap();
-        assert!(run.claim(attempt("first")));
-        run.recover();
-        assert_eq!(run.status, Status::Interrupted);
-        assert!(!run.claim(attempt("new")));
-        assert!(run.resume());
-        assert!(run.claim(attempt("new")));
-        assert!(!run.complete(receipt("first")));
-        assert_eq!(run.stop().unwrap().id, "new");
-        assert!(!run.resume());
-    }
-}
-
 const KEY: &str = "workflows";
 const VERSION: u8 = 1;
 const MAX_WORKFLOWS: usize = 24;
@@ -266,5 +209,62 @@ impl Book {
         }
         self.runs.push(run);
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan() -> Workflow {
+        Workflow {
+            id: "weekly".into(),
+            title: "Weekly report".into(),
+            revision: 1,
+            steps: vec![
+                Step::Check { title: "Run checks".into(), confirmed: "check".into() },
+                Step::Approval { title: "Send".into(), question: "Is it ready?".into() },
+            ],
+        }
+    }
+
+    fn attempt(id: &str) -> Attempt {
+        Attempt { id: id.into(), conversation: None }
+    }
+
+    fn receipt(id: &str) -> Receipt {
+        Receipt { attempt: id.into(), detail: "Finished".into(), evidence: vec!["proof".into()] }
+    }
+
+    #[test]
+    fn reloading_a_checkpoint_keeps_finished_steps_and_the_original_revision() {
+        let mut spec = plan();
+        let mut run = Run::new("run".into(), &spec).unwrap();
+        assert!(run.claim(attempt("first")));
+        assert!(run.complete(receipt("first")));
+        assert!(run.claim(attempt("question")));
+        spec.revision = 2;
+        spec.steps.clear();
+        let mut saved: Run = serde_json::from_value(serde_json::to_value(run).unwrap()).unwrap();
+        saved.recover();
+        assert_eq!(saved.status, Status::Waiting);
+        assert_eq!(saved.workflow.revision, 1);
+        assert!(!saved.complete(receipt("first")));
+        assert!(saved.complete(receipt("question")));
+        assert_eq!(saved.status, Status::Done);
+    }
+
+    #[test]
+    fn a_check_interrupted_by_restart_requires_a_new_explicit_attempt() {
+        let mut run = Run::new("run".into(), &plan()).unwrap();
+        assert!(run.claim(attempt("first")));
+        run.recover();
+        assert_eq!(run.status, Status::Interrupted);
+        assert!(!run.claim(attempt("new")));
+        assert!(run.resume());
+        assert!(run.claim(attempt("new")));
+        assert!(!run.complete(receipt("first")));
+        assert_eq!(run.stop().unwrap().id, "new");
+        assert!(!run.resume());
     }
 }

@@ -204,12 +204,12 @@ impl Core {
                 Some(Wait::ClaudeSearch(tool)) if stops && quiet >= BOUND && !h.search_requested => Look::InterruptSearch(tool.into()),
                 Some(Wait::Steps { command }) => {
                     let limit = if command { crate::stuck::QUIET_COMMAND } else { crate::stuck::QUIET };
-                    Look::Quiet((quiet >= limit).then(|| (quiet / 60.0) as u32))
+                    Look::Quiet((quiet >= limit).then_some((quiet / 60.0) as u32))
                 }
                 // A model on this PC answers after many minutes of reading; its engine's log counts as words (`local_heard`), so
                 // only one that is stuck stays quiet this long (R622).
                 None if stops && quiet >= if on_this_pc(conv) { 2.0 * BOUND } else { BOUND } => Look::Cut,
-                Some(Wait::ClaudeSearch(_)) | None => Look::Quiet((quiet >= crate::stuck::QUIET).then(|| (quiet / 60.0) as u32)),
+                Some(Wait::ClaudeSearch(_)) | None => Look::Quiet((quiet >= crate::stuck::QUIET).then_some((quiet / 60.0) as u32)),
             };
             looked.push((conv.clone(), next));
         }
