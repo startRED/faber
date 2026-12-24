@@ -2,7 +2,8 @@
 //! receipt that shows it: a command it ran, `verify`, or `look` for a page it opened, and every plan step with an
 //! executable `check` must have passed after the last source edit. Faber matches each against what the agent's tools
 //! really ran after its last edit to source, with no process or model call, and reads the edits themselves
-//! (`crate::guard`). Something unproven or failing is refused at most [`MAX_ASKS`] times per done claim with the failing command, exit
+//! (`crate::guard`). A known check whose exit a pipe or a `;` hid is neither believed nor sent back: Faber runs it ([`rerun`]).
+//! Something unproven or failing is refused at most [`MAX_ASKS`] times per done claim with the failing command, exit
 //! code and error output; after that Faber does not accept done and downgrades the conclusion to `needs_you` with the
 //! proof diagnostics attached (hard gate, amends R571, chosen by Erick, 2026-11-30; the count is per done claim).
 
@@ -85,6 +86,25 @@ fn command_text(text: &str) -> String {
 
 fn normal(text: &str) -> String {
     command_text(text).to_lowercase()
+}
+
+/// The picture a call opened: Claude Code's and Antigravity's `Read`, Codex's `imageView`.
+pub fn picture(tool: &ToolUse) -> Option<&str> {
+    let path = match tool.name.as_str() {
+        "Read" | "readFile" => tool.input["file_path"].as_str(),
+        "imageView" => tool.input["path"].as_str(),
+        _ => None,
+    }?;
+    let (_, ext) = path.rsplit_once('.')?;
+    ["png", "jpg", "jpeg", "webp", "gif", "bmp"].iter().any(|e| ext.eq_ignore_ascii_case(e)).then_some(path)
+}
+
+/// The looks at the work as the last edit left it: each picture opened after that edit and made after it too, so one
+/// taken before the change shows nothing (`ToolUse::made`).
+fn pictures(after: &[&ToolUse], edited: Option<u64>) -> impl Iterator<Item = Receipt> {
+    let looks = after.iter().filter(|t| t.ok == Some(true) && !t.declined && picture(t).is_some());
+    let fresh = looks.filter(|t| edited.zip(t.made).is_some_and(|(edited, made)| made >= edited)).count();
+    std::iter::repeat_with(|| Receipt { kind: Kind::Look, commands: vec![], verify_level: None, browser: vec![] }).take(fresh)
 }
 
 fn is_look(tool: &ToolUse) -> bool {
@@ -212,7 +232,9 @@ fn receipt(tool: &ToolUse) -> Option<Receipt> {
         let verify_level = ["full", "fast"].into_iter().find(|level| {
             report.strip_prefix(crate::nudge::RAN).and_then(|s| s.strip_prefix(level)).is_some_and(|s| s.starts_with(" checks"))
         });
-        return Some(Receipt { kind: Kind::Verify, commands, verify_level, browser: vec![] });
+        // Faber's run of a check the agent named stands for that command in the agent's own shell, however it is cited.
+        let kind = if own_run(tool) { Kind::Check } else { Kind::Verify };
+        return Some(Receipt { kind, commands, verify_level, browser: vec![] });
     }
     if let Some(command) = crate::nudge::command(tool) {
         // Only what the clean exit covers counts (`crate::nudge::proven_segments`): never a command before `||`, nor the
@@ -523,7 +545,8 @@ fn headless(script: &str) -> Vec<Kind> {
         };
         let name = program.rsplit(['/', '\\']).next().unwrap_or("");
         let browser = program.starts_with('$') || program.starts_with('%') || BROWSERS.contains(&name.trim_end_matches(".exe"));
-        if !browser || !piece.contains(" --headless") {
+        // The flags may sit in a variable (`"$B" $F --screenshot=p.png`); only a browser reads the two below.
+        if !browser || !(piece.contains(" --headless") || piece.contains(" $")) {
             continue;
         }
         if piece.contains(" --screenshot") {
@@ -622,7 +645,13 @@ fn with_variable(path: &str, lines: &str, powershell: bool) -> Option<String> {
 /// outside the project (`/tmp/x.js`, or `$T/x.js` after `T=/tmp`) is not an edit.
 fn written(tool: &ToolUse, root: &str) -> Vec<String> {
     let Some(command) = script(tool) else { return vec![] };
-    let lines = command_lines(&command).join(" ; ");
+    let powershell = tool.name == "PowerShell" || matches!(command, Cow::Owned(_));
+    written_by(&command_lines(&command).join("\n"), powershell, root)
+}
+
+/// [`written`] for a command already without the bodies of its heredocs.
+fn written_by(command: &str, powershell: bool, root: &str) -> Vec<String> {
+    let lines = command.replace('\n', " ; ");
     let words: Vec<&str> = lines.split_whitespace().collect();
     let clean = |w: &str| w.trim_matches(['"', '\'', ';', ')', '(']).to_string();
     let mut out = vec![];
@@ -634,7 +663,6 @@ fn written(tool: &ToolUse, root: &str) -> Vec<String> {
         };
         out.extend(target);
     }
-    let powershell = tool.name == "PowerShell" || matches!(command, Cow::Owned(_));
     let mut record_run = |run: &[&str]| {
         let args = || run[1..].iter().filter(|w| !w.starts_with('-'));
         let named =
@@ -682,36 +710,67 @@ fn written(tool: &ToolUse, root: &str) -> Vec<String> {
             _ => {}
         }
     };
-    if let Some(runs) = powershell.then(|| crate::nudge::segments(&command)).flatten() {
+    if let Some(runs) = powershell.then(|| crate::nudge::segments(command)).flatten() {
         for run in runs {
             record_run(&run.iter().map(String::as_str).collect::<Vec<_>>());
         }
-    } else {
+    } else if powershell {
         words.split(|w| matches!(*w, "&&" | ";" | "|" | "||")).for_each(record_run);
+    } else {
+        for line in command.lines() {
+            // Read whole when it can be: `sed -i s/a/b/ a.js; node a.js` writes a.js, its `;` glued to the name.
+            match crate::nudge::segments(line) {
+                Some(runs) => runs.iter().for_each(|run| record_run(&run.iter().map(String::as_str).collect::<Vec<_>>())),
+                None => {
+                    let words: Vec<&str> = line.split_whitespace().collect();
+                    words.split(|w| matches!(*w, "&&" | ";" | "|" | "||")).for_each(&mut record_run);
+                }
+            }
+        }
     }
-    let root = root.replace('\\', "/").trim_end_matches('/').to_lowercase();
     let source_inside = |p: &String| {
         let p = with_variable(p, &lines, powershell).unwrap_or_else(|| p.clone());
-        if !crate::nudge::is_source(&p) {
+        if !is_product(&p) {
             return false;
         }
-        let mut p = p.replace('\\', "/").to_lowercase();
-        // Git Bash writes `C:/w` as `/c/w`.
-        if root.get(1..2) == Some(":") && p.starts_with('/') && p.get(2..3) == Some("/") {
-            p = format!("{}:{}", &p[1..2], &p[2..]);
-        }
-        let absolute = p.starts_with('/') || p.get(1..2) == Some(":");
-        !absolute || (!root.is_empty() && p.starts_with(&format!("{root}/")))
+        inside(&p, root)
     };
     out.retain(source_inside);
     out
+}
+
+/// A path as this PC's programs read it: Git Bash writes `C:/w` as `/c/w`.
+fn drive_path(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    match path.as_bytes() {
+        [b'/', drive, b'/', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => format!("{}:{}", char::from(*drive), &path[2..]),
+        _ => path,
+    }
+}
+
+/// Whether a path a command wrote is the project's: relative, or under its folder.
+fn inside(path: &str, root: &str) -> bool {
+    let root = root.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let mut p = path.replace('\\', "/").to_lowercase();
+    if root.get(1..2) == Some(":") && p.starts_with('/') && p.get(2..3) == Some("/") {
+        p = format!("{}:{}", &p[1..2], &p[2..]);
+    }
+    let absolute = p.starts_with('/') || p.get(1..2) == Some(":");
+    !absolute || (!root.is_empty() && p.starts_with(&format!("{root}/")))
+}
+
+/// Source the person gets. A script in `.faber/verify/`, where Faber's skills keep what proves the work, is not: writing one
+/// changes nothing a check already proved.
+fn is_product(path: &str) -> bool {
+    let proof = |path: String| path.contains("/.faber/verify/") && !path.contains("/../");
+    crate::nudge::is_source(path) && !proof(format!("/{}", path.replace('\\', "/")))
 }
 
 /// A call that changed source: an edit step that did not fail, or a shell call that writes a source file, failed or not
 /// (a shell line can write its file and then fail on a later command).
 fn edits_source(tool: &ToolUse, root: &str) -> bool {
     !tool.declined
-        && ((tool.ok != Some(false) && crate::nudge::edited(tool).into_iter().any(crate::nudge::is_source))
+        && ((tool.ok != Some(false) && crate::nudge::edited(tool).into_iter().any(is_product))
             || !written(tool, root).is_empty()
             || !guard::deleted_by_command(tool).is_empty())
 }
@@ -725,7 +784,14 @@ fn after_write(tool: &ToolUse, root: &str) -> Option<ToolUse> {
         return None;
     }
     let command = command_lines(&script).join("\n");
-    let end = written(tool, root).iter().filter_map(|t| command.rfind(t.as_str()).map(|i| i + t.len())).max()?;
+    let shell = powershell || tool.name == "PowerShell";
+    let targets = written_by(&command, shell, root);
+    let mut named: Vec<(usize, &str)> = targets.iter().flat_map(|t| command.match_indices(t.as_str())).collect();
+    named.sort_unstable();
+    // The last write, never a later mention: cut before a mention (`cat > a.py … ; python a.py`), every write is still there.
+    let (at, name) =
+        named.into_iter().rev().find(|(at, _)| written_by(command[..*at].trim_end_matches(['"', '\'']), shell, root) != targets)?;
+    let end = at + name.len();
     let skip = |c: char| c.is_whitespace() || matches!(c, '&' | ';' | '|' | '\'' | '"');
     let mut rest = command[end..].trim_start_matches(skip);
     // A heredoc marker (`<<'EOF'`) is the write itself; its body is already gone (`command_lines`).
@@ -739,6 +805,226 @@ fn after_write(tool: &ToolUse, root: &str) -> Option<ToolUse> {
         own.input = if powershell { serde_json::json!(format!("pwsh -Command '{rest}'")) } else { serde_json::json!({ "command": rest }) };
         own
     })
+}
+
+/// The time a finished call left on disk, in Unix milliseconds (`ToolUse::made`): when the picture it opened was made, or for
+/// a shell call that wrote source, when those files last changed, as it may have gone on to picture them. None when a file
+/// cannot be read, and then the call counts as writing until it ended.
+pub fn made(tool: &ToolUse, root: &str) -> Option<u64> {
+    if let Some(path) = picture(tool) {
+        return changed(root, path);
+    }
+    let script = script(tool)?;
+    let lines = command_lines(&script).join("\n");
+    let paths = written(tool, root);
+    if paths.is_empty() {
+        return None;
+    }
+    let files = paths.into_iter().filter_map(|path| {
+        let path = set_once(&path, &lines).unwrap_or(path);
+        (is_product(&path) && inside(&path, root)).then(|| changed(root, &path))
+    });
+    files.collect::<Option<Vec<u64>>>()?.into_iter().chain(tool.started).max()
+}
+
+/// When a file was last changed, by the name a shell of this PC gives it (`/c/w/a.js` is `C:/w/a.js`).
+fn changed(root: &str, path: &str) -> Option<u64> {
+    let time = std::fs::metadata(std::path::Path::new(root).join(drive_path(path))).ok()?.modified().ok()?;
+    time.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
+}
+
+/// A path whose opening variable the command sets exactly once, to plain text, with that text in its place. Only to date a
+/// write: what counts as an edit asks for more ([`with_variable`]).
+fn set_once(path: &str, lines: &str) -> Option<String> {
+    let rest = path.strip_prefix('$')?;
+    let at = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len());
+    let set = format!("{}=", &rest[..at]);
+    let mut values = lines.split([' ', ';', '\n']).filter_map(|word| word.strip_prefix(set.as_str()));
+    let value = values.next().filter(|_| values.next().is_none())?.trim_matches(['"', '\'']);
+    (!value.is_empty() && !value.contains(['$', '`', '"', '\''])).then(|| format!("{value}{}", &rest[at..]))
+}
+
+/// How the id of a check Faber ran by itself begins (`Core::start_named_checks`).
+pub const OWN_RUN: &str = "faber-check-";
+
+/// Whether the call is Faber's own run of the checks a conclusion named. It proves those commands and never the project's
+/// whole list, so the done gate still runs that.
+fn own_run(tool: &ToolUse) -> bool {
+    tool.name == crate::nudge::TOOL && tool.id.starts_with(OWN_RUN)
+}
+
+/// Where a shell stands, as its `cd`s say. None once a line leaves it unknown.
+#[derive(Clone)]
+struct Stands {
+    now: Option<String>,
+    before: Option<String>,
+}
+
+impl Stands {
+    fn goes(&mut self, to: Option<&str>) {
+        let next = match (to, &self.now) {
+            (Some("-"), _) => self.before.clone(),
+            (Some(to), now) if !to.is_empty() && !to.starts_with(['~', '-']) && !to.contains(['$', '%', '`', '*']) => {
+                let to = place(to);
+                let absolute = to.starts_with('/') || to.get(1..2) == Some(":");
+                let whole = if absolute { Some(to) } else { now.as_ref().map(|now| format!("{now}/{to}")) };
+                whole.map(|whole| place(&whole))
+            }
+            _ => None,
+        };
+        self.before = std::mem::replace(&mut self.now, next);
+    }
+}
+
+/// A folder's path with one spelling: `/f/w/../w/` and `F:\w` are the same place.
+fn place(path: &str) -> String {
+    let path = path.replace('\\', "/");
+    let path = match path.as_bytes() {
+        [b'/', drive] if cfg!(windows) && drive.is_ascii_alphabetic() => format!("{}:", char::from(*drive)),
+        _ => drive_path(&path),
+    };
+    let mut parts: Vec<&str> = vec![];
+    for part in path.split('/') {
+        match part {
+            "." => {}
+            "" if !parts.is_empty() => {}
+            ".." if parts.last().is_some_and(|p| !p.is_empty() && *p != "..") => drop(parts.pop()),
+            _ => parts.push(part),
+        }
+    }
+    let path = parts.join("/");
+    if cfg!(windows) { path.to_lowercase() } else { path }
+}
+
+/// A known check Faber may run again by itself: plain words, no shell around it, and nothing that changes files, waits for
+/// changes or publishes.
+fn repeatable(words: &[String]) -> bool {
+    let Some(first) = words.first() else { return false };
+    let shell = ["time", "exec", "env", "bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd"];
+    if first.contains('=') || shell.contains(&crate::nudge::program(first).as_str()) || !crate::nudge::runs_check(words, 0) {
+        return false;
+    }
+    let args: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+    // `--watch=false` asks for one run; `-update`, `--updateSnapshot` and `--test-update-snapshots` rewrite expected files.
+    let changes = |w: &String| {
+        w.starts_with('-')
+            && !w.ends_with("=false")
+            && (["-u", "-w"].contains(&w.as_str())
+                || ["--fix", "--write", "--watch"].iter().any(|flag| w.starts_with(flag))
+                || w.contains("update"))
+    };
+    // These two run any goal by name, a deployment included.
+    let goals = args.iter().position(|w| matches!(crate::nudge::program(w).as_str(), "mvn" | "mvnw" | "gradle" | "gradlew"));
+    let checks = ["test", "check", "verify", "build", "compile", "test-compile", "package", "clean"];
+    !words.iter().any(|w| w.is_empty() || w.contains(char::is_whitespace))
+        && !args.iter().any(changes)
+        && goals.is_none_or(|at| args[at + 1..].iter().all(|w| w.starts_with('-') || checks.contains(&w.as_str())))
+}
+
+/// The known checks the request's own shell calls ran in the project's folder, however the call hid their exit
+/// (`node --test | tail -5`, `npm test; git status`): the commands Faber may run again to read it. A shell may keep its folder
+/// from one message to the next, so the whole conversation says where the request found it. Codex's shell calls carry no
+/// folder, so none of theirs is taken.
+fn ran_in_project(c: &Conversation, root: &str) -> Vec<String> {
+    let home = Stands { now: Some(place(root)), before: Some(place(root)) };
+    // One CLI's shell keeps its folder between calls and another's starts in the project's: a check counts where both agree.
+    let mut kept = home.clone();
+    let mut out: Vec<String> = vec![];
+    let from = start(c).map_or(0, |at| at + 1);
+    let calls = c.messages.iter().enumerate().filter(|(_, m)| m.role == Role::Assistant);
+    let calls = calls.flat_map(|(at, m)| m.tools.iter().flatten().map(move |tool| (at >= from, tool)));
+    for (asked, tool) in calls.filter(|(_, t)| matches!(t.name.as_str(), "Bash" | "PowerShell") && !t.declined) {
+        let Some(command) = crate::nudge::command(tool) else { continue };
+        let elsewhere = ["cwd", "workdir"].iter().any(|key| tool.input[*key].as_str().is_some_and(|dir| Some(place(dir)) != home.now));
+        let mut fresh = home.clone();
+        // A subagent's shell is its own: it starts where the agent's stands and never moves it.
+        let agents = tool.parent.is_some().then(|| kept.clone());
+        let mut strayed = kept.now != home.now;
+        for line in command_lines(command) {
+            // As far as this reader follows the line (`npm test | tail & node "$(…)"`): the longest start of it that ends at a
+            // separator and reads whole. The rest still says where the shell went.
+            let ends = line.match_indices([';', '&', '|']).map(|(at, _)| at).chain([line.len()]);
+            let read = ends.rev().find_map(|at| crate::nudge::segments(&line[..at]).map(|runs| (at, runs)));
+            let (at, runs) = read.unwrap_or_default();
+            let (line, rest) = line.split_at(at);
+            let rest = rest
+                .split([';', '&', '|'])
+                .map(|piece| piece.split_whitespace().map(|w| w.trim_matches(['"', '\'']).to_string()).collect());
+            for (words, known) in runs.into_iter().map(|run| (run, true)).chain(rest.map(|run: Vec<String>| (run, false))) {
+                match words.first().map(|w| crate::nudge::program(w)).as_deref() {
+                    Some("cd" | "chdir" | "set-location" | "sl" | "pushd" | "push-location" | "popd" | "pop-location") => {
+                        let to = words.get(1).map(String::as_str);
+                        kept.goes(to);
+                        fresh.goes(to);
+                        strayed |= kept.now != home.now;
+                    }
+                    // `then cd web`, `do cd web`: somewhere this reader does not follow. A subshell's own `cd` ends with it.
+                    Some(first) if !first.starts_with('(') && words.iter().any(|w| w == "cd") => {
+                        kept.goes(None);
+                        fresh.goes(None);
+                        strayed = true;
+                    }
+                    Some(_)
+                        if asked
+                            && known
+                            && !elsewhere
+                            && !tool.interrupted
+                            && tool.ok.is_some()
+                            && kept.now == home.now
+                            && fresh.now == home.now =>
+                    {
+                        let plain: Vec<String> = crate::nudge::command_scope(&words, line).split(' ').map(String::from).collect();
+                        let check = plain.join(" ");
+                        if repeatable(&plain) && !out.contains(&check) {
+                            out.push(check);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // A call that failed, never ended or went to the background may have stopped before the `cd` that brings it back.
+        if strayed && (tool.ok != Some(true) || tool.interrupted || tool.input["run_in_background"] == true) {
+            kept = Stands { now: None, before: None };
+        }
+        if let Some(agents) = agents {
+            kept = agents;
+        }
+    }
+    out
+}
+
+/// The checks a refused done names and already ran, when all it lacks is their exit, hidden by a pipe or a `;`: passing,
+/// they would prove it whole, so Faber runs them itself instead of sending the agent back. None when anything else is
+/// missing. `runs` says whether Faber's checks take a command.
+pub fn rerun(c: &Conversation, summary: &ConclusionSummary, root: &str, runs: impl Fn(&str) -> bool) -> Option<Vec<String>> {
+    let now = assess(c, summary, root)?;
+    // A check that failed after the last edit is a failure already; running it again would only fish for a pass.
+    if now.problems.is_empty() || now.proof.failed {
+        return None;
+    }
+    let plan = crate::conversation_state::fresh_plan(c).or(c.plan.as_ref().filter(|p| p.contract.is_some()));
+    let batch = plan.and_then(|p| p.contract.as_ref()).and_then(|contract| contract.batch.as_ref());
+    let unproven = summary.requirements.iter().zip(&now.requirements).filter(|(_, ok)| !**ok).map(|(r, _)| r.proof.as_str());
+    let steps = plan.iter().flat_map(|p| &p.steps).filter_map(|s| s.check.as_deref());
+    let named: Vec<String> =
+        unproven.chain(steps).chain(batch.map(|b| b.integrated_check.as_str())).map(|proof| command_text(named_command(proof))).collect();
+    let commands: Vec<String> =
+        ran_in_project(c, root).into_iter().filter(|check| runs(check) && named.iter().any(|n| cites_command(n, check))).collect();
+    if commands.is_empty() {
+        return None;
+    }
+    let checks = crate::model::VerifyChecks { passed: commands.clone(), failed: vec![] };
+    let passing = ToolUse {
+        id: OWN_RUN.into(),
+        name: crate::nudge::TOOL.into(),
+        ok: Some(true),
+        output: Some(crate::nudge::RAN.into()),
+        verify_checks: Some(checks.into()),
+        started: Some(u64::MAX),
+        ..Default::default()
+    };
+    assess_with(c, summary, root, Some(&passing))?.problems.is_empty().then_some(commands)
 }
 
 /// Strict receipt matching for an executable `PlanStep.check`: a compound `a && b` check requires every segment to have
@@ -773,7 +1059,8 @@ pub fn has_source_edits(c: &Conversation, root: &str) -> bool {
     request(c).iter().filter(|m| m.role == Role::Assistant).flat_map(|m| m.tools.iter().flatten()).any(|t| edits_source(t, root))
 }
 
-/// Whether Faber's own `verify` tool passed after the last source edit and no later check failed.
+/// Whether Faber's own `verify` tool passed after the last source edit and no later check failed. Faber's run of a check the
+/// conclusion named is not it: that one covers the check alone, never the project's list.
 pub fn has_passing_verify_after_last_edit(c: &Conversation, root: &str) -> bool {
     let tools: Vec<&ToolUse> = request(c).iter().filter(|m| m.role == Role::Assistant).flat_map(|m| m.tools.iter().flatten()).collect();
     let Some(last_edit) = tools.iter().rposition(|t| edits_source(t, root)) else { return false };
@@ -782,7 +1069,7 @@ pub fn has_passing_verify_after_last_edit(c: &Conversation, root: &str) -> bool 
     if !failing_checks(&after, root).is_empty() {
         return false;
     }
-    after.iter().any(|t| !t.declined && crate::nudge::judged(t) == Some(true))
+    after.iter().any(|t| !t.declined && !own_run(t) && crate::nudge::judged(t) == Some(true))
 }
 
 /// Whether any passing check command or `verify` ran after the last source edit and no check failed since.
@@ -884,6 +1171,11 @@ pub fn batch_check_passed(c: &Conversation, check: &str, root: &str, since: u64)
 /// Weigh a done conclusion against the request's own calls. None when the request edited no source file: an answer or a
 /// note needs no receipt, unless the lead declared a batch.
 pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Option<Assessment> {
+    assess_with(c, summary, root, None)
+}
+
+/// [`assess`] as it would read with one more call at the end.
+fn assess_with(c: &Conversation, summary: &ConclusionSummary, root: &str, next: Option<&ToolUse>) -> Option<Assessment> {
     let saved_batch = c.plan.as_ref().filter(|p| p.contract.as_ref().is_some_and(|contract| contract.batch.is_some()));
     let plan = crate::conversation_state::fresh_plan(c).or(saved_batch);
     let batch = saved_batch.and_then(|p| p.contract.as_ref()).and_then(|contract| contract.batch.as_ref());
@@ -894,9 +1186,12 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
     }
     // A shell call that writes and then tests (`cp new.js form.js && npm test`) proves its own edit.
     let own = last_edit.and_then(|at| after_write(tools[at], root));
-    let after: Vec<&ToolUse> = own.iter().chain(tools[last_edit.map_or(0, |at| at + 1)..].iter().copied()).collect();
+    let after: Vec<&ToolUse> = own.iter().chain(tools[last_edit.map_or(0, |at| at + 1)..].iter().copied()).chain(next).collect();
     let failing = failing_checks(&after, root);
-    let receipts: Vec<Receipt> = after.iter().filter_map(|tool| passing_receipt(tool, &failing, root)).collect();
+    // A shell call that went on after its write may have pictured it: its files say when it ended, any other call its end.
+    let edited = last_edit.and_then(|at| tools[at].made.filter(|_| own.is_some()).or(tools[at].ended));
+    let receipts: Vec<Receipt> =
+        after.iter().filter_map(|tool| passing_receipt(tool, &failing, root)).chain(pictures(&after, edited)).collect();
     let failing_desc = failing_details(&after, &failing, root);
     let failed = !failing_desc.is_empty();
     let confirmed: Vec<bool> = summary.requirements.iter().map(|r| matches(&r.proof, &receipts)).collect();
@@ -993,7 +1288,7 @@ pub fn assess(c: &Conversation, summary: &ConclusionSummary, root: &str) -> Opti
 /// What the agent reads when its done conclusion is refused.
 pub fn refusal(problems: &[String]) -> String {
     format!(
-        "{REFUSED}: If Verify already passed after your last edit, cite the exact command from its report for each requirement it actually tested. {}. Run any missing or failing check separately until it exits 0. Name the proof (the command, verify, or look), or conclude needs_you if only the person can resolve it. After {MAX_ASKS} failed attempts, Faber stops the task as needs_you (never done).",
+        "{REFUSED}: If Verify already passed after your last edit, cite the exact command from its report for each requirement it actually tested. {}. Run any missing or failing check by itself, with no pipe and nothing after it, until it exits 0. Name the proof (the command, verify, or look), or conclude needs_you if only the person can resolve it. After {MAX_ASKS} failed attempts, Faber stops the task as needs_you (never done).",
         problems.join("; ")
     )
 }
@@ -1461,6 +1756,392 @@ false",
         let c = conversation(vec![bash("cp /tmp/new.js form.js && npm test", true)]);
         let a = assess(&c, &summary(&[("blue", "npm test")]), "/w").unwrap();
         assert_eq!(a.requirements, vec![true], "the call that wrote and tested proves its own edit");
+    }
+
+    /// From the 2026-12-24 benchmark: the script a call writes and then runs is named twice, and only the first is the write.
+    #[test]
+    fn a_script_written_and_run_in_one_call_keeps_its_run() {
+        for (call, proof) in [
+            ("cat > check.py <<'E'\nprint(1)\nE\npython check.py", "python check.py"),
+            (
+                "cat > migrate.mjs <<'E'\nx\nE\ncat > check.mjs <<'E'\ny\nE\nnode check.mjs && node migrate.mjs a.json",
+                "node migrate.mjs a.json",
+            ),
+            ("sed -i 's/a/b/' calc.js; node calc.js", "node calc.js"),
+        ] {
+            let c = conversation(vec![edit("/w/a.js"), bash(call, true)]);
+            let a = assess(&c, &summary(&[("it works", proof)]), "/w").unwrap();
+            assert_eq!(a.requirements, [true], "{call}: {:?}", a.problems);
+        }
+        // The run before the write still proves nothing about the file as it is now.
+        for call in
+            ["node calc.js && cp new.js calc.js", "node calc.js; sed -i 's/a/b/' calc.js; ls", "cp new.js calc.js; node calc.js | tail"]
+        {
+            let c = conversation(vec![edit("/w/a.js"), bash(call, true)]);
+            assert_eq!(assess(&c, &summary(&[("it works", "node calc.js")]), "/w").unwrap().requirements, [false], "{call}");
+        }
+    }
+
+    /// What the gate does with a done: accepts it, runs the named checks itself, or sends the agent back.
+    #[derive(Debug, PartialEq)]
+    enum Gate {
+        Done,
+        Faber(Vec<String>),
+        Back,
+    }
+    fn gate(tools: Vec<ToolUse>, proofs: &[&str]) -> Gate {
+        let (c, s) = (conversation(tools), summary(&proofs.iter().map(|p| ("it works", *p)).collect::<Vec<_>>()));
+        if assess(&c, &s, "F:/w").is_none_or(|a| a.problems.is_empty()) {
+            return Gate::Done;
+        }
+        rerun(&c, &s, "F:/w", |_| true).map_or(Gate::Back, Gate::Faber)
+    }
+    /// A shell call from 10 to 100 whose files last changed at 40.
+    fn shell(command: &str) -> ToolUse {
+        ToolUse { started: Some(10), made: Some(40), ended: Some(100), ..bash(command, true) }
+    }
+    fn picture_of(path: &str, made: u64) -> ToolUse {
+        ToolUse { made: Some(made), ..tool("Read", json!({"file_path": path}), true) }
+    }
+
+    /// The calls and proofs of the 2026-12-24 benchmark whose done was refused, cut to what the gate reads. None had a
+    /// broken result. What is not a known check still goes back: Faber runs no other command by itself.
+    #[test]
+    fn the_dones_the_benchmark_had_refused() {
+        let page =
+            |rest: &str| shell(&format!("cat > calc.js <<'E'\nx\nE\ncat > calc.test.js <<'E'\ny\nE\ncat > index.html <<'E'\nz\nE\n{rest}"));
+        let tests = || Gate::Faber(vec!["node --test".into()]);
+        let own = "\"$C\" --headless --user-data-dir=\"$W/profile\"";
+        for (name, tools, proofs, expected) in [
+            (
+                "a page pictured by a script kept outside the project",
+                vec![
+                    page(
+                        "sed -i \"s/e && n(e))/e \\&\\& n(e))/\" index.html\nnode --test 2>&1 | tail -15\nP=\"F:/wt/proof\"; mkdir -p $P\ncat > $P/drive.mjs <<'E'\nx\nE\ntimeout 90 node $P/drive.mjs \"$(pwd -W)/index.html\"; git status --short",
+                    ),
+                    picture_of("F:/wt/proof/wide.png", 60),
+                    shell("rm -rf F:/wt/proof; ls -d F:/wt/proof; ls"),
+                ],
+                vec!["look", "node --test"],
+                tests(),
+            ),
+            (
+                "the tests in the background beside the pictures",
+                vec![
+                    edit("F:/w/index.html"),
+                    shell(
+                        "sed -i 's|font: 3.5rem/1.1 serif;|font-size: 3.5rem;|' index.html; grep -n '#total {' index.html\nP=/f/wt/proof; rm -rf $P/profile\nnode --test 2>&1 | grep -E '^. (pass|fail)' & node $P/proof.mjs \"$(cygpath -m $P)\" & wait",
+                    ),
+                    picture_of("F:\\wt\\proof\\phone.png", 60),
+                ],
+                vec!["look", "node --test"],
+                tests(),
+            ),
+            (
+                "the tests before and after the fix, both filtered",
+                vec![shell(
+                    "cat > invoice.test.mjs <<'E'\nx\nE\necho BEFORE; node --test 2>&1 | grep -E \"^(ok|(pass|fail))\"\ncat > invoice.mjs <<'E'\ny\nE\necho AFTER; node --test 2>&1 | grep -E \"^(ok|(pass|fail))\"; git status --short",
+                )],
+                vec!["node --test", "node --test"],
+                tests(),
+            ),
+            (
+                "a script of the agent's own under a pipe",
+                vec![shell("sed -i 's/a/b/' index.html\nbash .faber/verify/look/run.sh | grep -c PASS; git status --short")],
+                vec!["bash .faber/verify/look/run.sh"],
+                Gate::Back,
+            ),
+            (
+                "a file only read back",
+                vec![
+                    shell("cat > todo.js <<'E'\nx\nE\nnode --test 2>&1 | tail -5"),
+                    shell("cat >> README.md <<'E'\ny\nE\nhead -5 README.md\nnode todo.js list; rm tasks.json"),
+                ],
+                vec!["node --test", "head -5 README.md"],
+                Gate::Back,
+            ),
+            (
+                "the tests alone, of the same work",
+                vec![
+                    shell("cat > todo.js <<'E'\nx\nE\nnode --test 2>&1 | tail -5"),
+                    shell("cat >> README.md <<'E'\ny\nE\nhead -5 README.md"),
+                ],
+                vec!["node --test"],
+                tests(),
+            ),
+            (
+                "pictures of a page drawn by a script in Faber's own proof folder",
+                vec![
+                    shell("cat > rainbow.html <<'E'\nx\nE"),
+                    shell(
+                        "L=.faber/verify/look\nsed -i 's/15px/16px/' $L/page.tpl\nsed -i 's/a/b/' $L/build.js\nbash $L/run.sh | grep -cE 'Correct'\nrm -rf $L/profile; git status --short",
+                    ),
+                    picture_of("F:/w/.faber/verify/look/both.png", 120),
+                ],
+                vec!["look"],
+                Gate::Done,
+            ),
+            (
+                "the migration run before a semicolon",
+                vec![shell(
+                    "cat > migrate.mjs <<'E'\nx\nE\nnode --test 2>&1 | tail -30\nnode migrate.mjs settings.json; echo \"exit $?\"; sha1sum settings.json\ngit diff; git status --short",
+                )],
+                vec!["node --test", "node migrate.mjs settings.json"],
+                Gate::Back,
+            ),
+            (
+                "one test file, filtered",
+                vec![shell(
+                    "sed -i \"/node:os/d\" summarize.test.mjs\nnode --test summarize.test.mjs | grep -E '^. (tests|pass|fail)'; git status --short; sha256sum sales.csv",
+                )],
+                vec!["node --test summarize.test.mjs"],
+                Gate::Faber(vec!["node --test summarize.test.mjs".into()]),
+            ),
+            (
+                "a walk, pictures and tests in one call",
+                vec![
+                    page(&format!(
+                        "node --test 2>&1 | tail -12\nL=.faber/verify/look; mkdir -p $L\nW=\"$(pwd -W)/$L\"\ncat > $L/walk.js <<'E'\nx\nE\n{own} --dump-dom \"file:///$W/walk.html\" > $L/w.txt\n{own} --screenshot=\"$W/phone.png\" \"file:///$W/index.html\"\nls $L; git status --short"
+                    )),
+                    picture_of("F:/w/.faber/verify/look/phone.png", 60),
+                    shell("sleep 1; rm -rf .faber/verify/look; rmdir .faber/verify .faber 2>/dev/null; git status --short --ignored"),
+                ],
+                vec!["check", "look", "node --test"],
+                tests(),
+            ),
+            (
+                "looks told in words, from a scratch folder in the project",
+                vec![
+                    page("node --test 2>&1 | tail -15\nmkdir .proof && cat > .proof/run.mjs <<'E'\nx\nE\ntimeout 90 node .proof/run.mjs"),
+                    picture_of("F:\\w\\.proof\\wide.png", 60),
+                    shell("rm -rf .proof; git status --short; node --test 2>&1 | grep -E \"^. (pass|fail)\""),
+                ],
+                vec!["look: index.html in headless Chrome, three expenses added by click and Enter", "node --test"],
+                tests(),
+            ),
+            (
+                "a color changed after the first pictures",
+                vec![
+                    picture_of("F:/w/.faber/verify/look/phone.png", 5),
+                    ToolUse { ended: Some(9), ..edit("F:/w/index.html") },
+                    shell(
+                        "L=.faber/verify/look; mkdir -p $L\nprintf '<body>' > $L/phone.html\nnode --test 2>&1 | grep -E \". (pass|fail)\"; ls $L",
+                    ),
+                    shell("cat > .faber/verify/look/shot.py <<'E'\nx\nE\npython .faber/verify/look/shot.py; ls .faber/verify/look"),
+                    picture_of("F:/w/.faber/verify/look/phone.png", 60),
+                    shell("rm -rf .faber && git status --short"),
+                ],
+                vec!["look: desktop and phone screenshots after the color change", "node --test"],
+                tests(),
+            ),
+            (
+                "a walk script written after the tests",
+                vec![
+                    ToolUse { ended: Some(9), ..edit("F:/w/index.html") },
+                    bash("node --test", true),
+                    picture_of("F:/w/.faber/verify/look/desktop.png", 60),
+                    shell("cat > .faber/verify/look/walk.py <<'E'\nx\nE\npython .faber/verify/look/walk.py"),
+                ],
+                vec!["look", "python .faber/verify/look/walk.py", "node --test"],
+                Gate::Done,
+            ),
+            (
+                "the tests cut to their last lines",
+                vec![
+                    edit("F:/w/invoice.test.mjs"),
+                    shell(
+                        "node --test 2>&1 | grep -E \"^(not ok|ok)\"\ncat > invoice.mjs <<'E'\nx\nE\necho --- after; node --test 2>&1 | tail -12; git status --short",
+                    ),
+                ],
+                vec!["node --test"],
+                tests(),
+            ),
+            (
+                "a proof only told",
+                vec![edit("F:/w/todo.js"), shell("node --test 2>&1 | tail -15; git status --short")],
+                vec!["node --test", "wrote the Usage section in README.md"],
+                Gate::Back,
+            ),
+            (
+                "one color changed, walked and tested in one line",
+                vec![
+                    shell(
+                        "sed -i 's/#f6f4ec/#edf4f0/' index.html && grep -c '#edf4f0' index.html && python .faber/verify/look/walk.py && node --test 2>&1 | grep -E \". (pass|fail)\"; rm -rf .faber/verify/look/profile",
+                    ),
+                    picture_of("F:/w/.faber/verify/look/desktop.png", 60),
+                ],
+                vec!["look", "node --test"],
+                tests(),
+            ),
+            (
+                "the browser's flags kept in a variable",
+                vec![shell(
+                    "cd F:/w; sed -i 's/a/b/' index.html; cd .faber/verify/look; W=$(pwd -W)\nF=\"--headless --user-data-dir=$W/profile\"\n\"$B\" $F --dump-dom \"file:///$W/walk.html\" > dom.txt 2>/dev/null; grep -c FAIL dom.txt\n\"$B\" $F --screenshot=\"$W/phone.png\" \"file:///$W/phone.html\" 2>/dev/null",
+                )],
+                vec!["check: scripted walk in headless Chrome, 10 of 10 passed", "look: desktop and phone screenshots"],
+                Gate::Done,
+            ),
+            (
+                "a check of the agent's own, deleted after it ran",
+                vec![edit("F:/w/migrate.mjs"), shell("cat > check.tmp.mjs <<'E'\nx\nE\nnode check.tmp.mjs; rm -rf check.tmp.mjs t.tmp")],
+                vec!["node check.tmp.mjs"],
+                Gate::Back,
+            ),
+        ] {
+            assert_eq!(gate(tools, &proofs), expected, "{name}");
+        }
+    }
+
+    /// A picture shows the work only when it was made after the last edit, whenever it was opened.
+    #[test]
+    fn a_picture_from_before_the_last_edit_is_no_look() {
+        let edited = |ended| ToolUse { ended, ..edit("F:/w/index.html") };
+        assert_eq!(gate(vec![edited(Some(50)), picture_of("F:/w/a.png", 50)], &["look"]), Gate::Done);
+        assert_eq!(gate(vec![edited(Some(50)), picture_of("F:/w/a.png", 49)], &["look"]), Gate::Back);
+        // Nothing says when: a call from before Faber kept it, or a picture gone before it could be dated.
+        assert_eq!(gate(vec![edited(None), picture_of("F:/w/a.png", 60)], &["look"]), Gate::Back);
+        let undated = ToolUse { made: None, ..picture_of("F:/w/a.png", 0) };
+        assert_eq!(gate(vec![edited(Some(50)), undated], &["look"]), Gate::Back);
+        assert_eq!(gate(vec![edited(Some(50)), tool("Read", json!({"file_path": "F:/w/notes.md"}), true)], &["look"]), Gate::Back);
+        // A write that ends its call has nothing after it to picture: the call's own end counts, not the file's time.
+        assert_eq!(gate(vec![shell("cp new.html index.html"), picture_of("F:/w/a.png", 60)], &["look"]), Gate::Back);
+    }
+
+    #[test]
+    fn a_call_is_dated_by_the_files_it_left() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().to_string_lossy().into_owned();
+        std::fs::write(folder.path().join("a.js"), "x").unwrap();
+        std::fs::write(folder.path().join("p.png"), "x").unwrap();
+        let time = |tool: ToolUse| made(&tool, &root).map(|at| at > 1_000_000);
+        assert_eq!(time(tool("Read", json!({"file_path": folder.path().join("p.png")}), true)), Some(true));
+        assert_eq!(time(tool("Read", json!({"file_path": "a.js"}), true)), None, "only pictures are dated");
+        assert_eq!(time(shell("cat > a.js <<'E'\nx\nE\nnode a.js")), Some(true));
+        assert_eq!(
+            time(shell("cat > a.js <<'E'\nx\nE\nP=/tmp/x; cat > $P/b.js <<'E'\ny\nE\nnode $P/b.js")),
+            Some(true),
+            "outside the project"
+        );
+        assert_eq!(time(shell("cat > gone.js; rm gone.js")), None);
+        assert_eq!(time(shell("cat > $X/a.js; ls")), None, "nothing says which file that was");
+        assert_eq!(time(shell("npm test")), None);
+    }
+
+    /// Faber repeats only a known check, in the folder it ran in, that changes nothing.
+    #[test]
+    fn faber_repeats_only_a_known_check_that_ran_in_the_project() {
+        let after = |command: &str, proof: &str| gate(vec![edit("F:/w/a.js"), bash(command, true)], &[proof]);
+        for (command, proof) in [
+            ("npm test | tail -5", "npm test"),
+            ("npm test; git status", "npm test"),
+            ("cd F:/w && npm test 2>&1 | tail", "npm test"),
+            ("cd /f/w; npm test | tail", "npm test"),
+            ("cd web; ls; cd ..; npm test | tail", "npm test"),
+            ("cargo test --all > out.txt; tail out.txt", "cargo test --all"),
+            ("mvn -q clean verify | tail", "mvn -q clean verify"),
+            ("npm test -- --watch=false | tail", "npm test -- --watch=false"),
+            ("npm test -- --watchAll=false | tail", "npm test -- --watchAll=false"),
+        ] {
+            assert_eq!(after(command, proof), Gate::Faber(vec![proof.into()]), "{command}");
+        }
+        for (command, proof) in [
+            ("node server.js | tail", "node server.js"),
+            ("cd web && npm test | tail", "npm test"),
+            ("cd $D; npm test | tail", "npm test"),
+            ("if true; then cd web; fi; npm test | tail", "npm test"),
+            ("(cd web; npm test) | tail", "npm test"),
+            ("npm run lint -- --fix | tail", "npm run lint -- --fix"),
+            ("npm test -- -u | tail", "npm test -- -u"),
+            ("npm test -- --watchAll | tail", "npm test -- --watchAll"),
+            ("npx tsc -w | tail", "npx tsc -w"),
+            ("go test ./... -update | tail", "go test ./... -update"),
+            ("node --test --test-update-snapshots | tail", "node --test --test-update-snapshots"),
+            ("mvn clean deploy | tail", "mvn clean deploy"),
+            ("CI=1 npm test | tail", "CI=1 npm test"),
+            ("bash -c 'npm test' | tail", "bash -c npm test"),
+            ("echo npm test | tail", "npm test"),
+            ("npm run build | tail", "npm test"),
+        ] {
+            assert_eq!(after(command, proof), Gate::Back, "{command}");
+        }
+        // A shell that moved in an earlier call may still be there.
+        assert_eq!(gate(vec![edit("F:/w/a.js"), bash("cd web", true), bash("npm test | tail", true)], &["npm test"]), Gate::Back);
+        // A path that only passes through Faber's proof folder is the project's own file.
+        let through = vec![edit("F:/w/a.js"), bash("npm test", true), edit("F:/w/.faber/verify/../../a.js")];
+        assert_eq!(gate(through, &["npm test"]), Gate::Faber(vec!["npm test".into()]));
+        // A check seen failing is a failure to fix, never one to try again.
+        assert_eq!(gate(vec![edit("F:/w/a.js"), bash("npm test | tail", true), bash("npm test", false)], &["npm test"]), Gate::Back);
+        // Anything else missing goes back whole, and so does a done Faber's checks cannot run.
+        assert_eq!(gate(vec![edit("F:/w/a.js"), bash("npm test | tail", true)], &["npm test", "look"]), Gate::Back);
+        let c = conversation(vec![edit("F:/w/a.js"), bash("npm test | tail", true)]);
+        assert_eq!(rerun(&c, &summary(&[("it works", "npm test")]), "F:/w", |_| false), None);
+    }
+
+    /// `cd web` in the person's last message, `npm test | tail` in this one: the tests ran in web/, and the project's own say
+    /// nothing about them.
+    #[test]
+    fn a_shell_moved_in_an_earlier_message_is_still_there() {
+        let gate = |earlier: Vec<ToolUse>, now: Vec<ToolUse>| {
+            let mut c = conversation([vec![edit("F:/w/web/a.js")], now].concat());
+            let mut messages = conversation(earlier).messages;
+            c.messages.iter().for_each(|m| messages.push(m.clone()));
+            c.messages = messages;
+            rerun(&c, &summary(&[("it works", "npm test")]), "F:/w", |_| true)
+        };
+        let piped = || bash("npm test | tail -5", true);
+        let with = |key: &str, value: serde_json::Value, mut tool: ToolUse| {
+            tool.input[key] = value;
+            tool
+        };
+        let helpers = |command: &str| ToolUse { parent: Some("agent".into()), ..bash(command, true) };
+        let runs = Some(vec!["npm test".to_string()]);
+        for (earlier, now) in [
+            (vec![bash("cd web", true)], vec![piped()]),
+            (vec![bash("cd web && npm run dev", true)], vec![piped()]),
+            (vec![bash("cd $D", true)], vec![piped()]),
+            // Coming back is certain only when the call that says so ended well.
+            (vec![bash("cd web && npm test && cd ..", false)], vec![piped()]),
+            (vec![bash("cd web", true), with("run_in_background", json!(true), bash("cd F:/w && npm run dev", true))], vec![piped()]),
+            // A subagent's shell is not the agent's.
+            (vec![bash("cd web", true), helpers("cd F:/w")], vec![piped()]),
+            (vec![], vec![bash("cd web", true), helpers("cd F:/w"), piped()]),
+        ] {
+            assert_eq!(gate(earlier.clone(), now), None, "{earlier:?}");
+        }
+        for (earlier, now) in [
+            (vec![], vec![piped()]),
+            (vec![bash("npm test", false)], vec![piped()]),
+            (vec![bash("cd web && npm test && cd ..", true)], vec![piped()]),
+            (vec![bash("cd web", true)], vec![bash("cd F:/w && npm test | tail -5", true)]),
+            (vec![bash("cd web", true), bash("cd F:/w && npm test", true)], vec![piped()]),
+            (vec![helpers("cd web && npm test")], vec![piped()]),
+        ] {
+            assert_eq!(gate(earlier.clone(), now), runs, "{earlier:?}");
+        }
+        // What an earlier message ran is not this request's check.
+        assert_eq!(gate(vec![piped()], vec![]), None);
+    }
+
+    /// Faber's own run proves the commands it names and never the project's whole list, so the done gate still runs that.
+    #[test]
+    fn fabers_own_run_settles_the_check_and_not_the_projects_list() {
+        let ran = |ok: bool, passed: &[&str], failed: &[&str]| {
+            let list = |all: &[&str]| all.iter().map(|c| c.to_string()).collect::<Vec<_>>();
+            ToolUse {
+                id: format!("{OWN_RUN}1"),
+                output: Some(format!("{}checks this conclusion names in 1 s", crate::nudge::RAN)),
+                verify_checks: Some(crate::model::VerifyChecks { passed: list(passed), failed: list(failed) }.into()),
+                ..tool(crate::nudge::TOOL, json!({}), ok)
+            }
+        };
+        let piped = || vec![edit("F:/w/a.js"), bash("npm test | tail", true)];
+        let with = |run: ToolUse| [piped(), vec![run]].concat();
+        assert_eq!(gate(with(ran(true, &["npm test"], &[])), &["npm test"]), Gate::Done);
+        assert!(!has_passing_verify_after_last_edit(&conversation(with(ran(true, &["npm test"], &[]))), "F:/w"));
+        let c = conversation(with(ran(false, &[], &["npm test"])));
+        let a = assess(&c, &summary(&[("it works", "npm test")]), "F:/w").unwrap();
+        assert!(a.proof.failed && a.problems[0].contains("npm test"), "{:?}", a.problems);
+        assert_eq!(gate(with(ran(false, &[], &["npm test"])), &["npm test"]), Gate::Back);
     }
 
     /// An analysis that kept notes in `$T/persona.rs`, with `T` outside the project, had its conclusion refused as unproven.

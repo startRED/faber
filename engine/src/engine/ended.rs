@@ -119,6 +119,25 @@ fn conclusion_wake_left(c: &Conversation) -> bool {
 const CONCLUDE: &str = "Faber sends this, not the person: your last turn ended without concluding the task. Check what really got done, then end your closing message with the <|faber-wrap-up|> JSON block and the outcome: done only if the whole request is finished and you verified it, blocked if you cannot go on, needs_you if the next \
 move is the person's. Say what is not done or not verified. Write your closing message to the person before that block.";
 
+/// What it says when the agent did conclude and Faber did not accept it, once the person has the message the block closed:
+/// asked to close again, an agent writes the whole answer a second time, and the person reads it twice.
+const CORRECT: &str = "Faber sends this, not the person: your conclusion was not accepted yet. The person already has your last message, so do not write it again. Do only what the reason below asks, then answer with the corrected <|faber-wrap-up|> JSON block alone; put a sentence before it only when something you told the person changed.";
+
+/// [`CORRECT`] when the person already has the closing message of a refused conclusion and keeps it on screen: the last words
+/// this request closed with, after a reply's last step, are a refused reply to the person's own message. The answer to a
+/// message Faber sent folds away under the next one (`runsOf`, ui/Run.tsx), so an agent asked for the block alone would
+/// leave the person without it: that one writes its message again.
+pub(super) fn correct(c: &Conversation) -> Option<&'static str> {
+    let request = crate::proof::start(c).map_or(0, |at| at + 1);
+    let told = |m: &Message| {
+        let from = m.tools.iter().flatten().filter_map(|t| t.at).max().unwrap_or(0);
+        !String::from_utf16_lossy(&m.text.encode_utf16().skip(from).collect::<Vec<_>>()).trim().is_empty()
+    };
+    let at = (request..c.messages.len()).rev().find(|at| c.messages[*at].role == Role::Assistant && told(&c.messages[*at]))?;
+    let folds = at.checked_sub(1).is_some_and(|before| c.messages[before].wake.is_some());
+    (!folds && c.messages[at].conclusion_error.is_some()).then_some(CORRECT)
+}
+
 /// One text of a note: its hash, or its path and size when it is too large for Faber to have read.
 fn fold_key(file: &crate::project::memory::MemoryFile) -> String {
     if file.revision.is_empty() { format!("{} {:?}", file.path, file.over_limit) } else { file.revision.clone() }
@@ -252,7 +271,10 @@ impl Core {
         let asks = self.automatic(crate::automations::Automation::Conclude);
         let memory = memory.filter(|_| self.automatic(crate::automations::Automation::FoldNotes));
         let conclude = asks && result_kind(c) == Some(EndKind::Unconcluded) && needs_conclusion(c);
-        let base = if conclude {
+        let refused = c.messages.last().and_then(|m| m.conclusion_error.as_deref()).filter(|_| asks);
+        let base = if let Some(correct) = refused.and_then(|_| correct(c)) {
+            correct
+        } else if conclude {
             CONCLUDE
         } else {
             "Faber sends this, not the person: before closing, tidy the project notes, then end your closing message with the <|faber-wrap-up|> block restating the task's outcome and verification."
@@ -260,7 +282,6 @@ impl Core {
         let files = memory.as_ref().map(|memory| to_fold(memory, &self.folds_asked)).unwrap_or_default();
         let mut text = closing_input(base, &files);
         let fold = text != base;
-        let refused = c.messages.last().and_then(|m| m.conclusion_error.as_deref()).filter(|_| asks);
         if let Some(error) = refused {
             text.push_str("\nThe previous conclusion was rejected: ");
             text.extend(error.chars().take(2000));
@@ -846,6 +867,39 @@ mod tests {
             assert!(!conclusion_wake_left(c), "a downgraded needs_you box needs no reminder");
         });
         engine.shutdown();
+    }
+
+    /// The 2026-12-24 benchmark: sent back for its block, an agent wrote the whole answer again and the person read it twice.
+    #[test]
+    fn a_refused_conclusion_asks_for_the_block_alone_once_the_person_has_the_message() {
+        let step = |text: &str, at: usize, error: Option<&str>| {
+            let mut m = worked();
+            m.text = text.into();
+            m.tools = Some(vec![ToolUse { id: "t".into(), name: "Edit".into(), at: Some(at), ..Default::default() }]);
+            m.conclusion_error = error.map(String::from);
+            m
+        };
+        let refused = Some("Faber did not accept done: nothing ran");
+        let told = conv(vec![person(), step("Looking.\n\nThe button is blue now.", 8, refused)]);
+        assert!(correct(&told).unwrap().contains("do not write it again"));
+        let silent = conv(vec![person(), step("Looking.", 8, refused)]);
+        assert_eq!(correct(&silent), None, "words before the last step are not the closing message");
+        assert_eq!(correct(&conv(vec![person(), step("The button is blue now.", 0, None)])), None, "it never tried to conclude");
+        let wake = |why: &str| -> Message {
+            serde_json::from_value(json!({"id": "w", "role": "user", "text": "", "at": 3, "wake": {"why": why}})).unwrap()
+        };
+        // The answer to a message Faber sent (a command that ended, a Keep going turn) folds away under the next one.
+        let woken = vec![person(), step("The tests run.", 0, None), wake("wake.commandDone"), step("The button is blue now.", 0, refused)];
+        assert_eq!(correct(&conv(woken)), None, "the block alone would leave the answer folded away");
+        // The corrected block alone was refused too: the message is still the first one, until the person writes again.
+        let mut again = vec![person(), step("The button is blue now.", 0, refused), wake("wake.conclusion")];
+        again.push(step("", 0, refused));
+        let mut corrected = again.clone();
+        corrected.extend([wake("wake.conclusion"), step("It is green, not blue.", 0, refused)]);
+        assert_eq!(correct(&conv(corrected)), None, "a correction would fold away too");
+        assert!(correct(&conv(again.clone())).is_some());
+        again.extend([person(), step("", 0, refused)]);
+        assert_eq!(correct(&conv(again)), None);
     }
 
     #[test]

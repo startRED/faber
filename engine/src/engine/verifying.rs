@@ -21,6 +21,26 @@ pub(super) struct Prepared {
     base: Option<String>,
 }
 
+/// A done refused for want of proof: the reply that wrote it, how many calls it had made by then, and the block itself.
+pub(super) struct RefusedDone {
+    pub(super) reply: String,
+    pub(super) tools: usize,
+    pub(super) input: serde_json::Value,
+}
+
+/// The checks of a finished verify, by how each ended.
+fn verdicts(outcome: &Outcome) -> crate::model::VerifyChecks {
+    let mut checks = crate::model::VerifyChecks::default();
+    for check in &outcome.checks {
+        match check.verdict {
+            verify::Verdict::Passed | verify::Verdict::Unchanged => checks.passed.push(check.command.clone()),
+            verify::Verdict::Failed | verify::Verdict::NotFinished => checks.failed.push(check.command.clone()),
+            verify::Verdict::LeftOut => {}
+        }
+    }
+    checks
+}
+
 /// The changed files of `folder`, asked of git on a blocking thread.
 async fn changed_now(git: Option<GitRunner>, folder: PathBuf, base: Option<String>) -> Option<verify::Changed> {
     tokio::task::spawn_blocking(move || {
@@ -106,15 +126,7 @@ impl Core {
                 && let Some(tool) =
                     core.turn(&conv).and_then(|m| m.tools.as_mut()?.iter_mut().find(|t| t.id == call && t.name == crate::nudge::TOOL))
             {
-                let mut checks = crate::model::VerifyChecks::default();
-                for check in &outcome.checks {
-                    match check.verdict {
-                        verify::Verdict::Passed | verify::Verdict::Unchanged => checks.passed.push(check.command.clone()),
-                        verify::Verdict::Failed | verify::Verdict::NotFinished => checks.failed.push(check.command.clone()),
-                        verify::Verdict::LeftOut => {}
-                    }
-                }
-                tool.verify_checks = Some(Arc::new(checks));
+                tool.verify_checks = Some(Arc::new(verdicts(&outcome)));
             }
             core.answer_verify(&conv, sid, &call, outcome.ok(), outcome.text());
             core.rewind_checks_ended(&conv);
@@ -212,50 +224,139 @@ impl Core {
                 .is_some_and(|k| k.state == ChecksState::Running)
     }
 
+    /// The project's folder, when Faber may run checks by itself on the reply that just ended: the switch is on, the AI already
+    /// runs commands without asking there, and nothing else is happening to the conversation.
+    fn may_run_checks(&self, conv: &str, reply_id: &str) -> Option<String> {
+        if self.bench.off(BenchPart::Checks)
+            || !self.automatic(crate::automations::Automation::Checks)
+            || self.waiting_command(conv).is_some()
+        {
+            return None;
+        }
+        let permissions = self.live.get(conv).map(|l| l.permissions).unwrap_or_else(|| self.access(conv));
+        let c = self.convs.get(conv)?;
+        if c.area != Area::Project
+            || c.stopped
+            || c.archived_at.is_some()
+            || c.waiting_on.is_some()
+            || c.compacting
+            || c.send_after_stop.is_some()
+            || !self.offers_verify(c.area, permissions)
+        {
+            return None;
+        }
+        c.messages
+            .last()
+            .filter(|m| m.id == reply_id && m.role == Role::Assistant && m.status == Some(Status::Done) && m.checks.is_none())?;
+        let live = self.live.get(conv).map(|l| l.cwd.to_string_lossy().into_owned());
+        Some(live.or_else(|| self.cwd_of(c).ok().map(|p| p.to_string_lossy().into_owned())).unwrap_or_default())
+    }
+
+    /// Runs the prepared checks on the reply, which says so meanwhile, and hands their outcome to `finish`.
+    fn check_reply(
+        &mut self,
+        conv: &str,
+        reply_id: &str,
+        prepared: Prepared,
+        finish: impl FnOnce(&mut Core, &str, &str, Outcome) + Send + 'static,
+    ) {
+        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id)) {
+            m.checks = Some(Checks { state: ChecksState::Running, passed: 0, failed: vec![] });
+        }
+        let pending = prepared.start(&self.opts.runtime);
+        let (me, conv, reply_id) = (self.me.clone(), conv.to_string(), reply_id.to_string());
+        self.opts.runtime.spawn(async move {
+            let outcome = pending.await;
+            let Some(core) = me.upgrade() else { return };
+            finish(&mut core.lock().unwrap_or_else(|e| e.into_inner()), &conv, &reply_id, outcome);
+        });
+    }
+
+    /// A done refused only because a pipe or a `;` hid the exit of the checks it names (`proof::rerun`): Faber runs those
+    /// itself, through the same path as the project's own, instead of sending the AI back for them. Returns whether it did;
+    /// the done stays refused until [`Core::finish_named_checks`].
+    pub(super) fn start_named_checks(&mut self, conv: &str, turn_id: Option<&str>) -> bool {
+        let Some(done) = self.refused_dones.remove(conv).filter(|done| Some(done.reply.as_str()) == turn_id) else { return false };
+        let Some(root) = self.may_run_checks(conv, &done.reply) else { return false };
+        let c = &self.convs[conv];
+        // Work after the block means the agent itself went on from it.
+        if c.messages.last().is_none_or(|m| m.tools.as_ref().map_or(0, Vec::len) != done.tools) {
+            return false;
+        }
+        let Some(summary) = crate::progress::wrap_up(&done.input).ok().and_then(|box_| box_.summary) else { return false };
+        let known = |line: &str| crate::project::checks::command_tokens(line).is_ok();
+        let Some(commands) = crate::proof::rerun(c, &summary, &root, known) else { return false };
+        let Ok(mut prepared) = self.verify_request(conv, verify::Level::Full) else { return false };
+        prepared.request.commands = commands;
+        let (input, started) = (done.input, now());
+        self.check_reply(conv, &done.reply, prepared, move |core, conv, reply_id, outcome| {
+            core.finish_named_checks(conv, reply_id, input, started, outcome)
+        });
+        true
+    }
+
+    /// Weighs the done again with Faber's own run among the reply's calls, then ends the turn as any other: accepted, it goes
+    /// on to the project's own checks; refused, the agent is asked as before, with what failed.
+    fn finish_named_checks(&mut self, conv: &str, reply_id: &str, input: serde_json::Value, started: u64, outcome: Outcome) {
+        if !self.closes_still(conv, reply_id) {
+            return self.finish_done_gate(conv, reply_id, outcome);
+        }
+        self.rewind_checks_ended(conv);
+        let ran = !outcome.checks.is_empty() && outcome.reason.as_deref() != Some("reason.verify.stopped");
+        let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id)) else { return };
+        m.checks = None;
+        if ran {
+            // Only these commands ran, whatever the level: the report must not read as the project's whole list.
+            let report = outcome.text().replacen("the full checks of this folder", "the checks this conclusion names", 1);
+            let tools = m.tools.get_or_insert_default();
+            // Drawn with the work before the closing message, which stays the reply's last words.
+            let at = tools.iter().filter_map(|t| t.at).max();
+            tools.push(ToolUse {
+                id: format!("{}{}", crate::proof::OWN_RUN, uuid::Uuid::new_v4()),
+                name: crate::nudge::TOOL.into(),
+                input: serde_json::json!({}),
+                ok: Some(outcome.ok()),
+                output: Some(report.chars().take(crate::events::TOOL_OUTPUT_CHARS).collect()),
+                verify_checks: Some(Arc::new(verdicts(&outcome))),
+                started: Some(started),
+                ended: Some(now()),
+                at,
+                ..Default::default()
+            });
+            // Only a session still there takes the conclusion again; without one the agent is asked, on the refusal it had.
+            if let Some(live) = self.live.get_mut(conv) {
+                live.turn = Some(reply_id.to_string());
+                // The refusal that asked for this run never reached the agent, so it is not one of its tries.
+                m.proof_asks = m.proof_asks.saturating_sub(1);
+                self.conclude(conv, Ok(input));
+                self.refused_dones.remove(conv);
+            }
+        }
+        self.end_turn(conv, Some(reply_id.to_string()), None);
+    }
+
+    /// Whether the reply Faber's checks were for is still the end of the conversation, with nothing started since.
+    fn closes_still(&self, conv: &str, reply_id: &str) -> bool {
+        self.convs.get(conv).is_some_and(|c| {
+            !c.stopped
+                && c.archived_at.is_none()
+                && !self.live.get(conv).is_some_and(|l| l.turn.is_some())
+                && c.messages.last().is_some_and(|m| m.id == reply_id && m.role == Role::Assistant)
+        })
+    }
+
     /// Code-enforced done gate (R599, amends R571): when a project agent edited source files and attempts to conclude `done`
     /// without a passing `verify` after its last edit, Faber runs the project's fast checks itself before letting `done`
     /// stand. Returns `true` when an async verification run was started (the completion tail runs in [`finish_done_gate`]).
     /// When the project declares no checks and no check command ran after edits, marks `proof.no_check = true` and returns `false`.
     pub(super) fn start_done_gate(&mut self, conv: &str, turn_id: Option<&str>) -> bool {
-        if self.bench.off(BenchPart::Checks)
-            || !self.automatic(crate::automations::Automation::Checks)
-            || self.waiting_command(conv).is_some()
-        {
-            return false;
-        }
         let Some(reply_id) = turn_id else { return false };
-        let permissions = self.live.get(conv).map(|l| l.permissions).unwrap_or_else(|| self.access(conv));
-        let (should_gate, root) = {
-            let Some(c) = self.convs.get(conv) else { return false };
-            if c.area != Area::Project
-                || c.stopped
-                || c.archived_at.is_some()
-                || c.waiting_on.is_some()
-                || c.compacting
-                || c.send_after_stop.is_some()
-                || !self.offers_verify(c.area, permissions)
-            {
-                return false;
-            }
-            let Some(m) = c.messages.last().filter(|m| m.id == reply_id && m.role == Role::Assistant && m.status == Some(Status::Done))
-            else {
-                return false;
-            };
-            if m.checks.is_some() || !m.wrap_up.as_ref().is_some_and(|w| w.done) {
-                return false;
-            }
-            let root = self
-                .live
-                .get(conv)
-                .map(|l| l.cwd.to_string_lossy().into_owned())
-                .or_else(|| self.cwd_of(c).ok().map(|p| p.to_string_lossy().into_owned()))
-                .unwrap_or_default();
-            if !crate::proof::has_source_edits(c, &root) || crate::proof::has_passing_verify_after_last_edit(c, &root) {
-                return false;
-            }
-            (true, root)
-        };
-        if !should_gate {
+        let Some(root) = self.may_run_checks(conv, reply_id) else { return false };
+        let c = &self.convs[conv];
+        if !c.messages.last().and_then(|m| m.wrap_up.as_ref()).is_some_and(|w| w.done)
+            || !crate::proof::has_source_edits(c, &root)
+            || crate::proof::has_passing_verify_after_last_edit(c, &root)
+        {
             return false;
         }
         let Ok(prepared) = self.verify_request(conv, verify::Level::Fast) else {
@@ -272,29 +373,14 @@ impl Core {
             }
             return false;
         }
-        if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id)) {
-            m.checks = Some(Checks { state: ChecksState::Running, passed: 0, failed: vec![] });
-        }
-        let pending = prepared.start(&self.opts.runtime);
-        let (me, conv, reply_id) = (self.me.clone(), conv.to_string(), reply_id.to_string());
-        self.opts.runtime.spawn(async move {
-            let outcome = pending.await;
-            let Some(core) = me.upgrade() else { return };
-            core.lock().unwrap_or_else(|e| e.into_inner()).finish_done_gate(&conv, &reply_id, outcome);
-        });
+        self.check_reply(conv, reply_id, prepared, Core::finish_done_gate);
         true
     }
 
     /// Settles the code-enforced done gate once its verification run finishes.
     fn finish_done_gate(&mut self, conv: &str, reply_id: &str, outcome: Outcome) {
         self.rewind_checks_ended(conv);
-        let still_current = self.convs.get(conv).is_some_and(|c| {
-            !c.stopped
-                && c.archived_at.is_none()
-                && !self.live.get(conv).is_some_and(|l| l.turn.is_some())
-                && c.messages.last().is_some_and(|m| m.id == reply_id && m.role == Role::Assistant)
-        });
-        if !still_current {
+        if !self.closes_still(conv, reply_id) {
             if let Some(m) = self.convs.get_mut(conv).and_then(|c| c.messages.rfind_mut(|m| m.id == reply_id))
                 && m.checks.as_ref().is_some_and(|k| k.state == ChecksState::Running)
             {

@@ -1901,6 +1901,7 @@ export const en = {
   'step.plan': 'Updated the plan',
   'step.verify': 'Ran the quick checks',
   'step.verifyFull': 'Ran every check',
+  'step.verifyNamed': 'Faber ran the AI’s check again',
   'step.map': 'Read the project map',
   'step.memorySearch': "Searched the project's memory",
   'step.catalog': 'Searched the catalog',

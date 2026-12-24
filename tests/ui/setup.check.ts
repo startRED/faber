@@ -314,7 +314,9 @@ check('first run: one question, three radio cards with Chat and browser picked, 
   document.body.append(top);
   const brand = top.appendChild(document.createElement('span'));
   brand.className = 'brand';
-  brand.append(Mark({ size: 17 }) as Node, Object.assign(document.createElement('b'), { textContent: t('brand.name') }));
+  // Drawn, not called: under the dev server a component some earlier check drew answers a plain call with a function.
+  render(() => createComponent(Mark, { size: 17 }), brand);
+  brand.append(Object.assign(document.createElement('b'), { textContent: t('brand.name') }));
   const host = document.createElement('div');
   document.body.append(host);
   try {

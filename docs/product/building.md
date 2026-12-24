@@ -113,8 +113,15 @@ Taken from Claude Code Projects and pushed further (AI proposal, not reviewed; r
   declared), and refuses an unproven or failing done up to three times with the failing command, exit code and error
   output before downgrading the conclusion to `needs_you` (never `done`). A command proves only what its exit covers: a chain joined by `&&`, or
   the last command after `;` or `|` (so `npm test | tail` proves no test), unless a closing `echo …$?` printed a zero
-  in an output kept whole. The command right after `||`, a call left running with `&` and a `#` comment prove
-  nothing. Each check keeps its newest result, per folder unless it is the project's own, so a passing lint does not
+  in an output kept whole. When that is all a done lacks, Full access does not send the AI back: Faber runs the same known
+  check itself, with no AI call, and weighs the done again with its exit code. It repeats only a check this request already
+  ran in the project's folder, never one that fixes files, watches or publishes. A `cd` in any earlier message still
+  counts, so a check that may have run elsewhere goes back to the AI, as does every one of Codex, whose calls name no
+  folder. A picture the agent opens is a look when its file is newer than the last edit. A done that does go back asks
+  for the corrected block alone when the person has the closing message and it stays on screen; the answer to a
+  message Faber sent folds under the next one, so it is written again. The command right after `||`, a call left
+  running with `&` and a `#` comment prove nothing. Each check keeps its newest result, per folder unless it is the
+  project's own, so a passing lint does not
   hide a failed test and a test that passed then failed proves nothing. Pages, styles and their component files
   (html, css, vue, svelte, astro) need a proof like code; a look counts.
   What is left of the request (not done) sends the agent on by itself; what it leaves outside the request on purpose

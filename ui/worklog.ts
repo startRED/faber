@@ -176,6 +176,8 @@ export function toolRow(tool: ToolUse, done = false, folder?: string): ToolRow {
     return { label: say('tool.settingsWebSearch'), detail: value === 'off' || value === 'cached' || value === 'live' ? say(`set.webSearch.${value}`) : '' };
   }
   const input = tool.input as { description?: unknown; title?: unknown; id?: unknown; level?: unknown; kind?: unknown; query?: unknown; install?: unknown; set_enabled?: unknown; remove?: unknown } | undefined;
+  // The check a conclusion named, run again by Faber itself (`proof::OWN_RUN`): neither the quick checks nor all of them.
+  if (tool.name === 'Verify' && tool.id.startsWith('faber-check-')) return { label: t('step.verifyNamed'), detail: '' };
   // Faber's checks (R190) read as what they run, with nothing after: the folder is the conversation's own.
   if (tool.name === 'Verify') return { label: say(input?.level === 'full' ? 'tool.verifyFull' : 'tool.verify'), detail: '' };
   // The project map (R146) reads as reading it, with what was looked up.

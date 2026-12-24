@@ -178,9 +178,14 @@ fn ask(conversation_id: Option<String>, project_id: Option<String>, text: &str) 
 /// A project conversation in full access on a hand-driven Claude process, Faber's checks run by `runner`, on a known
 /// subscription (Faber sends a turn by itself only on one).
 async fn decided<R: Runner + 'static>(dir: &support::DataFolder, runner: Arc<R>) -> (Engine, support::Pipe, String) {
+    decided_in(dir, runner, AGENTS).await
+}
+
+/// [`decided`] in a project whose AGENTS.md says `rules`.
+async fn decided_in<R: Runner + 'static>(dir: &support::DataFolder, runner: Arc<R>, rules: &str) -> (Engine, support::Pipe, String) {
     let folder = dir.path().join("project");
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("AGENTS.md"), AGENTS).unwrap();
+    std::fs::write(folder.join("AGENTS.md"), rules).unwrap();
     let (spawn, made) = pipes();
     let engine = engine(dir, spawn);
     let plan = faber_engine::signals::Signals { billing: Some(faber_engine::budget::Billing::Subscription), ..Default::default() };
@@ -294,6 +299,116 @@ async fn verifying_does_not_run_after_a_command_changes_files_either() {
     let messages = until(&engine, &id, |m| m.len() == 2 && m[1].status == Some(Status::Done)).await;
     assert!(messages[1].checks.is_none());
     assert!(runner.0.lock().unwrap().is_empty());
+    engine.shutdown();
+}
+
+/// A runner that starts nothing: `node --test` ends with the given exit code and names one test.
+struct Tests(i32, Mutex<Vec<String>>);
+
+impl Runner for Tests {
+    fn start(&self, spec: &Spec) -> std::io::Result<Started> {
+        self.1.lock().unwrap().push(format!("{} {}", spec.program, spec.args.join(" ")));
+        let out = if self.0 == 0 { "ok 1 - adds cents\n" } else { "not ok 1 - adds cents\n  expected 30, got 29\n" };
+        Ok(Started {
+            confirmed: None,
+            throttle: None,
+            peak: None,
+            stdout: Box::new(std::io::Cursor::new(out.as_bytes().to_vec())),
+            stderr: Box::new(tokio::io::empty()),
+            exit: Box::pin(std::future::ready(Some(self.0))),
+        })
+    }
+}
+
+/// One turn as the agents of the 2026-12-24 benchmark wrote it: an edit, the tests cut by a pipe, then a done that names them.
+async fn closes_on_a_piped_test(pipe: &mut support::Pipe, requirements: serde_json::Value) {
+    for (id, name, input, output) in [
+        ("edit1", "Edit", json!({"file_path":"calc.js","old_string":"a","new_string":"b"}), "ok"),
+        ("test1", "Bash", json!({"command":"node --test 2>&1 | tail -5"}), "\u{2139} pass 1\n\u{2139} fail 0"),
+    ] {
+        pipe.say(
+            json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":id,"name":name,"input":input}]}}),
+        )
+        .await;
+        pipe.say(json!({"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":id,"content":output,"is_error":false}]}}))
+            .await;
+    }
+    let block = json!({"outcome":"done","did":"Added the total.","result":"The total is right.","verified":"The tests pass.","requirements":requirements});
+    says(pipe, &format!("The total adds up now.\n<|faber-wrap-up|>\n{block}\n<|/faber-wrap-up|>")).await;
+}
+
+/// The last words of a turn, on a quota with room to spare, and its end.
+async fn says(pipe: &mut support::Pipe, text: &str) {
+    pipe.say(json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":text}}})).await;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let windows = json!({ "five_hour": { "utilization": 0.05, "resetsAt": now + 4 * 3600 },
+        "seven_day": { "utilization": 0.1, "resetsAt": now + 6 * 86_400 } });
+    pipe.say(json!({ "type": "rate_limit_event", "rate_limit_info": { "status": "allowed", "resetsAt": now + 4 * 3600,
+        "rateLimitType": "five_hour", "unifiedWindows": windows } }))
+        .await;
+    pipe.say(json!({"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.0,"usage":{}})).await;
+}
+
+fn closing_wakes(messages: &[faber_engine::messages::Shared]) -> usize {
+    messages.iter().filter(|m| m.wake.as_ref().is_some_and(|w| w.why == "wake.conclusion")).count()
+}
+
+/// The benchmark of 2026-12-24: a done whose tests ran under `| tail` went back to the AI 16 times in 21 sessions, and none
+/// of them had a broken result. Faber runs that one check itself and reads its exit code, so the person gets the answer once.
+#[tokio::test]
+async fn a_done_whose_tests_ran_under_a_pipe_is_checked_by_faber_and_never_sent_back() {
+    let dir = support::DataFolder::new();
+    let runner = Arc::new(Tests(0, Default::default()));
+    let (engine, mut pipe, id) = decided_in(&dir, runner.clone(), "# Rules\n").await;
+    closes_on_a_piped_test(&mut pipe, json!([{"asked":"add a total","proof":"node --test"}])).await;
+    let messages = until(&engine, &id, |m| m.iter().any(|m| m.wrap_up.is_some() || m.wake.is_some())).await;
+    assert_eq!(closing_wakes(&messages), 0, "nothing goes back to the AI");
+    let reply = messages.last().unwrap();
+    let close = reply.wrap_up.as_ref().unwrap();
+    assert!(close.done && reply.conclusion_error.is_none() && reply.proof_asks == 0);
+    let proof = close.proof.as_ref().unwrap();
+    assert_eq!((proof.confirmed, proof.total, proof.no_check, proof.labelled), (1, 1, false, false));
+    assert_eq!(*runner.1.lock().unwrap(), ["node --test"], "the check the AI named, once, without its pipe");
+    assert!(reply.tools.iter().flatten().any(|t| t.name == faber_engine::verify::TOOL && t.ok == Some(true)), "the run is in the work log");
+    support::until("the conversation never ended", || {
+        engine.state().conversations.iter().any(|c| c.id == id && c.state == Some(faber_engine::sibling::State::Concluded))
+    })
+    .await;
+    assert_eq!(turns(&pipe).len(), 1);
+    engine.shutdown();
+}
+
+/// The other half of the gate: the exit code the pipe hid was a failure, so the done goes back with it, and the AI is asked
+/// for the corrected block, not for the message the person already has.
+#[tokio::test]
+async fn a_done_whose_piped_test_really_fails_is_still_refused() {
+    let dir = support::DataFolder::new();
+    let runner = Arc::new(Tests(1, Default::default()));
+    let (engine, mut pipe, id) = decided_in(&dir, runner.clone(), "# Rules\n").await;
+    closes_on_a_piped_test(&mut pipe, json!([{"asked":"add a total","proof":"node --test"}])).await;
+    let messages = until(&engine, &id, |m| m.iter().any(|m| m.wrap_up.is_some() || m.wake.is_some())).await;
+    assert_eq!(closing_wakes(&messages), 1);
+    assert!(messages.iter().all(|m| m.wrap_up.is_none()), "a failing check never closes as done");
+    let reply = messages.iter().rfind(|m| m.conclusion_error.is_some()).unwrap();
+    assert_eq!((reply.proof_asks, runner.1.lock().unwrap().len()), (1, 1), "one try spent, one run");
+    support::until("the agent was never asked again", || turns(&pipe).len() == 2).await;
+    let asked = turns(&pipe)[1].to_string();
+    for words in ["node --test", "expected 30, got 29", "do not write it again", "JSON block alone"] {
+        assert!(asked.contains(words), "{words}: {asked}");
+    }
+    engine.shutdown();
+}
+
+/// Where the person turned Faber's checks off, nothing runs by itself: the AI is asked to run its check, as before.
+#[tokio::test]
+async fn a_piped_test_goes_back_to_the_ai_where_fabers_checks_are_off() {
+    let dir = support::DataFolder::new();
+    let runner = Arc::new(Tests(0, Default::default()));
+    let (engine, mut pipe, id) = decided_in(&dir, runner.clone(), "# Rules\n").await;
+    engine.save_settings(Settings { automations_off: Some(vec!["checks".into()]), ..Default::default() }).unwrap();
+    closes_on_a_piped_test(&mut pipe, json!([{"asked":"add a total","proof":"node --test"}])).await;
+    let messages = until(&engine, &id, |m| m.iter().any(|m| m.wrap_up.is_some() || m.wake.is_some())).await;
+    assert_eq!((closing_wakes(&messages), runner.1.lock().unwrap().len()), (1, 0));
     engine.shutdown();
 }
 

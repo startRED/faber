@@ -1900,6 +1900,7 @@ export const ptBR: Messages = {
   'step.plan': 'Atualizou o plano',
   'step.verify': 'Rodou as verificações rápidas',
   'step.verifyFull': 'Rodou todas as verificações',
+  'step.verifyNamed': 'O Faber rodou de novo a verificação da IA',
   'step.map': 'Leu o mapa do projeto',
   'step.memorySearch': 'Buscou na memória do projeto',
   'step.catalog': 'Buscou no catálogo',

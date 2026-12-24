@@ -1736,6 +1736,7 @@ export const fr: Messages = {
   'step.plan': 'A mis à jour le plan',
   'step.verify': 'A lancé les vérifications rapides',
   'step.verifyFull': 'A lancé toutes les vérifications',
+  'step.verifyNamed': 'Faber a relancé la vérification de l’IA',
   'step.map': 'A lu la carte du projet',
   'step.memorySearch': 'A cherché dans la mémoire du projet',
   'step.catalog': 'A cherché dans le catalogue',

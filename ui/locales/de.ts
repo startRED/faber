@@ -1736,6 +1736,7 @@ export const de: Messages = {
   'step.plan': 'Plan aktualisiert',
   'step.verify': 'Schnelle Prüfungen ausgeführt',
   'step.verifyFull': 'Alle Prüfungen ausgeführt',
+  'step.verifyNamed': 'Faber hat die Prüfung der KI wiederholt',
   'step.map': 'Projektkarte gelesen',
   'step.memorySearch': 'Gedächtnis des Projekts durchsucht',
   'step.catalog': 'Katalog durchsucht',

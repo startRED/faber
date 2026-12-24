@@ -218,6 +218,10 @@ pub struct ToolUse {
     /// runs and on calls recorded before it existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended: Option<u64>,
+    /// When the picture this call opened was made, or the source its command wrote last changed, in Unix milliseconds, so a
+    /// picture older than the last edit is no look at it (`proof::made`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made: Option<u64>,
     /// On a helper's call: what the person wrote to the helper while it worked (R161 step 5), oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub told: Vec<Told>,

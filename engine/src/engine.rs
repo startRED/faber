@@ -757,6 +757,8 @@ struct Core {
     /// Conversations compacted since their last message went out: the next one carries the person's own words again
     /// (`compact::Core::goal_pin`). Kept in memory only; a restart forgets it, as it forgets the live session.
     repins: HashSet<String>,
+    /// The done each reply under way last had refused for want of proof, until its turn ends (`verifying.rs`).
+    refused_dones: HashMap<String, verifying::RefusedDone>,
     /// Notes over their target that an agent was already asked to fold, by the hash of their text (`ended.rs`).
     folds_asked: HashSet<String>,
     /// Which conversation branched from which (`versions.rs`), read at the first look.
@@ -1069,6 +1071,7 @@ impl Engine {
                     app_reads: HashMap::new(),
                     compactions: HashMap::new(),
                     repins: HashSet::new(),
+                    refused_dones: HashMap::new(),
                     links: None,
                     boundary: HashMap::new(),
                     draft: None,
@@ -3635,19 +3638,29 @@ impl Core {
         let (visible, payload) = self.live.get_mut(conv).unwrap().trailer.finish(&prefix);
         self.append_stream_text(conv, &visible);
         if record && let Some(payload) = payload {
-            match payload.and_then(|input| self.write_progress(conv, progress::WRAP_UP_TOOL, &input)) {
-                Ok(_) => {
-                    if let Some(m) = self.turn(conv) {
-                        m.conclusion_error = None;
-                    }
+            self.conclude(conv, payload);
+        }
+    }
+
+    /// Takes in the closing block of the reply under way, or keeps why it was refused.
+    fn conclude(&mut self, conv: &str, payload: Result<serde_json::Value, String>) {
+        self.refused_dones.remove(conv);
+        match payload.as_ref().map_err(Clone::clone).and_then(|input| self.write_progress(conv, progress::WRAP_UP_TOOL, input)) {
+            Ok(_) => {
+                if let Some(m) = self.turn(conv) {
+                    m.conclusion_error = None;
                 }
-                Err(error) => {
-                    eprintln!("project conclusion rejected: {error}");
-                    // Nobody taught a model on this PC the block, so a broken one is only taken off its answer.
-                    let taught = self.live.get(conv).is_none_or(|l| l.vendor != Vendor::Local);
-                    if let Some(m) = self.turn(conv).filter(|_| taught || error.starts_with(crate::proof::REFUSED)) {
-                        m.conclusion_error = Some(error);
-                    }
+            }
+            Err(error) => {
+                eprintln!("project conclusion rejected: {error}");
+                let refused = error.starts_with(crate::proof::REFUSED);
+                // Nobody taught a model on this PC the block, so a broken one is only taken off its answer.
+                let taught = self.live.get(conv).is_none_or(|l| l.vendor != Vendor::Local);
+                let Some(m) = self.turn(conv).filter(|_| taught || refused) else { return };
+                m.conclusion_error = Some(error);
+                let (reply, tools) = (m.id.clone(), m.tools.as_ref().map_or(0, Vec::len));
+                if let Some(input) = payload.ok().filter(|_| refused) {
+                    self.refused_dones.insert(conv.to_string(), verifying::RefusedDone { reply, tools, input });
                 }
             }
         }
@@ -4151,12 +4164,14 @@ impl Core {
                 let keep_failure_tail = !ok && !declined && self.convs.get(conv).is_some_and(|c| c.area == Area::Project && !c.temporary);
                 let parts = self.keep_parts(conv, &id, parts);
                 let mut edited = false;
+                let root = self.live.get(conv).map(|l| l.cwd.to_string_lossy().into_owned()).unwrap_or_default();
                 if let Some(m) = self.convs.get_mut(conv).and_then(|c| message_with_tool(&mut c.messages, current.as_deref(), &id)) {
                     let tool = m.tools.as_mut().unwrap().iter_mut().find(|t| t.id == id).unwrap();
                     edited = ok && !declined && !tool.interrupted && tool.ok.is_none() && browse::is_file_edit(&tool.name);
                     tool.ok = Some(ok);
                     tool.ended = Some(now());
                     tool.declined = declined;
+                    tool.made = if declined { None } else { crate::proof::made(tool, &root) };
                     tool.exit_code = if declined { None } else { exit_code.or(tool.exit_code) };
                     tool.failure_tail = failure_tail.filter(|_| keep_failure_tail && !tool.interrupted);
                     tool.output = Some(text.chars().take(TOOL_OUTPUT_CHARS).collect());
@@ -4794,7 +4809,8 @@ impl Core {
             .get(conv)
             .and_then(|c| c.messages.last())
             .is_some_and(|m| m.permissions.iter().flatten().any(|p| p.tool == "ExitPlanMode"));
-        if !approving && read.is_none() && self.start_done_gate(conv, turn_id.as_deref()) {
+        let named = !approving && read.is_none() && self.start_named_checks(conv, turn_id.as_deref());
+        if named || (!approving && read.is_none() && self.start_done_gate(conv, turn_id.as_deref())) {
             if let Some(l) = self.live.get_mut(conv) {
                 l.turn = None;
             }
@@ -4807,7 +4823,9 @@ impl Core {
             if unsent {
                 self.emit_queue(conv);
             }
-            if self.live.get(conv).is_some_and(|l| self.opts.clis.get(&l.vendor) != Some(&l.cli))
+            // The conclusion is weighed again in this session once its checks ended (`finish_named_checks`).
+            if !named
+                && self.live.get(conv).is_some_and(|l| self.opts.clis.get(&l.vendor) != Some(&l.cli))
                 && let Some(l) = self.retire(conv)
             {
                 l.session.retire();

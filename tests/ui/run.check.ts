@@ -105,6 +105,33 @@ check('run: one header with the time and the turns (the plan says its own progre
   }
 });
 
+// The engine asks for the block alone only after a reply to the person's own message (`correct`, engine/src/engine/ended.rs),
+// because this one never folds, however many turns Faber sends after it. The answer to a message Faber sent does fold.
+check('run: the answer to the person stays open when Faber only asked for the closing block after it', async () => {
+  const wake = (n: number) => ({ id: `w${n}`, role: 'user', text: '', at: n, wake: { why: 'wake.conclusion' } }) as Message;
+  const box = { recap: 'Added the total.', done: true, summary: { did: 'Added the total.', result: 'It adds up.', verified: 'npm test' } } as Message['wrapUp'];
+  const reply = (id: string, at: number, text: string, wrapUp?: Message['wrapUp']) => ({ id, role: 'assistant', text, at, finishedAt: at, status: 'done', wrapUp }) as Message;
+  const answer = 'Every invoice now shows its total.';
+  const asked = { id: 'me', role: 'user', text: 'Add a total', at: 1 } as Message;
+  const thread: Message[] = [asked, reply('a0', 2, answer), wake(3), reply('a1', 4, ''), wake(5), reply('a2', 6, '', box)];
+  const shown = async (list: Message[]) => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    const dispose = render(() => createComponent(Thread, { conversationId: 'closing', messages: list, from: 0, options: [], onBranch: () => {} }), root);
+    try {
+      await settle();
+      return root.textContent ?? '';
+    } finally {
+      dispose();
+      root.remove();
+    }
+  };
+  const text = await shown(thread);
+  ok(text.includes(answer) && text.includes('Added the total.'), text);
+  const woken = [asked, reply('a', 2, 'The tests run.'), wake(3), reply('a0', 4, answer), wake(5), reply('a1', 6, '', box)];
+  ok(!(await shown(woken)).includes(answer), 'the answer to a message Faber sent folds, so the engine asks for it whole again');
+});
+
 check('run: words around steps stay visible in order', async () => {
   const root = document.createElement('div');
   document.body.append(root);

@@ -76,6 +76,7 @@ check('worklog: every Claude Code tool reads as what it does, in words', () => {
   // Faber's checks (R190) read as the level they run, with nothing after.
   deepEqual(toolRow({ id: '9', name: 'Verify', input: {} }), { label: t('tool.verify'), detail: '' });
   deepEqual(toolRow({ id: '10', name: 'Verify', input: { level: 'full' } }), { label: t('tool.verifyFull'), detail: '' });
+  deepEqual(toolRow({ id: 'faber-check-1', name: 'Verify', input: {}, ok: true }), { label: t('step.verifyNamed'), detail: '' }, 'the check Faber repeated is not called the quick checks');
   deepEqual(toolRow({ id: '11', name: 'Map', input: {} }), { label: t('tool.map'), detail: '' });
   deepEqual(toolRow({ id: '12', name: 'Map', input: { kind: 'setting', query: 'theme' } }), { label: t('tool.map'), detail: 'setting theme' });
   // The limits and the catalog search read as what they do; the search shows its words, in every language of the screen.

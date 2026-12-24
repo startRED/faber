@@ -1902,6 +1902,7 @@ export const es: Messages = {
   'step.plan': 'Actualizó el plan',
   'step.verify': 'Ejecutó las comprobaciones rápidas',
   'step.verifyFull': 'Ejecutó todas las comprobaciones',
+  'step.verifyNamed': 'Faber repitió la comprobación de la IA',
   'step.map': 'Leyó el mapa del proyecto',
   'step.memorySearch': 'Buscó en la memoria del proyecto',
   'step.catalog': 'Buscó en el catálogo',

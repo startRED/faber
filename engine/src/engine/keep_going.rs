@@ -602,17 +602,17 @@ impl Core {
         if self.compact_at_boundary(conv, reply_id) {
             return;
         }
-        let proof_repair = self
-            .convs
-            .get(conv)
+        let c = self.convs.get(conv);
+        let proof_repair = c
             .and_then(|c| c.messages.iter().rev().find(|m| m.role == Role::Assistant && m.id == reply_id))
             .and_then(|m| m.conclusion_error.as_deref())
             .filter(|e| e.starts_with(crate::proof::REFUSED))
             .map(|e| {
                 let reason: String = e.chars().take(2000).collect();
-                format!(
-                    "Faber sends this, not the person: your previous done conclusion was rejected.\n{reason}\n\nRun any missing or failing check separately after your last edit until it exits 0. End with the <|faber-wrap-up|> JSON block."
-                )
+                let ask = c.and_then(ended::correct).unwrap_or(
+                    "Faber sends this, not the person: your previous done conclusion was rejected. Write your whole closing message to the person again, since only the last one stays open, and end it with the <|faber-wrap-up|> JSON block.",
+                );
+                format!("{ask}\n{reason}")
             });
         let (text, warning, wake) = if let Some(repair) = proof_repair {
             (repair, None, Wake::of("wake.conclusion"))
