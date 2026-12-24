@@ -54,7 +54,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/lessons.md](design/lessons.md) | What Faber learned: the line and the card under a project reply, "Do it this way next time", the list in Memory |
 | [design/conversation.md](design/conversation.md) | An open conversation: the answers and their bar, your messages, the viewer and linked research reports |
 | [design/answer-review.md](design/answer-review.md) | Per-answer saved file comparisons, paging, loading and read failures; shared restore history |
-| [design/chat-workspace.md](design/chat-workspace.md) | Private Chat files, Windows startup recovery and ownership of selected folders |
+| [design/chat-workspace.md](design/chat-workspace.md) | Private Chat files, Windows startup recovery, what a refused start tells the person, and ownership of selected folders |
 | [design/work-log.md](design/work-log.md) | The work log above an answer: its steps, folds and Technical details line |
 | [design/reading.md](design/reading.md) | Reading width, selections, durable scroll position and the latest-message control |
 | [design/visual-answers.md](design/visual-answers.md) | Native inline pieces, saved choices, generated HTML/SVG cards and their web-access rules |

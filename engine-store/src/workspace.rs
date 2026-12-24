@@ -7,6 +7,8 @@ pub mod unix_chat;
 
 use crate::model::{FileInfo, Image};
 use base64::Engine as _;
+/// Why the folders of a start were refused, and which one.
+pub use faber_winproc::{Refusal, Why};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
