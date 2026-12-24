@@ -113,6 +113,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [research/adaptive-workflow-pilots.md](research/adaptive-workflow-pilots.md) | Proposed adaptable workflows, evidence and low-cost comparisons |
 | [dev/benchmark.md](dev/benchmark.md) | Running the light benchmark: the one command, what a run measures, what it leaves out |
 | [dev/done-gate-eval.md](dev/done-gate-eval.md) | The 20-task real-session false-"done" suite, the 10-case contract suite, offline proof validation and live runner |
+| [dev/bench-messages.md](dev/bench-messages.md) | Benchmark requests with a second message, runs that go on without a side call's price, and the tables per message |
 | [dev/bench-parts.md](dev/bench-parts.md) | The benchmark's paired runs that switch off one part Faber adds to a turn, and what each part is |
 | [dev/week-test.md](dev/week-test.md) | The 12-request multi-day week test across layperson-direct, expert-direct and layperson-faber arms |
 | [research/aside-study.md](research/aside-study.md) | A static study of another app's browser and desk, and the build order the browser lane follows |

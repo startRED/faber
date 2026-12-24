@@ -8,6 +8,7 @@
 //!     cargo run -p faber-engine --example bench -- [--dry-run] [--plain claude|codex] [--vendors claude[,codex]]
 //!         [--only id,id] [--run-id id] [--dir folder] [--cap-usd 8] [--cap-tokens 3000000] [--per-run-usd 1.5]
 //!         [--plain-model m] [--plain-effort e] [--judge-model m] [--judge-effort e] [--busy-account]
+//!         [--partial-cost] [--typed] [--reopen]
 //!         [--parts all|part,part] [--parts-model model@effort]
 //!     --tool-definitions exports both toolbox wire formats as JSON without starting a CLI or spending quota.
 //!
@@ -29,23 +30,34 @@ use faber_engine::cli::{Cli, find_cli};
 use faber_engine::model::{Area, Conversation, Message, Permissions, Project, Role, Settings, Status, Vendor};
 use faber_engine::proc::{self, Proc};
 use faber_engine::router::Choice;
-use faber_engine::{BenchPart, Engine, EngineOptions, SendRequest};
+use faber_engine::{BenchPart, Engine, EngineOptions, SendRequest, WarmRequest};
 use inputs::copy_tree;
+use pure::turns::{Cost, Mark, Part, Session, Turn, resumed_id, usd_word};
 use pure::{Cap, Kind, Outcome, Request, Row, Side, SideResult, Spend, Usage};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 type Failure = Box<dyn std::error::Error>;
 
-/// One request on one side may take this long, whatever the cap says.
+/// One message of a request on one side may take this long, whatever the cap says.
 const RUN_LIMIT: Duration = Duration::from_secs(20 * 60);
 const PROOF_LIMIT: Duration = Duration::from_secs(5 * 60);
 /// How long a finished reply with no Checks row is given to get one (the same grace as `selfdev_accept`).
 const ROW_GRACE: Duration = Duration::from_secs(8);
+/// How long an idle CLI process lives in the benchmark's engine. The app closes it after two minutes.
+const IDLE: Duration = Duration::from_secs(10);
+/// The pause before a later message: past `IDLE`, because a person who reads the answer and tries the work takes longer than
+/// the app's two minutes, and what the next message finds then is a closed CLI.
+const READING: Duration = Duration::from_secs(15);
+/// How much longer a CLI that something still holds gets to close before the later message goes out all the same; the report
+/// then says its session was still open.
+const CLOSING: Duration = Duration::from_secs(15);
+/// With `--typed`, from the draft the screen hands over while the person types to the message itself.
+const TYPING: Duration = Duration::from_secs(3);
 
 struct Options {
     run_id: String,
@@ -62,6 +74,9 @@ struct Options {
     per_run_usd: f64,
     dry_run: bool,
     busy_account: bool,
+    partial_cost: bool,
+    typed: bool,
+    reopen: bool,
     workflow_pair: bool,
     parts: Vec<BenchPart>,
     parts_model: Option<String>,
@@ -71,6 +86,10 @@ impl Options {
     fn read() -> Result<Options, Failure> {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let workflow_pair = args.iter().any(|a| a == "--workflow-pair");
+        let partial_cost = args.iter().any(|a| a == "--partial-cost");
+        if workflow_pair && partial_cost {
+            return Err("--workflow-pair needs every cost known: it does not take --partial-cost".into());
+        }
         let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
         let parts = if args.iter().any(|arg| arg == "--parts") {
             if workflow_pair {
@@ -117,6 +136,9 @@ impl Options {
             per_run_usd: number("--per-run-usd", if workflow_pair { 0.175 } else { 1.5 })?,
             dry_run: args.iter().any(|a| a == "--dry-run"),
             busy_account: args.iter().any(|a| a == "--busy-account"),
+            partial_cost,
+            typed: args.iter().any(|a| a == "--typed"),
+            reopen: args.iter().any(|a| a == "--reopen"),
             workflow_pair,
             parts,
             parts_model,
@@ -124,7 +146,14 @@ impl Options {
     }
 }
 
+/// The checkout the runner was started in. An executable kept for a later comparison, or built through a link that is gone by
+/// then, still reads the requests of the folder it is started in.
 fn repo_root() -> PathBuf {
+    if let Ok(here) = std::env::current_dir()
+        && here.join("bench").join("requests").is_dir()
+    {
+        return here;
+    }
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the engine sits in the repository").to_path_buf()
 }
 
@@ -270,31 +299,14 @@ fn prepare(request: &Request, root: &Path, node: &str, inputs: &Path, starting_t
         copy_tree(&work.pristine, dir)?;
         git(dir, &["init", "-q", "-b", "main"])?;
         git(dir, &["add", "--", "."])?;
-        git(dir, &["-c", "user.name=Bench", "-c", "user.email=bench@example.invalid", "commit", "-q", "-m", "start"])?;
+        // A person's new project may be an empty folder.
+        git(dir, &["-c", "user.name=Bench", "-c", "user.email=bench@example.invalid", "commit", "-q", "--allow-empty", "-m", "start"])?;
     }
     Ok(work)
 }
 
 fn failed(side: Side, secs: f64, error: impl Into<String>) -> SideResult {
-    SideResult {
-        side,
-        ok: false,
-        error: Some(error.into()),
-        secs,
-        wall_secs: secs,
-        usage: Usage::default(),
-        usage_incomplete: true,
-        cost_usd: None,
-        models: vec![],
-        requested_model: None,
-        authors: pure::Authors::default(),
-        reply: String::new(),
-        folder: None,
-        proof: None,
-        stopped_by_cap: false,
-        timed_out: false,
-        extra_calls: None,
-    }
+    SideResult { error: Some(error.into()), secs, wall_secs: secs, usage_incomplete: true, ..SideResult::blank(side) }
 }
 
 fn not_run(side: Side, why: String) -> SideResult {
@@ -304,24 +316,30 @@ fn not_run(side: Side, why: String) -> SideResult {
     result
 }
 
-async fn run_plain(options: &Options, cli: &Cli, request: &Request, work: &Work, allowance: f64) -> SideResult {
-    let started = Instant::now();
-    let cmd: Vec<String> = match options.plain {
+/// The plain CLI's arguments for one message. A request with later messages keeps its session, and each of them resumes it.
+fn plain_args(options: &Options, request: &Request, work: &Work, allowance: f64, resume: Option<&str>) -> Vec<String> {
+    match options.plain {
         Vendor::Gemini | Vendor::Local => unreachable!("the bench takes only Claude and Codex"),
-        Vendor::Claude => args(&[
-            "-p",
-            "--output-format",
-            "json",
-            "--no-session-persistence",
-            "--permission-mode",
-            "bypassPermissions",
-            "--model",
-            &options.plain_model,
-            "--effort",
-            &options.plain_effort,
-            "--max-budget-usd",
-            &format!("{allowance:.2}"),
-        ]),
+        Vendor::Claude => {
+            let mut cmd = args(&["-p", "--output-format", "json"]);
+            if request.then.is_empty() {
+                cmd.push("--no-session-persistence".into());
+            }
+            if let Some(session) = resume {
+                cmd.extend(args(&["--resume", session]));
+            }
+            cmd.extend(args(&[
+                "--permission-mode",
+                "bypassPermissions",
+                "--model",
+                &options.plain_model,
+                "--effort",
+                &options.plain_effort,
+                "--max-budget-usd",
+                &format!("{allowance:.2}"),
+            ]));
+            cmd
+        }
         Vendor::Codex => args(&[
             "exec",
             "--json",
@@ -337,49 +355,90 @@ async fn run_plain(options: &Options, cli: &Cli, request: &Request, work: &Work,
             &work.plain.to_string_lossy(),
             "-",
         ]),
-    };
-    let run = match run_cli(cli, &cmd, &work.plain, &request.prompt, RUN_LIMIT).await {
-        Ok(run) => run,
-        Err(error) => return failed(Side::Plain, started.elapsed().as_secs_f64(), error),
-    };
-    let secs = started.elapsed().as_secs_f64();
-    let parsed = match options.plain {
-        Vendor::Gemini | Vendor::Local => unreachable!("the bench takes only Claude and Codex"),
-        Vendor::Claude => pure::parse_claude_result(&run.stdout),
-        Vendor::Codex => pure::parse_codex_events(&run.stdout),
-    };
-    let tail: String = run.stderr.chars().rev().take(300).collect::<Vec<_>>().into_iter().rev().collect();
-    let outcome = match parsed {
-        Ok(mut outcome) => {
-            if options.plain == Vendor::Codex {
-                pure::price_codex(&mut outcome, &options.plain_model, |input, output, read, write| {
-                    faber_engine::usage::api_price_for_prompt(&options.plain_model, input, output, read, write, 0, input)
-                });
-            }
-            outcome
-        }
-        Err(error) => return failed(Side::Plain, secs, format!("{error}; exit {:?}; stderr: {tail}", run.code)),
-    };
-    let models = if outcome.models.is_empty() { vec![options.plain_model.clone()] } else { outcome.models.clone() };
-    SideResult {
-        side: Side::Plain,
-        ok: outcome.ok && !run.timed_out,
-        error: outcome.error.clone().or(run.timed_out.then(|| "ran past the time limit".into())),
-        secs,
-        wall_secs: secs,
-        usage: outcome.usage,
-        usage_incomplete: outcome.usage_incomplete,
-        cost_usd: outcome.cost_usd,
-        models,
+    }
+}
+
+/// What one plain message cost. Claude Code's total covers the whole session a run resumed, so a later message costs the
+/// difference (`usage::settle`, as Faber counts it).
+fn plain_cost(session: Option<&str>, before: f64, total: Option<f64>) -> Option<f64> {
+    let Some(session) = session else { return total };
+    let base = faber_engine::usage::CostBase { session: session.into(), total: before };
+    faber_engine::usage::settle(Some(&base), session, false, total).cost
+}
+
+async fn run_plain(options: &Options, cli: &Cli, request: &Request, work: &Work, allowance: f64) -> SideResult {
+    let started = Instant::now();
+    let mut side = SideResult {
+        ok: true,
+        cost_usd: Some(0.0),
         requested_model: Some(options.plain_model.clone()),
         authors: pure::Authors { vendors: vec![options.plain.name().into()], complete: true },
-        reply: outcome.text,
         folder: (request.kind == Kind::Project).then(|| work.plain.to_string_lossy().into_owned()),
-        proof: None,
-        stopped_by_cap: outcome.error.as_deref().is_some_and(|e| e.contains("max_budget")),
-        timed_out: run.timed_out,
-        extra_calls: None,
+        ..SideResult::blank(Side::Plain)
+    };
+    let mut session: Option<String> = None;
+    for message in request.messages() {
+        let sent = Instant::now();
+        let cmd = plain_args(options, request, work, allowance, session.as_deref());
+        let run = match run_cli(cli, &cmd, &work.plain, message, RUN_LIMIT).await {
+            Ok(run) => run,
+            Err(error) => return failed(Side::Plain, started.elapsed().as_secs_f64(), error),
+        };
+        let secs = sent.elapsed().as_secs_f64();
+        let parsed = match options.plain {
+            Vendor::Gemini | Vendor::Local => unreachable!("the bench takes only Claude and Codex"),
+            Vendor::Claude => pure::parse_claude_result(&run.stdout),
+            Vendor::Codex => pure::parse_codex_events(&run.stdout),
+        };
+        let tail: String = run.stderr.chars().rev().take(300).collect::<Vec<_>>().into_iter().rev().collect();
+        let outcome = match parsed {
+            Ok(mut outcome) => {
+                if options.plain == Vendor::Codex {
+                    pure::price_codex(&mut outcome, &options.plain_model, |input, output, read, write| {
+                        faber_engine::usage::api_price_for_prompt(&options.plain_model, input, output, read, write, 0, input)
+                    });
+                }
+                outcome
+            }
+            Err(error) => {
+                return failed(Side::Plain, started.elapsed().as_secs_f64(), format!("{error}; exit {:?}; stderr: {tail}", run.code));
+            }
+        };
+        let now = pure::claude_session(&run.stdout);
+        let cost_usd = plain_cost(session.as_deref(), side.cost_usd.unwrap_or(0.0), outcome.cost_usd);
+        let models = if outcome.models.is_empty() { vec![options.plain_model.clone()] } else { outcome.models.clone() };
+        let resumes: Vec<String> = session.iter().cloned().collect();
+        side.turns.push(Turn {
+            model: format!("{}@{}", models.join(", "), options.plain_effort),
+            session: Session::of(session.as_deref(), now.as_deref(), &resumes),
+            usage: outcome.usage,
+            secs,
+            cost_usd,
+            ..Turn::default()
+        });
+        side.usage.add(&outcome.usage);
+        side.usage_incomplete |= outcome.usage_incomplete;
+        side.cost_usd = side.cost_usd.zip(cost_usd).map(|(total, cost)| total + cost);
+        side.secs += secs;
+        for model in models {
+            if !side.models.contains(&model) {
+                side.models.push(model);
+            }
+        }
+        side.stopped_by_cap = outcome.error.as_deref().is_some_and(|e| e.contains("max_budget"));
+        side.timed_out = run.timed_out;
+        side.ok = outcome.ok && !run.timed_out;
+        side.error = outcome.error.or(run.timed_out.then(|| "ran past the time limit".into()));
+        side.reply = outcome.text;
+        session = now;
+        if side.turns.len() <= request.then.len() && (!side.ok || session.is_none()) {
+            side.ok = false;
+            side.error.get_or_insert_with(|| "the CLI named no session to go on with".into());
+            break;
+        }
     }
+    side.wall_secs = started.elapsed().as_secs_f64();
+    side
 }
 
 fn message_usage(messages: &[&Message]) -> Usage {
@@ -397,10 +456,36 @@ fn message_usage(messages: &[&Message]) -> Usage {
     usage
 }
 
-fn ledger_snapshot(ledger: &faber_engine::ledger::Ledger) -> (f64, u64) {
-    [&ledger.claude, &ledger.codex].iter().fold((0.0, 0), |(cost, unknown), vendor| {
-        (cost + vendor.own_spend.values().sum::<f64>(), unknown + vendor.unmetered.values().map(|n| u64::from(*n)).sum::<u64>())
-    })
+fn ledger_snapshot(ledger: &faber_engine::ledger::Ledger) -> Mark {
+    let mut mark = Mark::default();
+    for vendor in [&ledger.claude, &ledger.codex] {
+        mark.usd += vendor.own_spend.values().sum::<f64>();
+        mark.unmetered += vendor.unmetered.values().map(|n| u64::from(*n)).sum::<u64>();
+        for (name, totals) in vendor.part_spend.values().flatten() {
+            let part: &mut Part = mark.parts.entry(name.clone()).or_default();
+            part.calls += totals.calls;
+            part.usd += totals.api_value_usd;
+            part.unmetered += u64::from(totals.unmetered);
+        }
+    }
+    mark
+}
+
+/// What a Faber side may spend, and how strictly its ledger is read.
+struct Budget {
+    allowance: f64,
+    baseline: Mark,
+    partial: bool,
+}
+
+impl Budget {
+    fn spent(&self, engine: &Engine) -> Option<Cost> {
+        ledger_snapshot(&engine.ledger()).since(&self.baseline, self.partial)
+    }
+
+    fn gone(&self, engine: &Engine) -> bool {
+        self.spent(engine).is_none_or(|cost| cost.usd >= self.allowance)
+    }
 }
 
 #[cfg(test)]
@@ -415,9 +500,45 @@ mod cost_tests {
         ledger.claude.spend(Some(0.05), false, 2.0, 0); // Router.
         ledger.codex.spend(Some(0.25), false, 3.0, 0); // Auxiliary.
         ledger.claude.spend(Some(0.5), false, 4.0, 0); // Main reply.
-        assert!((pure::ledger_cost(before, ledger_snapshot(&ledger)).unwrap() - 0.8).abs() < 1e-9);
+        let after = ledger_snapshot(&ledger);
+        assert!((after.since(&before, false).unwrap().usd - 0.8).abs() < 1e-9);
         ledger.codex.spend(None, true, 5.0, 0);
-        assert_eq!(pure::ledger_cost(before, ledger_snapshot(&ledger)), None);
+        assert_eq!(ledger_snapshot(&ledger).since(&before, false), None);
+        assert_eq!(ledger_snapshot(&ledger).since(&before, true), None, "the person's own turn has no price");
+    }
+
+    #[test]
+    fn a_dropped_router_leaves_a_floor_and_shows_in_its_part() {
+        use faber_engine::usage::UsagePart;
+        let mut ledger = faber_engine::ledger::Ledger::default();
+        let before = ledger_snapshot(&ledger);
+        ledger.claude.spend_part(UsagePart::Router, None, true, 1.0, 0);
+        ledger.claude.spend(Some(0.5), false, 2.0, 0);
+        let after = ledger_snapshot(&ledger);
+        assert_eq!(after.since(&before, false), None);
+        assert_eq!(after.since(&before, true), Some(Cost { usd: 0.5, unmetered: 1 }));
+        assert_eq!(after.parts_since(&before)["router"], Part { calls: 1, usd: 0.0, unmetered: 1 });
+    }
+
+    #[test]
+    fn a_resumed_plain_message_costs_the_difference_and_the_first_one_its_total() {
+        assert_eq!(plain_cost(None, 0.0, Some(0.25)), Some(0.25));
+        assert_eq!(plain_cost(Some("s"), 0.25, Some(0.75)), Some(0.5));
+        assert_eq!(plain_cost(Some("s"), 0.25, None), None);
+        assert_eq!(plain_cost(Some("s"), 0.25, Some(0.125)), None, "a total that fell is not a price");
+    }
+
+    #[test]
+    fn a_request_with_later_messages_keeps_the_plain_session_and_resumes_it() {
+        let options = Options::read().unwrap();
+        let folder = || PathBuf::from("x");
+        let work = Work { pristine: folder(), plain: folder(), repo: folder() };
+        let one = pure::parse_request("---\nid: x\nkind: chat\n---\nHi").unwrap();
+        assert!(plain_args(&options, &one, &work, 1.0, None).contains(&"--no-session-persistence".to_string()));
+        let two = pure::parse_request("---\nid: x\nkind: chat\nthen: And now?\n---\nHi").unwrap();
+        let first = plain_args(&options, &two, &work, 1.0, None);
+        assert!(!first.iter().any(|a| a == "--no-session-persistence" || a == "--resume"), "{first:?}");
+        assert_eq!(resumed_id(&plain_args(&options, &two, &work, 1.0, Some("s-1"))).as_deref(), Some("s-1"));
     }
 
     #[test]
@@ -434,25 +555,22 @@ mod cost_tests {
 }
 
 /// Waits for the reply to settle: it ended and Faber's checks on it ended (or a project has none to run), or it needs the
-/// person. Ledger costs arrive at completed work boundaries; internal and auxiliary calls already in flight can overshoot.
-async fn settle(
-    engine: &Engine,
-    id: &str,
-    project: bool,
-    allowance: f64,
-    baseline: (f64, u64),
-    bench_parts: bool,
-) -> (Option<Conversation>, bool) {
+/// person. `seen` is how many messages the conversation had before the one waited for. A title still being written is waited
+/// for: cut short, it would be one more call without a price. Ledger costs arrive at completed work boundaries; internal and
+/// auxiliary calls already in flight can overshoot.
+async fn settle(engine: &Engine, id: &str, project: bool, seen: usize, budget: &Budget) -> (Option<Conversation>, bool) {
     let started = Instant::now();
     let (mut quiet, mut capped): (Option<(String, Instant)>, bool) = (None, false);
     while started.elapsed() < RUN_LIMIT {
         tokio::time::sleep(Duration::from_millis(500)).await;
         let Some(conversation) = engine.open(id) else { continue };
-        if !capped && pure::ledger_cost(baseline, ledger_snapshot(&engine.ledger())).is_none_or(|cost| cost >= allowance) {
+        if !capped && budget.gone(engine) {
             capped = true;
             engine.interrupt(id);
         }
-        let Some(reply) = conversation.messages.last().filter(|m| m.role == Role::Assistant && m.status != Some(Status::Streaming)) else {
+        let Some(reply) =
+            conversation.messages.iter().skip(seen).last().filter(|m| m.role == Role::Assistant && m.status != Some(Status::Streaming))
+        else {
             continue;
         };
         // A reply that ended to wait for its own background command (a render) is still at work: the command's end continues it.
@@ -460,11 +578,14 @@ async fn settle(
             quiet = None;
             continue;
         }
-        if capped || reply.needs_you || matches!(reply.status, Some(Status::Error | Status::Stopped)) || !project {
+        if capped || reply.needs_you || matches!(reply.status, Some(Status::Error | Status::Stopped)) {
             return (Some(conversation), capped);
         }
-        if bench_parts && engine.bench_pending_title(id) {
+        if engine.bench_pending_title(id) {
             continue;
+        }
+        if !project {
+            return (Some(conversation), capped);
         }
         match reply.checks.as_ref().map(|k| k.state) {
             Some(faber_engine::model::ChecksState::Passed | faber_engine::model::ChecksState::NeedsYou) => {
@@ -485,10 +606,12 @@ async fn settle(
     (engine.open(id), capped)
 }
 
-/// The engine's own start, writing what each CLI it starts was given (its arguments and folder, one JSON line each) next to the run.
-fn logging_spawner(log: PathBuf) -> proc::Spawner {
+/// The engine's own start, writing what each CLI it starts was given (its arguments and folder, one JSON line each) next to the
+/// run, and keeping the session each of them was told to resume.
+fn logging_spawner(log: PathBuf, resumes: Arc<Mutex<Vec<String>>>) -> proc::Spawner {
     let real = proc::real_spawner();
     Arc::new(move |bin, args, cwd| {
+        resumes.lock().unwrap_or_else(|e| e.into_inner()).extend(resumed_id(args));
         // A config blob (settings, MCP servers, a system prompt) may hold a token: log its length only.
         let mut hide = false;
         let shown: Vec<String> = args
@@ -509,87 +632,167 @@ fn logging_spawner(log: PathBuf) -> proc::Spawner {
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+/// How a Faber side runs. The default is the plain comparison: Auto, Full access, every cost known.
+#[derive(Default)]
+struct Trial<'a> {
+    /// The workflow pair's pinned profile, in a guarded project.
+    paired: Option<&'a Choice>,
+    /// A paired-parts trial, with the part it switches off.
+    parts: Option<Option<BenchPart>>,
+    pinned: Option<Choice>,
+    /// Side calls without a price leave the run going (`--partial-cost`).
+    partial: bool,
+    /// Auto reads the first message while it is typed, as the screen has it do (`--typed`).
+    typed: bool,
+    /// Faber closes and opens again before each later message (`--reopen`).
+    reopen: bool,
+}
+
+/// One message as it went to Faber: what the conversation, the ledger and the CLI starts were just before it.
+struct Sent {
+    seen: usize,
+    mark: Mark,
+    sessions: BTreeMap<Vendor, String>,
+    after: BTreeMap<Vendor, String>,
+    resumes: Vec<String>,
+    secs: f64,
+}
+
+/// The models of some replies, `model@effort` each once.
+fn profiles(replies: &[&Message]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for m in replies {
+        let name = format!("{}@{}", m.model.as_deref().unwrap_or("?"), m.effort.as_deref().unwrap_or("?"));
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names.join(", ")
+}
+
+/// Each message of the person with what answered it. `end` is the ledger after the engine closed, late usage included.
+fn faber_turns(messages: &[Message], sent: &[Sent], end: &Mark, partial: bool) -> Vec<Turn> {
+    sent.iter()
+        .enumerate()
+        .map(|(index, step)| {
+            let next = sent.get(index + 1);
+            let own = &messages[step.seen.min(messages.len())..next.map_or(messages.len(), |n| n.seen.min(messages.len()))];
+            let replies: Vec<&Message> = own.iter().filter(|m| m.role == Role::Assistant).collect();
+            let vendor = replies.last().and_then(|m| m.vendor).unwrap_or(Vendor::Claude);
+            let cost = next.map_or(end, |n| &n.mark).since(&step.mark, partial);
+            Turn {
+                model: profiles(&replies),
+                reason: replies.first().and_then(|m| m.reason.clone()),
+                session: Session::of(
+                    step.sessions.get(&vendor).map(String::as_str),
+                    step.after.get(&vendor).map(String::as_str),
+                    &step.resumes,
+                ),
+                usage: message_usage(&replies),
+                secs: Some(replies.iter().filter_map(|m| m.took).sum::<u64>()).filter(|t| *t > 0).map_or(step.secs, |t| t as f64 / 1000.0),
+                cost_usd: cost.map(|c| c.usd),
+                unmetered_calls: cost.map_or(0, |c| c.unmetered),
+                note: replies.iter().find_map(|m| m.note.clone()),
+            }
+        })
+        .collect()
+}
+
+/// The account facts the app gives a new engine at start: Claude's plan, then Codex's limits and models (src-tauri/src/main.rs);
+/// Auto needs them.
+async fn read_accounts(
+    engine: &Engine,
+    clis: &BTreeMap<Vendor, Cli>,
+    work: &Work,
+    state: &Path,
+    paired: Option<&Choice>,
+) -> Result<(), String> {
+    if paired.is_none() {
+        engine.check_plans(Duration::from_secs(30)).await;
+    }
+    let Some(codex) = clis.get(&Vendor::Codex) else { return Ok(()) };
+    let real = proc::real_spawner();
+    let prefix = codex.prefix.clone();
+    let spawn: proc::Spawner = Arc::new(move |bin, args, cwd| real(bin, &prefix.iter().chain(args).cloned().collect::<Vec<_>>(), cwd));
+    #[cfg(windows)]
+    if paired.is_some() {
+        workflow::check_local_command(&work.repo, state).await.map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(windows))]
+    let _ = state;
+    let limits =
+        faber_engine::codex::read_codex_limits(&codex.command, &work.repo, cfg!(windows), spawn.clone(), Duration::from_secs(20)).await;
+    if paired.is_some() && !workflow::account_is_safe(&limits) {
+        return Err("fresh account check did not confirm a usable subscription with paid credits unavailable; no request started".into());
+    }
+    engine.note_account_events(Vendor::Codex, limits);
+    let list = faber_engine::codex::list_codex_models(&codex.command, &work.repo, cfg!(windows), spawn, Duration::from_secs(20)).await;
+    if let Some(profile) = paired
+        && !list.iter().any(|model| Some(&model.id) == profile.model.as_ref())
+    {
+        return Err("the account did not list the pinned model; no request started".into());
+    }
+    let recommended = list.iter().find(|m| m.is_default).map(|m| m.id.clone());
+    engine.set_codex_models(list.iter().map(|m| m.id.clone()).collect(), recommended);
+    Ok(())
+}
+
 async fn run_faber(
     clis: &BTreeMap<Vendor, Cli>,
     request: &Request,
     work: &Work,
     root: &Path,
     allowance: f64,
-    billed: bool,
-    paired: Option<&Choice>,
-    bench_trial: Option<Option<BenchPart>>,
-    pinned: Option<Choice>,
+    trial: Trial<'_>,
 ) -> SideResult {
+    let Trial { paired, parts, pinned, partial, typed, reopen } = trial;
     let requested = pinned.as_ref().and_then(|choice| choice.model.clone());
     let started = Instant::now();
     let state = root.join(&request.id).join("faber").join("state");
-    let engine = match Engine::new(
-        EngineOptions {
-            data_dir: state.clone(),
-            #[cfg(windows)]
-            chat_dir: root.join(&request.id).join("faber").join("chat-work"),
-            clis: clis.clone(),
-            spawn: logging_spawner(root.join(&request.id).join("faber").join("spawns.log")),
-            windows: cfg!(windows),
-            claude_env_billed: billed,
-            max_warm: 1,
-            idle: Duration::from_secs(10),
-            runtime: tokio::runtime::Handle::current(),
-            ask: None,
-        },
-        Arc::new(|_| {}),
-    ) {
-        Ok(engine) => engine,
-        Err(error) => return failed(Side::Faber, started.elapsed().as_secs_f64(), error.to_string()),
+    let resumes = Arc::new(Mutex::new(Vec::new()));
+    let open = || {
+        let engine = Engine::new(
+            EngineOptions {
+                data_dir: state.clone(),
+                #[cfg(windows)]
+                chat_dir: root.join(&request.id).join("faber").join("chat-work"),
+                clis: clis.clone(),
+                spawn: logging_spawner(root.join(&request.id).join("faber").join("spawns.log"), resumes.clone()),
+                windows: cfg!(windows),
+                claude_env_billed: false,
+                max_warm: 1,
+                idle: IDLE,
+                runtime: tokio::runtime::Handle::current(),
+                ask: None,
+            },
+            Arc::new(|_| {}),
+        )
+        .map_err(|error| error.to_string())?;
+        // What the app's shell gives the engine: the native git for separate copies, and the verifier for the checks.
+        engine.set_git(Arc::new(|| {
+            faber_engine::project::git::Process::find()
+                .ok()
+                .map(|git| Box::new(git) as Box<dyn faber_engine::project::git::Executor + Send>)
+        }));
+        engine.set_verifier(faber_engine::verify::Verifier::real(None, None));
+        Ok::<_, String>(engine)
     };
-    if let Some(disabled) = bench_trial {
+    let mut engine = match open() {
+        Ok(engine) => engine,
+        Err(error) => return failed(Side::Faber, started.elapsed().as_secs_f64(), error),
+    };
+    if let Some(disabled) = parts {
         engine.set_bench_part(disabled);
         engine.enable_ask_judge();
     }
-    let baseline = ledger_snapshot(&engine.ledger());
-    // What the app's shell gives the engine: the native git for separate copies, and the verifier for the checks.
-    engine.set_git(Arc::new(|| {
-        faber_engine::project::git::Process::find().ok().map(|git| Box::new(git) as Box<dyn faber_engine::project::git::Executor + Send>)
-    }));
-    engine.set_verifier(faber_engine::verify::Verifier::real(None, None));
+    let budget = Budget { allowance, baseline: ledger_snapshot(&engine.ledger()), partial };
+    let mut sent: Vec<Sent> = Vec::new();
     let result = async {
         // The plain comparison needs equal trust. The pair accepts edits in a disposable project.
         let permissions = if paired.is_some() { Permissions::AcceptEdits } else { Permissions::FullAccess };
         engine.save_settings(Settings { permissions: Some(permissions), ..Default::default() })?;
-        if paired.is_none() {
-            engine.check_plans(Duration::from_secs(30)).await;
-        }
-        if let Some(codex) = clis.get(&Vendor::Codex) {
-            // The app reads Codex's limits and model list at start (src-tauri/src/main.rs); Auto needs both.
-            let real = proc::real_spawner();
-            let prefix = codex.prefix.clone();
-            let spawn: proc::Spawner =
-                Arc::new(move |bin, args, cwd| real(bin, &prefix.iter().chain(args).cloned().collect::<Vec<_>>(), cwd));
-            #[cfg(windows)]
-            if paired.is_some() {
-                workflow::check_local_command(&work.repo, &state).await.map_err(|error| error.to_string())?;
-            }
-            let limits =
-                faber_engine::codex::read_codex_limits(&codex.command, &work.repo, cfg!(windows), spawn.clone(), Duration::from_secs(20))
-                    .await;
-            if paired.is_some() && !workflow::account_is_safe(&limits) {
-                return Err(
-                    "fresh account check did not confirm a usable subscription with paid credits unavailable; no request started".into()
-                );
-            }
-            engine.note_account_events(Vendor::Codex, limits);
-            let list =
-                faber_engine::codex::list_codex_models(&codex.command, &work.repo, cfg!(windows), spawn, Duration::from_secs(20)).await;
-            if let Some(profile) = paired
-                && !list.iter().any(|model| Some(&model.id) == profile.model.as_ref())
-            {
-                return Err("the account did not list the pinned model; no request started".into());
-            }
-            let recommended = list.iter().find(|m| m.is_default).map(|m| m.id.clone());
-            engine.set_codex_models(list.iter().map(|m| m.id.clone()).collect(), recommended);
-        }
-        if pure::ledger_cost(baseline, ledger_snapshot(&engine.ledger())).is_none_or(|cost| cost >= allowance) {
+        read_accounts(&engine, clis, work, &state, paired).await?;
+        if budget.gone(&engine) {
             return Err("the budget is exhausted or setup cost is unknown; no request started".into());
         }
         let (area, project_id) = match request.kind {
@@ -603,23 +806,73 @@ async fn run_faber(
                 (Area::Project, Some(project.id))
             }
         };
-        let id = engine.send(SendRequest {
-            conversation_id: None,
-            area,
-            project_id,
-            text: request.prompt.clone(),
-            images: vec![],
-            files: vec![],
-            choice: paired.cloned().or(pinned).unwrap_or_else(|| Choice { vendor: "auto".into(), model: None, effort: None }),
-        })?;
-        Ok::<_, String>((id.clone(), settle(&engine, &id, request.kind == Kind::Project, allowance, baseline, bench_trial.is_some()).await))
+        let choice = paired.cloned().or(pinned).unwrap_or_else(|| Choice { vendor: "auto".into(), model: None, effort: None });
+        if typed {
+            let draft = WarmRequest { conversation_id: None, area, project_id: project_id.clone(), choice: choice.clone() };
+            engine.route_draft(draft, request.prompt.clone());
+            tokio::time::sleep(TYPING).await;
+        }
+        let mut last: Option<(String, Option<Conversation>, bool)> = None;
+        for message in request.messages() {
+            let before = match &last {
+                None => None,
+                Some((id, Some(conversation), false))
+                    if conversation.messages.last().is_some_and(|m| m.status == Some(Status::Done) && m.error.is_none()) =>
+                {
+                    if reopen {
+                        engine.shutdown();
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                        engine = open()?;
+                        read_accounts(&engine, clis, work, &state, paired).await?;
+                    } else {
+                        tokio::time::sleep(READING).await;
+                        let waited = Instant::now();
+                        while engine.live_mode(id).is_some() && waited.elapsed() < CLOSING {
+                            tokio::time::sleep(Duration::from_millis(500)).await;
+                        }
+                    }
+                    Some(engine.open(id).ok_or("the engine lost the conversation")?)
+                }
+                // An answer that did not end well has no next message.
+                Some(_) => break,
+            };
+            let at = Instant::now();
+            let started_before = resumes.lock().unwrap_or_else(|e| e.into_inner()).len();
+            let step = Sent {
+                seen: before.as_ref().map_or(0, |c| c.messages.len()),
+                mark: if before.is_none() { budget.baseline.clone() } else { ledger_snapshot(&engine.ledger()) },
+                sessions: before.map(|c| c.sessions.clone()).unwrap_or_default(),
+                after: BTreeMap::new(),
+                resumes: vec![],
+                secs: 0.0,
+            };
+            let id = engine.send(SendRequest {
+                conversation_id: last.as_ref().map(|(id, ..)| id.clone()),
+                area,
+                project_id: project_id.clone(),
+                text: message.clone(),
+                images: vec![],
+                files: vec![],
+                choice: choice.clone(),
+            })?;
+            let (conversation, capped) = settle(&engine, &id, request.kind == Kind::Project, step.seen, &budget).await;
+            sent.push(Sent {
+                after: conversation.as_ref().map(|c| c.sessions.clone()).unwrap_or_default(),
+                resumes: resumes.lock().unwrap_or_else(|e| e.into_inner()).split_off(started_before),
+                secs: at.elapsed().as_secs_f64(),
+                ..step
+            });
+            last = Some((id, conversation, capped));
+        }
+        last.ok_or_else(|| "the request has no message".to_string())
     }
     .await;
     let wall = started.elapsed().as_secs_f64();
+    let mut messages: Vec<Message> = Vec::new();
     let mut side = match result {
         Err(error) => failed(Side::Faber, wall, error),
-        Ok((_, (None, _))) => failed(Side::Faber, wall, "the engine lost the conversation"),
-        Ok((_, (Some(conversation), capped))) => {
+        Ok((_, None, _)) => failed(Side::Faber, wall, "the engine lost the conversation"),
+        Ok((_, Some(conversation), capped)) => {
             let replies: Vec<&Message> = conversation.messages.iter().filter(|m| m.role == Role::Assistant).collect();
             let usage = message_usage(&replies);
             if let Some(choice) = paired {
@@ -640,12 +893,7 @@ async fn run_faber(
                 authors.record(m.vendor.map(Vendor::name), delegated);
                 // A CLI that ran another model than Faber asked for says so in the row.
                 let swapped = m.asked_model.as_deref().map(|asked| format!(", asked {asked}")).unwrap_or_default();
-                let name = format!(
-                    "{}@{} ({}{swapped})",
-                    m.model.as_deref().unwrap_or("?"),
-                    m.effort.as_deref().unwrap_or("?"),
-                    m.reason.as_deref().unwrap_or("no route")
-                );
+                let name = format!("{} ({}{swapped})", profiles(&[m]), m.reason.as_deref().unwrap_or("no route"));
                 if !models.contains(&name) {
                     models.push(name);
                 }
@@ -655,12 +903,14 @@ async fn run_faber(
                 other => Some(format!("the last reply ended as {other:?}")),
             });
             let waiting = last.is_some_and(|m| m.needs_you);
-            SideResult {
-                side: Side::Faber,
+            let unsent = sent.len() < 1 + request.then.len();
+            let side = SideResult {
                 // Auto asks per reply; a reply whose CLI swapped the model says so in `models`.
                 requested_model: requested,
-                ok: error.is_none() && !reply.trim().is_empty() && !waiting,
-                error: error.or(waiting.then(|| "the answer waits for the person".into())),
+                ok: error.is_none() && !reply.trim().is_empty() && !waiting && !unsent,
+                error: error
+                    .or(waiting.then(|| "the answer waits for the person".into()))
+                    .or(unsent.then(|| "a later message was not sent: the side stopped before it".into())),
                 secs: Some(replies.iter().filter_map(|m| m.took).sum::<u64>()).filter(|t| *t > 0).map_or(wall, |t| t as f64 / 1000.0),
                 wall_secs: wall,
                 usage,
@@ -671,20 +921,66 @@ async fn run_faber(
                 reply: reply.to_string(),
                 folder: (request.kind == Kind::Project)
                     .then(|| conversation.copy.as_ref().map_or_else(|| work.repo.clone(), |c| c.folder()).to_string_lossy().into_owned()),
-                proof: None,
                 stopped_by_cap: capped,
                 // Still answering when the time limit came.
                 timed_out: last.is_some_and(|m| m.status == Some(Status::Streaming)),
-                extra_calls: None,
-            }
+                ..SideResult::blank(Side::Faber)
+            };
+            messages = conversation.messages.iter().cloned().collect();
+            side
         }
     };
     engine.shutdown();
     // The engine's processes end with it; give Windows a moment to release the folders before the next step reads them.
     tokio::time::sleep(Duration::from_millis(500)).await;
-    side.cost_usd = pure::ledger_cost(baseline, ledger_snapshot(&engine.ledger()));
-    side.extra_calls = bench_trial.map(|_| engine.bench_extra_calls());
+    let end = ledger_snapshot(&engine.ledger());
+    let cost = end.since(&budget.baseline, partial);
+    side.cost_usd = cost.map(|c| c.usd);
+    side.unmetered_calls = cost.map_or(0, |c| c.unmetered);
+    side.parts = end.parts_since(&budget.baseline);
+    side.turns = faber_turns(&messages, &sent, &end, partial);
+    side.extra_calls = parts.map(|_| engine.bench_extra_calls());
     side
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+
+    #[test]
+    fn each_message_gets_its_own_replies_cost_and_session() {
+        let reply = |id: &str, model: &str, reason: &str, input: u64, took: u64| {
+            let mut m = Message::new(id.into(), Role::Assistant, "Done.".into(), 0);
+            (m.vendor, m.model, m.effort) = (Some(Vendor::Claude), Some(model.into()), Some("medium".into()));
+            (m.reason, m.input_tokens, m.cache_read_tokens, m.took) = (Some(reason.into()), Some(input), Some(100), Some(took));
+            m
+        };
+        let ask = |id: &str| Message::new(id.into(), Role::User, "Do it".into(), 0);
+        let mut later = reply("a3", "small", "reason.kept", 900, 3000);
+        later.note = Some("note.rewind.savedMessages".into());
+        // The first message was answered twice: the checks sent the agent back once.
+        let messages =
+            [ask("q1"), reply("a1", "big", "reason.first", 500, 1000), reply("a2", "big", "reason.checks", 300, 500), ask("q2"), later];
+        let mark = |usd: f64, unmetered: u64| Mark {
+            usd,
+            unmetered,
+            parts: BTreeMap::from([("router".to_string(), Part { calls: unmetered, usd: 0.0, unmetered })]),
+        };
+        let sessions = |id: &str| BTreeMap::from([(Vendor::Claude, id.to_string())]);
+        let sent = [
+            Sent { seen: 0, mark: mark(1.0, 0), sessions: BTreeMap::new(), after: sessions("one"), resumes: vec![], secs: 9.0 },
+            Sent { seen: 3, mark: mark(1.25, 1), sessions: sessions("one"), after: sessions("two"), resumes: vec![], secs: 9.0 },
+        ];
+        let turns = faber_turns(&messages, &sent, &mark(1.75, 1), true);
+        assert_eq!(turns.iter().map(|t| t.model.as_str()).collect::<Vec<_>>(), ["big@medium", "small@medium"]);
+        assert_eq!(turns.iter().map(|t| t.reason.as_deref()).collect::<Vec<_>>(), [Some("reason.first"), Some("reason.kept")]);
+        assert_eq!(turns.iter().map(|t| t.session).collect::<Vec<_>>(), [Session::New, Session::Replaced]);
+        assert_eq!(turns.iter().map(|t| (t.usage.fresh(), t.usage.cache_read)).collect::<Vec<_>>(), [(600, 200), (800, 100)]);
+        assert_eq!(turns.iter().map(|t| (t.cost_usd, t.unmetered_calls)).collect::<Vec<_>>(), [(Some(0.25), 1), (Some(0.5), 0)]);
+        assert_eq!(turns.iter().map(|t| t.secs).collect::<Vec<_>>(), [1.5, 3.0]);
+        assert_eq!(turns[1].note.as_deref(), Some("note.rewind.savedMessages"));
+        assert_eq!(faber_turns(&messages, &sent, &mark(1.75, 1), false)[0].cost_usd, None, "strict: a dropped call hides the price");
+    }
 }
 
 // --- Proofs and the judge ------------------------------------------------------------------------------------------
@@ -821,7 +1117,7 @@ async fn judge(options: &Options, cli: &Cli, request: &Request, a: &SideResult, 
     if !allowance.is_finite() || allowance <= 0.0 {
         return Judged { verdict: None, usage: Usage::default(), cost_usd: Some(0.0), note: Some("not judged: no budget remains".into()) };
     }
-    let prompt = pure::judge_prompt(&request.prompt, &entry_of(a), &entry_of(b));
+    let prompt = pure::judge_prompt(&request.asked(), &entry_of(a), &entry_of(b));
     let cmd = judge_args(options.judge_vendor, &options.judge_model, &options.judge_effort, allowance);
     let none = |note: String| Judged { verdict: None, usage: Usage::default(), cost_usd: None, note: Some(note) };
     let input = if options.judge_vendor == Vendor::Codex { format!("{}\n\n{prompt}", pure::JUDGE_INSTRUCTIONS) } else { prompt };
@@ -927,15 +1223,22 @@ fn write_results(run_dir: &Path, options: &Options, rows: &[Row], spent: &Spend)
         "plain": { "cli": options.plain.name(), "model": options.plain_model, "effort": options.plain_effort },
         "faberVendors": options.vendors.iter().map(|v| v.name()).collect::<Vec<_>>(),
         "accountQuiet": !options.busy_account,
+        "partialCost": options.partial_cost,
+        "typed": options.typed,
+        "reopened": options.reopen,
         "judgeOverrides": { "model": options.judge_model, "effort": options.judge_effort },
         "cap": { "usd": options.cap.max_usd, "freshTokens": options.cap.max_fresh_tokens, "perRunUsd": options.per_run_usd },
         "spent": spent,
         "rows": rows,
     });
     std::fs::write(run_dir.join("results.json"), serde_json::to_string_pretty(&value)?)?;
-    let tables = pure::render_tables(rows, spent, &options.cap) + &pure::solved::render(rows);
+    let tables = render_report(options, rows, spent);
     std::fs::write(run_dir.join("tables.md"), tables)?;
     Ok(())
+}
+
+fn render_report(options: &Options, rows: &[Row], spent: &Spend) -> String {
+    pure::render_tables(rows, spent, &options.cap) + &pure::solved::render(rows) + &pure::turns::render(rows)
 }
 
 fn write_checkpoint(run_dir: &Path, options: &Options, rows: &[Row], row: &Row, spent: &Spend) -> Result<(), Failure> {
@@ -981,7 +1284,15 @@ async fn main() -> Result<(), Failure> {
         options.cap.max_fresh_tokens
     );
     for (i, r) in requests.iter().enumerate() {
-        println!("  {}. {} [{:?}] proof {:?}, A is {:?}", i + 1, r.id, r.kind, r.proof, pure::a_side(&options.run_id, i));
+        println!(
+            "  {}. {} [{:?}, {} message(s)] proof {:?}, A is {:?}",
+            i + 1,
+            r.id,
+            r.kind,
+            1 + r.then.len(),
+            r.proof,
+            pure::a_side(&options.run_id, i)
+        );
     }
     if options.dry_run {
         return Ok(());
@@ -1018,21 +1329,12 @@ async fn main() -> Result<(), Failure> {
     write_results(&root, &options, &rows, &spent)?;
     for (index, request) in requests.iter().enumerate() {
         let a = pure::a_side(&options.run_id, index);
-        let mut row = Row {
-            request: request.id.clone(),
-            title: request.title.clone(),
-            kind: request.kind,
-            a,
-            verdict: None,
-            winner: None,
-            faber: None,
-            plain: None,
-            judge_cost_usd: None,
-            judge_attempted: false,
-            judge: None,
-            judge_usage: Usage::default(),
-            skipped: None,
-        };
+        let mut row = Row { title: request.title.clone(), a, ..Row::blank(&request.id, request.kind) };
+        if options.plain != Vendor::Claude && !request.then.is_empty() {
+            row.skipped = Some("its later messages need --plain claude".into());
+            rows.push(row);
+            continue;
+        }
         if let Some(why) = options.cap.reached(&spent) {
             println!("stopping before {}: {why}", request.id);
             row.skipped = Some(format!("the cap was reached: {why}"));
@@ -1047,7 +1349,7 @@ async fn main() -> Result<(), Failure> {
         }
         let mut plain = run_plain(&options, &plain_cli, request, &work, options.cap.allowance(&spent, options.per_run_usd)).await;
         accounts.worked(&[options.plain]);
-        spent.add(&plain.usage, plain.cost_usd);
+        spent.add_side(&plain);
         row.plain = Some(plain.clone());
         write_checkpoint(&root, &options, &rows, &row, &spent)?;
         println!("  plain: ok {}, {:.0}s, US${:?}, {}", plain.ok, plain.secs, plain.cost_usd, plain.error.as_deref().unwrap_or(""));
@@ -1058,13 +1360,21 @@ async fn main() -> Result<(), Failure> {
                 write_checkpoint(&root, &options, &rows, &row, &spent)?;
                 return Err(error.into());
             }
-            run_faber(&clis, request, &work, &root, options.cap.allowance(&spent, options.per_run_usd), false, None, None, None).await
+            let trial = Trial { partial: options.partial_cost, typed: options.typed, reopen: options.reopen, ..Trial::default() };
+            run_faber(&clis, request, &work, &root, options.cap.allowance(&spent, options.per_run_usd), trial).await
         };
         accounts.worked(&options.vendors);
-        spent.add(&faber.usage, faber.cost_usd);
+        spent.add_side(&faber);
         row.faber = Some(faber.clone());
         write_checkpoint(&root, &options, &rows, &row, &spent)?;
-        println!("  faber: ok {}, {:.0}s, US${:?}, {}", faber.ok, faber.secs, faber.cost_usd, faber.error.as_deref().unwrap_or(""));
+        println!(
+            "  faber: ok {}, {:.0}s, US$ {}, {} [{}]",
+            faber.ok,
+            faber.secs,
+            usd_word(faber.cost_usd, faber.unmetered_calls),
+            faber.error.as_deref().unwrap_or(""),
+            faber.models.join("; ")
+        );
         prove(&node, request, &work, &mut plain, &root, &inputs).await;
         prove(&node, request, &work, &mut faber, &root, &inputs).await;
         row.plain = Some(plain.clone());
@@ -1123,7 +1433,7 @@ async fn main() -> Result<(), Failure> {
         write_results(&root, &options, &rows, &spent)?;
     }
     write_results(&root, &options, &rows, &spent)?;
-    println!("\n{}{}", pure::render_tables(&rows, &spent, &options.cap), pure::solved::render(&rows));
+    println!("\n{}", render_report(&options, &rows, &spent));
     println!("results: {}", root.join("results.json").display());
     Ok(())
 }
@@ -1140,21 +1450,7 @@ mod checkpoint_tests {
         plain.reply = "saved reply".into();
         plain.cost_usd = Some(0.75);
         let spent = Spend { usd: 0.75, ..Default::default() };
-        let row = Row {
-            request: "fixture".into(),
-            title: "Fixture".into(),
-            kind: Kind::Chat,
-            a: Side::Plain,
-            verdict: None,
-            winner: None,
-            faber: None,
-            plain: Some(plain),
-            judge_cost_usd: None,
-            judge_attempted: false,
-            judge: None,
-            judge_usage: Usage::default(),
-            skipped: None,
-        };
+        let row = Row { a: Side::Plain, plain: Some(plain), ..Row::blank("fixture", Kind::Chat) };
         write_checkpoint(dir.path(), &options, &[], &row, &spent).unwrap();
         let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join("results.json")).unwrap()).unwrap();
         assert_eq!(saved["rows"][0]["plain"]["reply"], "saved reply");

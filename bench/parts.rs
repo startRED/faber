@@ -88,20 +88,15 @@ pub(super) async fn run(mut options: Options) -> Result<(), Failure> {
                 save(&rows, &spent)?;
                 return Err(error.into());
             }
-            let mut side = run_faber(
-                &clis,
-                request,
-                &work,
-                &trial_root,
-                options.cap.allowance(&spent, options.per_run_usd),
-                false,
-                None,
-                Some((condition == Condition::Off).then_some(part)),
-                pinned.clone(),
-            )
-            .await;
+            let trial = Trial {
+                parts: Some((condition == Condition::Off).then_some(part)),
+                pinned: pinned.clone(),
+                partial: options.partial_cost,
+                ..Trial::default()
+            };
+            let mut side = run_faber(&clis, request, &work, &trial_root, options.cap.allowance(&spent, options.per_run_usd), trial).await;
             accounts.worked(&[author]);
-            spent.add(&side.usage, side.cost_usd);
+            spent.add_side(&side);
             *rows[index].side_mut(condition) = Some(side.clone());
             save(&rows, &spent)?;
             if side.folder.is_some() {

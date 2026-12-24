@@ -3,6 +3,7 @@
 //! passed its proof when it did (a stop that threw a good result away), and whether the model the CLI ran is the one asked
 //! for (idea 4a). Pure, like the rest of `pure.rs`; the runner appends it to `tables.md`.
 
+use super::turns::usd_word;
 use super::{Row, SideResult};
 
 /// Totals of one side over a run.
@@ -17,6 +18,8 @@ pub struct Solved {
     pub passed_at_timeout: usize,
     /// Dollars of every run, solved or not; None when any run's cost is unknown.
     pub usd: Option<f64>,
+    /// Calls missing from `usd`, which is then a floor (`--partial-cost`).
+    pub unmetered: u64,
     pub fresh_tokens: u64,
     /// Runs whose CLI ran another model than the one asked for, as "asked → ran".
     pub swapped: Vec<String>,
@@ -44,6 +47,7 @@ pub fn tally(rows: &[Row], pick: fn(&Row) -> &Option<SideResult>) -> Solved {
         s.timed_out += usize::from(side.timed_out);
         s.passed_at_timeout += usize::from(side.timed_out && pass == Some(true));
         s.usd = s.usd.zip(side.cost_usd).map(|(total, cost)| total + cost);
+        s.unmetered += side.unmetered_calls;
         s.fresh_tokens += side.usage.fresh();
         if let Some(asked) = side.requested_model.as_deref() {
             for ran in side.models.iter().filter(|ran| !same_model(asked, ran)) {
@@ -72,7 +76,6 @@ pub fn render(rows: &[Row]) -> String {
          | Side | Runs | With a proof | Solved | Timed out | Passed at the timeout | US$ in all | US$ per solved | First-time tokens per solved |\n\
          | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
     );
-    let money = |usd: Option<f64>| usd.map_or("unknown".into(), |u| format!("{u:.3}"));
     let sides: [(&str, ReadSide); 2] = [("Faber", |r| &r.faber), ("Plain", |r| &r.plain)];
     let mut swapped = vec![];
     for (name, pick) in sides {
@@ -84,8 +87,8 @@ pub fn render(rows: &[Row]) -> String {
             s.solved,
             s.timed_out,
             s.passed_at_timeout,
-            money(s.usd),
-            s.usd_per_solved().map_or("-".into(), |u| format!("{u:.3}")),
+            usd_word(s.usd, s.unmetered),
+            s.usd_per_solved().map_or("-".into(), |u| usd_word(Some(u), s.unmetered)),
             s.tokens_per_solved().map_or("-".into(), |t| t.to_string()),
         ));
         swapped.extend(s.swapped.into_iter().map(|w| format!("{name}: {w}")));
@@ -119,9 +122,8 @@ mod tests {
             reply: String::new(),
             folder: None,
             proof: pass.map(|pass| Proof { pass, checks: vec![] }),
-            stopped_by_cap: false,
             timed_out,
-            extra_calls: None,
+            ..SideResult::blank(Side::Plain)
         }
     }
 

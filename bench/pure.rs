@@ -10,6 +10,8 @@ use serde_json::Value;
 pub mod quiet;
 #[path = "solved.rs"]
 pub mod solved;
+#[path = "turns.rs"]
+pub mod turns;
 
 // --- Requests -------------------------------------------------------------------------------------------------------
 
@@ -32,6 +34,24 @@ pub struct Request {
     /// `bench/proofs/<name>.mjs` checks the result; none leaves the verdict to the judge alone.
     pub proof: Option<String>,
     pub prompt: String,
+    /// The messages the person sends after the first answer, in order (`then:` lines), each in the same conversation.
+    pub then: Vec<String>,
+}
+
+impl Request {
+    /// Every message of the person, first to last.
+    pub fn messages(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.prompt).chain(&self.then)
+    }
+
+    /// Every message, as the judge reads the request.
+    pub fn asked(&self) -> String {
+        let mut asked = self.prompt.clone();
+        for message in &self.then {
+            asked.push_str(&format!("\n\nThen, after an answer to that:\n{message}"));
+        }
+        asked
+    }
 }
 
 /// A request file: `key: value` lines between two `---` lines, then the prompt exactly as the person would type it.
@@ -39,7 +59,7 @@ pub fn parse_request(text: &str) -> Result<Request, String> {
     let text = text.replace("\r\n", "\n");
     let rest = text.strip_prefix("---\n").ok_or("a request file starts with a --- line")?;
     let (head, prompt) = rest.split_once("\n---\n").ok_or("the header needs a closing --- line")?;
-    let (mut id, mut title, mut kind, mut fixture, mut proof) = (None, None, None, None, None);
+    let (mut id, mut title, mut kind, mut fixture, mut proof, mut then) = (None, None, None, None, None, vec![]);
     for line in head.lines().filter(|l| !l.trim().is_empty()) {
         let (key, value) = line.split_once(':').ok_or_else(|| format!("not a `key: value` line: {line}"))?;
         let value = value.trim().to_string();
@@ -55,6 +75,8 @@ pub fn parse_request(text: &str) -> Result<Request, String> {
             }
             "fixture" => fixture = Some(value).filter(|v| v != "none"),
             "proof" => proof = Some(value).filter(|v| v != "none"),
+            "then" if value.is_empty() => return Err("a then: line needs the message".into()),
+            "then" => then.push(value),
             other => return Err(format!("unknown header key {other}")),
         }
     }
@@ -66,7 +88,15 @@ pub fn parse_request(text: &str) -> Result<Request, String> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
         return Err(format!("id {id} is not a lowercase word with dashes"));
     }
-    Ok(Request { title: title.unwrap_or_else(|| id.clone()), id, kind: kind.ok_or("the header needs a kind")?, fixture, proof, prompt })
+    Ok(Request {
+        title: title.unwrap_or_else(|| id.clone()),
+        id,
+        kind: kind.ok_or("the header needs a kind")?,
+        fixture,
+        proof,
+        prompt,
+        then,
+    })
 }
 
 // --- Blind pairs ----------------------------------------------------------------------------------------------------
@@ -274,6 +304,16 @@ fn number(v: &Value, key: &str) -> u64 {
     v.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
+/// The CLI session a `claude -p --output-format json` run used, for the next message's `--resume`.
+pub fn claude_session(stdout: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(stdout.trim()).ok()?;
+    let id = |v: &Value| v.get("session_id").and_then(Value::as_str).filter(|id| !id.is_empty()).map(String::from);
+    match &value {
+        Value::Array(events) => events.iter().rev().find_map(id),
+        other => id(other),
+    }
+}
+
 /// `claude -p --output-format json`: one result object, or a list of events that ends with it.
 pub fn parse_claude_result(stdout: &str) -> Result<Outcome, String> {
     let value: Value = serde_json::from_str(stdout.trim()).map_err(|e| format!("the CLI's result is not JSON: {e}"))?;
@@ -431,6 +471,8 @@ pub struct Cap {
 pub struct Spend {
     pub usd: f64,
     pub unknown_cost: bool,
+    /// Faber's side calls that ended without a price in a run that goes on without them: `usd` is then a floor.
+    pub unmetered_calls: u64,
     pub usage: Usage,
 }
 
@@ -441,6 +483,11 @@ impl Spend {
             None => self.unknown_cost = true,
         }
         self.usage.add(usage);
+    }
+
+    pub fn add_side(&mut self, side: &SideResult) {
+        self.add(&side.usage, side.cost_usd);
+        self.unmetered_calls += side.unmetered_calls;
     }
 }
 
@@ -684,7 +731,14 @@ pub struct SideResult {
     pub usage: Usage,
     /// Routing and auxiliary token counters are not exposed by the engine ledger.
     pub usage_incomplete: bool,
+    /// None when it is not known. With `unmetered_calls` it is a floor.
     pub cost_usd: Option<f64>,
+    /// Faber's side calls (router, first-request judge, title) that ended without a price, in a `--partial-cost` run.
+    pub unmetered_calls: u64,
+    /// One entry per message of the person.
+    pub turns: Vec<turns::Turn>,
+    /// What each part of Faber spent, by its ledger name; empty for the plain side.
+    pub parts: std::collections::BTreeMap<String, turns::Part>,
     pub models: Vec<String>,
     /// The model the side asked its CLI for; None for Faber, whose replies record a swap themselves (`Message::asked_model`).
     pub requested_model: Option<String>,
@@ -696,6 +750,34 @@ pub struct SideResult {
     /// The run hit the time limit (`RUN_LIMIT`); its proof still runs, so a stop that threw away passing work shows.
     pub timed_out: bool,
     pub extra_calls: Option<u64>,
+}
+
+impl SideResult {
+    /// A side that has done nothing yet.
+    pub fn blank(side: Side) -> Self {
+        Self {
+            side,
+            ok: false,
+            error: None,
+            secs: 0.0,
+            wall_secs: 0.0,
+            usage: Usage::default(),
+            usage_incomplete: false,
+            cost_usd: None,
+            unmetered_calls: 0,
+            turns: vec![],
+            parts: Default::default(),
+            models: vec![],
+            requested_model: None,
+            authors: Authors::default(),
+            reply: String::new(),
+            folder: None,
+            proof: None,
+            stopped_by_cap: false,
+            timed_out: false,
+            extra_calls: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -715,6 +797,26 @@ pub struct Row {
     pub skipped: Option<String>,
 }
 
+impl Row {
+    pub fn blank(request: &str, kind: Kind) -> Self {
+        Self {
+            request: request.into(),
+            title: request.into(),
+            kind,
+            a: Side::Faber,
+            verdict: None,
+            winner: None,
+            faber: None,
+            plain: None,
+            judge_cost_usd: None,
+            judge_attempted: false,
+            judge: None,
+            judge_usage: Usage::default(),
+            skipped: None,
+        }
+    }
+}
+
 fn proof_word(side: &Option<SideResult>) -> String {
     match side.as_ref().and_then(|s| s.proof.as_ref()) {
         None => "none".into(),
@@ -729,7 +831,18 @@ fn tokens_word(side: &Option<SideResult>) -> String {
 }
 
 fn usd_word(usd: Option<f64>) -> String {
-    usd.map_or("unknown".into(), |u| format!("{u:.3}"))
+    turns::usd_word(usd, 0)
+}
+
+/// A side's dollars, and how many calls are missing from them.
+fn cost_word(side: &Option<SideResult>) -> String {
+    let (usd, missing) = side.as_ref().map_or((None, 0), |s| (s.cost_usd, s.unmetered_calls));
+    let word = turns::usd_word(usd, missing);
+    match missing {
+        n if usd.is_none() || n == 0 => word,
+        1 => format!("{word} (1 call without a price)"),
+        n => format!("{word} ({n} calls without a price)"),
+    }
 }
 
 fn secs_word(side: &Option<SideResult>) -> String {
@@ -763,8 +876,8 @@ pub fn render_tables(rows: &[Row], spent: &Spend, cap: &Cap) -> String {
             secs_word(&r.plain),
             tokens_word(&r.faber),
             tokens_word(&r.plain),
-            usd_word(r.faber.as_ref().and_then(|s| s.cost_usd)),
-            usd_word(r.plain.as_ref().and_then(|s| s.cost_usd)),
+            cost_word(&r.faber),
+            cost_word(&r.plain),
         ));
     }
     out.push_str(
@@ -799,23 +912,24 @@ pub fn render_tables(rows: &[Row], spent: &Spend, cap: &Cap) -> String {
     out.push_str(&format!("\nProjects: {proven}/{projects} Faber wins or ties with independent review and executable proof (target 9/10). The denominator includes every recorded Project request, including failures and skips. This is not full-version qualification; Chat source accuracy and coverage of the full request set remain separate.\n"));
     let side_total = |pick: fn(&Row) -> &Option<SideResult>| {
         let mut usage = Usage::default();
-        let (mut usd, mut secs) = (Some(0.0), 0.0);
+        let (mut usd, mut secs, mut missing) = (Some(0.0), 0.0, 0);
         for r in rows {
             if let Some(s) = pick(r) {
                 usage.add(&s.usage);
                 usd = usd.zip(s.cost_usd).map(|(total, cost)| total + cost);
                 secs += s.secs;
+                missing += s.unmetered_calls;
             }
         }
-        (usage, usd, secs)
+        (usage, usd, secs, missing)
     };
-    let (fu, fusd, fs) = side_total(|r| &r.faber);
-    let (pu, pusd, ps) = side_total(|r| &r.plain);
+    let (fu, fusd, fs, fmissing) = side_total(|r| &r.faber);
+    let (pu, pusd, ps, _) = side_total(|r| &r.plain);
     let wins = |side| rows.iter().filter(|r| r.verdict.is_some() && r.winner == Some(side)).count();
     let ties = rows.iter().filter(|r| r.verdict.is_some() && r.winner.is_none()).count();
     let judge_usd: Option<f64> =
         rows.iter().filter(|r| r.judge_attempted).try_fold(0.0, |total, r| r.judge_cost_usd.map(|cost| total + cost));
-    let (fword, pword) = (usd_word(fusd), usd_word(pusd));
+    let (fword, pword) = (turns::usd_word(fusd, fmissing), usd_word(pusd));
     out.push_str(&format!(
         "\n| Totals | Faber | Plain |\n| :--- | ---: | ---: |\n| Judge wins (ties {ties}) | {} | {} |\n| Time (s) | {fs:.0} | {ps:.0} |\n\
          | First-time tokens (input, output, cache writes) | {} | {} |\n| Cache-read tokens | {} | {} |\n| API-equivalent US$ | {fword} | {pword} |\n",
@@ -833,10 +947,12 @@ pub fn render_tables(rows: &[Row], spent: &Spend, cap: &Cap) -> String {
             .is_some_and(|(f, p)| [f, p].into_iter().all(|s| s.ok && s.error.is_none() && !s.stopped_by_cap))
     });
     if let Some((fusd, pusd)) = fusd.zip(pusd).filter(|(_, plain)| comparable && *plain > 0.0) {
-        out.push_str(&format!("| Faber cost as a share of plain | {:.0}% | 100% |\n", fusd * 100.0 / pusd));
+        let floor = if fmissing > 0 { "at least " } else { "" };
+        out.push_str(&format!("| Faber cost as a share of plain | {floor}{:.0}% | 100% |\n", fusd * 100.0 / pusd));
     }
     out.push_str(&format!(
-        "\nSpend of the whole run: US${} for the sides, US${} for the judge; cap US${:.2} or {} first-time tokens ({} used).\n",
+        "\nSpend of the whole run: {}US${} for the sides, US${} for the judge; cap US${:.2} or {} first-time tokens ({} used).\n",
+        if fmissing > 0 { "at least " } else { "" },
         usd_word(fusd.zip(pusd).map(|(f, p)| f + p)),
         usd_word(judge_usd),
         cap.max_usd,
@@ -845,6 +961,12 @@ pub fn render_tables(rows: &[Row], spent: &Spend, cap: &Cap) -> String {
     ));
     if spent.unknown_cost {
         out.push_str("\nWhole-run cost unknown; reported dollars are only a lower bound. No further paid work was admitted.\n");
+    }
+    if spent.unmetered_calls > 0 {
+        out.push_str(&format!(
+            "\nCosts are partial (`--partial-cost`): {} of Faber's side calls ended without a price, so Faber's dollars are a floor. The run went on without them; the caps held on the known dollars and on the first-time tokens.\n",
+            spent.unmetered_calls
+        ));
     }
     if rows.iter().any(|r| r.faber.as_ref().is_some_and(|s| s.usage_incomplete)) {
         out.push_str("\nFaber tokens are partial: routing and auxiliary token counters are unavailable; their costs are included through the ledger. Token totals are lower bounds.\n");
@@ -937,6 +1059,18 @@ mod tests {
     }
 
     #[test]
+    fn a_request_goes_on_with_the_messages_of_its_then_lines_in_order() {
+        assert!(parse_request(REQUEST).unwrap().then.is_empty());
+        let text = REQUEST.replace("proof: organize\n", "proof: organize\nthen: Now sort them: by year.\nthen: Undo that.\n");
+        let r = parse_request(&text).unwrap();
+        assert_eq!(r.then, ["Now sort them: by year.", "Undo that."]);
+        assert_eq!(r.prompt, "Please organize this.\nKeep every file.", "the first message is what it was");
+        let judged = judge_prompt(&r.asked(), "a", "b");
+        let at = |part: &str| judged.find(part).unwrap_or_else(|| panic!("{part} is missing from {judged}"));
+        assert!(at("Please organize this.") < at("Now sort them") && at("Now sort them") < at("Undo that."));
+    }
+
+    #[test]
     fn a_request_file_with_a_mistake_is_refused_with_the_reason() {
         for (text, why) in [
             ("id: x\n", "starts with"),
@@ -947,6 +1081,7 @@ mod tests {
             ("---\nid: x\nkind: chat\nspeed: fast\n---\nhi\n", "unknown header key"),
             ("---\nkind: chat\n---\nhi\n", "an id"),
             ("---\nid: x\n---\nhi\n", "a kind"),
+            ("---\nid: x\nkind: chat\nthen:\n---\nhi\n", "then:"),
         ] {
             let error = parse_request(text).unwrap_err();
             assert!(error.contains(why), "{text:?} gave {error}");
@@ -1020,6 +1155,11 @@ mod tests {
         let bad = parse_claude_result(r#"{"type":"result","subtype":"error_max_budget_usd","is_error":false,"result":""}"#).unwrap();
         assert!(!bad.ok && bad.error.unwrap().contains("error_max_budget_usd"));
         assert!(parse_claude_result("not json").is_err() && parse_claude_result("[]").is_err());
+        // The next message resumes the session this one names.
+        assert_eq!(claude_session(json), None);
+        let named = json.replacen('{', r#"{"session_id":"s-1","#, 1);
+        assert_eq!(claude_session(&named).as_deref(), Some("s-1"));
+        assert_eq!(claude_session(&format!("[{{\"type\":\"system\"}},{named}]")).as_deref(), Some("s-1"));
     }
 
     #[test]
@@ -1369,9 +1509,7 @@ mod tests {
             reply: String::new(),
             folder: None,
             proof: pass.map(|p| Proof { pass: p, checks: vec![Check { name: "c".into(), ok: p, detail: String::new() }] }),
-            stopped_by_cap: false,
-            timed_out: false,
-            extra_calls: None,
+            ..SideResult::blank(which)
         }
     }
 
