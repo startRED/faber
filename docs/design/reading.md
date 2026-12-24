@@ -52,6 +52,34 @@ update their attributes, including removing unsafe or obsolete attributes. A cha
 that block. No second message tree, timer or unbounded cache is retained. The focused streaming check in
 `tests/ui/thread.check.ts` covers those guarantees, not every source of viewport movement.
 
+## Copying an answer
+
+Copy on an answer (its button and its menu) puts two versions on the clipboard. Word, mail and documents take the formatted
+one: headings, bold, lists, links and tables with their lines, with none of Faber's classes or buttons and nothing the other
+program would load from the web; a picture is its description and a file of this PC is only its name. A chat or a plain text
+box takes clean words: an empty line between blocks, simple bullets, tabs between cells, code exactly as it is, and a link's
+address after its words. A clipboard that refuses the two gets the clean words. "Copy with formatting marks" in the same menu
+gives the Markdown as the AI wrote it, for another AI. Right-click Copy on words chosen in an answer keeps their formatting too.
+The person's own message and the button of a code block copy exactly what is there.
+
+## Files as documents
+
+A file view (see [running](running.md)) draws `.md` as a page, with the same renderer as an answer, and `.csv` or `.tsv` as
+a table whose first row names the columns. "Read" and "Source" sit beside "Show"; Source is the numbered lines. A reference
+that names a line and a file longer than the 4,000 lines the engine gives open in Source, and the second says why. The choice
+belongs to the file on screen and is not remembered.
+
+- A link starts from the document's own folder. One that leaves the conversation's folder, or leads to a heading, is only
+  its words; a picture is its description, since the window loads none from there. File names in code stay plain.
+- The settings block some tools keep at the top of a document shows as code, not as a heading.
+- A page of more than 300,000 characters opens in Source and says why; Read still draws it.
+- A table shows its first 500 rows and 100 columns (fewer rows when it is wide: 10,000 cells at most, the column names
+  included) and says so. The separator is the one a first line `sep=;` names, or the semicolon, comma or tab that gives most
+  of the first rows the same number of cells; quoted cells keep their line breaks. A cell is always text. The table scrolls
+  sideways in a narrow panel.
+
+`tests/ui/review-answer.check.ts`, `tests/ui/contextmenu.check.ts` and `tests/ui/file-at-line.check.ts` cover both.
+
 ## Verification
 
 The hidden Chat and Projects screen scenarios in `testkit/src/screen/reading.rs` each use 160 synthetic messages and no AI. Each closes the

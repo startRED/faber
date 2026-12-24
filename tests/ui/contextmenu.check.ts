@@ -770,13 +770,53 @@ check('right-click: selected text offers Copy, and only where the click lands on
   }
 });
 
-check('right-click: your message offers Copy, Edit and Go back, an answer offers Copy and Retry, a running answer only Copy', async () => {
+check('right-click: words chosen inside an answer keep their bold and their table, and code stays exact', async () => {
+  const root = stage();
+  const got: string[][] = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    write: async ([item]: ClipboardItem[]) => void got.push([await (await item!.getType('text/html')).text(), await (await item!.getType('text/plain')).text()]),
+    writeText: async (text: string) => void got.push([text]),
+  } });
+  const text = 'Some **bold** words\n\n| Item | Price |\n|---|---|\n| Tea | 2 |\n\n```\nrun  it\n```\n\n3. three\n4. four\n5. five';
+  const dispose = render(() => [
+    createComponent(Thread, { messages: [{ id: 'a1', role: 'assistant', text, at: 1, status: 'done' }], from: 0, conversationId: 'c', options: [], onBranch: () => {} }),
+    createComponent(ContextMenuHost, {}),
+  ], root);
+  const copy = async (selector: string, last = selector) => {
+    const range = document.createRange();
+    range.setStart(root.querySelector(selector)!, 0);
+    range.setEndAfter(root.querySelector(last)!.lastChild!);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    const box = range.getClientRects()[0]!;
+    rightClick(root.querySelector(selector)!, box.left + 2, box.top + 2);
+    await settle();
+    entry(t('menu.copy')).click();
+    await settle();
+    return got.pop()!;
+  };
+  try {
+    deepEqual(await copy('.ai .md p'), ['Some <strong>bold</strong> words', 'Some bold words']);
+    const [html, plain] = await copy('.ai .md tbody');
+    equal(new DOMParser().parseFromString(html!, 'text/html').querySelectorAll('table td').length, 2, html);
+    equal(plain!.trim(), 'Tea\t2');
+    equal((await copy('.ai .md li:nth-child(2)', '.ai .md li:nth-child(3)'))[0]!.replace(/\n/g, ''), '<ol start="4"><li>four</li><li>five</li></ol>', 'a list goes on from the first number chosen');
+    deepEqual((await copy('.ai .md pre code')).map((words) => words.trim()), ['run  it'], 'code goes as it is, with no second version');
+  } finally {
+    getSelection()!.removeAllRanges();
+    restoreClipboard();
+    dispose();
+    root.remove();
+  }
+});
+
+check('right-click: your message offers Copy, Edit and Go back, an answer offers Copy, Copy with its marks and Retry, a running answer only the copies', async () => {
   const root = stage();
   const written = clipboard();
   const branches: Array<[string, string, unknown]> = [];
   const messages: Message[] = [
     { id: 'u1', role: 'user', text: 'Make a plan', at: 0 },
-    { id: 'a1', role: 'assistant', text: 'Here is the plan', at: 1, status: 'done', vendor: 'claude', model: 'sonnet' },
+    { id: 'a1', role: 'assistant', text: 'Here is **the** plan', at: 1, status: 'done', vendor: 'claude', model: 'sonnet' },
     { id: 'u2', role: 'user', text: 'And now?', at: 2 },
     { id: 'a2', role: 'assistant', text: 'Working on it', at: 3, status: 'streaming', vendor: 'claude', model: 'sonnet' },
   ];
@@ -805,14 +845,23 @@ check('right-click: your message offers Copy, Edit and Go back, an answer offers
     rightClick(done!);
     await settle();
     // The menu says which model the retry uses: the composer's choice, here Auto.
-    deepEqual(labels(), [t('menu.copy'), t('answer.retry', { model: t('model.auto') })]);
+    const copies = [t('menu.copy'), t('menu.copyMarks') + t('menu.copyMarks.hint')];
+    deepEqual(labels(), [...copies, t('answer.retry', { model: t('model.auto') })]);
     entry(t('answer.retry', { model: t('model.auto') })).click();
     await settle();
     deepEqual(branches, [['u1', 'Make a plan', undefined]]);
 
     rightClick(running!);
     await settle();
-    deepEqual(labels(), [t('menu.copy')]);
+    deepEqual(labels(), copies);
+
+    for (const label of copies) {
+      rightClick(done!);
+      await settle();
+      entry(label).click();
+      await settle();
+    }
+    deepEqual(written.splice(1), ['Here is the plan', 'Here is **the** plan'], 'clean words for a document, the marks only when asked');
   } finally {
     restoreClipboard();
     dispose();

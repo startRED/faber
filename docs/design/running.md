@@ -34,11 +34,12 @@ See the [product map](../product-map.md) and [layout](layout.md) for data and wi
   security issues; findings come back in the conversation, worst first in a short list, or a clear no-findings answer.
   Sending closes the column the person opened, so the findings stream in the conversation (a column that shows by itself goes back to its running list). No review controls appear with no changed
   files or in Chat; there is no new setting, screen, timer or stored state.
-- A file a reply names (a code span such as `src/app.ts:42`, or a link to a file) is drawn as a link and opens in place of
-  the list with the same head: its name as the title, its path and "Line 42" in quiet text, "Show", then the lines in the
-  data font, each number in a muted gutter that selection and copying skip. The named line (or range) has the accent's
-  soft background, the one mark on the view, and is scrolled to the middle without motion. Nothing moves; refused,
+- A file a reply names (a code span such as `src/app.ts:42`, or a file link) is drawn as a link and opens in place of
+  the list with the same head: its name as the title, its path and "Line 42" in quiet text, "Show", the lines in the
+  data font, each number in a muted gutter that copying skips. The named line (or range) has the accent's
+  soft background, the only mark, and is scrolled to the middle without motion. Refused,
   missing, empty, binary and too-large files have plain words, and a failed read offers "Try again".
+  [Documents differ](reading.md#files-as-documents).
 - A run that ended while nobody looked keeps a calm card in its block (R242): no fill, a thin line around it, a check
   and "done" (amber when it needs the person), the time it worked and its last line. A click opens it, its × clears it;
   nothing else moves. The sidebar row shows a 6 px accent dot until the conversation is seen.

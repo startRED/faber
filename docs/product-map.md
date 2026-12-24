@@ -154,7 +154,7 @@ Home recovery notes in `ui/RecoveryNotes.tsx` show a missing project folder or u
 | Results note | Below the newest reply in a project conversation. | Shows the dry-run warning (three or more turns with nothing delivered). What the conversation delivered goes into the newest reply's foot line (`footResults`), and what it all cost into the tooltip of that reply's own cost (`conversationCost`). | `ui/Results.tsx`, `ui/results.ts`, `ui/foot.ts`, `ui/Thread.tsx`; checks: `tests/ui/results.check.ts`, `tests/ui/foot.check.ts` |
 | Request files and summary continuation | On the user message and in the project reply menu. | Lists local outputs and recorded version evidence when asked. Starts a new project conversation with the person’s summary and a link to its source. | `ui/RequestWork.tsx`, `engine/src/engine/deliveries.rs` |
 | Project results | On a project’s home after a conversation has a reply. | Shows project totals and results by conversation. | `ui/Results.tsx`, `ui/Welcome.tsx`, `tests/ui/results.check.ts` |
-| File at a line | Click a file named in a reply. | Opens a read-only view at the named line. | `ui/FileView.tsx`, `ui/fileref.ts`, `ui/markdown.tsx`, `ui/App.tsx`, `ui/Running.tsx`, `engine-projects/src/fileview.rs` |
+| File at a line | Click a file named in a reply. | Opens a read-only view at the named line. A document (.md) opens as a page and a table file (.csv, .tsv) as a table, with Read and Source; a named line or a file that was cut opens in Source ([reading](design/reading.md#files-as-documents)). | `ui/FileView.tsx`, `ui/fileref.ts`, `ui/markdown.tsx`, `ui/App.tsx`, `ui/Running.tsx`, `engine-projects/src/fileview.rs` |
 | What was sent | A reply's menu, and Technical details for the latest one. | Lists what Faber gave the AI beyond the person's words, by plain names: instructions, project summary, chat group and project instruction text, guides, Faber's tools, tool servers (name and program or host only), mode and the lines added around the message. Each opens its text; equal texts are one file under `sent/<conversation>/`, removed with the conversation; temporary chats keep none. Nothing to change there. | `ui/Sent.tsx`, `engine/src/engine/sent.rs` (`sent_text`), `engine/tests/engine.rs`, `tests/ui/sent.check.ts` |
 | Running column | Run button, Ctrl+., or automatic opening. | Shows running work, questions and related views in a resizable column with keyboard-operated tabs and one active view. | `ui/App.tsx`, `ui/motion.ts`, `ui/Running.tsx`, `ui/Details.tsx`, `ui/Background.tsx`, `ui/running.ts`, `ui/Grip.tsx`, `ui/layout.ts`, `tests/ui/shell.check.ts`, `tests/ui/site.check.ts`, `tests/ui/motion.check.ts` |
 | Visual answers | HTML, SVG or Mermaid in a reply or a file in the working folder. | Preview shows one lazy, inert thumbnail inside the reply card, keeping the conversation usable; Expand preview opens the existing interactive running-column pane at that saved version, with navigation and code. Closing or switching releases the frame. | `ui/visual-page-runtime.js`, `ui/VisualAnswer.tsx`, `ui/Thread.tsx`, `ui/Running.tsx`, `ui/Grip.tsx`, `engine-projects/src/visual.rs`, `tests/ui/visual-answers.check.ts` (`closed fences`, `720`) |
@@ -200,8 +200,8 @@ Right-click menus:
 | A tab of Faber's browser | Open in your own browser, Close tab or Close other tabs. |
 | Your message | Copy, Edit, Go back, Redo or recover. |
 | An empty conversation after going back | Redo or recover from the notice menu. |
-| An answer | Copy, retry with the selected model or start a conversation from here. |
-| Selected text | Copy. |
+| An answer | Copy, Copy with formatting marks, retry with the selected model or start a conversation from here. |
+| Selected text | Copy; words of an answer keep their formatting. |
 | A text field | Cut, Copy, Paste, Select all. |
 | A recent folder or environment | Remove from recents or remove the environment. |
 

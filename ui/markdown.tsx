@@ -3,7 +3,7 @@ import { Lexer, type Links, marked, type Token, type Tokens } from 'marked';
 import { createContext, createRenderEffect, onCleanup, useContext, type Accessor } from 'solid-js';
 import { render } from 'solid-js/web';
 import { api } from './api.ts';
-import { fileRenderer, inReadingOrder, namesOtherSite, showFile } from './fileref.ts';
+import { besideFile, fileRenderer, inReadingOrder, namesOtherSite, showFile, withPlainSpans } from './fileref.ts';
 import { iconMarkup } from './Glyphs.tsx';
 import { t } from './i18n.ts';
 import { attempt } from './refused.ts';
@@ -24,7 +24,7 @@ const quiet = (h3: string, text: string) => {
 // An answer is drawn in the window that also holds Faber's own warnings and buttons, so its HTML keeps what a text needs and
 // loses what could restyle that window, stand over it, look like a sign-in box or pass for a piece of Faber: only the classes
 // and data the renderer itself writes stay.
-const tidy = (markup: string) => DOMPurify.sanitize(markup, {
+const safe = (markup: string) => DOMPurify.sanitize(markup, {
   FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'option', 'dialog', 'mpadded', 'bdo'],
   FORBID_ATTR: ['style', 'id', 'name', 'for', 'role', 'overflow'],
   ADD_ATTR: ['data-file', 'data-reply-media'],
@@ -32,7 +32,8 @@ const tidy = (markup: string) => DOMPurify.sanitize(markup, {
   ADD_URI_SAFE_ATTR: ['data-file'],
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false,
-}).replace(/<h3>([^<]*)<\/h3>/g, quiet);
+});
+const tidy = (markup: string) => safe(markup).replace(/<h3>([^<]*)<\/h3>/g, quiet);
 
 DOMPurify.addHook('uponSanitizeElement', (node) => {
   // The one field an answer has is the box of a task list, which nobody can tick.
@@ -159,6 +160,135 @@ function sayDestination(link: HTMLAnchorElement) {
   site.dir = 'ltr';
   site.textContent = `(${url.hostname})`;
   if (words) link.append(' ', site); else link.replaceChildren(site);
+}
+
+// Where a picture cannot be shown, its description says what it is; a player has none.
+function picturesAsWords(root: DocumentFragment) {
+  for (const player of root.querySelectorAll('video, audio, source, track')) player.remove();
+  for (const img of root.querySelectorAll('img')) img.replaceWith(img.alt);
+}
+
+// A document of the conversation's folder: a link starts from the document's own place, and one the view cannot follow (out
+// of the folder, to a heading, to a mail program) is only its words.
+function asDocument(root: DocumentFragment, file: string) {
+  picturesAsWords(root);
+  for (const link of root.querySelectorAll<HTMLAnchorElement>('a')) {
+    const named = link.dataset.file;
+    const to = named && besideFile(file, named);
+    if (to) link.dataset.file = to;
+    else if (named || !/^https?:\/\//i.test(link.getAttribute('href') ?? '')) link.replaceWith(...link.childNodes);
+  }
+}
+
+// Copying an answer. Two versions go to the clipboard: a formatted one for Word, mail and documents, and words without the
+// Markdown marks for a chat or a plain text box. Both come from the same safe HTML, with nothing of Faber's own look and
+// nothing the other program would load from the web.
+const KEPT_IN_COPY = new Set(['href', 'start', 'reversed', 'value', 'colspan', 'rowspan', 'align']);
+
+function forOthers(root: DocumentFragment) {
+  picturesAsWords(root);
+  for (const extra of root.querySelectorAll('svg, button, .cb-bar, .sr-only')) extra.remove();
+  for (const box of root.querySelectorAll('input')) box.replaceWith(box.checked ? '\u2611' : '\u2610');
+  for (const el of root.querySelectorAll('*')) {
+    // A file on this PC, or a heading of the answer, is an address nobody else can open.
+    if (el.localName === 'a' && !/^(?:https?|mailto|tel):/i.test(el.getAttribute('href') ?? '')) { el.replaceWith(...el.childNodes); continue; }
+    for (const name of el.getAttributeNames()) if (!KEPT_IN_COPY.has(name)) el.removeAttribute(name);
+    // Word draws a table with no lines unless it says so.
+    if (el.localName === 'table') el.setAttribute('border', '1');
+  }
+}
+
+const BLOCKS = new Set(['address', 'article', 'aside', 'blockquote', 'center', 'dd', 'details', 'div', 'dl', 'dt', 'figcaption', 'figure', 'footer', 'h1', 'h2',
+  'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'p', 'section', 'summary']);
+// An address as people read it: a letter with an accent is the same one written as `%C3%A3`.
+const bareAddress = (text: string) => {
+  const bare = text.trim().replace(/^(?:https?:\/\/|mailto:|tel:)/i, '').replace(/\/$/, '');
+  try { return decodeURI(bare); } catch { return bare; }
+};
+
+/** The words of drawn Markdown as a person would type them: an empty line between blocks, simple bullets, a tab between the
+ * cells of a table, and code exactly as it is. */
+function plainWords(root: Node, depth = 0): string {
+  const blocks: string[] = [];
+  let line = '';
+  const block = (text = '') => {
+    const said = line.replace(/ *\n */g, '\n').replace(/ {2,}/g, ' ').trim();
+    line = '';
+    blocks.push(...[said, text].filter(Boolean));
+  };
+  const visit = (node: Node) => {
+    if (node instanceof Text) line += node.data.replace(/[ \t\r\n\f]+/g, ' ');
+    if (!(node instanceof Element)) return;
+    const name = node.localName;
+    if (name === 'br') line += '\n';
+    else if (name === 'pre') block(node.textContent!.replace(/\n$/, ''));
+    else if (node instanceof HTMLTableElement) {
+      block([...node.rows].map((row) => [...row.cells].map((cell) => plainWords(cell).replace(/\s+/g, ' ')).join('\t')).join('\n'));
+    } else if (name === 'ul' || name === 'ol') {
+      const first = Number(node.getAttribute('start') ?? 1);
+      block([...node.children].map((item, i) => `${'  '.repeat(depth)}${name === 'ol' ? `${first + i}.` : '-'} ${plainWords(item, depth + 1)}`).join('\n'));
+    } else if (BLOCKS.has(name)) {
+      block(plainWords(node, depth));
+    } else {
+      node.childNodes.forEach(visit);
+      const address = name === 'a' && node.getAttribute('href');
+      if (address && bareAddress(address) !== bareAddress(node.textContent!)) line += ` (${address.replace(/^(?:mailto|tel):/i, '')})`;
+    }
+  };
+  root.childNodes.forEach(visit);
+  block();
+  return blocks.join(depth ? '\n' : '\n\n');
+}
+
+async function writeBoth(root: DocumentFragment, words: string): Promise<void> {
+  const box = document.createElement('div');
+  box.append(root);
+  try {
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([box.innerHTML], { type: 'text/html' }),
+      'text/plain': new Blob([words], { type: 'text/plain' }),
+    })]);
+  } catch {
+    await navigator.clipboard.writeText(words);
+  }
+}
+
+/** Copies an answer for another program to paste: formatted where it can be, clean words everywhere else. */
+export function copyAnswer(text: string): Promise<void> {
+  const template = document.createElement('template');
+  template.innerHTML = safe(marked.parse(text, OPTIONS));
+  const { content } = template;
+  // The other program shows no address either, so words that name another site keep the real one beside them.
+  for (const link of content.querySelectorAll('a[href]:not([data-file])')) if (link instanceof HTMLAnchorElement) sayDestination(link);
+  forOthers(content);
+  const words = plainWords(content);
+  // A picture without a description leaves no words: its Markdown at least says where it is.
+  return words ? writeBoth(content, words) : navigator.clipboard.writeText(text);
+}
+
+/** Copies words chosen on screen: with their formatting when they are part of an answer, exactly as they are in code and
+ * anywhere else. The words are taken now, so an answer that goes on changing cannot change them. */
+export function chosenWords(range: Range, words: string): () => Promise<void> {
+  const from = range.commonAncestorContainer;
+  let up = from instanceof Element ? from : from.parentElement;
+  if (!up?.closest('.ai .md') || up.closest('pre')) return () => navigator.clipboard.writeText(words);
+  const content = range.cloneContents();
+  // Rows and list items mean nothing without the table or the list around them.
+  for (; up?.matches('table, thead, tbody, tr, ul, ol'); up = up.parentElement) {
+    const around = up.cloneNode() as Element;
+    around.append(content);
+    content.append(around);
+  }
+  // A numbered list goes on from the first item chosen. The lists the words start in come first in the copy, in the same order.
+  const start = range.startContainer;
+  const lists: HTMLOListElement[] = [];
+  for (let at = start instanceof Element ? start : start.parentElement; at && at !== up; at = at.parentElement) if (at instanceof HTMLOListElement) lists.unshift(at);
+  const copies = content.querySelectorAll('ol');
+  lists.forEach((list, i) => { copies[i]!.start = list.start + [...list.children].findIndex((item) => range.intersectsNode(item)); });
+  // The quieter last words of a heading are Faber's look.
+  for (const em of content.querySelectorAll('h3 > em')) em.replaceWith(...em.childNodes);
+  forOthers(content);
+  return () => writeBoth(content, words);
 }
 
 // A code block gets a bar above it: the language it was written in, when it says one, and a button that copies that block only.
@@ -469,7 +599,7 @@ function registerMedia(slot: HTMLElement, block: Block, session: MediaSession) {
   mediaSlots.set(slot, { key: JSON.stringify(block.media ?? block.web ?? [block.webPictures, block.pictureList]), dispose: mountMedia(slot, block, session) });
 }
 
-export function renderMarkdown(root: HTMLElement, text: string, references?: Links, session?: MediaSession): void {
+export function renderMarkdown(root: HTMLElement, text: string, references?: Links, session?: MediaSession, file?: string): void {
   const { blocks, links: ownLinks } = blocksOf(text, references, session?.folder);
   const links = references ?? ownLinks;
   const linked = JSON.stringify(links);
@@ -482,7 +612,8 @@ export function renderMarkdown(root: HTMLElement, text: string, references?: Lin
   const sizes: number[] = [];
   for (const block of blocks.slice(same)) {
     const template = document.createElement('template');
-    const markup = (part: Block) => marked.parser(Object.assign(part.tokens ?? lex(part.raw, references), { links }), OPTIONS);
+    const parse = (part: Block) => marked.parser(Object.assign(part.tokens ?? lex(part.raw, references), { links }), OPTIONS);
+    const markup = (part: Block) => (file === undefined ? parse(part) : withPlainSpans(() => parse(part)));
     const marks = new Map<string, Block>();
     const mediaMarker = (part: Block): string => {
       // Keep raw HTML in one sanitising pass. Only renderer-created markers can mount players.
@@ -497,6 +628,7 @@ export function renderMarkdown(root: HTMLElement, text: string, references?: Lin
     };
     const source = block.parts || block.pictureSlots ? mediaMarkup(block) : markup(block);
     template.innerHTML = tidy(source);
+    if (file !== undefined) asDocument(template.content, file);
     raws.push(block.raw);
     if (session && (block.media || block.web || block.webPictures)) {
       const slot = document.createElement('div');
@@ -575,7 +707,8 @@ export function renderMarkdown(root: HTMLElement, text: string, references?: Lin
  * message never draws it again. */
 export const MarkdownReferences = createContext<Accessor<Links>>();
 
-export function Markdown(props: { text: string; links?: Links }) {
+/** `file` is the path of the document the text comes from, for one of the conversation's folder instead of an answer. */
+export function Markdown(props: { text: string; links?: Links; file?: string }) {
   // The element exists before the first draw: a render effect runs as soon as it is made.
   const root = (<div class="reply-text" />) as HTMLDivElement;
   const references = useContext(MarkdownReferences);
@@ -592,7 +725,7 @@ export function Markdown(props: { text: string; links?: Links }) {
       root.replaceChildren();
       session = current;
     }
-    renderMarkdown(root, props.text, references?.() ?? props.links, current);
+    renderMarkdown(root, props.text, references?.() ?? props.links, current, props.file);
   });
   root.addEventListener('click', (event) => {
     const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-file]');

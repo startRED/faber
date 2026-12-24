@@ -1,13 +1,100 @@
-import { createEffect, createMemo, createResource, For, Show } from 'solid-js';
+import { createEffect, createMemo, createResource, createSignal, For, Show } from 'solid-js';
 import { api, type FileView } from './api.ts';
 import { Breakable } from './AgentChat.tsx';
+import { Segmented } from './controls.tsx';
 import { Icon } from './Glyphs.tsx';
 import { fromEngine, t } from './i18n.ts';
+import { Markdown, openLinks } from './markdown.tsx';
 import { attempt } from './refused.ts';
 
 // A file a reply named (parity P2), opened in the running column like the changes view: read only, at most 4,000 lines around
 // the line the agent pointed at, that line marked and scrolled into the middle. The engine reads it, inside the conversation's
-// folder only; nothing is kept once it closes.
+// folder only; nothing is kept once it closes. A document (.md) reads as a page and a table file (.csv, .tsv) as a table; the
+// lines stay one press away, and come first when the reply named a line or the file is longer than what is shown.
+
+// What a table shows at most, under the row that names the columns; a wide one shows fewer rows, so the page never holds more
+// than CELLS cells, and no more than that is kept.
+const ROWS = 500;
+const COLUMNS = 100;
+const CELLS = 10_000;
+// A page longer than this (a whole book) takes seconds to draw, so it opens in Source.
+const PAGE = 300_000;
+
+/** The first `limit` records of a table file: a quoted cell may hold the separator, a line break and doubled quotes. A row
+ * keeps one cell more than is shown, which says that it goes on. */
+function records(text: string, separator: string, limit: number): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let filled = false;
+  let at = 0;
+  const add = (cell: string) => {
+    if (row.length <= COLUMNS) row.push(cell);
+    filled ||= !!cell.trim();
+  };
+  while (at < text.length && rows.length < limit) {
+    let cell = '';
+    if (text[at] === '"') {
+      for (at++; at < text.length; at++) {
+        if (text[at] !== '"') cell += text[at];
+        else if (text[at + 1] === '"') cell += text[at++];
+        else { at++; break; }
+      }
+    }
+    while (at < text.length && text[at] !== separator && text[at] !== '\n') cell += text[at++];
+    add(cell);
+    if (text[at] === separator && at + 1 < text.length) { at++; continue; }
+    if (text[at] === separator) add('');
+    at++;
+    if (filled) rows.push(row);
+    row = [];
+    filled = false;
+  }
+  return rows;
+}
+
+interface Grid { rows: string[][]; moreRows: boolean; moreColumns: boolean }
+
+/** The part of a table file that is shown, every row with the same number of cells. Spreadsheets write a semicolon where the
+ * comma marks decimals, so a .csv is read with the separator that gives most of its first rows the same number of cells,
+ * unless its first line names one (`sep=;`). */
+function tableOf(path: string, written: string): Grid {
+  const named = /^sep=(.)\n/i.exec(written);
+  const text = named ? written.slice(named[0].length) : written;
+  const fit = (separator: string) => {
+    const widths = records(text, separator, 20).map((row) => row.length);
+    return Math.max(0, ...widths.map((width) => (width < 2 ? 0 : 1000 * widths.filter((each) => each === width).length / widths.length + width)));
+  };
+  const separator = named?.[1] ?? (/\.tsv$/i.test(path) ? '\t' : [';', ',', '\t'].reduce((best, each) => (fit(each) > fit(best) ? each : best)));
+  const found = records(text, separator, ROWS + 2);
+  const widest = found.slice(0, ROWS + 1).reduce((most, row) => Math.max(most, row.length), 0);
+  const width = Math.min(widest, COLUMNS);
+  const rows = found.slice(0, Math.min(ROWS + 1, Math.floor(CELLS / width))).map((row) => Array.from({ length: width }, (_, i) => row[i] ?? ''));
+  return { rows, moreRows: found.length > rows.length, moreColumns: widest > width };
+}
+
+// The settings some tools keep at the top of a document are not part of its text: they show as they are written.
+const settingsAsCode = (text: string) => text.replace(/^---\n(?=[\w-]+:)([\s\S]*?)\n---(?=\n|$)/, '```\n$1\n```\n');
+
+function Table(props: { grid: Grid }) {
+  const note = () => {
+    const { rows: [names, ...rest], moreRows, moreColumns } = props.grid;
+    if (moreRows && moreColumns) return t('file.rowsColumns', { rows: rest.length, columns: names!.length });
+    if (moreRows) return t('file.rows', { count: rest.length });
+    return moreColumns ? t('file.columns', { count: names!.length }) : '';
+  };
+  return (
+    <>
+      <Show when={note()}><p class="side-meta">{note()}</p></Show>
+      <div class="md" style={{ 'min-width': 0 }}>
+        {/* A narrow panel scrolls the table sideways instead of breaking its words. */}
+        <table style={{ 'overflow-wrap': 'normal', 'white-space': 'pre-line' }}>
+          <thead><tr><For each={props.grid.rows[0]}>{(cell) => <th scope="col">{cell}</th>}</For></tr></thead>
+          <tbody><For each={props.grid.rows.slice(1)}>{(row) => <tr><For each={row}>{(cell) => <td>{cell}</td>}</For></tr>}</For></tbody>
+        </table>
+      </div>
+    </>
+  );
+}
 
 const failed = (key: string): FileView => ({ path: '', first: 1, text: '', total: 0, tooLarge: false, binary: false, error: key });
 
@@ -26,9 +113,28 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
     const v = view();
     return !!v?.line && n >= v.line && n <= (v.end ?? v.line);
   };
+  // What a person can read without its marks: a page, or the rows of a table (with its first line, which names the columns).
+  const readable = createMemo((): { page: string } | Grid | undefined => {
+    const v = view();
+    if (!v || !lines().length) return;
+    const text = v.text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
+    if (/\.(?:md|markdown)$/i.test(v.path)) return { page: settingsAsCode(text) };
+    if (!/\.[ct]sv$/i.test(v.path) || v.first > 1) return;
+    const grid = tableOf(v.path, text);
+    return grid.rows.length ? grid : undefined;
+  });
+  const cut = () => !!view() && view()!.total > lines().length;
+  const long = () => {
+    const read = readable();
+    return cut() || (!!read && 'page' in read && read.page.length > PAGE);
+  };
+  // The person's choice belongs to the file on screen: the next one opens its own way.
+  const [picked, setPicked] = createSignal<{ of?: FileView; side: 'read' | 'source' }>();
+  const side = () => (picked() && picked()!.of === view() ? picked()!.side : view()?.line || long() ? 'source' : 'read');
+  const reading = () => (side() === 'read' ? readable() : undefined);
   let body: HTMLDivElement | undefined;
   createEffect(() => {
-    if (!lines().length || !view()?.line) return;
+    if (!lines().length || !view()?.line || reading()) return;
     queueMicrotask(() => body?.querySelector('.file-line.mark')?.scrollIntoView({ block: 'center' }));
   });
   const where = () => {
@@ -38,7 +144,13 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
   };
   const part = () => {
     const v = view();
-    return v && v.total > lines().length ? t('file.part', { from: v.first, to: v.first + lines().length - 1, total: v.total }) : '';
+    const read = reading();
+    // The table says itself how many of its rows are here.
+    if (!v || (read && 'rows' in read && read.moreRows)) return '';
+    return [
+      cut() && t('file.part', { from: v.first, to: v.first + lines().length - 1, total: v.total }),
+      long() && readable() && !v.line && !read && t('file.longSource'),
+    ].filter(Boolean).join(' ');
   };
   return (
     <>
@@ -52,6 +164,10 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
         <div class="file-meta">
           <span class="side-meta change-path"><Breakable text={view()!.path} /></span>
           <Show when={where()}><span class="side-meta">{where()}</span></Show>
+          <Show when={readable()}>
+            <Segmented id="file-side" bare label={t('file.side')} value={side()} options={[['read', t('file.read')], ['source', t('file.source')]]}
+              onPick={(next) => setPicked({ of: view(), side: next })} />
+          </Show>
           <button class="btn ghost" onClick={() => attempt(() => api.showFile(props.conversationId, view()!.path))}>{t('files.show')}</button>
         </div>
       </Show>
@@ -68,9 +184,14 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
               <Show when={!view()!.binary} fallback={<p class="side-meta">{t('file.binary')}</p>}>
                 <Show when={lines().length} fallback={<p class="side-meta">{t('file.empty')}</p>}>
                   <Show when={part()}><p class="side-meta">{part()}</p></Show>
-                  <pre class="file-text" aria-label={view()!.path}>
-                    <For each={lines()}>{(line, i) => <span class="file-line" classList={{ mark: marked(view()!.first + i()) }} data-n={view()!.first + i()}>{line || ' '}</span>}</For>
-                  </pre>
+                  <Show keyed when={reading()} fallback={
+                    <pre class="file-text" aria-label={view()!.path}>
+                      <For each={lines()}>{(line, i) => <span class="file-line" classList={{ mark: marked(view()!.first + i()) }} data-n={view()!.first + i()}>{line || ' '}</span>}</For>
+                    </pre>
+                  }>
+                    {(what) => 'rows' in what ? <Table grid={what} />
+                      : <div class="md" style={{ 'min-width': 0 }} onClick={openLinks}><Markdown text={what.page} file={view()!.path} /></div>}
+                  </Show>
                 </Show>
               </Show>
             </Show>

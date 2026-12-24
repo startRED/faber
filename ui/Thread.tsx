@@ -41,7 +41,7 @@ import { PlanBeforeAfter } from './PlanBeforeAfter.tsx';
 import { Rewind } from './Rewind.tsx';
 import { AnswerChanges } from './AnswerChanges.tsx';
 import { AnswersCard, answeredIn, folded, RunBlock, runsOf, type Answered } from './Run.tsx';
-import { inlineMediaPaths, linkedPages, pageAddress, openLinks, pressImage } from './markdown.tsx';
+import { copyAnswer, inlineMediaPaths, linkedPages, pageAddress, openLinks, pressImage } from './markdown.tsx';
 import { PieceReply } from './VisualPiece.tsx';
 import { VisualFiles } from './VisualAnswer.tsx';
 import type { VisualAnswer } from './api.ts';
@@ -109,12 +109,12 @@ function costTitle(m: Message, warm: string, conversation?: string): string {
 }
 
 // Copy under a message. The icon turns into a check for a moment once the words are on the clipboard: one timer, started by the click.
-function CopyButton(props: { text: () => string }) {
+function CopyButton(props: { copy: () => Promise<void> }) {
   const [copied, setCopied] = createSignal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(timer));
   const copy = () =>
-    void Promise.resolve(navigator.clipboard.writeText(props.text())).then(
+    void Promise.resolve(props.copy()).then(
       () => {
         setCopied(true);
         clearTimeout(timer);
@@ -908,7 +908,8 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
         void web.open(url.href, link.textContent?.trim() || url.href).then((opened) => { if (opened === false) web.onError?.('media.webPaneUnavailable'); }, (err: unknown) => web.onError?.(err));
       })] : []),
       ...(address ? [{ id: 'copy-link', label: t('menu.copyLink'), run: () => void navigator.clipboard.writeText(address) }] : []),
-      copyItem(copied(m())),
+      { ...copyItem(copied(m())), run: () => void copyAnswer(copied(m())) },
+      { ...copyItem(copied(m())), id: 'copy-marks', label: t('menu.copyMarks'), hint: t('menu.copyMarks.hint') },
       ...(!working() && props.prompt ? [{ id: 'redo', label: retry(), run: () => props.onBranch(props.prompt!.id, props.prompt!.text) }] : []),
       ...(!working() && props.onBranchHere ? [{ id: 'branch', label: t('answer.branchHere'), run: () => props.onBranchHere!(m().id) }] : []),
       ...(!working() && props.onContinueSummary ? [{ id: 'continue-summary', label: t('requestWork.continue'), run: () => props.onContinueSummary!(m().id) }] : []),
@@ -943,7 +944,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
         </Show>
         {/* Copy and more stay in the header while the reply works (board 4-12): what it wrote so far, and its menu. */}
         <span class="answer-header-actions">
-          <CopyButton text={() => copied(m())} />
+          <CopyButton copy={() => copyAnswer(copied(m()))} />
           <button type="button" class="iconbtn answer-more" aria-haspopup="menu" aria-label={t('answer.more')} title={t('answer.more')}
             onClick={(e) => replyMenu(e, e.currentTarget)}><Icon name="more" small /></button>
         </span>
@@ -1328,7 +1329,7 @@ function Mine(props: {
           <div class="bar mine-bar">
             <When at={props.m().at} />
             <Show when={props.onDeliveries}><button type="button" class="btn ghost" onClick={() => props.onDeliveries?.()}>{t('requestWork.files')}</button></Show>
-            <CopyButton text={() => props.m().text} />
+            <CopyButton copy={() => navigator.clipboard.writeText(props.m().text)} />
             <button type="button" class="iconbtn edit" onClick={() => setEditing(props.m().text)} title={t('mine.editLabel')} aria-label={t('mine.editLabel')}>
               <Icon name="edit" small />
             </button>
@@ -1371,7 +1372,7 @@ function Mine(props: {
   );
 }
 
-/** What Copy takes: the reply's words, or the names of its views when it is only a drawing. */
+/** What Copy starts from: the reply's Markdown, or the names of its views when it is only a drawing. */
 const copied = (m: Message) => withoutOldViews(m.text).trim() || viewTitles(m).map((title) => t('view.copied', { name: title })).join('\n');
 
 /** A reply with nothing for the person: no words, no steps, nothing waiting on them. One that answered a message Faber sent by

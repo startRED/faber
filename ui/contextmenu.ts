@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js';
 import { t } from './i18n.ts';
 import { browserKey } from './keys.ts';
+import { chosenWords } from './markdown.tsx';
 
 // Right-click in Faber. The browser's own menu (Back, Reload, Print...) never shows. Where a menu helps, it is Faber's: a
 // row, a message, selected text or a text field opens `openMenu`; anywhere else nothing opens at all.
@@ -88,6 +89,10 @@ export function openMenu(e: MouseEvent, items: MenuItem[], focus: HTMLElement | 
 export const unavailable = (item: MenuItem): boolean => (typeof item.disabled === 'function' ? item.disabled() : (item.disabled ?? false));
 
 export const copyItem = (text: string): MenuItem => ({ id: 'copy', label: t('menu.copy'), disabled: !text, run: () => void navigator.clipboard.writeText(text) });
+const copyChosen = (range: Range, text: string): MenuItem => {
+  const copy = chosenWords(range, text);
+  return { ...copyItem(text), run: () => void copy() };
+};
 
 export const openBesideItem = (run: () => void): MenuItem => ({ id: 'open-beside', label: t('media.webOpenBeside'), run });
 
@@ -134,12 +139,14 @@ function editItems(el: HTMLInputElement | HTMLTextAreaElement): MenuItem[] {
   ];
 }
 
-/** The selected text, when the click lands on it. */
-function selectionAt(e: MouseEvent): string {
+/** The selected text and where it is, when the click lands on it. */
+function selectionAt(e: MouseEvent): [Range, string] | undefined {
   const selection = getSelection();
-  if (!selection || selection.isCollapsed) return '';
-  const hit = [...selection.getRangeAt(0).getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
-  return hit ? selection.toString() : '';
+  if (!selection || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  const hit = [...range.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
+  const text = selection.toString();
+  return hit && text ? [range, text] : undefined;
 }
 
 let installed = false;
@@ -161,8 +168,8 @@ export function installContextMenu(): void {
       if (e.isTrusted && e.button !== 2 && performance.now() - keyAt < 500) return (e.preventDefault(), e.stopPropagation());
       const field = fieldOf(target);
       if (field) return openMenu(e, editItems(field), field);
-      const text = selectionAt(e);
-      if (text) openMenu(e, [copyItem(text)]);
+      const chosen = selectionAt(e);
+      if (chosen) openMenu(e, [copyChosen(...chosen)]);
     },
     true,
   );

@@ -1502,6 +1502,13 @@ export const fr: Messages = {
   'file.line': 'Ligne {line}',
   'file.lines': 'Lignes {from}–{to}',
   'file.part': 'Lignes {from}–{to} sur {total}.',
+  'file.side': 'Affichage du fichier',
+  'file.read': 'Lire',
+  'file.source': 'Texte d’origine',
+  'file.longSource': 'Comme il est long, il s’ouvre en Texte d’origine.',
+  'file.rows': 'Voici les {count} premières lignes. Cliquez sur Afficher pour trouver le fichier entier.',
+  'file.columns': 'Voici les {count} premières colonnes. Cliquez sur Afficher pour trouver le fichier entier.',
+  'file.rowsColumns': 'Voici les {rows} premières lignes et les {columns} premières colonnes. Cliquez sur Afficher pour trouver le fichier entier.',
   'file.empty': 'Ce fichier est vide.',
   'file.tooLarge': 'Ce fichier est trop grand pour être affiché.',
   'file.binary': 'Fichier binaire. Aucun texte à afficher.',
@@ -3220,6 +3227,8 @@ export const fr: Messages = {
   // Native speaker must translate (needs native review).
   "menu.copy": "Copier",
   "menu.copyLink": "Copier l’adresse du lien",
+  "menu.copyMarks": "Copier avec les signes de mise en forme",
+  "menu.copyMarks.hint": "Garde ** et #, pour coller dans une autre IA",
   // Native speaker must translate (needs native review).
   "menu.cut": "Couper",
   // Native speaker must translate (needs native review).
