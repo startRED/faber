@@ -2002,7 +2002,8 @@ async fn pin_is_stored_survives_reopening_and_unpin_removes_the_stored_value() {
     assert_eq!(first.open(&id).unwrap().pinned_at, Some(at), "pin is idempotent");
     assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(|e| matches!(e, AppEvent::List)), "the sidebar refreshes");
     let file = dir.path().join("conversations").join(format!("{id}.json"));
-    assert_eq!(read_json(&file)["pinnedAt"], at);
+    // The turn that just ended may still be writing: the pin then goes out behind it, a moment after the call returns.
+    support::until("the pin is on disk", || read_json(&file)["pinnedAt"] == at).await;
     first.shutdown();
 
     let (second, _) = engine(&dir, Vendor::Claude, fake(vec![]).spawn);
@@ -2029,6 +2030,7 @@ async fn archiving_a_pinned_conversation_removes_its_pin_and_unarchive_does_not_
     assert!(c.archived_at.is_some());
     assert_eq!(c.pinned_at, None);
     let file = dir.path().join("conversations").join(format!("{id}.json"));
+    support::until("the archived conversation is on disk", || read_json(&file).get("archivedAt").is_some()).await;
     assert!(read_json(&file).get("pinnedAt").is_none());
     engine.pin(&id, true).unwrap();
     assert_eq!(engine.open(&id).unwrap().pinned_at, None, "a stale menu cannot pin an archived conversation");
