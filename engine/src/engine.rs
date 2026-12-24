@@ -4530,7 +4530,7 @@ impl Core {
                 if let Some(sign) = offered {
                     self.count_look("offered", &sign, area);
                 }
-                if !ok && !by_person && vendor == Vendor::Codex && why == Some("reason.fail.overloaded") && self.retry_overload(conv) {
+                if !ok && !by_person && self.retry_overload(conv, why) {
                     return;
                 }
                 if let Some(reply) = looked {
@@ -4546,8 +4546,7 @@ impl Core {
                     return;
                 }
                 if !ok && recovery::plan_limit(&reason) {
-                    self.ledger.of_mut(vendor).reach = Reach::Out(None);
-                    self.save_ledger(true);
+                    self.note_limit(vendor, &reason);
                     self.stop_helpers(conv, true);
                     if let Some(l) = self.retire(conv) {
                         l.session.close();
@@ -4631,7 +4630,7 @@ impl Core {
                     self.claude_fork = false;
                     self.probe_claude_flags();
                 }
-                let limited = fatal && !rejected && recovery::plan_limit(&message);
+                let limited = (fatal && !rejected && recovery::plan_limit(&message)).then(|| message.clone());
                 // Killed for not answering the person's own Stop: it stopped, as asked.
                 let ended = fatal && message == "error.cli.interruptTimeout";
                 let stopped = (rejected || ended || agy::interrupted(vendor, &message)) && self.convs.get(conv).is_some_and(|c| c.stopped);
@@ -4658,15 +4657,14 @@ impl Core {
                         self.emit_queue(conv);
                     }
                     let unattended = self.convs.get(conv).is_some_and(|c| c.keep_going.is_some());
-                    if self.transfers.get(conv).is_some_and(|t| t.moving) && !(unattended && limited) {
+                    if self.transfers.get(conv).is_some_and(|t| t.moving) && !(unattended && limited.is_some()) {
                         if let Some(reply) = turn_id {
                             self.move_failed(conv, &reply);
                         }
                         return;
                     }
-                    if limited {
-                        self.ledger.of_mut(vendor).reach = Reach::Out(None);
-                        self.save_ledger(true);
+                    if let Some(words) = limited {
+                        self.note_limit(vendor, &words);
                         if let Err(e) = self.recover(conv, false)
                             && let Some(reply) = turn_id
                         {

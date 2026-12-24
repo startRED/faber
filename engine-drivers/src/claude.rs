@@ -899,7 +899,18 @@ pub fn parse_claude_message(msg: &Value) -> Vec<EngineEvent> {
             let windows = msg["rate_limit_info"]["unifiedWindows"].as_object().into_iter().flatten().filter_map(|(window, w)| {
                 Some(EngineEvent::Quota { window: window.clone(), used: w["utilization"].as_f64()?, resets_at: w["resetsAt"].as_f64()? })
             });
-            windows.chain(Some(claude_signals(msg)).filter(|s| !s.is_empty()).map(EngineEvent::Signals)).collect()
+            // A limit of one model family says nothing about the account (`claude_signals`), and its window may not be in the list:
+            // it is told as that window, full until its reset.
+            let info = &msg["rate_limit_info"];
+            let family = info["rateLimitType"].as_str().filter(|window| {
+                info["status"] == "rejected" && crate::budget::family_of(window).is_some() && info["unifiedWindows"][*window].is_null()
+            });
+            let family = family.zip(info["resetsAt"].as_f64()).map(|(window, resets_at)| EngineEvent::Quota {
+                window: window.into(),
+                used: 1.0,
+                resets_at,
+            });
+            windows.chain(family).chain(Some(claude_signals(msg)).filter(|s| !s.is_empty()).map(EngineEvent::Signals)).collect()
         }
         "result" => result_events(msg),
         kind => {
@@ -946,12 +957,6 @@ const QUIET: &[&str] = &[
 
 /// A finished turn. `usage` describes the main response only, while `modelUsage` adds the sub-model work of the same turn
 /// (web fetches and the like), so a turn whose `modelUsage` prompt is larger is marked incomplete; its cost stays valid.
-/// Whether a result's own text is the plan's limit (and not another limit such as the context's).
-fn says_plan_limit(text: &str) -> bool {
-    let t = text.to_ascii_lowercase();
-    ["you've hit your limit", "usage limit", "usage_limit_reached", "weekly limit", "out of credits"].iter().any(|p| t.contains(p))
-}
-
 fn result_events(msg: &Value) -> Vec<EngineEvent> {
     let u = &msg["usage"];
     let n = |k: &str| u[k].as_u64().unwrap_or(0);
@@ -1012,7 +1017,7 @@ fn result_events(msg: &Value) -> Vec<EngineEvent> {
                 .map(|errors| errors.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
                 // A plan limit can arrive as a "success" result flagged as an error, its words only in `result`: keep them, so the
                 // limit is still recognised as one. Only the plan's own phrases: "Context limit reached" is not a plan limit.
-                .or_else(|| msg["result"].as_str().filter(|r| !ok && says_plan_limit(r)).map(String::from))
+                .or_else(|| msg["result"].as_str().filter(|r| !ok && crate::failure::plan_limit(r)).map(String::from))
                 .unwrap_or_else(|| msg["terminal_reason"].as_str().or(msg["subtype"].as_str()).unwrap_or_default().into()),
             cost_total_usd: total.filter(|_| counters),
             input_tokens: prompt,

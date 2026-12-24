@@ -118,6 +118,38 @@ fn a_claude_turn_that_failed_says_the_kind_its_error_words_name() {
             "reason.fail.contextFull",
         ),
         ("The tool timed out while reading the network share", "reason.fail.connection"),
+        // The plan's own limits, as Claude Code writes them (code.claude.com/docs/en/errors).
+        ("You've hit your session limit · resets 3:45pm", "reason.fail.limit"),
+        ("You've hit your weekly limit · resets Mon 12:00am", "reason.fail.limit"),
+        ("You've hit your Opus limit · resets 3:45pm", "reason.fail.limit"),
+        ("You've hit your Sonnet limit · resets 3:45pm", "reason.fail.limit"),
+        ("You've hit your org's monthly spend limit · visit https://claude.ai/admin-settings/usage to raise it", "reason.fail.limit"),
+        ("You've hit your team's shared budget · ask your admin to raise it", "reason.fail.limit"),
+        ("Fable limit reached · continuing on Fable 5.1 uses usage credits", "reason.fail.limit"),
+        // A short throttle names the usage limit only to say it is not that.
+        ("API Error: Server is temporarily limiting requests (not your usage limit)", "reason.fail.rateLimit"),
+        ("API Error: Request rejected (429) · this may be a temporary capacity issue", "reason.fail.rateLimit"),
+        ("Rate limit reached for gpt-6.1-sol on tokens per min. Please try again in 20s.", "reason.fail.rateLimit"),
+        // What the CLI could not take up again by itself.
+        ("API Error: Server error mid-response. The response above may be incomplete.", "reason.fail.overloaded"),
+        ("API Error: Connection lost mid-response. The response above may be incomplete.", "reason.fail.connection"),
+        ("API Error: Your computer went to sleep mid-response. The response above may be incomplete.", "reason.fail.connection"),
+        ("API Error: The response stopped arriving. The response above may be incomplete.", "reason.fail.connection"),
+        ("API Error: Part of the response never arrived. The response above may be incomplete.", "reason.fail.connection"),
+        ("API Error: Connection lost before a response was produced. Try again.", "reason.fail.connection"),
+        ("API Error: The response stalled before a response was produced. Try again.", "reason.fail.connection"),
+        ("Unable to connect to API (ConnectionRefused)", "reason.fail.connection"),
+        ("API Error: Stream idle timeout - no chunks received", "reason.fail.connection"),
+        // An old Claude Code: no other message would pass either, so it is not the request that is at fault.
+        (
+            "API Error: 400 Claude Code 2.1.219 does not support this model; version 2.1.255 or newer is required. Run 'claude update'.",
+            "reason.fail.cliTooOld",
+        ),
+        (
+            r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","details":{"error_code":"claude_code_version_too_old"}}}"#,
+            "reason.fail.cliTooOld",
+        ),
+        ("Context limit reached · /compact or /clear to continue", "reason.fail.contextFull"),
         ("Something unexpected happened", "reason.failed"),
     ] {
         assert_eq!(claude_end(json!({ "result": words })), Some(key), "result: {words}");

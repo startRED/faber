@@ -47,6 +47,9 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
   style; a failure (`reason.failed`, and `reason.other` for an unknown ending) keeps the red note (C001).
   A plan limit is the quota card's, and an ending the CLI reports as a stop says nothing. The line is a sentence from
   `ui/locales/`, never the CLI's own word.
+- While a turn cut by a busy service or a lost connection rests before it goes on, a quiet line says the AI's service is not
+  answering and that Faber tries again by itself, with the count (`answer.overloadRetry`). It leaves with the next words. Only
+  after the fifth try does the reply say why it stopped.
 - A Codex reconnect notice with `willRetry: true` keeps the reply working and adds no error to its history. If retries
   fail, the turn's completion still reports the connection failure in the answer's usual error line.
   [App-server errors](https://learn.chatgpt.com/docs/app-server#errors)
@@ -109,6 +112,22 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
   again, and releases those replies once the service's processes are gone, so a slow machine does not leave them waiting.
   If a queued message had already been handed over and its receipt is missing, it stays in the queue for the person
   to check. Keep going stops on that reply so the queued message cannot be sent twice.
+
+## Why a turn was cut
+
+Three endings read alike and are acted on apart. `engine-core/src/failure.rs` is the one recogniser, for the drivers and the
+recovery:
+
+- **The plan's limit** (session, weekly, monthly spend) moves the work or waits, until the reset the CLI's own event gave. A
+  limit of one model family (Opus, Sonnet, Fable) takes only that family out, so another model of the same AI can go on;
+  with no reset named, the family is asked again after an hour.
+- **A short throttle** ("not your usage limit", 429) says too many requests went out: nothing moves, no quota is marked.
+- **A busy service or a lost connection** (a drop, a PC that slept, an answer that stopped arriving) goes on by itself in the
+  same session, up to five times: after 2, 4, 8, 16 and 30 seconds, or 5, 15, 60, 120 and 300 for a connection. Stop ends the
+  wait. A process about to be replaced, an account billed per use and a model on this PC are not retried. A message sent
+  meanwhile goes out after the retry (`engine/src/engine/overload.rs`).
+
+A Claude Code too old for the model (`reason.fail.cliTooOld`) says how to update it, since no other message would pass.
 
 ## Choosing the reply format
 
