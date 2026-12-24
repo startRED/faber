@@ -879,6 +879,8 @@ struct Core {
     judge_notes: HashMap<String, (String, String)>,
     /// Latest unified one-read result per conversation (R602), until the turn it judged is dispatched.
     last_reads: HashMap<String, crate::route::OneRead>,
+    /// The router's verdict on a first message whose answer could not wait for it, until the next one (`auto.rs`, `by_role`).
+    late_routes: HashMap<String, crate::route::Asked>,
     /// The review depth of each conversation's newest request, with the reply it was set on (`review.rs`).
     review_depths: HashMap<String, (String, crate::review::ReviewDepth)>,
     #[cfg(test)]
@@ -1142,6 +1144,7 @@ impl Engine {
                     protected_seen: HashMap::new(),
                     judge_notes: HashMap::new(),
                     last_reads: HashMap::new(),
+                    late_routes: HashMap::new(),
                     review_depths: HashMap::new(),
                     watched: HashMap::new(),
                     goals: Default::default(),
@@ -5051,7 +5054,7 @@ impl Core {
         let names: Vec<String> =
             saved.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
         let at = now();
-        let item = QueuedTurn {
+        let mut item = QueuedTurn {
             id: new_id(),
             text: req.text,
             images: (!req.images.is_empty()).then_some(req.images),
@@ -5063,6 +5066,7 @@ impl Core {
             after: false,
             wake: None,
         };
+        item.after = self.past_light(id, &item);
         if self.sending_outside {
             self.computer_unattended.insert(item.id.clone());
         }
@@ -5407,6 +5411,7 @@ impl Core {
         item.text = text.into();
         self.queued_routes.remove(turn_id);
         c.updated_at = now();
+        self.set_apart(id, Some(turn_id));
         self.save(id);
         self.emit_queue(id);
         Ok(())
@@ -5595,7 +5600,9 @@ impl Core {
         if !self.convs.contains_key(id) {
             return Err("error.conversationGone".into());
         }
-        let fallback = self.unjudged(self.convs[id].area, &fallback);
+        let attached = item.images.as_ref().map_or(0, Vec::len) + item.attachments.as_ref().map_or(0, Vec::len);
+        let first = self.convs[id].messages.is_empty().then_some((item.text.as_str(), attached));
+        let fallback = self.unjudged(self.convs[id].area, &fallback, first);
         let model_text = self.model_text(id, &item);
         let auto = item.choice.vendor == "auto";
         // A turn Faber sends by itself (`by_itself.rs`) is never one the person picked: an AI billed per use is not spent on.
@@ -5669,7 +5676,10 @@ impl Core {
             reply.model = pick.model.clone();
         }
         reply.reason = Some(if routing { "reason.routing".into() } else { pick.reason.clone() });
-        if auto && !routing && matches!(pick.reason.as_str(), "reason.autoDefault" | "reason.autoOnly" | "reason.autoImmediate") {
+        if auto
+            && !routing
+            && matches!(pick.reason.as_str(), "reason.autoDefault" | "reason.autoOnly" | "reason.autoImmediate" | "reason.autoSimple")
+        {
             reply.acts.push(crate::act::FaberAct::route(&pick, crate::act::Actor::Faber));
         }
         reply.note = resent.then(|| "note.historyResent".to_string());
@@ -6949,7 +6959,9 @@ impl Core {
         let publish_protected = self.publish_approval_for_project(req.project_id.as_deref());
         let fallback =
             self.fallback_model(&req.choice, publish_protected).ok_or_else(|| self.nobody_answers(&req.choice, publish_protected))?;
-        let fallback = self.unjudged(req.area, &fallback);
+        let begun = existing.as_ref().and_then(|id| self.convs.get(id)).is_some_and(|c| !c.messages.is_empty());
+        let first = (!begun).then_some((req.text.as_str(), req.images.len() + req.files.len()));
+        let fallback = self.unjudged(req.area, &fallback, first);
         if existing.as_ref().is_some_and(|id| self.rewind_blocked(id)) {
             return Err("error.rewind.busy".into());
         }
@@ -7059,7 +7071,10 @@ impl Core {
             reply.model = pick.model.clone();
         }
         reply.reason = Some(if routing { "reason.routing".into() } else { pick.reason.clone() });
-        if auto && !routing && matches!(pick.reason.as_str(), "reason.autoDefault" | "reason.autoOnly" | "reason.autoImmediate") {
+        if auto
+            && !routing
+            && matches!(pick.reason.as_str(), "reason.autoDefault" | "reason.autoOnly" | "reason.autoImmediate" | "reason.autoSimple")
+        {
             reply.acts.push(crate::act::FaberAct::route(&pick, crate::act::Actor::Faber));
         }
         reply.note = resent.then(|| "note.historyResent".to_string());
@@ -7632,6 +7647,7 @@ impl Core {
         self.after_pictures.remove(id);
         self.titles.remove(id);
         self.last_reads.remove(id);
+        self.late_routes.remove(id);
         self.review_depths.remove(id);
         self.lessons.remove(id);
         self.lesson_seen.remove(id);
@@ -7857,15 +7873,24 @@ fn auto_before(c: &Conversation, live: Option<&Live>) -> Option<Pick> {
     ran_before(c, live, |vendor| vendor != Vendor::Local)
 }
 
+/// Why the model of an answer was picked. A plan limit writes its wait over that reason; the answer's route act keeps it.
+fn picked_for(m: &Message) -> Option<&str> {
+    match m.reason.as_deref() {
+        Some("reason.waiting") => {
+            m.acts.iter().rev().find_map(|a| a.why.as_deref().filter(|w| w.starts_with("reason."))).or(Some("reason.waiting"))
+        }
+        reason => reason,
+    }
+}
+
 fn ran_before(c: &Conversation, live: Option<&Live>, counts: impl Fn(Vendor) -> bool) -> Option<Pick> {
     let last = c.messages.iter().rev().find(|m| m.role == Role::Assistant && m.vendor.is_some_and(&counts))?;
     let vendor = last.vendor?;
     let live = live.filter(|l| l.vendor == vendor);
     let effort = live.map_or_else(|| last.effort.clone().unwrap_or_else(|| "medium".into()), |l| l.effort.clone());
     let model = live.map_or_else(|| last.model.clone(), |l| l.model.clone());
-    let reason = last
-        .reason
-        .clone()
+    let reason = picked_for(last)
+        .map(str::to_string)
         .filter(|r| r != "reason.routing" && !r.starts_with("reason.autoEffort"))
         .or_else(|| last.acts.iter().rev().find_map(|a| a.why.clone().filter(|r| r.starts_with("reason.route."))))
         .unwrap_or_else(|| "reason.autoDefault".into());

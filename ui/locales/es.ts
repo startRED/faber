@@ -1225,6 +1225,8 @@ export const es: Messages = {
   'reason.autoOnly': 'Automático: la única suscripción conectada',
   'reason.autoSingleProfile': 'Automático: solo hay una opción de modelo y esfuerzo',
   'reason.autoImmediate': 'Automático: elección habitual, sin evaluar la petición',
+  'reason.autoSimple': 'Auto: una petición pequeña y clara, una opción más ligera',
+  'reason.autoLate': 'Auto reforzó la elección: el trabajo era más difícil de lo que parecía',
   'reason.autoEffortRaised': 'Auto aumentó el esfuerzo para este mensaje',
   'reason.autoEffortLowered': 'Auto redujo el esfuerzo para este mensaje',
   'reason.autoNamed': 'Auto: el modelo que pediste',
