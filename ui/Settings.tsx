@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
-import { api, DEFAULT_EFFORT, type Effort, type Appearance, type LocalChoice, type Look, type ModelInfo, PERMISSION_MODES, type PermissionMode, type Profile, type Project, type ReasoningSummary, type Settings as Saved, type Vendor, type VendorUsage, type ReplyStyle, type WebSearch } from './api.ts';
+import { accessChoices, api, DEFAULT_EFFORT, type Effort, type Appearance, type LocalChoice, type Look, type ModelInfo, type PermissionMode, type Profile, type Project, type ReasoningSummary, type Settings as Saved, type Vendor, type VendorUsage, type ReplyStyle, type WebSearch } from './api.ts';
 import { AccountsSection, ForgetLearned } from './Accounts.tsx';
 import { AppearanceSection } from './Appearance.tsx';
 import { Automatic } from './Automatic.tsx';
@@ -429,7 +429,7 @@ export function Settings(props: Props) {
                   id="set-permissions-pick"
                   label={t('set.permissions')}
                   value={mode()}
-                  options={PERMISSION_MODES.map((m): [PermissionMode, string, string] => [m, t(`set.permissions.${m}`), t(`set.permissions.${m}.line`)])}
+                  options={accessChoices(mode()).map((m): [PermissionMode, string, string] => [m, t(`access.level.${m}`), t(`set.permissions.${m}.line`)])}
                   onPick={(permissions) => save({ permissions })}
                 />
               </Opt>

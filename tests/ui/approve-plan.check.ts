@@ -35,16 +35,16 @@ check('approve-plan: the card chooses a run mode, excludes Plan, and keeps plann
   }), root);
   try {
     const select = root.querySelector<HTMLButtonElement>('[role=combobox]')!;
-    equal(select.textContent, t('set.permissions.ask'), 'the previous mode is offered');
+    equal(select.textContent, t('access.level.ask'), 'the previous mode is offered');
     select.click();
     const options = [...root.querySelectorAll<HTMLElement>('[role=option]')];
-    deepEqual(options.map((o) => o.querySelector('b')?.textContent), (['ask', 'acceptEdits', 'auto', 'dontAsk'] as const).map((m) => t(`set.permissions.${m}`)));
+    deepEqual(options.map((o) => o.querySelector('b')?.textContent), (['ask', 'auto', 'dontAsk'] as const).map((m) => t(`access.level.${m}`)));
     const approve = root.querySelector<HTMLButtonElement>('.primary')!;
     const keep = [...root.querySelectorAll('button')].find((b) => b.textContent === t('ask.plan.keep'))!;
     equal(approve.textContent, t('ask.plan.approve'));
     ok(approve.classList.contains('primary'));
     equal(keep.textContent, t('ask.plan.keep'));
-    options[2].click();
+    options[1].click();
     approve.click();
     await Promise.resolve();
     deepEqual(calls, [['conversation', 'turn', 'request', 'auto']]);
@@ -66,11 +66,11 @@ check('approve-plan: unknown plan history starts with Ask and an error keeps tha
   }), root);
   try {
     const select = root.querySelector<HTMLButtonElement>('[role=combobox]')!;
-    equal(select.textContent, t('set.permissions.ask'));
+    equal(select.textContent, t('access.level.ask'));
     root.querySelector<HTMLButtonElement>('.primary')!.click();
     await Promise.resolve(); await Promise.resolve();
     equal(select.disabled, false);
-    equal(select.textContent, t('set.permissions.ask'));
+    equal(select.textContent, t('access.level.ask'));
     ok(root.querySelector('[role=alert]'), 'the card keeps the delivery failure');
   } finally {
     dispose(); root.remove(); api.approvePlan = original;
@@ -105,9 +105,27 @@ check('approve-plan: mode choices share the composer chip words and one-line mea
       picker.click();
       return result;
     };
-    deepEqual(options(pickers[1]), options(pickers[0]).filter(([name]) => name !== t('set.permissions.plan')));
+    deepEqual(options(pickers[1]), options(pickers[0]).filter(([name]) => name !== t('access.level.plan')));
     ok(options(pickers[1]).every((o) => o[1]), 'every mode has its one-line meaning');
     equal(pickers[1].getAttribute('aria-description'), t('set.permissions.ask.line'));
+  } finally { dispose(); root.remove(); }
+});
+
+check('approve-plan: a conversation that ran Accept edits before its plan is offered it again, last', () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  const dispose = render(() => createComponent(PlanCard, {
+    conversationId: 'conversation', turnId: 'turn', permission: { requestId: 'request', tool: 'ExitPlanMode', input: { mode: 'acceptEdits' } },
+  }), root);
+  try {
+    const select = root.querySelector<HTMLButtonElement>('[role=combobox]')!;
+    equal(select.textContent, t('access.level.acceptEdits'), 'the previous mode is offered');
+    select.click();
+    const names = () => [...root.querySelectorAll('[role=option] b')].map((b) => b.textContent);
+    deepEqual(names(), (['ask', 'auto', 'dontAsk', 'acceptEdits'] as const).map((m) => t(`access.level.${m}`)));
+    root.querySelector<HTMLElement>('[role=option]')!.click();
+    select.click();
+    equal(names().length, 4, 'and stays offered after another pick');
   } finally { dispose(); root.remove(); }
 });
 

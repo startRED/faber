@@ -2,17 +2,19 @@ import { AUTOMATIONS } from '../../ui/Automatic.tsx';
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
-import { api, type AppState, type Appearance, type CheckResult, type Look, type QuotaReading, type Settings as Saved, stricterPick, type Vendor, type VendorUsage } from '../../ui/api.ts';
+import { api, type AppState, type Appearance, type CheckResult, type Look, type PermissionMode, type QuotaReading, type Settings as Saved, stricterPick, type Vendor, type VendorUsage } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
 import { AppearanceSection } from '../../ui/Appearance.tsx';
 import { previewer } from '../../ui/appearance.ts';
+import { PermissionChip } from '../../ui/Composer.tsx';
 import { Mini } from '../../ui/FirstRun.tsx';
 import { factory, failingPairs, groundColor, groundKey, normalizeHex, readings, sameChoices, shown } from '../../ui/draft.ts';
 import { de } from '../../ui/locales/de.ts';
-import { en } from '../../ui/locales/en.ts';
+import { en, type Key } from '../../ui/locales/en.ts';
 import { es } from '../../ui/locales/es.ts';
 import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
+import { ProjectsSection } from '../../ui/ProjectSettings.tsx';
 import { t, useLanguage } from '../../ui/i18n.ts';
 import { accountLine, seedQuotas, usageRows } from '../../ui/sidebar.ts';
 import { forgetSection, SECTION_NAMES, Settings } from '../../ui/Settings.tsx';
@@ -70,7 +72,7 @@ check('the Full access text is a short list: every warning is its own short sent
       [/Only the files that hold the AI tools. sign-in stay closed to Claude Code.s file tools/],
       [/Commands and Codex can still read them/],
       [/What Claude Code would still ask about/, /goes ahead without asking/],
-      [/So, for anything you do not trust, pick Ask/],
+      [/So, for anything you do not trust, pick “Ask for everything”/],
       [/Stop asks the tools to stop and ends the programs they started/],
     ],
     'pt-BR': [
@@ -82,7 +84,7 @@ check('the Full access text is a short list: every warning is its own short sent
       [/Só os arquivos de login das ferramentas de IA ficam fechados para as ferramentas de arquivo do Claude Code/],
       [/Comandos e o Codex ainda conseguem lê-los/],
       [/O que o Claude Code ainda perguntaria/, /segue sem perguntar/],
-      [/Por isso, para o que não for de confiança, use Perguntar/],
+      [/Por isso, para o que não for de confiança, use “Pergunta tudo”/],
       [/Parar pede às ferramentas que parem e encerra os programas que elas iniciaram/],
     ],
   };
@@ -832,7 +834,7 @@ check('settings default model follows account availability and saves Auto explic
   }
 });
 
-check('R140: the permission menu lists five modes with one plain line each, and the long text stays out of the page until the "?" opens it', async () => {
+check('R140: the permission menu lists the four levels by the composer\'s names with one plain line each, and the long text stays out of the page until the "?" opens it', async () => {
   const [saved, setSaved] = createSignal<Saved>({});
   const [vendors, setVendors] = createSignal<Vendor[]>(['claude']);
   const patches: Saved[] = [];
@@ -844,15 +846,15 @@ check('R140: the permission menu lists five modes with one plain line each, and 
   try {
     const pick = () => view.host.querySelector<HTMLButtonElement>('#set-permissions-pick')!;
     const options = () => [...view.host.querySelectorAll<HTMLElement>('#set-permissions-pick-list [role="option"]')];
-    equal(pick().textContent, en['set.permissions.dontAsk'], 'full access is on when nothing is saved');
+    equal(pick().textContent, en['access.level.dontAsk'], 'full access is on when nothing is saved');
     equal(view.host.querySelector('[role="listbox"]'), null, 'the menu is closed until it is asked for');
     equal(view.host.querySelector('#set-permissions-hint')!.textContent, en['set.permissions.dontAsk.line'], 'the row says the line of the mode that is on');
     pick().click();
     await tick();
-    deepEqual(options().map((o) => o.querySelector('b')!.textContent), [en['set.permissions.ask'], en['set.permissions.acceptEdits'], en['set.permissions.plan'], en['set.permissions.auto'], en['set.permissions.dontAsk']]);
-    deepEqual(options().map((o) => o.querySelector('small')!.textContent), [en['set.permissions.ask.line'], en['set.permissions.acceptEdits.line'], en['set.permissions.plan.line'], en['set.permissions.auto.line'], en['set.permissions.dontAsk.line']]);
+    deepEqual(options().map((o) => o.querySelector('b')!.textContent), [en['access.level.plan'], en['access.level.ask'], en['access.level.auto'], en['access.level.dontAsk']]);
+    deepEqual(options().map((o) => o.querySelector('small')!.textContent), [en['set.permissions.plan.line'], en['set.permissions.ask.line'], en['set.permissions.auto.line'], en['set.permissions.dontAsk.line']]);
     for (const row of options()) ok(row.querySelector('small')!.textContent!.length < 70, 'one short line');
-    deepEqual(options().map((o) => o.getAttribute('aria-selected')), ['false', 'false', 'false', 'false', 'true']);
+    deepEqual(options().map((o) => o.getAttribute('aria-selected')), ['false', 'false', 'false', 'true']);
     const body = (key: 'set.permissionsDontAskBody' | 'set.permissionsAskBody' | 'set.permissions.auto.more') => en[key].split('\n').every((line) => view.host.textContent!.includes(line));
     equal(body('set.permissionsDontAskBody'), false, 'the long risk text is not on the page');
     const more = view.host.querySelector<HTMLButtonElement>('#set-permissions-q')!;
@@ -863,12 +865,12 @@ check('R140: the permission menu lists five modes with one plain line each, and 
     await tick();
     equal(body('set.permissionsDontAskBody'), true);
     equal(more.getAttribute('aria-expanded'), 'true');
-    options()[3]!.click();
+    options()[2]!.click();
     await tick();
     deepEqual(patches, [{ permissions: 'auto' }]);
     await leave();
     equal(view.host.querySelector('[role="listbox"]'), null, 'picking closes the menu');
-    equal(pick().textContent, en['set.permissions.auto']);
+    equal(pick().textContent, en['access.level.auto']);
     equal(view.host.querySelector('#set-permissions-hint')!.textContent, en['set.permissions.auto.line']);
     equal(body('set.permissions.auto.more'), true, 'the open text follows the mode');
     more.click();
@@ -881,7 +883,7 @@ check('R140: the permission menu lists five modes with one plain line each, and 
     try {
       pick().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
       await tick();
-      equal(options().length, 5, 'ArrowDown opens the menu');
+      equal(options().length, 4, 'ArrowDown opens the menu');
       pick().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       await leave();
       equal(view.host.querySelector('[role="listbox"]'), null, 'Esc closes it');
@@ -938,14 +940,78 @@ check('R140: the permission menu lists five modes with one plain line each, and 
   } finally { view.stop(); }
 });
 
+check('access names: Settings and a project list exactly the levels of the message box, and a stored Accept edits is a fifth one there', async () => {
+  const before = { projectProof: api.projectProof, projectGoals: api.projectGoals };
+  api.projectProof = async () => ({ commands: [], declared: [], source: 'none', confirmed: false, changed: false, setup: [] });
+  api.projectGoals = async () => { throw new Error('off'); };
+  const names = (host: HTMLElement, button: string) => {
+    host.querySelector<HTMLButtonElement>(button)!.click();
+    return [...host.querySelectorAll('[role="option"] b')].map((b) => b.textContent);
+  };
+  try {
+    for (const language of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
+      useLanguage(language);
+      for (const access of ['plan', 'ask', 'auto', 'dontAsk', 'acceptEdits'] as const) {
+        const want = (['plan', 'ask', 'auto', 'dontAsk', ...(access === 'acceptEdits' ? [access] : [])] as const).map((m) => t(`access.level.${m}`));
+        const box = mount(() => createComponent(PermissionChip, { mode: access, onMode: () => {}, onSettings: () => {}, defaultMode: access }));
+        const settings = mount(() => createComponent(Settings, {
+          look: look(), saved: { permissions: access }, vendors: ['claude'], quotas: {}, now: 0, start: 'access', onClose: () => {}, onOpenSetup: () => {}, onSave: async () => true,
+        }));
+        const project = mount(() => createComponent(ProjectsSection, {
+          projects: [{ id: 'p1', name: 'Shop', path: 'C:/fixture/shop', starts: { choice: { vendor: 'auto' }, access } }], starts: { options: [], choice: { vendor: 'auto' }, access: 'ask' },
+        }));
+        try {
+          project.host.querySelector<HTMLButtonElement>('.pset-head')!.click();
+          await tick();
+          deepEqual(names(box.host, '.st-pick-btn'), want, `${language}: the message box, ${access}`);
+          deepEqual(names(settings.host, '#set-permissions-pick'), want, `${language}: Settings, ${access}`);
+          deepEqual(names(project.host, '#pset-p1-starts-access-pick'), want, `${language}: the project, ${access}`);
+          // "Change default" opens this page: the level its footer names is the one picked here, whole and not cut short.
+          const picked = settings.host.querySelector<HTMLElement>('#set-permissions-pick')!;
+          ok(box.host.querySelector('.st-menu-foot span')!.textContent!.includes(picked.textContent!), `${language}: Change default finds the same name`);
+          const label = picked.querySelector('span')!;
+          if (access !== 'acceptEdits') ok(label.scrollWidth <= label.clientWidth, `${language}: "${label.textContent}" fits its button (${label.scrollWidth} of ${label.clientWidth})`);
+        } finally { box.stop(); settings.stop(); project.stop(); }
+      }
+    }
+  } finally { useLanguage('en'); Object.assign(api, before); }
+});
+
+check('access names: a text that names a level uses the name the pickers show, in every language', () => {
+  const levels: [Key, PermissionMode][] = [
+    ['set.permissionsDontAskBody', 'ask'], ['set.permissions.auto.more', 'auto'], ['set.enforcement.fallback', 'auto'], ['set.enforcement.codex', 'plan'],
+    ['mode.fallback.auto', 'auto'], ['mode.fallback.local', 'auto'], ['set.projects.rulesCoverage', 'ask'], ['error.antigravity.permissions', 'ask'], ['access.antigravity', 'ask'],
+  ];
+  for (const [code, words] of Object.entries({ en, 'pt-BR': ptBR, es, fr, de })) {
+    for (const [key, level] of levels) ok(String(words[key]).includes(words[`access.level.${level}`]), `${code}: ${key} names "${words[`access.level.${level}`]}"`);
+    ok(words['error.antigravity.publishApproval'].includes(words['set.projects.rulesPublish']), `${code}: the refusal names the switch that causes it`);
+  }
+});
+
+check('access names: the reply note tells what happened and never says how old Claude Code is, in every language', () => {
+  // The engine also sends this note while it has not read the flags of a Claude Code that is new: right after an update and
+  // at the start of the app. The note stays on old replies too, after the person updated.
+  const words = { en: [/\bold\b/, /\bIf\b/], 'pt-BR': [/antig/, /\bSe\b/], es: [/antigu/, /\bSi\b/], fr: [/ancien/, /\bSi\b/], de: [/\balt\b|älter/, /\bWenn\b/] } as const;
+  for (const [code, messages] of Object.entries({ en, 'pt-BR': ptBR, es, fr, de })) {
+    const [age, condition] = words[code as keyof typeof words];
+    const note = messages['mode.fallback.auto'];
+    ok(!age.test(note), `${code}: the note claims no age: ${note}`);
+    ok(condition.test(note.slice(0, note.indexOf('Claude Code'))), `${code}: updating is only a condition: ${note}`);
+  }
+});
+
+check('access names: Full access in French runs commands with internet, not online orders', () => {
+  ok(!/commandes en ligne/.test(fr['set.permissions.dontAsk.line']) && /internet/.test(fr['set.permissions.dontAsk.line']), fr['set.permissions.dontAsk.line']);
+});
+
 check('R140: every mode has a name, a line and, for the three new ones, details, in every language', () => {
   for (const [code, messages] of Object.entries({ en, 'pt-BR': ptBR, es, fr, de })) {
     for (const mode of ['ask', 'acceptEdits', 'plan', 'auto', 'dontAsk'] as const) {
-      ok(messages[`set.permissions.${mode}`].trim() && messages[`set.permissions.${mode}.line`].trim(), `${code} ${mode}`);
+      ok(messages[`access.level.${mode}`].trim() && messages[`set.permissions.${mode}.line`].trim(), `${code} ${mode}`);
     }
-    ok(messages['mode.fallback.auto'].trim() && messages['set.learnMore'].trim() && messages['composer.mode'].trim(), code);
+    ok(messages['mode.fallback.auto'].trim() && messages['set.learnMore'].trim(), code);
   }
-  equal(en['set.permissions.dontAsk'], 'Full access');
+  equal(en['access.level.dontAsk'], 'Full access');
 });
 
 // ---- the calm grammar (calm screens, delivery 2) ----

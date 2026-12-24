@@ -163,7 +163,7 @@ check('faber-act: a command the AI ran without asking in Full access says what w
     const upper = (key: Parameters<typeof t>[0]) => { const s = t(key); return s.charAt(0).toLocaleUpperCase('pt-BR') + s.slice(1); };
     const text = rows[0]!.querySelector('.faber-act-line > span')!.textContent!;
     equal(text, `${upper('act.reach.settings')} · ${t('act.why', { why: t('act.why.fullAccess') })}`);
-    ok(text.includes(t('set.permissions.dontAsk')), 'it names the mode as Settings does');
+    ok(text.includes(t('access.level.dontAsk')), 'it names the mode as Settings does');
     ok(!/\bact\.|settings|Full access/.test(text), `only the screen's own words, in its language: ${text}`);
     const change = rows[0]!.querySelector('button')!;
     equal(change.textContent, t('act.change')); change.click(); equal(changed[0], 'settings');

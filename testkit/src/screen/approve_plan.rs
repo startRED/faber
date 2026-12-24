@@ -83,7 +83,7 @@ fn run(ctx: &mut Ctx, codex: bool, stop: bool) -> Result {
         page.wait_visible(&css("article .plan-approval .md li").has_text("Add the check."))?;
     }
     let mode = page.labelled("access.title")?;
-    // The composer names this conversation's own level (board F08); the plan card keeps the mode names.
+    // The composer names this conversation's own level (board F08), and the plan card uses the same names.
     let (planning, asking) = (page.text_of("access.level.plan")?, page.text_of("access.level.ask")?);
     let composer_is = |label: &str| format!("document.querySelector('.composer .mode').textContent.trim() === {}", json!(label));
     same(page.eval("document.querySelector('.composer .mode').textContent.trim()")?.as_str(), Some(planning.as_str()), "still planning")?;
@@ -93,7 +93,7 @@ fn run(ctx: &mut Ctx, codex: bool, stop: bool) -> Result {
     )?;
     same(
         page.eval("document.querySelector('article .plan-approval .mode').textContent.trim()")?.as_str(),
-        Some("Ask"),
+        Some(asking.as_str()),
         "a conversation with unknown prior mode defaults to Ask",
     )?;
     if !stop {

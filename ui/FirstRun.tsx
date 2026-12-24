@@ -93,7 +93,7 @@ export function FirstReceipt(props: { saved: Settings; vendors?: Vendor[]; away?
   const rows = (): [string, string, Section][] => [
     [t('first.receipt.profile'), t(`first.profile.${props.saved.profile ?? 'browser'}` as Key), 'general'],
     [t('composer.model'), model(), 'accounts'],
-    [t('first.receipt.access'), t(`set.permissions.${props.saved.permissions ?? 'dontAsk'}` as Key), 'access'],
+    [t('first.receipt.access'), t(`access.level.${props.saved.permissions ?? 'dontAsk'}`), 'access'],
     [t('area.projects'), t('first.copies'), 'projects'],
   ];
   return (
@@ -324,7 +324,8 @@ export function FirstStart(props: {
         </div>
         <div class="first-foot">
           <div class="first-left">
-            <p>{t('first.access', { mode: t(`access.level.${props.access}` as Key) })}</p>
+            <p>{t('first.access', { mode: t(`access.level.${props.access}`) })}</p>
+            <p class="first-access-line">{t('first.accessLine', { line: t(`set.permissions.${props.access}.line`) })}</p>
             <button type="button" class="btn ghost first-more" aria-expanded={open()} aria-controls="first-install" onClick={() => setOpen(!open())}>
               {t('first.customize')}
               <Icon name="down" small />

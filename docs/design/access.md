@@ -14,7 +14,9 @@ plain line while choosing; the bounded, scrollable list opens beside the box and
 strictest first: Read and plan only (Plan), Ask for everything (Ask), Edits on its own (Auto, the CLI's own reviewer;
 where a CLI lacks it the reply says which mode ran, and with Antigravity the chip's tooltip says it runs only Ask for
 everything and Full access) and Full access. Accept edits is no longer offered; a conversation or default that stored it
-shows "Edits on its own (accept edits)" as a fifth row while it is the choice and keeps running Accept edits.
+shows "Edits files, asks about some commands" as a fifth row while it is the choice and keeps running Accept edits.
+Settings, a project's own access, the plan card, the first run and what a reply was sent use these same names, from
+`access.level.*`, and every picker the same list (`accessChoices`; the plan card leaves out Read and plan only).
 The menu has a title ("Access for this conversation") over a divider, starts at the chip's left edge (kept inside the
 composer), and ends with "Default for new conversations: <level>" and a "Change default" button that opens the Access page
 of Settings, where the default is chosen. The current level is selected; arrows move, Enter or Space chooses, Escape

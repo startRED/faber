@@ -609,7 +609,7 @@ fn keeps_appearance(ctx: &mut Ctx) -> Result {
     let access = page.named("button", "set.nav.access")?;
     page.click(&access)?;
     // In Full access, the default, the person's hooks always run and the switch is locked; it is a choice in the modes that ask.
-    super::permissions::pick_mode(page, 1)?;
+    super::permissions::pick_mode(page, 2)?;
     let hooks = page.named("switch", "set.hooksBody")?;
     page.check(&hooks)?;
     // The look applies once it is saved, but the switch does not wait for the screen; closing earlier could lose it.
