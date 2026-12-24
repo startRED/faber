@@ -26,6 +26,17 @@ belongs to them.
 - The Windows installer opens in the system's language when it is one of the app's five, else in English, with Faber's icon,
   mark and name. Its two pictures in `src-tauri/windows/` are drawn from `docs/brand/` at the only sizes NSIS takes: 150 by 57
   and 164 by 314 pixels, 24-bit bitmaps.
+- Uninstalling on Windows leaves the person's data, and so does the uninstaller's "Delete the application data" box: Tauri
+  clears only the folders named after the bundle identifier. That is the window's browser profile,
+  `%LOCALAPPDATA%\io.github.startred.faber`, with unsent text and attachments; it stays when the box is not ticked, and
+  for people who came from 1.0 it is inside the data folder instead (`webview-tauri2`), where the box does not reach. What
+  always stays is `%APPDATA%\Faber`, `%APPDATA%\Faber-chat-work` (Chat's private files), `%APPDATA%\Faber-storage.json` and
+  any `Faber-storage` folder on a drive the person chose. That file is the only list of those folders, so it is read before
+  it is deleted. The README's
+  [Uninstall](../../README.md#uninstall-and-what-stays-on-your-computer) section says how to delete them. `Faber` and
+  `Faber-chat-work` go together or not at all: with only one left, Faber refuses to start
+  ([private Chat work](../design/chat-workspace.md)). An uninstaller that offers this must never use `RMDir /r`, which
+  enters junctions and empties the folder they point to; project copies can hold junctions to folders that are not Faber's.
 - One preview is scheduled daily and a stable follows weekly (R591). When the newest green `dev` commit on
   `main` includes new changes from a `feat`, `fix` or `perf` touching the shipped app since the last release tag,
   `auto-release.yml` tags `vX.Y.(Z+1)-preview.N` and starts the

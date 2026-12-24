@@ -232,6 +232,37 @@ Windows is the best tested system. The macOS and Linux files open on clean machi
 Keep a backup of your projects (git, or a copy). Every release carries build provenance:
 `gh attestation verify <file> --repo startRED/faber`.
 
+### Uninstall, and what stays on your computer
+
+On Windows, remove Faber in **Settings > Apps**. Your conversations stay, so a new install picks up where you left off.
+The uninstaller's box **Delete the application data** does not remove them: it only clears the window's own folder,
+which keeps text and files you added to a message and did not send. If you do not tick it, that folder stays too.
+
+To delete the rest too, for example before you give the computer away, follow these steps in order:
+
+1. Save your work. A project conversation can work in a copy of your project, and changes you never saved to the
+   project exist only there. It is easiest to check in Faber, before you uninstall it. If Faber is already gone,
+   step 3 says where the copies are.
+2. Open File Explorer, type `%APPDATA%` in the address bar and press Enter. If you see `Faber-storage.json`, you chose
+   another place for copies and tools. Before you delete anything, open it with Notepad: `roots` lists every place you
+   ever chose, and nothing else does. (`D:\\Faber-storage` in it means `D:\Faber-storage`.)
+3. Look inside `copies` in `%APPDATA%\Faber` and in each folder on that list, and keep what you need. Then delete each
+   `Faber-storage` folder on the list. Models you downloaded to another folder stay in it, unless you delete them
+   yourself: `%APPDATA%\Faber\local-models.json` names it after `folder`.
+4. With Faber uninstalled, delete these four, then empty the Recycle Bin. For the last one, type `%LOCALAPPDATA%` in the
+   address bar; if you ticked the box, it is already gone. If only one of the first two is left, a new install of Faber
+   does not open.
+
+   | Name | What it holds |
+   | :--- | :--- |
+   | `%APPDATA%\Faber` | Conversations, settings, files attached in projects, project copies, tools, downloaded models, and what the browser's developer mode kept, sign-ins included |
+   | `%APPDATA%\Faber-chat-work` | Files the AI made for you in Chat, and files you attached there |
+   | `%APPDATA%\Faber-storage.json` | The list of places from step 2 |
+   | `%LOCALAPPDATA%\io.github.startred.faber` | Text and files you never sent. If you came from Faber 1.0, they are in `%APPDATA%\Faber` |
+
+Your own project folders are not touched. Claude Code, Codex and Antigravity are separate programs with their own
+sign-in and history: sign out of each one, and uninstall it separately.
+
 ## FAQ
 
 **What are you selling me?** Nothing. Faber is free and MIT licensed, and it does not resell tokens. You pay only
