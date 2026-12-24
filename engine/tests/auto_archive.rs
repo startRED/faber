@@ -327,7 +327,8 @@ impl Executor for Scripted {
             command = &command[2..];
         }
         match command {
-            ["status", ..] => say(if repo.dirty { " M a.rs\0" } else { "" }),
+            // A file git ignores is always there: archiving deletes nothing, so it never keeps a conversation in the list.
+            ["status", ..] => say(if repo.dirty { " M a.rs\0" } else { "!! .env\0" }),
             ["rev-parse", ..] => say("1111111111111111111111111111111111111111\n"),
             ["for-each-ref", ..] => say(if repo.held { "refs/heads/faber/x\nrefs/heads/main\n" } else { "refs/heads/faber/x\n" }),
             other => panic!("unexpected command {other:?}"),

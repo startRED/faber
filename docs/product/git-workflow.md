@@ -25,8 +25,21 @@ priority; other platforms use the existing process-group containment without cla
 unsupported tasks and a failed maintenance pass never stop a conversation.
 
 Existing copy-retirement safeguards still apply: only an idle Faber-owned copy whose work is merged and clean is
-automatically retired. Unknown unique work and uncommitted changes stay. Rebuildable ignored folders are reclaimed
-only in a stopped copy, with the existing path, tracked-file and idle checks (R600): the two stopped copies of a project
+automatically retired. Unknown unique work and uncommitted changes stay, and so do files Git ignores: a `.env`, a
+database or a rendered video lives nowhere else and shows in no commit. Three kinds of ignored entry do not keep a copy:
+a build folder (`target`, `node_modules`, `.next`, `dist`, `__pycache__`), Faber's own logs and scratch in `.faber/`,
+and a file the project folder has byte for byte. Faber asks Git with `--untracked-files=all --ignored=matching`, so a
+repository set to hide new files hides nothing here, and a copy Git or Faber cannot read stays. Deleting a conversation
+uses the same check and names a few of the files only its copy has. When changes or commits would go too, the question says
+so and names a changed file first, so a list of ignored files never hides them. The cost is disk: more finished copies
+stay until their conversation is deleted. Archiving by itself after quiet days ignores these files, since it deletes nothing.
+
+A copy whose deletion was accepted is first noted beside it (`copies/.removing-<id>`: the repository and the branch).
+Git lets go of a folder before deleting it, so when a program still uses one, the rest stays with nothing in it that
+says whose it was; the next sweep reads the note, finishes the folder and the branch, and removes the note last. A
+folder with neither a note nor a repository is never touched.
+
+Rebuildable ignored folders are reclaimed only in a stopped copy, with the existing path, tracked-file and idle checks (R600): the two stopped copies of a project
 used most recently keep them for seven days, the project's other stopped copies give them up after an hour, and so does
 every stopped copy on a drive under 10 GB free. A copy with no build folder left is passed over without a git call.
 Source worktrees outside Faber's data folder are never removed by this sweep.
@@ -69,7 +82,7 @@ checks, keys caches by their real inputs and removes redundant setup without dro
 
 `engine/tests/git_maintenance.rs` covers shared-directory deduplication, idle admission, missing or unsupported Git,
 path refusal and resource/command pins. `engine/tests/copy_cleanup.rs` covers ordinary projects with no conversation
-and preservation of running or unsaved copies. `engine/tests/persona.rs` covers delivery of the portable workflow to
+and preservation of running or unsaved copies, ignored files included, and of a removal a program interrupted. `engine/tests/persona.rs` covers delivery of the portable workflow to
 Projects without adding it to Chat. Existing verifier and driver tests continue to cover their own behavior.
 
 Faber's development delivery additionally uses a temporary detached worktree instead of a complete clone

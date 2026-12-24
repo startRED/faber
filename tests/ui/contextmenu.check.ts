@@ -1,7 +1,7 @@
 import { type Accessor, createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
-import { api, type Area, type Message, type Project, type RunningItem, type Summary } from '../../ui/api.ts';
+import { api, type Area, type Message, type Project, type RunningItem, type Summary, type Unsaved } from '../../ui/api.ts';
 import { ContextMenuHost } from '../../ui/ContextMenu.tsx';
 import { installContextMenu, openMenu } from '../../ui/contextmenu.ts';
 import { pickUp } from '../../ui/running.ts';
@@ -60,7 +60,7 @@ function sidebar(
   calls: string[],
   running: Accessor<RunningItem[]> = () => [],
   onError: (err: unknown) => void = () => {},
-  onRemove: (id: string, discard?: boolean) => Promise<'unsaved' | undefined> | void = (id) => void calls.push(`remove ${id}`),
+  onRemove: (id: string, discard?: boolean) => Promise<Unsaved | undefined> | void = (id) => void calls.push(`remove ${id}`),
 ) {
   return render(
     () => [
@@ -824,9 +824,10 @@ check('a conversation whose copy holds unsaved work is deleted only after its ro
   const root = stage();
   const calls: string[] = [];
   // The engine refuses the first delete: its copy has changes found nowhere else.
+  let lost: Unsaved = {};
   const dispose = sidebar(root, calls, () => [], () => {}, async (id, discard) => {
     calls.push(discard ? `discard ${id}` : `remove ${id}`);
-    return discard ? undefined : 'unsaved';
+    return discard ? undefined : lost;
   });
   try {
     const x = root.querySelector<HTMLButtonElement>('.crow .x')!;
@@ -857,6 +858,32 @@ check('a conversation whose copy holds unsaved work is deleted only after its ro
     await settle();
     deepEqual(calls, ['remove c1'], 'the menu asks the engine the same way');
     equal(x.textContent, t('side.confirmDiscard'), 'and the row asks the question');
+    equal(getComputedStyle(x).opacity, '1', 'in sight, with the pointer elsewhere');
+    equal(root.querySelector('.crow-loss')?.textContent, t('side.unsavedCopy'), 'with its reason in sight, not only in a tooltip');
+    await deliberate();
+    x.click();
+    await settle();
+    equal(root.querySelector('.crow-loss'), null, 'an answered question leaves nothing behind');
+
+    lost = { files: '.env, out/', changes: false };
+    x.click();
+    await deliberate();
+    x.click();
+    await settle();
+    const loss = root.querySelector('.crow-loss')!.textContent!;
+    equal(loss, t('side.unsavedFiles', { files: '.env, out/' }), 'the question names the files that would be lost');
+    equal(x.getAttribute('aria-label'), loss, 'to a screen reader too');
+    equal(root.querySelector('.delete-said')?.textContent, loss, 'which hears the same question');
+
+    await deliberate();
+    x.click();
+    await settle();
+    lost = { files: '.venv/', changes: true };
+    x.click();
+    await deliberate();
+    x.click();
+    await settle();
+    equal(root.querySelector('.crow-loss')?.textContent, t('side.unsavedWork', { files: '.venv/' }), 'ignored files never hide that changes would go too');
   } finally {
     dispose();
     root.remove();

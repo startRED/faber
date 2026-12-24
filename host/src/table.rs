@@ -505,11 +505,19 @@ table! {
         h.engine.rename(&id, &title);
         Ok(())
     }
-    Write Person fn remove(h, id: String, discard: Option<bool>) -> () {
-        // `error.copy.unsaved`: its copy holds work found nowhere else, and the screen asks before `discard` (R201).
+    Write Person fn remove(h, id: String, discard: Option<bool>) -> () [Failure] {
+        // `error.copy.unsaved`: its copy holds work found nowhere else, and the screen asks before `discard` (R201). The
+        // detail names a few of the files, and `changes` says that work on the project would go too.
         let engine = h.engine.clone();
         off("error.copy.failed", move || {
-            engine.remove_with(&id, discard.unwrap_or(false))?;
+            engine.remove_naming(&id, discard.unwrap_or(false)).map_err(|refused| {
+                let named = !refused.files.is_empty();
+                Failure {
+                    key: refused.key,
+                    detail: named.then(|| refused.files.join(", ")),
+                    data: named.then(|| serde_json::json!({ "changes": refused.changes })),
+                }
+            })?;
             engine.media_close(&id);
             Ok(())
         }).await?
