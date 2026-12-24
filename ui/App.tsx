@@ -2413,7 +2413,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     <Running
       items={items()}
       runningCount={workingCount()}
-      needsAttention={needing() > 0}
+      needsCount={needing()}
       changeCount={knownChangeCount()}
       onRunningTab={() => openRunningList(false)}
       onChangesTab={current()?.id === place().id && hasChanges() ? toggleChanges : undefined}
@@ -2858,7 +2858,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                     <Show when={!newChat()}>
                       <span class="stage-run-label"><Icon name="list" small /><span>{t('pane.running')}</span></span>
                     </Show>
-                    <Show when={items().length > 0 || agentAsks().length > 0} fallback={<span class="seg">{t('run.none')}</span>}>
+                    <Show when={items().length > 0 || agentAsks().length > 0} fallback={<Show when={needing() === 0}><span class="seg">{t('run.none')}</span></Show>}>
                       <Show when={workingCount() > 0}><span class="seg">
                         <span class="live" aria-hidden="true" />
                         {t('run.running', { n: workingCount() })}
@@ -2867,12 +2867,12 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                         <span class="hold" aria-hidden="true" />
                         {t('run.waitingCount', { n: waitingCount() })}
                       </span></Show>
-                      <Show when={needing() > 0}>
-                        <span class="seg ask">
-                          <Icon name="ask" small />
-                          {t('run.needs', { n: needing() })}
-                        </span>
-                      </Show>
+                    </Show>
+                    <Show when={needing() > 0}>
+                      <span class="seg ask">
+                        <Icon name="ask" small />
+                        {t('run.needs', { n: needing() })}
+                      </span>
                     </Show>
                   </button>
                   </Show>

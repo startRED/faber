@@ -4,7 +4,7 @@ Available views share a tab row. Arrow keys move focus and Enter or Space opens 
 A file or other view opened from a reply has a tab while active. Only one view is mounted.
 See the [product map](../product-map.md) and [layout](layout.md) for data and widths.
 
-- With nothing running it says "Nothing running" once and has no footer sentence.
+- "Nothing running" shows once, no footer. Activity and its tab word what waits.
 - Visual answers use this same resizable pane, version arrows and one isolated frame. Reply pages, saved file pages
   and Mermaid share its dismissal, focus, 720 px and reduced-motion rules ([visual-answers.md](visual-answers.md)).
 - "Commands" in the list's head replaces the list with the agent's commands, like an opened helper, with the same back

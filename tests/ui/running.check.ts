@@ -1,7 +1,9 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
+import { App } from '../../ui/App.tsx';
 import { Running } from '../../ui/Running.tsx';
-import type { QuotaReading, RunningItem, Summary } from '../../ui/api.ts';
+import { api, type AppState, type Conversation, type QuotaReading, type RunningItem, type Summary } from '../../ui/api.ts';
+import { t } from '../../ui/i18n.ts';
 import { widthClass } from '../../ui/layout.ts';
 import { answerOutcome, askKey, blocksOf, createAutoOpen, createRunningStore, doneCards, elapsed, needsYouSet, newest, openPlace, pickUp, placeOfRunning, QUIET_MS, waitingKeys, warmLeft } from '../../ui/running.ts';
 import { groupChats, lineReading, otherReadings, seedQuotas, showsChats, tailOf, tightest, withQuota } from '../../ui/sidebar.ts';
@@ -305,4 +307,41 @@ check('follow-ups: the done card offers five ready tasks, counts the rest and re
     const row = root.querySelector<HTMLElement>('.ri.done')!;
     ok(row.scrollWidth <= row.clientWidth + 1, 'the done card fits the narrow window in German');
   } finally { dispose(); root.remove(); useLanguage(before); }
+});
+
+check('running: with a conversation waiting and nothing running, the Activity button and tab say it in words', async () => {
+  const original = { ...api };
+  const place = localStorage.getItem('faber.place');
+  const root = document.createElement('div');
+  root.style.cssText = 'position:fixed;left:0;top:0;width:1200px;height:700px';
+  document.body.append(root);
+  let dispose = () => {};
+  try {
+    const base = await original.state();
+    const now = Date.now();
+    const conversation: Conversation = { id: 'asks', title: 'Which one', area: 'chat', sessions: {}, createdAt: now, updatedAt: now,
+      messages: [{ id: 'q', role: 'user', at: now, text: 'go' }, { id: 'a', role: 'assistant', at: now, status: 'done', text: 'Which one?' }] };
+    const initial: AppState = { ...base, vendors: ['claude'], models: [], quotas: [], version: '0.0.0', projects: [], groups: [], running: { revision: 0, items: [] },
+      conversations: [{ id: 'asks', title: conversation.title, area: 'chat', updatedAt: now, state: 'waiting' }],
+      settings: { ...base.settings, language: 'en', setup: 'done', tutorialDone: true } };
+    Object.assign(api, { state: async () => initial, open: async () => conversation, versions: async () => [], visualAnswers: async () => [],
+      rewindRedos: async () => [], rewindPoints: async () => [], commands: async () => [], warm: async () => {}, routeDraft: async () => {},
+      seen: async () => {}, notesSeen: async () => Number.MAX_SAFE_INTEGER, updateStatus: async () => ({ phase: 'none' }), onUpdate: async () => () => {} });
+    localStorage.setItem('faber.place', JSON.stringify({ area: 'chat', id: 'asks' }));
+    dispose = render(() => createComponent(App, { initial, inbox: { take: () => {} } }), root);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const button = () => root.querySelector<HTMLButtonElement>('.run-btn')!;
+    ok(button().textContent!.includes(t('run.needs', { n: 1 })), button().textContent!);
+    ok(!button().textContent!.includes(t('run.none')), 'it never says nothing is running on a button that waits for the person');
+    button().click();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const tab = root.querySelector('#dock-tab-running')!;
+    ok(tab.textContent!.includes(t('run.needs', { n: 1 })), tab.textContent!);
+  } finally {
+    dispose();
+    root.remove();
+    Object.assign(api, original);
+    if (place === null) localStorage.removeItem('faber.place');
+    else localStorage.setItem('faber.place', place);
+  }
 });

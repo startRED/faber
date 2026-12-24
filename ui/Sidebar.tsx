@@ -391,6 +391,12 @@ export function Sidebar(props: Props) {
     setLosing(id);
   };
 
+  const asked = () => {
+    if (losing()) return t('side.unsavedCopy');
+    const row = props.conversations.find((c) => c.id === confirming());
+    return row ? t('side.confirmDeleteName', { title: row.title }) : '';
+  };
+
   // One quiet line for the helpers a conversation started; the choice is kept per parent in the same stored set as the projects.
   const HelperFold = (f: { parent: string; kids: Summary[]; open: boolean }) => {
     const busy = () => f.kids.filter((k) => rowState(k) === 'working').length;
@@ -541,7 +547,7 @@ export function Sidebar(props: Props) {
       <button
         class="x"
         classList={{ confirm: confirming() === row.c.id || losing() === row.c.id }}
-        aria-label={losing() === row.c.id ? t('side.unsavedCopy') : t('side.delete', { title: row.c.title })}
+        aria-label={losing() === row.c.id ? t('side.unsavedCopy') : t(confirming() === row.c.id ? 'side.confirmDeleteName' : 'side.delete', { title: row.c.title })}
         title={losing() === row.c.id ? t('side.unsavedCopy') : undefined}
         onClick={(e) => remove(row.c.id, e.detail)}
         // A key held down repeats its click: only a new press answers the question.
@@ -908,6 +914,8 @@ export function Sidebar(props: Props) {
           </button>
         </Show>
       </div>
+      {/* The question a conversation's cross asks is heard too: the button under the focus changes without a word. */}
+      <div class="sr-only delete-said" role="status">{asked()}</div>
     </>
   );
 }

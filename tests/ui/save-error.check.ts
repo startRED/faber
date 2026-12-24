@@ -154,7 +154,7 @@ check('save error: refusing conversation deletion keeps its drafts, while a conf
     api.setClock = async () => {}; api.setShellTexts = async () => {};
     dispose = render(() => createComponent(App, { initial, inbox: { take: () => {} } }), host);
     await settle();
-    const remove = () => [...host.querySelectorAll<HTMLButtonElement>('.crow button')].find((button) => button.getAttribute('aria-label') === t('side.delete', { title: 'Remove draft check' }))!;
+    const remove = () => [...host.querySelectorAll<HTMLButtonElement>('.crow button')].find((button) => [t('side.delete', { title: 'Remove draft check' }), t('side.confirmDeleteName', { title: 'Remove draft check' })].includes(button.getAttribute('aria-label')!))!;
     ok(remove(), 'the existing conversation deletion control is present');
     remove().click(); await settle(560);
     remove().click(); await settle();

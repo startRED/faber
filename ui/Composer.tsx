@@ -2,7 +2,7 @@ import { readAs } from './attachments.ts';
 import { microphone, type Capture } from './capture.ts';
 import { buildHints, createVoice, fileNames, insertSpoken, normalizeSpoken, type Recogniser } from './dictation.ts';
 import { engineRecogniser, MicButton, primeVoice, VoiceNotice, VoiceStrip, voiceDevice } from './Voice.tsx';
-import { batch, createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { batch, createComputed, createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { accessChoices, DEFAULT_EFFORT, type Choice, type Command, type Mention, PERMISSION_MODES, type PermissionMode, type Vendor } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 import { failureText, t } from './i18n.ts';
@@ -926,6 +926,11 @@ export function Composer(props: Props) {
   let stopButton: HTMLButtonElement | undefined;
   /** Helpers at work go with the reply, so Stop asks first. */
   const stop = () => (props.helpers ? setStopping(true) : props.onStop());
+  // A focused Stop about to be disabled or removed would leave the keyboard on the page: the message field takes it. A
+  // computed, so it reads where the focus is before the button changes.
+  createComputed(() => {
+    if ((!props.busy || props.stopping) && stopButton && document.activeElement === stopButton) field?.focus();
+  });
   createEffect(() => {
     if (!props.busy || !props.helpers) setStopping(false);
   });
@@ -1229,7 +1234,7 @@ export function Composer(props: Props) {
           <StopAsk helpers={props.helpers ?? 0} onStop={() => {
             setStopping(false);
             props.onStop();
-          }} onKeep={() => setStopping(false)} back={() => (stopButton?.isConnected ? stopButton : field)} />
+          }} onKeep={() => setStopping(false)} back={() => (stopButton?.isConnected && !stopButton.disabled ? stopButton : field)} />
         </Show>
         <Show when={props.busy && !stopping()}>
           <button ref={(el) => (stopButton = el)} type="button" class="send stop" disabled={props.stopping} onClick={stop} aria-label={t(props.stopping ? 'commands.stopping' : 'composer.stop')} title={props.stopping ? undefined : `${t('composer.stop')} (${cap('esc')})`}>

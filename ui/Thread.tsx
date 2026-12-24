@@ -1309,6 +1309,8 @@ function Mine(props: {
       fallback={
         <div
           class="mine"
+          role="article"
+          aria-label={t('mine.label')}
           ref={(el) => sentMessage(el)}
           data-message-index={props.messageIndex}
           tabindex="0"
@@ -1615,6 +1617,26 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
   const OPEN_TURNS = 20;
   const underWay = () => props.messages.at(-1)?.status === 'streaming' || !!props.running?.some((r) => r.conversationId === props.conversationId && !r.settled);
   const drawn = (m: Message, at: number) => !(prompt(at)?.wake && m.status !== 'streaming' && (empty(m) || (waitOnly(m) && (waits() || at < props.messages.length - 1))) && !(at === props.messages.length - 1 && (props.endState === 'unconcluded' || m.closed)));
+  // What a screen reader hears when the newest reply ends: one short line, never its words. The status stays for the life of
+  // the thread, and each ending is a new node in it, so the same words are spoken again.
+  const atWork = (m: Message) => m.role === 'assistant' && m.status === 'streaming' && m.finishedAt === undefined;
+  const [said, setSaid] = createSignal<{ key: 'answer.said.ready' | 'answer.said.stopped' | 'answer.said.failed' }>();
+  let heard: { conversation: string; reply?: string } = { conversation: props.conversationId };
+  createEffect(() => {
+    if (props.conversationId !== heard.conversation) {
+      heard = { conversation: props.conversationId };
+      setSaid(undefined);
+    }
+    const at = props.messages.findIndex((m) => rowKey(m.id) === heard.reply);
+    const watched = props.messages[at];
+    const newest = props.messages.findLast((m) => m.role === 'assistant');
+    if (watched && atWork(watched)) return;
+    const ended = watched && drawn(watched, at) ? watched.status : undefined;
+    heard.reply = newest && atWork(newest) ? rowKey(newest.id) : undefined;
+    // A waiting message can start its reply in the update that ends this one: the ending is still said.
+    if (ended) setSaid({ key: ended === 'error' ? 'answer.said.failed' : ended === 'stopped' ? 'answer.said.stopped' : 'answer.said.ready' });
+    else if (heard.reply) setSaid(undefined);
+  });
   // Turns Faber sent by itself, one after another, read as one run (task 018): its earlier turns fold under one header,
   // and if the newest turns had nothing for the person, the last turn of the run with content stays open below the header.
   // A reply that was on screen in this visit never folds under the reader, and one opened while its work goes on shows the
@@ -1670,6 +1692,8 @@ export function Thread(props: Shared & { messages: Message[]; temporary?: boolea
   return (
     <ReplyMediaContext.Provider value={media}>
     <Views.Provider value={views}><Asking.Provider value={asking}><AnswerPictures.Provider value={pictured}>
+      {/* First in the column: the newest answer stays its last child, which the layout reads. */}
+      <div class="sr-only reply-said" role="status"><Show when={said()} keyed>{(line) => <span>{t(line.key)}</span>}</Show></div>
       <Show when={props.rewindNotice}>
         <p class="woke" classList={{ 'rewind-empty': !props.messages.length }} tabindex={props.messages.length ? undefined : 0} onContextMenu={(e) => { const available = redo(); if (!props.messages.length && available) openMenu(e, [{ id: 'rewind-redo', label: t(available.recovery ? 'rewind.recover' : 'rewind.redo'), run: () => showRestore({ id: available.messageId, role: 'user', text: '', at: 0 }, available) }], e.currentTarget); }}>
           {fromEngine(props.rewindNotice)}

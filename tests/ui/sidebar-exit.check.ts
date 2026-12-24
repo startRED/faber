@@ -346,3 +346,25 @@ check('temporary chat: a failed start does not strand an ordinary conversation t
     ok(!root.querySelector<HTMLButtonElement>('.composer .send')!.disabled, 'ordinary Chat finishes opening and accepts a message');
   });
 });
+
+check('sidebar: the delete question of a conversation is its button\'s name and is announced once', async () => {
+  await temporaryChatScreen(['codex'], async (root) => {
+    const cross = () => root.querySelector<HTMLButtonElement>('[data-conversation-id="ordinary-temp-proof"] .x')!;
+    const status = root.querySelector('.delete-said')!;
+    ok(status, 'the status is there before the question');
+    equal(status.getAttribute('role'), 'status');
+    equal(status.textContent, '');
+    equal(cross().getAttribute('aria-label'), t('side.delete', { title: 'Ordinary conversation' }));
+    cross().focus();
+    cross().click();
+    await frames();
+    for (const language of LANGUAGES) {
+      useLanguage(language.code);
+      await frames();
+      const name = cross().getAttribute('aria-label')!;
+      equal(name, t('side.confirmDeleteName', { title: 'Ordinary conversation' }), language.code);
+      ok(name.startsWith(cross().textContent!), `${language.code}: the name starts with the words on the button (${name})`);
+      equal(status.textContent, name, language.code);
+    }
+  });
+});

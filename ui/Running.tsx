@@ -36,7 +36,7 @@ import type { AgentStep } from './worklog.ts';
 export function Running(props: {
   items: RunningItem[];
   runningCount?: number;
-  needsAttention?: boolean;
+  needsCount?: number;
   changeCount?: number;
   onRunningTab?: () => void;
   onChangesTab?: () => void;
@@ -209,10 +209,11 @@ export function Running(props: {
           <For each={tabs}>{(tab) => <Show when={available(tab)}>
             <button type="button" class="btn ghost dock-tab" role="tab" id={`dock-tab-${tab}`}
               aria-selected={activeTab() === tab} aria-controls="dock-panel" tabindex={activeTab() === tab ? 0 : -1}
-              classList={{ need: tab === 'running' && props.needsAttention }}
+              classList={{ need: tab === 'running' && !!props.needsCount }}
               title={label(tab)} onClick={(e) => { e.currentTarget.focus(); selectTab(tab); }}>
               <Icon name={tab === 'browser' ? 'globe' : tab === 'changes' ? 'changes' : tab === 'pr' ? 'pr' : tab === 'terminal' ? 'terminal' : tab === 'running' ? 'list' : 'panel'} small />
               <span class="dock-tab-label">{label(tab)}</span>
+              <Show when={tab === 'running' && props.needsCount}><span class="sr-only">{t('run.needs', { n: props.needsCount! })}</span></Show>
               <Show when={tab === 'terminal' && props.terminalOpen}><i class="term-dot" aria-hidden="true" /><span class="sr-only">{t('terminal.tabOpen')}</span></Show>
               <Show when={tab === 'running' ? props.runningCount : tab === 'changes' ? props.changeCount : tab === 'pr' ? props.prFailing : undefined}>{(count) => <span class="pane-count">{count()}</span>}</Show>
             </button>

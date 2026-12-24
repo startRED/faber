@@ -996,3 +996,103 @@ check('a delegated conversation can be stopped without opening it or stopping it
     api.interrupt = original;
   }
 });
+
+check('thread: a screen reader hears once that the reply is ready, stopped or failed, from one status that stays', async () => {
+  const user = (id: string): Message => ({ id, role: 'user', text: 'go', at: 1 });
+  const reply = (id: string, over: Partial<Message> = {}): Message => ({ id, role: 'assistant', text: '', at: 2, status: 'streaming', vendor: 'claude', ...over });
+  const [messages, setMessages] = createSignal<Message[]>([user('u0'), reply('a0', { status: 'done', text: 'Old answer' })]);
+  const [conversation, setConversation] = createSignal('said');
+  const root = document.createElement('div');
+  document.body.append(root);
+  const dispose = render(() => createComponent(Thread, { get messages() { return messages(); }, get conversationId() { return conversation(); }, from: 0, options: [], onBranch: () => {} }), root);
+  try {
+    const status = root.querySelector('.reply-said')!;
+    ok(status, 'the status is there before anything runs');
+    equal(status.getAttribute('role'), 'status');
+    equal(status.textContent, '', 'an answer that was already there is not announced');
+    const ends = [['done', 'answer.said.ready'], ['stopped', 'answer.said.stopped'], ['error', 'answer.said.failed'], ['done', 'answer.said.ready']] as const;
+    for (const [at, [end, words]] of ends.entries()) {
+      const before = messages();
+      setMessages([...before, user(`u${at + 1}`), reply(`a${at + 1}`)]);
+      await frames();
+      equal(status.textContent, '', `${end}: a reply at work says nothing here`);
+      setMessages([...before, user(`u${at + 1}`), reply(`a${at + 1}`, { text: 'A long streamed answer that is never read out' })]);
+      await frames();
+      equal(status.textContent, '', `${end}: the streamed words are not announced`);
+      setMessages([...before, user(`u${at + 1}`), reply(`a${at + 1}`, { status: end, text: 'A long streamed answer that is never read out' })]);
+      await frames();
+      ok(root.querySelector('.reply-said') === status, 'the same node speaks');
+      equal(status.textContent, t(words));
+    }
+    // A waiting message starts its reply in the same update that ends the one before it.
+    setMessages([user('q'), reply('b1')]);
+    await frames();
+    setMessages([user('q'), reply('b1', { status: 'done' }), user('q2'), reply('b2')]);
+    await frames();
+    equal(status.textContent, t('answer.said.ready'));
+    const spoken = status.firstChild;
+    setMessages([user('q'), reply('b1', { status: 'done' }), user('q2'), reply('b2', { status: 'done' })]);
+    await frames();
+    ok(status.firstChild !== spoken, 'the second ending is spoken too, though its words are the same');
+    setConversation('another');
+    setMessages([user('z'), reply('c1', { status: 'done' })]);
+    await frames();
+    equal(status.textContent, '', 'opening another conversation says nothing');
+  } finally { dispose(); root.remove(); }
+});
+
+check('thread: a focused Stop button that goes away hands the keyboard to the message field', async () => {
+  const [busy, setBusy] = createSignal(true);
+  const [stopping, setStopping] = createSignal(false);
+  const [helpers, setHelpers] = createSignal(0);
+  const root = document.createElement('div');
+  document.body.append(root);
+  const dispose = render(() => createComponent(Composer, {
+    vendors: ['codex'], options: [], choice: { vendor: 'auto' }, get busy() { return busy(); }, get stopping() { return stopping(); },
+    get helpers() { return helpers(); }, placeholder: '', onChoice: () => {}, onSend: () => {}, onStop: () => setStopping(true), onWarm: () => {}, onPause: () => {},
+  }), root);
+  const field = () => root.querySelector('textarea');
+  const stop = () => root.querySelector<HTMLButtonElement>('button.send.stop')!;
+  const reset = async () => { setBusy(false); setStopping(false); setHelpers(0); await frames(); setBusy(true); await frames(); };
+  try {
+    await frames();
+    stop().focus();
+    stop().click();
+    await frames();
+    ok(document.activeElement === field(), 'pressed: the disabled button does not drop focus on the page');
+    await reset();
+    stop().focus();
+    setBusy(false);
+    await frames();
+    ok(document.activeElement === field(), 'the reply ended under the focused button');
+    await reset();
+    setHelpers(2);
+    stop().focus();
+    stop().click();
+    await frames();
+    [...root.querySelectorAll<HTMLButtonElement>('.stop-ask button')].find((b) => b.textContent === t('composer.stopAll'))!.click();
+    await frames();
+    ok(document.activeElement === field(), 'Stop all lands in the field too');
+    await reset();
+    const attach = root.querySelector<HTMLButtonElement>(`button[aria-label="${t('composer.attach')}"]`)!;
+    attach.focus();
+    setBusy(false);
+    await frames();
+    ok(document.activeElement === attach, 'focus somewhere else is never taken');
+  } finally { dispose(); root.remove(); }
+});
+
+check('thread: every sent message is an article named for the person, still reachable by keyboard', () => {
+  const root = document.createElement('div');
+  const messages: Message[] = [{ id: 'u1', role: 'user', text: 'first', at: 1 }, { id: 'a1', role: 'assistant', text: 'answer', at: 2, status: 'done' }, { id: 'u2', role: 'user', text: 'second', at: 3 }];
+  const dispose = render(() => createComponent(Thread, { messages, from: 0, conversationId: 'named', options: [], onBranch: () => {} }), root);
+  try {
+    const sent = [...root.querySelectorAll<HTMLElement>('.mine')];
+    equal(sent.length, 2);
+    for (const message of sent) {
+      equal(message.getAttribute('role'), 'article');
+      equal(message.getAttribute('aria-label'), t('mine.label'));
+      equal(message.tabIndex, 0);
+    }
+  } finally { dispose(); }
+});
