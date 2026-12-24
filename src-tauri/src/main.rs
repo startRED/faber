@@ -13,6 +13,7 @@ mod media;
 mod microphone;
 #[cfg(windows)]
 mod pane;
+mod refusal;
 mod tray;
 mod update;
 #[cfg(target_os = "macos")]
@@ -792,9 +793,11 @@ fn data_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
 
 /// What Quit does, and what the idle update install does before the installer ends the process.
 pub(crate) fn shut_down(app: &AppHandle) {
+    // A start that was refused left nothing running (`refusal.rs`).
+    let Some(faber) = app.try_state::<Faber>() else { return };
     #[cfg(windows)]
     pane::app::close_all(app);
-    app.state::<Faber>().host.shut_down();
+    faber.host.shut_down();
 }
 
 /// Where a real run keeps its crash record (a local file, never sent): none for a test build, a hidden run or one with its own
@@ -1031,12 +1034,12 @@ fn main() {
     let autostart_launch = !creates_window(std::env::args());
     let hidden = std::env::var("FABER_HIDDEN").is_ok_and(|v| v == "1");
     let is_test = cfg!(feature = "test-hooks") || hidden || std::env::var_os("FABER_DATA_DIR").is_some();
-    // A refused destination must not install a writer that a later startup panic could call.
+    // A refused destination must not install a writer that a later startup panic could call. The setup tells the person.
+    let mut early = None;
     if let Some(dir) = crash_record_dir(is_test)
         && let Err(error) = faber_engine::crash::install_hook(dir, env!("FABER_VERSION"), env!("FABER_COMMIT"))
     {
-        eprintln!("Faber failed to start: {error}");
-        std::process::exit(1);
+        early = Some(error);
     }
     // Before any HTTPS client, the updater's included: reqwest is built without a crypto provider of its own.
     faber_engine::tls::install();
@@ -1196,7 +1199,7 @@ fn main() {
                 handler(invoke)
             }
         })
-        .setup(move |app| {
+        .setup(refusal::told(hidden, is_test, early, move |app| {
             app.manage(visual_page::Pages::default());
             #[cfg(windows)]
             app.manage(pane::app::Apps::default());
@@ -1298,7 +1301,7 @@ fn main() {
                 update::keep_updated(app.handle());
             }
             Ok(())
-        })
+        }))
         .build({
             let mut context = tauri::generate_context!();
             if let Some(tauri::utils::config::Csp::Policy(policy)) = &mut context.config_mut().app.security.csp {
@@ -1312,6 +1315,7 @@ fn main() {
             // finish; only Quit, or a test run, ends it.
             if let RunEvent::ExitRequested { code: None, api, .. } = &event
                 && (!hidden || autostart_launch)
+                && app.try_state::<Faber>().is_some()
             {
                 api.prevent_exit();
                 // The screen is gone: the quota is read at the slower pace until the window comes back.
@@ -1322,8 +1326,7 @@ fn main() {
                 shut_down(app);
                 // Windows installs through the handoff, which rechecks the downloaded installer.
                 #[cfg(not(windows))]
-                {
-                    let faber = app.state::<Faber>();
+                if let Some(faber) = app.try_state::<Faber>() {
                     update::discard_disallowed(app, faber.engine.settings().previews == Some(true));
                     if let Some((update, bytes)) = lock(&faber.update).take() {
                         let _ = update.install(bytes);

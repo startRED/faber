@@ -94,7 +94,12 @@ fn child_access(parent: &File, name_text: &str, directory: bool, create: bool, r
             return Err(denied());
         }
     }
-    if meta.file_attributes() & 0x400 != 0 || (directory && !meta.is_dir()) || (!directory && !meta.is_file()) {
+    if meta.file_attributes() & 0x400 != 0 {
+        // The handle is the link's own, never its target's, so this is the place of the link.
+        let place = crate::rewind::resolved_path(&file).ok().flatten().unwrap_or_else(|| name_text.into());
+        return Err(crate::Refusal::error(crate::Why::Link, &place));
+    }
+    if (directory && !meta.is_dir()) || (!directory && !meta.is_file()) {
         return Err(denied());
     }
     Ok(file)

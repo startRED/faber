@@ -14,5 +14,26 @@ Both data and work paths resolve system aliases such as `/var` before the siblin
 stays protected in every sandboxed mode; private Chat work needs no exception. Migration runs once per
 startup, holds only a few directory handles temporarily, and starts no background process or timer.
 
+## When Faber refuses to start
+
+A refused start never ends in silence. A system message box, in the language of Settings or else the system's, says that
+Faber could not open and deleted nothing, names the folder, and says what to do. **Open the folder** shows it in the file
+manager and brings the message back, because it holds the steps; **Close** ends Faber. The reasons on Windows:
+
+| Reason | What happened | What the person is told to do |
+| :--- | :--- | :--- |
+| `leftover` | A work folder nothing recorded is in the place, as after deleting only the data folder | Move that folder away, or put the old data folder back |
+| `missing` | The recorded work folder is gone | Put it back, or move `chat-workspace.json` away and start with an empty one |
+| `copied` | The folders are not the recorded ones, as after restoring a backup | Move the work folder and the record away, then copy the files back |
+| `damaged` | `chat-workspace.json` cannot be read | Put a backup of it back, or the same steps as `copied` |
+| `link` | A link stands where Faber needs a real folder | Rename the link and put the real folder there |
+
+Any other failure of the start, and every refusal on macOS and Linux, shows the data folder and the system's own words
+(`other`). Faber moves, renames and adopts nothing by itself: the record names the folder the AI may write to, so choosing
+another one is the person's step. `startup.log` in the data folder keeps one line with the reason and the name of the folder,
+never its path, and nothing is written through a link. A hidden run opens no window: it says the same on its error stream.
+Both end with exit code 1 and leave no crash record. While the message is open Faber holds neither the data folder nor its
+place as the only open Faber, so the folder can be moved and opening Faber again is a new try.
+
 This extends the existing Chat flow without a picker, setting or first-run step. The conversation
 keeps its existing screen; see [conversation.md](conversation.md).

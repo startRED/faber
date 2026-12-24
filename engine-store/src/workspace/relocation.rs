@@ -1,5 +1,5 @@
 //! Recover a private chat root using authority kept outside its writable contents.
-use faber_winproc::MemoryDirectory;
+use faber_winproc::{MemoryDirectory, Refusal, Why};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -23,6 +23,7 @@ enum Stage {
     Moved,
 }
 
+/// A place no person made: a wrong call, never a state of the folders (those are a `Refusal`, which names the folder).
 fn refused() -> io::Error {
     io::ErrorKind::PermissionDenied.into()
 }
@@ -69,18 +70,25 @@ fn relocate_staged(
     if destination.starts_with(&protected) || protected.starts_with(&destination) {
         return Err(refused());
     }
+    let damaged = || Refusal::error(Why::Damaged, &protected.join(RECORD));
+    // The folders on the disk are not the recorded ones: which one the person is told about.
+    let unlike = |source: &Option<String>, target: &Option<String>| match (source, target) {
+        (None, None) => Refusal::error(Why::Missing, &destination),
+        (Some(_), None) => Refusal::error(Why::Copied, &protected.join("chat")),
+        _ => Refusal::error(Why::Copied, &destination),
+    };
     let record = match data.file(RECORD, false) {
         Ok(file) => {
             let mut bytes = Vec::new();
             file.take(4097).read_to_end(&mut bytes)?;
             if bytes.len() > 4096 {
-                return Err(refused());
+                return Err(damaged());
             }
-            serde_json::from_slice::<Record>(&bytes).map_err(|_| refused())?
+            serde_json::from_slice::<Record>(&bytes).map_err(|_| damaged())?
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             if identity(&parent, leaf)?.is_some() {
-                return Err(refused());
+                return Err(Refusal::error(Why::Leftover, &destination));
             }
             let root = match identity(&data, "chat")? {
                 Some(root) => root,
@@ -111,12 +119,11 @@ fn relocate_staged(
         }
         Err(error) => return Err(error),
     };
-    if record.version != 1
-        || record.data_parent != data.identity()?
-        || record.workspace_parent != parent.identity()?
-        || record.workspace_leaf != leaf
-    {
-        return Err(refused());
+    if record.version != 1 {
+        return Err(damaged());
+    }
+    if record.data_parent != data.identity()? || record.workspace_parent != parent.identity()? || record.workspace_leaf != leaf {
+        return Err(unlike(&identity(&data, "chat")?, &identity(&parent, leaf)?));
     }
     stage(Stage::Recorded)?;
     match (identity(&data, "chat")?, identity(&parent, leaf)?) {
@@ -125,10 +132,14 @@ fn relocate_staged(
             stage(Stage::Moved)?;
         }
         (None, Some(target)) if target == record.root => {}
-        _ => return Err(refused()),
+        // The recorded folder is in one of the two places, and something else stands in the other.
+        (Some(source), Some(_)) if source == record.root => return Err(Refusal::error(Why::Leftover, &destination)),
+        (Some(_), Some(target)) if target == record.root => return Err(Refusal::error(Why::Leftover, &protected.join("chat"))),
+        (source, target) => return Err(unlike(&source, &target)),
     }
-    if identity(&data, "chat")?.is_some() || identity(&parent, leaf)?.as_deref() != Some(record.root.as_str()) {
-        return Err(refused());
+    let (source, target) = (identity(&data, "chat")?, identity(&parent, leaf)?);
+    if source.is_some() || target.as_deref() != Some(record.root.as_str()) {
+        return Err(unlike(&source, &target));
     }
     Ok(destination)
 }
@@ -356,5 +367,116 @@ mod tests {
         assert_eq!(std::fs::read(outside).unwrap(), b"outside record");
         assert_eq!(std::fs::read(data.join("chat/answer.txt")).unwrap(), b"saved work");
         assert!(!work.join("private").exists());
+    }
+
+    /// The reason and the place a start is refused with.
+    fn why(data: &Path, work: &Path) -> (Why, PathBuf) {
+        let error = relocate(data, work, "private").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        let refusal = Refusal::of(&error).unwrap_or_else(|| panic!("a refusal without a reason: {error}"));
+        (refusal.why, refusal.path.clone())
+    }
+
+    #[test]
+    fn a_refused_start_names_its_reason_and_place_and_the_steps_told_to_the_person_open_it_again() {
+        // The steps are the ones of ui/locales/startup-refusal.json; here "somewhere else" is `aside`.
+        let started = || {
+            let (owned, data, work) = fixture();
+            let private = relocate(&data, &work, "private").unwrap();
+            let plain = |path: &Path| PathBuf::from(path.to_str().unwrap().trim_start_matches(r"\\?\"));
+            let aside = data.with_file_name("aside");
+            std::fs::create_dir(&aside).unwrap();
+            (owned, plain(&data), plain(&work), plain(&private), plain(&aside))
+        };
+        let answer = |folder: &Path| std::fs::read(folder.join("answer.txt")).unwrap();
+
+        // The data folder was deleted: the folder left behind goes away, or the old data folder comes back.
+        let (_owned, data, work, private, aside) = started();
+        std::fs::rename(&data, aside.join("data")).unwrap();
+        assert_eq!(why(&data, &work), (Why::Leftover, private.clone()));
+        std::fs::rename(&private, aside.join("private")).unwrap();
+        relocate(&data, &work, "private").unwrap();
+        std::fs::remove_dir_all(&data).unwrap();
+        std::fs::remove_dir_all(&private).unwrap();
+        std::fs::rename(aside.join("data"), &data).unwrap();
+        std::fs::rename(aside.join("private"), &private).unwrap();
+        relocate(&data, &work, "private").unwrap();
+        assert_eq!(answer(&private), b"saved work");
+
+        // The work folder is gone: it comes back, or the record goes away and an empty one is made.
+        std::fs::rename(&private, aside.join("private")).unwrap();
+        assert_eq!(why(&data, &work), (Why::Missing, private.clone()));
+        std::fs::rename(aside.join("private"), &private).unwrap();
+        relocate(&data, &work, "private").unwrap();
+        std::fs::rename(&private, aside.join("private")).unwrap();
+        std::fs::rename(data.join(RECORD), aside.join(RECORD)).unwrap();
+        relocate(&data, &work, "private").unwrap();
+        assert_eq!(std::fs::read_dir(&private).unwrap().count(), 0);
+
+        // The folders are copies, or the record is damaged: both go away, and the files can be copied back.
+        for damaged in [false, true] {
+            let (_owned, data, work, private, aside) = started();
+            if damaged {
+                std::fs::write(data.join(RECORD), b"").unwrap();
+                assert_eq!(why(&data, &work), (Why::Damaged, data.join(RECORD)));
+            } else {
+                std::fs::rename(&private, aside.join("original")).unwrap();
+                std::fs::create_dir(&private).unwrap();
+                std::fs::write(private.join("answer.txt"), b"saved work").unwrap();
+                assert_eq!(why(&data, &work), (Why::Copied, private.clone()));
+            }
+            std::fs::rename(&private, aside.join("private")).unwrap();
+            std::fs::rename(data.join(RECORD), aside.join(RECORD)).unwrap();
+            relocate(&data, &work, "private").unwrap();
+            std::fs::copy(aside.join("private/answer.txt"), private.join("answer.txt")).unwrap();
+            relocate(&data, &work, "private").unwrap();
+            assert_eq!(answer(&private), b"saved work");
+        }
+
+        // A data folder put back from a backup is not the recorded one, whichever work folder is there.
+        let (_owned, data, work, private, aside) = started();
+        std::fs::create_dir(aside.join("data")).unwrap();
+        std::fs::copy(data.join(RECORD), aside.join("data").join(RECORD)).unwrap();
+        std::fs::rename(&data, aside.join("original")).unwrap();
+        std::fs::rename(aside.join("data"), &data).unwrap();
+        assert_eq!(why(&data, &work), (Why::Copied, private.clone()));
+        std::fs::rename(&private, aside.join("private")).unwrap();
+        assert_eq!(why(&data, &work), (Why::Missing, private.clone()));
+        std::fs::create_dir(data.join("chat")).unwrap();
+        assert_eq!(why(&data, &work), (Why::Copied, data.join("chat")));
+        std::fs::remove_dir(data.join("chat")).unwrap();
+
+        // A second folder beside the recorded one is the one to move.
+        let (_owned, data, work, private, _aside) = started();
+        std::fs::create_dir(data.join("chat")).unwrap();
+        assert_eq!(why(&data, &work), (Why::Leftover, data.join("chat")));
+        std::fs::rename(&private, work.join("kept")).unwrap();
+        std::fs::remove_dir(data.join("chat")).unwrap();
+        std::fs::rename(work.join("kept"), data.join("chat")).unwrap();
+        std::fs::create_dir(&private).unwrap();
+        assert_eq!(why(&data, &work), (Why::Leftover, private.clone()));
+        std::fs::remove_dir(&private).unwrap();
+        relocate(&data, &work, "private").unwrap();
+        assert_eq!(answer(&private), b"saved work");
+    }
+
+    #[test]
+    fn a_link_in_the_way_is_refused_by_its_own_place_wherever_it_stands() {
+        let (_owned, data, work) = fixture();
+        let plain = |path: &Path| PathBuf::from(path.to_str().unwrap().trim_start_matches(r"\\?\"));
+        let real = data.with_file_name("real");
+        std::fs::rename(&data, &real).unwrap();
+        junction::create(&real, &data).unwrap();
+        assert_eq!(why(&data, &work), (Why::Link, plain(&data)));
+        // A link above the data folder is the one named, not the data folder.
+        assert_eq!(why(&data.join("nested"), &work), (Why::Link, plain(&data)));
+        let opened = super::super::DataDirectory::open(&data).err().expect("a linked data folder opened");
+        assert_eq!(Refusal::of(&opened).map(|refusal| refusal.why), Some(Why::Link));
+        junction::delete(&data).unwrap();
+        std::fs::remove_dir(&data).unwrap();
+        std::fs::rename(&real, &data).unwrap();
+        junction::create(&data, work.join("private")).unwrap();
+        assert_eq!(why(&data, &work), (Why::Link, plain(&work.join("private"))));
+        assert_eq!(std::fs::read(data.join("chat/answer.txt")).unwrap(), b"saved work");
     }
 }
