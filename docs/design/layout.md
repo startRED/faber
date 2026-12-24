@@ -5,8 +5,8 @@ The window's widths, titlebar, sidebar, the homes and the running column. An ope
 
 ## Layout
 
-The window has a 44 px titlebar across the full width, a 264 px sidebar, a stage with a topbar and a centered reading
-column, and a running column on the right. The topbar is 52 px outside conversations. In a conversation it is 48 px,
+The window [opens whole](chat-workspace.md#the-window-itself), with a 44 px titlebar, a 264 px sidebar, a stage with a
+topbar and a centered reading column, and a running column on the right. The topbar is 52 px outside conversations. In a conversation it is 48 px,
 or 40 px at window heights of 540 px and below. The window can be as narrow as 720 px,
 so the layout changes with its width:
 
@@ -26,7 +26,7 @@ inside its own area.
 
 ### Arranging the shell
 
-The numbers above are the usual widths. The person can change them, and the shell keeps what they choose (R211).
+These are the usual widths; the shell keeps the ones the person chooses (R211).
 
 - **Edges.** The sidebar's right edge and the running column's left edge are separators (`role="separator"`, focusable).
   A drag moves them between 200 and 420 px (sidebar, 264 by default) and from 300 px to as wide as the window lets it (column: a docked one leaves the stage 440 px; one over the stage, the work area). While the column is docked beside the stage, the sidebar
@@ -45,7 +45,7 @@ The numbers above are the usual widths. The person can change them, and the shel
   takes the window's whole width in one step, the column closes the way it does from its own button. With the sidebar away (focus mode, or folded by a wide view) it can **peek**: a pointer resting 100 ms on the window's left edge, or on the button that leaves focus mode, floats the sidebar over the stage as a layer (the stage keeps its width); it goes 300 ms after the pointer and the focus leave, or on Esc. Its edge still resizes it.
   Ctrl+B again, the sidebar toggle beside the lockup,
   the run button, Ctrl+. or anything that opens the column brings them back; a column that was open comes back open. Focus mode is
-  not stored: a window always opens with its sidebar. With reduced motion or none, all of it is instant. The toggle and shortcut share the same behavior. At narrow widths they open or close the sidebar overlay.
+  not stored: a window always opens with its sidebar. With reduced motion or none, all of it is instant. At narrow widths toggle and shortcut open or close the sidebar overlay.
 - **A file over the window.** Anywhere in the window, a dragged file covers it with a calm veil (78% of the stage colour, a dashed
   accent line 12 px inside the edge) and a pill, "Drop to attach". It fades in and out, takes no click, and shows only where a
   composer is on screen and not behind a modal layer. Letting go hands the files to the composer's own drop, so the box's add path is
