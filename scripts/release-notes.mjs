@@ -24,12 +24,15 @@ export function entries(source) {
   return [...source.matchAll(ENTRY)].map(([, , id, kind, , text]) => ({ id: Number(id), kind, text: text.replace(/\\(['"\\])/g, '$1') }));
 }
 
+/** GitHub reads a bare @word as a person: it links the account and lists it as a contributor of the release. Code is left alone. */
+const unnamed = (text) => text.replace(/(^|[^\w`])(@[\w-]+)/g, '$1`$2`');
+
 /** The markdown body for the entries of `source` newer than the newest one in `previous` (source of an older en.ts). */
 export function body(source, previous = '') {
   const seen = entries(previous).reduce((top, e) => Math.max(top, e.id), 0);
   const fresh = entries(source).filter((e) => e.id > seen);
   const parts = KINDS.flatMap(([kind, title]) => {
-    const lines = fresh.filter((e) => e.kind === kind).map((e) => `- ${e.text}`);
+    const lines = fresh.filter((e) => e.kind === kind).map((e) => `- ${unnamed(e.text)}`);
     return lines.length ? [`### ${title}\n\n${lines.join('\n')}`] : [];
   });
   return parts.length ? `${parts.join('\n\n')}\n` : 'Small fixes and improvements.\n';

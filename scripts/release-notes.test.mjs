@@ -30,6 +30,14 @@ test('nothing new prints a plain sentence, never an empty body', () => {
   assert.equal(body('', ''), 'Small fixes and improvements.\n');
 });
 
+test('a word typed with @ never names a stranger on GitHub', () => {
+  const text = 'Chat loads only pinned or @named ones (@like-this), never me@example.com or `@code`.';
+  assert.equal(body(`  'notes.5.new': '${text}',\n`),
+    '### New\n\n- Chat loads only pinned or `@named` ones (`@like-this`), never me@example.com or `@code`.\n');
+  const real = readFileSync(new URL('../ui/locales/en.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(body(real), /(^|[^\w`])@\w/m);
+});
+
 test('the real English file has entries the script can read', () => {
   const real = readFileSync(new URL('../ui/locales/en.ts', import.meta.url), 'utf8');
   const found = (real.match(/^\s*['"]notes\.\d+\.(new|better|fixed)['"]:/gm) ?? []).length;
