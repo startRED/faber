@@ -42,6 +42,8 @@ sysinfo = { version = "0.39.6", default-features = false, features = ["system"] 
 win32job = "2"
 winreg = "0.56"
 faber-winproc = { path = "../winproc" }
+# A data folder that is a link; standard Rust cannot create junctions on stable.
+junction = "2"
 winsafe = { version = "0.0.29", features = ["kernel", "user"] }
 
 [dev-dependencies]

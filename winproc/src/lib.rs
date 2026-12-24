@@ -73,6 +73,8 @@ mod memory;
 #[cfg(windows)]
 pub use memory::MemoryDirectory;
 pub mod front;
+mod refusal;
+pub use refusal::{Refusal, Why};
 pub mod process_tree;
 
 #[cfg(windows)]

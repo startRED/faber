@@ -35,6 +35,8 @@ pub mod settings;
 pub mod setup;
 pub mod shell;
 mod show_view;
+#[cfg(windows)]
+pub mod startup_refusal;
 pub mod streaming;
 #[cfg(windows)]
 pub mod terminal;
@@ -105,6 +107,8 @@ pub fn all() -> Vec<Scenario> {
     let all = all.chain(containment::scenarios());
     #[cfg(windows)]
     let all = all.chain(control_walk::scenarios());
+    #[cfg(windows)]
+    let all = all.chain(startup_refusal::scenarios());
     #[cfg(windows)]
     let all = all.chain(project_drivers::scenarios());
     all.collect()

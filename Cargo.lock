@@ -1312,6 +1312,7 @@ dependencies = [
  "ctrlc",
  "faber-engine",
  "faber-winproc",
+ "junction",
  "png",
  "serde",
  "serde_json",
