@@ -1,13 +1,15 @@
 use crate::support;
 
+use faber_engine::account::AccountStatus;
 use faber_engine::budget::{Billing, Reach};
 use faber_engine::cli::Cli;
 use faber_engine::codex::read_codex_limits;
 use faber_engine::events::EngineEvent;
 use faber_engine::ledger::Ledger;
-use faber_engine::model::{Area, Message, Role, Status, Vendor};
+use faber_engine::model::{Area, Conversation, Image, Message, Permissions, Role, Settings, Status, Vendor};
 use faber_engine::proc::Spawner;
 use faber_engine::router::Choice;
+use faber_engine::signals::{Signals, antigravity_plan};
 use faber_engine::{AppEvent, Engine, EngineOptions, SendRequest};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -274,4 +276,217 @@ fn a_rejection_with_an_unknown_scope_blocks_the_vendor() {
     assert_eq!(s.reach, Some(faber_engine::budget::Reach::Out(Some(1791627000.0))));
     let family = faber_engine::signals::claude_signals(&json!({"rate_limit_info":{"status":"rejected","rateLimitType":"seven_day_opus"}}));
     assert_eq!(family.reach, None);
+}
+
+/// The CLIs an engine started, by name.
+type Bins = Arc<std::sync::Mutex<Vec<String>>>;
+type Pipes = Arc<std::sync::Mutex<Vec<support::Pipe>>>;
+
+/// An engine with these AIs connected on known subscriptions, and `out` of them out of quota for two hours.
+fn connected(dir: &support::DataFolder, vendors: &[Vendor], out: &[Vendor]) -> (Engine, Bins, Pipes) {
+    let (inner, made) = support::pipes();
+    let bins = Bins::default();
+    let seen = bins.clone();
+    let (engine, _rx) = start(
+        dir,
+        Vendor::Claude,
+        Arc::new(move |bin, args, cwd| {
+            seen.lock().unwrap().push(bin.to_string());
+            inner(bin, args, cwd)
+        }),
+    );
+    engine.replace_clis(vendors.iter().map(|v| (*v, Cli { command: v.name().into(), prefix: vec![] })).collect());
+    engine.set_codex_models(vec!["gpt-6.1-sol".into(), "gpt-6-luna".into()], Some("gpt-6.1-sol".into()));
+    for vendor in vendors {
+        if *vendor == Vendor::Gemini {
+            engine.note_antigravity_account(
+                AccountStatus::SignedIn,
+                Some(antigravity_plan(&json!({"_meta":{"antigravity":{"tier":{"name":"Google AI Pro","id":"g1-pro-tier"}}}}))),
+            );
+        } else {
+            let plan = Signals { billing: Some(Billing::Subscription), paid_fallback: Some(false), ..Signals::default() };
+            engine.note_account_events(*vendor, vec![EngineEvent::Signals(plan)]);
+        }
+    }
+    for vendor in out {
+        if *vendor == Vendor::Gemini {
+            engine.note_antigravity_out(Some(WHEN + 7200.0));
+        } else {
+            engine
+                .note_account_events(*vendor, vec![EngineEvent::Quota { window: "five_hour".into(), used: 1.0, resets_at: WHEN + 7200.0 }]);
+        }
+    }
+    (engine, bins, made)
+}
+
+fn last(engine: &Engine, id: &str) -> Message {
+    engine.open(id).unwrap().messages.last().unwrap().clone()
+}
+
+async fn until_out(engine: &Engine, id: &str) -> Message {
+    support::until("the reply never said its AI is out", || last(engine, id).error.as_deref() == Some("error.quotaOut")).await;
+    last(engine, id)
+}
+
+fn picture() -> Vec<Image> {
+    vec![Image { media_type: "image/png".into(), base64: "aW1hZ2U=".into() }]
+}
+
+/// A saved Chat conversation Claude answered last.
+fn saved_chat(dir: &support::DataFolder, early: Message) -> String {
+    dir.initialize_chat();
+    let mut saved: Conversation = serde_json::from_str(include_str!("../../tests/fixtures/conversation-export.json")).unwrap();
+    saved.working_folder = None;
+    let mut newest = Message::new("newest".into(), Role::Assistant, "The newest decision.".into(), 2);
+    newest.status = Some(Status::Done);
+    newest.vendor = Some(Vendor::Claude);
+    newest.model = Some("claude-sonnet-5-6".into());
+    newest.effort = Some("medium".into());
+    newest.reason = Some("reason.route.chat.medium".into());
+    saved.messages = vec![early, newest].into();
+    faber_engine::store::Store::new(dir.path()).save_checked(&saved).unwrap();
+    saved.id
+}
+
+/// The parts of the message that reached Antigravity: its own session answers whatever it is asked until then.
+async fn antigravity_was_told(pipes: &Pipes) -> serde_json::Value {
+    let mut agy = support::next_pipe(pipes).await;
+    for answered in 0..20 {
+        support::until("Antigravity was never asked", || agy.lines.lock().unwrap().len() > answered).await;
+        let request = agy.lines.lock().unwrap()[answered].clone();
+        if request["method"] == "session/prompt" {
+            return request["params"]["prompt"].clone();
+        }
+        let result = if request["method"] == "session/new" { json!({"sessionId":"moved"}) } else { json!({"protocolVersion":1}) };
+        agy.say(json!({"jsonrpc":"2.0","id":request["id"],"result":result})).await;
+    }
+    panic!("the message never reached Antigravity");
+}
+
+fn has_the_picture(told: &serde_json::Value) -> bool {
+    told.as_array().unwrap().iter().any(|part| part["type"] == "image" && part["data"] == "aW1hZ2U=")
+}
+
+#[tokio::test]
+async fn an_ai_out_of_quota_hands_the_turn_to_any_other_ai_with_room() {
+    use Vendor::{Claude, Codex, Gemini};
+    for (vendors, out, to) in [
+        (&[Claude, Codex][..], &[Claude][..], Codex),
+        (&[Claude, Gemini], &[Claude], Gemini),
+        (&[Codex, Gemini], &[Codex], Gemini),
+        (&[Codex, Gemini], &[Gemini], Codex),
+        (&[Claude, Gemini], &[Gemini], Claude),
+        (&[Claude, Codex, Gemini], &[Claude, Codex], Gemini),
+        (&[Claude, Codex, Gemini], &[Codex, Claude], Gemini),
+        (&[Claude, Codex, Gemini], &[Gemini, Claude], Codex),
+    ] {
+        let dir = support::DataFolder::new();
+        let (engine, bins, _pipes) = connected(&dir, vendors, out);
+        let mut request = ask(out[0].name());
+        request.choice.model = None;
+        let id = engine.send(request).unwrap();
+        let blocked = until_out(&engine, &id).await;
+        engine.move_turn(&id, &blocked.id).unwrap();
+        let moved = last(&engine, &id);
+        assert_eq!(moved.vendor, Some(to), "{vendors:?} with {out:?} out: {:?}", moved.reason);
+        assert_eq!((moved.moved_from, moved.reason.as_deref()), (Some(out[0]), Some("reason.moved.full")));
+        support::until("the other AI was never started", || bins.lock().unwrap().iter().any(|b| b == to.name())).await;
+        assert!(bins.lock().unwrap().iter().all(|b| b == to.name()), "{:?}", bins.lock().unwrap());
+        engine.shutdown();
+    }
+}
+
+/// The picture is half of "fix this": the AI that takes over gets it, whether Auto moved the turn or the person did.
+#[tokio::test]
+async fn the_picture_sent_with_a_message_moves_with_it() {
+    for by_hand in [false, true] {
+        let dir = support::DataFolder::new();
+        let early = Message::new("early".into(), Role::User, "Hello".into(), 1);
+        let id = saved_chat(&dir, early);
+        let (engine, _bins, pipes) = connected(&dir, &[Vendor::Claude, Vendor::Gemini], &[Vendor::Claude]);
+        let choice = if by_hand { "claude" } else { "auto" };
+        engine.send(SendRequest { conversation_id: Some(id.clone()), images: picture(), ..ask(choice) }).unwrap();
+        if by_hand {
+            let blocked = until_out(&engine, &id).await;
+            engine.move_turn(&id, &blocked.id).unwrap();
+        }
+        support::until("the turn never moved", || last(&engine, &id).reason.as_deref() == Some("reason.moved.full")).await;
+        let told = antigravity_was_told(&pipes).await;
+        assert!(has_the_picture(&told), "by hand: {by_hand}: {told}");
+        engine.shutdown();
+    }
+}
+
+#[tokio::test]
+async fn a_long_conversation_with_no_ai_to_summarise_it_moves_with_its_newest_messages() {
+    let dir = support::DataFolder::new();
+    let mut early = Message::new("early".into(), Role::User, format!("The first wish. {}", "x".repeat(30_000)), 1);
+    early.images = Some(picture());
+    let id = saved_chat(&dir, early);
+    let (engine, _bins, pipes) = connected(&dir, &[Vendor::Claude, Vendor::Gemini], &[Vendor::Claude]);
+    engine.send(SendRequest { conversation_id: Some(id.clone()), images: picture(), ..ask("claude") }).unwrap();
+    let blocked = until_out(&engine, &id).await;
+    engine.move_turn(&id, &blocked.id).unwrap();
+    let moved = last(&engine, &id);
+    assert_eq!((moved.vendor, moved.reason.as_deref()), (Some(Vendor::Gemini), Some("reason.moved.recent")), "{:?}", moved.error);
+    let told = antigravity_was_told(&pipes).await;
+    assert!(has_the_picture(&told), "the message's own picture was dropped");
+    let prompt = told[0]["text"].as_str().unwrap();
+    assert!(prompt.contains("The first wish.") && prompt.contains("The newest decision.") && prompt.contains(SKY), "{}", prompt.len());
+    assert!(prompt.contains("[1 image(s) sent here are not included]"), "an earlier picture is at least mentioned");
+    assert!(prompt.chars().count() < 30_000, "bounded: {}", prompt.chars().count());
+    engine.shutdown();
+}
+
+/// Antigravity lacks some access levels and does not start over files it would run by itself, and only Claude starts over a
+/// skills folder deeper than Faber can look: room there is no way out.
+#[tokio::test]
+async fn work_waits_when_the_only_ai_with_room_cannot_run_it() {
+    let deep = ".agents/skills/foreign/1/2/3/4/5/6/7/8/notes.md";
+    for (other, level, file) in [
+        (Vendor::Gemini, Permissions::Auto, None),
+        (Vendor::Gemini, Permissions::FullAccess, Some(".agents/hooks.json")),
+        (Vendor::Gemini, Permissions::FullAccess, Some(deep)),
+        (Vendor::Codex, Permissions::FullAccess, Some(deep)),
+    ] {
+        let (dir, folder) = (support::DataFolder::new(), support::work_folder());
+        if let Some(file) = file.map(|file| folder.path().join(file)) {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "{}").unwrap();
+        }
+        let (engine, bins, _pipes) = connected(&dir, &[Vendor::Claude, other], &[Vendor::Claude]);
+        let project = engine.add_project(&folder.path().to_string_lossy()).unwrap();
+        let id = engine.send(SendRequest { area: Area::Project, project_id: Some(project.id), ..ask("claude") }).unwrap();
+        let blocked = until_out(&engine, &id).await;
+        engine.set_access(&id, level).unwrap();
+        engine.move_turn(&id, &blocked.id).unwrap();
+        let waiting = last(&engine, &id);
+        assert_eq!(
+            (waiting.reason.as_deref(), waiting.wait_until),
+            (Some("reason.waiting"), Some(WHEN + 7200.0)),
+            "{other:?} {file:?} {:?}",
+            waiting.error
+        );
+        assert!(bins.lock().unwrap().is_empty(), "{:?}", bins.lock().unwrap());
+        engine.interrupt(&id);
+        // Keep going waits for the reset too, instead of failing over and over on an AI that refuses the work.
+        engine.keep_going(&id, true).unwrap();
+        let kept = engine.open(&id).unwrap().keep_going.unwrap();
+        assert!(kept.wait_until.is_some() && kept.waiting.is_none(), "{other:?} {file:?} {kept:?}");
+        engine.shutdown();
+    }
+}
+
+/// The conversation's own level decides, not the default one: at Ask it moves even where new conversations start in Auto.
+#[tokio::test]
+async fn the_move_follows_the_conversations_own_access() {
+    let dir = support::DataFolder::new();
+    let (engine, _bins, _pipes) = connected(&dir, &[Vendor::Claude, Vendor::Gemini], &[Vendor::Claude]);
+    engine.save_settings(Settings { permissions: Some(Permissions::Auto), ..Settings::default() }).unwrap();
+    let id = engine.send(ask("claude")).unwrap();
+    let blocked = until_out(&engine, &id).await;
+    engine.set_access(&id, Permissions::Ask).unwrap();
+    engine.move_turn(&id, &blocked.id).unwrap();
+    assert_eq!(last(&engine, &id).vendor, Some(Vendor::Gemini));
+    engine.shutdown();
 }

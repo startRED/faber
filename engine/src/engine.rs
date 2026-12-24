@@ -474,10 +474,6 @@ fn with_history_intro(history: &[crate::messages::Shared], text: &str, place: &d
         .map(|m| {
             let mut line = crate::handover::transcript(std::slice::from_ref(m));
             line += &attachment_notes(std::slice::from_ref(m), place);
-            match m.images.as_ref().map_or(0, |i| i.len()) {
-                0 => {}
-                n => line += &format!("\n[{n} image(s) sent here are not included]"),
-            }
             line
         })
         .collect::<Vec<_>>()
@@ -485,8 +481,14 @@ fn with_history_intro(history: &[crate::messages::Shared], text: &str, place: &d
     format!("{intro}\n\n{lines}\n\nNow the user says:\n{text}")
 }
 
+/// What came with these messages and is not in their text: where each file is, and how many images are left out.
 pub(super) fn attachment_notes(history: &[crate::messages::Shared], place: &dyn Fn(&str) -> String) -> String {
-    history.iter().flat_map(|m| m.attachments.iter().flatten()).map(|file| format!("\n[attached file: {}]", place(file))).collect()
+    let files: String =
+        history.iter().flat_map(|m| m.attachments.iter().flatten()).map(|file| format!("\n[attached file: {}]", place(file))).collect();
+    match history.iter().flat_map(|m| m.images.iter().flatten()).count() {
+        0 => files,
+        n => format!("{files}\n[{n} image(s) sent here are not included]"),
+    }
 }
 
 /// Where a stored attachment can be opened: the working folder's own `attachments` in Chat, the data folder's in Projects.

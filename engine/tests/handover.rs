@@ -61,6 +61,20 @@ fn short_history_goes_whole_and_long_history_keeps_the_first_and_last_turns() {
 }
 
 #[test]
+fn the_newest_messages_stay_within_the_limit_and_keep_how_it_began() {
+    let huge = "é".repeat(200_000);
+    for first in ["First requirement", &huge] {
+        let history: faber_engine::messages::Messages =
+            vec![message(Role::User, first), message(Role::Assistant, &huge), message(Role::User, "Last turn")].into();
+        let recent = handover::recent(&history);
+        assert!(recent.starts_with("User: ") && recent.ends_with("User: Last turn"));
+        assert_eq!(recent.chars().count(), handover::FULL_LIMIT);
+        assert_eq!(recent.contains("First requirement"), first.len() < 100);
+        assert!(recent.contains("left out"), "the AI knows something is missing");
+    }
+}
+
+#[test]
 fn a_partial_answer_keeps_tool_effects_and_explicitly_continues_instead_of_repeating_them() {
     let mut reply = message(Role::Assistant, "Half the answer");
     reply.tools = Some(vec![ToolUse {

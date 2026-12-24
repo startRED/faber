@@ -671,12 +671,14 @@ impl Core {
         }
         // An unresolved Auto route may still choose any account.
         let candidates = selected.map_or_else(|| self.vendors(), |pick| vec![pick.vendor]);
-        if candidates.into_iter().any(|vendor| self.room(vendor, None) == Err("reason.keepGoing.account")) {
+        if candidates.into_iter().any(|v| self.room(v, None) == Err("reason.keepGoing.account") && self.may_run(conv, v)) {
             return Err("reason.keepGoing.account");
         }
         let mut why = None;
         for vendor in self.vendors() {
             match self.room(vendor, None) {
+                // Room on an AI this conversation cannot run on is no room.
+                Ok(()) if !self.may_run(conv, vendor) => {}
                 Ok(()) => return Ok(()),
                 Err(w) => {
                     if why.is_none() || w == "reason.keepGoing.quota" {
@@ -726,9 +728,10 @@ impl Core {
     /// When the first AI that is only out of quota (not billed per use) has it again: the ledger's recovery, or else the
     /// reset of the window that is full (a turn cut at the limit leaves the recovery unknown while the window still says
     /// it), if that is within a week and a day.
-    fn room_back_at(&self) -> Option<f64> {
+    fn room_back_at(&self, conv: &str) -> Option<f64> {
         let now = self.secs();
-        let vendors: Vec<Vendor> = self.vendors().into_iter().filter(|v| self.room(*v, None) == Err("reason.keepGoing.quota")).collect();
+        let vendors: Vec<Vendor> =
+            self.vendors().into_iter().filter(|v| self.room(*v, None) == Err("reason.keepGoing.quota") && self.may_run(conv, *v)).collect();
         let at = crate::route::candidates(&vendors, &self.codex_models)
             .iter()
             .filter_map(|p| {
@@ -776,7 +779,7 @@ impl Core {
         if self.room_next(conv).is_ok() {
             return self.fail_wait(conv, reply_id, "error.quotaOut");
         }
-        let at = self.room_back_at().unwrap_or_else(|| self.secs() + RETRY_SECS * self.keep_pace);
+        let at = self.room_back_at(conv).unwrap_or_else(|| self.secs() + RETRY_SECS * self.keep_pace);
         // Never sooner than half a minute, so a reset the ledger has not caught up with yet is not asked about in a loop.
         let at = at.max(self.secs() + 30.0 * self.keep_pace);
         let Some(kg) = self.convs.get_mut(conv).and_then(|c| c.keep_going.as_mut()) else { return };

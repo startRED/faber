@@ -100,7 +100,7 @@ export const vendorName = (vendor: Vendor) => vendor === 'gemini' ? t('setup.ant
 
 export function autoDecision(reply: Message | undefined) {
   if (!reply?.vendor || !reply.reason) return undefined;
-  const moved = reply.reason === 'reason.moved.full' || reply.reason === 'reason.moved.summary';
+  const moved = /^reason\.moved\.(?:full|summary|recent)$/.test(reply.reason);
   if (!moved && !/^reason\.(?:auto[A-Z]|route\.)/.test(reply.reason)) return undefined;
   const route = moved ? undefined : reply.acts?.findLast((act) => act.kind === 'route');
   const params = route?.params;

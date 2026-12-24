@@ -72,6 +72,12 @@ import { agentResult, agentState, agentWord, agentSteps, commandOf, changeOf, fi
 import { keepParts, timeline, type Item, type Part } from './timeline.ts';
 import { Team } from './Team.tsx';
 
+/** A move whose first AI is not known, or is the one that answered, names only where it went on. */
+const MOVED_SAME: Record<string, string> = {
+  'reason.moved.full': 'reason.moved.same.full',
+  'reason.moved.summary': 'reason.moved.same.summary',
+  'reason.moved.recent': 'reason.moved.same.recent',
+};
 /** The line for Faber's own message: reports merged into one turn read in the plural. */
 const wakeKey = (wake: { why: string; ids?: string[] }) => wake.why === 'wake.childDone' && wake.ids?.length ? 'wake.childrenDone' : wake.why;
 // A file the answer created in the chat workspace can be shown and saved.
@@ -865,9 +871,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
   const reason = () => {
     const message = m();
     if (!message.reason) return '';
-    const moved = message.reason === 'reason.moved.full' || message.reason === 'reason.moved.summary';
-    const key = moved && (!message.movedFrom || message.movedFrom === message.vendor)
-      ? (message.reason === 'reason.moved.full' ? 'reason.moved.same.full' : 'reason.moved.same.summary') : message.reason;
+    const key = (!message.movedFrom || message.movedFrom === message.vendor) && MOVED_SAME[message.reason] || message.reason;
     const from = message.movedFrom ? vendorName(message.movedFrom) : '';
     return fromEngine(key, {
       when: message.waitUntil ? untilReset(message.waitUntil) : t('quota.unknown'),

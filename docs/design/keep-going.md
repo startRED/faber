@@ -14,13 +14,13 @@ is not drawn. A reply after which it stopped by itself ends with one calm line t
 When every AI it may use is near its limit, spent faster than its daily line, out, or billed per use (R216), one
 amber line sits right above the composer, at its width, with the loop icon: before it turns on, the menu row (or the palette) shows it with
 "Keep going anyway" and "Not now" (turning it off never asks); while it is on, the same line stays without buttons and
-says until when it waits once every AI is out. When recent outside use holds it, the same line and running row say it is waiting for the account. The sidebar and the running column say "Waiting for quota until …".
+says how long it waits once every AI is out. An AI counts only where this conversation can go on with it: Antigravity does at Ask for everything and Full access, never where publishing asks first (`mayGoTo`; the engine's `may_run` also leaves it out of a folder with files of its own nobody let in, and every AI but Claude out of a project whose `.agents/skills` Faber cannot look all through). When recent outside use holds it, the same line and running row say it is waiting for the account. The sidebar and the running column say "Waiting for quota, time left: …": the time is always how long is left, never a clock time.
 It wraps at 720 px and does not move.
 Coming back to it (R224): its row in the running column has, under the title, one quiet line in the data face with
 the turns of work done and how long it has run, and under that the last line the agent wrote on one line with an
 ellipsis (its full text is the tooltip); the verb beside the AI's name says the wait it is in ("resting after an
 error", "waiting for an update to finish", "waiting for its command to finish" while a background command of its own
-runs and it has nothing else to do), and "Waiting for quota until …" for a quota wait. A lead waiting for the
+runs and it has nothing else to do), and "Waiting for quota, time left: …" for a quota wait. A lead waiting for the
 conversations it started shows that wait, never a rest that is over. Faber checks which reports already arrived before
 saving an explicit child wait, including reports combined into one message. If every named child has reported, the lead
 continues with those reports. On startup, current conversation-list rows identify candidates for resuming work and
@@ -29,7 +29,7 @@ work that can still wake its lead. This keeps a finished member in its team whil
 finished histories just to classify them. New and changed files are scanned, and recovery still checks the conversation
 before sending work. After half an hour on its
 own, the newest reply starts, right under the model's name, with one quiet line and the loop icon, in the same style
-as the stop line: "While you were away (3 h): 14 turns of work, 1 switch to the other AI, 2 questions answered for you."
+as the stop line: "While you were away (3 h): 14 turns of work, 1 switch to another AI, 2 questions answered for you."
 (a part that did not happen is left out). The questions Faber answered (the agent's own and its closing box's) are one
 quiet card under it on the soft fill: "Faber answered 2 questions for you" with the loop icon, then a row each,
 the question cut to one line in the second ink, the answer chosen in the full ink, and a ghost "Change" button. "Change"
@@ -105,3 +105,13 @@ A closing box that stops short of the job with nothing only the person can give 
 left, or blocked over work it can still do, such as "make the labels larger") is not a question for them either: the next reply starts with Faber's quiet line "Faber asked it to finish the job
 instead of stopping halfway", and the box's buttons stay unanswered on the reply before it. An agent that asks the same
 again without changing anything meant it, and the person gets the question.
+
+## Out of quota
+
+With or without Keep going, a turn whose AI is out of quota tries another model of the same AI, then every other connected
+AI in turn, Antigravity too, and waits only when none that can run the conversation has room (`Core::recover`, `may_run`;
+`engine/tests/quota.rs`). An AI picked by hand moves only on "Move to another subscription", or by itself with Keep going
+on. It never moves to an AI billed per use. The conversation carries its earlier messages, or their summary when they are long
+(`engine-core/src/handover.rs`); with no AI free to write one (Antigravity writes none), its first message and its newest ones,
+and the answer's tooltip says so (`reason.moved.recent`). The message's pictures go with it; pictures of earlier messages do not, and the AI is
+told how many are missing.

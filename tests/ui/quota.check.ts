@@ -1,9 +1,11 @@
-import { createComponent } from 'solid-js';
+import { createComponent, type JSX } from 'solid-js';
 import { render } from 'solid-js/web';
-import { api, type Message, type VendorUsage } from '../../ui/api.ts';
+import { api, type Message, type RunningItem, type Summary, type VendorUsage } from '../../ui/api.ts';
 import { percent, t, useLanguage, type Lang } from '../../ui/i18n.ts';
+import { QuotaCard } from '../../ui/QuotaCard.tsx';
+import { Running } from '../../ui/Running.tsx';
 import { Settings } from '../../ui/Settings.tsx';
-import { Sidebar, windowName } from '../../ui/Sidebar.tsx';
+import { Sidebar, untilReset, windowName } from '../../ui/Sidebar.tsx';
 import { ageOf, floorOnly, freshness, lineReading, seedQuotas, weeklyAvailable } from '../../ui/sidebar.ts';
 import { Thread } from '../../ui/Thread.tsx';
 import { check, deepEqual, equal, ok } from './check.ts';
@@ -278,7 +280,7 @@ check('quota: handoff names both AIs and the exhausted model, while same-AI and 
   try {
     for (const language of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
       useLanguage(language);
-      for (const detail of ['full', 'summary'] as const) {
+      for (const detail of ['full', 'summary', 'recent'] as const) {
         for (const source of ['claude', 'codex', undefined] as const) {
           for (const model of ['claude-sonnet-4-6', undefined]) {
             const message: Message = { id: 'move', role: 'assistant', text: 'Answer', at: 1, status: 'done',
@@ -291,8 +293,8 @@ check('quota: handoff names both AIs and the exhausted model, while same-AI and 
               await tick();
               const title = host.querySelector<HTMLElement>('.ai .model')!.title;
               const expected = source === 'claude'
-                ? t(detail === 'full' ? 'reason.moved.full' : 'reason.moved.summary', { from: model ? 'Claude (Sonnet 4.6)' : 'Claude', to: 'Codex' })
-                : t(detail === 'full' ? 'reason.moved.same.full' : 'reason.moved.same.summary', { to: 'Codex' });
+                ? t(`reason.moved.${detail}`, { from: model ? 'Claude (Sonnet 4.6)' : 'Claude', to: 'Codex' })
+                : t(`reason.moved.same.${detail}`, { to: 'Codex' });
               ok(title.includes(expected), language + ': ' + title + ' expected ' + expected);
               ok(!host.textContent!.includes('out of quota'), host.textContent!);
               ok(host.scrollWidth <= host.clientWidth + 1, 'handoff fits a 720px window');
@@ -302,6 +304,46 @@ check('quota: handoff names both AIs and the exhausted model, while same-AI and 
       }
     }
   } finally { document.documentElement.style.width = previousWidth; }
+});
+
+// "Until 5 h" reads as five o'clock: the time is how long is left, beside a word that says so.
+check('quota: a wait says how much time is left, never a clock time, in every language', () => {
+  const previousWidth = document.documentElement.style.width;
+  document.documentElement.style.width = '720px';
+  const noop = () => {};
+  try {
+    for (const language of ['en', 'pt-BR', 'es', 'fr', 'de'] as const) {
+      useLanguage(language);
+      for (const [waitUntil, name] of [[Date.now() / 1000 + 5 * 3600 - 60, 'five hours'], [Date.now() / 1000 - 1, 'now']] as const) {
+        const when = untilReset(waitUntil);
+        const reply: Message = { id: 'r', role: 'assistant', at: 1, text: '', status: 'error', vendor: 'claude', model: 'claude-sonnet-5-5', reason: 'reason.waiting', error: 'error.quotaWait', waitUntil };
+        const item: RunningItem = { conversationId: 'c', turnId: 'r', title: 'Site', area: 'chat', state: 'working', since: 0, permissions: [], waitUntil };
+        const row = { id: 'c', title: 'Site', area: 'chat', updatedAt: 1 } as Summary;
+        const views: [string, string, () => JSX.Element][] = [
+          ['card', '.quota-card p', () => createComponent(QuotaCard, { id: 'c', m: reply, usage: [] })],
+          ['running', '.runcol', () => createComponent(Running, { items: [item], projects: [], modal: false, onOpen: noop, onClose: noop, ref: noop })],
+          ['sidebar', '.waiting-label', () => createComponent(Sidebar, {
+            conversations: [row], projects: [], vendors: ['claude'], version: 'test', place: { area: 'chat' }, running: [item], quotas: {}, usage: [], now: Date.now(),
+            onNew: noop, onArea: noop, onProject: noop, onNewIn: noop, onAddProject: noop, onOpen: noop, onRemove: noop, onSettings: noop,
+          })],
+        ];
+        for (const [place, at, view] of views) {
+          const host = document.createElement('div');
+          document.body.append(host);
+          const dispose = render(view, host);
+          try {
+            const words = host.querySelector(at)?.textContent ?? '';
+            ok(words.includes(when), `${language} ${place}, ${name}: "${words}" says ${when}`);
+            ok(!/(?:until|até|hasta|jusqu’à|bis) (?:5|now|agora|ahora|maintenant|jetzt)/i.test(words), `${language} ${place}: "${words}" reads as a clock time`);
+            ok(host.scrollWidth <= host.clientWidth + 1, `${language} ${place} fits a 720px window`);
+          } finally { dispose(); host.remove(); }
+        }
+      }
+      for (const key of ['reason.waiting', 'run.waiting', 'error.quotaWait'] as const) {
+        ok(!/(?:until|até|hasta|jusqu’à|bis|returns|volta|vuelve|revient|kehrt) \{when\}/.test(t(key)), `${language} ${key}: "${t(key)}"`);
+      }
+    }
+  } finally { useLanguage('en'); document.documentElement.style.width = previousWidth; }
 });
 
 check('quota: the French window label starts with a capital', () => {

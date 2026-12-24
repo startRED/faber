@@ -95,7 +95,7 @@ import { ProjectGoals } from './ProjectGoals.tsx';
 import { ProjectMemory } from './ProjectMemory.tsx';
 import { WhatsNew } from './WhatsNew.tsx';
 import { mac, WindowControls } from './WindowControls.tsx';
-import { keepGoingWarning } from './keep-going.ts';
+import { keepGoingWarning, mayGoTo } from './keep-going.ts';
 import { KeepGoingNote } from './KeepGoingNote.tsx';
 
 // Small per-window conveniences; storage can be missing, and the app works without it.
@@ -1990,7 +1990,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   const keepGoingWarn = createMemo(() => {
     const c = current();
     if (keepGoing() === undefined || !c) return undefined;
-    return keepGoingWarning(state().usage ?? [], items().find((r) => r.conversationId === c.id));
+    const usage = mayGoTo(state().usage ?? [], c.access?.level ?? defaultMode(), state().projects.find((p) => p.id === c.projectId)?.limits?.requirePublishApproval);
+    return keepGoingWarning(usage, items().find((r) => r.conversationId === c.id));
   });
   const [askKeepGoing, setAskKeepGoing] = createSignal(false);
   createEffect(on(() => current()?.id, () => setAskKeepGoing(false)));

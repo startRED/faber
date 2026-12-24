@@ -24,6 +24,15 @@ pub(super) struct Transfer {
     pub confidence: f64,
 }
 
+/// How the earlier messages reach the AI that takes over.
+#[derive(Clone, Copy)]
+enum Carried {
+    Full,
+    Summary,
+    /// Too long to go whole, with no AI free to summarise: only the newest.
+    Recent,
+}
+
 pub(super) fn with_attachments(text: &str, area: Area, shown: &[String]) -> String {
     if shown.is_empty() {
         return text.into();
@@ -245,7 +254,9 @@ impl Core {
             // A turn nobody picked by hand (Auto, or one Faber sends by itself) never stops on an AI it may not spend on
             // while another one has room: it moves there, as it would when out of quota.
             Err(e)
-                if !by_hand && matches!(e.as_str(), "error.billedPerUse" | "error.billingUnknown") && self.other_has_room(pick.vendor) =>
+                if !by_hand
+                    && matches!(e.as_str(), "error.billedPerUse" | "error.billingUnknown")
+                    && self.other_has_room(id, pick.vendor) =>
             {
                 self.recover(id, false)
             }
@@ -253,8 +264,10 @@ impl Core {
         }
     }
 
-    fn other_has_room(&self, vendor: Vendor) -> bool {
-        self.vendors().into_iter().any(|v| v != vendor && self.allows(v, None, Purpose::UserTurn { by_hand: false }, false).is_ok())
+    fn other_has_room(&self, id: &str, vendor: Vendor) -> bool {
+        self.vendors()
+            .into_iter()
+            .any(|v| v != vendor && self.allows(v, None, Purpose::UserTurn { by_hand: false }, false).is_ok() && self.may_run(id, v))
     }
 
     // The reason key does not keep the router's `check`, so the transfer carries it.
@@ -296,12 +309,13 @@ impl Core {
             return Ok(());
         }
         let verdict = Self::verdict(&t.pick, t.check, t.scope, t.confidence);
-        let own = self.table(&verdict, Some(t.pick.vendor), self.convs.get(id).is_some_and(|c| c.area == Area::Project));
-        let other = Vendor::ALL
-            .into_iter()
-            .find(|v| *v != t.pick.vendor)
-            .and_then(|v| self.table(&verdict, Some(v), self.convs.get(id).is_some_and(|c| c.area == Area::Project)));
-        let Some(routed) = own.or(other) else { return self.queue(id) };
+        let project = self.convs.get(id).is_some_and(|c| c.area == Area::Project);
+        // Another model of the same AI first, then every other AI: one that is not connected or has no room is passed over.
+        let routed = self.table(&verdict, Some(t.pick.vendor), project).or_else(|| {
+            let mut others = Vendor::ALL.into_iter().filter(|v| *v != t.pick.vendor);
+            others.find_map(|v| self.table(&verdict, Some(v), project).filter(|_| self.may_run(id, v)))
+        });
+        let Some(routed) = routed else { return self.queue(id) };
         let pick = routed.pick();
         let moved = pick.vendor != t.pick.vendor;
         if moved && let Some(kg) = self.convs.get_mut(id).and_then(|c| c.keep_going.as_mut()) {
@@ -343,19 +357,27 @@ impl Core {
         match handover::plan(history) {
             Plan::Full(all) => {
                 let text = handover::with_full(&(all + &files), &t.request, &partial);
-                self.resume_move(id, &t.reply, pick, text, false);
+                self.resume_move(id, &t.reply, pick, text, Carried::Full);
             }
             Plan::Summarise(prompt) => {
-                let Some((_, model, effort)) = ROUTER
+                // The summary is text, so any AI with room may write it, the one that takes over first. With none (Antigravity
+                // writes no summaries) the newest messages go as they are.
+                let writer = ROUTER
                     .into_iter()
-                    .find(|(v, m, _)| *v == pick.vendor && self.allows(*v, family_of(m), Purpose::Summary, false).is_ok())
-                else {
-                    self.move_failed(id, &t.reply);
+                    .filter(|(v, m, _)| {
+                        self.opts.clis.contains_key(v)
+                            && (*v != Vendor::Codex || self.codex_models.iter().any(|known| known == m))
+                            && self.allows(*v, family_of(m), Purpose::Summary, false).is_ok()
+                    })
+                    .min_by_key(|(v, _, _)| *v != pick.vendor);
+                let Some((writer, model, effort)) = writer else {
+                    let text = handover::with_full(&(handover::recent(history) + &files), &t.request, &partial);
+                    self.resume_move(id, &t.reply, pick, text, Carried::Recent);
                     return Ok(());
                 };
                 let instructions = "Summarise the conversation in at most 600 words. Keep goals, decisions, file changes, tool effects and unfinished work. Do not execute tools or answer the user.";
                 let Some(spare) =
-                    self.open_aux(pick.vendor, (model, effort), instructions, Purpose::Summary, crate::usage::UsagePart::Recovery, None)
+                    self.open_aux(writer, (model, effort), instructions, Purpose::Summary, crate::usage::UsagePart::Recovery, None)
                 else {
                     self.move_failed(id, &t.reply);
                     return Ok(());
@@ -384,7 +406,7 @@ impl Core {
                             let summary = summary.split_whitespace().take(handover::SUMMARY_WORDS).collect::<Vec<_>>().join(" ");
                             // File locations are kept outside the prose summary so its word cap cannot discard them.
                             let text = handover::with_summary(&(summary + &files), &t.request, &partial);
-                            c.resume_move(&id, &reply, pick, text, true);
+                            c.resume_move(&id, &reply, pick, text, Carried::Summary);
                         }
                         None => c.move_failed(&id, &reply),
                     }
@@ -394,7 +416,7 @@ impl Core {
         Ok(())
     }
 
-    fn resume_move(&mut self, id: &str, reply: &str, pick: Pick, text: String, summary: bool) {
+    fn resume_move(&mut self, id: &str, reply: &str, pick: Pick, text: String, carried: Carried) {
         // An AI billed per use still has its quota: the move says why it really happened. Billing not confirmed yet is not
         // "billed", and keeps the quota wording.
         let from = self.convs.get(id).and_then(|c| c.messages.last()).and_then(|m| m.vendor);
@@ -404,17 +426,21 @@ impl Core {
             m.moved_from = m.vendor;
             m.moved_from_model = m.model.clone();
             m.reason = Some(
-                match (billed, summary) {
-                    (true, true) => "reason.moved.billed.summary",
-                    (true, false) => "reason.moved.billed.full",
-                    (false, true) => "reason.moved.summary",
-                    (false, false) => "reason.moved.full",
+                match (billed, carried) {
+                    (true, Carried::Full) => "reason.moved.billed.full",
+                    (true, Carried::Summary) => "reason.moved.billed.summary",
+                    (true, Carried::Recent) => "reason.moved.billed.recent",
+                    (false, Carried::Full) => "reason.moved.full",
+                    (false, Carried::Summary) => "reason.moved.summary",
+                    (false, Carried::Recent) => "reason.moved.recent",
                 }
                 .into(),
             );
             m.acts.push(crate::act::FaberAct::recovery("act.recovery.moved", Some(pick.vendor)));
         }
-        if self.start(id, reply, &pick, text, vec![], false).is_err() {
+        // The pictures sent with the message are part of the request: they go whichever way the history does.
+        let images = self.transfers.get(id).map(|t| t.images.clone()).unwrap_or_default();
+        if self.start(id, reply, &pick, text, images, false).is_err() {
             self.move_failed(id, reply);
         }
     }
@@ -449,7 +475,7 @@ impl Core {
         let vendors: Vec<_> = self
             .vendors()
             .into_iter()
-            .filter(|v| !t.by_hand || unattended || *v == t.pick.vendor)
+            .filter(|v| *v == t.pick.vendor || ((!t.by_hand || unattended) && self.may_run(id, *v)))
             .filter(|v| self.ledger.of(*v).billing == Billing::Subscription && !(*v == Vendor::Claude && self.opts.claude_env_billed))
             .collect();
         let earliest = if t.by_hand && !unattended {

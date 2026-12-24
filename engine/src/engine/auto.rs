@@ -129,6 +129,35 @@ impl Core {
             && self.allows(Vendor::Gemini, None, Purpose::UserTurn { by_hand: false }, false).is_ok()
     }
 
+    /// Whether this conversation can go to `vendor` at all, by what its launch refuses. Antigravity lacks some access levels,
+    /// never runs where publishing asks first, nor in a folder with files it would run by itself before the person let them
+    /// in; only Claude Code starts in a project whose skills folder Faber cannot cover. It reads the folder, so ask it last.
+    pub(super) fn may_run(&self, id: &str, vendor: Vendor) -> bool {
+        if vendor.driver() == Vendor::Claude {
+            return true;
+        }
+        if vendor == Vendor::Gemini && (!self.access(id).supports_antigravity() || self.project_requires_publish_approval(id)) {
+            return false;
+        }
+        let Some(folder) = self.conversation_folder(id) else { return true };
+        let conv = self.convs.get(id);
+        let project = conv.and_then(|c| c.project_id.as_deref());
+        if vendor == Vendor::Gemini {
+            let found = crate::project_settings::found_by(vendor, &folder, crate::project_settings::home().as_deref());
+            let trusted = project.is_some_and(|p| crate::project_settings::loads(&found, &self.store.settings_trust_reader(p)(), vendor));
+            if !found.is_empty() && !trusted {
+                return false;
+            }
+        }
+        if conv.is_none_or(|c| c.area != Area::Project) {
+            return true;
+        }
+        // Listing the folders answers for nearly every project. Only what the listing cannot cover is read as the launch
+        // reads it, since a skill in use is not looked into for others.
+        let kept = || self.store.kept_skills_reader(project.unwrap_or_default())();
+        !crate::project_skills::skip_all(&folder).uncovered || !crate::project_skills::session(&folder, &kept(), None, false).uncovered
+    }
+
     /// Auto's vendors and its router's cached guesses follow the default; a turn whose own level Antigravity lacks (board
     /// F08: a conversation's level, research's Plan) moves to Auto's pick without it.
     /// With Antigravity the only AI, such a turn has none to run on, and says so.
@@ -150,10 +179,12 @@ impl Core {
         Ok((self.off_antigravity(level, fallback)?, route))
     }
 
+    /// The AIs a pick chooses among. One the caller names was already held to its conversation's own level, so the default
+    /// level rules out Antigravity only when nobody is named.
     fn routing_vendors(&self, only: Option<Vendor>) -> Vec<Vendor> {
         self.vendors()
             .into_iter()
-            .filter(|v| only.is_none_or(|o| o == *v) && (*v != Vendor::Gemini || self.auto_antigravity_ready(None)))
+            .filter(|v| only.map_or_else(|| *v != Vendor::Gemini || self.auto_antigravity_ready(None), |o| o == *v))
             .collect()
     }
 

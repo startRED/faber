@@ -4,7 +4,7 @@ import { Composer } from '../../ui/Composer.tsx';
 import { Thread } from '../../ui/Thread.tsx';
 import type { Message, RunningItem, VendorUsage } from '../../ui/api.ts';
 import { Running } from '../../ui/Running.tsx';
-import { keepGoingOutlook } from '../../ui/keep-going.ts';
+import { keepGoingOutlook, mayGoTo } from '../../ui/keep-going.ts';
 import { KeepGoingNote } from '../../ui/KeepGoingNote.tsx';
 import { t } from '../../ui/i18n.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
@@ -85,7 +85,13 @@ check('keep going: poor quota is read across every AI, and one AI with room mean
   deepEqual(keepGoingOutlook([usage('claude', 'out')]), { kind: 'out', when: undefined });
   deepEqual(keepGoingOutlook([usage('claude', 'out', { billedPerUse: true }), usage('codex', 'unknown', { billingUnknown: true })]), { kind: 'billed' });
   deepEqual(keepGoingOutlook([usage('claude', 'out'), usage('codex', 'ok', { billedPerUse: true })]), { kind: 'out', when: undefined }, 'an AI billed per use is never the way out');
-  deepEqual(keepGoingOutlook([usage('claude', 'out'), usage('codex', 'out'), usage('gemini', 'unknown')]), { kind: 'out', when: undefined }, 'Antigravity cannot run yet, so it is no way out');
+  const free = [usage('claude', 'out'), usage('codex', 'out'), usage('gemini', 'ok')];
+  equal(keepGoingOutlook(free), undefined, 'the work moves to Antigravity, so nothing warns');
+  equal(keepGoingOutlook([usage('claude', 'out'), usage('gemini', 'unknown')]), undefined, 'a plan with no reading yet still has room');
+  deepEqual(keepGoingOutlook([usage('claude', 'out', { windows: full(500) }), usage('gemini', 'out', { windows: full(300) })]), { kind: 'out', when: 300 }, 'its reset counts too');
+  for (const level of ['ask', 'dontAsk'] as const) equal(mayGoTo(free, level).length, 3, `${level}: Antigravity may go on with it`);
+  for (const level of ['auto', 'plan', 'acceptEdits'] as const) deepEqual(keepGoingOutlook(mayGoTo(free, level)), { kind: 'out', when: undefined }, `${level}: Antigravity lacks this level, so it is no way out`);
+  deepEqual(keepGoingOutlook(mayGoTo(free, 'dontAsk', true)), { kind: 'out', when: undefined }, 'nor where publishing asks first');
 });
 
 check('keep going: with poor quota the line asks before it turns on, and while it is on it stays in view', async () => {
