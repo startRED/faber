@@ -3014,7 +3014,17 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .foot-row .vendor.unread { flex-wrap: wrap; }
 .foot-row .vendor .unavailable { flex-basis: 100%; }
 .foot-row .vendor.more { display: flex; }
-@media (max-height: 600px) { .side { gap: 6px; padding-block-end: 8px; } }
+/* In a short window the list comes first: the foot keeps its rows and quota bars, lower, and the heading and the sentence of
+   an account with no reading yet leave the screen (a screen reader still hears them, and the line's tooltip says why). */
+@media (max-height: 600px) {
+  .side { gap: 6px; padding-block-end: 8px; }
+  .side-scroll { gap: 8px; }
+  .side-foot { padding-top: 4px; gap: 0; max-height: 40%; }
+  .side-foot :is(.foot-status, .side-place) { height: 26px; min-height: 26px; }
+  .foot-row { padding-block: 3px 1px; }
+  .foot-row .usage { gap: 4px; }
+  .side-foot .usage-h, .foot-row .vendor .unavailable { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 
 /* The homes: one column in the stage (Dark Room mounts no light, hole or dust on them; the other looks keep theirs). The
    title sits where the board's block (title, composer and five rows: 420 px) is centred in the stage (50vh less the bar,
@@ -3135,12 +3145,32 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
   .topbar .pane-label, .topbar .ctx-track { display: none; }
   .topbar .stage-pane { min-width: var(--h-md); justify-content: center; }
 }
-.dock-head { flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 10px; border-bottom: 1px solid var(--line); }
-.dock-tabs { flex: 1; display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: 3px; }
+.dock-head { container: dock-head / inline-size; flex: none; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 10px; border-bottom: 1px solid var(--line); }
+.dock-tabs { flex: 1; display: flex; align-items: center; min-width: 0; gap: 3px; }
 .dock-tabs .dock-tab { min-width: 0; max-width: 100%; gap: 5px; padding-inline: 8px; font-size: var(--fs-sm); }
 .dock-tab > svg { flex: none; }
+/* Only the open tab gives way (a helper's tab is named with its whole task): the fixed names are never cut to fit it. */
+.dock-tabs .dock-tab[aria-selected='false'] { flex: none; }
 .dock-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dock-tab:is([aria-selected='true'], :active) { background: var(--s2); color: var(--ink); }
+/* One row, always: where the names do not all fit, only the open tab says its own and the others are their icons (the name
+   stays for a screen reader and in the tooltip). The widths are what five and three names take in the longest language. */
+@container dock-head (max-width: 599px) {
+  .dock-tabs:has(> :nth-child(4)) .dock-tab:not([aria-selected='true']) .dock-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@container dock-head (max-width: 399px) {
+  .dock-tabs:has(> :nth-child(3)) .dock-tab:not([aria-selected='true']) .dock-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+/* A helper open beside the others: its tab needs room for its task, so the fixed names give way to their icons sooner, and
+   in a narrow column every tab draws tighter. */
+@container dock-head (max-width: 759px) {
+  .dock-tabs:has(> #dock-tab-current):has(> :nth-child(5)) .dock-tab[aria-selected='false'] .dock-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .dock-tabs:has(> #dock-tab-current):has(> :nth-child(5)) .dock-tab { gap: 3px; padding-inline: 5px; }
+}
+@container dock-head (max-width: 339px) {
+  .dock-tabs:has(> #dock-tab-current):has(> :nth-child(5)) { gap: 0; }
+  .dock-tabs:has(> #dock-tab-current):has(> :nth-child(5)) .dock-tab { gap: 2px; min-width: 24px; }
+}
 .topbar :is(.stage-pane, .run-btn):active, .dock-head .dock-tab:active { transition: none; }
 .dock-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .dock-panel .pane-close { display: none; }
@@ -3444,8 +3474,10 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .dock-panel .commit-github kbd { margin-inline-start: 6px; padding: 2px 6px; border-radius: 5px; background: color-mix(in srgb, var(--bg) 10%, transparent); font: var(--fs-cap) var(--font-data); }
 
 /* Mudanças fills the dock: the list and the diff scroll side by side, the commit footer stays at the foot (board 5-19). */
-.dock-panel .rc-body.changes-view { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
-.dock-panel .changes-split { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+/* In a short window (720x480, or text scaled up) the commit box is taller than what the panel has left: the files and the
+   diff keep this much and the whole view scrolls to the box, instead of being squeezed to nothing above it. */
+.dock-panel .rc-body.changes-view { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden auto; }
+.dock-panel .changes-split { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 180px; }
 .dock-panel .changes-split-in { flex: 1 1 auto; min-height: 0; }
 .dock-panel .changes-split:not([data-wide]) .changes-split-in { overflow: auto; }
 .dock-panel .changes-split[data-wide] .changes-split-in { height: 100%; grid-template-rows: minmax(0, 1fr); align-items: stretch; overflow: hidden; }
@@ -3494,7 +3526,8 @@ button.work-chip:hover, a.work-chip:hover { color: var(--ink); }
 .settings .s-nav .s-back svg.i { width: 16px; height: 16px; color: var(--ink-2); }
 .s-search-box { position: relative; flex: none; margin-bottom: 1px; }
 .s-search-box > svg.i { position: absolute; inset-inline-start: 12px; top: 50%; width: 15px; height: 15px; translate: 0 -50%; color: var(--ink-3); pointer-events: none; }
-.settings .s-nav .s-search { width: 100%; max-width: none; height: var(--h-nav); margin: 0; padding: 0 12px 0 35px; border-radius: 8px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); font-size: var(--fs-sm); }
+.settings .s-nav .s-search { width: 100%; max-width: none; height: var(--h-nav); margin: 0; padding: 0 6px 0 33px; border-radius: 8px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line-2); font-size: var(--fs-sm); text-overflow: ellipsis; }
+.settings .s-nav .s-search::placeholder { text-overflow: ellipsis; }
 .settings .s-nav-group { gap: 2px; margin: 0; }
 .settings .s-nav-group > p { display: flex; align-items: center; height: 26px; margin: 0; padding: 0 12px; color: var(--ink-3); font-size: var(--fs-xs); font-weight: 500; }
 .settings .s-nav-group .item { height: auto; min-height: 34px; padding: 0 12px; gap: 10px; border-radius: 8px; color: var(--ink-2); font-size: var(--fs-ui); font-weight: 400; }
