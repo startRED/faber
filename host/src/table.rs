@@ -505,11 +505,15 @@ table! {
         h.engine.rename(&id, &title);
         Ok(())
     }
-    Write Person fn remove(h, id: String, discard: Option<bool>) -> () {
-        // `error.copy.unsaved`: its copy holds work found nowhere else, and the screen asks before `discard` (R201).
+    Write Person fn remove(h, id: String, discard: Option<bool>) -> () [Failure] {
+        // `error.copy.unsaved`: its copy holds work found nowhere else, and the screen asks before `discard` (R201). The
+        // detail names a few of the files.
         let engine = h.engine.clone();
         off("error.copy.failed", move || {
-            engine.remove_with(&id, discard.unwrap_or(false))?;
+            engine.remove_naming(&id, discard.unwrap_or(false)).map_err(|refused| {
+                let detail = (!refused.files.is_empty()).then(|| refused.files.join(", "));
+                Failure { key: refused.key, detail, data: None }
+            })?;
             engine.media_close(&id);
             Ok(())
         }).await?

@@ -3,7 +3,7 @@ import { createComputed, createEffect, createMemo, createSignal, createUniqueId,
 import { createStore, reconcile } from 'solid-js/store';
 import { fitHint } from './controls.tsx';
 import { UpdateLine } from './UpdateStage.tsx';
-import { api, type Area, type ChatGroup, type Conversation, type MessageHit, type Project, type RunningItem, type Summary, type UpdateStatus, type Vendor, type VendorUsage } from './api.ts';
+import { api, type Area, type ChatGroup, type Conversation, type MessageHit, type Project, type RunningItem, type Summary, type Unsaved, type UpdateStatus, type Vendor, type VendorUsage } from './api.ts';
 import { windowHidden } from './appearance.ts';
 import * as opt from './optimistic.ts';
 import { openMenu, type MenuItem } from './contextmenu.ts';
@@ -148,8 +148,8 @@ interface Props {
   onOpen: (conversation: Summary) => void;
   onMoved?: (conversation: Conversation) => void;
   onMessage?: (hit: MessageHit) => void;
-  /** Deletes a conversation; `'unsaved'` when its copy holds work found nowhere else, which needs `discard`. */
-  onRemove: (id: string, discard?: boolean) => Promise<'unsaved' | undefined> | void;
+  /** Deletes a conversation; answers what would be lost when its copy holds work found nowhere else, which needs `discard`. */
+  onRemove: (id: string, discard?: boolean) => Promise<Unsaved | undefined> | void;
   /** Opens Settings; the quota of a vendor opens it at the usage limits. */
   onSettings: (section?: 'usage', from?: HTMLElement) => void;
   /** Something a menu asked for was refused (a folder that is gone, a project still working). */
@@ -220,7 +220,8 @@ export function Sidebar(props: Props) {
   };
   const [confirming, setConfirming] = createSignal<string>();
   // A delete refused because the conversation's copy holds work found nowhere else: the same row asks once more.
-  const [losing, setLosing] = createSignal<string>();
+  const [losing, setLosing] = createSignal<Unsaved & { id: string }>();
+  const loss = () => t(losing()?.files ? 'side.unsavedFiles' : 'side.unsavedCopy', { files: losing()?.files ?? '' });
   const [renaming, setRenaming] = createSignal<string>();
   const [newGroup, setNewGroup] = createSignal(false);
   const [moving, setMoving] = createSignal<string>();
@@ -363,12 +364,12 @@ export function Sidebar(props: Props) {
   // system counts in that gesture, because the person may have set a slower double click than the half second kept here.
   let askedAt = 0;
   const remove = (id: string, clicks: number) => {
-    if (losing() !== id && confirming() !== id) {
+    if (losing()?.id !== id && confirming() !== id) {
       askedAt = Date.now();
       return setConfirming(id);
     }
     if (clicks > 1 || Date.now() - askedAt < 500) return;
-    if (losing() === id) {
+    if (losing()?.id === id) {
       setLosing(undefined);
       return void props.onRemove(id, true);
     }
@@ -376,9 +377,10 @@ export function Sidebar(props: Props) {
     void ask(id);
   };
   const ask = async (id: string) => {
-    if ((await props.onRemove(id)) !== 'unsaved') return;
+    const unsaved = await props.onRemove(id);
+    if (!unsaved) return;
     askedAt = Date.now();
-    setLosing(id);
+    setLosing({ ...unsaved, id });
   };
 
   // One quiet line for the helpers a conversation started; the choice is kept per parent in the same stored set as the projects.
@@ -530,16 +532,17 @@ export function Sidebar(props: Props) {
       </button>
       <button
         class="x"
-        classList={{ confirm: confirming() === row.c.id || losing() === row.c.id }}
-        aria-label={losing() === row.c.id ? t('side.unsavedCopy') : t('side.delete', { title: row.c.title })}
-        title={losing() === row.c.id ? t('side.unsavedCopy') : undefined}
+        classList={{ confirm: confirming() === row.c.id || losing()?.id === row.c.id }}
+        aria-label={losing()?.id === row.c.id ? loss() : t('side.delete', { title: row.c.title })}
         onClick={(e) => remove(row.c.id, e.detail)}
         // A key held down repeats its click: only a new press answers the question.
         onKeyDown={(e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); }}
       >
-        {losing() === row.c.id ? t('side.confirmDiscard') : confirming() === row.c.id ? t('side.confirmDelete') : <Icon name="close" small />}
+        {losing()?.id === row.c.id ? t('side.confirmDiscard') : confirming() === row.c.id ? t('side.confirmDelete') : <Icon name="close" small />}
       </button>
     </div>
+    {/* The button already says it to a screen reader. */}
+    <Show when={losing()?.id === row.c.id}><p class="hint crow-loss" aria-hidden="true">{loss()}</p></Show>
     </Show>
     );
   };

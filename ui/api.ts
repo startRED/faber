@@ -840,6 +840,10 @@ export interface Failure {
   key: string;
   detail?: string;
 }
+/** What a deleted conversation's copy would take with it; `files` names a few, when there are any. */
+export interface Unsaved {
+  files?: string;
+}
 export type ThemeFile = Appearance & { name: string };
 
 /** The answer to "Do you already use AI?". No answer counts as a beginner. */
@@ -1710,7 +1714,7 @@ export const api = {
   exportConversation: (id: string, words: { you: string; auto: string; attachments: string; files: string; view: string }) => invoke<boolean>('export_conversation', { id, words }),
   showDamagedConversation: (id: string) => invoke<void>('show_damaged_conversation', { id }),
   removeDamagedConversation: (id: string) => invoke<void>('remove_damaged_conversation', { id }),
-  /** Pending rewind recovery always refuses deletion; `discard` only overrides `error.copy.unsaved`. */
+  /** Pending rewind recovery always refuses deletion; `discard` only overrides `error.copy.unsaved`, whose detail names files. */
   remove: (id: string, discard = false) => invoke<void>('remove', { id, discard }),
   removeQueued: (id: string, turnId: string) => invoke<void>('remove_queued', { id, turnId }),
   editQueued: (id: string, turnId: string, text: string) => invoke<void>('edit_queued', { id, turnId, text }),

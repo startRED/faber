@@ -6,6 +6,8 @@ import { Hole } from './Hole.tsx';
 import {
   api,
   errorText,
+  failureOf,
+  type Unsaved,
   type AccountStatus,
   type AppState,
   type Choice,
@@ -1913,12 +1915,13 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
   };
   onMount(() => void retryRemovedDrafts());
 
-  /** Deletes a conversation; `'unsaved'` when its copy holds work found nowhere else and the person must say so first. */
-  const remove = async (id: string, discard = false): Promise<'unsaved' | undefined> => {
+  /** Deletes a conversation; answers what would be lost when its copy holds work found nowhere else and the person must say so first. */
+  const remove = async (id: string, discard = false): Promise<Unsaved | undefined> => {
     try {
       await mutate.run(withoutConversation(id), () => api.remove(id, discard));
     } catch (err) {
-      if (errorText(err) === 'error.copy.unsaved') return 'unsaved';
+      const { key, detail: files } = failureOf(err);
+      if (key === 'error.copy.unsaved') return { files };
       setSaveError(failureText(err));
       return;
     }

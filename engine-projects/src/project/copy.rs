@@ -9,8 +9,8 @@
 //! find a second checkout inside it, and the name says which conversation it belongs to without reading any record.
 //!
 //! A copy goes when its conversation is deleted, or when an idle sweep confirms its work is in the person's branch (or
-//! that branch's upstream) and nothing is left uncommitted. Uncommitted changes, or commits no other branch holds, are
-//! never deleted without the person saying so ([`unsaved`]).
+//! that branch's upstream) and nothing is left that only the copy has. Uncommitted changes, files git ignores that nothing
+//! rebuilds, or commits no other branch holds, are never deleted without the person saying so ([`unsaved`]).
 
 use super::git::{Executor, Invocation, native_path, same_path, valid_oid};
 use super::lease::real_path;
@@ -201,35 +201,118 @@ fn held(exec: &mut dyn Executor, root: &Path, tip: &str, own: &str) -> bool {
         .is_some_and(|holders| holders.lines().any(|r| !r.is_empty() && r != own))
 }
 
-/// The copy holds work that exists nowhere else: changes not committed, or commits that no other branch, local or remote,
-/// holds, on its branch or wherever its HEAD is now (the agent may have detached it or moved to a branch of its own). A
-/// question git cannot answer counts as unsaved.
-pub fn unsaved(exec: &mut dyn Executor, copy: &WorkCopy) -> bool {
+/// What deleting a copy would lose, because it exists nowhere else.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Unsaved {
+    /// Files changed or added and not committed.
+    pub changed: Vec<String>,
+    /// Files and folders git ignores (a folder ends in `/`) that nothing rebuilds and the project does not have.
+    pub ignored: Vec<String>,
+    /// Commits no other branch holds, or a question git could not answer.
+    pub other: bool,
+}
+
+impl Unsaved {
+    pub fn any(&self) -> bool {
+        self.work() || !self.ignored.is_empty()
+    }
+
+    /// Work on the project itself, leaving out the files git ignores.
+    pub fn work(&self) -> bool {
+        self.other || !self.changed.is_empty()
+    }
+
+    /// Up to `limit` names for the question to the person, those git ignores first: no other place ever listed them.
+    pub fn names(self, limit: usize) -> Vec<String> {
+        self.ignored.into_iter().chain(self.changed).take(limit).collect()
+    }
+}
+
+/// What only the copy holds: its files ([`only_here`]), and commits that no other branch, local or remote, holds, on its
+/// branch or wherever its HEAD is now (the agent may have detached it or moved to a branch of its own). A question git
+/// cannot answer counts as unsaved.
+pub fn unsaved(exec: &mut dyn Executor, copy: &WorkCopy) -> Unsaved {
     let (path, root) = (Path::new(&copy.path), Path::new(&copy.root));
-    let own = format!("refs/heads/{}", copy.branch);
-    let mut tips = vec![];
+    let mut found = Unsaved::default();
+    let mut head = None;
     if path.is_dir() {
-        match git(exec, path, &["status", "--porcelain", "-z"]) {
-            Some(changes) if changes.is_empty() => {}
-            _ => return true,
-        }
-        match git(exec, path, &["rev-parse", "--verify", "--quiet", "HEAD"]) {
-            Some(head) => tips.push(head),
-            None => return true,
-        }
+        let files = only_here(exec, copy);
+        head = git(exec, path, &["rev-parse", "--verify", "--quiet", "HEAD"]);
+        found.other = files.is_none() || head.is_none();
+        (found.changed, found.ignored) = files.unwrap_or_default();
     }
-    match git(exec, root, &["rev-parse", "--verify", "--quiet", &own]) {
-        Some(tip) => tips.push(tip),
-        // No branch and no copy: nothing was committed that could be lost, unless the repository itself cannot be read.
-        None if !root.is_dir() => return true,
-        None => {}
-    }
+    let own = format!("refs/heads/{}", copy.branch);
+    let tip = git(exec, root, &["rev-parse", "--verify", "--quiet", &own]);
+    // No branch and no copy: nothing was committed that could be lost, unless the repository itself cannot be read.
+    found.other |= tip.is_none() && !root.is_dir();
+    let mut tips: Vec<String> = head.into_iter().chain(tip).collect();
     tips.dedup();
-    !tips.iter().all(|tip| held(exec, root, tip, &own))
+    found.other = found.other || !tips.iter().all(|tip| held(exec, root, tip, &own));
+    found
+}
+
+/// The copy's files that exist nowhere else: the ones changed or added, then the ones git ignores, without what a build
+/// makes again and without a file the project has byte for byte. `None` when git does not answer. The switches are said in
+/// full because the repository's own settings can hide new files and submodule changes.
+fn only_here(exec: &mut dyn Executor, copy: &WorkCopy) -> Option<(Vec<String>, Vec<String>)> {
+    let path = Path::new(&copy.path);
+    let status = ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"];
+    let list = git(exec, path, &status)?;
+    let (mut changed, mut ignored) = (vec![], vec![]);
+    let mut entries = list.split('\0').filter(|entry| !entry.is_empty());
+    while let Some(entry) = entries.next() {
+        let (Some(state), Some(name)) = (entry.get(..2), entry.get(3..)) else { return None };
+        if state != "!!" {
+            changed.push(name.to_string());
+            // A rename's old name follows as an entry of its own.
+            if state.contains(['R', 'C']) {
+                entries.next();
+            }
+        } else if !rebuilt(name) && !same_file(&path.join(name), &Path::new(&copy.root).join(name)) {
+            ignored.push(name.to_string());
+        }
+    }
+    Some((changed, ignored))
+}
+
+/// Whether an ignored entry is a folder a build makes again, one a cleanup set aside, or Faber's own logs and scratch.
+fn rebuilt(entry: &str) -> bool {
+    let mut parts: Vec<&str> = entry.split('/').collect();
+    // What follows the last slash: a file's own name, or nothing for a folder.
+    let folder = parts.pop() == Some("");
+    // Faber's own sit in the project's folder, which may be inside the repository.
+    let whole = format!("/{entry}");
+    ["/.faber/verify/", "/.faber/tmp/"].iter().any(|own| whole.contains(own))
+        || folder && parts.last().is_some_and(|name| BUILD_FOLDERS.contains(name))
+        // Python's cache is often ignored file by file (`*.pyc`).
+        || parts.iter().any(|name| *name == "__pycache__" || name.strip_prefix(CLEANED).is_some_and(|name| BUILD_FOLDERS.contains(&name)))
+}
+
+/// Whether both are plain files with the same bytes. One that cannot be read is not the same.
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::io::Read;
+    let size = |path: &Path| std::fs::symlink_metadata(path).ok().filter(|meta| meta.is_file()).map(|meta| meta.len());
+    if size(a).is_none() || size(a) != size(b) {
+        return false;
+    }
+    let same = || -> std::io::Result<bool> {
+        let (mut a, mut b) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+        let (mut left, mut right) = (vec![0; 64 * 1024], vec![0; 64 * 1024]);
+        loop {
+            let read = a.read(&mut left)?;
+            b.read_exact(&mut right[..read])?;
+            if read == 0 || left[..read] != right[..read] {
+                return Ok(read == 0);
+            }
+        }
+    };
+    same().unwrap_or(false)
 }
 
 /// The build folder names a cleanup reclaims, at a copy's top or beside a manifest one or two folders down.
 const BUILD_FOLDERS: [&str; 5] = ["target", "node_modules", ".next", "dist", "__pycache__"];
+/// What a cleanup puts before a build folder's name while it deletes it.
+const CLEANED: &str = ".faber-clean-";
 
 /// How long a stopped copy keeps its build folders while nothing presses for room.
 pub const BUILD_KEEP: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
@@ -331,7 +414,7 @@ pub fn cleanup_after(
             {
                 continue;
             }
-            let trash = candidate.with_file_name(format!(".faber-clean-{name}"));
+            let trash = candidate.with_file_name(format!("{CLEANED}{name}"));
             let aside = trash.join(name);
             let mut moved = false;
             // The private scratch folder ignores itself, so a new reply cannot commit build output during deletion.
@@ -426,12 +509,13 @@ fn cleanup_entries(path: &Path, root: &Path, inspected: &mut u64) -> u64 {
     freed
 }
 
-/// The copy can go by itself: nothing uncommitted, its HEAD still on its own branch, and every file that branch changed is
-/// the same in the person's branch (or its upstream) as on the branch. That holds after a merge, a fast-forward and a
-/// squash alike; a branch the person's side changed further since is not merged by this measure, and stays.
+/// The copy can go by itself: its HEAD is still on its own branch, every file that branch changed is the same in the person's
+/// branch (or its upstream) as on the branch, and no file exists only here ([`only_here`]). That holds after a merge, a
+/// fast-forward and a squash alike; a branch the person's side changed further since is not merged by this measure, and
+/// stays.
 pub fn merged(exec: &mut dyn Executor, copy: &WorkCopy) -> bool {
     let path = Path::new(&copy.path);
-    if !path.is_dir() || git(exec, path, &["status", "--porcelain", "-z"]).is_none_or(|changes| !changes.is_empty()) {
+    if !path.is_dir() {
         return false;
     }
     let own = format!("refs/heads/{}", copy.branch);
@@ -441,7 +525,7 @@ pub fn merged(exec: &mut dyn Executor, copy: &WorkCopy) -> bool {
     let (root, Some(base)) = (Path::new(&copy.root), copy.base.as_deref()) else { return false };
     let Some(tip) = git(exec, root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}", copy.branch)]) else { return false };
     let upstream = git(exec, root, &["for-each-ref", "--format=%(upstream)", base]).filter(|u| !u.is_empty());
-    [Some(base.to_string()), upstream].into_iter().flatten().any(|target| {
+    let landed = [Some(base.to_string()), upstream].into_iter().flatten().any(|target| {
         if git(exec, root, &["merge-base", "--is-ancestor", &tip, &target]).is_some() {
             return true;
         }
@@ -454,17 +538,25 @@ pub fn merged(exec: &mut dyn Executor, copy: &WorkCopy) -> bool {
         let mut args = vec!["diff", "--quiet", "--no-renames", &target, &tip, "--"];
         args.extend(files);
         git(exec, root, &args).is_some()
-    })
+    });
+    // Last, since it walks the whole copy: a sweep asks this of every idle copy, and most have not landed.
+    landed && only_here(exec, copy).is_some_and(|(changed, ignored)| changed.is_empty() && ignored.is_empty())
 }
 
 /// Removes conversation `id`'s copy and its branch. Only the folder `copies/<id>` of Faber's own data folder is ever
-/// deleted, whatever the record says; links on the way stop it. Callers decide first that nothing unsaved is lost.
+/// deleted, whatever the record says; links on the way stop it. Callers decide first that nothing unsaved is lost. That
+/// decision is written beside the copy until the removal ends: git lets go of a folder before deleting it, so one a program
+/// still uses would be left with nothing that says whose it was ([`accepted`]).
 pub fn remove(exec: &mut dyn Executor, data: &Path, id: &str, copy: &WorkCopy) -> Result<(), &'static str> {
     let path = home(data).join(id);
     if !valid_conversation(id) || !same_path(Path::new(&copy.path), &path) || !own_branch(&copy.branch) {
         return Err("error.copy.failed");
     }
     real_path(&path).map_err(|_| "error.copy.failed")?;
+    let note = removing(data, id);
+    if let Ok(record) = serde_json::to_vec(copy) {
+        let _ = std::fs::write(&note, record);
+    }
     let root = Path::new(&copy.root);
     let target = copy.path.clone();
     if crate::storage::external_root_name(data) && root.is_dir() {
@@ -481,7 +573,23 @@ pub fn remove(exec: &mut dyn Executor, data: &Path, id: &str, copy: &WorkCopy) -
         let _ = git(exec, root, &["worktree", "prune"]);
         let _ = git(exec, root, &["branch", "-D", &copy.branch]);
     }
+    let _ = std::fs::remove_file(note);
     Ok(())
+}
+
+/// Where a removal under way is written down: a name no conversation has.
+fn removing(data: &Path, id: &str) -> PathBuf {
+    home(data).join(format!("{REMOVING}{id}"))
+}
+
+const REMOVING: &str = ".removing-";
+
+/// The copy of a removal that was accepted and did not end ([`remove`]), for the next sweep to finish.
+pub fn accepted(data: &Path, id: &str) -> Option<WorkCopy> {
+    let note = real_path(&removing(data, id)).ok()?;
+    let copy: WorkCopy = serde_json::from_slice(&std::fs::read(note).ok()?).ok()?;
+    // The data folder may have moved since.
+    Some(WorkCopy { path: home(data).join(id).to_string_lossy().into_owned(), ..copy })
 }
 
 /// Where a copy goes while it is retired: a name no conversation has.
@@ -544,15 +652,19 @@ impl Drop for Retirement {
     }
 }
 
-/// The conversations that have a folder under `copies/`, by id. A copy set aside by an earlier sweep and never finished
+/// The conversations that have a folder under `copies/`, or a removal to finish there, by id. A copy set aside by an earlier sweep and never finished
 /// goes now: it was clean and merged then, and git forgets it at its repository's next prune.
 pub fn found(data: &Path, mut allowed: impl FnMut() -> bool) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(home(data)) else { return vec![] };
-    let names: Vec<String> = entries
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
+    let mut names = std::collections::BTreeSet::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            names.insert(name);
+        } else if let Some(id) = name.strip_prefix(REMOVING) {
+            names.insert(id.to_string());
+        }
+    }
     for id in names.iter().filter_map(|name| name.strip_prefix(".gone-")).filter(|id| valid_conversation(id)) {
         let gone = aside(data, id);
         if real_path(&gone).is_err() {
@@ -593,6 +705,34 @@ mod tests {
         std::fs::remove_dir_all(copy.join("apps")).unwrap();
         std::fs::create_dir_all(copy.join(".git/target")).unwrap();
         assert!(!has_build_folder(copy), "git's own folder is not looked into");
+    }
+
+    #[test]
+    fn only_a_build_s_own_folder_counts_as_rebuilt() {
+        for entry in ["dist/", "apps/web/node_modules/", "pkg/__pycache__/a.pyc", ".faber-clean-dist/a", "app/.faber/verify/1.log"] {
+            assert!(rebuilt(entry), "{entry}");
+        }
+        // A file ignored by its own name (`*.mp4`) can sit in a folder that is called like a build's.
+        for entry in ["dist/film.mp4", "marketing/target/clients.csv", "out/", ".env", "dist", ".faber-clean-up/a"] {
+            assert!(!rebuilt(entry), "{entry}");
+        }
+    }
+
+    #[test]
+    fn a_copy_s_own_files_are_named_once_and_an_answer_cut_short_is_no_answer() {
+        struct Says(&'static str);
+        impl Executor for Says {
+            fn execute(&mut self, _: &Invocation) -> Result<super::super::git::Output, super::super::git::GitError> {
+                Ok(super::super::git::Output { success: true, stdout: self.0.into() })
+            }
+        }
+        let copy = WorkCopy { path: "/c".into(), branch: "faber/x".into(), root: "/r".into(), sub: String::new(), base: None };
+        let look = |text| only_here(&mut Says(text), &copy);
+        let named = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        let list = "R  new name.txt\0old name.txt\0?? a b.txt\0!! .env\0!! node_modules/\0";
+        assert_eq!(look(list), Some((named(&["new name.txt", "a b.txt"]), named(&[".env"]))));
+        assert_eq!(look(""), Some((vec![], vec![])));
+        assert_eq!(look("!!"), None);
     }
 
     #[test]
