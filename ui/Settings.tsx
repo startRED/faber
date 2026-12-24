@@ -441,7 +441,7 @@ export function Settings(props: Props) {
             </Group>
           </Match>
           <Match when={section() === 'automatic'}>
-            <Automatic off={props.saved.automationsOff} onChange={(automationsOff) => save({ automationsOff })} />
+            <Automatic vendors={props.vendors} off={props.saved.automationsOff} onChange={(automationsOff) => save({ automationsOff })} />
           </Match>
           <Match when={section() === 'notifications'}>
             <Group>

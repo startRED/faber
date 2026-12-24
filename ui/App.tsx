@@ -2164,7 +2164,8 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
         commandsVersion={commandsVersion()}
         canAside={canAside()}
         onRecap={() => showAside({ conversationId: current()?.id, question: answered(current()) ? t('aside.recapQuestion') : undefined })}
-        canResearch={state().settings.webSearch !== 'off' && state().vendors.length > 0}
+        // A research plan runs in Plan, which Antigravity has no level for: neither alone nor when it is the pick.
+        canResearch={state().settings.webSearch !== 'off' && picked().vendor !== 'gemini' && state().vendors.some((v) => v !== 'gemini')}
         onRestore={(f) => {
           restore = f;
           queueMicrotask(() => current() && restoreRejected(current()!.id, current()!.messages.at(-1)));
@@ -2498,7 +2499,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       site={sideSite()}
       runApp={current()?.area === 'project' && current()?.id === sideSite()?.conversationId}
       visual={sideVisual()}
-      aside={sideAside() && { conversation: current(), options: options() }}
+      aside={sideAside() && { conversation: current(), vendors: state().vendors, options: options() }}
       file={sideFile()}
       changes={sideChanges() ? { id: sideChanges()!, files: changeList()?.files ?? [], incomplete: changeList()?.incomplete ?? false, failed: changeList()?.failed, loading: changes.loading, loadingMore: loadingMoreChanges(), onMore: () => void moreChanges(), sending: pendingSends().has(composerKey()),
         commit: current()?.copy ? { repo: state().projects.find((p) => p.id === current()?.projectId)?.name, base: current()!.copy!.base, branch: current()!.copy!.branch, message: current()!.messages.findLast((m) => m.role === 'assistant')?.id, onSaved: () => void readChanges() } : undefined, onSend: current()?.copy ? () => {
@@ -2854,6 +2855,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
                       <ContextMeter
                         id={place().id!}
                         fill={fill()}
+                        vendor={current()?.messages.findLast((m) => m.role === 'assistant' && m.vendor)?.vendor}
                         // As the engine allows it: nothing at work, and the last reply ended well.
                         busy={
                           state().running.items.some((i) => i.conversationId === place().id) ||

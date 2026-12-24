@@ -2,10 +2,11 @@ import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
 import { App } from '../../ui/App.tsx';
 import { applyLook } from '../../ui/appearance.ts';
-import { api, type Aside, type AppEvent, type AppState, type Conversation, type Message } from '../../ui/api.ts';
+import { api, type Aside, type AppEvent, type AppState, type Conversation, type Message, type Vendor } from '../../ui/api.ts';
 import { btw, QuickQuestion } from '../../ui/QuickQuestion.tsx';
 import { forgetDraft, kept } from '../../ui/unsent.ts';
 import { t } from '../../ui/i18n.ts';
+import { appWith, settle as wait } from './app-with.ts';
 import { check, deepEqual, equal, ok } from './check.ts';
 
 check('quick question: /btw reads as a side question only at the start of the box', () => {
@@ -34,7 +35,7 @@ check('side chat: a late failed request cannot restore a draft after its convers
   let asked = false;
   api.asides = async () => [];
   api.askAside = () => new Promise((_resolve, fail) => { asked = true; reject = fail; });
-  const dispose = render(() => createComponent(QuickQuestion, { conversation, options: [], onClose: () => {}, onTell: () => {} }), host);
+  const dispose = render(() => createComponent(QuickQuestion, { conversation, vendors: ['claude'], options: [], onClose: () => {}, onTell: () => {} }), host);
   try {
     await settle();
     const field = host.querySelector<HTMLTextAreaElement>('#aside-box')!;
@@ -335,5 +336,51 @@ check('side chat: the kept thread comes back when it opens again, and a follow-u
     Object.assign(api, before);
     localStorage.removeItem('faber.unsent.aside.side-kept');
     if (storage === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', storage);
+  }
+});
+
+const answeredBy = (vendor: Vendor): Conversation => ({ id: `small-${vendor}`, title: 'Small jobs', area: 'chat', createdAt: 1, updatedAt: 1, sessions: {}, queued: [],
+  messages: [{ id: 'q', role: 'user', text: 'Hello', at: 0 }, { id: 'a', role: 'assistant', text: 'Hello.', at: 1, status: 'done', vendor }] });
+
+check('quick question: without Claude or Codex, and in an Antigravity conversation, the panel says why and offers nothing', async () => {
+  // [what, connected, the conversation, the sentence it must say (none: the panel works)]
+  const cases: [string, Vendor[], Conversation, string | undefined][] = [
+    ['only Antigravity, its conversation', ['gemini'], answeredBy('gemini'), 'ai.needsClaudeOrCodex'],
+    ['Claude connected, Antigravity conversation', ['gemini', 'claude'], answeredBy('gemini'), 'error.aside.unsupported'],
+    ['Claude connected, Claude conversation', ['gemini', 'claude'], answeredBy('claude'), undefined],
+  ];
+  for (const [name, vendors, conversation, why] of cases) {
+    const app = await appWith(vendors, conversation);
+    try {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ';', ctrlKey: true, bubbles: true, cancelable: true }));
+      await wait();
+      const pane = app.host.querySelector<HTMLElement>('[data-surface="aside"]');
+      ok(pane, `${name}: the panel opens`);
+      equal(pane!.parentElement!.querySelectorAll('.chip.suggest').length, why ? 0 : 3, `${name}: suggestions`);
+      equal(!!app.host.querySelector('#aside-box'), !why, `${name}: the question box`);
+      if (why) ok(pane!.textContent!.includes(t(why as Parameters<typeof t>[0])), `${name}: the panel says why`);
+    } finally { app.close(); }
+  }
+});
+
+check('small jobs: without Claude or Codex, the switches that need them are off and say why', async () => {
+  const needs = ['askFirst', 'readDraft', 'title', 'lessons'];
+  const others = ['carryOn', 'watch', 'checks', 'conclude', 'offers', 'foldNotes', 'archive'];
+  for (const [name, vendors, able] of [['only Antigravity', ['gemini'], false], ['with Claude', ['gemini', 'claude'], true], ['with Codex', ['codex'], true]] as [string, Vendor[], boolean][]) {
+    const app = await appWith(vendors);
+    try {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true, bubbles: true, cancelable: true }));
+      await wait();
+      [...app.host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === t('set.nav.automatic'))!.click();
+      await wait();
+      for (const id of [...needs, ...others]) {
+        const box = app.host.querySelector<HTMLInputElement>(`#set-automatic-${id}-switch`)!;
+        const off = !able && needs.includes(id);
+        equal(box.disabled, off, `${name}: ${id} is ${off ? 'disabled' : 'usable'}`);
+        equal(box.checked, !off, `${name}: ${id} shows what happens`);
+        const hint = app.host.querySelector(`#set-automatic-${id}-hint`)!.textContent;
+        equal(hint, off ? t('ai.needsClaudeOrCodex' as Parameters<typeof t>[0]) : t(`set.automatic.${id}Hint` as Parameters<typeof t>[0]), `${name}: ${id} hint`);
+      }
+    } finally { app.close(); }
   }
 });

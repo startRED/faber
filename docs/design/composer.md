@@ -160,7 +160,7 @@ It removes only that empty blocker; copied attachments and GPU cache cleanup rem
   file or command request with no results releases Up to history, even while its unmatched token remains in the box.
 - `/research` in that same list starts web research in Chat or Projects, with either AI or Auto. Picking it inserts
   `/research ` without sending or changing Auto; the person adds their question. It is absent when web search is off
-  or no AI is connected; account or installed-tool limitations are left to the CLI to explain. Sending switches to
+  or only Antigravity, which has no Plan, would run it; the CLI explains account or tool limits. Sending switches to
   the shared Plan mode and asks for a short numbered research plan, without searching yet. The existing plan card
   offers Keep planning (then write edits in this composer) or Approve and run with its ordinary permission choice.
   Approval starts one normal turn, paced by Auto, whose report is the reply's usual Markdown with linked claims and

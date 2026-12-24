@@ -5,6 +5,7 @@ import { api, type ContextFill } from '../../ui/api.ts';
 import { heardParts, NEAR, near, percentOf, share } from '../../ui/context.ts';
 import { catalogName, t, useLanguage } from '../../ui/i18n.ts';
 import themes from '../../src-tauri/src/themes.json';
+import { appWith, settle as wait } from './app-with.ts';
 import { check, equal, ok } from './check.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -135,6 +136,28 @@ check('context: the panel names the catalog tools the conversation has now, why 
     api.toolsInUse = real;
     dispose();
     root.remove();
+  }
+});
+
+check('context: an Antigravity conversation offers no Sum up now, which can only fail there, and says to start a new one', async () => {
+  for (const [vendor, connected] of [['gemini', ['gemini']], ['claude', ['gemini', 'claude']]] as const) {
+    const app = await appWith([...connected], {
+      id: `full-${vendor}`, title: 'Full', area: 'chat', createdAt: 1, updatedAt: 1, sessions: {}, queued: [], context: { used: 140_000, window: 150_000 },
+      messages: [{ id: 'q', role: 'user', text: 'Hello', at: 0 }, { id: 'a', role: 'assistant', text: 'Hello.', at: 1, status: 'done', vendor }],
+    });
+    try {
+      app.host.querySelector<HTMLButtonElement>('[data-testid=context]')!.click();
+      await wait();
+      const panel = app.host.querySelector('.ctx-panel')!;
+      const tokens = { used: '140,000', window: '150,000' };
+      if (vendor === 'gemini') {
+        equal(panel.querySelector('.ctx-act'), null, 'no button that can only fail');
+        equal(panel.querySelector('.ctx-sum')?.textContent, t('ctx.tipNoSum' as Parameters<typeof t>[0], tokens), 'it says what to do when full');
+      } else {
+        equal(panel.querySelector('.ctx-act button')?.textContent?.trim(), t('ctx.compact'), 'Claude keeps it');
+        equal(panel.querySelector('.ctx-sum')?.textContent, t('ctx.tip', tokens));
+      }
+    } finally { app.close(); }
   }
 });
 
