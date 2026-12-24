@@ -632,13 +632,14 @@ for (const area of ['chat', 'project'] as const) {
       ok(beside);
       rejectOpen = true;
       beside.run();
-      const menuRefusal = await waitFor(host, '.note.err[role=alert]');
+      const menuRefusal = await waitFor(host, '.toast[role=alert] span');
       equal(menuRefusal.textContent, 'This site is blocked in Settings.');
       equal(host.querySelector('.site-view'), null);
       rejectOpen = false;
       beside.run();
       closeMenu();
       await waitFor(host, '.site-view');
+      equal(host.querySelector('.toast'), null, 'the page that opened is not under the reason of the refusal before it');
       equal(host.querySelector<HTMLInputElement>('.site-address')?.value, link);
       deepEqual(opened, [[conversation.id, video], [conversation.id, link]]);
       showSite(undefined);

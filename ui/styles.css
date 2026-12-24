@@ -87,7 +87,9 @@ img, svg, a { -webkit-user-drag: none; }
 .seg-ctl button[aria-pressed='true'] { background: var(--s3); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2); }
 .seg-ctl button { flex: 1; }
 
-.toast { position: fixed; top: calc(44px + var(--ring)); right: 16px; z-index: 20; display: flex; align-items: center; gap: 10px; max-width: min(480px, calc(100vw - 32px)); padding: 8px 8px 8px 16px; border-radius: var(--r-md); background: var(--s3); color: var(--ink); box-shadow: inset 3px 0 0 var(--danger), var(--lift-shadow); animation: arrive var(--dur-arrive) var(--ease) both; }
+/* Over the picture viewer and the tutorial (50), which have buttons of their own that can fail. */
+.toasts { position: fixed; top: calc(44px + var(--ring)); right: 16px; z-index: 51; display: grid; justify-items: end; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: min(480px, calc(100vw - 32px)); padding: 8px 8px 8px 16px; border-radius: var(--r-md); background: var(--s3); color: var(--ink); box-shadow: inset 3px 0 0 var(--danger), var(--lift-shadow); animation: arrive var(--dur-arrive) var(--ease) both; }
 .toast button { flex: none; width: var(--h-sm); height: var(--h-sm); border-radius: var(--r-xs); color: var(--ink-2); }
 .toast .toast-retry { width: auto; padding-inline: 8px; }
 .toast button:hover { background: var(--s2); color: var(--ink); }

@@ -2,6 +2,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal as Emulator } from '@xterm/xterm';
 import { api } from './api.ts';
 import { t } from './i18n.ts';
+import { attempt } from './refused.ts';
 import { allowedLink, PENDING_MAX } from './terminal-flow.ts';
 import type { TerminalLink } from './terminal-link.ts';
 
@@ -72,7 +73,7 @@ export async function mountShell(host: HTMLElement, options: ShellOptions): Prom
     windowsPty: options.windows ? { backend: 'conpty' } : undefined,
     allowProposedApi: false,
     // A link in the output (OSC 8) opens only as a web page, through Faber's own link command; the default would open any scheme.
-    linkHandler: { activate: (_event, text) => { const url = allowedLink(text); if (url) void api.openLink(url).catch(() => {}); } },
+    linkHandler: { activate: (_event, text) => { const url = allowedLink(text); if (url) attempt(() => api.openLink(url)); } },
   });
   const fit = new FitAddon();
   emulator.loadAddon(fit);

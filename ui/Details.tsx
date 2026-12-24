@@ -1,11 +1,12 @@
 import { createEffect, createMemo, createResource, createSignal, For, on, Show, type ComponentProps } from 'solid-js';
-import { api, errorText, type BackgroundCommand, type Checks, type Follow, type Message, type Plan, type ToolUse, type WorkCopy } from './api.ts';
+import { api, type BackgroundCommand, type Checks, type Follow, type Message, type Plan, type ToolUse, type WorkCopy } from './api.ts';
 import { ToolChip } from './AgentChat.tsx';
 import { StateGlyph, stateKind } from './icons/kinds.tsx';
 import { CommandStop } from './Commands.tsx';
 import { ChangesFiles } from './Changes.tsx';
 import { Icon } from './Glyphs.tsx';
-import { bytes, t } from './i18n.ts';
+import { bytes, fromEngine, t } from './i18n.ts';
+import { attempt } from './refused.ts';
 import { agentState, type AgentState } from './worklog.ts';
 import { showAgent } from './AgentChat.tsx';
 import { backgroundCalls, backgroundOf, createBackgroundCache, followedIn, indexed, referenceLines, prune, workStatus, type BackgroundWork, type ToolIndex } from './background.ts';
@@ -50,11 +51,11 @@ export function FollowLine(props: { conversationId: string; f: Follow }) {
   const open = () => ['pending', 'failing', 'conflict'].includes(props.f.state);
   return (
     <p class="pace follow" classList={{ need: status().need }} data-state={props.f.state}>
-      <a href={props.f.url} title={`${props.f.repo}#${props.f.number}`} onClick={(e) => (e.preventDefault(), void api.openLink(props.f.url))}>
+      <a href={props.f.url} title={`${props.f.repo}#${props.f.number}`} onClick={(e) => (e.preventDefault(), attempt(() => api.openLink(props.f.url)))}>
         {words()}
       </a>
       <Show when={open()}>
-        <button type="button" class="btn" onClick={() => void api.unfollowPr(props.conversationId)}>
+        <button type="button" class="btn" onClick={() => attempt(() => api.unfollowPr(props.conversationId))}>
           {t('follow.stop')}
         </button>
       </Show>
@@ -236,7 +237,7 @@ export function DetailsPane(props: {
           <Show when={!box().answered && box().ask !== (box().summary?.notDone || box().recap) ? box().ask : undefined}>{(ask) => <p>{ask()}</p>}</Show>
         </>}</Show>
         <Show when={wasStopped(m())}><p>{t('details.stopped')}</p></Show>
-        <Show when={m().error}>{(error) => <p>{errorText(error())}</p>}</Show>
+        <Show when={m().error}>{(error) => <p>{fromEngine(error())}</p>}</Show>
         <Show when={attentionChecks()}>{(checks) => <ChecksLine c={checks()} open />}</Show>
         <Show when={attentionFollow()}>{(follow) => <FollowLine conversationId={props.conversationId} f={follow()} />}</Show>
         <Show when={!m().wrapUp && !m().error && !attentionChecks() && !attentionFollow()}><ReasonText text={m().text} /></Show>

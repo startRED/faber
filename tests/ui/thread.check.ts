@@ -1096,3 +1096,62 @@ check('thread: every sent message is an article named for the person, still reac
     }
   } finally { dispose(); }
 });
+
+check('thread: Save, Show, Open in terminal and a link that fail say why, over whatever is on screen', async () => {
+  const before = { open: api.open, setClock: api.setClock, setShellTexts: api.setShellTexts, saveFile: api.saveFile, showFile: api.showFile, openTerminal: api.openTerminal, openLink: api.openLink };
+  const place = localStorage.getItem('faber.place');
+  const convo = { id: 'refused-clicks', title: 'Budget', area: 'chat', sessions: {}, createdAt: 0, updatedAt: 1, queued: [], messages: [
+    { id: 'q', role: 'user', text: 'Make the budget', at: 0 },
+    { id: 'a', role: 'assistant', text: 'Done. See [the source](https://example.com/budget).', at: 1, status: 'done', vendor: 'claude', files: [{ path: 'budget.csv', size: 2048 }] },
+  ] } as unknown as Conversation;
+  const effects = { ambient: false, texture: false, glow: false };
+  const initial = {
+    vendors: ['claude'], models: [], quotas: [], usage: [], projects: [], version: '0.0.0', running: { revision: 0, items: [] },
+    conversations: [{ id: convo.id, title: convo.title, area: 'chat', updatedAt: 1 }],
+    settings: { setup: 'done', tutorialDone: true, language: 'en', appearance: { base: 'sala' } },
+    look: { vars: themes.css.base, scheme: 'dark', motion: 'none', effects, checks: [], notices: [],
+      appearance: { base: 'sala', ground: 'sala', accent: '#f3f0e8', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects } },
+  } as unknown as AppState;
+  const refuse = (key: string) => async () => { throw key; };
+  let saved: () => Promise<boolean> = refuse('error.file.save');
+  Object.assign(api, { open: async () => convo, setClock: async () => {}, setShellTexts: async () => {}, saveFile: () => saved(),
+    showFile: refuse('error.file.show'), openTerminal: refuse('error.terminal.open'), openLink: refuse('error.link.open') });
+  localStorage.setItem('faber.place', JSON.stringify({ area: 'chat', id: convo.id }));
+  const root = document.createElement('div');
+  root.style.cssText = 'position:fixed;inset:0';
+  root.dataset.motion = 'none';
+  for (const [name, value] of Object.entries(themes.css.base)) root.style.setProperty(`--${name}`, value);
+  document.body.append(root);
+  const dispose = render(() => createComponent(App, { initial, inbox: { take: () => {} } }), root);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+  const said = () => [...root.querySelectorAll<HTMLElement>('[role=alert]')];
+  const viewer = document.createElement('div');
+  viewer.className = 'viewer';
+  try {
+    await settle();
+    const file = (label: string) => [...root.querySelectorAll<HTMLButtonElement>('.file .btn')].find((b) => b.textContent!.trim() === label)!;
+    const cases = [
+      [file(t('files.save')), 'error.file.save'],
+      [file(t('files.show')), 'error.file.show'],
+      [root.querySelector<HTMLElement>(`button[aria-label="${t('answer.terminal')}"]`)!, 'error.terminal.open'],
+      [root.querySelector<HTMLElement>('.md a[href^="https://example.com"]')!, 'error.link.open'],
+    ] as const;
+    for (const [target, key] of cases) {
+      ok(target, `${key}: its control is on screen`);
+      target.click(); await settle();
+      equal(said().length, 1, `${key}: one alert`);
+      ok(said()[0]!.textContent!.includes(t(key)), `${key}: the reason is written, got ${said()[0]!.textContent}`);
+    }
+    // The picture viewer covers the window and holds a link of its own: the reason is drawn over it.
+    root.append(viewer);
+    const box = said()[0]!.getBoundingClientRect();
+    ok(said()[0]!.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)), 'the reason stays over the picture viewer');
+    viewer.remove();
+    saved = async () => false;
+    file(t('files.save')).click(); await settle();
+    equal(said().length, 0, 'a save dialog the person closes is quiet, and an old reason does not stay beside it');
+  } finally {
+    viewer.remove(); dispose(); root.remove(); Object.assign(api, before);
+    if (place === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', place);
+  }
+});

@@ -6,7 +6,9 @@ use crate::progress;
 impl Engine {
     /// Accepts a ready task through the ordinary send path, or dismisses its unchanged file.
     pub fn follow_up(&self, id: &str, file: &str, dismiss: bool) -> Result<(), String> {
+        // A task file says it changed in the words of a file someone has open; here a person pressed a button on a card.
         self.with(|c| c.follow_up(id, file, dismiss))
+            .map_err(|e| if e == "error.memory.changed" { "error.followUp.changed".into() } else { e })
     }
 }
 
@@ -1068,14 +1070,14 @@ mod tests {
             conv.messages.last_mut().unwrap().status = Some(Status::Done);
             conv.compacting = true;
         });
-        assert_eq!(app.follow_up(&id, &task.file, false), Err("error.memory.changed".into()));
+        assert_eq!(app.follow_up(&id, &task.file, false), Err("error.followUp.changed".into()));
         app.with(|c| {
             let conv = c.convs.get_mut(&id).unwrap();
             assert!(conv.queued.is_empty() && !conv.follow_ups[0].sent);
             conv.compacting = false;
             conv.messages.last_mut().unwrap().status = Some(Status::Streaming);
         });
-        assert_eq!(app.follow_up(&id, &task.file, false), Err("error.memory.changed".into()));
+        assert_eq!(app.follow_up(&id, &task.file, false), Err("error.followUp.changed".into()));
         assert!(app.open(&id).unwrap().queued.is_empty());
         app.shutdown();
     }

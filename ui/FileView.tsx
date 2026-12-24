@@ -3,6 +3,7 @@ import { api, type FileView } from './api.ts';
 import { Breakable } from './AgentChat.tsx';
 import { Icon } from './Glyphs.tsx';
 import { fromEngine, t } from './i18n.ts';
+import { attempt } from './refused.ts';
 
 // A file a reply named (parity P2), opened in the running column like the changes view: read only, at most 4,000 lines around
 // the line the agent pointed at, that line marked and scrolled into the middle. The engine reads it, inside the conversation's
@@ -51,7 +52,7 @@ export function FilePane(props: { conversationId: string; at: string; onBack: ()
         <div class="file-meta">
           <span class="side-meta change-path"><Breakable text={view()!.path} /></span>
           <Show when={where()}><span class="side-meta">{where()}</span></Show>
-          <button class="btn ghost" onClick={() => void api.showFile(props.conversationId, view()!.path)}>{t('files.show')}</button>
+          <button class="btn ghost" onClick={() => attempt(() => api.showFile(props.conversationId, view()!.path))}>{t('files.show')}</button>
         </div>
       </Show>
       <div class="rc-body side-body file-view" ref={(el) => (body = el)}>

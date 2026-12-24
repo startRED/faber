@@ -7,7 +7,7 @@ import { t } from '../../ui/i18n.ts';
 import { widthClass } from '../../ui/layout.ts';
 import { answerOutcome, askKey, blocksOf, createAutoOpen, createRunningStore, doneCards, elapsed, needsYouSet, newest, openPlace, pickUp, placeOfRunning, QUIET_MS, waitingKeys, warmLeft } from '../../ui/running.ts';
 import { groupChats, lineReading, otherReadings, seedQuotas, showsChats, tailOf, tightest, withQuota } from '../../ui/sidebar.ts';
-import { check, deepEqual, equal, ok } from './check.ts';
+import { check, deepEqual, doesNotMatch, equal, ok } from './check.ts';
 
 const item = (over: Partial<RunningItem> = {}): RunningItem => ({
   conversationId: 'c1',
@@ -275,7 +275,7 @@ check('follow-ups: the done card offers five ready tasks, counts the rest and re
   const dispose = render(() => createComponent(Running, {
     items: [], get done() { return doneCards(all(), [], 'c1'); }, projects: [], onOpen: () => {}, onClose: () => {}, modal: false, ref: () => {},
     onFollowUp: async (_c, file, dismiss) => {
-      if (reject) throw new Error('error.memory.changed');
+      if (reject) throw 'error.followUp.changed';
       sent.push(`${dismiss}:${file}`);
       setAll((rows) => rows.map((c) => ({ ...c, followUps: c.followUps?.filter((t) => t.file !== file) })));
     },
@@ -294,7 +294,8 @@ check('follow-ups: the done card offers five ready tasks, counts the rest and re
     await settle();
     equal(sent.length, 0, 'a refused send keeps the offer');
     equal(root.querySelectorAll('[data-testid="follow-up"]').length, 5);
-    ok(root.querySelector('[role="status"]'), 'a refusal is visible and retryable');
+    equal(root.querySelector('.ri.done > [role="status"]')?.textContent, t('error.followUp.changed'), 'a refusal is visible, in words, and retryable');
+    doesNotMatch(root.textContent!, /error\.\w/, 'and never as an internal name');
     reject = false;
     button.click();
     await settle();

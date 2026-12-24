@@ -3,6 +3,7 @@ import { api, type Follow, type PrView } from './api.ts';
 import { Delta } from './AgentChat.tsx';
 import { Icon } from './Glyphs.tsx';
 import { failureText, t } from './i18n.ts';
+import { attempt } from './refused.ts';
 import { everyWhileShown } from './idle.ts';
 import { elapsed } from './running.ts';
 
@@ -134,7 +135,7 @@ export function PrTab(props: { id: string; follow: Follow; onAsk: (text: string)
           <span>{t('pr.files', { n: v().files })}</span>
           <Delta change={{ added: v().additions, removed: v().deletions }} />
           <Show when={props.onChanges}><button type="button" class="btn ghost" onClick={() => props.onChanges?.()}>{t('pr.viewChanges')}</button></Show>
-          <button type="button" class="btn ghost" onClick={() => void api.openLink(props.follow.url)}>{t('pr.openSite')}</button>
+          <button type="button" class="btn ghost" onClick={() => attempt(() => api.openLink(props.follow.url))}>{t('pr.openSite')}</button>
         </div>
         <Show when={v().state === 'open'}>
           <div class="pr-merge commit-foot">

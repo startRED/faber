@@ -2964,6 +2964,7 @@ export const es: Messages = {
   "memory.author.person": "Tú",
   "error.memory.read": "No se pudo leer la memoria de este proyecto.",
   "error.memory.changed": "El archivo cambió; ábrelo de nuevo.",
+  'error.followUp.changed': 'No se pudo hacer. Puede que la IA siga trabajando aquí o que esta tarea haya cambiado. Abre la conversación para comprobarlo.',
   "error.memory.refused": "Este archivo o esta entrada no se puede modificar aquí.",
   "error.memory.readOnly": "Este archivo es de solo lectura y no se puede modificar.",
   "error.memory.write": "No se pudo guardar la entrada de memoria.",

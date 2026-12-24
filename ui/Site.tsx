@@ -9,6 +9,7 @@ import { type MenuItem, openMenu } from './contextmenu.ts';
 import { Icon } from './Glyphs.tsx';
 import { StateGlyph } from './icons/kinds.tsx';
 import { fromEngine, lang, t } from './i18n.ts';
+import { attempt } from './refused.ts';
 import { type SiteKey, siteKeyOf } from './keys.ts';
 import { onlyLooks } from './commands.ts';
 import { commandOf } from './worklog.ts';
@@ -925,7 +926,7 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
   };
   const tabMenu = (e: MouseEvent, tab: SiteTab) =>
     openMenu(e, [
-      { id: 'external', label: t('site.external'), disabled: !tab.url, run: () => void api.openLink(tab.url).catch(() => {}) },
+      { id: 'external', label: t('site.external'), disabled: !tab.url, run: () => attempt(() => api.openLink(tab.url)) },
       { id: 'close', label: t('site.closeTab'), run: () => void step('close', tab.id) },
       { id: 'others', label: t('site.closeOthers'), disabled: strip().length < 2, run: () => void step('closeOthers', tab.id) },
     ]);
@@ -951,7 +952,7 @@ export function SitePane(props: { site: OpenSite; onClose: () => void; wide?: bo
   const more = (e: MouseEvent) => {
     const from = e.currentTarget as HTMLElement;
     const items: MenuItem[] = [
-      { id: 'external', label: t('site.external'), disabled: blank(), run: () => void api.openLink(live()).catch(() => {}) },
+      { id: 'external', label: t('site.external'), disabled: blank(), run: () => attempt(() => api.openLink(live())) },
       { id: 'copy', label: t('site.copy'), disabled: blank(), run: () => void navigator.clipboard.writeText(live()) },
     ];
     // The screen the page is drawn at, for the person and the agent alike: a PC, a MacBook, a tablet or a phone.

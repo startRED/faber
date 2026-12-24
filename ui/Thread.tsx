@@ -55,6 +55,7 @@ import { localMedia, mediaSession, ReplyGallery, ReplyMedia, ReplyMediaContext, 
 import { replyAddress, replyHostBlocked, type ReplyWebOptions } from './ReplyWebMedia.tsx';
 import { canSpeak, speaking, stopSpeech, toggleSpeech } from './speech.ts';
 import { catalogName, bytes, compact, duration, failureText, fromEngine, lang, money, t } from './i18n.ts';
+import { attempt } from './refused.ts';
 import { localWaitLine } from './local-model.ts';
 import { prettyModel, vendorName, type Option } from './models.ts';
 import { animateList, keepForExit, sentMessage } from './motion.ts';
@@ -82,10 +83,10 @@ function FileCard(props: { conversationId: string; file: { path: string; size: n
       <div>
         <span>{props.file.path}</span>
         <small>{bytes(props.file.size)}</small>
-        <button class="btn" onClick={() => void api.saveFile(props.conversationId, props.file.path)}>
+        <button class="btn" onClick={() => attempt(() => api.saveFile(props.conversationId, props.file.path))}>
           {t('files.save')}
         </button>
-        <button class="btn" onClick={() => void api.showFile(props.conversationId, props.file.path)}>
+        <button class="btn" onClick={() => attempt(() => api.showFile(props.conversationId, props.file.path))}>
           {t('files.show')}
         </button>
       </div>
@@ -1196,7 +1197,7 @@ ${typeof command === 'string' ? command.trim() : JSON.stringify(tool.input)}`, t
           </Show>
           {/* Only these two programs can take a conversation of Faber's up again in a window of their own. */}
           <Show when={m().vendor !== 'local' && m().vendor !== 'gemini'}>
-            <button type="button" class="iconbtn" title={t('answer.terminalHint')} aria-label={t('answer.terminal')} onClick={() => void api.openTerminal(props.conversationId)}>
+            <button type="button" class="iconbtn" title={t('answer.terminalHint')} aria-label={t('answer.terminal')} onClick={() => attempt(() => api.openTerminal(props.conversationId))}>
               <Icon name="terminal" small />
             </button>
           </Show>

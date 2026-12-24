@@ -4,6 +4,7 @@ import { Icon } from './Glyphs.tsx';
 
 import { CrashNote, MissingFolder } from './RecoveryNotes.tsx';
 import { lang, t } from './i18n.ts';
+import { attempt } from './refused.ts';
 import { vendorName } from './models.ts';
 import { animateList, holdFirstSend } from './motion.ts';
 import { Mark } from './Mark.tsx';
@@ -92,7 +93,7 @@ export function Welcome(props: {
             <div class="crash-note" role="status" data-testid="git-missing">
               <p>{t(reason())}</p>
               <div class="crash-note-actions">
-                <button type="button" class="btn ghost" onClick={() => void api.openLink('https://git-scm.com/downloads')}>{t('projects.gitDownload')}</button>
+                <button type="button" class="btn ghost" onClick={() => attempt(() => api.openLink('https://git-scm.com/downloads'))}>{t('projects.gitDownload')}</button>
               </div>
             </div>
           )}
@@ -194,7 +195,7 @@ function TaskCard(props: {
         <div class="task-server">
           <span class="task-play"><Icon name="play" small /></span>
           <span>{t('home.task.server')}</span>
-          <button type="button" class="task-link" onClick={() => void api.openLink(url())}><Icon name="globe" small />{t('home.task.preview')}<Icon name="right" small /></button>
+          <button type="button" class="task-link" onClick={() => attempt(() => api.openLink(url()))}><Icon name="globe" small />{t('home.task.preview')}<Icon name="right" small /></button>
         </div>
       )}</Show>
     </section>
