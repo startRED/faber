@@ -3965,6 +3965,7 @@ export const ptBR: Messages = {
 
   "set.nav.shortcuts": "Atalhos",
   "set.search": "Buscar nas configurações",
+  "set.search.field": "Buscar…",
   "set.search.results": "Resultados",
   "set.search.count": { one: "{n} configuração encontrada", other: "{n} configurações encontradas" },
   "set.search.none": "Nada encontrado. Tente outra palavra ou abra uma seção.",

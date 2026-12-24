@@ -1,8 +1,20 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import type { Area, ChatGroup, Summary } from '../../ui/api.ts';
+import { App } from '../../ui/App.tsx';
+import { applyLook } from '../../ui/appearance.ts';
+import { api, type AppState, type Area, type ChatGroup, type Summary } from '../../ui/api.ts';
+import { LANGUAGES, t, useLanguage } from '../../ui/i18n.ts';
+import { Running } from '../../ui/Running.tsx';
+import { store } from '../../ui/running.ts';
 import { Sidebar } from '../../ui/Sidebar.tsx';
+import { agentSteps } from '../../ui/worklog.ts';
+import { atSize } from './at-size.ts';
 import { check, equal, frames, ok } from './check.ts';
+
+const look = {
+  vars: {}, scheme: 'dark', motion: 'none', checks: [], notices: [], effects: { ambient: false, texture: false, glow: false },
+  appearance: { base: 'sala', ground: 'sala', accent: '#ffffff', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects: { ambient: false, texture: false, glow: false } },
+};
 
 check('sidebar: arrows move through visible rows without opening or deleting them', async () => {
   // Untouched, every project shows its conversations (the boards); this check walks folded ones, so it starts from a list left folded.
@@ -105,4 +117,171 @@ check('sidebar: arrows move through visible rows without opening or deleting the
     dispose(); root.remove();
     if (layout === null) localStorage.removeItem('faber.layout'); else localStorage.setItem('faber.layout', layout);
   }
+});
+
+check('sidebar: at 720x480 three conversations are still in sight above the foot (F47)', async () => {
+  const before = { state: api.state, warm: api.warm, routeDraft: api.routeDraft, setClock: api.setClock, setShellTexts: api.setShellTexts };
+  const storage = localStorage.getItem('faber.place');
+  const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!;
+  const revision = store.list().revision;
+  // What the finder saw: something waiting for the person, one account with a reading and one that has none yet.
+  const items = [{ conversationId: 'c0', turnId: 'waiting', title: 'Conversation 0', area: 'chat', state: 'needsYou', since: 0, permissions: [{ requestId: 'pending', tool: 'Bash', input: {} }] }];
+  const initial = {
+    conversations: Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, title: `Conversation ${i}`, area: 'chat', updatedAt: Date.now() - i })),
+    projects: [], vendors: ['claude', 'codex'], settings: { setup: 'done', tutorialDone: true, language: 'en', appearance: { base: 'sala' } },
+    running: { revision: revision + 1, items }, quotas: [{ vendor: 'claude', window: 'weekly', used: 0.4, resetsAt: Math.round(Date.now() / 1000) + 90_000 }], usage: [], models: [], version: 'test', look,
+  } as unknown as AppState;
+  api.warm = async () => {}; api.routeDraft = async () => {}; api.setClock = async () => {}; api.setShellTexts = async () => {};
+  localStorage.removeItem('faber.place');
+  store.offer({ revision: revision + 1, items: initial.running.items });
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 720 });
+  window.dispatchEvent(new Event('resize'));
+  try {
+    for (const { code } of LANGUAGES) {
+      useLanguage(code);
+      const spoken = { ...initial, settings: { ...initial.settings, language: code } } as AppState;
+      api.state = async () => spoken;
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;width:720px;height:480px';
+      host.dataset.motion = 'none';
+      document.body.append(host);
+      applyLook(spoken.look, host);
+      const dispose = render(() => createComponent(App, { initial: spoken, inbox: { take: () => {} } }), host);
+      try {
+        await frames(3);
+        host.querySelector<HTMLButtonElement>('.side-toggle')!.click();
+        await frames(3);
+        ok(host.querySelector('.side.shown'), `${code}: the sidebar is open`);
+        await atSize(720, 480, host.outerHTML, (page) => {
+          const list = page.querySelector('.side-scroll')!.getBoundingClientRect();
+          const foot = page.querySelector('.side-foot')!.getBoundingClientRect();
+          const seen = [...page.querySelectorAll('.side-scroll .crow')].filter((row) => { const r = row.getBoundingClientRect(); return r.height > 0 && r.top >= list.top - 1 && r.bottom <= list.bottom + 1; });
+          ok(seen.length >= 3, `${code}: ${seen.length} conversations fit in ${Math.round(list.height)} px, the foot takes ${Math.round(foot.height)} px; ${[...page.querySelectorAll('.side > *, .side-scroll .crow, .side-scroll .group-h, .side-foot > *')].map((e) => { const r = e.getBoundingClientRect(); return `${e.className.split(' ')[0]} ${Math.round(r.top)}-${Math.round(r.bottom)}`; }).join(', ')}`);
+          ok(page.querySelector('.foot-row .meter')!.getBoundingClientRect().width > 0, `${code}: the quota bar stays`);
+        });
+      } finally { dispose(); host.remove(); }
+    }
+  } finally {
+    Object.assign(api, before);
+    useLanguage('en');
+    Object.defineProperty(window, 'innerWidth', width);
+    window.dispatchEvent(new Event('resize'));
+    store.offer({ revision: store.list().revision + 1, items: [] });
+    if (storage === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', storage);
+  }
+});
+
+check('sidebar: the words in both search boxes are whole in every language (F8, F13)', async () => {
+  const cut: string[] = [];
+  try {
+    for (const { code } of LANGUAGES) {
+      useLanguage(code);
+      // The command search of the sidebar, at its usual width, with room for its key hint too.
+      const side = document.createElement('aside');
+      side.className = 'side';
+      side.style.cssText = 'position:fixed;left:0;top:0;width:264px;height:600px';
+      document.body.append(side);
+      const dispose = render(() => createComponent(Sidebar, {
+        conversations: [], groups: [], projects: [], vendors: [], version: '1', place: { area: 'chat' }, running: [], quotas: {}, now: 0,
+        onNew: () => {}, onArea: () => {}, onProject: () => {}, onNewIn: () => {}, onAddProject: () => {}, onOpen: () => {}, onRemove: () => {}, onSettings: () => {}, onPalette: () => {},
+      }), side);
+      try {
+        await document.fonts.ready;
+        await frames(3);
+        const trigger = side.querySelector<HTMLElement>('.palette-trigger')!;
+        const words = trigger.querySelector('span')!;
+        if (words.scrollWidth > words.clientWidth || trigger.classList.contains('tight')) cut.push(`${code} "${t('side.commandSearch')}": ${words.scrollWidth} px in ${words.clientWidth}`);
+      } finally { dispose(); side.remove(); }
+      // The Settings search, where the settings column is narrow.
+      for (const width of [1024, 720]) {
+        await atSize(width, 700, `<div class="settings" style="position:fixed;inset:0"><nav class="s-nav nav"><div class="s-search-box"><input type="search" class="field s-search" placeholder="${t('set.search.field')}"></div></nav></div>`, (page) => {
+          const input = page.querySelector('input')!;
+          const style = page.defaultView!.getComputedStyle(input);
+          // The words typed into the field take the room the placeholder has, and the field itself says whether they overflow.
+          input.value = t('set.search.field');
+          if (input.scrollWidth > input.clientWidth) cut.push(`${code} "${t('set.search.field')}" at ${width}: ${input.scrollWidth} px in ${input.clientWidth}`);
+          equal(style.textOverflow, 'ellipsis', 'a longer word ends in an ellipsis, never mid-letter');
+        });
+      }
+    }
+    equal(cut.join('; '), '', 'every search box says its words whole');
+  } finally { useLanguage('en'); }
+});
+
+check('side panel: with Activity open at its usual width the tabs stay on one row, in every language (F15)', async () => {
+  try {
+    for (const { code } of LANGUAGES) {
+      useLanguage(code);
+      const host = document.createElement('div');
+      host.dataset.motion = 'none';
+      // The list column at a 1440 px window (ui/layout.ts autoRun).
+      host.style.cssText = 'position:fixed;left:0;top:0;width:376px;height:500px;display:flex;flex-direction:column';
+      document.body.append(host);
+      const none = () => {};
+      const dispose = render(() => createComponent(Running, {
+        items: [], projects: [], onOpen: none, onClose: none, modal: false, ref: none,
+        onBrowserTab: none, onChangesTab: none, onPrTab: none, onTerminalTab: none, onRunningTab: none,
+      }), host);
+      try {
+        await document.fonts.ready;
+        await frames(3);
+        const tabs = [...host.querySelectorAll<HTMLElement>('.dock-tab')];
+        equal(tabs.length, 5, code);
+        equal(new Set(tabs.map((tab) => tab.offsetTop)).size, 1, `${code}: one row`);
+        const head = host.querySelector('.dock-head')!.getBoundingClientRect();
+        ok([...tabs, host.querySelector('.dock-close')!].every((el) => { const r = el.getBoundingClientRect(); return r.width >= 24 && r.right <= head.right + 1; }), `${code}: every tab and the close button are inside the head`);
+        const open = host.querySelector<HTMLElement>('[aria-selected="true"] .dock-tab-label')!;
+        ok(open.clientWidth > 1 && open.scrollWidth <= open.clientWidth, `${code}: the open tab keeps its whole name (${open.scrollWidth} px in ${open.clientWidth})`);
+        for (const tab of tabs) ok(tab.textContent!.trim() && tab.title, `${code}: a tab with no words on it still has its name`);
+      } finally { dispose(); host.remove(); }
+    }
+  } finally { useLanguage('en'); }
+});
+
+check('side panel: a tab name is whole or is its icon at any width, with or without a helper open, in every language', async () => {
+  const bad: string[] = [];
+  const title = 'Investigate why the login with Google fails';
+  const step = agentSteps([{ id: 'a', name: 'Task', input: {}, detail: title }])[0]!;
+  const none = () => {};
+  try {
+    for (const { code } of LANGUAGES) for (const helper of [true, false]) {
+      useLanguage(code);
+      const host = document.createElement('div');
+      host.dataset.motion = 'none';
+      host.style.cssText = 'position:fixed;left:0;top:0;width:376px;height:500px;display:flex;flex-direction:column';
+      document.body.append(host);
+      // Every mark a tab can carry at once, so the widths hold in the fullest row. Without a helper the longest name is the open one.
+      const dispose = render(() => createComponent(Running, {
+        items: [], projects: [], onOpen: none, onClose: none, modal: false, ref: none, onWide: none,
+        onBrowserTab: none, onChangesTab: none, onPrTab: none, onTerminalTab: none, onRunningTab: none,
+        agent: helper ? { step: { ...step, title }, streaming: false, helpable: false } : undefined,
+        runningCount: 12, changeCount: 34, prFailing: 2, needsCount: 1, terminalOpen: true,
+      }), host);
+      try {
+        await document.fonts.ready;
+        for (const width of [300, 376, 420, 480, 560, 580, 600, 620, 660, 700, 760, 780, 800, 820, 900, 1100]) {
+          host.style.width = `${width}px`;
+          await frames(3);
+          const at = `${code} at ${width}${helper ? ' with a helper' : ''}`;
+          const tabs = [...host.querySelectorAll<HTMLElement>('.dock-tab')];
+          equal(tabs.length, helper ? 6 : 5, at);
+          if (new Set(tabs.map((tab) => tab.offsetTop)).size !== 1) bad.push(`${at}: two rows`);
+          const head = host.querySelector('.dock-head')!.getBoundingClientRect();
+          for (const el of host.querySelectorAll<HTMLElement>('.dock-head button')) {
+            const r = el.getBoundingClientRect();
+            if (r.width < 24 || r.right > head.right + 1) bad.push(`${at}: ${el.id || el.className} is ${Math.round(r.width)} px, ends ${Math.round(r.right - head.right)} px past the head`);
+          }
+          for (const tab of tabs.filter((one) => one.getAttribute('aria-selected') !== 'true')) {
+            const label = tab.querySelector<HTMLElement>('.dock-tab-label')!;
+            if (label.clientWidth > 1 && label.scrollWidth > label.clientWidth) bad.push(`${at}: ${label.textContent} ${label.clientWidth}/${label.scrollWidth}`);
+            if (tab.scrollWidth > tab.clientWidth + 1) bad.push(`${at}: ${tab.id} overflows ${tab.clientWidth}/${tab.scrollWidth}`);
+          }
+          // The open tab says its name: a helper's free title may end in an ellipsis, a fixed name is whole from the usual width.
+          const open = host.querySelector<HTMLElement>('[aria-selected="true"] .dock-tab-label')!;
+          if (width >= 376 && (helper ? open.clientWidth < 40 : open.scrollWidth > open.clientWidth)) bad.push(`${at}: the open tab's name has ${open.clientWidth} of ${open.scrollWidth} px`);
+        }
+      } finally { dispose(); host.remove(); }
+    }
+    equal(bad.join('; '), '', 'every tab is whole and reachable');
+  } finally { useLanguage('en'); }
 });

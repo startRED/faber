@@ -271,7 +271,7 @@ export function Settings(props: Props) {
           autocomplete="off"
           spellcheck={false}
           aria-label={t('set.search')}
-          placeholder={t('set.search')}
+          placeholder={t('set.search.field')}
           value={query()}
           onInput={(e) => setQuery(e.currentTarget.value)}
           onKeyDown={(e) => {

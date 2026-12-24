@@ -2171,7 +2171,7 @@ check('settings search: the registry matches the rows on every page, results ope
     ok(new Set(SETTINGS_ROWS.map(([id]) => id)).size === SETTINGS_ROWS.length, 'no row is listed twice');
 
     for (const [code, words] of Object.entries({ en, 'pt-BR': ptBR, es, fr, de })) {
-      for (const key of ['set.search', 'set.search.results', 'set.search.count', 'set.search.none'] as const) ok(words[key] !== undefined, `${code}: ${key}`);
+      for (const key of ['set.search', 'set.search.field', 'set.search.results', 'set.search.count', 'set.search.none'] as const) ok(words[key] !== undefined, `${code}: ${key}`);
     }
 
     forgetSection();

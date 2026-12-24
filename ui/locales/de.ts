@@ -704,7 +704,7 @@ export const de: Messages = {
   'side.newIn': 'Neue Unterhaltung in {name}',
   'side.actions': 'Aktionen für {name}',
   'side.noProjects': 'Noch keine Projekte',
-  "side.commandSearch": "Suchen oder Befehl eingeben…",
+  "side.commandSearch": "Suche oder Befehl…",
   "side.messageSearch": "Nachrichten in Unterhaltungen suchen",
   "side.chatHistory": "Chatverlauf",
   "side.yesterday": "Gestern",
@@ -3978,6 +3978,7 @@ export const de: Messages = {
 
   "set.nav.shortcuts": "Tastenkürzel",
   "set.search": "In den Einstellungen suchen",
+  "set.search.field": "Suchen…",
   "set.search.results": "Ergebnisse",
   "set.search.count": { one: "{n} Einstellung gefunden", other: "{n} Einstellungen gefunden" },
   "set.search.none": "Nichts gefunden. Versuche ein anderes Wort oder öffne einen Bereich.",
