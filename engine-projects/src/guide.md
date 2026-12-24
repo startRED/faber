@@ -60,7 +60,7 @@ Catalog | Catálogo | Catálogo | Catalogue | Katalog
 New conversation | Nova conversa | Conversación nueva | Nouvelle conversation | Neue Unterhaltung
 Add project folder | Adicionar pasta de projeto | Añadir carpeta de proyecto | Ajouter un dossier de projet | Projektordner hinzufügen
 Pinned | Fixadas | Fijadas | Épinglées | Angeheftet
-Voice | Voz | Voz | Voix | Sprache
+Voice | Voz | Voz | Voix | Spracheingabe
 About | Sobre | Acerca de | À propos | Über
 Settings | Configurações | Ajustes | Réglages | Einstellungen
 Rename | Mudar o nome | Cambiar el nombre | Renommer | Umbenennen
@@ -84,9 +84,9 @@ Stop | Parar | Detener | Arrêter | Stoppen
 Room left in this conversation | Espaço desta conversa | Espacio de esta conversación | Place dans cette conversation | Platz in dieser Unterhaltung
 Sum up now | Resumir agora | Resumir ahora | Résumer maintenant | Jetzt zusammenfassen
 Keep going | Continuar sozinho | Seguir solo | Continuer seul | Selbst weitermachen
-A separate copy for each conversation | Uma cópia separada para cada conversa | Una copia aparte para cada conversación | Une copie à part pour chaque conversation | Eine eigene Kopie für jedes Gespräch
+A separate copy for each conversation | Uma cópia separada para cada conversa | Una copia aparte para cada conversación | Une copie à part pour chaque conversation | Eine eigene Kopie für jede Unterhaltung
 Checks | Verificações | Comprobaciones | Vérifications | Prüfungen
-Helpers | Ajudantes | Ayudantes | Aides | Helfer
+Helpers | Ajudantes | Ayudantes | Assistants | Helfer
 Changes | Mudanças | Cambios | Modifications | Änderungen
 Faber's browser | Navegador do Faber | Navegador de Faber | Navigateur de Faber | Browser von Faber
 Running now | Rodando agora | En marcha ahora | En cours | Läuft gerade
