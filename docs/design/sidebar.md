@@ -55,6 +55,11 @@ remain usable from the keyboard in both areas.
 - Each project expands to show its conversations, and has a "+". When items in a project need the user, its tail shows
   the amber speech bubble and "{m} needs you". Amber always comes with these words, never with a number alone. When
   something only runs, the tail shows a pulsing dot. A project whose folder is missing, moved or on a disconnected drive (checked with one metadata read per project and refreshed on window focus) dims its row and shows a quiet note under it and on its home with "Find the folder" (repoints the project without losing its id or conversations) and "Remove from Faber" (asks for confirmation before forgetting the project without deleting files; both actions also replace "Open folder" in the right-click menu), and sending to it is refused before any CLI starts. When the last run did not finish closing (`running.marker` left behind), the Chat or Projects home shows one calm dismissible note once with "Report a problem", "Open the log folder" and "Dismiss", without panic text and never after a clean close or update restart. A recorded panic leaves the same note once at the next start even when the run closed cleanly (`panic.notice`), in one line with no time.
+- Under Settings the foot says where an update is (`ui/UpdateStage.tsx`). After an install that did not happen it names the
+  version, the reason (no disk space, blocked, Faber too slow to close, or something else) and the version still in use, in
+  plain ink with no alarm. The one control under it is "Restart and try again" when the update is downloaded, or "Try again",
+  which only looks for it and downloads it. The line leaves while an install starts and once that version or a later one runs
+  (`tests/ui/update.check.ts`).
 - In both areas, a conversation’s right-click menu offers Rename, Pin (or Unpin), Export, Archive (or Unarchive), then Delete. Export
   opens the native save picker, parented to the window, with the title as a plain `.md` filename. Cancelling is silent.
   The Markdown holds messages with names and local times, filenames for attachments and changed files, and Faber’s own

@@ -2,7 +2,7 @@ import { confirmProjectRemoval } from './RecoveryNotes.tsx';
 import { createComputed, createEffect, createMemo, createSignal, createUniqueId, For, type JSX, on, onCleanup, Show } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { fitHint } from './controls.tsx';
-import { UpdateLine } from './UpdateStage.tsx';
+import { UpdateFailed, UpdateLine } from './UpdateStage.tsx';
 import { api, type Area, type ChatGroup, type Conversation, type MessageHit, type Project, type RunningItem, type Summary, type Unsaved, type UpdateStatus, type Vendor, type VendorUsage } from './api.ts';
 import { windowHidden } from './appearance.ts';
 import * as opt from './optimistic.ts';
@@ -109,7 +109,7 @@ interface Props {
   projects: Project[];
   vendors: Vendor[];
   version: string;
-  /** The shell's view of the update (`update.rs`): a download or an install, or one kept for a restart. */
+  /** The shell's view of the update (`update.rs`): a download or an install, one kept for a restart, or a failed install. */
   update?: UpdateStatus;
   onRestart?: () => void;
   runningCount?: number;
@@ -908,6 +908,7 @@ export function Sidebar(props: Props) {
           <span>{t('settings.open')}</span>
         </button>
         {/* The update: a calm line while one downloads at open, a quiet control once one waits for a restart. */}
+        <UpdateFailed status={props.update ?? { phase: 'none' }} version={props.version} />
         <UpdateLine status={props.update ?? { phase: 'none' }} />
         <Show when={props.update?.phase === 'ready'}>
           <button
@@ -916,7 +917,7 @@ export function Sidebar(props: Props) {
             title={t('update.readyHint')}
             onClick={() => props.onRestart?.()}
           >
-            {t('update.ready')}
+            {t(props.update?.failed ? 'update.restartRetry' : 'update.ready')}
           </button>
         </Show>
       </div>

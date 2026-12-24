@@ -6,12 +6,15 @@
 //! event 10006 "'Faber' could not be shut down" in the same second). Now Faber writes the installer it downloaded (the
 //! plugin checked its signature) and a copy of its own program into a new temporary folder, starts that copy with
 //! `--faber-update-install`, and ends. The copy (`finish`) waits until no process runs the installed `faber.exe`, runs the
-//! installer into the same folder, and opens Faber again in every case: the new version when the install worked, the same
-//! version when it did not. The installer is silent (`/S`) in both modes.
+//! installer into the same folder, and opens Faber again: the new version when the install worked, the same version when it
+//! did not, with the reason left for the screen (`super::note_failed`). It never opens Faber under an installer that may
+//! still run, nor ends one: a slow installer is waited for, and one that never ends leaves Faber closed until the person
+//! opens it. The installer is silent (`/S`) in both modes.
 //!
 //! No shell runs: the installer is started directly. Its `/D=<folder>` must be last and unquoted (NSIS), so the line is
 //! written as is; `install_dir_arg` already refused a folder with a quote in it.
 
+use super::Reason;
 use sha2::{Digest, Sha256};
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
@@ -30,7 +33,7 @@ const FOLDER: &str = "faber-update-";
 const COPY: &str = "faber-update.exe";
 /// How long the copy waits for Faber to end before leaving the installation alone.
 const CLOSE_WAIT: Duration = Duration::from_secs(60);
-/// An installer still running after this is left to finish on its own before Faber can reopen.
+/// An installer still running after this is slow: the log says so once, and the wait goes on.
 const INSTALL_WAIT: Duration = Duration::from_secs(300);
 /// Windows: start the process without a console window.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -39,21 +42,21 @@ const KEPT: &str = "faber-kept.exe";
 
 /// Writes the installer and the copy, starts the copy, and returns. The caller ends the process right after.
 /// `install_dir` is the installer's `/D=<folder>` argument (`install_dir_arg`).
-pub(crate) fn start(bytes: &[u8], version: &str, install_dir: &OsString, data_dir: &Path, tray: bool) -> Result<(), String> {
+pub(crate) fn start(bytes: &[u8], version: &str, install_dir: &OsString, data_dir: &Path, tray: bool) -> io::Result<()> {
     // A Windows program starts with "MZ"; anything else (an archive of an older format) is not run.
     if !bytes.starts_with(b"MZ") {
-        return Err("the update is not an installer".into());
+        return Err(io::Error::other("the update is not an installer"));
     }
-    let folder = install_folder(install_dir).ok_or("no install folder")?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let name = exe.file_name().ok_or("no program name")?;
-    let temp = tempfile::Builder::new().prefix(&format!("{FOLDER}{}-", safe(version))).tempdir().map_err(|e| e.to_string())?;
+    let folder = install_folder(install_dir).ok_or_else(|| io::Error::other("no install folder"))?;
+    let exe = std::env::current_exe()?;
+    let name = exe.file_name().ok_or_else(|| io::Error::other("no program name"))?;
+    let temp = tempfile::Builder::new().prefix(&format!("{FOLDER}{}-", safe(version))).tempdir()?;
     let installer = temp.path().join("Faber-setup.exe");
-    let mut file = OpenOptions::new().write(true).create_new(true).open(&installer).map_err(|e| e.to_string())?;
-    file.write_all(bytes).and_then(|()| file.sync_all()).map_err(|e| e.to_string())?;
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&installer)?;
+    file.write_all(bytes).and_then(|()| file.sync_all())?;
     drop(file);
     let copy = temp.path().join(COPY);
-    keep(&exe, &copy).map_err(|e| e.to_string())?;
+    keep(&exe, &copy)?;
     Command::new(copy)
         .arg(FLAG)
         .arg(&installer)
@@ -61,9 +64,9 @@ pub(crate) fn start(bytes: &[u8], version: &str, install_dir: &OsString, data_di
         .arg(data_dir)
         .arg(if tray { "tray" } else { "window" })
         .arg(faber_engine::hex(&Sha256::digest(bytes)))
+        .arg(version)
         .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| e.to_string())?;
+        .spawn()?;
     let _ = temp.keep();
     Ok(())
 }
@@ -89,98 +92,166 @@ fn checked_installer(path: &Path, expected: &OsStr) -> io::Result<File> {
 
 /// Finish the install with the original download hash. Returns the exit code.
 pub(crate) fn finish(args: &[OsString]) -> i32 {
-    let [installer, exe, data, reopen, expected] = args else { return 1 };
+    let [installer, exe, data, reopen, expected, version] = args else { return 1 };
     let (exe, data) = (PathBuf::from(exe), PathBuf::from(data));
-    if !wait_until(CLOSE_WAIT, || is_free(&exe)) {
-        super::log(&data, "install-wait", "Faber was still closing; the install was skipped");
-        return 1;
-    }
-    let Some(folder) = super::install_dir_arg(&exe, &data).as_ref().and_then(install_folder) else {
-        super::log(&data, "install-failed", "install folder overlaps data or could not be resolved");
-        return 1;
+    let closed = wait_until(CLOSE_WAIT, || is_free(&exe));
+    let copy = std::env::current_exe().ok();
+    let job = Job { installer: Path::new(installer), exe: &exe, data: &data, expected, version: &version.to_string_lossy() };
+    let open = || {
+        let mut again = Command::new(&exe);
+        if reopen == "tray" {
+            again.arg(crate::autostart::AUTOSTART_FLAG);
+        }
+        again.spawn().map(drop)
     };
-    // A manual install can replace Faber while this helper waits. Keep that version in place.
-    if !std::env::current_exe().ok().is_some_and(|copy| same(&exe, &copy).unwrap_or(false)) {
-        super::log(&data, "install-skipped", "the installed program changed before handoff");
-        return 1;
-    }
-    // The program is kept beside the installer, in the folder `start` made new for this install.
-    match Path::new(installer).parent() {
-        Some(here) => match checked_installer(Path::new(installer), expected) {
-            Ok(_file) => {
-                let outcome = install_or_put_back(&exe, here, &data, || run_installer(installer, &folder, &data));
-                if outcome == Installed::StillRunning {
-                    return 1;
-                }
-            }
-            Err(error) => super::log(&data, "install-failed", &error.to_string()),
-        },
-        None => super::log(&data, "install-failed", "no folder to keep Faber in"),
-    }
-    // Back in every case: the new version, or the same one when the install did not happen.
-    let mut again = Command::new(&exe);
-    if reopen == "tray" {
-        again.arg(crate::autostart::AUTOSTART_FLAG);
-    }
-    if let Err(error) = again.spawn() {
-        super::log(&data, "relaunch-failed", &error.to_string());
-        return 1;
-    }
-    0
+    job.carry_out(closed, copy.as_deref(), |folder| run_installer(installer, folder, &data), open)
 }
 
-/// How the installer ended. Only `Failed` can have left the installed program broken; one still running is left alone.
+/// One install handed over by `start`.
+struct Job<'a> {
+    installer: &'a Path,
+    exe: &'a Path,
+    data: &'a Path,
+    expected: &'a OsStr,
+    version: &'a str,
+}
+
+impl Job<'_> {
+    /// Installs when Faber has `closed`, leaves the outcome for the screen and opens Faber again, once and in every case but
+    /// `Lost`. `copy` is this helper's own program, `run` runs the installer into a folder and `open` starts the installed
+    /// Faber. When the old one is stuck, the single-instance guard hands the start to it and nothing opens: the outcome is
+    /// on the disk for the next start.
+    fn carry_out(
+        &self,
+        closed: bool,
+        copy: Option<&Path>,
+        run: impl FnOnce(&Path) -> Installed,
+        open: impl FnOnce() -> io::Result<()>,
+    ) -> i32 {
+        let outcome = if closed {
+            self.install(copy, run)
+        } else {
+            super::log(self.data, "install-wait", "Faber was still closing; the install was skipped");
+            Installed::NotRun(Reason::Open)
+        };
+        match outcome {
+            Installed::Done => super::forget_failed(self.data),
+            Installed::NotRun(reason) => super::note_failed(self.data, self.version, reason),
+            Installed::Failed | Installed::Lost => super::note_failed(self.data, self.version, Reason::Other),
+        }
+        if outcome == Installed::Lost {
+            return 1;
+        }
+        if let Err(error) = open() {
+            super::log(self.data, "relaunch-failed", &error.to_string());
+            return 1;
+        }
+        0
+    }
+
+    fn install(&self, copy: Option<&Path>, run: impl FnOnce(&Path) -> Installed) -> Installed {
+        let not_run = |stage: &str, detail: &str| {
+            super::log(self.data, stage, detail);
+            Installed::NotRun(Reason::Other)
+        };
+        let Some(folder) = super::install_dir_arg(self.exe, self.data).as_ref().and_then(install_folder) else {
+            return not_run("install-failed", "install folder overlaps data or could not be resolved");
+        };
+        // A manual install can replace Faber while this helper waits. Keep that version in place.
+        if !copy.is_some_and(|copy| same(self.exe, copy).unwrap_or(false)) {
+            return not_run("install-skipped", "the installed program changed before handoff");
+        }
+        // The program is kept beside the installer, in the folder `start` made new for this install.
+        let Some(here) = self.installer.parent() else {
+            return not_run("install-failed", "no folder to keep Faber in");
+        };
+        match checked_installer(self.installer, self.expected) {
+            Ok(_file) => install_or_put_back(self.exe, here, self.data, || run(&folder)),
+            Err(error) => {
+                super::log(self.data, "install-failed", &error.to_string());
+                Installed::NotRun(Reason::of(&error))
+            }
+        }
+    }
+}
+
+/// How the installer ended.
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum Installed {
     Done,
+    /// It ended with an error, which can leave the installed program broken, or it changed nothing.
     Failed,
     /// It did not start: nothing was touched.
-    NotRun,
-    StillRunning,
+    NotRun(Reason),
+    /// Whether it still runs cannot be known: nothing is touched and Faber is not started under it.
+    Lost,
 }
 
 fn run_installer(installer: &OsString, folder: &Path, data: &Path) -> Installed {
     let began = Instant::now();
     match Command::new(installer).raw_arg(installer_line(folder)).creation_flags(CREATE_NO_WINDOW).spawn() {
-        Ok(mut child) => {
-            let mut status = None;
-            wait_until(INSTALL_WAIT, || {
-                status = child.try_wait().ok().flatten();
-                status.is_some()
-            });
-            match status {
-                Some(status) if status.success() => {
-                    super::log(data, "installed", &format!("in {} ms", began.elapsed().as_millis()));
-                    Installed::Done
-                }
-                Some(status) => {
-                    super::log(data, "install-failed", &format!("installer exit code {}", status.code().unwrap_or(-1)));
-                    Installed::Failed
-                }
-                None => {
-                    super::log(data, "install-slow", "the installer still runs; Faber stays closed");
-                    Installed::StillRunning
-                }
-            }
-        }
+        Ok(mut child) => wait_for_installer(
+            data,
+            || Ok(child.try_wait()?.map(|status| status.code().unwrap_or(-1))),
+            || began.elapsed(),
+            std::thread::sleep,
+        ),
         Err(error) => {
             super::log(data, "install-failed", &error.to_string());
-            Installed::NotRun
+            Installed::NotRun(Reason::of(&error))
         }
+    }
+}
+
+/// Waits for the installer until it ends, however long it takes: Faber closed is what the person sees meanwhile, but a
+/// Faber opened under it would be a program half written. `poll` gives its exit code once it has one.
+fn wait_for_installer(
+    data: &Path,
+    mut poll: impl FnMut() -> io::Result<Option<i32>>,
+    elapsed: impl Fn() -> Duration,
+    mut pause: impl FnMut(Duration),
+) -> Installed {
+    let mut slow = false;
+    loop {
+        match poll() {
+            Ok(Some(0)) => {
+                super::log(data, "installed", &format!("in {} ms", elapsed().as_millis()));
+                return Installed::Done;
+            }
+            Ok(Some(code)) => {
+                super::log(data, "install-failed", &format!("installer exit code {code}"));
+                return Installed::Failed;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                super::log(data, "install-lost", &error.to_string());
+                return Installed::Lost;
+            }
+        }
+        if !slow && elapsed() >= INSTALL_WAIT {
+            slow = true;
+            super::log(data, "install-slow", "the installer still runs; Faber opens again when it ends");
+        }
+        pause(Duration::from_millis(if slow { 1000 } else { 100 }));
     }
 }
 
 /// Runs `install` only once the installed program is kept in `dir`, and puts it back when the install fails and left it
 /// changed: an installer that ends with an error can leave `faber.exe` empty (2026-11-01: exit code 1, a 0-byte
 /// `faber.exe`, and Faber could not open again until it was installed by hand). When it cannot be kept (most likely a full
-/// disk) nothing is installed and the same version opens again.
+/// disk) nothing is installed and the same version opens again. An installer that says it worked and left the very same
+/// program, or none (an antivirus took it away), failed too: an update is never the version that runs.
 fn install_or_put_back(exe: &Path, dir: &Path, data: &Path, install: impl FnOnce() -> Installed) -> Installed {
     let kept = dir.join(KEPT);
     if let Err(error) = keep(exe, &kept) {
         super::log(data, "install-failed", &format!("Faber could not be kept before the install: {error}"));
-        return Installed::NotRun;
+        return Installed::NotRun(Reason::of(&error));
     }
-    let installed = install();
+    let mut installed = install();
+    if installed == Installed::Done && same(exe, &kept).unwrap_or_else(|_| !exe.is_file()) {
+        super::log(data, "install-failed", "the installer said it worked and left the same program or none");
+        installed = Installed::Failed;
+    }
     // This build is one program, so a changed one goes back whole: nothing beside it can be of another version.
     if installed == Installed::Failed && !same(exe, &kept).unwrap_or(false) {
         match put_back(exe, &kept) {
@@ -280,12 +351,11 @@ fn safe(version: &str) -> String {
     version.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect()
 }
 
-/// No process runs `exe`: Windows refuses to open a running program for writing. Nothing is written.
+/// No process runs `exe`: Windows refuses to open a running program for writing, as a file in use. Any other refusal (no
+/// permission, no file) says nothing of a running one, and waiting would not change it. Nothing is written.
 fn is_free(exe: &Path) -> bool {
-    match std::fs::OpenOptions::new().write(true).open(exe) {
-        Ok(_) => true,
-        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-    }
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    OpenOptions::new().write(true).open(exe).err().is_none_or(|error| error.raw_os_error() != Some(ERROR_SHARING_VIOLATION))
 }
 
 fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
@@ -303,7 +373,11 @@ fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{COPY, Installed, KEPT, install_folder, install_or_put_back, installer_line, is_free, safe, sweep_in, wait_until};
+    use super::{COPY, INSTALL_WAIT, Installed, Job, KEPT, install_folder, install_or_put_back, installer_line, is_free, safe, sweep_in};
+    use super::{wait_for_installer, wait_until};
+    use crate::update::{Reason, read_failed};
+    use sha2::{Digest, Sha256};
+    use std::cell::Cell;
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
     use std::time::Duration;
@@ -366,7 +440,7 @@ mod tests {
 
     #[test]
     fn a_finished_or_running_install_is_never_undone() {
-        for outcome in [Installed::Done, Installed::StillRunning] {
+        for outcome in [Installed::Done, Installed::Lost] {
             let (_root, exe, data, here) = installed();
             install_or_put_back(&exe, &here, &data, || {
                 std::fs::write(&exe, b"MZ new program").unwrap();
@@ -386,7 +460,7 @@ mod tests {
             ran = true;
             Installed::Done
         });
-        assert_eq!(installed, Installed::NotRun);
+        assert_eq!(installed, Installed::NotRun(Reason::Other));
         assert!(!ran, "no installer runs without a way back");
         assert_eq!(std::fs::read(here.join(KEPT)).unwrap(), b"planted");
         assert!(log(&data).contains("could not be kept"));
@@ -394,7 +468,6 @@ mod tests {
 
     #[test]
     fn the_download_is_rechecked_and_cannot_be_changed_while_held() {
-        use sha2::{Digest, Sha256};
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("Faber-setup.exe");
         let bytes = b"MZ signed download";
@@ -418,6 +491,152 @@ mod tests {
         let running = std::env::current_exe().unwrap();
         assert!(!is_free(&running), "Windows refuses to open the running test program for writing");
         assert!(is_free(Path::new(r"C:\no\such\faber.exe")));
+        // Refused for another reason than being in use (here read-only): waiting would not change it.
+        let (_root, exe, ..) = installed();
+        let mut permissions = std::fs::metadata(&exe).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&exe, permissions).unwrap();
+        assert!(is_free(&exe), "a program that cannot be written does not run");
+    }
+
+    const NEXT: &str = "9.0.1";
+
+    /// The whole helper with a stand-in for the installer: its exit code, how often it ran and how often Faber opened.
+    fn carried(
+        change: impl FnOnce(&Path),
+        closed: bool,
+        run: impl FnOnce(&Path) -> Installed,
+    ) -> (tempfile::TempDir, i32, u32, u32, Option<Reason>) {
+        let (root, exe, data, here) = installed();
+        let (installer, copy) = (here.join("Faber-setup.exe"), here.join(COPY));
+        std::fs::write(&installer, b"MZ setup").unwrap();
+        std::fs::copy(&exe, &copy).unwrap();
+        change(&exe);
+        let expected = OsString::from(faber_engine::hex(&Sha256::digest(b"MZ setup")));
+        let (ran, opened) = (Cell::new(0), Cell::new(0));
+        let job = Job { installer: &installer, exe: &exe, data: &data, expected: &expected, version: NEXT };
+        let code = job.carry_out(
+            closed,
+            Some(&copy),
+            |_| {
+                ran.set(ran.get() + 1);
+                run(&exe)
+            },
+            || {
+                opened.set(opened.get() + 1);
+                Ok(())
+            },
+        );
+        let failed = read_failed(&data);
+        assert!(failed.as_ref().is_none_or(|failed| failed.version == NEXT));
+        (root, code, ran.get(), opened.get(), failed.map(|failed| failed.reason))
+    }
+
+    #[test]
+    fn an_install_that_was_skipped_opens_faber_again_once_and_says_so() {
+        let (_root, code, ran, opened, failed) = carried(|exe| std::fs::write(exe, b"MZ by hand").unwrap(), true, |_| Installed::Done);
+        assert_eq!((code, ran, opened, failed), (0, 0, 1, Some(Reason::Other)), "the program changed before the handoff");
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_resolved_opens_faber_again_once_and_says_so() {
+        let gone = |exe: &Path| std::fs::remove_dir_all(exe.parent().unwrap()).unwrap();
+        let (_root, code, ran, opened, failed) = carried(gone, true, |_| Installed::Done);
+        assert_eq!((code, ran, opened, failed), (0, 0, 1, Some(Reason::Other)));
+    }
+
+    #[test]
+    fn a_faber_that_never_closed_is_asked_to_open_again_and_the_reason_is_kept() {
+        let (_root, code, ran, opened, failed) = carried(|_| {}, false, |_| Installed::Done);
+        assert_eq!((code, ran, opened, failed), (0, 0, 1, Some(Reason::Open)));
+    }
+
+    #[test]
+    fn a_failed_install_says_so_and_a_later_good_one_takes_it_back() {
+        let (root, code, ran, opened, failed) = carried(|_| {}, true, |_| Installed::Failed);
+        assert_eq!((code, ran, opened, failed), (0, 1, 1, Some(Reason::Other)));
+        let (_root, _, _, opened, failed) = carried(
+            |exe| {
+                let data = exe.parent().unwrap().with_file_name("data");
+                std::fs::copy(root.path().join("data/update-failed"), data.join("update-failed")).unwrap();
+            },
+            true,
+            |exe| {
+                std::fs::write(exe, b"MZ new program").unwrap();
+                Installed::Done
+            },
+        );
+        assert_eq!((opened, failed), (1, None));
+    }
+
+    #[test]
+    fn an_install_that_worked_but_left_the_same_program_is_a_failure() {
+        let (_root, _, ran, opened, failed) = carried(|_| {}, true, |_| Installed::Done);
+        assert_eq!((ran, opened, failed), (1, 1, Some(Reason::Other)), "it still is the old version");
+    }
+
+    #[test]
+    fn an_install_that_worked_but_left_no_program_gets_the_old_one_back_and_opens_it() {
+        let (root, _, ran, opened, failed) = carried(
+            |_| {},
+            true,
+            |exe| {
+                std::fs::remove_file(exe).unwrap();
+                Installed::Done
+            },
+        );
+        assert_eq!((ran, opened, failed), (1, 1, Some(Reason::Other)), "an antivirus can take the new program away at once");
+        assert_eq!(std::fs::read(root.path().join("Faber/faber.exe")).unwrap(), b"MZ old program");
+    }
+
+    #[test]
+    fn faber_never_opens_under_an_installer_that_may_still_run() {
+        let (_root, code, ran, opened, failed) = carried(|_| {}, true, |_| Installed::Lost);
+        assert_eq!((code, ran, opened, failed), (1, 1, 0, Some(Reason::Other)));
+    }
+
+    /// An installer that ends with `code` well after `INSTALL_WAIT`, on a clock that only the pauses move.
+    fn slow_installer(data: &Path, code: i32) -> Installed {
+        let clock = Cell::new(Duration::ZERO);
+        let poll = || Ok((clock.get() > INSTALL_WAIT * 3).then_some(code));
+        wait_for_installer(data, poll, || clock.get(), |pause| clock.set(clock.get() + pause))
+    }
+
+    #[test]
+    fn a_slow_installer_that_ends_well_opens_the_new_faber() {
+        let (root, _, _, opened, failed) = carried(
+            |_| {},
+            true,
+            |exe| {
+                let ended = slow_installer(&exe.parent().unwrap().with_file_name("data"), 0);
+                std::fs::write(exe, b"MZ new program").unwrap();
+                ended
+            },
+        );
+        assert_eq!((opened, failed), (1, None));
+        assert_eq!(std::fs::read(root.path().join("Faber/faber.exe")).unwrap(), b"MZ new program");
+        assert_eq!(log(&root.path().join("data")).matches("install-slow").count(), 1, "said once");
+    }
+
+    #[test]
+    fn a_slow_installer_that_fails_gets_the_old_program_back_and_opens_it() {
+        let (root, _, _, opened, failed) = carried(
+            |_| {},
+            true,
+            |exe| {
+                std::fs::write(exe, b"").unwrap();
+                slow_installer(&exe.parent().unwrap().with_file_name("data"), 1)
+            },
+        );
+        assert_eq!((opened, failed), (1, Some(Reason::Other)));
+        assert_eq!(std::fs::read(root.path().join("Faber/faber.exe")).unwrap(), b"MZ old program");
+    }
+
+    #[test]
+    fn an_installer_whose_end_cannot_be_read_is_not_waited_for_for_ever() {
+        let (_root, _, data, _) = installed();
+        let lost = || Err(std::io::Error::other("no handle"));
+        assert_eq!(wait_for_installer(&data, lost, || Duration::ZERO, |_| panic!("nothing to wait for")), Installed::Lost);
     }
 
     #[test]

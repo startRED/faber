@@ -220,6 +220,7 @@ p.crow-loss { padding: 2px 10px 6px 30px; color: var(--ink-2); overflow-wrap: an
 .usage .vendor.more:hover, .usage .vendor.more:focus-visible { color: var(--ink); }
 .who { flex: 1; min-width: 0; padding: 0 10px; color: var(--ink); font-size: var(--fs-ui); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .upd { padding: 2px 10px; font-size: var(--fs-xs); color: var(--ink-3); }
+.upd.failed { color: var(--ink-2); overflow-wrap: anywhere; }
 .upd.busy, .setup-step-text { display: flex; align-items: center; gap: 6px; }
 .upd.act { display: flex; align-items: center; gap: 7px; width: 100%; padding: 4px 10px; border-radius: var(--r-xs); color: var(--ink-2); text-align: left; }
 .upd.act::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }

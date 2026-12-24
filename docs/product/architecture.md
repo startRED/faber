@@ -116,7 +116,9 @@ Engine (Rust crates inside the app)
 
 - **Faber itself** checks for signed updates in the background (R551). The sidebar can restart after a download.
   On Windows, idle installation waits until work has stopped and the window is hidden or minimized
-  (`src-tauri/src/update.rs`).
+  (`src-tauri/src/update.rs`). Its helper reopens Faber, but never while the
+  installer may still run. A failed install is written to `update-failed` and shown in the sidebar with a retry; only an
+  unattended one leaves that version alone for a day. After a failure Faber keeps looking, so a fix replaces it.
 - **The CLIs.** Faber installs the newest release of Claude Code and Codex. Holding one back to a version GitHub tested
   overnight comes with the live manifest, not built yet
   ([spec](../history/superpowers/specs/2026-10-24-cli-tools-live-manifest.md)).

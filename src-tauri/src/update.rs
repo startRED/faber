@@ -16,7 +16,8 @@
 //! whose key the new installer does not find (as happened with E:\Apps\Faber) is replaced by a second copy in
 //! `%LOCALAPPDATA%\Faber`. Faber therefore always tells the installer its own folder.
 //!
-//! Failures go to `update.log` in the data folder (`log`): a windowless app has nowhere else to say them.
+//! Failures go to `update.log` in the data folder (`log`), and the last install that did not happen to `update-failed`,
+//! which the screen shows until that version or a later one runs (`status`).
 
 #[cfg(windows)]
 pub(crate) mod handoff;
@@ -156,6 +157,66 @@ fn tried_recently(text: &str, version: &str, now: u64) -> bool {
 
 fn was_tried(data_dir: &Path, version: &str) -> bool {
     std::fs::read_to_string(data_dir.join(TRIED_FILE)).is_ok_and(|text| tried_recently(&text, version, now_secs()))
+}
+
+/// Whether an install of `version` was ever begun. It waits to be installed again, so it did not work.
+fn install_failed(data_dir: &Path, version: &str) -> bool {
+    let tried = std::fs::read_to_string(data_dir.join(TRIED_FILE)).is_ok_and(|text| text.split(' ').next() == Some(version));
+    tried || read_failed(data_dir).is_some_and(|failed| failed.version == version)
+}
+
+/// The last install that did not happen: the version and why. The handoff's helper and `Live::install` write it, the screen
+/// says it (`status`) while that version is newer than the one that runs, and an install that worked removes it.
+const FAILED_FILE: &str = "update-failed";
+
+/// Why an update was not installed, as far as Faber can tell; the screen has a sentence for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Reason {
+    /// No room on the disk.
+    Space,
+    /// Windows or an antivirus refused it.
+    Blocked,
+    /// The Faber that ran did not close in time.
+    Open,
+    #[serde(other)]
+    Other,
+}
+
+impl Reason {
+    #[cfg(any(windows, test))]
+    pub(crate) fn of(error: &std::io::Error) -> Self {
+        // Windows: a virus was found (225) or removed (226), or a policy forbids the program (1260).
+        match (error.kind(), error.raw_os_error()) {
+            (std::io::ErrorKind::StorageFull, _) => Self::Space,
+            (std::io::ErrorKind::PermissionDenied, _) | (_, Some(225 | 226 | 1260)) => Self::Blocked,
+            _ => Self::Other,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Failed {
+    pub(crate) version: String,
+    pub(crate) reason: Reason,
+}
+
+pub(crate) fn note_failed(data_dir: &Path, version: &str, reason: Reason) {
+    let failed = Failed { version: version.into(), reason };
+    let _ = std::fs::write(data_dir.join(FAILED_FILE), serde_json::to_string(&failed).unwrap_or_default());
+}
+
+pub(crate) fn forget_failed(data_dir: &Path) {
+    let _ = std::fs::remove_file(data_dir.join(FAILED_FILE));
+}
+
+pub(crate) fn read_failed(data_dir: &Path) -> Option<Failed> {
+    serde_json::from_str(&std::fs::read_to_string(data_dir.join(FAILED_FILE)).ok()?).ok()
+}
+
+/// The failed install to tell the person about: none once the version that runs is that one or a later one.
+fn failed_install(data_dir: &Path, running: &semver::Version) -> Option<Failed> {
+    read_failed(data_dir).filter(|failed| semver::Version::parse(&failed.version).is_ok_and(|version| version > *running))
 }
 
 /// A downloaded update installs only when it is ready, no answer is running, and the window is not visible.
@@ -386,7 +447,20 @@ impl Meter {
     }
 }
 
-pub(crate) fn status(app: &AppHandle) -> Status {
+/// The update as the screen reads it: where it is now, and the last install that failed.
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct Shown {
+    #[serde(flatten)]
+    stage: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failed: Option<Failed>,
+}
+
+pub(crate) fn status(app: &AppHandle) -> Shown {
+    Shown { stage: stage(app), failed: failed_install(&app.state::<Faber>().data_dir, &app.package_info().version) }
+}
+
+fn stage(app: &AppHandle) -> Status {
     let faber = app.state::<Faber>();
     let stage = *lock(&faber.stage);
     if stage.phase != Phase::None {
@@ -441,8 +515,12 @@ trait Release {
     async fn check(&self) -> Result<Option<String>, String>;
     /// This version was already tried less than a day ago: it is not installed unattended again yet.
     fn tried(&self, version: &str) -> bool;
-    /// Downloads the release found and keeps it ready.
+    /// An install of this version was begun, however long ago, and Faber still runs an older one.
+    fn failed(&self, version: &str) -> bool;
+    /// Downloads the release found and keeps it ready, in the place of the one kept before.
     async fn download(&self) -> Result<(), String>;
+    /// Nothing newer is offered any more (a release taken back, previews turned off): there is nothing to keep or try again.
+    fn withdraw(&self);
 }
 
 /// The release exists but has no file for this system: a Mac when GitHub had no Mac machine to build it
@@ -488,6 +566,10 @@ impl Release for Live {
             Err(e) if not_built_here(&e) => None,
             other => other.map_err(|e| e.to_string()).inspect_err(|e| self.note("check-failed", e))?,
         };
+        // The person restarted into the kept update meanwhile: it is not taken from under its own install.
+        if gate().installing {
+            return Err("an install began".into());
+        }
         let version = found.as_ref().map(|update| update.version.clone());
         *lock(&self.found) = found;
         Ok(version)
@@ -495,6 +577,16 @@ impl Release for Live {
 
     fn tried(&self, version: &str) -> bool {
         was_tried(&self.app.state::<Faber>().data_dir, version)
+    }
+
+    fn failed(&self, version: &str) -> bool {
+        install_failed(&self.app.state::<Faber>().data_dir, version)
+    }
+
+    fn withdraw(&self) {
+        let faber = self.app.state::<Faber>();
+        forget_failed(&faber.data_dir);
+        *lock(&faber.update) = None;
     }
 
     async fn download(&self) -> Result<(), String> {
@@ -566,12 +658,18 @@ impl Live {
         #[cfg(windows)]
         {
             let data_dir = &self.app.state::<Faber>().data_dir;
-            handoff::start(&bytes, &update.version, &self.install_dir, data_dir, self.reopen == Reopen::Tray)
-                .inspect_err(|e| self.note("install-failed", e))?;
-            std::process::exit(0)
+            let Err(error) = handoff::start(&bytes, &update.version, &self.install_dir, data_dir, self.reopen == Reopen::Tray) else {
+                std::process::exit(0)
+            };
+            self.note("install-failed", &error.to_string());
+            note_failed(data_dir, &update.version, Reason::of(&error));
+            Err(error.to_string())
         }
         #[cfg(not(windows))]
-        update.install(bytes).map_err(|e| e.to_string()).inspect_err(|e| self.note("install-failed", e))
+        update.install(bytes).map_err(|e| e.to_string()).inspect_err(|e| {
+            self.note("install-failed", e);
+            note_failed(&self.app.state::<Faber>().data_dir, &update.version, Reason::Other);
+        })
     }
 
     /// Starts Faber again and ends this process. The engine was shut down for an install that did not happen, so this
@@ -595,15 +693,31 @@ impl Live {
     }
 }
 
-/// Looks for a newer release and downloads it. False when the check or the download failed.
-async fn fetch(release: &impl Release, check_wait: Duration, download_wait: Duration) -> bool {
+/// Whether a release is looked for while the version `kept` waits to be installed. A good one is installed first and the next
+/// one is looked for after it. One whose install failed may never work, and the release after it may be the one that does.
+fn worth_a_look(release: &impl Release, kept: Option<&str>) -> bool {
+    kept.is_none_or(|version| release.failed(version))
+}
+
+/// Looks for a newer release than the version `kept` and downloads it, one that failed to install too: the person can try it
+/// again, and only the unattended install waits (`unattended`). False when the check or the download failed.
+async fn fetch(release: &impl Release, kept: Option<&str>, check_wait: Duration, download_wait: Duration) -> bool {
     match timeout(check_wait, release.check()).await {
         Err(_) | Ok(Err(_)) => false,
-        Ok(Ok(None)) => fetch_succeeded(false, false),
-        // A version tried a day ago is left alone: it would only be refused again.
-        Ok(Ok(Some(version))) if release.tried(&version) => true,
+        Ok(Ok(None)) => {
+            release.withdraw();
+            fetch_succeeded(false, false)
+        }
+        // Already here: the whole installer is not downloaded again at every look.
+        Ok(Ok(Some(version))) if kept == Some(version.as_str()) => true,
         Ok(Ok(Some(_))) => fetch_succeeded(true, matches!(timeout(download_wait, release.download()).await, Ok(Ok(())))),
     }
+}
+
+/// Whether the kept `version` may be installed with nobody asking. One tried less than a day ago waits, so an installer that
+/// keeps failing never closes and opens Faber again and again; the person can still install it.
+fn unattended(release: &impl Release, version: Option<String>, window_visible: bool) -> bool {
+    version.is_some_and(|version| may_install(true, false, window_visible) && !release.tried(&version))
 }
 
 #[derive(Debug, PartialEq)]
@@ -642,16 +756,36 @@ fn install_dir(app: &AppHandle) -> Option<OsString> {
     install_dir_arg(&exe, &app.state::<Faber>().data_dir)
 }
 
+fn kept_version(app: &AppHandle) -> Option<String> {
+    lock(&app.state::<Faber>().update).as_ref().map(|(update, _)| update.version.clone())
+}
+
+/// One look for a release, `check_now`'s or the six-hour one, by whoever holds `LOOK`: whether it worked, or None when the kept
+/// update is installed first (`worth_a_look`). With nothing kept the screen hears of it; a kept one stays on offer meanwhile.
+async fn look(app: &AppHandle, install_dir: &OsString) -> Option<bool> {
+    let (live, kept) = (Live::new(app, install_dir, Reopen::Tray), kept_version(app));
+    if !worth_a_look(&live, kept.as_deref()) {
+        return None;
+    }
+    if kept.is_none() {
+        set_stage(app, Phase::Checking);
+    }
+    let ok = fetch(&live, kept.as_deref(), START_CHECK, LATER_DOWNLOAD).await;
+    // The person may have restarted into the kept update meanwhile: the screen goes on saying so.
+    if stage(app).phase != Phase::Installing {
+        set_stage(app, Phase::None);
+    }
+    Some(ok)
+}
+
 /// Windows only: elsewhere the installer does not restart the app, so the update waits for Quit.
 fn install_when_idle(app: &AppHandle, install_dir: &OsString) {
     if !cfg!(windows) {
         return;
     }
-    let faber = app.state::<Faber>();
     // Nobody is looking at the window: Faber comes back in the tray.
     let live = Live::new(app, install_dir, Reopen::Tray);
-    let version = || lock(&faber.update).as_ref().map(|(update, _)| update.version.clone());
-    let idle = || version().is_some_and(|v| may_install(true, false, window_visible(app)) && !live.tried(&v));
+    let idle = || unattended(&live, kept_version(app), window_visible(app));
     idle_install(idle, || live.reserve(Who::Later), || live.shut_down(), || live.install(), || live.relaunch());
 }
 
@@ -696,23 +830,18 @@ fn manual_look(lock: &tokio::sync::Mutex<()>) -> Result<tokio::sync::MutexGuard<
 }
 
 /// "Check for updates now": one look outside the six-hour clock. Nothing happens while a look, a download or an install
-/// already runs, or an update is already kept.
-pub(crate) async fn check_now(app: AppHandle) -> Result<Status, String> {
+/// already runs, or a good update is already kept.
+pub(crate) async fn check_now(app: AppHandle) -> Result<Shown, String> {
     if !eligible(app.state::<Faber>().hidden) {
         return Err("error.update.checkFailed".into());
     }
     let Some(install_dir) = install_dir(&app) else { return Err("error.update.none".into()) };
     let _look = manual_look(&LOOK)?;
-    if matches!(status(&app).phase, Phase::Checking | Phase::Downloading) {
+    let phase = stage(&app).phase;
+    if matches!(phase, Phase::Checking | Phase::Downloading)
+        || (phase != Phase::Installing && look(&app, &install_dir).await == Some(false))
+    {
         return Err("error.update.checkFailed".into());
-    }
-    if lock(&app.state::<Faber>().update).is_none() && status(&app).phase == Phase::None {
-        set_stage(&app, Phase::Checking);
-        let ok = fetch(&Live::new(&app, &install_dir, Reopen::Tray), START_CHECK, LATER_DOWNLOAD).await;
-        set_stage(&app, Phase::None);
-        if !ok {
-            return Err("error.update.checkFailed".into());
-        }
     }
     Ok(status(&app))
 }
@@ -735,14 +864,12 @@ pub(crate) fn keep_updated(app: &AppHandle) {
                 discard_disallowed(&app, previews);
                 next_check = Instant::now();
             }
-            // A downloaded update is kept and installed first; the next one is looked for after it.
-            if lock(&app.state::<Faber>().update).is_none() && Instant::now() >= next_check {
-                // A look the button started already runs: this round waits for the next tick.
-                if let Ok(_look) = LOOK.try_lock() {
-                    let ok = fetch(&Live::new(&app, &install_dir, Reopen::Tray), START_CHECK, LATER_DOWNLOAD).await;
-                    set_stage(&app, Phase::None);
-                    next_check = Instant::now() + next_check_delay(ok);
-                }
+            // A look the button started already runs: this round waits for the next tick.
+            if Instant::now() >= next_check
+                && let Ok(_look) = LOOK.try_lock()
+                && let Some(ok) = look(&app, &install_dir).await
+            {
+                next_check = Instant::now() + next_check_delay(ok);
             }
             install_when_idle(&app, &install_dir);
             sleep(LOOK_EVERY).await;
@@ -753,6 +880,7 @@ pub(crate) fn keep_updated(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::{CHECK_EVERY, RETRY_AFTER, TRIED_FOR, clean, next_check_delay, plain, tried_recently, with_line};
+    use super::{FAILED_FILE, Reason, Shown, failed_install, forget_failed, install_failed, note_failed, unattended, worth_a_look};
     use super::{Gate, Idle, LOG_MAX, Release, SetupRunning, Who, admit, fetch, fetch_succeeded, idle_install, note_tried};
     use super::{Meter, PROGRESS_EVERY, Phase, Status, counts_as_visible};
     use super::{PREVIEW_FEED, is_dos_path, is_upgrade, may_install, preview_feed, setups_running};
@@ -1095,6 +1223,8 @@ mod tests {
         download: Result<(), String>,
         /// This version was tried less than a day ago.
         tried: bool,
+        /// An install of this version was begun and did not work.
+        failed: Option<&'static str>,
         seen: RefCell<Vec<&'static str>>,
     }
 
@@ -1106,6 +1236,7 @@ mod tests {
                 stalls: false,
                 download: Ok(()),
                 tried: false,
+                failed: None,
                 seen: RefCell::new(vec![]),
             }
         }
@@ -1124,6 +1255,12 @@ mod tests {
         }
         fn tried(&self, _: &str) -> bool {
             self.tried
+        }
+        fn failed(&self, version: &str) -> bool {
+            self.failed == Some(version)
+        }
+        fn withdraw(&self) {
+            self.seen.borrow_mut().push("withdraw");
         }
         async fn download(&self) -> Result<(), String> {
             self.seen.borrow_mut().push("download");
@@ -1154,7 +1291,7 @@ mod tests {
     #[tokio::test]
     async fn a_hung_manifest_check_times_out_without_downloading() {
         let release = Fake { hangs: true, ..Fake::found() };
-        assert!(!fetch(&release, WAIT, WAIT).await);
+        assert!(!fetch(&release, None, WAIT, WAIT).await);
         assert_eq!(release.saw(), ["check"]);
     }
 
@@ -1163,23 +1300,83 @@ mod tests {
     #[tokio::test]
     async fn a_background_check_downloads_a_new_release_without_installing_it() {
         let release = Fake::found();
-        assert!(fetch(&release, WAIT, WAIT).await);
+        assert!(fetch(&release, None, WAIT, WAIT).await);
         assert_eq!(release.saw(), ["check", "download"]);
     }
 
     #[tokio::test]
     async fn a_failed_or_stalled_background_download_is_retried_later() {
         for release in [Fake { download: Err("cut".into()), ..Fake::found() }, Fake { stalls: true, ..Fake::found() }] {
-            assert!(!fetch(&release, WAIT, WAIT).await);
+            assert!(!fetch(&release, None, WAIT, WAIT).await);
             assert_eq!(release.saw(), ["check", "download"]);
         }
     }
 
     #[tokio::test]
-    async fn a_recently_tried_version_is_not_downloaded_again() {
+    async fn a_recently_tried_version_is_still_downloaded_and_offered_and_only_the_unattended_install_waits() {
         let release = Fake { tried: true, ..Fake::found() };
-        assert!(fetch(&release, WAIT, WAIT).await);
-        assert_eq!(release.saw(), ["check"]);
+        assert!(fetch(&release, None, WAIT, WAIT).await);
+        assert_eq!(release.saw(), ["check", "download"], "\"Check now\" must not answer that Faber is up to date");
+        assert!(!unattended(&release, Some("1.2.3".into()), false), "a failing installer never relaunches Faber in a loop");
+        assert!(unattended(&Fake::found(), Some("1.2.3".into()), false));
+        assert!(!unattended(&Fake::found(), Some("1.2.3".into()), true) && !unattended(&Fake::found(), None, false));
+    }
+
+    /// What one look does while `kept` waits and the server offers `offered`: nothing at all when it is not made.
+    async fn looked(kept: &str, failed: Option<&'static str>, offered: Option<&str>) -> Vec<&'static str> {
+        let release = Fake { found: Ok(offered.map(Into::into)), failed, ..Fake::found() };
+        if worth_a_look(&release, Some(kept)) {
+            assert!(fetch(&release, Some(kept), WAIT, WAIT).await);
+        }
+        release.saw()
+    }
+
+    #[tokio::test]
+    async fn a_version_that_failed_to_install_never_hides_the_release_that_fixes_it() {
+        let failed = Some("2.0.1");
+        assert_eq!(looked("2.0.1", failed, Some("2.0.2")).await, ["check", "download"], "the fix takes its place");
+        assert_eq!(looked("2.0.1", failed, Some("2.0.1")).await, ["check"], "the one kept is not downloaded again");
+        assert_eq!(looked("2.0.1", failed, None).await, ["check", "withdraw"], "a release taken back is not offered any more");
+        assert!(looked("2.0.2", failed, Some("2.0.3")).await.is_empty(), "a good one is installed first");
+    }
+
+    #[test]
+    fn a_version_counts_as_failed_from_its_marker_or_its_record_however_old() {
+        let data = tempfile::tempdir().unwrap();
+        assert!(!install_failed(data.path(), "2.0.1"));
+        std::fs::write(data.path().join(super::TRIED_FILE), "2.0.1 1").unwrap();
+        assert!(install_failed(data.path(), "2.0.1") && !install_failed(data.path(), "2.0.10"));
+        std::fs::remove_file(data.path().join(super::TRIED_FILE)).unwrap();
+        note_failed(data.path(), "2.0.1", Reason::Other);
+        assert!(install_failed(data.path(), "2.0.1") && !install_failed(data.path(), "2.0.2"));
+    }
+
+    #[test]
+    fn a_failed_install_is_told_until_that_version_or_a_later_one_runs() {
+        let data = tempfile::tempdir().unwrap();
+        assert_eq!(failed_install(data.path(), &v("2.0.0")), None);
+        note_failed(data.path(), "2.0.1", Reason::Space);
+        let failed = failed_install(data.path(), &v("2.0.0")).unwrap();
+        let shown = serde_json::to_value(Shown { stage: Status::of(Phase::Ready), failed: Some(failed) }).unwrap();
+        assert_eq!(shown, serde_json::json!({ "phase": "ready", "failed": { "version": "2.0.1", "reason": "space" } }));
+        assert_eq!(failed_install(data.path(), &v("2.0.1")), None);
+        assert_eq!(failed_install(data.path(), &v("2.0.2")), None);
+        std::fs::write(data.path().join(FAILED_FILE), r#"{"version":"2.0.1","reason":"not known yet"}"#).unwrap();
+        assert_eq!(failed_install(data.path(), &v("2.0.0")).unwrap().reason, Reason::Other);
+        forget_failed(data.path());
+        assert_eq!(failed_install(data.path(), &v("2.0.0")), None);
+    }
+
+    #[test]
+    fn a_full_disk_and_a_refusal_have_their_own_reason() {
+        use std::io::{Error, ErrorKind};
+        assert_eq!(Reason::of(&ErrorKind::StorageFull.into()), Reason::Space);
+        assert_eq!(Reason::of(&ErrorKind::PermissionDenied.into()), Reason::Blocked);
+        assert_eq!(Reason::of(&Error::other("anything else")), Reason::Other);
+        #[cfg(windows)]
+        for (code, reason) in [(112, Reason::Space), (5, Reason::Blocked), (225, Reason::Blocked), (1260, Reason::Blocked)] {
+            assert_eq!(Reason::of(&Error::from_raw_os_error(code)), reason, "{code}");
+        }
     }
 
     #[test]

@@ -77,6 +77,8 @@ export interface UpdateStatus {
   phase: 'none' | 'checking' | 'downloading' | 'installing' | 'ready';
   percent?: number;
   mb?: number;
+  /** The last install, when it did not happen: that version is newer than the one that runs. */
+  failed?: { version: string; reason: 'space' | 'blocked' | 'open' | 'other' };
 }
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh';
 /** The level a model starts at; the engine keeps the same default (`Effort` in engine-core/src/router.rs). */
