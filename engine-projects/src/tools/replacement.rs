@@ -23,6 +23,16 @@ impl ReplacementPlan {
     pub fn enabled(&self) -> bool {
         self.enabled
     }
+    /// The item's own switches in the captured file, which holds the choices about every item.
+    fn switches(&self) -> Result<(bool, bool), String> {
+        own_switches(self.selection.as_deref(), &self.item.id)
+    }
+}
+fn own_switches(selection: Option<&[u8]>, id: &str) -> Result<(bool, bool), String> {
+    let value: kits::Selection = selection
+        .map_or_else(|| Ok(kits::Selection::default()), serde_json::from_slice)
+        .map_err(|_| "Could not read the catalog switches of the replacement")?;
+    Ok((value.disabled.contains(id), value.always.contains(id)))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -227,6 +237,7 @@ fn copy_original(root: &Path, source: &Path, dest: &Path, remaining: &mut u64, p
 thread_local! {
     static FAIL_RECOVERY_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static FAIL_INITIAL_JOURNAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static FAIL_PUBLICATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl Store {
@@ -329,14 +340,18 @@ impl Store {
     }
     pub fn check_replacement(&self, plan: &ReplacementPlan) -> Result<(), String> {
         let _store = lock();
-        self.check_replacement_locked(plan)
+        self.check_replacement_locked(plan).map(|_| ())
     }
-    fn check_replacement_locked(&self, plan: &ReplacementPlan) -> Result<(), String> {
+    /// The confirmed plan with the switches file of this moment. Only the item's own switches must be the confirmed
+    /// ones: the person may switch any other item during a download of minutes.
+    fn check_replacement_locked(&self, plan: &ReplacementPlan) -> Result<ReplacementPlan, String> {
         self.recover_replacements_for(&plan.item.id)?;
-        if self.replacement_snapshot(&plan.item.id)? != *plan {
+        let now = self.replacement_snapshot(&plan.item.id)?;
+        let confirmed = ReplacementPlan { selection: now.selection.clone(), ..plan.clone() };
+        if now != confirmed || now.switches()? != plan.switches()? {
             return Err("The catalog copy changed; request confirmation again".into());
         }
-        Ok(())
+        Ok(now)
     }
     pub fn replace_sources(&self, plan: &ReplacementPlan, zip: &Path, packages: &BTreeMap<String, PathBuf>) -> Result<(), String> {
         self.replace_sources_if(plan, zip, packages, || true)
@@ -354,7 +369,8 @@ impl Store {
         let temporary = self.stage_sources(&storage, &plan.item, zip, packages)?;
         let staging = &temporary.path;
         let _store = lock();
-        self.check_replacement_locked(plan)?;
+        // The journal keeps the switches this publication starts from: recovery compares the whole file with them.
+        let plan = &self.check_replacement_locked(plan)?;
         if !authorized() {
             return Err("The catalog request is no longer active".into());
         }
@@ -383,6 +399,10 @@ impl Store {
                 return Err("The original copy changed during replacement".into());
             }
             retry_busy(|| std::fs::rename(staging, &dest)).map_err(|e| e.to_string())?;
+            #[cfg(test)]
+            if FAIL_PUBLICATION.with(|fail| fail.replace(false)) {
+                return Err("Interrupted publication".into());
+            }
             let mut ledger = self.replacement_ledger()?;
             ledger.insert(plan.item.id.clone(), plan.item.commit.clone());
             self.write_ledger(&ledger).map_err(|e| e.to_string())?;
@@ -464,13 +484,7 @@ impl Store {
             let same_selection = if storage == self.root {
                 selection == plan.selection
             } else {
-                let switches = |bytes: Option<&[u8]>| {
-                    let value: super::kits::Selection = bytes
-                        .map_or_else(|| Ok(super::kits::Selection::default()), serde_json::from_slice)
-                        .map_err(|_| "The interrupted catalog state changed")?;
-                    Ok::<_, &str>((value.disabled.contains(&plan.item.id), value.always.contains(&plan.item.id)))
-                };
-                switches(selection.as_deref())? == switches(plan.selection.as_deref())?
+                own_switches(selection.as_deref(), &plan.item.id)? == plan.switches()?
             };
             if exists(&self.removed_copy(&plan.item.id))? || !same_selection {
                 return Err("The interrupted catalog state changed".into());
@@ -968,6 +982,67 @@ mod transaction_tests {
         assert_eq!(std::fs::read(store.dir(&item).join("SKILL.md")).unwrap(), b"old user modified instructions");
         assert_eq!(std::fs::read(store.ledger()).unwrap(), ledger);
         assert!(!store.root.join("replacements").exists(), "revocation publishes no backup or journal");
+    }
+
+    /// The update of `setup`'s item beside another installed one, whose switch moves while the download is staged.
+    fn update_beside(change: impl FnOnce(&Store, &Item, &str) + 'static) -> (tempfile::TempDir, Store, Item, Result<(), String>) {
+        let (tmp, store, item, archive) = setup();
+        let mut other = item.clone();
+        other.id = "another-tool".into();
+        other.cli_name = item.cli_name.clone().or_else(|| Some(item.id.clone()));
+        let store = Store::with_catalog(store.root.parent().unwrap(), vec![item.clone(), other.clone()]);
+        store.install_sources(&other, &archive, &BTreeMap::new()).unwrap();
+        store.wait_prepared_for_test();
+        let plan = store.capture_replacement(&item.id).unwrap();
+        let (beside, mine) = (store.clone(), item.clone());
+        let mut change = Some(change);
+        TEST_STAGE.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move || {
+                if let Some(change) = change.take() {
+                    change(&beside, &mine, &other.id);
+                }
+            }))
+        });
+        let replaced = store.replace_sources(&plan, &archive, &BTreeMap::new());
+        TEST_STAGE.with(|hook| hook.borrow_mut().take());
+        store.wait_prepared_for_test();
+        (tmp, store, item, replaced)
+    }
+
+    #[test]
+    fn replacement_finishes_when_another_item_is_switched_during_the_download() {
+        let (_tmp, store, item, replaced) = update_beside(|store, _, other| store.set_enabled(other, false).unwrap());
+        assert_eq!(replaced, Ok(()));
+        assert!(store.verify_item(&store.dir(&item), &item));
+        assert!(store.enabled(&item.id) && !store.enabled("another-tool"), "both choices of the person stand");
+    }
+
+    #[test]
+    fn replacement_is_refused_when_its_own_switch_moved_during_the_download() {
+        let (_tmp, store, item, replaced) = update_beside(|store, item, _| store.set_enabled(&item.id, false).unwrap());
+        assert!(replaced.is_err());
+        let kept = store.disabled().join(&item.id).join("SKILL.md");
+        assert_eq!(std::fs::read(kept).unwrap(), b"old user modified instructions");
+        // The "always" choice moves no file, so only the comparison of the switches sees it.
+        let (_tmp, store, item, replaced) = update_beside(|store, item, _| {
+            let mut selection = store.read_selection().unwrap();
+            selection.always.insert(item.id.clone());
+            store.save_selection(&selection).unwrap();
+        });
+        assert!(replaced.is_err());
+        assert_eq!(std::fs::read(store.dir(&item).join("SKILL.md")).unwrap(), b"old user modified instructions");
+    }
+
+    #[test]
+    fn replacement_interrupted_after_another_item_was_switched_still_rolls_back() {
+        let (_tmp, store, item, replaced) = update_beside(|store, _, other| {
+            store.set_enabled(other, false).unwrap();
+            super::FAIL_PUBLICATION.with(|fail| fail.set(true));
+        });
+        assert_eq!(replaced, Err("Interrupted publication".into()), "recovery accepts the switches the publication started from");
+        assert_eq!(std::fs::read(store.dir(&item).join("SKILL.md")).unwrap(), b"old user modified instructions");
+        assert_eq!(store.installed()[&item.id], "older-pin");
+        assert!(store.capture_replacement(&item.id).is_ok(), "the update can be asked again");
     }
 
     #[test]

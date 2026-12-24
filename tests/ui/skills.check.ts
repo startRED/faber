@@ -48,12 +48,12 @@ check('skills: the servers filter uses the same catalog and shows the pinned ser
   const view = await catalog();
   try {
     view.filter('servers');
-    const shipped = (await api.toolsList()).filter((item) => item.server);
+    const shipped = (await api.toolsList()).filter((item) => item.server || item.runtime);
     const cards = [...view.root.querySelectorAll<HTMLButtonElement>('[data-catalog-card]')];
     equal(cards.length, shipped.length);
     ok(cards.length > 0, 'the shipped catalog has a server');
     for (const card of cards) {
-      ok(shipped.some((row) => row.id === card.dataset.catalogCard), 'no skill appears in the servers filter');
+      ok(shipped.some((row) => row.id === card.dataset.catalogCard), 'only servers and programs appear in the tools filter, never a skill');
     }
     cards.find((card) => card.dataset.catalogCard === 'chrome-devtools')!.click();
     ok(view.root.querySelector('.catalog-detail dl')?.textContent?.includes('Apache-2.0'));

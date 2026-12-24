@@ -94,9 +94,11 @@ async function panel(options: Options = {}) {
   for (const [key, value] of Object.entries(themes.css.base)) root.style.setProperty(`--${key}`, value);
   document.body.append(root);
   if (!options.keepView) forgetCatalogView();
-  const dispose = render(() => createComponent(Catalog, { projects: [project], vendors: options.vendors ?? ['claude'], conversations: options.conversations }), root);
+  const mount = () => render(() => createComponent(Catalog, { projects: [project], vendors: options.vendors ?? ['claude'], conversations: options.conversations }), root);
+  let dispose = mount();
   await tick();
-  return { root, calls, store, publish: () => listener?.({ type: 'catalog' }), close: () => { dispose(); root.remove(); Object.assign(api, before); useLanguage(language); } };
+  // `leave` and `enter` are the person going to Chat and back: the fixture's engine stays.
+  return { root, leave: () => dispose(), enter: async () => { dispose = mount(); await tick(); }, calls, store, publish: () => listener?.({ type: 'catalog' }), close: () => { dispose(); root.remove(); Object.assign(api, before); useLanguage(language); } };
 }
 
 // Native visual audits reuse this fixture; this module is absent from production builds.
@@ -941,7 +943,7 @@ check('catalog: first-run, empty, no matches and missing Node are actionable wit
   const node = await panel({ rows });
   try {
     await tap(cards(node.root).find((el) => el.dataset.catalogCard === 'chrome-devtools')!);
-    ok(node.root.textContent?.includes(t('catalog.needsNode')) && node.root.textContent?.includes(t('catalog.nodeHelp')));
+    ok(node.root.textContent?.includes(t('catalog.needsNode')) && node.root.textContent?.includes(t('catalog.nodeHelp', { version: '20.19' })));
     equal(button(node.root, 'catalog.install').disabled, true);
     await tap(button(node.root, 'catalog.getNode')); deepEqual(node.calls.links, ['https://nodejs.org/en/download']);
     equal(node.calls.install.length, 0);
@@ -1257,4 +1259,199 @@ check('catalog computer control: one card before install, replace and Undo, and 
     ok(view.root.querySelector('[data-computer-card]'), 'Undo shows the card first');
     ok(view.store[0]!.installed === false, 'and restores nothing before it is answered');
   } finally { view.close(); api.state = state; api.saveSettings = save; }
+});
+
+/** Holds each install until the test lets it end, as a download of minutes does. */
+function slowInstalls(view: { calls: { install: string[] }; store: ToolRow[] }) {
+  const waiting = new Map<string, { end: () => void; fail: () => void }>();
+  api.toolsInstall = async (id) => {
+    view.calls.install.push(id);
+    await new Promise<void>((resolve, reject) => waiting.set(id, { end: resolve, fail: () => reject('error.tools.install') }));
+    Object.assign(view.store.find((row) => row.id === id)!, { installed: true, hasCopy: true });
+  };
+  return { end: async (id: string) => { waiting.get(id)!.end(); await tick(); }, fail: async (id: string) => { waiting.get(id)!.fail(); await tick(); } };
+}
+/** Three items nobody has, so any two of them make a batch. */
+const missing = () => sample().map((row) => ({ ...row, installed: false }));
+const quick = (root: Element, id: string) => root.querySelector<HTMLButtonElement>(`[data-catalog-card="${id}"] ~ button.catalog-quick`);
+
+check('catalog background: a batch goes on after the person leaves, and the Catalog shows it and its result on return', async () => {
+  const view = await panel({ rows: missing() });
+  const slow = slowInstalls(view);
+  const bar = () => view.root.querySelector('[data-catalog-batch]');
+  try {
+    await tickAll(view.root);
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-batch=install]')!);
+    deepEqual(view.calls.install, ['systematic-debugging']);
+    view.leave();
+    await slow.end('systematic-debugging');
+    deepEqual(view.calls.install, ['systematic-debugging', 'ponytail'], 'the second starts with the Catalog closed');
+    await view.enter();
+    ok(bar()?.textContent?.includes(t('catalog.batchWorking', { n: 2, total: 3 })), 'the bar is back, at the item in hand');
+    ok(view.root.querySelector('[data-batch=stop]'), 'with its Stop');
+    equal(quick(view.root, 'ponytail')?.textContent?.trim(), t('catalog.downloading'));
+    equal(quick(view.root, 'ponytail')?.disabled, true);
+    equal(quick(view.root, 'chrome-devtools')?.disabled, true, 'one that waits its turn cannot be started twice');
+    equal(quick(view.root, 'systematic-debugging'), null, 'the finished one offers no Install');
+    await slow.end('ponytail');
+    equal(quick(view.root, 'ponytail'), null, 'an item that ends is shown installed without another visit');
+    view.leave();
+    await slow.fail('chrome-devtools');
+    await view.enter();
+    ok(bar()?.querySelector('[role=alert]')?.textContent?.includes(t('catalog.batchFailed', { n: 1 })), 'what failed while away is told on return');
+    ok(bar()?.textContent?.includes(t('catalog.picked', { n: 1 })), 'and stays selected');
+    deepEqual(view.calls.install, ['systematic-debugging', 'ponytail', 'chrome-devtools'], 'nothing is downloaded twice');
+    await tap(button(bar()!, 'catalog.retry'));
+    equal(view.calls.install.length, 4, 'Try again repeats only the failed one');
+    await slow.end('chrome-devtools');
+    equal(bar(), null);
+  } finally { view.close(); }
+});
+
+check('catalog background: Stop pressed after coming back ends the batch at the item in hand', async () => {
+  const view = await panel({ rows: missing() });
+  const slow = slowInstalls(view);
+  try {
+    await tickAll(view.root);
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-batch=install]')!);
+    view.leave(); await view.enter();
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-batch=stop]')!);
+    await slow.end('systematic-debugging');
+    deepEqual(view.calls.install, ['systematic-debugging']);
+    ok(view.root.querySelector('.catalog-batch-error')?.textContent?.includes(t('catalog.batchStopped', { n: 2 })));
+    equal(view.root.querySelectorAll('.catalog-pick:checked').length, 2);
+  } finally { view.close(); }
+});
+
+check('catalog background: an install still running says Downloading with its size and offers no second Install', async () => {
+  const rows = [...missing(), { ...audioRows()[0], runtimeDownloadSize: 5706 * 1024 * 1024 }];
+  const view = await panel({ rows });
+  const slow = slowInstalls(view);
+  const main = () => view.root.querySelector<HTMLButtonElement>('.catalog-actions .btn.primary')!;
+  try {
+    await tap(byId(view.root, 'faster-whisper'));
+    await tap(button(view.root, 'catalog.install'));
+    equal(main().textContent?.trim(), t('catalog.downloadingSize', { n: 5706 }), 'the size, not "Saving"');
+    view.leave(); await view.enter();
+    equal(main().textContent?.trim(), t('catalog.downloadingSize', { n: 5706 }), 'coming back finds it running');
+    equal(main().disabled, true);
+    await tap(button(view.root, 'catalog.back'));
+    equal(quick(view.root, 'faster-whisper')?.textContent?.trim(), t('catalog.downloading'));
+    equal(quick(view.root, 'faster-whisper')?.disabled, true);
+    ok(view.root.querySelector('.catalog-notice[role=status]')?.textContent?.includes(t('catalog.keepsDownloading', { names: catalogName('faster-whisper') })), 'the list says what is on its way');
+    // A long download is no reason to hold the rest of the Catalog.
+    await tap(quick(view.root, 'ponytail')!);
+    deepEqual(view.calls.install, ['faster-whisper', 'ponytail']);
+    await slow.end('ponytail');
+    const box = view.root.querySelector<HTMLInputElement>('[data-catalog-card="ponytail"] ~ [role=switch]')!;
+    await tap(box);
+    deepEqual(view.calls.enabled, [true]);
+    search(view.root, 'whisper'); await tick();
+    const field = view.root.querySelector<HTMLInputElement>('input[type=search]')!; field.focus();
+    await slow.end('faster-whisper');
+    equal(document.activeElement, field, 'the end of a download takes no focus from someone typing');
+    equal(quick(view.root, 'faster-whisper'), null);
+    ok(view.root.querySelector('[data-catalog-card="faster-whisper"] ~ [role=switch]'), 'installed and on');
+  } finally { view.close(); }
+});
+
+check('catalog background: an install that fails while the person is away says which one, with Try again', async () => {
+  const view = await panel({ rows: missing() });
+  const slow = slowInstalls(view);
+  try {
+    await tap(quick(view.root, 'ponytail')!);
+    view.leave();
+    await slow.fail('ponytail');
+    await view.enter();
+    const alert = view.root.querySelector('.catalog-notice[role=alert]');
+    ok(alert?.textContent?.includes(catalogName('ponytail')) && alert.textContent.includes(t('error.tools.install')));
+    await tap(button(alert!, 'catalog.retry'));
+    deepEqual(view.calls.install, ['ponytail', 'ponytail']);
+    equal(view.root.querySelector('.catalog-notice[role=alert]'), null, 'the old failure leaves when it is tried again');
+    await slow.end('ponytail');
+    equal(quick(view.root, 'ponytail'), null);
+  } finally { view.close(); }
+});
+
+check('catalog background: a failure stays until its item is seen, tried again or installed by a batch', async () => {
+  const view = await panel({ rows: missing() });
+  const slow = slowInstalls(view);
+  const alert = () => view.root.querySelector('.catalog-notice[role=alert]');
+  try {
+    await tap(quick(view.root, 'ponytail')!);
+    await slow.fail('ponytail');
+    await tap(byId(view.root, 'systematic-debugging'));
+    ok(alert()?.textContent?.includes(catalogName('ponytail')), 'opening another item does not hide what failed');
+    await tap(button(view.root, 'catalog.back'));
+    ok(alert()?.textContent?.includes(catalogName('ponytail')), 'nor does going back');
+    await tap(byId(view.root, 'ponytail')); await tap(button(view.root, 'catalog.back'));
+    equal(alert(), null, 'its own page was the answer');
+    await tap(quick(view.root, 'ponytail')!);
+    await slow.fail('ponytail');
+    await tickAll(view.root);
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-batch=install]')!);
+    equal(button(alert()!, 'catalog.retry').disabled, true, 'the batch has it: no second start');
+    await slow.end('systematic-debugging'); await slow.end('ponytail');
+    equal(alert(), null, 'installed by the batch, it no longer says it failed');
+    await slow.end('chrome-devtools');
+  } finally { view.close(); }
+});
+
+check('catalog: an item page tells what that item does, never what another one does', async () => {
+  const language = lang();
+  const server = (id: string): ToolRow => ({ ...sample()[2], id, nodeAvailable: false });
+  const file = (id: string, command: string): ToolRow => ({ ...audioRows()[0], id, runtime: { ...audioRows()[0].runtime!, kind: 'file', command } });
+  const rows = [server('chrome-devtools'), server('playwright-mcp'), server('context7'), server('sequential-thinking'), server('new-server'), audioRows()[0],
+    file('fluidsynth', 'payload/fluidsynth/bin/fluidsynth.exe'), file('kenney-ui-audio', 'payload')];
+  try {
+    for (const locale of LANGUAGES) {
+      useLanguage(locale.code);
+      const view = await panel({ rows });
+      const page = async (id: string) => { search(view.root, id); await tick(); await tap(byId(view.root, id)); const text = view.root.querySelector('.catalog-detail')!.textContent!; await tap(button(view.root, 'catalog.back')); return text; };
+      try {
+        const pages = new Map<string, string>();
+        for (const row of rows) pages.set(row.id, await page(row.id));
+        for (const id of ['context7', 'sequential-thinking', 'new-server', 'faster-whisper', 'fluidsynth', 'kenney-ui-audio']) {
+          ok(!/chrome/i.test(pages.get(id)!), `${locale.code}: ${id} has nothing to do with Chrome`);
+          ok(![t('catalog.whenSkill'), t('catalog.accessSkill')].some((text) => pages.get(id)!.includes(text)), `${locale.code}: ${id} is no instruction file`);
+        }
+        for (const id of ['chrome-devtools', 'playwright-mcp']) ok(pages.get(id)!.includes(t('catalog.chromeHelp')) && pages.get(id)!.includes(t('catalog.nodeHelp', { version: '20.19' })), `${locale.code}: ${id} needs Chrome`);
+        for (const id of ['context7', 'sequential-thinking']) {
+          ok(t(`tools.${id}` as Key).includes('Node.js 24') && pages.get(id)!.includes(t('catalog.nodeHelp', { version: '24' })), `${locale.code}: ${id} asks for the Node its own line names`);
+        }
+        ok(pages.get('context7')!.includes(t('tools.context7.access')) && /online|internet|en ligne/i.test(t('tools.context7.access')), `${locale.code}: the access section says its questions go online`);
+        for (const id of ['faster-whisper', 'fluidsynth']) ok(pages.get(id)!.includes(t('catalog.accessProgram')), `${locale.code}: ${id} is a program the agent may run`);
+        ok(pages.get('kenney-ui-audio')!.includes(t('catalog.accessFiles')) && !pages.get('kenney-ui-audio')!.includes(t('catalog.accessProgram')), `${locale.code}: a sound pack is no program`);
+      } finally { view.close(); }
+    }
+  } finally { useLanguage(language); }
+});
+
+check('catalog: the Tools filter lists the programs too, and each subject counts what the filter shows', async () => {
+  const view = await panel({ rows: [...sample(), ...audioRows()] });
+  const counted = (id: string) => view.root.querySelector(`[data-catalog-view="${id}"]`)?.getAttribute('data-n');
+  try {
+    equal(counted('audio'), '3'); equal(counted('code'), '2');
+    await kind(view.root, 'servers');
+    equal(counted('audio'), '3');
+    equal(view.root.querySelector('[data-catalog-view=code]'), null, 'a subject with no tool is not offered');
+    await place(view.root, 'audio');
+    deepEqual(cards(view.root).map((card) => card.dataset.catalogCard), ['faster-whisper', 'utmosv2', 'audiobox-aesthetics']);
+    await kind(view.root, 'skills');
+    equal(cards(view.root).length, 0);
+    equal(view.root.querySelector('[data-catalog-view=audio]')?.getAttribute('aria-pressed'), 'true', 'the place the person is in stays in the list');
+    equal(counted('code'), '2');
+  } finally { view.close(); }
+});
+
+check('catalog: its titles wear the same display style as every other page', async () => {
+  const view = await panel();
+  view.root.style.setProperty('--display-weight', '380'); view.root.style.setProperty('--display-stretch', '80%');
+  const style = () => { const { fontWeight, fontStretch } = getComputedStyle(view.root.querySelector('h1')!); return `${fontWeight} ${fontStretch}`; };
+  try {
+    equal(style(), '380 80%');
+    await tap(byId(view.root, 'ponytail')); equal(style(), '380 80%', 'an item page');
+    await tap(button(view.root, 'catalog.back')); await place(view.root, 'pipelines');
+    await tap(view.root.querySelector<HTMLButtonElement>('[data-catalog-pipeline]')!); equal(style(), '380 80%', 'a ready-made request');
+  } finally { view.close(); }
 });

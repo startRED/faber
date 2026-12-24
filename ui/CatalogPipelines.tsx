@@ -51,7 +51,7 @@ export function CatalogPipelineDetail(props: { pipeline: Pipeline; back: () => v
     <div class="catalog-return"><button class="btn" onClick={props.back}><Icon name="left" small />{t('catalog.back')}</button></div>
     <header class="catalog-hero">
       <span class="catalog-icon"><Icon name={props.pipeline.icon} /></span>
-      <div class="catalog-hero-text"><h1 ref={props.heading} tabindex="-1">{title(props.pipeline)}</h1></div>
+      <div class="catalog-hero-text"><h1 class="display" ref={props.heading} tabindex="-1">{title(props.pipeline)}</h1></div>
     </header>
     <p class="catalog-description">{summary(props.pipeline)}</p>
     <h2>{t('catalog.pipeline.promptLabel')}</h2>

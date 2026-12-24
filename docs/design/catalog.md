@@ -18,8 +18,8 @@ delivery and recovery.
 
 The screen answers "what can I add, and what is it for?" without knowing the word skill, plugin or MCP. Search comes first
 ([search](catalog-search.md)), focused with the shared Ctrl+F (Command+F on macOS) from `ui/keys.ts`. Beside it one quiet
-choice, "Any kind", narrows to skills, plugins (only when the catalog lists one) or tools, each with a few words on what it
-is. On the left are the places: Everything, Installed (with its count), Updates (only while one waits), the subjects with
+choice, "Any kind", narrows to skills, plugins (only when the catalog lists one) or tools (servers and downloaded programs), each with a few words on what it
+is; the subjects count what it shows. On the left are the places: Everything, Installed (with its count), Updates (only while one waits), the subjects with
 their counts, and Ready-made requests (the Roblox pipelines). The results are on the right under a heading that names them.
 
 Everything opens on a short overview, never on the whole list: "Good to start" (six recommended items the person does not
@@ -34,6 +34,8 @@ action returns to the previous work area and shows the column, including when it
 When removal empties the last Installed page, the list returns to its last remaining page instead of leaving a blank list.
 
 A card is one row: a drawing for its job (`ui/Glyphs.tsx`), the item's name, one sentence on what it does, and the one thing to do with it (Install, or the on/off switch). Repository, licence, version and access are on its page, not on the card; a state shows on the card only when it needs something (Node missing, a repair), and Installed adds who installed it. The select box takes the drawing's place on hover, keyboard focus, every card once anything is selected, and always without hover. A selection survives places, search and pages; Select all shown, beside the heading of a list, adds or removes its cards. While anything is selected a bar floats at the bottom of the list with the count and only the actions that fit the selection (Install, Turn on, Turn off, Remove, each with its count), run in turn with "Working on 2 of 5". Removing several asks first and says they can be installed again (Undo keeps one removal). Items that fail stay selected and the notice offers Try again. Escape leaves the question, then clears the selection.
+
+Work goes on when the person leaves the page: [work in the background](catalog-updates.md#work-in-the-background).
 
 The card switch uses the shared small-control hit area without native margins. Its centre follows the ordinary
 quick-action centre using the two height tokens, rather than a fixed offset that shifts when the hit area changes.
@@ -54,8 +56,11 @@ Detail opens with a large drawing, the name, the job and the state, and Open the
 commit/package version. New items with prerequisites name them in the five locales, under usage and before Install;
 these are requirements for use, not a second installer. When the pinned SKILL.md name differs from the card id,
 one localized “Name in the AI tool” line shows it before installation. Repository and Node download links open through the existing checked system-browser command.
-Skills guide the agent's existing file, command, network and browser powers; they create no new sandbox. The current
-server controls a headless Chrome browser, with Faber's telemetry/update/file-navigation denies preserved.
+Skills guide the agent's existing file, command, network and browser powers; they create no new sandbox. "When the agent
+uses it" and "What it can reach" are the item's own words (`tools.<id>.when`, `tools.<id>.access`): only the two browser
+servers speak of Chrome, and Context7 says its questions go online. An item without them gets its kind's words: a server, a
+program the agent may run, files (sounds, instruments) or instructions. Without Node.js the page asks for the version that
+server needs. The browser server keeps Faber's telemetry/update/file-navigation denies.
 
 A plugin is one checked item containing skills, slash-command prompts, subagent definitions and/or R253-portable
 servers. Its detail names delivery limits and lists each part and its access. Commands
@@ -153,14 +158,13 @@ open/project/action. Filesystem commands run on blocking workers rather than the
 returns an unavailable state within two seconds; one scanner owns its permit until it actually finishes, even after
 timeout, so retries cannot accumulate stalled readers. Disk cost includes disabled items, manual and pending agent Undo copies and leased snapshots.
 Metadata is capped at 36 KiB; stored job limits are 35 for building games, 11 for marketing, 23 for game design
-and 14 for any remaining job, checked in engine tests. Only metadata and localized words ship. Actual working-set/CPU
-measurements and the native screen suite belong to the lead's unsandboxed validation; no measured saving is claimed.
+and 14 for any remaining job, checked in engine tests. Only metadata and localized words ship.
 
 Checks: `tests/ui/catalog.check.ts`, `tests/ui/plugins.check.ts`, `engine/tests/plugins.rs`,
 `engine-projects/src/tools/plugins.rs` and `plugin_delivery.rs`, `tests/ui/kits.check.ts`, `engine/tests/locales.rs` (each shipped name, each locale),
 `engine/src/engine/kits.rs` (native resume and oversize discovery), `engine/tests/tools.rs`, `engine/tests/tool_inventory.rs`, and existing MCP checks.
 Cards checked in code review: C007 (localized UTF-8), C009 (shared context menu policy), C011 (management placement).
-Catalog is not a C005 work home; no composer is added to satisfy that card. Visual screenshots remain to be verified.
+Catalog is not a C005 work home; no composer is added to satisfy that card.
 
 ## Cost statement for the pull request
 
@@ -172,8 +176,7 @@ rehash the whole folders they may use before launch, outside the engine lock, in
 One launch check runs at a time per engine, so simultaneous conversations cannot multiply its file buffers.
 Transient preparation failures back off from one to sixty seconds; a catalog change allows an immediate retry. A snapshot shares
 verified files through hardlinks where supported, with streamed-copy fallback and a 256 MiB aggregate cap. Leases keep old
-states alive while needed; startup cleanup expires all Undo files; entry cleanup expires only manual Undo files from the previous visit. Native
-working-set/processor measurements were not available in this sandbox, so no measured MB or CPU improvement is claimed.
+states alive while needed; startup cleanup expires all Undo files; entry cleanup expires only manual Undo files from the previous visit. No measured saving is claimed.
 Undo metadata is one item id and its prior on/off choice; a restore attempt adds a bounded receipt read before the
 existing checks. Completed receipts add no per-session hashing or writes. No background work or process is added.
 

@@ -1,6 +1,7 @@
 # Catalog updates
 
-How an installed catalog item is updated or repaired: the moved pin, the check, group updates and the repair card.
+How an installed catalog item is updated or repaired: the moved pin, the check, group updates and the repair card; and
+how installs and groups go on in the background.
 Browsing, installing and Undo are in [Catalog](catalog.md).
 
 A moved catalog pin keeps the installed copy, its on/off choice and its previous recovery copy, including while removing
@@ -28,3 +29,15 @@ Update and repair ask on a consent card of their own, as removal does, with sepa
 an earlier backup are replaced; the current files become the one retained backup outside all launch roots. It keeps
 the tool's on/off state, and running conversations keep their leased kits. An incomplete journal is recovered before
 new catalog preparation, while unknown or changed recovery files remain preserved and block new delivery.
+
+## Work in the background
+
+Work goes on when the person leaves the Catalog, while Faber is open: the running batch, single installs, the selection and
+what failed are held outside the page (`ui/Catalog.tsx`), so the next visit shows the bar at the item in hand with its Stop,
+or the result. An item on its way says Downloading, with its size on its page when the catalog knows it, and one waiting in
+the batch says so; neither offers Install again. A line above the list names the single downloads. A download holds only its
+own item: other items can be switched, removed or installed meanwhile. A replacement checks only its own item's switches
+again before it publishes, so switching another during the download never refuses it (`tools/replacement.rs`). Its end
+moves the focus only from its own button. A failure names its item, with Try again, and stays until that item's page is
+seen or the item is tried again, installed or removed.
+Checks: `tests/ui/catalog.check.ts` (`catalog background`).
