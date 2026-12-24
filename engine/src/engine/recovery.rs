@@ -37,24 +37,10 @@ pub(super) fn flag_rejected(message: &str) -> bool {
     message.to_ascii_lowercase().contains("unknown option")
 }
 
-pub(super) fn plan_limit(message: &str) -> bool {
-    let m = message.to_ascii_lowercase();
-    [
-        "usage limit",
-        "quota exceeded",
-        "quota exhausted",
-        "weekly limit",
-        "subscription limit",
-        "plan limit",
-        "limit reached",
-        "out of credits",
-        "usage_limit_reached",
-        "you've hit your limit",
-        "you have reached your usage limit",
-    ]
-    .iter()
-    .any(|phrase| m.contains(phrase))
-}
+pub(super) use crate::failure::plan_limit;
+
+/// How long a model family stays out when its limit came with no reset: it is asked again then, as Antigravity is.
+const FAMILY_BACKOFF: f64 = 3600.0;
 
 impl Engine {
     /// Consent belongs to this reply and this vendor, and is consumed by the actual user dispatch.
@@ -101,6 +87,24 @@ pub(super) fn session_lost(message: &str) -> bool {
 }
 
 impl Core {
+    /// Marks what a plan limit took out, from the words the turn ended with. The reset the CLI's own event gave a moment before
+    /// stays, since the words carry none Faber reads, and a limit of one model family leaves the account's other models open.
+    pub(super) fn note_limit(&mut self, vendor: Vendor, words: &str) {
+        let (now, offset) = (self.secs(), self.utc_offset);
+        let v = self.ledger.of_mut(vendor);
+        match crate::failure::limited_family(words) {
+            Some(family) if v.snap(now).family_out(family, now) => {}
+            Some(family) => {
+                let window = format!("seven_day_{family}");
+                let resets = v.readings.get(&window).map(|r| r.resets_at).filter(|at| *at > now).unwrap_or(now + FAMILY_BACKOFF);
+                v.record(&window, 1.0, resets, now, offset);
+            }
+            None if matches!(v.reach, Reach::Out(Some(until)) if until > now) => {}
+            None => v.reach = Reach::Out(None),
+        }
+        self.save_ledger(true);
+    }
+
     /// Whether this CLI already answered anything in the conversation, other than the turn now running: then a lost session
     /// loses real context, and that must be shown, never papered over.
     pub(super) fn said_on(&self, conv: &str, vendor: Vendor, turn: Option<&str>) -> bool {

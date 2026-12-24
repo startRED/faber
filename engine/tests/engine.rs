@@ -1,9 +1,12 @@
 use crate::support;
 
+use faber_engine::budget::{Billing, Reach};
 use faber_engine::cli::{Cli, resolve_cli};
+use faber_engine::events::EngineEvent;
 use faber_engine::model::{Area, Experience, MemberState, Message, Permissions, Role, Settings, Setup, Status, ThinkingMark, Vendor};
 use faber_engine::proc::Spawner;
 use faber_engine::router::{Choice, Effort, pick_model};
+use faber_engine::signals::Signals;
 use faber_engine::{AppEvent, BranchRequest, Engine, EngineOptions, SendRequest, WarmRequest};
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
@@ -7739,6 +7742,30 @@ async fn rule_6_a_turn_that_ends_badly_says_why_in_a_reason_key_and_an_unknown_o
         (json!({"subtype":"success","is_error":false,"terminal_reason":"completed"}), None),
         // A plan limit shaped as a "success" flagged as an error, its words only in `result`, is still the plan limit.
         (json!({"subtype":"success","is_error":true,"terminal_reason":"completed","result":"You've hit your limit"}), None),
+        (
+            json!({"subtype":"success","is_error":true,"terminal_reason":"completed","result":"You've hit your session limit · resets 3:45pm"}),
+            None,
+        ),
+        (
+            json!({"subtype":"success","is_error":true,"terminal_reason":"completed","result":"You've hit your Opus limit · resets 3:45pm"}),
+            None,
+        ),
+        (
+            json!({"subtype":"success","is_error":true,"terminal_reason":"completed","result":"You've hit your Sonnet limit · resets 3:45pm"}),
+            None,
+        ),
+        // A short throttle that names the usage limit only to rule it out is said as what it is.
+        (
+            json!({"subtype":"success","is_error":true,"terminal_reason":"completed",
+                "result":"API Error: Server is temporarily limiting requests (not your usage limit)"}),
+            Some("reason.fail.rateLimit"),
+        ),
+        (
+            json!({"subtype":"error_during_execution","is_error":true,
+                "errors":["API Error: Server is temporarily limiting requests (not your usage limit)"]}),
+            Some("reason.fail.rateLimit"),
+        ),
+        (json!({"subtype":"error_during_execution","is_error":true,"errors":["Context limit reached"]}), Some("reason.fail.contextFull")),
         // Another limit in the same place (the context's) is no plan limit: it says the conversation is too long, never a handover.
         (
             json!({"subtype":"success","is_error":true,"terminal_reason":"completed","result":"Context limit reached"}),
@@ -7758,9 +7785,11 @@ async fn rule_6_a_turn_that_ends_badly_says_why_in_a_reason_key_and_an_unknown_o
         result["usage"] = json!({});
         cli.say(result.clone()).await;
         let reply = finished(&mut rx, |_| {}).await;
+        let reach = engine.ledger().claude.reach;
         engine.shutdown();
         if shown.is_some() {
             assert_eq!(reply.error.as_deref(), shown, "{result}");
+            assert_eq!(reach, Reach::Clear, "the account still has room: {result}");
         } else {
             // A plan limit goes to recovery, which may name its own key; no raw word either way.
             assert!(reply.error.as_deref().is_none_or(|e| e.starts_with("error.")), "{result}: {:?}", reply.error);
@@ -7805,16 +7834,16 @@ async fn rule_6_the_persons_own_stop_stays_quiet_when_the_cli_names_no_terminal_
 async fn rule_6_a_chatgpt_turn_that_failed_for_another_reason_than_the_plan_says_so() {
     let dir = support::DataFolder::new();
     let mut entries = fixture("codex", "chat");
-    // The recorded first turn ends as the CLI reports a failure that is not a plan limit: a dropped connection.
+    // The recorded first turn ends as the CLI reports a failure that is not a plan limit and that waiting does not cure.
     let done = entries.iter_mut().find(|e| e.msg["method"] == "turn/completed").unwrap();
     done.msg["params"]["turn"]["status"] = "failed".into();
-    done.msg["params"]["turn"]["error"] = json!({"message": "stream disconnected before completion"});
+    done.msg["params"]["turn"]["error"] = json!({"message": "This request was refused.", "codexErrorInfo": "badRequest"});
     let f = fake(entries);
     let (engine, mut rx) = engine(&dir, Vendor::Codex, f.spawn.clone());
     engine.send(ask(Area::Chat, SKY, choice("codex", None))).unwrap();
     let reply = finished(&mut rx, |_| {}).await;
     engine.shutdown();
-    assert_eq!(reply.error.as_deref(), Some("reason.fail.connection"), "{:?}", (reply.status, &reply.error));
+    assert_eq!(reply.error.as_deref(), Some("reason.fail.rejected"), "{:?}", (reply.status, &reply.error));
 }
 
 #[tokio::test]
@@ -7897,6 +7926,173 @@ async fn codex_overloaded_retries_on_the_same_thread_without_replaying_the_perso
             assert_eq!(reply.error.as_deref(), Some("error.quotaOut"));
         }
         assert_eq!(f.wire.messages().iter().filter(|m| m["method"] == "turn/start").count(), 1);
+        engine.shutdown();
+    }
+}
+
+/// A Claude turn cut by a dropped connection after its first words, on a process the test drives; the reply waits to retry.
+async fn cut_claude(
+    dir: &support::DataFolder,
+    billing: Billing,
+    before: impl FnOnce(&Engine, &str),
+) -> (Engine, UnboundedReceiver<AppEvent>, support::Pipe, String) {
+    let (spawn, made) = pipes();
+    let (engine, rx) = engine(dir, Vendor::Claude, spawn);
+    let account = Signals { billing: Some(billing), paid_fallback: Some(false), ..Signals::default() };
+    engine.note_account_events(Vendor::Claude, vec![EngineEvent::Signals(account)]);
+    let id = engine.send(ask(Area::Chat, SKY, choice("claude", Some("haiku")))).unwrap();
+    let mut cli = next_pipe(&made).await;
+    cli.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-haiku-4-5"})).await;
+    cli.say(claude_words("Half an")).await;
+    until(&engine, &id, |c| c.messages[1].text == "Half an").await;
+    before(&engine, &id);
+    // A line sent meanwhile reaches the CLI before the cut.
+    let written = 1 + engine.open(&id).unwrap().queued.iter().filter(|q| q.sending).count();
+    support::until("the message was never written", || claude_asked(&cli).len() == written).await;
+    cli.say(json!({"type":"result","subtype":"success","is_error":true,"terminal_reason":"completed","total_cost_usd":0.0,"usage":{},
+        "result":"API Error: Connection lost mid-response. The response above may be incomplete."}))
+        .await;
+    (engine, rx, cli, id)
+}
+
+fn claude_words(text: &str) -> serde_json::Value {
+    json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":text}}})
+}
+
+/// The texts the CLI was sent as turns.
+fn claude_asked(cli: &support::Pipe) -> Vec<String> {
+    cli.lines.lock().unwrap().iter().filter(|m| m["type"] == "user").map(|m| m["message"]["content"].to_string()).collect()
+}
+
+const CONTINUE: &str = "Continue from where you stopped after the service error.";
+const ANYONE: &str = "are you there?";
+
+#[tokio::test]
+async fn a_claude_turn_cut_by_a_dropped_connection_goes_on_in_the_same_session_without_replaying_the_person() {
+    let dir = support::DataFolder::new();
+    let (engine, mut rx, mut cli, id) = cut_claude(&dir, Billing::Subscription, |_, _| {}).await;
+    let started = std::time::Instant::now();
+    let c = until(&engine, &id, |c| c.messages[1].overload_retry == Some(1)).await;
+    assert_eq!((c.messages[1].status, c.messages[1].error.as_deref()), (Some(Status::Streaming), None));
+    // A message the person sends meanwhile waits behind the retry, and goes out once the reply is whole.
+    say_now(&engine, &id, "claude", ANYONE).unwrap();
+    support::until("the turn was never taken up again", || claude_asked(&cli).len() == 2).await;
+    assert!(started.elapsed() >= Duration::from_secs(4), "a dropped connection rests before it is tried again");
+    let asked = claude_asked(&cli);
+    assert!(asked[1].contains(CONTINUE) && !asked[1].contains(SKY), "{asked:?}");
+    cli.say(claude_words(" answer.")).await;
+    cli.say(json!({"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","total_cost_usd":0.0,"usage":{}}))
+        .await;
+    let reply = finished(&mut rx, |_| {}).await;
+    assert_eq!((reply.status, reply.error, reply.overload_retry), (Some(Status::Done), None, None));
+    assert_eq!(reply.text, "Half an\n\n answer.");
+    support::until("the person's message never went out", || claude_asked(&cli).len() == 3).await;
+    assert!(claude_asked(&cli)[2].contains(ANYONE));
+    engine.shutdown();
+}
+
+#[tokio::test]
+async fn a_dropped_connection_is_not_retried_after_stop_on_a_retiring_process_or_when_the_person_wrote_first() {
+    let (stop, retiring, wrote) = (support::DataFolder::new(), support::DataFolder::new(), support::DataFolder::new());
+    let changed = support::DataFolder::new();
+    // A change that restarts the CLI and leaves the turn under way, which a stricter mode would stop.
+    let tuned = |engine: &Engine, _: &str| {
+        engine.save_settings(Settings { show_assumptions: Some(true), ..engine.settings() }).unwrap();
+    };
+    // An account that may be billed per use never goes on by itself: the reply ends at once, with the reason it was cut.
+    for billing in [Billing::Unknown, Billing::UsageBilled] {
+        let dir = support::DataFolder::new();
+        let (billed, mut rx, cli, _) = cut_claude(&dir, billing, |_, _| {}).await;
+        let reply = finished(&mut rx, |m| assert_eq!(m.overload_retry, None)).await;
+        assert_eq!((reply.status, reply.error.as_deref()), (Some(Status::Stopped), Some("reason.fail.connection")));
+        assert_eq!(claude_asked(&cli).len(), 1);
+        billed.shutdown();
+    }
+    // Stop while it waits.
+    let (stopped, _rx, stopped_cli, id) = cut_claude(&stop, Billing::Subscription, |_, _| {}).await;
+    until(&stopped, &id, |c| c.messages[1].overload_retry == Some(1)).await;
+    stopped.interrupt(&id);
+    let c = until(&stopped, &id, |c| c.messages[1].status == Some(Status::Stopped)).await;
+    assert_eq!((c.messages[1].error.as_deref(), c.messages[1].overload_retry), (None, None));
+    // A process that is being replaced (here a setting changed) takes no new turn: the reply says why it ended.
+    let (replaced, _rx, replaced_cli, id) = cut_claude(&retiring, Billing::Subscription, tuned).await;
+    let c = until(&replaced, &id, |c| c.messages[1].status == Some(Status::Stopped)).await;
+    assert_eq!(c.messages[1].error.as_deref(), Some("reason.fail.connection"));
+    // The same change made while the reply waits: it ends when its rest is over, and never hangs.
+    let (late, _rx, late_cli, late_id) = cut_claude(&changed, Billing::Subscription, |_, _| {}).await;
+    until(&late, &late_id, |c| c.messages[1].overload_retry == Some(1)).await;
+    tuned(&late, &late_id);
+    // A line of the person's the CLI had not read when the turn was cut is its next turn: that one goes on instead.
+    let writes = |engine: &Engine, id: &str| {
+        say_now(engine, id, "claude", ANYONE).unwrap();
+    };
+    let (unread, _rx, unread_cli, unread_id) = cut_claude(&wrote, Billing::Subscription, writes).await;
+    tokio::time::sleep(Duration::from_millis(5500)).await;
+    assert_eq!(claude_asked(&stopped_cli).len(), 1, "nothing goes out after Stop");
+    assert_eq!(claude_asked(&replaced_cli).len(), 1, "nothing goes to a retiring process");
+    let c = until(&late, &late_id, |c| c.messages[1].status == Some(Status::Stopped)).await;
+    assert_eq!(c.messages[1].error.as_deref(), Some("reason.fail.connection"));
+    assert_eq!(claude_asked(&late_cli).len(), 1, "nor to one that began to retire while the reply waited");
+    let asked = claude_asked(&unread_cli);
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(asked[1].contains(ANYONE), "{asked:?}");
+    assert!(unread.open(&unread_id).unwrap().messages.iter().all(|m| m.overload_retry.is_none()), "nothing says it is retrying");
+    for engine in [stopped, replaced, late, unread] {
+        engine.shutdown();
+    }
+}
+
+/// The sentence asks the person to update Claude Code and send again, so that message must reach the updated program: not the
+/// process that failed, which stays the old version, nor one that got ready while they typed, before the update.
+#[tokio::test]
+async fn the_message_after_a_claude_code_update_goes_to_the_updated_program() {
+    for typed_before_the_update in [false, true] {
+        let dir = support::DataFolder::new();
+        let bin = dir.path().join("claude-bin");
+        std::fs::write(&bin, "2.1.219").unwrap();
+        let (spawn, made) = pipes();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let opts = EngineOptions {
+            data_dir: dir.path().into(),
+            #[cfg(windows)]
+            chat_dir: dir.chat_path().into(),
+            clis: BTreeMap::from([(Vendor::Claude, Cli { command: bin.to_string_lossy().into(), prefix: vec![] })]),
+            spawn: with_help(spawn, Some(NEWER_HELP)),
+            windows: false,
+            claude_env_billed: false,
+            max_warm: 3,
+            idle: Duration::from_secs(120),
+            runtime: tokio::runtime::Handle::current(),
+            ask: None,
+        };
+        let engine = Engine::new(opts, Arc::new(move |e| drop(tx.send(e)))).unwrap();
+        engine.detect_claude_flags();
+        support::until("the help was never read", || engine.claude_flags() != Default::default()).await;
+        let id = engine.send(ask(Area::Chat, SKY, choice("claude", Some("haiku")))).unwrap();
+        let mut old = next_pipe(&made).await;
+        old.say(json!({"type":"system","subtype":"init","session_id":"s1","model":"claude-haiku-4-5"})).await;
+        old.say(json!({"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","total_cost_usd":0.0,"usage":{},
+            "result":"API Error: 400 Claude Code 2.1.219 does not support this model; version 2.1.255 or newer is required. Run 'claude update'."}))
+            .await;
+        let reply = finished(&mut rx, |_| {}).await;
+        assert_eq!((reply.status, reply.error.as_deref()), (Some(Status::Stopped), Some("reason.fail.cliTooOld")));
+        let ready = if typed_before_the_update {
+            let choice = choice("claude", Some("haiku"));
+            engine.warm(WarmRequest { conversation_id: Some(id.clone()), area: Area::Chat, project_id: None, choice });
+            Some(next_pipe(&made).await)
+        } else {
+            None
+        };
+        std::fs::write(&bin, "2.1.255, a newer build").unwrap();
+        say(&engine, &id, "claude", "again").unwrap();
+        let updated = next_pipe(&made).await;
+        support::until("the message never reached the updated program", || claude_asked(&updated).len() == 1).await;
+        assert!(claude_asked(&updated)[0].contains("again"));
+        assert_eq!(claude_asked(&old).len(), 1, "the process that failed takes no other message");
+        for stale in std::iter::once(&old).chain(&ready) {
+            support::until("an old process stayed open", || stale.closed.load(std::sync::atomic::Ordering::SeqCst)).await;
+        }
+        assert!(ready.is_none_or(|ready| claude_asked(&ready).is_empty()), "nor does the one that got ready before the update");
         engine.shutdown();
     }
 }
