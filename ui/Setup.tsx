@@ -44,6 +44,9 @@ const underway = (v: Vendor) => {
   return step !== undefined && step !== 'done' && step !== 'failed';
 };
 
+/** What Details shows for a refusal: only words from outside, never the shell's own key. */
+const detailOf = (err: unknown) => (/^(reason|error)\.[\w.]+$/.test(errorText(err)) ? undefined : errorText(err));
+
 export function Setup(props: SetupProps) {
   // An AI still installing from an earlier visit is picked already, so its card shows where the install is; so is the one
   // the person pressed to come here.
@@ -61,7 +64,7 @@ export function Setup(props: SetupProps) {
         setWaitings((prev) => ({ ...prev, [v]: false }));
       }
     } catch (err) {
-      setErrors((prev) => ({ ...prev, [v]: { key: 'error.setup.check', detail: errorText(err) } }));
+      setErrors((prev) => ({ ...prev, [v]: { key: 'error.setup.check', detail: detailOf(err) } }));
     }
   };
 
@@ -72,9 +75,8 @@ export function Setup(props: SetupProps) {
       await api.setupInstall(v);
     } catch (err) {
       if (progresses()[v]?.step !== 'failed') {
-        const key = errorText(err);
-        const known = /^(reason|error)\.[\w.]+$/.test(key);
-        noteSetupProgress({ type: 'setup', vendor: v, step: 'failed', error: known ? key : 'error.setup.install', detail: known ? undefined : key });
+        const detail = detailOf(err);
+        noteSetupProgress({ type: 'setup', vendor: v, step: 'failed', error: detail === undefined ? errorText(err) : 'error.setup.install', detail });
       }
     }
   };
@@ -85,7 +87,7 @@ export function Setup(props: SetupProps) {
     try {
       await api.setupSignIn(v);
     } catch (err) {
-      setErrors((prev) => ({ ...prev, [v]: { key: 'error.setup.signIn', detail: errorText(err) } }));
+      setErrors((prev) => ({ ...prev, [v]: { key: 'error.setup.signIn', detail: detailOf(err) } }));
       setWaitings((prev) => ({ ...prev, [v]: false }));
     }
   };

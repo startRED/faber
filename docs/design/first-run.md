@@ -39,6 +39,9 @@ How the first run's one screen and the tutorial look and behave. The Settings sc
   Check again, never on window focus as for the other two. Each ask leaves one empty conversation in the CLI's own list,
   under that folder; Faber keeps only the verdict.
 - A failed install explains the problem and next step in the card, with Try again and the official page together. The same card appears in Settings. A rejected install request also leaves the card ready to retry when no progress event arrived.
+  A sign-in that does not start and a status check that fails say what to do and keep a button for it (Sign in, Check
+  again). Details shows only words from outside Faber, never one of its own keys. If it fails again, the person is told to quit Faber
+  from the icon by the clock and open it, since closing the window leaves it running.
 - Continue saves the setup decision (`skipped` with no AI connected, so the sidebar later offers another AI), the profile
   and the tutorial state in one call and opens a new conversation; a refused
   save keeps the screen open with the error. The look, text size, name, AI experience and access to other windows keep

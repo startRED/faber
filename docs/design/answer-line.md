@@ -50,6 +50,11 @@ header and its plan are in [conversation.md](conversation.md); the work log abov
 - While a turn cut by a busy service or a lost connection rests before it goes on, a quiet line says the AI's service is not
   answering and that Faber tries again by itself, with the count (`answer.overloadRetry`). It leaves with the next words. Only
   after the fifth try does the reply say why it stopped.
+- The last reply carries its own way out when only the person's account or CLI can clear the stop (`ui/SignInCard.tsx`);
+  older replies carry no card. A refused account that is signed out (`error.billingUnknown`) offers Sign in. An expired
+  sign-in (`reason.fail.signIn`) offers Sign in at once and keeps it after the press, so a closed window can be opened again;
+  the CLI's status, which can still say signed in, is never read and the card never says the sign-in worked. A Claude Code too old for the model (`reason.fail.cliTooOld`) offers
+  How to update, the official page: Faber's install does not replace a copy that a package manager put earlier on PATH.
 - A Codex reconnect notice with `willRetry: true` keeps the reply working and adds no error to its history. If retries
   fail, the turn's completion still reports the connection failure in the answer's usual error line.
   [App-server errors](https://learn.chatgpt.com/docs/app-server#errors)
