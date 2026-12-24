@@ -47,7 +47,7 @@ How the first run's one screen and the tutorial look and behave. The Settings sc
   save keeps the screen open with the error. The look, text size, name, AI experience and access to other windows keep
   their defaults and live in Settings.
   The new conversation shows a receipt 18 px below the composer: the AIs found and what Faber decided (default model, default
-  access, a separate copy per task), each a button into its page of Settings (the profile and "Adjust profile" open General).
+  access, a separate copy per conversation), each a button into its page of Settings (the profile and "Adjust profile" open General).
   With no AI connected it waits: "All set" never stands under "No AI connected". The receipt is in memory for this launch and clears on sending.
 - The tutorial starts at the new conversation, with an AI connected, while `tutorialDone` is false. A beginner gets three
   cards (Chat, Projects, Follow along); someone who answered "A lot" gets two (Auto, the running list); no answer counts as

@@ -10,7 +10,7 @@ that changes them updates this page too. Last full audit: 2026-10-16.
 
 The [orchestration design](product/orchestration.md) plans four extensions (R590). Delegation extends the helper and
 the conversation started by the agent, schedules reuse the standing-goal clock, workflows combine conversation
-plans with Keep going and Follow, and Usage extends Accounts and limits with the Results ledger's accounting.
+plans with Keep going and Follow, and Usage extends *AI and models* with the Results ledger's accounting.
 The shipped behavior remains recorded in the entries below.
 
 The scheduler engine keeps versioned timer definitions and run history beside standing goals and uses the same account clock (R590). Its controls are a later slice. See [orchestration](product/orchestration.md).
@@ -616,7 +616,7 @@ Lighter builds on one PC (`builds/`, `faber-builds`): one processor budget every
 | Settings changes preserve scheduled work and close retired servers | Done in Chat and Projects. | `engine/tests/settings_change_retire.rs`, `engine/src/engine/rewind/retire_tests.rs` |
 | Settings, looks, theme files | Done: settings and themes support contrast, motion and keyboard access. | `tests/ui/settings.check.ts`, `appearance.check.ts`, `tests/ui/styles.check.ts`, `tests/ui/motion.check.ts`, `testkit/src/screen/settings.rs` |
 | Catalog tab (skills, plugins and tool servers) | Done: search, browse and manage curated skills, servers and local audio runtimes. Pinned downloads, offline uv environments and individually checked model files use the existing switches, journals and Undo. Audio kits include processor tools and only fitting CUDA tools; unknown VRAM excludes GPU tools. NC and CC-BY notices appear before installation. | `engine-projects/src/tools.rs`, `engine-projects/src/tools/runtime.rs`, `engine-projects/src/tools/kits.rs`, `engine/tests/tools.rs`, `engine/tests/tool_inventory.rs`, `tests/ui/catalog.check.ts`, `tests/ui/kits.check.ts`, `tests/ui/mcp-servers.check.ts`, [audio contract](product/media.md) |
-| Five languages | Done, with one name per thing and one way of addressing the person in each ([rules](design/README.md)); parts of German, Spanish, French and Brazilian Portuguese still need native-speaker review. | `tests/ui/i18n.check.ts`, `mojibake.check.ts`, `engine/tests/locales.rs` |
+| Five languages | Done, with one name per thing and one way of addressing the person in each ([rules](design/README.md)); parts of German, Spanish, French and Brazilian Portuguese still need native-speaker review. | `tests/ui/i18n.check.ts`, `plain-errors.check.ts` (errors say what to do and call each page as Settings does), `mojibake.check.ts`, `engine/tests/locales.rs` |
 | Move a chat to a project (R338) | Moves an idle chat and its history into a project, where project tools and settings apply. | `engine/tests/groups.rs`, `engine/tests/engine.rs`, `engine/tests/waiting.rs`, `engine/tests/conversation_copy.rs`, `tests/ui/contextmenu.check.ts` |
 | Conversation export | Exports saved messages as Markdown through a save picker. | `engine/tests/engine.rs`, `tests/ui/contextmenu.check.ts`, `testkit/src/screen/menus.rs`, `host/src/look.rs` |
 | Right-click menus, rename, remove a project, pin a conversation | Done: row menus include Pin and Unpin in both areas. | `engine/tests/engine.rs`, `engine/tests/auto_archive.rs`, `tests/ui/pin.check.ts`, `tests/ui/contextmenu.check.ts` |

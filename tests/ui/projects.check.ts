@@ -477,10 +477,10 @@ check('projects recovery_320: a moved or missing project folder offers Find the 
     ok(crashNote, 'an unclean exit shows one calm home note');
     ok(crashNote?.textContent?.includes('Faber did not finish closing last time. Your conversations and projects are safe.'), 'calm crash note words');
     ok(crashNote?.textContent?.includes(new Date(1000).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })), 'shows the localized time');
-    ok(crashNote?.textContent?.includes('A panic was recorded.'), 'says a panic was recorded');
+    ok(crashNote?.textContent?.includes(t('crash.notePanic')), 'says Faber had an internal error');
     setUnclean({ at: 1000, panic: false });
     await settle();
-    ok(crashNote?.textContent?.includes('No panic was recorded.'), 'says when no panic was recorded');
+    ok(crashNote?.textContent?.includes(t('crash.noteNoPanic')), 'says when no internal error was found');
     ok(crashNote?.textContent?.includes('Open the log folder'), 'offers Open the log folder');
     await click(crashNote?.querySelector('[data-action="open-logs"]'));
     await click(crashNote?.querySelector('[data-action="dismiss-crash"]'));

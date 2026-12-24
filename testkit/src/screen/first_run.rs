@@ -201,9 +201,9 @@ fn keyboard_only(ctx: &mut Ctx) -> Result {
     saved(ctx, "the tutorial's end to be saved", |s| s["tutorialDone"] == true)?;
     app.page.wait_visible(&css(".first-receipt"))?;
     let receipt = app.page.inner_text(&css(".first-receipt"))?;
-    // The card says what Faber decided: the profile, the model, the access and the copy per task, each a way into its page of Settings.
+    // The card says what Faber decided: the profile, the model, the access and the copy per conversation, each a way into its page of Settings.
     ensure(
-        ["Profile", "Model", "Auto", "Access", "Full access", "Separate copy per task"].iter().all(|word| receipt.contains(word)),
+        ["Profile", "Model", "Auto", "Access", "Full access", "A separate copy per conversation"].iter().all(|word| receipt.contains(word)),
         || format!("receipt omits what Faber decided: {receipt}"),
     )?;
     ensure(receipt.contains("Adjust profile"), || format!("receipt has no way into the profile in Settings: {receipt}"))?;

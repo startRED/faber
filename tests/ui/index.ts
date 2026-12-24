@@ -29,6 +29,7 @@ import './shown-true.check.ts';
 import './background.check.ts';
 import './prompt-history.check.ts';
 import './money-words.check.ts';
+import './plain-errors.check.ts';
 import './connect-more.check.ts';
 import './contextmenu.check.ts';
 import './rewind.check.ts';
