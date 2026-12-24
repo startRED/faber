@@ -1,64 +1,94 @@
-import { createEffect, createSignal, on, Show } from 'solid-js';
+import { createEffect, createSignal, on, Show, type Signal } from 'solid-js';
 import { api, failureOf } from './api.ts';
 import { Icon } from './Glyphs.tsx';
 import { failureText, t } from './i18n.ts';
 
+/** What the person has in a conversation's commit box: kept here because the tab unmounts when another one shows. */
+type Kept = {
+  subject: string; body: string;
+  /** The words as the AI wrote them: the tag stays only while they are the person's to read as written. */
+  drafted: string;
+  /** What that draft was written from (`from` below), and the call still writing one. */
+  draftedFor: string; asking?: { from: string; text: Promise<string> };
+  noAi: boolean; failed: string;
+  /** The files unticked: a file that appears later starts ticked. */
+  left: ReadonlySet<string>;
+};
+const EMPTY: Kept = { subject: '', body: '', drafted: '', draftedFor: '', noAi: false, failed: '', left: new Set() };
+// In memory only and bounded: the conversation looked at longest ago goes first.
+const MOST_KEPT = 50;
+const boxes = new Map<string, Signal<Kept>>();
+export function keptFor(id: string) {
+  const signal = boxes.get(id) ?? createSignal(EMPTY);
+  boxes.delete(id);
+  boxes.set(id, signal);
+  if (boxes.size > MOST_KEPT) boxes.delete(boxes.keys().next().value!);
+  const [read, set] = signal;
+  return [read, (part: Partial<Kept>) => void set((now) => ({ ...now, ...part }))] as const;
+}
+
 /** The footer of the Changes tab (board 5-19): the message the AI drafted, which the person reads and edits, a local commit on the
  * conversation's own branch, and the send to GitHub beside it. Saving a commit sends nothing anywhere. */
 export function CommitBox(props: {
-  id: string; paths: string[]; totals: { added: number; removed: number }; anyOpen: boolean; readError?: string; branch?: string;
+  id: string; paths: string[];
+  /** Changes when the AI has replied or edited since: an untouched draft from before is out of date. */
+  version: string; totals: { added: number; removed: number }; anyOpen: boolean; readError?: string; branch?: string;
   /** The project's folder name and the branch the pull request merges into, named on the GitHub side. */
   repo?: string; base?: string;
   onOpen: () => void; onSaved: (line: string) => void;
   /** "Revisar envio ao GitHub": asks the conversation's AI to prepare the pull request, and waits for the person. */
   onSend?: () => void;
 }) {
-  const [subject, setSubject] = createSignal('');
-  const [body, setBody] = createSignal('');
-  // The words as the AI wrote them: the tag stays only while they are the person's to read as written.
-  const [drafted, setDrafted] = createSignal('');
-  const [writing, setWriting] = createSignal(false);
-  const [noAi, setNoAi] = createSignal(false);
+  const box = () => keptFor(props.id)[0]();
+  const keep = (part: Partial<Kept>) => keptFor(props.id)[1](part);
+  const writing = () => !!box().asking;
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal('');
-  let turn = 0;
   // Words in either field are a message: git takes the first line written as the title.
-  const message = () => [subject().trim(), body().trim()].filter(Boolean).join('\n\n');
-  const byAi = () => !!drafted() && message() === drafted();
+  const words = (from: Kept) => [from.subject.trim(), from.body.trim()].filter(Boolean).join('\n\n');
+  const message = () => words(box());
+  const byAi = () => !!box().drafted && message() === box().drafted;
   const canSave = () => props.paths.length > 0 && !!message() && !saving();
+  const from = () => [props.version, ...props.paths].join('\n');
 
-  // Asked when the box shows (and again when the person asks), for the files ticked now. A draft never replaces words the
-  // person already typed, unless they asked for it to be written again.
-  const write = async (again: boolean) => {
-    const mine = ++turn;
-    setWriting(true); setNoAi(false); setError('');
-    try {
-      const text = await api.commitMessage(props.id, props.paths);
-      if (mine !== turn) return;
-      if (again || !message()) {
-        const [first, ...rest] = text.trim().split('\n');
-        setSubject(first ?? ''); setBody(rest.join('\n').trim()); setDrafted(message());
-      }
-    } catch (reason) {
-      if (mine !== turn) return;
-      if (failureOf(reason).key === 'error.commit.noAi') setNoAi(true); else setError(failureText(reason));
-    } finally { if (mine === turn) setWriting(false); }
+  // A draft never replaces words the person typed, unless they asked for it to be written again. It lands in what is kept, so
+  // it arrives even when the tab was left while it was being written; a later call, or a save, makes this one stale.
+  const write = (again: boolean) => {
+    const id = props.id, source = from();
+    const asking = { from: source, text: api.commitMessage(id, props.paths) };
+    keep({ asking, noAi: false, failed: '' }); setError('');
+    const answer = (part: (now: Kept) => Partial<Kept>) => {
+      const [now, set] = keptFor(id);
+      if (now().asking === asking) set({ ...part(now()), asking: undefined });
+    };
+    void asking.text.then((text) => answer((now) => {
+      if (!again && words(now) && words(now) !== now.drafted) return { draftedFor: source };
+      const [first, ...rest] = text.trim().split('\n');
+      const next = { subject: first ?? '', body: rest.join('\n').trim() };
+      return { ...next, drafted: words({ ...now, ...next }), draftedFor: source };
+    }), (reason: unknown) => answer(() => (failureOf(reason).key === 'error.commit.noAi' ? { noAi: true } : { failed: failureText(reason) })));
   };
-  // The box is created with the commit setup, before the file list is read: the draft is asked once, when the box first shows.
-  let drafted0 = false;
-  createEffect(on(() => props.anyOpen, (open) => {
-    if (!open || drafted0) return;
-    drafted0 = true;
+  // The box is created with the commit setup, before the file list is read: a draft is asked when the box first shows, only
+  // where there is no message of the person's and no draft of the AI's for the files ticked and the changes there now.
+  let shownFor: string | undefined;
+  createEffect(on(() => [props.id, props.anyOpen] as const, ([id, open]) => {
+    if (!open || shownFor === id) return;
+    shownFor = id;
+    setError('');
     props.onOpen();
-    if (props.paths.length) void write(false);
+    const now = from();
+    if (!props.paths.length || (message() && !byAi()) || box().draftedFor === now || box().asking?.from === now) return;
+    // An outdated draft of the AI's leaves at once, so it cannot be saved while the new one is written.
+    keep({ subject: '', body: '', drafted: '' });
+    write(false);
   }));
   const save = async () => {
     if (!canSave()) return;
+    const id = props.id;
     setSaving(true); setError('');
     try {
-      const done = await api.commitLocal(props.id, props.paths, message());
-      turn++;
-      setSubject(''); setBody(''); setDrafted(''); setWriting(false);
+      const done = await api.commitLocal(id, props.paths, message());
+      keptFor(id)[1](EMPTY);
       props.onSaved(t('commit.saved', { commit: done.commit, branch: props.branch ?? '' }));
     } catch (reason) { setError(failureText(reason)); }
     finally { setSaving(false); }
@@ -78,15 +108,15 @@ export function CommitBox(props: {
           <div class="commit-head">
             <h3>{t('commit.title')}</h3>
             <Show when={byAi()}><span class="commit-ai">{t('commit.byAi')}</span></Show>
-            <button class="btn ghost" disabled={writing() || saving() || !props.paths.length} onClick={() => void write(true)}>{t('commit.again')}</button>
+            <button class="btn ghost" disabled={writing() || saving() || !props.paths.length} onClick={() => write(true)}>{t('commit.again')}</button>
           </div>
           <div class="commit-message">
-            <input class="commit-subject" aria-label={t('commit.subject')} value={subject()} onInput={(event) => setSubject(event.currentTarget.value)} onKeyDown={keys} />
-            <textarea class="commit-body" rows="2" aria-label={t('commit.body')} value={body()} onInput={(event) => setBody(event.currentTarget.value)} onKeyDown={keys} />
+            <input class="commit-subject" aria-label={t('commit.subject')} value={box().subject} onInput={(event) => keep({ subject: event.currentTarget.value })} onKeyDown={keys} />
+            <textarea class="commit-body" rows="2" aria-label={t('commit.body')} value={box().body} onInput={(event) => keep({ body: event.currentTarget.value })} onKeyDown={keys} />
           </div>
           <Show when={writing()}><p class="side-meta" role="status">{t('commit.writing')}</p></Show>
-          <Show when={noAi()}><p class="side-meta" role="status">{t('commit.noAi')}</p></Show>
-          <Show when={error()}><p class="commit-error" role="alert">{error()}</p></Show>
+          <Show when={box().noAi}><p class="side-meta" role="status">{t('commit.noAi')}</p></Show>
+          <Show when={error() || box().failed}><p class="commit-error" role="alert">{error() || box().failed}</p></Show>
           <div class="commit-actions">
             <div class="commit-local">
               <h4>{t('commit.local', { n: props.paths.length })}</h4>

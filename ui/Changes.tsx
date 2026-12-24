@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from 'solid-js';
 import { api, type FileChange } from './api.ts';
 import { Breakable, Delta } from './AgentChat.tsx';
-import { CommitBox } from './CommitBox.tsx';
+import { CommitBox, keptFor } from './CommitBox.tsx';
 import { PAGE_PICK, type PagePick } from './Composer.tsx';
 import { Icon } from './Glyphs.tsx';
 import { failureText, t } from './i18n.ts';
@@ -239,14 +239,25 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
     api.answerChanges(id, message, 0).then((page) => ({ files: page.files, error: undefined as string | undefined }), (reason: unknown) => ({ files: [] as FileChange[], error: failureText(reason) })));
   const files = () => (request() ? asked()?.files ?? [] : props.files);
   // The files a commit may take, read again whenever the list is.
-  const [takeable] = createResource(() => (props.commit ? ([props.id, props.files] as const) : undefined), ([id]) => api.commitFiles(id).then((paths) => ({ paths, error: '' }), (reason: unknown) => ({ paths: [] as string[], error: failureText(reason) || ' ' })));
-  const takePaths = () => takeable()?.paths;
+  const [takeable] = createResource(() => (props.commit ? ([props.id, props.files] as const) : undefined), ([id]) => api.commitFiles(id).then((paths) => {
+    // A path that left the list is forgotten.
+    const [box, keep] = keptFor(id);
+    const still = [...box().left].filter((path) => paths.includes(path));
+    if (still.length < box().left.size) keep({ left: new Set(still) });
+    return { id, paths, error: '' };
+  }, (reason: unknown) => ({ id, paths: [] as string[], error: failureText(reason) || ' ' })));
+  // Never another conversation's list: the resource keeps the last answer while it reads again.
+  const read = () => (takeable()?.id === props.id ? takeable() : undefined);
+  const takePaths = () => read()?.paths;
   // The line that says a commit was saved belongs here, not to the box: the save empties the list and the box goes with it.
   const [saved, setSaved] = createSignal('');
-  const [left, setLeft] = createSignal<ReadonlySet<string>>(new Set<string>());
+  // A memo, so typing the message does not work the ticked list out again.
+  const left = createMemo(() => keptFor(props.id)[0]().left);
   const included = createMemo(() => (takePaths() ?? []).filter((path) => !left().has(path)));
   const totals = createMemo(() => props.files.filter((file) => included().includes(file.path) && file.countsKnown !== false && !file.binary).reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 }));
-  const tick = (path: string, on: boolean) => setLeft((all) => { const next = new Set(all); if (on) next.delete(path); else next.add(path); return next; });
+  const tick = (path: string, on: boolean) => { const next = new Set(left()); if (on) next.delete(path); else next.add(path); keptFor(props.id)[1]({ left: next }); };
+  // The last reply and each ticked file's counts: what a draft of the message was written from.
+  const version = createMemo(() => JSON.stringify([props.commit?.message, props.files.filter((file) => included().includes(file.path)).map((file) => [file.added, file.removed])]));
   const selected = createMemo(() => (files().find((file) => file.path === picked()) ?? files()[0])?.path);
   const current = createMemo(() => files().find((file) => file.path === selected()));
   const shown = createMemo(() => { const word = query().trim().toLowerCase(); return word ? files().filter((file) => file.path.toLowerCase().includes(word)) : files(); });
@@ -342,7 +353,7 @@ function ChangesSplit(props: SplitProps & { sending?: boolean; onReview?: (secur
             )}</Show>
           </div>
         </div></div>
-        <Show when={props.commit}>{(commit) => <CommitBox id={props.id} paths={included()} totals={totals()} anyOpen={!!takePaths()?.length} readError={takeable()?.error} branch={commit().branch} repo={commit().repo} base={base()} onSend={props.onSend} onOpen={() => setSaved('')} onSaved={(line) => { setSaved(line); setLeft(new Set<string>()); commit().onSaved(); }} />}</Show>
+        <Show when={props.commit}>{(commit) => <CommitBox id={props.id} paths={included()} version={version()} totals={totals()} anyOpen={!!takePaths()?.length} readError={read()?.error} branch={commit().branch} repo={commit().repo} base={base()} onSend={props.onSend} onOpen={() => setSaved('')} onSaved={(line) => { setSaved(line); commit().onSaved(); }} />}</Show>
       </Show>
       <Show when={!props.files.length}><MoreFiles {...props} /></Show>
     </Show>

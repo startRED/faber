@@ -23,14 +23,17 @@ const patch = [
   '+there',
 ].join('\n') + '\n';
 
+// The box keeps what was typed for a conversation, so each mount is a conversation of its own unless a check says otherwise.
+let conversations = 0;
 type Spies = { saved: Parameters<typeof api.commitLocal>[]; asked: string[][]; onSaved: number };
 /** Mounts the Changes pane with the commit calls replaced; `restore` puts the real ones back. */
-async function mount(options: { open?: string[]; readFails?: boolean; emptyAfterSave?: boolean; draft?: () => Promise<string>; save?: () => Promise<{ commit: string; files: number }>; commit?: Partial<CommitSetup> } = {}) {
+async function mount(options: { id?: string; follow?: () => string; open?: string[]; readFails?: boolean; emptyAfterSave?: boolean; draft?: () => Promise<string>; save?: () => Promise<{ commit: string; files: number }>; commit?: Partial<CommitSetup>; files?: FileChange[] } = {}) {
   useLanguage('en');
+  const id = options.id ?? `conv-${++conversations}`;
   const before = { commitFiles: api.commitFiles, commitMessage: api.commitMessage, commitLocal: api.commitLocal, changePatch: api.changePatch, answerChanges: api.answerChanges, answerChangePatch: api.answerChangePatch };
   const spies: Spies = { saved: [], asked: [], onSaved: 0 };
   api.commitFiles = async () => (options.readFails ? Promise.reject({ key: 'error.commit.failed', detail: 'git went away' }) : options.open ?? ['src/a.ts', 'src/b.ts']);
-  const [list, setList] = createSignal(files);
+  const [list, setList] = createSignal(options.files ?? files);
   api.commitMessage = async (_id, paths) => { spies.asked.push(paths); return options.draft ? options.draft() : 'feat(login): new button\n\nSwaps the button.'; };
   api.commitLocal = async (...call) => { spies.saved.push(call); return options.save ? options.save() : { commit: 'abc1234', files: call[1].length }; };
   api.changePatch = async () => ({ text: patch, tooLarge: false, binary: false });
@@ -38,16 +41,16 @@ async function mount(options: { open?: string[]; readFails?: boolean; emptyAfter
   host.dataset.motion = 'none';
   document.body.append(host);
   const commit: CommitSetup = { base: 'refs/heads/develop', message: 'm1', branch: 'faber/login', onSaved: () => { spies.onSaved++; if (options.emptyAfterSave) setList([]); }, ...options.commit };
-  const dispose = render(() => createComponent(Changes, { id: 'conv', get files() { return list(); }, loading: false, onClose: () => {}, commit }), host);
+  const dispose = render(() => createComponent(Changes, { get id() { return options.follow?.() ?? id; }, get files() { return list(); }, loading: false, onClose: () => {}, commit }), host);
   await settle();
-  return { host, spies, restore: () => { dispose(); host.remove(); Object.assign(api, before); } };
+  return { id, host, spies, restore: () => { dispose(); host.remove(); Object.assign(api, before); } };
 }
 const ticks = (host: HTMLElement) => [...host.querySelectorAll<HTMLInputElement>('input.change-tick')];
 const type = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => { field.value = text; field.dispatchEvent(new Event('input', { bubbles: true })); };
 const ctrlEnter = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
 
 check('commit from changes: the tick boxes decide what is saved, the totals follow, and the saved commit names exactly those files', async () => {
-  const { host, spies, restore } = await mount();
+  const { id, host, spies, restore } = await mount();
   try {
     const boxes = ticks(host);
     deepEqual(boxes.map((box) => box.getAttribute('aria-label')), [t('changes.include', { path: 'src/a.ts' }), t('changes.include', { path: 'src/b.ts' })], 'a real check box with the file name, only for files a commit can take');
@@ -70,7 +73,7 @@ check('commit from changes: the tick boxes decide what is saved, the totals foll
     ok(host.querySelector('.commit-actions')!.textContent!.includes(t('commit.local', { n: 1 })) && host.querySelector('.commit-actions')!.textContent!.includes(t('commit.onlyHere')));
     ctrlEnter(subject);
     await settle();
-    deepEqual(spies.saved, [['conv', ['src/b.ts'], 'feat(login): edited title\n\nSwaps the button.']], 'Ctrl+Enter saves exactly the ticked files with the edited message');
+    deepEqual(spies.saved, [[id, ['src/b.ts'], 'feat(login): edited title\n\nSwaps the button.']], 'Ctrl+Enter saves exactly the ticked files with the edited message');
     equal(spies.onSaved, 1, 'the file list is read again');
     equal(host.querySelector<HTMLInputElement>('.commit-box input')!.value, '', 'the message clears once saved');
     ok(host.querySelector('.commit-saved')!.textContent!.includes('abc1234'), 'and says what was saved');
@@ -153,7 +156,7 @@ check('commit from changes: "this request" and "everything since" are a radio gr
 });
 
 check('commit from changes: each changed block has its line range and "Comment on this block", which hands the block to the message field', async () => {
-  const { host, restore } = await mount();
+  const { id, host, restore } = await mount();
   const picks: PagePick[] = [];
   let take = false;
   const listen = (event: Event) => { const detail = (event as CustomEvent<PagePick>).detail; picks.push(detail); detail.taken = take; };
@@ -170,7 +173,7 @@ check('commit from changes: each changed block has its line range and "Comment o
     buttons[0]!.click();
     await settle();
     equal(picks.length, 1);
-    equal(picks[0]!.conversationId, 'conv');
+    equal(picks[0]!.conversationId, id);
     ok(picks[0]!.block.includes('src/a.ts') && picks[0]!.block.includes('```diff') && picks[0]!.block.includes('+new button'), 'the block carries its file, its lines and its diff');
     ok(!picks[0]!.block.includes('+there'), 'and not the next block');
     ok(host.textContent!.includes(t('changes.commentNone')), 'a message field that did not take it is said, not hidden');
@@ -197,4 +200,153 @@ check('commit from changes: the saved line stays when the save empties the list,
     ok(!failed.host.textContent!.includes(t('changes.nothingToCommit')), 'and is not shown as nothing to commit');
     equal(failed.host.querySelector('.commit-box'), null, 'there is nothing to write');
   } finally { failed.restore(); }
+});
+
+const field = (host: HTMLElement) => host.querySelector<HTMLInputElement>('.commit-box input')!;
+const checked = (host: HTMLElement) => ticks(host).map((box) => box.checked);
+
+check('commit from changes: leaving the tab keeps the typed message and the unticked files, and asks the AI no second time', async () => {
+  const first = await mount();
+  try {
+    type(field(first.host), 'my own title');
+    ticks(first.host)[0]!.click();
+    await settle();
+  } finally { first.restore(); }
+  const back = await mount({ id: first.id });
+  try {
+    equal(field(back.host).value, 'my own title', 'the message stays');
+    equal(back.host.querySelector<HTMLTextAreaElement>('.commit-box textarea')!.value, 'Swaps the button.');
+    deepEqual(checked(back.host), [false, true], 'a file left out on purpose stays out');
+    equal(first.spies.asked.length + back.spies.asked.length, 1, 'the message was asked of the AI once');
+    equal(back.host.querySelector('.commit-ai'), null, 'edited words are still the person\'s');
+  } finally { back.restore(); }
+  const other = await mount();
+  try {
+    equal(field(other.host).value, 'feat(login): new button', 'another conversation starts clean');
+    deepEqual(checked(other.host), [true, true]);
+  } finally { other.restore(); }
+});
+
+check('commit from changes: an untouched draft comes back with its tag, and is written again only when the files changed', async () => {
+  const first = await mount();
+  first.restore();
+  const same = await mount({ id: first.id });
+  try {
+    equal(field(same.host).value, 'feat(login): new button');
+    ok(same.host.querySelector('.commit-ai'), 'still says the AI wrote it');
+    equal(same.spies.asked.length, 0, 'the same files, the same draft');
+    [...same.host.querySelectorAll<HTMLButtonElement>('.commit-head button')][0]!.click();
+    await settle();
+    equal(same.spies.asked.length, 1, '"Write again" still asks');
+    ticks(same.host)[0]!.click();
+    await settle();
+  } finally { same.restore(); }
+  const more = await mount({ id: first.id, open: ['src/a.ts', 'src/b.ts', 'src/old.ts'], draft: async () => 'feat: three files' });
+  try {
+    deepEqual(checked(more.host), [false, true, true], 'a file that appears later starts ticked');
+    deepEqual(more.spies.asked, [['src/b.ts', 'src/old.ts']], 'the files changed, so the AI\'s own draft is written again');
+    equal(field(more.host).value, 'feat: three files');
+  } finally { more.restore(); }
+  const gone = await mount({ id: first.id, open: ['src/b.ts'] });
+  gone.restore();
+  const again = await mount({ id: first.id });
+  try {
+    deepEqual(checked(again.host), [true, true], 'a path that left the list is forgotten');
+  } finally { again.restore(); }
+});
+
+check('commit from changes: an untouched draft is written again when the AI changed the same files since, and typed words never are', async () => {
+  const first = await mount();
+  first.restore();
+  // A new reply, same files: the old draft tells only the old change, so it is not offered while the new one is written.
+  let answer!: (text: string) => void;
+  const replied = await mount({ id: first.id, commit: { message: 'm2' }, draft: () => new Promise((resolve) => { answer = resolve; }) });
+  try {
+    deepEqual(replied.spies.asked, [['src/a.ts', 'src/b.ts']], 'the AI replied since the draft, so it is asked again');
+    equal(field(replied.host).value, '', 'the outdated draft cannot be saved in the meantime');
+    answer('feat: contact form');
+    await settle();
+    equal(field(replied.host).value, 'feat: contact form');
+  } finally { replied.restore(); }
+  // The same reply still editing: the counts of a file moved, the list of names did not.
+  const grown = files.map((file) => (file.path === 'src/a.ts' ? { ...file, added: 40 } : file));
+  const edited = await mount({ id: first.id, commit: { message: 'm2' }, files: grown, draft: async () => 'feat: longer form' });
+  try {
+    equal(field(edited.host).value, 'feat: longer form');
+    type(field(edited.host), 'my words');
+    await settle();
+  } finally { edited.restore(); }
+  const typed = await mount({ id: first.id, commit: { message: 'm3' } });
+  try {
+    equal(field(typed.host).value, 'my words', 'what the person wrote stays through any later reply');
+    equal(typed.spies.asked.length, 0);
+  } finally { typed.restore(); }
+});
+
+check('commit from changes: a draft still being written when the tab is left arrives in the box, asked once', async () => {
+  let answer!: (text: string) => void;
+  const first = await mount({ draft: () => new Promise((resolve) => { answer = resolve; }) });
+  first.restore();
+  const back = await mount({ id: first.id });
+  try {
+    ok(back.host.textContent!.includes(t('commit.writing')), 'says it is still writing');
+    equal(back.spies.asked.length, 0);
+    answer('fix: late words');
+    await settle();
+    equal(field(back.host).value, 'fix: late words');
+    ok(!back.host.textContent!.includes(t('commit.writing')));
+  } finally { back.restore(); }
+});
+
+check('commit from changes: the open tab that moves to another conversation shows that one\'s message and ticks', async () => {
+  const [at, setAt] = createSignal(`conv-${++conversations}`);
+  const one = at();
+  const { host, restore } = await mount({ follow: at });
+  try {
+    type(field(host), 'only for the first');
+    ticks(host)[0]!.click();
+    await settle();
+    setAt(`conv-${++conversations}`);
+    await settle();
+    equal(field(host).value, 'feat(login): new button', 'the second asks for its own draft');
+    deepEqual(checked(host), [true, true]);
+    setAt(one);
+    await settle();
+    equal(field(host).value, 'only for the first');
+    deepEqual(checked(host), [false, true]);
+  } finally { restore(); }
+});
+
+check('commit from changes: a saved commit clears what was kept', async () => {
+  const first = await mount();
+  try {
+    ticks(first.host)[0]!.click();
+    type(field(first.host), 'fix: saved');
+    await settle();
+    ctrlEnter(field(first.host));
+    await settle();
+    equal(first.spies.saved.length, 1);
+    deepEqual(checked(first.host), [true, true]);
+  } finally { first.restore(); }
+  const back = await mount({ id: first.id });
+  try {
+    equal(field(back.host).value, 'feat(login): new button', 'a fresh draft, not the saved words');
+    deepEqual(checked(back.host), [true, true]);
+  } finally { back.restore(); }
+});
+
+check('commit from changes: a failed save says nothing was saved, in plain words in every language', () => {
+  const said = { en: 'Nothing was saved', 'pt-BR': 'Nada foi salvo', es: 'No se guardó nada', fr: 'Rien n’a été enregistré', de: 'Nichts wurde gespeichert' };
+  const jargon = /stag(e|ing)|prepara(ç|ci)|index|vorm(e|ä)rk|vorgemerkt/i;
+  try {
+    for (const [code, words] of Object.entries(said)) {
+      useLanguage(code);
+      for (const key of ['error.commit.hook', 'error.commit.failed', 'error.commit.time', 'error.commit.partial', 'error.commit.staged'] as const) {
+        const text = t(key, { detail: 'D.' }).replaceAll("'", '’');
+        ok(!jargon.test(text), `${code} ${key}: ${text}`);
+        if (key !== 'error.commit.staged') ok(text.includes(words), `${code} ${key}: ${text}`);
+        if (key !== 'error.commit.time') ok(text.includes('D.'), `${code} ${key} keeps what Git said`);
+      }
+    }
+  } finally { useLanguage('en'); }
 });
