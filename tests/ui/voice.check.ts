@@ -3,12 +3,14 @@
 // recogniser answers, the two seams the product's own code is built on.
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
+import { api, type DictationStatus } from '../../ui/api.ts';
 import { CaptureError, type Capture, type CaptureProblem, WORKLET } from '../../ui/capture.ts';
 import { Composer } from '../../ui/Composer.tsx';
 import {
   buildHints, createVoice, fileNames, HOLD_MS, insertSpoken, MAX_SECONDS, normalizeSpoken, type Recogniser, RATE, Segmenter, WARN_SECONDS,
 } from '../../ui/dictation.ts';
-import { t } from '../../ui/i18n.ts';
+import { LANGUAGES, t } from '../../ui/i18n.ts';
+import { VoiceSettings } from '../../ui/VoiceSettings.tsx';
 import { check, deepEqual, equal, ok } from './check.ts';
 
 const later = (ms = 0) => new Promise<void>((done) => setTimeout(done, ms));
@@ -464,4 +466,98 @@ check('voice: leaving the draft while it listens ends the dictation and releases
     dispose();
     host.remove();
   }
+});
+
+// --- first use: the speech tool is missing ---------------------------------------------------------------------------------------
+
+/** What the engine answers on a computer without the speech kit; `uv` is the helper program its install needs. */
+function kitStatus(uv: boolean): DictationStatus {
+  return {
+    kit: { installed: false, available: true, uv, size: 170_000_000 },
+    models: [{ id: 'tiny', installed: false, size: 0, recommended: false }, { id: 'base', installed: false, size: 145_000_000, recommended: true }],
+    cores: 8, freeMb: 8000,
+  } as DictationStatus;
+}
+
+async function firstUse(run: (calls: { uv: boolean; links: string[]; installs: string[]; linkFails?: boolean }) => Promise<void>) {
+  const real = { dictationStatus: api.dictationStatus, openLink: api.openLink, toolsInstall: api.toolsInstall };
+  const calls: { uv: boolean; links: string[]; installs: string[]; linkFails?: boolean } = { uv: false, links: [], installs: [] };
+  api.dictationStatus = async () => kitStatus(calls.uv);
+  api.openLink = async (url) => { if (calls.linkFails) throw { key: 'error.tools.host' }; calls.links.push(url); };
+  api.toolsInstall = (async (id: string) => { calls.installs.push(id); }) as typeof api.toolsInstall;
+  try {
+    await run(calls);
+  } finally {
+    Object.assign(api, real);
+  }
+}
+
+const press = (root: Element, label: string) => {
+  const button = [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+  ok(button, `a "${label}" button in: ${root.textContent}`);
+  button!.click();
+};
+const labels = (root: Element) => [...root.querySelectorAll('button')].map((b) => b.textContent?.trim()).filter(Boolean);
+
+check('voice: without uv the message box says what is needed, opens its page, and Check again brings Install', () => firstUse(async (calls) => {
+  const box = mount(fake({ start: { key: 'error.dictation.notInstalled' } }), []);
+  try {
+    box.host.querySelector<HTMLButtonElement>('.voice-btn')!.click();
+    await settle();
+    const note = () => box.host.querySelector('[data-voice-notice="install"]')!;
+    deepEqual(labels(note()), [t('catalog.getUv'), t('setup.checkAgain')], 'no Install that could only fail');
+    ok(note().textContent!.includes(t('voice.uv')), 'it says in plain words what comes first');
+    press(note(), t('catalog.getUv'));
+    await settle();
+    deepEqual(calls.links, ['https://docs.astral.sh/uv/getting-started/installation/']);
+    press(note(), t('setup.checkAgain'));
+    await settle();
+    ok(note().textContent!.includes(t('voice.uvStill')), 'a check that finds nothing says so, with the next step');
+    calls.linkFails = true;
+    press(note(), t('catalog.getUv'));
+    await settle();
+    ok(note().textContent!.includes(t('error.tools.host')), 'a page that does not open says why');
+    calls.uv = true;
+    press(note(), t('setup.checkAgain'));
+    await settle();
+    deepEqual(labels(note()), [t('voice.installNow')]);
+    press(note(), t('voice.installNow'));
+    await settle();
+    deepEqual(calls.installs, ['faster-whisper']);
+  } finally {
+    box.dispose();
+  }
+}));
+
+check('voice: in Settings, without uv there is a way forward, and the smallest model has no empty download', () => firstUse(async (calls) => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => createComponent(VoiceSettings, { saved: {}, onSave: async () => true }), host);
+  try {
+    await settle();
+    const kit = () => host.querySelector('[data-opt="set-voice-kit"]')!;
+    deepEqual(labels(kit()), [t('catalog.getUv'), t('setup.checkAgain')]);
+    ok(kit().textContent!.includes(t('voice.uv')));
+    const tiny = host.querySelector('[data-model="tiny"]')!;
+    equal(tiny.querySelector('button'), null, 'a model that comes with the tool offers no download of nothing');
+    ok(tiny.textContent!.includes(t('set.voice.modelWithKit')));
+    press(kit(), t('catalog.getUv'));
+    await settle();
+    equal(calls.links.length, 1);
+    press(kit(), t('setup.checkAgain'));
+    await settle();
+    ok(kit().textContent!.includes(t('voice.uvStill')));
+    calls.uv = true;
+    press(kit(), t('setup.checkAgain'));
+    await settle();
+    equal(labels(kit()).length, 1, 'now the install alone');
+    ok(!kit().textContent!.includes(t('voice.uvStill')));
+  } finally {
+    dispose();
+    host.remove();
+  }
+}));
+
+check('voice: the restart that finds uv is quitting from the tray, since closing the window keeps Faber running', () => {
+  for (const { code, messages } of LANGUAGES) ok(messages['voice.uvStill'].includes(messages['tray.quit']), `${code} names "${messages['tray.quit']}": ${messages['voice.uvStill']}`);
 });

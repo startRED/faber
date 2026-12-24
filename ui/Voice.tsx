@@ -1,7 +1,7 @@
 // What voice input shows in the message box (docs/design/voice.md): the microphone button, the strip while it listens (level,
 // time, cancel, done) and the line under the box for a result that needs a word (nothing heard, a refusal, a file name to offer).
 import { createEffect, createSignal, Show } from 'solid-js';
-import { api, failureOf } from './api.ts';
+import { api, type DictationStatus, failureOf } from './api.ts';
 import { MAX_SECONDS, WARN_SECONDS, type Recogniser, type Voice } from './dictation.ts';
 import { Icon } from './Glyphs.tsx';
 import { bytes, failureText, lang, t } from './i18n.ts';
@@ -51,10 +51,16 @@ export function VoiceStrip(props: { voice: Voice }) {
   );
 }
 
+/** Faber does not install uv (docs/design/audio-runtimes.md): the way forward is its own install page. */
+export const openUvPage = () => api.openLink('https://docs.astral.sh/uv/getting-started/installation/');
+
 /** The sentence for the person's next step after a refusal, with the size of the install when that is the step. */
 export function VoiceNotice(props: { voice: Voice; offer?: { name: string; path: string }; onOffer: () => void; onDismissOffer: () => void }) {
   const v = props.voice;
-  const [size, setSize] = createSignal<number>();
+  // `null`: the status could not be read, so Install is offered and says why it fails.
+  const [kit, setKit] = createSignal<DictationStatus['kit'] | null>();
+  const [stillNoUv, setStillNoUv] = createSignal(false);
+  const [checking, setChecking] = createSignal(false);
   const [installing, setInstalling] = createSignal(false);
   const [failed, setFailed] = createSignal<string>();
   const install = async () => {
@@ -69,10 +75,23 @@ export function VoiceNotice(props: { voice: Voice; offer?: { name: string; path:
       setInstalling(false);
     }
   };
-  // What the install downloads, asked once when the notice first asks for it.
+  const read = () => api.dictationStatus(lang()).then((s) => s.kit, () => null).then((found) => (setKit(found), found));
+  // Read anew each time the notice asks for the install: the person may have installed uv since.
   createEffect(() => {
-    if (v.notice()?.kind === 'install' && size() === undefined) void api.dictationStatus(lang()).then((s) => setSize(s.kit.size), () => setSize(0));
+    if (v.notice()?.kind !== 'install') return;
+    setKit(undefined);
+    setFailed(undefined);
+    setStillNoUv(false);
+    void read();
   });
+  const needsUv = () => kit()?.uv === false && !kit()?.installed;
+  const recheck = async () => {
+    setChecking(true);
+    setFailed(undefined);
+    setStillNoUv((await read())?.uv === false);
+    setChecking(false);
+  };
+  const size = () => (kit()?.size ? bytes(kit()!.size) : '…');
   return (
     <>
       <Show when={v.notice()} keyed>
@@ -83,10 +102,16 @@ export function VoiceNotice(props: { voice: Voice; offer?: { name: string; path:
             <Show when={notice.kind === 'better'}>{t('voice.better')}</Show>
             <Show when={notice.kind === 'problem' ? notice : undefined} keyed>{(n) => <>{failureText({ key: n.key })}</>}</Show>
             <Show when={notice.kind === 'install'}>
-              {failed() ?? t('voice.install', { size: size() ? bytes(size()!) : '…' })}
-              <button type="button" class="btn" disabled={installing()} onMouseDown={(e) => e.preventDefault()} onClick={() => void install()}>
-                {t(installing() ? 'voice.installing' : 'voice.installNow')}
-              </button>
+              {failed() ?? (needsUv() ? t(stillNoUv() ? 'voice.uvStill' : 'voice.uv') : t('voice.install', { size: size() }))}
+              <Show when={needsUv()}>
+                <button type="button" class="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => void openUvPage().catch((error) => setFailed(failureText(failureOf(error))))}>{t('catalog.getUv')}</button>
+                <button type="button" class="btn" disabled={checking()} onMouseDown={(e) => e.preventDefault()} onClick={() => void recheck()}>{t('setup.checkAgain')}</button>
+              </Show>
+              <Show when={kit() !== undefined && !needsUv()}>
+                <button type="button" class="btn" disabled={installing()} onMouseDown={(e) => e.preventDefault()} onClick={() => void install()}>
+                  {t(installing() ? 'voice.installing' : 'voice.installNow')}
+                </button>
+              </Show>
             </Show>
             <button type="button" class="iconbtn" aria-label={t('voice.dismiss')} onMouseDown={(e) => e.preventDefault()} onClick={() => v.dismiss()}><Icon name="close" small /></button>
           </p>

@@ -33,12 +33,19 @@ shared box is described in [composer.md](composer.md); the kit is pinned and ins
 - Every failure says what happened and what to do: microphone not allowed (open the system's privacy settings), none
   found (plug one in or pick one in Settings), taken by another app, lost while recording (the words so far stay), the
   speech tool missing (an Install button with its size), no model, a phrase too long, or the tool not starting.
+- Installing the speech tool needs `uv`, which Faber does not install ([audio-runtimes.md](audio-runtimes.md)). Without
+  it the line under the box, like Settings > Voice, says so and offers "Install uv" (its official install page; a page
+  that does not open says why) and "Check again", which reads the computer anew and brings the Install button. A check
+  that still finds nothing says to quit Faber from its tray icon and open it again: an installer that changed `PATH` is
+  only seen by a new run, and closing the window keeps the same one in the tray (the official installer puts `uv` in
+  `~/.local/bin`, which Faber looks in without a restart).
 
 ## Settings > Voice
 
 `ui/VoiceSettings.tsx`, its own component, mounted by a single line in `ui/Settings.tsx`. It shows the speech tool
-(install with its size), the language, the microphone (the system's by default), the model in use and one row per model
-(Download with its size, Remove, "Suggested for this computer"), the consent line (a model comes from its publisher's
+(install with its size; without `uv`, the two buttons above), the language, the microphone (the system's by default), the model in use and one row per model
+(Download with its size, Remove, "Suggested for this computer"; `tiny` has no download and says it comes with the speech
+tool), the consent line (a model comes from its publisher's
 public page and is checked against a fixed fingerprint; nothing said is sent anywhere) and the person's own words
 (at most 60 of 40 characters). It writes `Settings.dictation` (`language`, `model`, `device`, `words`), merged like the
 other settings by `Core::save_settings`. The whole group is Person reach (`PERSON_SETTINGS`), not a card: voice is the

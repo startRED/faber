@@ -6,7 +6,7 @@ import { Group, Opt } from './controls.tsx';
 import { bytes, failureText, LANGUAGES, lang, t } from './i18n.ts';
 import { keysOf } from './keys.ts';
 import type { Key } from './locales/en.ts';
-import { setVoiceDevice } from './Voice.tsx';
+import { openUvPage, setVoiceDevice } from './Voice.tsx';
 import './voice.css';
 
 const MODELS = ['tiny', 'base', 'small', 'medium'] as const;
@@ -44,6 +44,11 @@ export function VoiceSettings(props: { saved: Saved; onSave: (patch: Saved) => P
       await refetch();
     }
   };
+  const needsUv = () => {
+    const kit = status()?.kit;
+    return !!kit && kit.available && !kit.installed && !kit.uv;
+  };
+  const [rechecked, setRechecked] = createSignal(false);
   const model = (id: string) => status()?.models.find((m) => m.id === id);
   const words = () => prefs().words ?? [];
   const languageName = (code: string) => LANGUAGES.find((l) => l.code === code || l.code.startsWith(`${code}-`))?.name ?? code;
@@ -53,7 +58,11 @@ export function VoiceSettings(props: { saved: Saved; onSave: (patch: Saved) => P
         <Show when={status()} fallback={<p class="st-extra st-hint" role="status">{t('set.voice.loading')}</p>}>
           {(s) => (
             <Opt id="set-voice-kit" label={t(s().kit.installed ? 'set.voice.kitReady' : 'set.voice.kitMissing')}
-              hint={!s().kit.available ? t('set.voice.kitNo') : !s().kit.uv && !s().kit.installed ? t('set.voice.kitUv') : t('set.voice.shortcut', { keys: keysOf('dictate') })}>
+              hint={!s().kit.available ? t('set.voice.kitNo') : needsUv() ? t(rechecked() ? 'voice.uvStill' : 'voice.uv') : t('set.voice.shortcut', { keys: keysOf('dictate') })}>
+              <Show when={needsUv()}>
+                <button type="button" class="btn" onClick={() => { setProblem(undefined); void openUvPage().catch((error) => setProblem(failureText(error))); }}>{t('catalog.getUv')}</button>
+                <button type="button" class="btn" disabled={busy() === 'uv'} onClick={() => void run('uv', async () => {}).then(() => setRechecked(true))}>{t('setup.checkAgain')}</button>
+              </Show>
               <Show when={!s().kit.installed && s().kit.available && s().kit.uv}>
                 <button type="button" class="btn" disabled={busy() === 'kit'} onClick={() => void run('kit', () => api.toolsInstall('faster-whisper'))}>
                   {busy() === 'kit' ? t('set.voice.installing') : t('set.voice.install', { size: bytes(s().kit.size) })}
@@ -96,7 +105,8 @@ export function VoiceSettings(props: { saved: Saved; onSave: (patch: Saved) => P
                     <span class="st-hint">{t(`set.voice.model.${id}.line` as Key)}</span>
                   </span>
                   <Show when={m().installed} fallback={
-                    <button type="button" class="btn" disabled={busy() !== undefined || !status()?.kit.installed} onClick={() => void run(id, () => api.dictationModelInstall(id))}>
+                    // The smallest model has no file of its own: it arrives with the speech tool.
+                    id === 'tiny' ? <span class="st-hint">{t('set.voice.modelWithKit')}</span> : <button type="button" class="btn" disabled={busy() !== undefined || !status()?.kit.installed} onClick={() => void run(id, () => api.dictationModelInstall(id))}>
                       {busy() === id ? t('set.voice.installing') : t('set.voice.install', { size: bytes(m().size) })}
                     </button>
                   }>
