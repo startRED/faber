@@ -130,6 +130,35 @@ check('shown is true: a saved model the account no longer offers shows Auto with
   } finally { view.close(); }
 });
 
+check('shown is true: Needs you opens on the question that waits, its card stays the same one while another reply works, and a removed project counts for nothing', async () => {
+  const now = Date.now();
+  const said = (id: string, over: object) => ({ id, title: id, area: 'project', projectId: 'p1', updatedAt: now, ...over });
+  const view = await mountWorking(undefined, { conversations: [
+    said(recorded.conversation.id, {}),
+    said('asks', { state: 'waiting', updatedAt: now - 1000 }),
+    said('broke', { ended: { at: now, kind: 'failed', workMs: 60_000 } }),
+    said('gone', { state: 'waiting', projectId: 'removed' }),
+  ] as never });
+  try {
+    const count = view.host.querySelector<HTMLButtonElement>('.foot-status.needs-you')!;
+    equal(count.querySelector('.num')!.textContent, '1', 'nobody can answer in a project that left Faber');
+    count.click();
+    await settle(60);
+    const cards = () => [...view.host.querySelectorAll<HTMLElement>('#running .ri.done')];
+    deepEqual(cards().map((el) => el.querySelector('.name')!.textContent!.trim()), ['broke', 'asks'], 'the list shows both, the newest end first');
+    const waits = cards()[1]!;
+    equal(document.activeElement, waits.querySelector('.name'), 'focus lands on the question, not on the run that failed');
+    // Every line a command prints in another conversation refreshes the running list.
+    for (let line = 0; line < 3; line++) {
+      const held = store.list();
+      store.offer({ revision: held.revision + 1, items: held.items.map((item) => ({ ...item, step: `line ${line}` })) as never });
+      await settle();
+    }
+    ok(cards()[1] === waits && waits.isConnected, 'its card is not made again');
+    equal(document.activeElement, waits.querySelector('.name'), 'so it keeps the focus');
+  } finally { view.close(); }
+});
+
 check('shown is true: a stricter conversation level asks about its own reply only, and a saved model is not gone before its vendor lists models', async () => {
   const waiting = { conversationId: 'other', turnId: 'x', title: 'Other', area: 'project', projectId: 'p1', state: 'working', since: 2, permissions: [], waitUntil: Date.now() + 600_000 };
   const view = await mountWorking((c) => { c.choice = { vendor: 'codex', model: 'gpt-5-5' }; }, { vendors: ['claude', 'codex'] as never, models: [] as never }, [waiting]);

@@ -1186,6 +1186,7 @@ export function Composer(props: Props) {
         </ul>
       </Show>
       <div class="cbar">
+        <div class="cbar-choices">
         <button type="button" class="iconbtn" onMouseDown={keepEditingFocus} aria-label={t('composer.attach')} title={t('composer.attach')} onClick={() => fileInput?.click()}>
           <Icon name="plus" small />
         </button>
@@ -1215,6 +1216,8 @@ export function Composer(props: Props) {
             <span>{t('composer.keepGoing')}</span>
           </button>
         </Show>
+        </div>
+        <div class="cbar-end">
         <Show when={count()}>
           <button type="button" class="chip attachment-count" ref={(el) => (attachmentCount = el)}
             aria-expanded={attachmentsOpen()} aria-controls={attachmentPanelId} onClick={toggleAttachments}>
@@ -1241,6 +1244,7 @@ export function Composer(props: Props) {
             <Icon name="up" small />
           </button>
         </Show>
+        </div>
       </div>
       </div>
     </form>

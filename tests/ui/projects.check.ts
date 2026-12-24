@@ -2,14 +2,14 @@ import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import themes from '../../src-tauri/src/themes.json';
 import { api, type Project } from '../../ui/api.ts';
-import { useLanguage } from '../../ui/i18n.ts';
+import { t, useLanguage } from '../../ui/i18n.ts';
 import { ProjectsSection } from '../../ui/ProjectSettings.tsx';
 import { Sidebar } from '../../ui/Sidebar.tsx';
 import { ContextMenuHost } from '../../ui/ContextMenu.tsx';
 import { installContextMenu } from '../../ui/contextmenu.ts';
 import { Welcome } from '../../ui/Welcome.tsx';
 import { keep, kept } from '../../ui/unsent.ts';
-import { check, equal, ok } from './check.ts';
+import { check, deepEqual, equal, ok } from './check.ts';
 
 const demo: Project = { id: 'review-project', name: 'Review project', path: 'C:/fixture/review' };
 const settle = (ms: number = 30) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -57,6 +57,27 @@ check('project home: missing Git explains in-place work and opens the official d
     await settle();
     equal(root.querySelector('[data-testid="git-missing"]'), null, 'a disconnected drive keeps its own recovery notice');
   } finally { dispose(); root.remove(); api.openLink = original; }
+});
+
+check('project home: a separate copy is promised only for a folder that can have one', async () => {
+  useLanguage('en');
+  const [project, setProject] = createSignal<Project>({ ...demo, repository: true });
+  const root = document.createElement('div');
+  root.dataset.motion = 'none';
+  document.body.append(root);
+  const dispose = render(() => createComponent(Welcome, {
+    recent: [], running: [], projects: [demo], get project() { return project(); }, onSuggest: () => {}, onOpen: () => {}, children: null,
+  }), root);
+  const said = () => [root.querySelector('.new-task .lead')?.textContent, root.querySelector('.original-line')?.textContent];
+  try {
+    deepEqual(said(), [t('projects.newTaskCopy'), t('projects.originalKept')]);
+    setProject({ ...demo, repository: false });
+    await settle();
+    deepEqual(said(), [t('projects.chat.lead'), t('projects.originalDirect')], 'outside Git the AI works on the real files, and the page says so');
+    setProject({ ...demo, repository: true, separateCopies: false });
+    await settle();
+    deepEqual(said(), [t('projects.chat.lead'), t('projects.originalDirect')], 'the same when the person turned copies off');
+  } finally { dispose(); root.remove(); }
 });
 
 // A project is an agent chat, never a mission (R160): the only screens of the Projects area are its settings (here) and the

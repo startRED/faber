@@ -1,5 +1,6 @@
 import { createComponent, createSignal } from 'solid-js';
-import { api } from '../../ui/api.ts';
+import { api, type AppState } from '../../ui/api.ts';
+import { App } from '../../ui/App.tsx';
 import { render } from 'solid-js/web';
 import { de } from '../../ui/locales/de.ts';
 import { en } from '../../ui/locales/en.ts';
@@ -7,6 +8,7 @@ import { es } from '../../ui/locales/es.ts';
 import { fr } from '../../ui/locales/fr.ts';
 import { ptBR } from '../../ui/locales/pt-BR.ts';
 import { FirstReceipt, FirstStart } from '../../ui/FirstRun.tsx';
+import { Mark } from '../../ui/Mark.tsx';
 import { noteSetupProgress, Setup } from '../../ui/Setup.tsx';
 import { firstPatch, setupCard, setupPatch, shouldOpenSetup, toggleSubscription, type Subscription } from '../../ui/setup.ts';
 import { check, deepEqual, doesNotMatch, equal, notEqual, ok } from './check.ts';
@@ -310,6 +312,9 @@ check('first run: one question, three radio cards with Chat and browser picked, 
   const top = document.createElement('header');
   top.className = 'top';
   document.body.append(top);
+  const brand = top.appendChild(document.createElement('span'));
+  brand.className = 'brand';
+  brand.append(Mark({ size: 17 }) as Node, Object.assign(document.createElement('b'), { textContent: t('brand.name') }));
   const host = document.createElement('div');
   document.body.append(host);
   try {
@@ -323,6 +328,12 @@ check('first run: one question, three radio cards with Chat and browser picked, 
       const stop = render(() => createComponent(FirstStart, { access: 'auto', onContinue: async (profile) => { sent.push(profile); return false; } }), host);
       try {
         equal(top.querySelector('.top-label')?.textContent, text(words, 'first.label'), `${language}: the title bar names the screen`);
+        for (const system of ['', 'mac']) {
+          top.className = `top ${system}`;
+          const gap = top.querySelector('.top-label')!.getBoundingClientRect().left - brand.getBoundingClientRect().right;
+          ok(gap >= 12 && gap <= 40, `${language}: the name of the screen stands after the brand${system && ', past the traffic lights too'} (${gap})`);
+        }
+        top.className = 'top';
         const stage = getComputedStyle(host.querySelector('.fr-stage')!);
         equal(stage.borderRadius, '0px', 'the stage has no rounded frame');
         equal(stage.boxShadow, 'none', 'and no frame shadow');
@@ -386,8 +397,42 @@ check('first run: the receipt says what Faber decided (the AIs, the model, the a
     ok(host.querySelector('.first-connected')!.textContent!.includes('Claude') && host.querySelector('.first-connected')!.textContent!.includes('Codex'), 'the AIs it found');
     for (const button of host.querySelectorAll<HTMLButtonElement>('.first-adjust')) button.click();
     host.querySelector<HTMLButtonElement>('header .btn')!.click();
-    deepEqual(opened, ['accounts', 'accounts', 'access', 'projects', 'accounts'], 'each row opens its own page, the button opens the profile in Accounts');
+    deepEqual(opened, ['general', 'accounts', 'access', 'projects', 'general'], 'each row opens its own page, the button opens the profile in General');
   } finally { dispose(); host.remove(); }
+});
+
+check('first run: with no AI connected the home says so alone, and "All set" waits for the first one', async () => {
+  useLanguage('en');
+  const before = { state: api.state, saveSettings: api.saveSettings };
+  const place = localStorage.getItem('faber.place');
+  localStorage.removeItem('faber.place');
+  const effects = { ambient: false, texture: false, glow: false };
+  const appearance = { base: 'sala', ground: 'sala', accent: '#f3f0e8', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'none', effects } as const;
+  const look = { vars: {}, scheme: 'dark', motion: 'none', effects, checks: [], notices: [], appearance } as unknown as AppState['look'];
+  const at = (vendors: AppState['vendors'], settings: AppState['settings']): AppState => ({
+    vendors, models: [], quotas: [], projects: [], version: '0.0.0', running: { revision: 0, items: [] }, conversations: [], settings, look,
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  try {
+    for (const vendors of [[], ['claude']] as AppState['vendors'][]) {
+      let settings: AppState['settings'] = {};
+      api.state = async () => at(vendors, settings);
+      api.saveSettings = async (patch) => { settings = { ...settings, ...patch, tutorialDone: true }; return { settings, look } as Awaited<ReturnType<typeof api.saveSettings>>; };
+      const dispose = render(() => createComponent(App, { initial: at(vendors, settings), inbox: { take: () => {} } }), host);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        host.querySelector<HTMLButtonElement>('.first-foot .btn.primary')!.click();
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        equal(host.querySelector('.fr-stage'), null, 'the first run is over');
+        equal(!!host.querySelector('.first-receipt'), vendors.length > 0, vendors.length ? 'the ready card shows' : '"All set" never stands under "No AI connected"');
+      } finally { dispose(); }
+    }
+  } finally {
+    Object.assign(api, before);
+    host.remove();
+    if (place === null) localStorage.removeItem('faber.place'); else localStorage.setItem('faber.place', place);
+  }
 });
 
 check('first run: while the tutorial card is over the screen the receipt keeps its place and hides, so they never print over each other', async () => {

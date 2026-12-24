@@ -44,7 +44,8 @@ How the first run's one screen and the tutorial look and behave. The Settings sc
   save keeps the screen open with the error. The look, text size, name, AI experience and access to other windows keep
   their defaults and live in Settings.
   The new conversation shows a receipt 18 px below the composer: the AIs found and what Faber decided (default model, default
-  access, a separate copy per task), each a button into its page of Settings, and a Settings button that opens Appearance. The receipt is in memory for this launch and clears on sending.
+  access, a separate copy per task), each a button into its page of Settings (the profile and "Adjust profile" open General).
+  With no AI connected it waits: "All set" never stands under "No AI connected". The receipt is in memory for this launch and clears on sending.
 - The tutorial starts at the new conversation, with an AI connected, while `tutorialDone` is false. A beginner gets three
   cards (Chat, Projects, Follow along); someone who answered "A lot" gets two (Auto, the running list); no answer counts as
   a beginner. A card has Curioso, "n of total", a title, one or two sentences, Next (Got it on the last) and, except on
@@ -52,8 +53,9 @@ How the first run's one screen and the tutorial look and behave. The Settings sc
   Its entrance starts after the anchor has been measured, beside the element it explains; hidden initial coordinates
   never make the first card fly across the window (`tests/ui/motion.check.ts`).
   A ring and a pointer mark the real element the card is about (`data-tour`). When that element is missing or hidden, such
-  as the Projects button below 900 px, the card is centred. The cards for the running list point at its tray, the "Running now"
-  button at the foot of the sidebar (`data-tour="run"`: a new chat has no top bar, board 2-04). They are pinned: they sit
+  as the Projects button below 900 px, the card is centred. The cards for the running list point at the foot of the
+  sidebar, where the "Running now" button shows while something works (`data-tour="run"`: a new chat has no top bar, board
+  2-04), so their words name the place and never "this button". They are pinned: they sit
   above the tray or beside it with their pointer on it, and below 900 px, where the sidebar is behind its button, they are
   centred (`placeStep` in `ui/tour.ts`).
 - The tutorial is modal: the shell is inert, focus starts on Next and stays on the card, and Esc skips. Finishing or

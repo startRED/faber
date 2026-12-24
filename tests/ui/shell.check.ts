@@ -338,6 +338,8 @@ check('shell: empty Projects keeps one explanation on its home and exposes Add a
         equal(getComputedStyle(purpose).display, 'none', 'the home owns the explanation; the sidebar does not repeat it');
         equal(getComputedStyle(side.querySelector('.projects .side-empty .peek')!).display, 'none', 'the duplicate illustration is absent from layout and accessibility');
         equal(side.querySelector('.projects .side-empty span')!.textContent, t('side.noProjects'), 'the quiet list status stays');
+        const row = side.querySelector('.projects .side-empty')!.getBoundingClientRect();
+        ok(row.left - side.getBoundingClientRect().left < 40, `${code}: it starts where the list starts, not at the far edge of the sidebar (${row.left})`);
         const home = root.querySelector<HTMLElement>('.projects-stage.home .empty p')!;
         equal(home.textContent, t('empty.openProjectBody'), 'Projects home still explains the folder action');
         ok(home.getBoundingClientRect().height > 0, 'the main explanation is visible');
