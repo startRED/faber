@@ -56,6 +56,7 @@ points nowhere; a page that grows past the limit splits by topic, and its row he
 | [design/answer-review.md](design/answer-review.md) | Per-answer saved file comparisons, paging, loading and read failures; shared restore history |
 | [design/chat-workspace.md](design/chat-workspace.md) | Private Chat files, Windows startup recovery, what a refused start tells the person, and ownership of selected folders |
 | [design/work-log.md](design/work-log.md) | The work log above an answer: its steps, folds and Technical details line |
+| [design/reply-html.md](design/reply-html.md) | What HTML in a reply may draw, and how a link says where it goes |
 | [design/reading.md](design/reading.md) | Reading width, selections, durable scroll position and the latest-message control |
 | [design/visual-answers.md](design/visual-answers.md) | Native inline pieces, saved choices, generated HTML/SVG cards and their web-access rules |
 | [design/layers.md](design/layers.md) | How the shell moves: the sidebar, the running column, Settings and Catalog as layers; peek |

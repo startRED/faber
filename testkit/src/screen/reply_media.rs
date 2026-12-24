@@ -32,12 +32,14 @@ fn reply_media(ctx: &mut Ctx) -> Result {
     }
     let work = work.canonicalize().map_err(|error| error.to_string())?;
     let tail = "\n\nMore text below the media.".repeat(100);
+    // A reply keeps no class or style of its own, so the control stands as tall as the media with the height of table cells,
+    // which are also how the check finds them. The block around each table keeps it laid out off screen, as the media are.
     let control = format!(
-        r#"<div class="control-gallery" style="min-height:240px"><div>Pattern</div><div>Gradient</div></div>
+        r#"<div><table><tr><td height="240">Pattern</td><td height="240">Gradient</td></tr></table></div>
 
-<div class="control-video" style="min-height:420px">Clip</div>
+<div><table><tr><td height="420">Clip</td></tr></table></div>
 
-<div class="control-audio" style="min-height:65px">Tone</div>
+<div><table><tr><td height="65">Tone</td></tr></table></div>
 
 See the clip for details.{tail}"#
     );
@@ -120,6 +122,14 @@ fn narrow_reply(page: &mut Page) -> Result {
 
 const CYCLES: usize = 20;
 const WARM_CYCLES: usize = 3;
+const CONTROL_GALLERY: &str = r#".md td[height="240"]"#;
+const CONTROL_VIDEO: &str = r#".md td[height="420"]"#;
+const CONTROL_AUDIO: &str = r#".md td[height="65"]"#;
+const CONTROL_HEIGHTS: &str = r#"(() => {
+    const cells = [...document.querySelectorAll('.md td')];
+    return cells.map(cell => cell.getAttribute('height')).join() === '240,240,420,65'
+        && cells.every(cell => Math.round(cell.getBoundingClientRect().height) >= Number(cell.getAttribute('height')));
+})()"#;
 const MEDIA_NODES: &str = ".reply-media-shell :is(img, video, audio)";
 // Chromium can report the previous URL in currentSrc after load() resets the detached player.
 // Check that the old resource has no loaded data and there is no active load or playback.
@@ -164,7 +174,8 @@ fn measure(ctx: &mut Ctx, app: &mut Opened, id: &str, media: bool) -> Result<(Ve
         if media {
             app.page.wait_count(&css(".reply-media-gallery figure"), 2)?;
         } else {
-            app.page.wait_count(&css(".control-gallery > div"), 2)?;
+            app.page.wait_count(&css(CONTROL_GALLERY), 2)?;
+            app.page.wait_for("the control stands as tall as the media", CONTROL_HEIGHTS)?;
             app.page.wait_count(&css(".reply-media-shell"), 0)?;
         }
         let opened = private_under_cap(ctx, app, label, cycle, "open")?;
@@ -172,8 +183,8 @@ fn measure(ctx: &mut Ctx, app: &mut Opened, id: &str, media: bool) -> Result<(Ve
         if media {
             play_media(&mut app.page)?;
         } else {
-            scroll_to(&mut app.page, ".control-video")?;
-            scroll_to(&mut app.page, ".control-audio")?;
+            scroll_to(&mut app.page, CONTROL_VIDEO)?;
+            scroll_to(&mut app.page, CONTROL_AUDIO)?;
         }
         let played = private_under_cap(ctx, app, label, cycle, "play")?;
 
