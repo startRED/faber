@@ -282,6 +282,51 @@ document.addEventListener('DOMContentLoaded', async () => {{
     Ok(())
 }
 
+/// A style that asks for a picture, a sheet and two fonts of other computers. `from` names who wrote it in every address.
+fn remote_style(from: &str, private: &str) -> String {
+    format!(
+        r#"<p style="background-image:url('{HTTPS_FIXTURE_ORIGIN}/releases/latest?{from}')">Remote background</p>
+<style>@import url('{HTTPS_FIXTURE_ORIGIN}/releases/latest?{from}');@font-face{{font-family:Remote-{from};src:url('{HTTPS_FIXTURE_ORIGIN}/codex.zip?{from}')}}@font-face{{font-family:Private-{from};src:url('{private}/codex.zip?{from}')}}</style>
+<p style="font-family:Remote-{from}">Remote font</p><p style="font-family:Private-{from}">Private font</p>"#
+    )
+}
+
+/// The reply's own style never reaches the page: nothing of it is left, and the page did not even try an address of its own.
+fn reply_asks_for_nothing(page: &mut Page) -> Result {
+    same(page.count(&css(".md :is(style, link, p[style])"))?, 0, "a reply's style, sheet and inline style are gone")?;
+    same(
+        page.eval("[...document.fonts].map(font=>font.family).filter(name=>name.includes('reply-'))")?,
+        json!([]),
+        "a reply declares no font in Faber's document",
+    )?;
+    same(
+        page.eval("window.__replyNetworkViolations.filter(e=>!e.uri.includes('?page-'))")?,
+        json!([]),
+        "a reply makes the page ask for nothing, so the policy has nothing of it to block",
+    )
+}
+
+/// The second wall, proven without a reply: the same style, put in the page by this check, is stopped by Faber's own policy.
+fn policy_blocks_a_style_in_the_page(page: &mut Page, setting: &str, private: &str) -> Result {
+    let from = format!("page-{setting}");
+    let markup = format!("<div id=\"style-probe\">{}</div>", remote_style(&from, private));
+    page.eval(&format!("document.body.insertAdjacentHTML('beforeend', {});void 0", json!(markup)))?;
+    for (what, directive, uri) in [
+        ("a private font before its real Origin could authorize the request", "font-src", format!("{private}/codex.zip?{from}")),
+        ("a public font", "font-src", format!("{HTTPS_FIXTURE_ORIGIN}/codex.zip?{from}")),
+        ("a remote background", "img-src", format!("{HTTPS_FIXTURE_ORIGIN}/releases/latest?{from}")),
+        ("an imported sheet", "style-src-elem", format!("{HTTPS_FIXTURE_ORIGIN}/releases/latest?{from}")),
+    ] {
+        page.wait_for(
+            &format!("Faber's own policy to block {what}"),
+            &format!("window.__replyNetworkViolations.some(e=>e.uri==={}&&e.directive==={})", json!(uri), json!(directive)),
+        )?;
+    }
+    pause(0.3);
+    page.eval("document.getElementById('style-probe').remove()")?;
+    Ok(())
+}
+
 fn reply_network(ctx: &mut Ctx) -> Result {
     ctx.write_settings(&json!({ "language": "en", "setup": "done", "appearance": { "base": "sala" },
         "tutorialDone": true, "webSearch": "off" }))?;
@@ -297,12 +342,11 @@ fn reply_network(ctx: &mut Ctx) -> Result {
                 "\n\n![Direct image]({HTTPS_FIXTURE_ORIGIN}/image.png)\n\n[Direct video]({HTTPS_FIXTURE_ORIGIN}/video.mp4)\n\n[Direct audio]({HTTPS_FIXTURE_ORIGIN}/audio.mp3)"
             )
         };
+        let style = remote_style(&format!("reply-{setting}"), &private);
         let markdown = format!(
             r#"![Remote image]({HTTPS_FIXTURE_ORIGIN}/releases/latest)
 
-<p style="background-image:url('{HTTPS_FIXTURE_ORIGIN}/releases/latest')">Remote background</p>
-<style>@import url('{HTTPS_FIXTURE_ORIGIN}/releases/latest');@font-face{{font-family:RemoteReply{setting};src:url('{HTTPS_FIXTURE_ORIGIN}/codex.zip?reply={setting}')}}@font-face{{font-family:PrivateReply{setting};src:url('{private}/codex.zip?reply={setting}')}}</style>
-<p style="font-family:RemoteReply{setting}">Remote font</p><p style="font-family:PrivateReply{setting}">Private font</p>
+{style}
 <video preload="auto" src="{HTTPS_FIXTURE_ORIGIN}/releases/latest"><source src="{HTTPS_FIXTURE_ORIGIN}/video.mp4"></video>
 <audio preload="auto" src="{HTTPS_FIXTURE_ORIGIN}/releases/latest"><source src="{HTTPS_FIXTURE_ORIGIN}/audio.mp3"></audio>{direct_media}"#
         );
@@ -331,19 +375,25 @@ fn reply_network(ctx: &mut Ctx) -> Result {
             0,
             "untrusted reply media do not mount as resource elements",
         )?;
-        app.page.wait_for(
-            "Faber's own policy to block a private font before its real Origin could authorize the request",
-            &format!("window.__replyNetworkViolations.some(e=>e.uri.startsWith({})&&e.directive==='font-src')", json!(private)),
-        )?;
+        for words in ["Remote background", "Remote font", "Private font"] {
+            app.page.wait_visible(&css(".md p").has_text(words))?;
+        }
         pause(0.3);
+        reply_asks_for_nothing(&mut app.page)?;
         same(app.page.count(&css(".visual-frame"))?, 0, "reading a reply never opens a visual page")?;
         same(
             server.requests(),
             Vec::<String>::new(),
-            &format!("Web search {setting} sends no image, background, import, font or media from the main document"),
+            &format!("Web search {setting} sends no image, background, import, font or media of a reply from the main document"),
         )?;
-        app.page.eval("window.__replyNetworkViolations=[];void 0")?;
+        policy_blocks_a_style_in_the_page(&mut app.page, setting, &private)?;
+        reply_asks_for_nothing(&mut app.page)?;
+        same(
+            server.requests(),
+            Vec::<String>::new(),
+            &format!("Web search {setting} sends no background, import or font of a style that did reach the main document"),
+        )?;
     }
-    ctx.notes.push("Remote reply images, style url(), @import, public/private fonts, video and audio caused no fixture traffic with Web search off, Cached or Live. The video-site card uses a separate UI check.".into());
+    ctx.notes.push("With Web search off, Cached or Live, a reply's images, style url(), @import, public/private fonts, video and audio reached neither the page nor the fixture, and the same style put in the page was blocked by Faber's own policy. The video-site card uses a separate UI check.".into());
     Ok(())
 }

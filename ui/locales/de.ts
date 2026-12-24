@@ -3204,6 +3204,7 @@ export const de: Messages = {
   "menu.removeConfirm": "Entfernen?",
   // Native speaker must translate (needs native review).
   "menu.copy": "Kopieren",
+  "menu.copyLink": "Linkadresse kopieren",
   // Native speaker must translate (needs native review).
   "menu.cut": "Ausschneiden",
   // Native speaker must translate (needs native review).
