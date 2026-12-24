@@ -2035,7 +2035,6 @@ false",
             ("npm test | tail -5", "npm test"),
             ("npm test; git status", "npm test"),
             ("cd F:/w && npm test 2>&1 | tail", "npm test"),
-            ("cd /f/w; npm test | tail", "npm test"),
             ("cd web; ls; cd ..; npm test | tail", "npm test"),
             ("cargo test --all > out.txt; tail out.txt", "cargo test --all"),
             ("mvn -q clean verify | tail", "mvn -q clean verify"),
@@ -2044,6 +2043,9 @@ false",
         ] {
             assert_eq!(after(command, proof), Gate::Faber(vec![proof.into()]), "{command}");
         }
+        // Git Bash writes `F:` as `/f`; on a Mac or Linux that is another folder.
+        let drive = if cfg!(windows) { Gate::Faber(vec!["npm test".into()]) } else { Gate::Back };
+        assert_eq!(after("cd /f/w; npm test | tail", "npm test"), drive);
         for (command, proof) in [
             ("node server.js | tail", "node server.js"),
             ("cd web && npm test | tail", "npm test"),
