@@ -19,7 +19,8 @@ prefix still shows about 72%: the new question is written, not read. The table n
 | Codex, low then medium on one thread (twice) | read 19% and 34% | no loss beyond that variance |
 | Codex, a turn after 6 min and after 35 min | read 84% both | still warm after half an hour |
 
-On a subscription, Claude writes every cache entry with the one-hour lifetime, so closing an idle process after 120 s
+On a subscription, Claude writes every cache entry of a conversation with the one-hour lifetime (helpers and reviewers
+pay for five minutes: [lean starts](#lean-starts)), so closing an idle process after 120 s
 and resuming it inside the hour is free, and so is a change of effort through `--resume`. Changing effort before the
 next message therefore needs no deferral to a natural break. A change of model still starts a new cache.
 
@@ -44,6 +45,40 @@ Low effort made neither router faster at the median and Luna slightly less accur
 The labels are one reader's, so a disagreement is a question, not a proven mistake. By the labels, the requests the
 routers called `blind` against the label were easy, of a kind the raise ignores, or already hard; the raise only moves
 medium code, math and research.
+
+## Lean starts
+
+What a Claude Code project session is started without, because nobody uses it (`lean_env` and `UNKEPT_TOOLS`,
+`engine-drivers/src/claude.rs`). Each variable is set on the process, never in the settings Faber passes: a value the
+person has in their environment, or in the `env` block of their own Claude Code settings, stays theirs.
+
+| Session | Left out | How |
+| :--- | :--- | :--- |
+| Every project session | The CLI's workflows and its list of other agents: Faber's helpers and conversations do that work, with limits | `CLAUDE_CODE_DISABLE_WORKFLOWS=1`; a deny rule for `ListAgents` |
+| Helper, reviewer | The one-hour cache price (2 times the input price, against 1.25): they do one job and are not resumed | `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` |
+| Reviewer | Most descriptions in the list of installed skills; every name stays and works | `SLASH_COMMAND_TOOL_CHAR_BUDGET=2000` |
+
+The person's own conversation keeps the hour, because they come back to it. Chat, Faber's own questions and a model on
+this PC already have fixed lists. Hooks are untouched, so one that refuses an action still does.
+With workflows off, `/deep-research` and the person's saved workflow commands are not offered in projects;
+`CLAUDE_CODE_DISABLE_WORKFLOWS=0` in the person's own environment brings them back.
+A helper that waits more than five minutes on one command writes its context again; that costs more than the hour would.
+The sizes of real first requests before and after are not measured yet.
+
+Two cuts were looked at on 2026-12-24 and left out:
+
+- **A budget for the skills list in the person's own conversation.** Over budget the CLI drops whole descriptions, the
+  least used skills first ([skills](https://code.claude.com/docs/en/skills#skill-descriptions-are-cut-short)), and Faber's
+  guides are plugin skills. In [one published measurement](https://picklog.cc/blog/claude-code-skills-not-triggering) with 87
+  skills and 8,000 characters, only skills built into the CLI kept their text and none of 76 plugin skills did, so the
+  guides would go unread. `skillListingMaxDescChars` spares short descriptions, but it is a setting only: passed by Faber
+  it would replace the person's own.
+- **`tool_output_token_limit` at 4,000 for Codex.** It is one number for every tool, Faber's own included. One check in a
+  Verify report may hold 20 failures of 8 lines of 300 characters, about 12,000 tokens, and a page read by Faber's browser
+  24,000 characters, so both would lose their middle. A thread's setting also replaces the person's own `config.toml`.
+
+Checks: `engine-drivers/src/claude.rs` (`each_role_starts_without_the_text_it_never_uses`,
+`a_value_the_person_set_is_never_replaced`, `a_reviewers_process_gets_the_lean_variables_and_keeps_the_persons_hooks`).
 
 ## Antigravity benchmark profiles
 

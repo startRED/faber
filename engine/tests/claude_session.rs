@@ -1452,10 +1452,10 @@ fn r124_the_deny_rules_travel_in_the_settings_json_each_one_intact_and_cover_edi
             }
             assert!(deny.contains(&"Read(//**/*updater.key*)".to_string()) && deny.contains(&"Edit(//**/*updater.key*)".to_string()));
             assert_eq!(deny.contains(&"Edit(//**/.git/**)".to_string()), !full, "{permissions:?} {area:?}");
-            for tool in ["ScheduleWakeup", "ReportFindings"] {
+            for tool in ["ScheduleWakeup", "ReportFindings", "ListAgents"] {
                 assert!(deny.iter().any(|rule| rule == tool), "Faber does not keep what {tool} promises: {permissions:?}");
             }
-            for rule in deny.iter().filter(|rule| !["ScheduleWakeup", "ReportFindings"].contains(&rule.as_str())) {
+            for rule in deny.iter().filter(|rule| !["ScheduleWakeup", "ReportFindings", "ListAgents"].contains(&rule.as_str())) {
                 if rule == "Monitor" || rule == "Bash" && cfg!(windows) {
                     assert!(permissions.guarded(), "only guarded modes deny this whole tool: {rule}");
                     continue;

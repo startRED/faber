@@ -228,8 +228,9 @@ pub fn full_access_deny(var: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
 
 /// Native tools whose promise Faber does not keep, so the session is not offered them: it closes an idle session (its timer
 /// for `ScheduleWakeup` dies with it, unsaid), and no screen draws the findings `ReportFindings` says replace the text.
-/// Without them the agent ends its turn and is woken, or writes its findings.
-const UNKEPT_TOOLS: [&str; 2] = ["ScheduleWakeup", "ReportFindings"];
+/// Without them the agent ends its turn and is woken, or writes its findings. `ListAgents` lists the PC's other sessions, which
+/// Faber's own conversation tool does for the ones it keeps.
+const UNKEPT_TOOLS: [&str; 3] = ["ScheduleWakeup", "ReportFindings", "ListAgents"];
 
 /// The deny rules the web setting adds (R140): Off drops both web tools; Cached has no equivalent in Claude Code, so it keeps
 /// searching and stops fetching pages.
@@ -330,6 +331,27 @@ fn setting_sources(launch: &ClaudeLaunch) -> &'static str {
         Area::Project if launch.tuning.project_settings => "user,project,local",
         _ => "user",
     }
+}
+
+/// What a project session's process gets so that it starts with less text nobody uses (docs/product/cache-router.md#lean-starts).
+/// On the process and never in `--settings`, which wins over the person's own settings; `own` says which names they set.
+fn lean_env(launch: &ClaudeLaunch, own: &dyn Fn(&str) -> bool) -> Vec<(&'static str, Option<std::ffi::OsString>)> {
+    use crate::helper::Helper;
+    if launch.area != Area::Project || launch.instructions.is_some() || launch.helper == Helper::Aside || launch.tuning.local.is_some() {
+        return vec![];
+    }
+    // Faber's helpers and conversations do what the CLI's workflows do, within limits the person sees.
+    let mut set = vec![("CLAUDE_CODE_DISABLE_WORKFLOWS", "1")];
+    let reviews = launch.helper == Helper::Reviewer;
+    // One job and no return, so the hour's higher price buys nothing. The other variable is an older way to ask for the hour.
+    if (reviews || launch.helper == Helper::Is) && !own("ENABLE_PROMPT_CACHING_1H") {
+        set.push(("CLAUDE_CODE_PROMPT_CACHE_TTL", "5m"));
+    }
+    // Over this many letters the list of skills keeps names alone. Only here: elsewhere it would hide what Faber's guides are for.
+    if reviews {
+        set.push(("SLASH_COMMAND_TOOL_CHAR_BUDGET", "2000"));
+    }
+    set.into_iter().filter(|(name, _)| !own(name)).map(|(name, value)| (name, Some(value.into()))).collect()
 }
 
 /// Arguments for one long-lived Claude Code process that takes many turns over stdin.
@@ -1238,7 +1260,8 @@ fn start_configured(opts: ClaudeOptions, on_event: EventSink, args: Vec<String>,
     // A denial in the result only means "nobody could answer" when the CLI ran with no prompts; with the host answering, a denial is
     // the person's own refusal (or the engine's), which is no request to keep.
     let parking = args.windows(2).any(|a| a == ["--permission-prompts", "none"]);
-    let started = (opts.spawn)(&opts.bin, &args, &opts.cwd);
+    let lean = lean_env(&opts.launch, &|name| std::env::var_os(name).is_some());
+    let started = proc::with_env(lean, || (opts.spawn)(&opts.bin, &args, &opts.cwd));
     let tree = started.as_ref().ok().and_then(|p| p.contained.as_ref()).and_then(proc::Containment::owned_tree);
     tokio::spawn(async move {
         let _config_file = config_file;
@@ -1992,6 +2015,96 @@ mod allow_tests {
             progress: false,
             faber: false,
             tools: Default::default(),
+        }
+    }
+
+    /// The variables a session of `launch` sets on its process, in a home where the person set those `own` names.
+    fn lean(launch: &ClaudeLaunch, own: &[&str]) -> Vec<(&'static str, String)> {
+        let set = lean_env(launch, &|name| own.contains(&name));
+        set.into_iter().map(|(name, value)| (name, value.expect("never removes one").into_string().unwrap())).collect()
+    }
+
+    const NO_WORKFLOWS: (&str, &str) = ("CLAUDE_CODE_DISABLE_WORKFLOWS", "1");
+    const SHORT_CACHE: (&str, &str) = ("CLAUDE_CODE_PROMPT_CACHE_TTL", "5m");
+    const FEW_SKILLS: (&str, &str) = ("SLASH_COMMAND_TOOL_CHAR_BUDGET", "2000");
+
+    /// Each role leaves out what it never uses: the person's own conversation keeps its hour of cache and its whole list of
+    /// skills, where Faber's guides are, and a helper keeps that list too.
+    #[test]
+    fn each_role_starts_without_the_text_it_never_uses() {
+        use crate::helper::Helper;
+        let as_role = |helper| lean(&ClaudeLaunch { helper, ..project_launch() }, &[]);
+        let expect = |rows: &[(&'static str, &str)]| rows.iter().map(|(name, value)| (*name, value.to_string())).collect::<Vec<_>>();
+        assert_eq!(as_role(Helper::Offers), expect(&[NO_WORKFLOWS]));
+        assert_eq!(as_role(Helper::Off), expect(&[NO_WORKFLOWS]));
+        assert_eq!(as_role(Helper::Is), expect(&[NO_WORKFLOWS, SHORT_CACHE]));
+        assert_eq!(as_role(Helper::Reviewer), expect(&[NO_WORKFLOWS, SHORT_CACHE, FEW_SKILLS]));
+        // Chat has a fixed list of tools, and Faber's own questions load nothing of the person's.
+        let chat = ClaudeLaunch { area: Area::Chat, ..project_launch() };
+        let question = ClaudeLaunch { instructions: Some("route".into()), ..project_launch() };
+        let aside = ClaudeLaunch { helper: Helper::Aside, ..project_launch() };
+        let local = crate::model::LocalRun { port: 1, context: 1, name: "own".into() };
+        let on_this_pc = ClaudeLaunch { tuning: Tuning { local: Some(local), ..Default::default() }, ..project_launch() };
+        for other in [chat, question, aside, on_this_pc] {
+            assert_eq!(lean(&other, &[]), expect(&[]));
+        }
+    }
+
+    /// A value the person set for the CLI stays theirs, whichever of the two cache variables they used.
+    #[test]
+    fn a_value_the_person_set_is_never_replaced() {
+        use crate::helper::Helper;
+        let reviewer = ClaudeLaunch { helper: Helper::Reviewer, ..project_launch() };
+        let names = |own: &[&str]| lean(&reviewer, own).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+        assert_eq!(names(&[NO_WORKFLOWS.0]), [SHORT_CACHE.0, FEW_SKILLS.0]);
+        assert_eq!(names(&[SHORT_CACHE.0]), [NO_WORKFLOWS.0, FEW_SKILLS.0]);
+        assert_eq!(names(&["ENABLE_PROMPT_CACHING_1H"]), [NO_WORKFLOWS.0, FEW_SKILLS.0]);
+        assert_eq!(names(&[FEW_SKILLS.0]), [NO_WORKFLOWS.0, SHORT_CACHE.0]);
+    }
+
+    /// The variables reach the process itself, not the settings, which would win over the person's own; and a reviewer still
+    /// loads the person's settings with every hook the project lets run.
+    #[tokio::test]
+    async fn a_reviewers_process_gets_the_lean_variables_and_keeps_the_persons_hooks() {
+        let seen = Arc::new(std::sync::Mutex::new(None));
+        let kept = seen.clone();
+        let spawn: Spawner = Arc::new(move |bin: &str, args: &[String], cwd: &std::path::Path| {
+            let env: HashMap<_, _> = proc::marked(bin, args, cwd)
+                .as_std()
+                .get_envs()
+                .map(|(name, value)| (name.to_owned(), value.map(|v| v.to_owned())))
+                .collect();
+            *kept.lock().unwrap() = Some((env, args.to_vec()));
+            Err(std::io::Error::other("only the start is read"))
+        });
+        let launch =
+            ClaudeLaunch { helper: crate::helper::Helper::Reviewer, permissions: Permissions::Plan, user_hooks: true, ..project_launch() };
+        let opts = ClaudeOptions { bin: "scripted".into(), cwd: PathBuf::new(), launch, spawn, sandbox: None };
+        drop(start_claude(opts, Arc::new(|_| {})));
+        let (env, args) = seen.lock().unwrap().take().unwrap();
+        for (name, value) in [NO_WORKFLOWS, SHORT_CACHE, FEW_SKILLS].into_iter().filter(|(name, _)| std::env::var_os(name).is_none()) {
+            assert_eq!(env.get(std::ffi::OsStr::new(name)), Some(&Some(value.into())), "{name}");
+        }
+        let after = |flag: &str| args.iter().position(|a| a == flag).map(|at| args[at + 1].clone()).unwrap();
+        assert_eq!(after("--setting-sources"), "user");
+        for (name, _) in [NO_WORKFLOWS, SHORT_CACHE, FEW_SKILLS] {
+            assert!(!after("--settings").contains(name), "a setting would win over the person's own {name}");
+        }
+        assert!(!args.iter().any(|a| a == "--safe-mode" || a == "--disable-slash-commands"), "{args:?}");
+    }
+
+    /// The CLI's own list of tools (2.1.296) offers the two a project never needs beside Faber's team tools.
+    #[test]
+    fn the_list_of_other_agents_is_not_offered_and_the_work_of_one_still_is() {
+        let start = include_str!("../../tests/fixtures/claude/background.jsonl").lines().nth(1).unwrap();
+        assert!(start.contains("\"ListAgents\"") && start.contains("\"Workflow\""), "offered unless Faber says otherwise");
+        for permissions in [Permissions::FullAccess, Permissions::Ask, Permissions::Plan, Permissions::Isolated] {
+            let args = claude_args(&ClaudeLaunch { permissions, ..project_launch() });
+            let at = args.iter().position(|a| a == "--settings").unwrap() + 1;
+            let settings: Value = serde_json::from_str(&args[at]).unwrap();
+            let deny = settings["permissions"]["deny"].as_array().unwrap();
+            assert!(deny.contains(&json!("ListAgents")), "{permissions:?}");
+            assert!(!deny.contains(&json!("Agent")), "{permissions:?}");
         }
     }
 

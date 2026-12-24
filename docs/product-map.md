@@ -644,6 +644,8 @@ On supported Windows versions, memory samples read only the owned process identi
 
 Helper reply totals include each helper's input, output and cache usage; long reports returned to the agent end at a paragraph or sentence boundary when one is available. Checks: `engine/tests/engine.rs` (`r161_the_agent_hands_a_piece_of_work_to_the_other_vendor_and_gets_its_report_back`) and `engine-drivers/src/helper.rs` (`long_report_ends_at_a_sentence_boundary`).
 
+Claude Code project sessions start without the CLI's workflows and its list of other agents; helpers and reviewers use the five-minute cache, and reviewers see the installed skills mostly by name ([lean starts](product/cache-router.md#lean-starts)). A value the person set for the CLI in their environment stays. Checks: `engine-drivers/src/claude.rs` (`each_role_starts_without_the_text_it_never_uses`, `a_value_the_person_set_is_never_replaced`).
+
 Helper jobs normalize unknown input to review/medium/code/tight, cap builds by the lead model's strongest known row, preserve quota and billing refusals with neutral words, retain only the newest 20 helper report logs, and append the person's note after shortening. Checks: `engine/src/engine/kits.rs` (`helper_jobs_normalize_unknown_input_at_the_door`, `helper_jobs_cap_builds_by_the_leads_strongest_model_row`, `helper_jobs_preserve_quota_and_billing_reasons_for_helpers_and_reviews`, `helper_jobs_same_vendor_refusals_use_neutral_words`), `engine-drivers/src/helper.rs` (`helper_reports_keep_only_the_newest_twenty_logs`), `engine/src/engine/helpers.rs` (`helper_jobs_keep_person_note_after_shortening_report`).
 
 ## Portable catalog plugins
