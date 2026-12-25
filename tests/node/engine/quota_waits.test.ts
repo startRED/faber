@@ -155,3 +155,35 @@ test('a chat just moved to a project that waits for quota sends the history agai
     assert.ok(words.replaceAll('\\', '/').includes(`[attached file: ${join(d.dataDir, 'attachments', id, 'notes.txt').replaceAll('\\', '/')}]`), words);
   }
 });
+
+test('a limit on one model family keeps the same AI and its session on another family', async () => {
+  const d = await world(folder());
+  const old = { id: 'a', role: 'assistant' as const, text: 'Earlier answer', at: 2, status: 'done' as const, vendor: 'claude' as const, model: 'claude-opus-5-6', effort: 'high' as const, reason: 'reason.route.chat.hard' };
+  const id = chat(d, { sessions: { claude: 'old-session' }, messages: [{ id: 'u', role: 'user', text: 'Hi', at: 1 }, old] });
+  d.routing.quota('claude', { window: 'seven_day_opus', used: 1, resetsAt: NOW + 48 * HOUR });
+  await asks(d, id, { vendor: 'auto' });
+  await until(() => texts(d).length > 0);
+  const reply = d.lastOf(id);
+  assert.deepEqual([reply.vendor, reply.status], ['claude', 'streaming']);
+  assert.doesNotMatch(reply.model ?? 'opus', /opus/);
+  assert.equal(d.s.conversations.get(id)?.sessions.claude, 'old-session');
+});
+
+test('a lifted pick that runs out of quota is picked again and the reply no longer says learned', async () => {
+  const d = await world(folder());
+  await d.s.store.learned.change(() => ({ kinds: { code: { marks: [], lifted: true, at: NOW } } }) as never);
+  const id = chat(d, { choice: { vendor: 'auto' } });
+  const sending = d.s.turns.send({ conversationId: id, area: 'chat', text: 'Please rework how the queue of the engine recovers after a crash.', images: [], files: [], choice: { vendor: 'auto' } } as never);
+  await sending;
+  await until(() => d.asked.some((q) => q.part === 'router'));
+  d.answer(JSON.stringify({ kind: 'code', difficulty: 'medium', check: 'glance', scope: 'tight', confidence: 0.95 }));
+  await until(() => texts(d).length === 1);
+  const first = d.lastOf(id);
+  assert.equal(first.pace?.kind, 'learned');
+  const vendor = first.vendor as 'claude' | 'codex';
+  out(d, vendor, NOW + HOUR);
+  d.says(id, { type: 'error', message: 'usage limit reached', fatal: true });
+  await until(() => texts(d).length === 2);
+  assert.notEqual(d.lastOf(id).vendor, vendor);
+  assert.notEqual(d.lastOf(id).pace?.kind, 'learned');
+});
