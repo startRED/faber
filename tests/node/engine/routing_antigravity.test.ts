@@ -1,0 +1,53 @@
+// When Auto gives a message to Antigravity, and when it never does.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Fail } from '../../../src/shared/failure.ts';
+import { routingDesk, settle } from './support/routing_desk.ts';
+
+const AUTO = { vendor: 'auto' } as const;
+/** All three connected, and Claude and Codex with no room left. */
+const threeFull = async (options: Parameters<typeof routingDesk>[0] = {}) => {
+  const d = await routingDesk({ installed: ['claude', 'codex', 'gemini'], settings: { permissions: 'ask' }, ...options });
+  for (const vendor of ['claude', 'codex', 'gemini'] as const) d.subscribe(vendor, vendor === 'gemini' ? 0.1 : 1);
+  return d;
+};
+
+test('Auto gives a chat to Antigravity when it is the only one of three connected AIs with room', async () => {
+  const d = await threeFull();
+  assert.deepEqual(d.port.vendors(), ['claude', 'codex', 'gemini']);
+  assert.equal(d.port.fallback(AUTO, 'chat').vendor, 'gemini');
+  d.sent('c', 'Ask a simple question', { area: 'chat' });
+  assert.equal((await d.route('c', 'Ask a simple question'))?.vendor, 'gemini');
+});
+
+test('Auto starts nothing on Antigravity while it is signed out or out of quota, even with no other AI free', async () => {
+  for (const why of ['signed out', 'out of quota'] as const) {
+    const d = await routingDesk({ installed: ['claude', 'codex', 'gemini'], settings: { permissions: 'ask' } });
+    for (const vendor of ['claude', 'codex'] as const) d.subscribe(vendor, 1);
+    if (why === 'out of quota') {
+      d.subscribe('gemini');
+      d.port.limited('gemini', 'reason.fail.limit');
+    }
+    await settle();
+    d.sent('c', 'Ask a simple question', { area: 'chat' });
+    assert.notEqual((await d.route('c', 'Ask a simple question').catch(() => undefined))?.vendor, 'gemini', why);
+    assert.equal(d.port.vendors().includes('gemini'), why === 'out of quota', `${why}: an installed one with no account is not a choice`);
+  }
+});
+
+test('a research turn, which runs in Plan, goes to another AI even where Antigravity is the usual pick, and the default stays', async () => {
+  const d = await threeFull();
+  d.s.approvals.mode = () => 'plan';
+  d.sent('c', '/research Which batteries last longer?', { area: 'chat' });
+  const pick = await d.route('c', 'Which batteries last longer?');
+  assert.notEqual(pick?.vendor, 'gemini');
+  assert.equal(d.s.store.settings.now().permissions, 'ask');
+});
+
+test('a research turn with only Antigravity says no AI can run at its level', async () => {
+  const d = await routingDesk({ installed: ['gemini'], settings: { permissions: 'ask' } });
+  d.subscribe('gemini');
+  d.s.approvals.mode = () => 'plan';
+  d.sent('c', '/research Which batteries last longer?', { area: 'chat' });
+  await assert.rejects(d.route('c', 'Which batteries last longer?'), (e) => e instanceof Fail && e.key === 'error.access.noAi');
+});
