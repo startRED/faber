@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { recover, run } from '../../../src/projects/tools/moving.ts';
+import { atStart, lastOutcome, realMover, requestMove } from '../../../src/host/storage_choice/storage_move.ts';
+import { openChoice } from '../../../src/host/storage_choice.ts';
+import { type OnStep, recover, run } from '../../../src/projects/tools/moving.ts';
+import { folder } from './support/chosen.ts';
 import { temporaryFolder } from '../temp.ts';
 
 const put = (path: string, text: string): void => {
@@ -74,4 +77,24 @@ test('a cut at the rename with the drive away is looked at once the drive is bac
     await recover(data, disk);
     assert.deepEqual([existsSync(copy), existsSync(original), existsSync(join(data, 'storage-move', 'unnoted.json'))], [stays, true, false]);
   }
+});
+
+test('closing Faber while a tool is read back ends the move there, and recovery puts it back', async (t) => {
+  const { data, chosen } = folder(t.name);
+  put(join(data, 'tools', NOTES, 'SKILL.md'), 'notes');
+  put(join(data, 'tools', 'installed.json'), '{"notes":"c1"}');
+  const choice = await openChoice(data, false);
+  await choice.save(chosen);
+  await requestMove(data, choice, true);
+  const quit = new AbortController();
+  // What the move still did once it was told to close.
+  const after: string[] = [];
+  const mover = {
+    ...realMover,
+    run: (from: string, to: string, step: OnStep) => realMover.run(from, to, (now) => (quit.signal.aborted && after.push(now.at), now.at === 'checking' && quit.abort(), step(now))),
+  };
+  (await atStart(data, choice, { storageMove: () => {} }, async () => ({ close: () => {} }), mover, quit.signal)).close();
+  const last = await lastOutcome(data);
+  assert.deepEqual([last?.moved, last?.stopped, existsSync(join(data, 'tools', NOTES))], [[], 'error.storage.moveInterrupted', true]);
+  assert.deepEqual(after, []);
 });

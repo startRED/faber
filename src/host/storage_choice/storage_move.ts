@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { realDisk, replaceFile } from '../../lib/files.ts';
 import { realPath } from '../../projects/project/lease.ts';
 import { claimFolder } from '../../store/budget.ts';
-import { type OnStep, oldBytes, plan, type PlannedMove, recover, removeOld as removeOriginals, run } from '../../projects/tools/moving.ts';
+import { type OnStep, oldBytes, plan, type PlannedMove, recover, removeOld as removeOriginals, run, Stopped } from '../../projects/tools/moving.ts';
 import { storageMoveOutcome } from '../../shared/codec/projects.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
 import { Fail } from '../../shared/failure.ts';
@@ -122,7 +122,7 @@ async function runMove(data: string, root: string, shell: MoveShell, mover: Move
   try {
     outcome = await mover.run(data, root, (step) => {
       // Faber is closing: the move ends here, as a cut would, and is put right at once.
-      if (quit?.aborted) throw new Error('Faber is closing');
+      if (quit?.aborted) throw new Stopped('Faber is closing');
       if (step.at === 'item') {
         progress = { number: step.number, total: step.total, copied: 0, bytes: step.bytes, done: false };
         return say();

@@ -124,11 +124,14 @@ interface Run {
   readonly disk: MoveDisk;
   readonly step: OnStep;
 }
+/** Thrown by `OnStep` to end a move where it is, as a cut would: nothing is undone here, and recovery puts it right. */
+export class Stopped extends Error {}
 /** Runs a step of a move. When it fails, `undo` puts back what was done and answers why the tool stays. */
 async function guarded<T>(work: () => Promise<T>, undo: () => Promise<Refusal>): Promise<T> {
   try {
     return await work();
-  } catch {
+  } catch (e) {
+    if (e instanceof Stopped) throw e;
     throw await undo();
   }
 }
@@ -168,7 +171,8 @@ async function moveOne({ place, target, to, attempt, disk, step }: Run, { id, fo
   const checking: Tick = async () => {
     try {
       await step({ at: 'checking' });
-    } catch {
+    } catch (e) {
+      if (e instanceof Stopped) throw e;
       // Only its progress was not heard.
     }
   };
