@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
-import { projectNames, rows } from '../../../src/projects/mcp_servers.ts';
+import { after, test } from 'node:test';
+import { inputHash } from '../../../src/core/model.ts';
+import { workers } from '../../../src/lib/workers.ts';
+import { projectNames, projectSetup, rows } from '../../../src/projects/mcp_servers.ts';
 import { temporaryFolder } from '../temp.ts';
+
+const pool = workers();
+after(() => pool.close());
 
 const file = (path: string, text: string): void => {
   mkdirSync(join(path, '..'), { recursive: true });
@@ -36,18 +41,18 @@ test('names come only from the project\'s files, never from the person\'s own se
     return readFileSync(path, 'utf8');
   };
   for (const [vendor, name] of [['claude', 'project-reader'], ['codex', 'project.reader'], ['gemini', 'project-tools']] as const) {
-    assert.deepEqual([...(await projectNames(home, vendor, home, read))], []);
-    assert.deepEqual([...(await projectNames(project, vendor, home, read))], [name]);
+    assert.deepEqual([...(await projectNames(pool, home, vendor, home, read))], []);
+    assert.deepEqual([...(await projectNames(pool, project, vendor, home, read))], [name]);
   }
   const linked = realpathSync(temporaryFolder('linked'));
   symlinkSync(join(home, '.codex'), join(linked, '.codex'), 'junction');
   symlinkSync(join(home, '.agents'), join(linked, '.agents'), 'junction');
-  for (const vendor of ['codex', 'gemini'] as const) assert.deepEqual([...(await projectNames(linked, vendor, home, read))], []);
+  for (const vendor of ['codex', 'gemini'] as const) assert.deepEqual([...(await projectNames(pool, linked, vendor, home, read))], []);
   // A project that holds the person's folder must not follow a link to its setup.
   const ancestor = realpathSync(temporaryFolder('ancestor'));
   file(join(ancestor, 'person/.codex/config.toml'), '[mcp_servers.private]\ncommand = "never read"\n');
   symlinkSync(join(ancestor, 'person/.codex'), join(ancestor, '.codex'), 'junction');
-  assert.deepEqual([...(await projectNames(ancestor, 'codex', join(ancestor, 'person'), read))], []);
+  assert.deepEqual([...(await projectNames(pool, ancestor, 'codex', join(ancestor, 'person'), read))], []);
   assert.ok(reads.length === 3 && reads.every((path) => path.startsWith(project)), 'only the project files were read');
 });
 
@@ -55,6 +60,31 @@ test('a file that is not what it should be names nothing', async () => {
   const project = realpathSync(temporaryFolder('project'));
   for (const text of ['', '[]', '{"mcpServers":[1]}', '{"mcpServers":', `{"mcpServers":{"a":1},"x":"${'y'.repeat(1024 * 1024)}"}`]) {
     file(join(project, '.mcp.json'), text);
-    assert.equal((await projectNames(project, 'claude', undefined)).size, 0);
+    assert.equal((await projectNames(pool, project, 'claude', undefined)).size, 0);
+  }
+});
+
+test('how a server is set up is read within bounds and through no link, a long file off the main loop', async () => {
+  const [project, elsewhere] = [realpathSync(temporaryFolder('project')), realpathSync(temporaryFolder('elsewhere'))];
+  const maps = { command: 'maps', args: ['b', 'a'], env: { Z: '1', A: '2' } };
+  const path = join(project, '.mcp.json');
+  const asked: string[] = [];
+  const jobs = { run: ((name: 'serverSetup', ...args: [string, string]) => (asked.push(name), pool.run(name, ...args))) as typeof pool.run };
+  const setup = (): Promise<string | undefined> => projectSetup(jobs, project, 'maps', undefined);
+  assert.equal(await setup(), undefined);
+  file(path, JSON.stringify({ mcpServers: { maps } }));
+  assert.deepEqual([await setup(), asked], [inputHash(maps), []]);
+  file(path, JSON.stringify({ mcpServers: { maps }, more: 'x'.repeat(600 * 1024) }));
+  assert.deepEqual([await setup(), asked], [inputHash(maps), ['serverSetup']]);
+  for (const text of ['{"mcpServers":{"maps":null}}', '{"mcpServers":[]}', '{"mcpServers":', JSON.stringify({ mcpServers: { maps }, more: 'x'.repeat(1024 * 1024) })]) {
+    file(path, text);
+    assert.equal(await setup(), undefined);
+  }
+  rmSync(path);
+  file(join(elsewhere, '.mcp.json'), JSON.stringify({ mcpServers: { maps } }));
+  // Windows lets only an administrator make a link to a file.
+  if (process.platform !== 'win32') {
+    symlinkSync(join(elsewhere, '.mcp.json'), path);
+    assert.equal(await setup(), undefined);
   }
 });

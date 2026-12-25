@@ -72,6 +72,8 @@ mod plain_pipe;
 #[cfg(windows)]
 mod user_file;
 #[cfg(windows)]
+mod user_path;
+#[cfg(windows)]
 pub use desktop::Desktop;
 #[cfg(windows)]
 pub use dll_search::ignore_current_folder_libraries;
@@ -84,6 +86,8 @@ pub use pipe::{PipeClient, pipe_peer_is_user, user_pipe};
 pub use plain_pipe::{StopPipe, UserPipe, node_fd, open_user_pipe, private_pair};
 #[cfg(windows)]
 pub use user_file::write_user_only;
+#[cfg(windows)]
+pub use user_path::{UserPath, read_user_path, write_user_path};
 #[cfg(windows)]
 mod memory;
 #[cfg(windows)]

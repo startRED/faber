@@ -135,8 +135,11 @@ test('the preview of an undo finds the conflicts the undo itself finds', async (
   assert.deepEqual(s.history.redos(s.conversation, 6).map((one) => [one.id, one.recovery]), [[id, true]], 'until the conversation is saved it is not done');
   await assert.rejects(s.redo(id, 6), key('unavailable'));
   await s.history.acknowledge(id);
-  assert.deepEqual(s.history.redos(s.conversation, 6), [], 'nothing is undone twice');
-  await assert.rejects(s.history.previewRedo(request, s.conversation, 6), key('unavailable'));
+  assert.deepEqual((await s.history.previewRedo(request, s.conversation, 6)).files.map(({ path, conflict }) => [path, conflict]), [['remove', true], ['replace', true]], 'only what was kept is still offered');
+  assert.deepEqual((await s.redo(id, 6, ['replace', 'remove'])).kept, []);
+  await s.history.acknowledge(id);
+  assert.deepEqual(s.history.redos(s.conversation, 7), [], 'nothing is undone twice');
+  await assert.rejects(s.history.previewRedo(request, s.conversation, 7), key('unavailable'));
 });
 
 test('without a point of the files the messages still go back, and it says so', async () => {
@@ -170,6 +173,42 @@ test('a file the person changed since stays, and goes back only when chosen, sav
   const redo = await s.redo(restored.id, 5);
   assert.deepEqual([redo.partial, redo.kept], [true, ['file']]);
   assert.equal(s.read('file'), 'edit after restore');
+});
+
+test('a file the person changed between two turns stays too, also when the last turn did not touch it', async () => {
+  const s = await Desk.start();
+  s.git.names = ['page', 'code', 'both', 'back'];
+  for (const name of s.git.names) s.write(name, 'before');
+  await s.capture('m1', 1);
+  for (const name of ['code', 'both', 'back']) s.write(name, 'one');
+  await s.seal(2);
+  s.write('page', 'my own page');
+  s.write('both', 'my own edit');
+  s.write('back', 'a try');
+  await s.capture('m2', 3);
+  s.write('code', 'two');
+  s.write('both', 'my own edit, and the turn\'s');
+  s.write('back', 'one');
+  await s.seal(4);
+  const preview = await s.history.previewRestore(s.request('m1', 'files'));
+  assert.deepEqual(preview.files.map(({ path, conflict }) => [path, conflict]), [['back', false], ['both', true], ['code', false], ['page', true]]);
+  const result = await s.restore('m1', 'files', 5);
+  assert.deepEqual([result.restored, result.kept, s.read('page')], [['back', 'code'], ['both', 'page'], 'my own page']);
+  await s.history.acknowledge(result.id);
+  assert.deepEqual((await s.restore('m1', 'files', 6, ['page'])).restored, ['page'], 'chosen, it goes back');
+});
+
+test('two turns closed together are no change by the person', async () => {
+  const s = await Desk.start();
+  s.git.names = ['file'];
+  s.write('file', 'before');
+  await s.capture('m1', 1);
+  s.write('file', 'one');
+  await s.capture('m2', 2);
+  s.write('file', 'two');
+  await s.seal(3);
+  assert.equal((await s.history.previewRestore(s.request('m1', 'files'))).conflicts, 0);
+  assert.deepEqual((await s.restore('m1', 'files', 4)).restored, ['file']);
 });
 
 test('undoing a chosen restore brings the person\'s own version back', async () => {

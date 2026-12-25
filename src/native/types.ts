@@ -448,6 +448,12 @@ export interface Rect {
   readonly bottom: number;
 }
 
+/** The person's own PATH as the registry keeps it. `expand` is the kind whose `%USERPROFILE%` and the like are read when it is used. */
+export interface UserPathValue {
+  readonly text: string;
+  readonly kind: 'plain' | 'expand';
+}
+
 export type FrontWindow = { readonly own: true } | { readonly own: false; readonly window: Rect; readonly monitor: Rect };
 
 export interface SystemApi {
@@ -460,6 +466,13 @@ export interface SystemApi {
   isRemoteDrive(letter: string): boolean;
   /** The signed-in user's language (`pt-BR`). */
   userLanguage(): string | null;
+  /**
+   * The value `Path` of `key` under `HKEY_CURRENT_USER` (`Environment` is the person's own); null only when there is none.
+   * Rejects for one that cannot be read, is of another kind or is not valid text (`InvalidData`). A test names a key of its own.
+   */
+  readUserPath(key: string): Promise<UserPathValue | null>;
+  /** Writes it whole, in the kind given. Like the first engine, it tells no other program: those already open keep the old one. */
+  writeUserPath(key: string, value: UserPathValue): Promise<void>;
   /** Windows' `QUERY_USER_NOTIFICATION_STATE` number. */
   notificationState(): number;
   /** The window in front; `ownPid` is the process whose windows are Faber's. Null when Windows does not say. */

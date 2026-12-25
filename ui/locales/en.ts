@@ -2803,6 +2803,7 @@ export const en = {
   "error.ownServer.address": "Use an https address, or http only for this computer.",
   "error.ownServer.variable": "A variable name takes only letters, numbers and _.",
   "error.ownServer.header": "A header name or value has characters that are not allowed.",
+  "error.ownServer.again": "The server is on another site now. Write its header values again, so the saved ones are not sent there.",
   "error.ownServer.tooMuch": "That is too much to save. Remove a server or shorten the values.",
   'error.tools.node': 'This tool needs Node.js 20.19 or newer. Install it from nodejs.org, then turn the tool on again.',
   'error.setup.check': 'Could not check the subscription status. Try again; if it still fails, right-click the Faber icon near the clock, choose Quit Faber, then open Faber again.',

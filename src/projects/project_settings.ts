@@ -19,7 +19,7 @@ import { byteOrder } from '../shared/codec/codec.ts';
 import type { Vendor } from '../shared/model.ts';
 import type { ProjectSettingsState } from '../shared/projects.ts';
 import { nativePath, sameFolder } from './project/git.ts';
-import { digest, filesWithin } from './project_skills.ts';
+import { digestAt } from './project_skills/files.ts';
 import { linked, plain, startOf } from './tool_inventory.ts';
 
 /** Single files and whole folders the first CLI reads, from the working folder up to the repository's root: text an AI follows
@@ -60,14 +60,9 @@ async function hashOf(path: string): Promise<string | null | undefined> {
     // The project's own folder may be a link the person made; `.claude` may not.
     if (await linked(path, own)) return null;
     if (['.claude', '.agents'].includes(basename(dirname(path))) && (await plain(dirname(path))) === null) return null;
+    if (!own.isDirectory() && !own.isFile()) return null;
     // A separate copy of the project may turn line ends; the contents are the same.
-    if (own.isDirectory()) {
-      const files = await filesWithin(path, TREE);
-      return files.length === 0 ? undefined : digest(files);
-    }
-    if (!own.isFile()) return null;
-    const bytes = await startOf(path, FILE_BYTES);
-    return bytes.length > FILE_BYTES ? null : digest([['', bytes]]);
+    return await digestAt(path, own, own.isFile() ? { files: 1, bytes: FILE_BYTES } : TREE);
   } catch {
     return null;
   }

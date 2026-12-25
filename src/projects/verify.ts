@@ -10,17 +10,18 @@
 //   the same folder stops the running one. Its output streams to a log in `.faber/verify/`.
 // - Idle costs nothing: no process, no timer, no watcher.
 import { freeMemory, type Free, admission, cap } from './verify/admit.ts';
-import type { Changed } from './verify/changes.ts';
+import { type Changed, type Marks, moved, type Seen } from './verify/changes.ts';
 import { type Journal, journal as journalIn, type Known } from './verify/journal.ts';
-import { ledger as ledgerIn, proofKey, type Ledger } from './verify/ledger.ts';
+import { ledger as ledgerIn, memoryLedger, proofKey, type Ledger } from './verify/ledger.ts';
 import { type Log, noLog, openLog } from './verify/log.ts';
-import { type RunJobs, SMALL } from './verify/clean.ts';
-import { DEADLINE, MOVED, nothing, result } from './verify/outcome.ts';
+import { limited, type RunJobs, SMALL } from './verify/clean.ts';
+import { bad, DEADLINE, nothing, result, shaken } from './verify/outcome.ts';
 import { inputKey, type Local, localVars, NO_LOCAL, onNode, plan, type Planned, resultVariable, rustChecks, toolchain, type Vars } from './verify/plan.ts';
 import { check as runCheck, type Guard, GUARD_EVERY, type Ran, type Runner, type Spec } from './verify/run.ts';
 import { type Manifest, reads, rustDependents, rustManifests } from './verify/select.ts';
 import { pause, Stopped, until } from './verify/waiting.ts';
 import type { Clock } from '../lib/clock.ts';
+import type { Workers } from '../lib/workers.ts';
 import { asText, field } from '../lib/json.ts';
 import { trim } from '../lib/text.ts';
 import type { VerifyCheck, VerifyLevel, VerifyOutcome } from '../shared/projects.ts';
@@ -29,7 +30,7 @@ import { stat } from 'node:fs/promises';
 import { pathWithin } from './project/git.ts';
 
 export { TOOL } from '../core/nudge.ts';
-export { type Changed, changed } from './verify/changes.ts';
+export { type Changed, changed, look, type Seen } from './verify/changes.ts';
 export { failed, ok, text } from './verify/outcome.ts';
 export { type Local, readLocal } from './verify/plan.ts';
 export { type Guard, realRunner, type Runner, type Spec, type Started } from './verify/run.ts';
@@ -75,8 +76,10 @@ export interface Request {
   readonly local?: Local;
   /** The changed files; none outside git, where fast runs every check. */
   readonly changed?: Changed | undefined;
-  /** Asks for the changed files again once the checks ended: a pass is remembered only for content that stayed as it was. */
-  readonly again?: () => Promise<Changed | undefined>;
+  /** What tells the content of the folder's files apart; none: nobody looks whether they changed meanwhile. */
+  readonly marks?: Marks | undefined;
+  /** Looks again once the checks ended: a pass counts, and is remembered, only for content that stayed as it was. */
+  readonly again?: () => Promise<Seen>;
   /** The person's project folder, which the journal files a copy's results under; none is `folder` itself. */
   readonly project?: string;
 }
@@ -119,8 +122,9 @@ export interface VerifierOptions {
   readonly ledger?: Ledger;
   /** The free memory a build is admitted against; none: one build at a time. */
   readonly free?: Free;
-  /** Where a large output is scanned and read; none: here. */
-  readonly jobs?: RunJobs;
+  /** A worker of a run's own, where its large outputs are scanned and read; none: here. It ends with the run, so a Stop ends
+   * what it was at, and no other work of the engine waits behind it. */
+  readonly worker?: () => Workers;
   /** Hears of an error that is Faber's own: the run then ends stopped, never passed. */
   failed?(error: unknown): void;
 }
@@ -152,6 +156,11 @@ interface Todo {
   readonly key?: string | undefined;
   readonly known: Known;
 }
+/** A check of the run, and how it ended once it did. */
+interface Row {
+  todo: Todo;
+  out?: VerifyCheck;
+}
 /** A run under way: what every step of it needs. */
 interface Turn {
   readonly request: Request;
@@ -160,19 +169,17 @@ interface Turn {
   readonly vars: Vars;
   readonly runner: Runner;
   readonly stop: AbortSignal;
+  readonly jobs: RunJobs | undefined;
 }
 
 /** One per engine. It holds no process and no timer while idle. */
 export function verifier(options: VerifierOptions): Verifier {
-  const { clock, deadline = DEADLINE, guard, ledger, journal = journalIn(), free = () => undefined, jobs } = options;
+  const { clock, deadline = DEADLINE, guard, ledger = memoryLedger(MAX_REMEMBERED), journal = journalIn(), free = () => undefined } = options;
   const gate = admission(clock);
-  /** The key of the last pass, by folder and command. */
-  const passed = new Map<string, string>();
   const running = new Map<symbol, { folder: string; owner: string; stop: AbortController }>();
   /** Undefined after saturation: every folder stays blocked without an unbounded list. */
   let unknown: Set<string> | undefined = new Set();
 
-  const place = (folder: string, command: string): string => JSON.stringify([folder, command]);
   /** A guard that does not answer in time counts as no game, and a stop never waits for it. */
   const inFront = async (stop: AbortSignal = new AbortController().signal): Promise<boolean> => {
     if (!guard) return false;
@@ -191,24 +198,21 @@ export function verifier(options: VerifierOptions): Verifier {
   };
 
   /** The ledger key of a check on `content`: its pass serves any copy of the project. */
-  const proof = async ({ project, vars }: Turn, { command, tokens }: Planned, content: string): Promise<string> => {
+  const proof = async ({ project, vars }: Turn, check: Planned, content: string): Promise<string> => {
+    const { command, tokens } = check;
     const variables = Object.entries(process.env).flatMap(([name, value]) => (value !== undefined && resultVariable(name) ? [[name, value] as const] : []));
-    return proofKey({ content, command, toolchain: await toolchain(tokens[0] ?? '', vars), variables: [...variables, ['project', project]] });
+    return proofKey({ content, command, toolchain: `${await toolchain(tokens[0] ?? '', vars)}${onNode(check) ? await toolchain('node', vars) : ''}`, variables: [...variables, ['project', project]] });
   };
   const passedBefore = async (turn: Turn, check: Planned, key: string | undefined): Promise<boolean> =>
-    key !== undefined && ledger !== undefined && ledger.has(await proof(turn, check, key));
+    key !== undefined && ledger.has(await proof(turn, check, key));
 
   const remember = async (turn: Turn, { check, key }: Todo): Promise<void> => {
-    if (key === undefined) return;
     // A pass not recorded only costs a later run.
-    await ledger?.record(await proof(turn, check, key)).catch(() => {});
-    if (passed.size >= MAX_REMEMBERED) passed.clear();
-    passed.set(place(turn.request.folder, check.command), key);
+    if (key !== undefined) await ledger.record(await proof(turn, check, key)).catch(() => {});
   };
   /** A failure, full verify or not, takes back what passed on this content before. */
-  const forget = async (turn: Turn, { check, key }: Todo, failure: boolean): Promise<void> => {
-    passed.delete(place(turn.request.folder, check.command));
-    if (failure && key !== undefined) await ledger?.forget(await proof(turn, check, key)).catch((e: unknown) => options.failed?.(e));
+  const forget = async (turn: Turn, { check, key }: Todo): Promise<void> => {
+    if (key !== undefined) await ledger.forget(await proof(turn, check, key)).catch((e: unknown) => options.failed?.(e));
   };
 
   /** The workspace graph of the package at `manifest`, when Cargo gives it in time. */
@@ -258,33 +262,32 @@ export function verifier(options: VerifierOptions): Verifier {
 
   /** What fast leaves out: a check that reads no changed file, and one that passed on this very content. */
   const settled = async (turn: Turn, check: Planned, key: string | undefined): Promise<'leftOut' | 'unchanged' | undefined> => {
-    const { level, changed, folder } = turn.request;
+    const { level, changed } = turn.request;
     if (level !== 'fast' || !changed) return undefined;
     if (!changed.files.some(([path]) => reads(check.watch, path))) return 'leftOut';
-    const same = key !== undefined && (passed.get(place(folder, check.command)) === key || (await passedBefore(turn, check, key)));
-    return same ? 'unchanged' : undefined;
+    return (await passedBefore(turn, check, key)) ? 'unchanged' : undefined;
   };
   const without = (command: string, verdict: 'leftOut' | 'unchanged'): VerifyCheck => ({ command, verdict, millis: 0 });
 
   const spec = ({ request, vars }: Turn, tokens: readonly string[], memory?: number): Spec => ({
     program: tokens[0] ?? '', args: tokens.slice(1), cwd: request.folder, env: vars, memory,
   });
-  const run = (turn: Turn, what: Spec, log: Log): Promise<Ran> => runCheck(turn.runner, what, log, { deadline, clock, stop: turn.stop, guard, jobs });
+  const run = (turn: Turn, what: Spec, log: Log): Promise<Ran> => runCheck(turn.runner, what, log, { deadline, clock, stop: turn.stop, guard, jobs: turn.jobs });
   /** Large outputs are read in the worker. One it could not read still ended as it did. */
-  const read = async (command: string, ran: Ran, folder: string): Promise<VerifyCheck> =>
+  const read = async ({ jobs, request: { folder }, stop }: Turn, command: string, ran: Ran): Promise<VerifyCheck> =>
     jobs && ran.output.length > SMALL
-      ? await jobs.run('checkResult', command, ran, folder).catch(() => result(command, { ...ran, output: 'Faber could not read the output of this check; the log has it.' }, folder))
+      ? until(jobs.run('checkResult', command, ran, folder).catch(() => result(command, { ...ran, output: 'Faber could not read the output of this check; the log has it.' }, folder)), stop)
       : result(command, ran, folder);
 
-  /** The dependencies a fresh copy lacks come first; the check that installs them, when it did not pass. */
-  const install = async (turn: Turn, todo: readonly Todo[], log: Log): Promise<VerifyCheck | undefined> => {
+  /** The dependencies a fresh copy lacks come first; true when they were installed, or the check that did not. */
+  const install = async (turn: Turn, todo: readonly Todo[], log: Log): Promise<VerifyCheck | boolean> => {
     const { folder, setup = [] } = turn.request;
-    if (!todo.some(({ check }) => onNode(check)) || !setup.includes('npm ci')) return undefined;
-    if (await stat(join(folder, 'node_modules')).then(() => true, () => false)) return undefined;
+    if (!todo.some(({ check }) => onNode(check)) || !setup.includes('npm ci')) return false;
+    if (await stat(join(folder, 'node_modules')).then(() => true, () => false)) return false;
     await gameOver(turn.stop);
     await log.line('== npm ci (the dependencies were not installed in this folder) ==');
     const ran = await run(turn, spec(turn, ['npm', 'ci', '--no-audit', '--no-fund']), log);
-    return ran.exit === 0 ? undefined : await read('npm ci', ran, folder);
+    return ran.exit === 0 ? true : await read(turn, 'npm ci', ran);
   };
 
   /** The turn of a check: a Cargo build waits for its place, and nothing starts while a game is in front. */
@@ -310,7 +313,7 @@ export function verifier(options: VerifierOptions): Verifier {
     for (let retried = false; ; retried = true) {
       const ran = await run(turn, spec(turn, tokens, memory), log);
       await log.line(`== ${command}: exit ${ran.exit ?? 'none'} after ${ran.millis} ms ==`);
-      const out = await read(command, ran, turn.request.folder);
+      const out = await read(turn, command, ran);
       const add = (note: string): void => void (out.summary = `${out.summary ?? ''}; ${note}`);
       const good = out.verdict === 'passed';
       const capped = !good && atCap(ran.peak, memory);
@@ -338,71 +341,74 @@ export function verifier(options: VerifierOptions): Verifier {
     }
   };
 
-  const all = async (request: Request, runner: Runner, stop: AbortSignal): Promise<VerifyOutcome> => {
+  const all = async (request: Request, runner: Runner, stop: AbortSignal, jobs: RunJobs | undefined): Promise<VerifyOutcome> => {
     const { folder, level, changed, commands, local = NO_LOCAL } = request;
     const began = clock.steady();
-    const turn: Turn = { request, project: request.project ?? folder, local, vars: localVars(local), runner, stop };
+    const turn: Turn = { request, project: request.project ?? folder, local, vars: localVars(local), runner, stop, jobs };
     const { planned, refused } = await plan(commands, folder);
     if (planned.length === 0 && refused.length === 0) return nothing(level, 'reason.verify.noChecks');
     if (level === 'fast' && changed?.files.length === 0) return nothing(level, 'reason.verify.nothingChanged');
     if (level === 'fast' && changed) planned.push(...(await rustOf(turn, changed)));
     const results = refused;
-    const todo: Todo[] = [];
+    /** The folder as it was when the checks began to read it. */
+    let seen: Seen = request;
+    const keyOf = (check: Planned): string | undefined => seen.changed && inputKey(check, local, seen.changed);
+    const rows: Row[] = [];
     for (const check of planned) {
-      const key = changed && inputKey(check, local, changed);
-      const verdict = await settled(turn, check, key);
-      if (verdict) results.push(without(check.command, verdict));
-      else todo.push({ check, key, known: await journal.known(turn.project, check.command) });
+      const todo = { check, key: keyOf(check), known: await journal.known(turn.project, check.command) };
+      const verdict = await settled(turn, check, todo.key);
+      rows.push({ todo, ...(verdict && { out: without(check.command, verdict) }) });
     }
     // Quick checks first, so the agent hears of a type error before a build ends. Among each, what failed last time first, then
     // the cheapest by the journal.
     const cost = ({ known }: Todo): number => known.cost ?? Number.MAX_VALUE;
-    todo.sort((a, b) => Number(a.check.heavy) - Number(b.check.heavy) || Number(b.known.failed) - Number(a.known.failed) || cost(a) - cost(b));
+    const open = rows.filter(({ out }) => !out).sort(({ todo: a }, { todo: b }) =>
+      Number(a.check.heavy) - Number(b.check.heavy) || Number(b.known.failed) - Number(a.known.failed) || cost(a) - cost(b));
     stop.throwIfAborted();
-    const { log, at } = todo.length === 0 ? { log: noLog } : await openLog(folder, `${clock.now()}-${level}.log`);
-    let passes: { todo: Todo; out: VerifyCheck }[] = [];
-    const one = async (next: Todo): Promise<VerifyCheck> => {
-      const { check, key } = next;
-      const release = await admitted(turn, next);
+    const { log, at } = open.length === 0 ? { log: noLog } : await openLog(folder, `${clock.now()}-${level}.log`);
+    const one = async (row: Row): Promise<void> => {
+      const { check, key } = row.todo;
+      const release = await admitted(turn, row.todo);
       try {
         // Another copy may have passed the same check on the same content while this one waited for its turn.
-        if (level === 'fast' && (await passedBefore(turn, check, key))) return without(check.command, 'unchanged');
+        if (level === 'fast' && (await passedBefore(turn, check, key))) return void (row.out = without(check.command, 'unchanged'));
         await log.line(`== ${check.command} ==`);
-        const out = await attempt(turn, next, log);
-        if (out.verdict === 'passed') passes.push({ todo: next, out });
-        else await forget(turn, next, out.verdict === 'failed');
-        return out;
+        row.out = await attempt(turn, row.todo, log);
+        if (row.out.verdict === 'failed') await forget(turn, row.todo);
       } finally {
         release();
       }
     };
-    /** What each pass would be of now; undefined when git cannot tell. */
-    const contentNow = async (): Promise<(pass: Todo) => string | undefined> => {
-      const now = passes.length > 0 && request.again ? await until(request.again().catch(() => undefined), stop) : changed;
-      return ({ check }) => now && inputKey(check, local, now);
+    /** Looks again. Answers the checks that found nothing wrong and read a file that changed since the look before. */
+    const lookAgain = async (): Promise<Row[]> => {
+      if (!request.again) return [];
+      const before = seen.marks;
+      seen = await until(request.again().catch(() => ({})), stop);
+      const paths = moved(before, seen.marks);
+      return rows.filter(({ todo, out }) => out && !bad(out) && paths.some((path) => path === '*' || reads(todo.check.watch, path)));
     };
-    const moved = ({ key }: Todo, now: string | undefined): boolean => key !== undefined && now !== undefined && now !== key;
+    const renew = (row: Row): void => void (row.todo = { ...row.todo, key: keyOf(row.todo.check) });
     try {
-      const installed = await install(turn, todo, log);
-      if (installed) results.push(installed);
-      for (const next of todo) results.push(await one(next));
-      // A pass counts only for the content it was read from. What changed meanwhile is checked once more; when that changes
-      // too (a check that writes the files it reads), the pass stands, says so and is not remembered.
-      let keyNow = await contentNow();
-      const again = passes.filter(({ todo }) => moved(todo, keyNow(todo)));
+      const installed = await install(turn, open.map(({ todo }) => todo), log);
+      if (installed === true) {
+        // What a pass depends on is now what was installed.
+        await lookAgain();
+        rows.forEach(renew);
+      } else if (installed) results.push(installed);
+      for (const row of open) await one(row);
+      // What changed while the checks ran is checked once more. When it changes again (somebody is still writing, or the check
+      // itself writes what it reads), nothing was proved of what is there now.
+      const again = open.length > 0 ? await lookAgain() : [];
       if (again.length > 0) {
-        passes = passes.filter((pass) => !again.includes(pass));
-        for (const { todo, out } of again) results[results.indexOf(out)] = await one({ ...todo, key: keyNow(todo) });
-        keyNow = await contentNow();
+        again.forEach(renew);
+        for (const row of again) await one(row);
+        for (const row of await lookAgain()) row.out = shaken(row.out as VerifyCheck);
       }
-      for (const { todo, out } of passes) {
-        const now = keyNow(todo);
-        if (moved(todo, now)) out.summary = `${out.summary ?? ''}; ${MOVED}`;
-        else if (now !== undefined) await remember(turn, todo);
-      }
+      for (const { todo, out } of rows) if (out?.verdict === 'passed' && keyOf(todo.check) === todo.key) await remember(turn, todo);
     } finally {
       await log.close();
     }
+    results.push(...rows.flatMap(({ out }) => out ?? []));
     // The screen and the agent read the checks in the order the project declares them.
     const order = ({ command }: VerifyCheck): number => (commands.includes(command) ? commands.indexOf(command) : commands.length);
     results.sort((a, b) => order(a) - order(b));
@@ -440,12 +446,15 @@ export function verifier(options: VerifierOptions): Verifier {
           return started;
         },
       };
+      const pool = options.worker?.();
       let outcome: VerifyOutcome;
       try {
-        outcome = await all(await until(request(), stop.signal), runner, stop.signal);
+        outcome = await all(await until(request(), stop.signal), runner, stop.signal, pool && limited(pool, clock));
       } catch (e) {
         if (!stop.signal.aborted && !(e instanceof Stopped)) options.failed?.(e);
         outcome = nothing(level, 'reason.verify.stopped');
+      } finally {
+        await pool?.close();
       }
       // A failed confirmation never opens a restore just because its watcher ended.
       for (const gone of ends) if (!(await gone)) rememberUnknown(folder);
