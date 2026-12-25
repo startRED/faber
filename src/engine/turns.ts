@@ -1159,6 +1159,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       const live = s.sessions.live(conversation);
       const next = c && firstToJoin(c);
       if (!c || !live || !next || turn.openTools.size > 0 || live.sid !== turn.sid || c.stopped || replyOf(turn)?.finishedAt !== undefined || !joins(c, next, live) || (onlyAgents && !next.wake)) break;
+      // Nobody is there for what Faber hands in: it joins only where the account may still be spent on by itself.
+      if (next.wake && (outOfMoney(c, next.wake) || s.routing.whyNot(live.vendor, live.model, false, 'turn') !== null)) break;
       // Its step ended while the message was being saved: the end of the save hands it over.
       if (saving.has(next.id)) {
         turn.passed = true;
