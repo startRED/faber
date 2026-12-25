@@ -1761,6 +1761,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       await loaded(id);
       if (outside) computerOf(s)?.unattended(id, turnId);
       inQueue(id, (queued) => edited(queued, turnId, text));
+      soft('routing.queued', () => router().queued?.drop(turnId), undefined);
       s.conversations.edit(id, 'turns', (c) => void (c.updatedAt = s.clock.now()));
       showQueue(id);
     },
