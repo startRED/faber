@@ -74,7 +74,7 @@ const PAGE = `window.__undo = async (command, given) => {
     addEventListener('message', ({ data, ports }) => {
       if (data !== 'faber:port' || !ports[0]) return;
       ports[0].addEventListener('message', ({ data: said }) => { waiting.get(said.id)?.(said); waiting.delete(said.id); });
-      ready((command, args) => new Promise((done, fail) => { const id = 'undo-' + next++; waiting.set(id, (said) => 'error' in said ? fail(new Error(JSON.stringify(said.error))) : done(said.ok)); ports[0].postMessage({ id, command, args }); }));
+      ready((command, args) => new Promise((done, fail) => { const id = 'undo-' + next++; waiting.set(id, (said) => 'err' in said ? fail(new Error(JSON.stringify(said.err))) : done(said.ok)); ports[0].postMessage({ id, command, args }); }));
     });
     ASK_PORT
   });
@@ -121,6 +121,8 @@ if (options.engines) {
       for (const app of run % 2 ? Object.keys(APPS).reverse() : Object.keys(APPS)) {
         for (const folder of [data, `${data}-chat-work`]) rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
         cpSync(seeded, data, { recursive: true });
+        // An elevated account's new folders belong to the group, and the history opens only one of the person's own.
+        if (spawnSync('icacls.exe', [data, '/setowner', process.env.USERNAME, '/T', '/Q'], { windowsHide: true }).status !== 0) throw new Error('the copy has no owner');
         const child = spawn(APPS[app][0], APPS[app][1], { cwd: world, stdio: 'ignore' });
         try {
           // The first page the port lists may still be replaced by the app's own.
