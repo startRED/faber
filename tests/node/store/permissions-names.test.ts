@@ -89,11 +89,12 @@ test('a file field is a credential by where it leads too: a link, a stream, a fi
   const root = folder(t);
   link(make(root, 'home/.ssh'), path.join(root, 'keys'));
   link(make(root, 'home/plain'), path.join(root, 'notes'));
+  const share = `\\\\127.0.0.2\\${root.charAt(0)}$${root.slice(2)}`;
   const asks = (at: string): readonly unknown[] => [{ file_path: at }, [{ path: at, kind: { type: 'add' } }], [{ path: 'a.txt', kind: { type: 'update', move_path: at } }]];
-  for (const at of ['keys/id_new', 'keys/new/id', path.join(root, 'keys', 'id_new'), 'nope\\..\\keys\\id', 'nope/a/../../keys/new/id', `${root}\\nope\\..\\keys\\id`, '.npmrc::$DATA', '.claude::$INDEX_ALLOCATION/settings.json']) {
+  for (const at of ['keys/id_new', 'keys/new/id', path.join(root, 'keys', 'id_new'), 'nope\\..\\keys\\id', 'nope/a/../../keys/new/id', `${root}\\nope\\..\\keys\\id`, `${share}\\keys\\id_new`, '.npmrc::$DATA', '.claude::$INDEX_ALLOCATION/settings.json']) {
     for (const input of asks(at)) assert.ok(touchesCredentials(input, root, none), JSON.stringify(input));
   }
-  for (const at of ['notes/a.txt', 'notes/new/a.txt', 'a.txt', 'a.txt::$DATA', 'nope/../notes/a.txt', 'keys/../a.txt']) for (const input of asks(at)) assert.ok(!touchesCredentials(input, root, none), JSON.stringify(input));
+  for (const at of ['notes/a.txt', 'notes/new/a.txt', 'a.txt', 'a.txt::$DATA', 'nope/../notes/a.txt', 'keys/../a.txt', `${share}\\notes\\new.txt`]) for (const input of asks(at)) assert.ok(!touchesCredentials(input, root, none), JSON.stringify(input));
 });
 
 test('full access keeps one refusal: the sign-in files themselves', () => {

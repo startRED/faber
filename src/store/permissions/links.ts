@@ -98,12 +98,17 @@ export function realPlace(path: string, trips: number = MAX_TRIPS): string | nul
  * Where a file an AI wrote the name of would be opened, there or still to come, as its links lead. Null when nobody can say,
  * and a place on a network as its text. `folder` is where a relative name counts from.
  */
-export function landsAt(path: string, folder: string | null): string | null {
+export function landsAt(path: string, folder: string | null, trips: number = MAX_TRIPS): string | null {
   const text = unified(path);
   if (!absolute(text) && folder === null) return null;
   const whole = absolute(text) ? text : `${unified(folder ?? '')}/${text}`;
   const away = onNetwork(whole);
-  if (away !== null) return away === false ? null : realPlace(whole);
+  if (away === false || trips === 0) return null;
+  if (away !== null) {
+    // This PC answers to more host names than anybody can list: its links are followed whatever it is called.
+    const here = onThisPc(away);
+    return here === away ? away : landsAt(here, null, trips - 1);
+  }
   const place = throughParents(whole);
   return place === null ? null : unified(place);
 }
