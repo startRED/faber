@@ -70,13 +70,18 @@ test('a folder answers to its long names, and a name with a stream reads as Wind
   assert.equal(reached(at, ['data::$INDEX_ALLOCATION', 'sub', 'x', 'y:z']), 3);
   assert.equal(reached(at, ['data:$I30', 'x', 'nul:x']), 2);
   assert.equal(reached(at, ['data:$I30.', 'x', 'y::$DATA. ']), 2);
+  // A name with a stream at the end of its own path, and then the null device or no name at all.
+  assert.equal(reached(at, ['data', 'nul:x', 'nul']), 3);
+  assert.equal(reached(at, ['data', 'x:x', '. ']), 3);
+  assert.equal(reached(at, ['data', 'nul']), 2);
   for (const names of [['data:x', 'y'], ['none', 'a|b', 'c:x'], ['none', 'x', 'y::$BAD']]) assert.equal(reached(at, names), null);
 });
 
 test('the null device is only there in a folder that is', windows, () => {
   for (const name of ['nul', 'dir\\nul', 'dir/NUL. ', 'gone\\..\\nul', 'a.txt\\nul:']) assert.equal(answer(`${dir}\\${name}`), 'failed', name);
   for (const name of ['none\\nul', 'none/x/Nul .', 'dir\\none\\nul:', 'a|b\\nul']) assert.equal(answer(`${dir}\\${name}`), 'missing', name);
-  assert.deepEqual([canonicalize('nul'), canonicalize(`${dir.slice(0, 2)}no-such-folder\\nul`)], [{ ok: false, why: 'failed' }, { ok: false, why: 'missing' }]);
+  // Without a drive and a root in the text, or when it is long, Rust asks for the full form first, and that is the device.
+  for (const at of ['nul', 'no-such-folder\\nul', `${dir.slice(2)}\\none\\nul`, `${dir.slice(0, 2)}no-such-folder\\nul`, `${dir}\\${'x'.repeat(250)}\\nul`]) assert.deepEqual(canonicalize(at), { ok: false, why: 'failed' }, at);
 });
 
 test('a link says where it leads, and a plain folder says it is none', windows, () => {
@@ -88,7 +93,7 @@ test('a link says where it leads, and a plain folder says it is none', windows, 
 
 test('only the first missing folder of a path is asked about', windows, () => {
   assert.equal(reached(dir, ['dir', 'x', 'y', 'z']), 2);
-  assert.equal(reached(dir, ['dir', 'x', 'nul']), 2);
+  assert.equal(reached(dir, ['dir', 'x', 'nul']), 3);
   assert.equal(reached(dir, ['none', 'a:b', 'c']), null);
   let asked = 0;
   assert.equal(reached(dir, Array.from({ length: 10_000 }, () => 'n'), () => ++asked > 0), 1);

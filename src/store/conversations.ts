@@ -1,8 +1,8 @@
 // Saving, opening and removing conversations. Each keeps its own small state here (what of it is on the disk); none is held
 // in memory.
 import { mkdirSync } from 'node:fs';
-import { open as openFile, readFile, readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { open as openFile, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { type Disk, missing, replaceFile, retryBusy, writeFault } from '../lib/files.ts';
 import type { KeyedMutex } from '../lib/mutex.ts';
 import { fromWire } from '../shared/codec/json.ts';
@@ -209,7 +209,7 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     if (!plainId(id)) return undefined;
     const before = await stampOf(path(id));
     const loaded = await load(directory, id, paced()).catch(() => undefined);
-    if (!loaded) return undefined;
+    if (!loaded || loaded.conversation.id !== id) return undefined;
     rows.readable(id);
     const { conversation: c } = loaded;
     const saved = indexOf(c);
@@ -234,9 +234,16 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     for (const [m, home] of homes) known.homes.set(m, home);
   };
 
+  /** Windows finds a file by its name in other letters too: that conversation is another one's to open or remove. */
+  const underAnotherName = async (id: string): Promise<boolean> => {
+    const name = `${id}.json`;
+    const real = basename(await realpath(path(id)).catch(() => name));
+    return real !== name && real.toLowerCase() === name.toLowerCase();
+  };
   const remove = async (id: string, temporaryOnly: boolean): Promise<void> => {
     if (!plainId(id)) return;
     const mine = saves(id);
+    if (await underAnotherName(id)) throw fault('corrupt');
     await locks.run(conversationLock(id), () =>
       locks.run(MOVE_LOCK, async () => {
         await around.before(id);
@@ -365,7 +372,7 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
   return {
     saves,
     write,
-    exists: (id) => exists(path(id)),
+    exists: async (id) => (await exists(path(id))) && !(await underAnotherName(id)),
     saveChecked(c, patient = true) {
       if (!plainId(c.id)) return Promise.reject(fault('corrupt'));
       return save(snapshotOf(c), nextGeneration(c.id), patient);
@@ -378,7 +385,10 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     conversationWrites: () => writes,
     get: async (id) => (await getAsOf(id))?.conversation,
     getAsOf,
-    head: async (id) => (plainId(id) ? loadMain(directory, id, paced()).catch(() => undefined) : undefined),
+    async head(id) {
+      const c = plainId(id) ? await loadMain(directory, id, paced()).catch(() => undefined) : undefined;
+      return c?.id === id ? c : undefined;
+    },
     still: async (id, version) => (await stampOf(path(id))) === version,
     unchanged: async (id) => (await rows.current(id)) !== undefined,
     projectHistoryRecord,

@@ -168,7 +168,11 @@ export function createViews(host: ViewsHost): Views {
     contents.on('did-start-navigation', ({ url, isMainFrame, isSameDocument }) => {
       if (!isMainFrame || isSameDocument || !allowedUrl(url)) return;
       // One the events above do not see (a step back, a reload); its request is refused by the session too.
-      if (!permits(url, true)) return contents.stop();
+      if (!permits(url, true)) {
+        // Stopping inside this event ends the whole app: Chromium is still at work on the navigation.
+        setImmediate(() => void (entry.open && !contents.isDestroyed() && contents.isLoadingMainFrame() && contents.stop()));
+        return;
+      }
       entry.loading = url;
       tell(entry, { kind: 'started', url });
     });

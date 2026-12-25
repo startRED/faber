@@ -1,7 +1,7 @@
 // What the CLI is told for a turn: the person's words, with what it cannot know of the conversation before them.
 import { transcript } from '../../core/handover.ts';
 import { contextMessages, resumable, vendorDriver } from '../../core/model.ts';
-import { isAlphanumeric } from '../../lib/text.ts';
+import { isAlphanumeric, isBlank } from '../../lib/text.ts';
 import type { Read } from '../../contract/state.ts';
 import type { Conversation, Message, Vendor } from '../../shared/model.ts';
 
@@ -16,6 +16,21 @@ const attached = (m: Message, place: (file: string) => string): string => {
 export const withHistory = (history: readonly Message[], text: string, temporary: boolean, place: (file: string) => string): string => {
   const intro = temporary ? 'Earlier in this temporary conversation:' : 'Earlier in this conversation, with another assistant:';
   return `${intro}\n\n${history.map((m) => transcript([m]) + attached(m, place)).join('\n\n')}\n\nNow the user says:\n${text}`;
+};
+/**
+ * What was said since `vendor` last answered here, for the session it goes back to, when a model on this PC took part: Auto
+ * leaves one by itself, so the account must not go on as if those answers were never given. A turn that failed before its
+ * first word, and a command of the CLI's own, carried nothing to it.
+ */
+export const unheard = (said: readonly Message[], vendor: Vendor): readonly Message[] => {
+  const last = said.findLastIndex((m, at) => {
+    if (m.role !== 'assistant' || m.vendor !== vendor || (m.status === 'error' && isBlank(m.text) && !m.tools?.length)) return false;
+    const asked = said.slice(0, at).findLast((before) => before.role === 'user');
+    return asked === undefined || !isCliCommand(vendor, asked.text);
+  });
+  const since = last < 0 ? [] : said.slice(last + 1);
+  const here = vendor === 'local' || since.some((m) => m.vendor === 'local');
+  return here && since.some((m) => m.role === 'assistant' && m.vendor !== undefined && m.vendor !== vendor) ? since : [];
 };
 /** This CLI already answered here and has no session to go on from: the reply says that the history was sent again. */
 export const sessionWasLost = (c: Read, vendor: Vendor): boolean =>
