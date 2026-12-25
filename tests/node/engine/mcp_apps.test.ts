@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { type AppRequest, sessionFrom } from '../../../src/contract/driver.ts';
 import { page } from '../../../src/engine/mcp_apps.ts';
-import { buildTools, type ToolsPlus } from '../../../src/engine/tools.ts';
+import { buildTools } from '../../../src/engine/tools.ts';
 import type { McpAppCall, McpAppView } from '../../../src/shared/engine.ts';
 import type { AppRef, Conversation, OwnServer, Vendor } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -53,7 +53,7 @@ const drawn = async (server = 'maps', { more = {}, uri = 'ui://maps/show', entry
   };
   as('claude');
   desk.s.conversations.message(id, desk.lastOf(id).id, (m) => void (m.tools = [{ id: 'call', name: 'show', input: { city: 'Lima' } }]));
-  const tools = desk.s.tools as ToolsPlus;
+  const tools = desk.s.tools;
   tools.app(id, { type: 'app', id: 'call', server, tool: 'show', uri, result: RESULT });
   const app = (): AppRef | undefined => desk.lastOf(id).tools?.[0]?.app;
   const run = (name: string, approved = false): Promise<McpAppCall> => desk.call('mcp_app_call', { id, callId: 'call', name, arguments: {}, approved }) as Promise<McpAppCall>;

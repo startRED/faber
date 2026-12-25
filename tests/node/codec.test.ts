@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type Codec, byteOrder, DecodeError, f32, f64, floatText, json, list, map, numberMap, str, u16, u64 } from '../../src/shared/codec/codec.ts';
 import { decode, encode, encodePretty, encodeSorted, fromWire, toWire, valueText } from '../../src/shared/codec/json.ts';
-import { conversation, message, parked, plan, project, settings, waitingOn } from '../../src/shared/codec/model.ts';
+import { conversation, message, modelProfile, parked, plan, project, settings, waitingOn } from '../../src/shared/codec/model.ts';
 import { adoptions, globalMemory, learningRecords, localModel, vendorLedger } from '../../src/shared/codec/store.ts';
 import { storageChoiceSaved } from '../../src/shared/codec/host.ts';
+import { PROFILES } from '../../src/core/route.ts';
+import type { ModelProfile } from '../../src/shared/model.ts';
 
 test('floats are written as serde_json wrote them', () => {
   const cases: [number, string][] = [[1, '1.0'], [0, '0.0'], [-0, '-0.0'], [0.1, '0.1'], [100, '100.0'], [1e15, '1000000000000000.0'], [1e16, '1e+16'], [1.5e-6, '1.5e-6'], [0.00001, '0.00001'], [1.2345e20, '1.2345e+20'], [Number.NaN, 'null']];
@@ -19,6 +21,14 @@ test('a single-precision number keeps its short text', () => {
   assert.equal(encode(f32, Math.fround(0.8)), '0.8');
   assert.equal(encode(f32, 0.8), '0.8');
   assert.equal(encode(f32, 1), '1.0');
+});
+
+test('a single-precision number crosses to the screen as the double Rust sent, and comes back short', () => {
+  const profile = { ...PROFILES[0]!, secs: 0.7, cost: 11.003 };
+  const wire = toWire(modelProfile, profile) as ModelProfile;
+  assert.deepEqual([wire.secs, wire.cost], [0.699999988079071, 11.003000259399414]);
+  assert.deepEqual(fromWire(modelProfile, wire), profile);
+  assert.match(encode(modelProfile, wire), /"secs":0\.7,"cost":11\.003[,}]/);
 });
 
 test('maps are written in byte order, also with keys JavaScript would move to the front', () => {

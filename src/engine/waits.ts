@@ -19,8 +19,6 @@ import { tools } from './waits/tools.ts';
 export interface WaitsPlus extends Waits {
   /** The wait is on the disk when it settles, or it is not there at all: it throws the save's failure. */
   wait(...on: Parameters<Waits['wait']>): Promise<{ readonly until: number; readonly stopped: boolean }>;
-  /** What an agent waited for happened (a report, its pull request): it goes back to work once, with this cause. */
-  goBack(conversation: string, cause: string): Promise<void>;
   /** Its background commands or helper agents began or ended. `told`: its CLI tells the agent itself. */
   commandsMoved(conversation: string, told: boolean): void;
   /** Its reply waited to the ceiling and said so: work that still runs no longer keeps the session from closing. */
@@ -101,8 +99,7 @@ export const waits: ModuleFactory<'waits'> = (s) => {
     },
     carryOn,
     wait(id, on, note) {
-      const followed = on.pr === undefined ? null : s.pulls.followed(id);
-      return saved.declare(id, { ...(on.conversations ? { conversations: on.conversations } : {}), ...(on.until === undefined ? {} : { until: on.until }), ...(followed ? { pr: { number: followed.pr, state: followed.over ? 'closed' : 'pending' } } : {}) }, note);
+      return saved.declare(id, on, note);
     },
     whyNoRoom: room.whyNoRoom,
     goBack: saved.goBack,

@@ -38,15 +38,7 @@ export interface ToolsParts {
   readonly lessons?: LessonSkills;
 }
 
-/** contract-request: these belong in the port. Until then a caller narrows `services.tools` to this. */
-export interface ToolsPlus extends Tools {
-  /** A call carried an MCP App. `turns` sends every such event here, also after its reply ended. */
-  app(conversation: string, event: Extract<EngineEvent, { type: 'app' }>): void;
-  /** An app of the conversation asks its session something: `turns.busy` counts it, so that the session stays. */
-  working(conversation: string): boolean;
-}
-
-export function buildTools(s: Services, { shop: opened, computer, commands, setup: guide, catalog: stocked, lessons }: ToolsParts = {}): Omit<Built<'tools'>, 'port'> & { readonly port: ToolsPlus } {
+export function buildTools(s: Services, { shop: opened, computer, commands, setup: guide, catalog: stocked, lessons }: ToolsParts = {}): Built<'tools'> {
   const settings = projectSettings(s);
   const skills = projectSkills(s, lessons);
   const shop = opened?.(s);
