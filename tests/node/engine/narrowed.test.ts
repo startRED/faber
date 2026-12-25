@@ -145,6 +145,41 @@ test('while the rules of the project are read no turn begins by itself, and one 
   await looked[0];
 }, ['claude']));
 
+test('a message typed after something was taken back waits for a turn of its own, in a session without it', async () => {
+  for (const [joins, paths] of [[true, []], [false, ['F:/two']], [false, undefined]] as const) {
+    for (const now of [false, true]) {
+      await both(async (w) => {
+        const { d } = w;
+        Object.assign(d.s.routing, { snap: () => snap({ billing: 'subscription' }) });
+        const { id } = d.s.conversations.create({ area: 'project', projectId: 'p', choice: { vendor: 'claude', model: w.model } });
+        const type = (text: string) => keyOf(d.s.turns.send({ conversationId: id, area: 'project', projectId: 'p', text, images: [], files: [], choice: { vendor: 'claude', model: w.model } } as never));
+        void type('Build it');
+        await until('the agent is asked', () => w.asked().flat().length === 1);
+        const agent = w.agents[0]!;
+        agent.say({ type: 'system', subtype: 'init', session_id: SESSION, model: w.model, tools: [] }, begins, { type: 'assistant', session_id: SESSION, message: { id: 'm', content: [{ type: 'tool_use', id: 'step', name: 'Read', input: { file_path: 'a.txt' } }] } });
+        await until('it works', () => d.s.turns.current(id) !== undefined);
+        // Without an answer yet it counts as taken back too.
+        const answer = Promise.withResolvers<string[]>();
+        const taking = forbids(w, () => (paths ? Promise.resolve([...paths]) : answer.promise));
+        if (paths) await taking;
+        await type('Now do the other thing');
+        const turnId = d.s.conversations.get(id)?.queued?.[0]?.id as string;
+        if (now) await d.call('send_queued', { id, turnId, cut: false });
+        agent.say({ type: 'user', session_id: SESSION, message: { content: [{ type: 'tool_result', tool_use_id: 'step', content: 'words' }] } });
+        await settled();
+        assert.equal(w.asked()[0]?.length, joins ? 2 : 1, JSON.stringify({ paths, now }));
+        if (joins) return;
+        answer.resolve(['F:/two']);
+        await taking;
+        agent.say(result);
+        await until('it goes to another one', () => w.asked()[1]?.length === 1);
+        assert.match(w.asked()[1]?.[0] ?? '', /Now do the other thing/);
+        assert.equal(w.asked()[0]?.length, 1);
+      }, ['claude'])();
+    }
+  }
+});
+
 for (const shared of [false, true]) {
   test(`a Codex goal cut for its wider level costs that once: ${shared ? 'its thread is let go of while the server works for another chat' : 'its server ends'}`, both(async (w) => {
     const { id } = await rested(w, 'codex', NARROWS['the level of the conversation']!);
