@@ -159,6 +159,12 @@ test('the first question to Codex names its models and its account, and one that
   await settle();
   d.clock.tick(601_000);
   await settle();
+  d.told.length = 0;
+  d.port.renewModels();
+  await settle();
+  assert.deepEqual(d.told.map((e) => e.type).filter((type) => type === 'usage'), [], 'nothing was said of the account');
+  d.clock.tick(601_000);
+  await settle();
   says.push({ type: 'signals', signals: { billing: 'subscription' } });
   d.told.length = 0;
   d.port.renewModels();
@@ -254,6 +260,7 @@ test('what Auto learned is forgotten, and a forget that was not saved says so', 
   d.disk.learned = { kinds: { code: { marks: [], lifted: true, at: NOW } } };
   d.saves.fails = true;
   await assert.rejects(async () => d.module.handlers.forget_auto_learned?.({}, PERSON), (e) => e instanceof Fail && e.key === 'error.autoLearned.forget');
+  assert.deepEqual(d.s.store.learned.now(), { kinds: {} });
   d.saves.fails = false;
   await d.module.handlers.forget_auto_learned?.({}, PERSON);
   assert.deepEqual(d.disk.learned, { kinds: {} });

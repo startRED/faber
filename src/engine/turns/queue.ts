@@ -7,7 +7,6 @@ import type { LiveSession } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { QueuedTurn } from '../../shared/model.ts';
-import { hasTakenBack } from '../sessions/level.ts';
 import { DELIVERY_UNKNOWN } from '../silence.ts';
 import { researchQuestion } from './research.ts';
 
@@ -53,8 +52,6 @@ const JOINING: ReadonlySet<string> = new Set(['wake.asked', 'wake.childDone', 'w
 export const coordinates = (q: Pick<QueuedTurn, 'wake'>): boolean => q.wake !== undefined && JOINING.has(q.wake.why);
 /** Whether the message at the head may go into the running turn: same vendor, model and effort, or Auto on a turn Auto chose. */
 export const joins = (c: Read, q: QueuedTurn, live: LiveSession): boolean => {
-  // Its turn may go on for hours with what the person took back.
-  if (hasTakenBack(live)) return false;
   // Research runs at a level of its own, so it never joins a turn of another.
   if ((q.wake && !coordinates(q)) || researchQuestion(q.text) !== undefined) return false;
   const { vendor, model, effort } = q.choice;

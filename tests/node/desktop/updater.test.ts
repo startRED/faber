@@ -74,6 +74,12 @@ const world = (t: TestContext, over: Partial<UpdateHost> = {}): World => {
 };
 const windows = { skip: process.platform !== 'win32' };
 
+/** The updater resolves folders on the disk before it asks anything: how many turns that takes depends on the PC. */
+const reached = async (done: () => boolean): Promise<void> => {
+  for (const limit = performance.now() + 10_000; !done() && performance.now() < limit; ) await new Promise((next) => setImmediate(next));
+  assert.ok(done(), 'the updater never got there');
+};
+
 /** `spawn` answers as Windows would, and only writes down what it was asked to start. */
 const starting = (t: TestContext, started: string[], fails = false): void => {
   t.mock.method(childProcess, 'spawn', ((file: string, args: string[]) => {
@@ -104,6 +110,28 @@ test('the stable manifest is the address every install already reads', () => {
 test('a version that would leave its temporary folder is no version', () => {
   const manifest = { version: '..\\..\\x', platforms: {} };
   assert.throws(() => releaseOf(manifest, 'windows-x86_64'));
+});
+
+test('a missing installer is downloaded again before stopping work', windows, async (t) => {
+  const w = world(t);
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  await fs.unlink(join(temp, downloads()[0]!, 'Faber-setup.exe'));
+  await assert.rejects(updater.restartNow(), /error\.update\.failed/);
+  assert.deepEqual(w.did, []);
+  assert.deepEqual(w.asked, ['feed', 'download', 'feed', 'download']);
+  assert.equal(updater.status().phase, 'ready');
+});
+
+test('progress uses the failure saved at the last check', windows, async (t) => {
+  const w = world(t);
+  notes.noteFailed(w.data, '2.0.1', 'space');
+  const updater = createUpdater(w.host);
+  await updater.checkNow();
+  notes.noteFailed(w.data, '2.0.1', 'blocked');
+  assert.equal(updater.status().failed?.reason, 'space');
+  assert.equal((await updater.checkNow()).failed?.reason, 'blocked');
 });
 
 test('a background check downloads a new release and installs nothing', windows, async (t) => {
@@ -219,7 +247,7 @@ test('a check asked while another runs is answered as failed', windows, async (t
   w.host.fetch = () => new Promise((resolve) => void (answer = resolve));
   const updater = createUpdater(w.host);
   const first = updater.checkNow();
-  for (let i = 0; i < 100 && !answer; i++) await new Promise((next) => setImmediate(next));
+  await reached(() => answer !== undefined);
   await assert.rejects(updater.checkNow(), /error\.update\.checkFailed/);
   answer(new Response(null, { status: 204 }));
   assert.equal((await first).phase, 'none');
@@ -232,10 +260,12 @@ test('a manifest that never answers is given up on at its deadline, with nothing
   t.mock.method(AbortSignal, 'timeout', (ms: number) => (given.push(ms), deadline.signal));
   w.host.fetch = (url, { signal }) => new Promise((_, reject) => {
     w.asked.push(url);
-    signal.addEventListener('abort', () => reject(new Error('timed out')));
+    const over = (): void => reject(new Error('timed out'));
+    if (signal.aborted) return over();
+    signal.addEventListener('abort', over);
   });
   const check = createUpdater(w.host).checkNow();
-  for (let i = 0; i < 100 && w.asked.length === 0; i++) await new Promise((next) => setImmediate(next));
+  await reached(() => w.asked.length > 0);
   deadline.abort();
   await assert.rejects(check, /error\.update\.checkFailed/);
   assert.deepEqual([given, w.asked.length, downloads()], [[START_CHECK], 1, []]);

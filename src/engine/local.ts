@@ -5,7 +5,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { LocalRun } from '../contract/driver.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
 import type { Built, Local, Services } from '../contract/ports.ts';
-import type { LocalChoice, LocalStatus } from '../shared/engine.ts';
 import { Fail } from '../shared/failure.ts';
 import { loopbackOrigin } from '../store/install.ts';
 import { pcFrom } from '../store/local_models/pc.ts';
@@ -16,16 +15,6 @@ import { localServer, sameRun, type ServerParts, serverParts } from './local/ser
 import { localTrial } from './local/trial.ts';
 import { localUse } from './local/usage.ts';
 import { testSource } from './tools/test_source.ts';
-
-/** contract-request: these belong on `Local`. */
-export interface LocalPlus extends Local {
-  /** What the model does now, or how it ended when it stopped by itself, for `AppState.localStatus`. */
-  status(): LocalStatus | undefined;
-  /** The models as the picker shows them; none when nothing here can drive one. */
-  choices(): LocalChoice[];
-  /** A test or a download is under way: nothing should restart Faber by itself. */
-  working(): boolean;
-}
 
 export interface LocalParts extends FetchParts, ServerParts {}
 const ownParts = (s: Services): LocalParts => {
@@ -65,7 +54,7 @@ const picked = async (dialog: Promise<{ readonly path: string | null }>, otherwi
 
 export const localWith =
   (partsOf: (s: Services) => LocalParts) =>
-  (s: Services): Built<'local'> & { port: LocalPlus } => {
+  (s: Services): Built<'local'> => {
     const parts = partsOf(s);
     const list = localList(s, parts);
     const server = localServer(s, parts);
@@ -80,7 +69,7 @@ export const localWith =
       server.stop();
     };
 
-    const port: LocalPlus = {
+    const port: Local = {
       async serve(conversation, id): Promise<LocalRun> {
         const saved = list.now();
         const model = valid(list.named(saved, id));

@@ -2,6 +2,7 @@
 // carries those (lines on the standard streams, the desktop's ports) is somebody else's: lines.ts and electron.ts.
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { automatic } from '../core/automations.ts';
 import { tuningOf } from '../core/model.ts';
@@ -21,10 +22,10 @@ import { appTools } from '../engine/tools.ts';
 import { pluginsOff } from '../engine/tools/start_reports.ts';
 import { STARTUP_LOG } from '../desktop/startup.ts';
 import { logTo } from '../desktop/update/notes.ts';
+import { editionAt, installedPlaces, InstalledData, touches } from '../edition.ts';
 import { eventBus } from '../lib/bus.ts';
 import { endRun, installHook, startRun } from '../projects/crash.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
-import { closeBackground } from '../lib/background.ts';
 import { systemClock } from '../lib/clock.ts';
 import { named, watchLoop } from '../lib/slow.ts';
 import { workers } from '../lib/workers.ts';
@@ -32,6 +33,7 @@ import * as native from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import { storeRoots } from '../store/permissions/ports.ts';
+import { protectDataFolder } from '../store/roots.ts';
 import { openAlone } from '../store/workspace/alone.ts';
 import { type AskBook, askBook } from './asks.ts';
 import { type Choice, openChoice } from './storage_choice.ts';
@@ -39,7 +41,7 @@ import { AnotherFaber, atStart, claimData, type Hold, type MoveShell, patience, 
 import { storageHold } from './storage_choice/hold.ts';
 import { antigravityParts } from './antigravity.ts';
 import { codexParts } from './codex.ts';
-import { accessOf, accessParts, loadedFirst } from './access.ts';
+import { accessOf, accessParts, loadedFirst, savedFirst } from './access.ts';
 import { agentCommands } from './agent_commands.ts';
 import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
@@ -89,14 +91,31 @@ export interface Host {
   stop(): Promise<void>;
 }
 
+export function toShell(shell: Shell, event: AppEvent): void {
+  if (event.type === 'running' || event.type === 'halted') {
+    void shell(event.type, event).catch(() => console.error('faber: the shell did not hear what runs'));
+  }
+}
+
 const words: ClaudeParts['words'] = persona.WORDS;
 /** The last word on it, where the world is made: a test never learns where the person's real data is. */
 export const installedOf = (test: boolean, folder: string | null): string | null => (test ? null : folder);
 
+/** In the test edition the installed Faber's folders are closed to every AI, as the edition's own are, and no engine opens one. */
+export const keptApart = (dataDir: string, edition: boolean, places = installedPlaces(process.env)): boolean => {
+  if (!edition) return false;
+  const near = places.find((place) => touches(dataDir, place));
+  if (near !== undefined) throw new InstalledData(near);
+  for (const place of places) protectDataFolder(place);
+  return true;
+};
+
 export const startHost = async ({ dataDir, test, version, commit, installedDataDir, windowsPid }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
-  // Looked at before anything is written: only an empty folder is a new person, who is asked where storage goes.
-  const choice = await openChoice(dataDir, test);
+  const apart = keptApart(dataDir, editionAt(path.resolve(import.meta.dirname, '..', '..')) !== null);
+  // Looked at before anything is written: only an empty folder is a new person, who is asked where storage goes. The test
+  // edition keeps everything in its one folder, which goes with it.
+  const choice = await openChoice(dataDir, test || apart);
   await mkdir(dataDir, { recursive: true });
   // Only a run on the person's own data keeps a record of crashes: a test, and a run with a folder of its own, ends as it likes.
   const unhook = test ? undefined : installHook(dataDir, version, commit);
@@ -140,9 +159,8 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   let privateChat = (_id: string): boolean => false;
   let access: Access | undefined;
   const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), isPrivate: (id) => privateChat(id), familyOf: (id) => access?.familyOf(id), feed: feed() });
-  const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
   const tell = (event: AppEvent): void => {
-    if (event.type === 'running') toShell('running', event);
+    toShell(outside.shell, event);
     outside.tell(screen.shrink(event));
     outside.overheard?.(event);
     channel.tell(event);
@@ -197,7 +215,7 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const handlers: AllHandlers = { ...engine.handlers, ...parts.handlers?.(engine) };
   const rules = (access = accessOf(engine.services, accessParts(engine.services, handlers)));
-  const dispatch = loadedFirst(engine.services, dispatcher({ handlers, access: rules, asks, announce: tell, testHooks: test, crashed }));
+  const dispatch = savedFirst(engine.services, loadedFirst(engine.services, dispatcher({ handlers, access: rules, asks, announce: tell, testHooks: test, crashed })));
   // Whoever asks: the screen, the command line and the AIs' tools share one loop.
   const run: Dispatch = (caller, command, args, sending) => named(`command ${command}`, () => dispatch(caller, command, args, sending));
   let serving: Promise<{ close(): void } | undefined> | undefined;
@@ -211,8 +229,6 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
       await engine.stop();
     } finally {
       unwatch();
-      // What it does may be the removal of a large folder, which nothing cuts in the middle: the folder is let go meanwhile.
-      void closeBackground();
       await store.close().finally(() => pool.close()).finally(() => held.close()).finally(() => moving?.close());
     }
   };

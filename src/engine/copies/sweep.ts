@@ -4,12 +4,11 @@ import { existsSync } from 'node:fs';
 import type { Services } from '../../contract/ports.ts';
 import type { WorkCopy } from '../../shared/model.ts';
 import { BUILD_KEEP, accepted, cleanup, deletionsBegun, found, hasAny, home, merged, orphan, remove, setAside, unsaved } from '../../projects/project/copy.ts';
-import type { Erase } from '../../projects/project/copy/tree.ts';
+import type { Erase, EraseWithin } from '../../projects/project/copy/tree.ts';
 import type { Executor } from '../../projects/project/git.ts';
 import { tidy } from '../../projects/project/maintenance.ts';
 import { WINDOWS, join } from '../../store/permissions/path.ts';
-import { removeFolder } from '../../store/removal.ts';
-import type { RewindPort } from '../rewind.ts';
+import { removeFolder, removeWithin } from '../../store/removal.ts';
 import type { CopyNeeds } from './needs.ts';
 import type { Storage } from './storage.ts';
 
@@ -45,12 +44,13 @@ export function buildWaits(stopped: readonly { readonly root: string; readonly r
   });
 }
 
-/** A copy can be gigabytes of packages: they go with rests, which leave the disk to others half of the time. Not on a thread of
- * `lib/background.ts`: a removal there goes in one piece, and Faber could not close before its end. */
-export const withRests: Erase = (path) => removeFolder(path, 0, 250);
+/** A copy can be gigabytes of packages: they go behind everything else for the processor and the disk. */
+export const quietly: Erase = (path) => removeFolder(path, 0, true);
+export const quietlyWithin: EraseWithin = (root, inside) => removeWithin(root, inside, 0, true);
 
 export interface Sweeping {
   readonly erase: Erase;
+  readonly eraseWithin: EraseWithin;
   readonly s: Services;
   readonly git: Executor;
   readonly needs: CopyNeeds;
@@ -70,7 +70,7 @@ interface Stopped {
 type Outcome = 'retired' | 'unmerged' | 'busy' | null;
 
 /** A rewind point is being closed there: its files are being read. */
-export const sealingIn = ({ changes }: Pick<Services, 'changes'>, folder: string): boolean => (changes as Partial<RewindPort>).sealingIn?.(folder) ?? false;
+export const sealingIn = ({ changes }: Pick<Services, 'changes'>, folder: string): boolean => changes.sealingIn(folder);
 
 /** What the sweep knows of a copy kept in `data`. Everything that writes there counts, also outside the conversation's own
  * session. The conversation has to be in memory. */
@@ -126,7 +126,7 @@ async function sweepOne(sweeping: Sweeping, data: string, id: string, stopped: S
 /** The build folders of stopped copies: the project's most recently used ones keep theirs for a week, the rest and every one
  * on a drive short of room give them up after an hour (R600). */
 async function makeRoom(sweeping: Sweeping, stopped: Stopped[]): Promise<void> {
-  const { git, needs, allowed, erase } = sweeping;
+  const { git, needs, allowed, eraseWithin } = sweeping;
   if (!needs.inUse) return;
   stopped.sort((a, b) => a.age - b.age);
   const rooms = new Map<string, boolean>();
@@ -135,7 +135,7 @@ async function makeRoom(sweeping: Sweeping, stopped: Stopped[]): Promise<void> {
   for (const [i, { data, id, state, age }] of stopped.entries()) {
     if (!allowed()) return;
     await inMemory(sweeping, id, () => cleanup(git, {
-      data, id, copy: state.copy, idle: age, wait: waits[i] ?? BUILD_KEEP, running: false, erase,
+      data, id, copy: state.copy, idle: age, wait: waits[i] ?? BUILD_KEEP, running: false, erase: eraseWithin,
       whileIdle: (act) => {
         const now = allowed() ? stateIn(sweeping, id, data) : null;
         if (now && unchanged(state, now)) act();

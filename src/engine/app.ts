@@ -6,8 +6,6 @@ import { blockedHosts } from '../core/browser.ts';
 import { keepFamily } from './app/family.ts';
 import { cleanDictation, cleanName, cleanPrograms, cleanReplyStyleText, shownSettings, strictness, TERMINAL_SHELLS } from '../core/model.ts';
 import { PROFILES } from '../core/route.ts';
-import type { LocalPlus } from './local.ts';
-import type { RoutingPlus } from './routing.ts';
 import { takeUnclean } from '../projects/crash.ts';
 import { withFolderStates } from '../projects/project.ts';
 import { listHooks } from '../drivers/claude.ts';
@@ -17,7 +15,6 @@ import { prepareReport } from '../host/report.ts';
 import { choiceOf } from '../host/storage_choice.ts';
 import { familyRoot } from '../host/reach.ts';
 import { shellTexts } from '../host/tray/decide.ts';
-import type { AskBook } from '../host/asks.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
 import { Fail } from '../shared/failure.ts';
@@ -26,7 +23,6 @@ import type { PermissionMode, Project, Settings, Vendor } from '../shared/model.
 import type { UncleanExit } from '../shared/projects.ts';
 import { configDir } from '../store/claude_sessions.ts';
 import { sayOffset } from './clock_offset.ts';
-import type { WithCommands } from './sessions.ts';
 import { shownConversation } from './conversations/view.ts';
 
 /** The messages of a conversation an app's own view opens with. */
@@ -80,7 +76,7 @@ const hideAutomation = (project: Project): Project => {
   return out;
 };
 
-/** contract-request: `projects` should keep each folder's state; until it does, the folders are looked at here. */
+/** `projects` keeps no state of a folder it did not look at yet: those are looked at here. */
 const projectsNow = async (s: Services): Promise<Project[]> => {
   const known = s.store.projects.now().map((p) => orWhenMissing(() => s.projects.get(p.id), undefined) ?? p);
   const unread = known.filter((p) => (p as Project).state === undefined);
@@ -93,30 +89,26 @@ const projectsNow = async (s: Services): Promise<Project[]> => {
 const appState = async (s: Services, unclean: UncleanExit | null): Promise<AppState> => {
   const settings = await shown(s, s.store.settings.now());
   const gitMissing = orWhenMissing(() => s.git.missing(), false);
-  const antigravity = orWhenMissing(() => (s.routing as Partial<RoutingPlus>).antigravityModels?.(), undefined);
+  const antigravity = orWhenMissing(() => s.routing.antigravityModels(), undefined);
   // A window opened while a model loads, or after it failed, hears it here: the news of it went out before.
-  const localStatus = orWhenMissing(() => (s.local as Partial<LocalPlus>).status?.(), undefined);
+  const localStatus = orWhenMissing(() => s.local.status(), undefined);
   const localModels = s.launcher.cli('local') === undefined ? [] : s.store.localModels.now().models.map(({ id, name }) => ({ id, name }));
   return {
     ...(gitMissing && { gitReason: 'reason.git_missing' as const }),
-    background: (s.sessions as Partial<WithCommands>).commands?.list?.() ?? { revision: 0, items: [] },
-    // contract-request: `listed` shows every follow-up; the first engine kept only the ready ones.
+    background: s.sessions.commands.list(),
     conversations: [...s.conversations.listed()],
     projects: (await projectsNow(s)).map(hideAutomation),
     groups: [...s.store.groups.now()],
     vendors: vendorsOf(s),
     ...(localModels.length > 0 && { localModels }),
-    // contract-request: `status` on the port of `local`.
     ...(localStatus && { localStatus }),
     settings,
     running: s.turns.running(),
-    // contract-request: `quotas` on the port.
-    quotas: orWhenMissing(() => (s.routing as Partial<RoutingPlus>).quotas?.() ?? [], []),
+    quotas: orWhenMissing(() => s.routing.quotas(), []),
     usage: orWhenMissing(() => [...s.routing.usage()], []),
     ...(unclean && { uncleanExit: unclean }),
     look: storedLook(settings.appearance as unknown as Record<string, unknown> | undefined),
     models: orWhenMissing(() => [...s.routing.codexModels()], []),
-    // contract-request: `antigravityModels` on the port.
     ...(antigravity && { antigravityModels: [...antigravity] }),
     profiles: [...PROFILES],
     version: s.version,
@@ -179,13 +171,12 @@ const save = async (s: Services, patch: Settings): Promise<Settings> => {
     throw new Fail('error.settings.saveFailed');
   }
   const old = before as Settings;
+  // Stop turns under the old settings before the archive or the shell can yield to a new turn.
+  s.news.say('settings', { before: old, after, picked });
   const stricter = strictness(after.permissions ?? 'dontAsk') > strictness(old.permissions ?? 'dontAsk');
   if (stricter) await s.store.archive.clearGrants((id) => s.conversations.get(id) !== undefined).catch(() => s.log('the grants of closed conversations were not cleared'));
-  // contract-request: a new `userName` drops the blank conversation being typed, and computer control is revoked.
   // The screen hears them as Settings shows them.
   s.tell({ type: 'settings', settings: await shown(s, after) });
-  // Turns under way stop, grants in memory go and the pane follows from this news (approvals, browser, sessions).
-  s.news.say('settings', { before: old, after, picked });
   return after;
 };
 
@@ -199,8 +190,8 @@ const picked = async (dialog: Promise<{ readonly path: string | null }>, otherwi
 const fileStem = (name: string): string => name.replace(/[^\p{Alphabetic}\p{N} _-]/gu, '');
 
 export const app: LeafFactory<'app'> = (s) => {
-  // contract-request: `asks` and `commit` on `Services`; `src/host/run.ts` puts both in the world.
-  const { asks: book, commit = 'unknown' } = s as Services & { asks?: AskBook; commit?: string };
+  // A test's world may have neither.
+  const { asks: book, commit = 'unknown' } = s;
   const notesFile = join(s.dataDir, 'notes-seen');
   /** How the last run ended, until the person dismisses the note. */
   let unclean: UncleanExit | null = null;

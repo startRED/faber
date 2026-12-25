@@ -70,7 +70,7 @@ export const finishUnbounded = (ledger: Ledger, vendor: Vendor): void => {
   counts[vendor] = Math.max(0, active(counts, vendor) - 1);
 };
 
-// contract-request: `VendorLedger::spend` of src/store/ledger.ts (lane permissions); import it there and drop the parameter.
+/** `spend` of src/store/ledger.ts, which imports this file. */
 export type Spend = (ledger: VendorLedger, usd: number | null, incomplete: boolean, now: number, offset: number) => void;
 
 /**

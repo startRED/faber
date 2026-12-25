@@ -4,7 +4,6 @@ import { copyFile, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { appKey, ownAccess } from '../core/model.ts';
 import { allows } from '../store/permissions.ts';
-import type { TranscriptStore } from '../store/transcript.ts';
 import type { Services } from '../contract/ports.ts';
 import { Fail } from '../shared/failure.ts';
 import type { BranchRequest } from '../shared/engine.ts';
@@ -17,7 +16,6 @@ import { nativePath } from '../projects/project/git.ts';
 import { folderOf } from './library/folder.ts';
 import { copyProjectAttachments } from './move_chat.ts';
 import { researchPhase } from './research.ts';
-import type { RoutingPlus } from './routing.ts';
 import { lessonsOf } from './lessons.ts';
 import { inherit } from './native_fork.ts';
 import { partsOf } from './parts.ts';
@@ -48,10 +46,9 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   const at = source.messages.findIndex((m) => m.id === req.messageId);
   if (at < 0) throw new Fail('error.messageGone');
   const id = s.newId();
-  const retained = source.messages.slice(0, here ? at + 1 : at);
-  const tools = retained.flatMap((m) => m.tools ?? []);
-  // contract-request: `Store.transcripts`.
-  const transcripts = (s.store as unknown as { readonly archive: { readonly transcripts: TranscriptStore } }).archive.transcripts;
+  const messages = structuredClone(source.messages.slice(0, here ? at + 1 : at)) as Message[];
+  const tools = messages.flatMap((m) => m.tools ?? []);
+  const { transcripts } = s.store.archive;
   const calls = tools.flatMap((t): [string, number][] => (t.transcript ? [[t.id, t.transcript.pages]] : []));
   const details = tools.flatMap((t): [string, number][] => (t.detail ? [[t.id, t.detail.pages]] : []));
   const apps = tools.flatMap((t): [string, number][] => (t.app?.result ? [[appKey(t.id), t.app.result.pages]] : []));
@@ -63,15 +60,14 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   try {
     await transcripts.copyCalls(source.id, id, calls);
     await transcripts.copyDetails(source.id, id, details);
-    await partsOf(s).copy(source.id, id, retained);
-    await sentTexts(s.dataDir).copy(source.id, id, retained);
-    if (source.area === 'project') await copyProjectAttachments(s, source, id, source.messages.slice(0, at));
+    await partsOf(s).copy(source.id, id, messages);
+    await sentTexts(s.dataDir).copy(source.id, id, messages);
+    if (source.area === 'project') await copyProjectAttachments(s, source, id, messages.slice(0, at));
   } catch (e) {
     await undo();
     throw e;
   }
 
-  const messages = structuredClone(retained) as Message[];
   const now = s.clock.now();
   for (const m of messages) {
     settle(m, now, s.newId);
@@ -156,8 +152,7 @@ export async function branch(s: Services, req: BranchRequest, here: boolean, res
   if (wake && !resend) throw new Fail('error.host.notPorted', 'retry of an approved research');
   const sent = await (wake && resend ? resend(request, wake) : s.turns.send(request));
   const answer = source.messages[at + 1];
-  // contract-request: `redone` in the port `routing`.
-  if (picked.role === 'user' && answer?.role === 'assistant') (s.routing as Partial<RoutingPlus>).redone?.(answer, at === 0 && req.text === picked.text, req.choice);
+  if (picked.role === 'user' && answer?.role === 'assistant') s.routing.redone(answer, at === 0 && req.text === picked.text, req.choice);
   // The same request asked again says the answer was not the one to learn from.
   if (answer?.lesson) void lessonsOf(s).retried(source.id, answer.id).catch(() => s.log('a lesson was not taken back'));
   return sent;

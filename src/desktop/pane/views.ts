@@ -8,6 +8,7 @@ import { worth } from '../../host/pane/page_errors.ts';
 import { localAppUrl } from '../../core/browser.ts';
 import type { Lot } from './lot.ts';
 import { allowedUrl } from '../../host/pane/rules.ts';
+import { neverBar } from '../bar.ts';
 import type { HandlersOf } from '../link.ts';
 import { mayCall, mayCapture, mayNavigate, refusedLine, siteKey, whole } from './policy.ts';
 import { createProfiles, type Held } from './profiles.ts';
@@ -200,6 +201,7 @@ export function createViews(host: ViewsHost): Views {
     if (name === 'main') entry.find = createFind(entry.contents, words, (over, bar) => draw(over, { find: bar }), pageAgain);
     views.set(name, entry);
     guard(entry);
+    neverBar(entry.contents);
     // A page with no colour of its own is white, as in any browser.
     view.setBackgroundColor('#ffffff');
     host.lot.park(view);
@@ -268,8 +270,9 @@ export function createViews(host: ViewsHost): Views {
     });
     contents.on('will-attach-webview', (event) => event.preventDefault());
     contents.on('will-prevent-unload', (event) => {
-      if (staysOn(entry)) tell(entry, { kind: 'finished', url: contents.getURL() });
-      else event.preventDefault();
+      if (!staysOn(entry)) return event.preventDefault();
+      entry.loading = null;
+      tell(entry, { kind: 'stayed', url: contents.getURL() });
     });
     const refuse = (event: { url: string; isMainFrame: boolean; preventDefault: () => void }) => {
       if (!permits(event.url, event.isMainFrame)) event.preventDefault();

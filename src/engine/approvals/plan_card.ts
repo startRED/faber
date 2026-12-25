@@ -56,9 +56,11 @@ export const planCards = (s: Services, levels: Levels, cards: Cards, answers: An
     // With a reason they still report what they found, for up to ten seconds: the work that starts now reads it.
     s.helpers.stop(id, 'the calling turn ended during plan approval');
   };
-  const start = async (id: string, reply: string, mode: PermissionMode, words: string): Promise<void> => {
+  const start = async (id: string, reply: string, mode: PermissionMode, card: Permission, edited: string | undefined): Promise<void> => {
+    const words = edited === undefined ? GO_AHEAD : `${EDITED}\n\n${trim(edited)}`;
     s.conversations.message(id, reply, (m) => {
       m.status = 'done';
+      if (field(card.input, 'retryEdited') === true) delete m.error;
       delete m.permissions;
       m.finishedAt ??= s.clock.now();
     });
@@ -78,7 +80,12 @@ export const planCards = (s: Services, levels: Levels, cards: Cards, answers: An
       const why = e instanceof Fail && !e.key.startsWith('error.chat.save') ? e : new Fail('error.settings.saveFailed');
       change.undo();
       if (s.conversations.get(id)) told = levels.applied(id, { ...change, stricter: false }, true);
-      s.conversations.message(id, reply, (m) => void (m.error = why.key));
+      s.conversations.message(id, reply, (m) => {
+        m.error = why.key;
+        if (edited !== undefined && c?.messages.at(-1)?.id === reply && isRecord(card.input)) {
+          m.permissions = [{ ...card, requestId: s.newId(), input: { ...card.input, mode, plan: edited, shown: false, retryEdited: true } }];
+        }
+      });
       throw why;
     } finally {
       if (s.conversations.get(id)) {
@@ -103,7 +110,7 @@ export const planCards = (s: Services, levels: Levels, cards: Cards, answers: An
       const first = find(id, reply, request);
       if (!first) throw stale();
       if (mode === undefined) {
-        if (vendorDriver(first.vendor) === 'claude') return answers.answer(id, reply, request, { allow: false, always: false });
+        if (vendorDriver(first.vendor) === 'claude' && field(first.card.input, 'retryEdited') !== true) return answers.answer(id, reply, request, { allow: false, always: false });
         cards.drop(id, reply, [request]);
         return s.turns.drain(id);
       }
@@ -114,12 +121,14 @@ export const planCards = (s: Services, levels: Levels, cards: Cards, answers: An
       const { input } = found.card;
       if (!isRecord(input) || !Object.hasOwn(input, 'modeRevision') || input['modeRevision'] !== (levels.revision(id) ?? null)) throw new Fail('error.permission.planChanged');
       checkSend(id);
-      if (vendorDriver(found.vendor) === 'claude') endPlanning(id, reply, request, edited !== undefined);
+      // The first attempt ended the session. An unchanged retry sends no draft from the screen.
+      if (input['retryEdited'] === true && typeof input['plan'] === 'string') edited ??= input['plan'];
+      else if (vendorDriver(found.vendor) === 'claude') endPlanning(id, reply, request, edited !== undefined);
       cards.drop(id, reply, [request]);
-      await start(id, reply, mode, edited === undefined ? GO_AHEAD : `${EDITED}\n\n${trim(edited)}`);
+      await start(id, reply, mode, found.card, edited);
     },
     clearOlder(id, reply) {
-      const waits = (m: Readonly<Message>): boolean => m.id !== reply && m.vendor === 'codex' && (m.permissions?.some((p) => p.tool === PLAN) ?? false);
+      const waits = (m: Readonly<Message>): boolean => m.id !== reply && (m.permissions?.some((p) => p.tool === PLAN && (m.vendor === 'codex' || field(p.input, 'retryEdited') === true)) ?? false);
       for (const m of (s.conversations.get(id)?.messages ?? []).filter(waits)) cards.drop(id, m.id, (m.permissions ?? []).filter((p) => p.tool === PLAN).map((p) => p.requestId));
     },
   };

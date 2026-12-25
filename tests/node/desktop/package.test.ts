@@ -101,7 +101,7 @@ test('a start reads a few scripts, not one for each module of the engine', async
   for (const entry of APP) assert.ok(loadedBy(entry).size <= 40, `${entry} loads ${loadedBy(entry).size} scripts`);
 
   // Every place a thread or another process starts from is still there, beside what it opens.
-  for (const file of ['src/worker/background.js', 'src/engine/rewind/thread.js', CLI, 'src/desktop/preload.cjs']) assert.ok(existsSync(path.join(joined, file)), file);
+  for (const file of ['src/worker/entry.js', 'src/engine/rewind/thread.js', CLI, 'src/desktop/preload.cjs']) assert.ok(existsSync(path.join(joined, file)), file);
   assert.deepEqual(packedFor([CLI], joined), packedFor([CLI], staged), 'the command line is as it was');
   assert.equal(text('src/host/pane/act.js'), readFileSync(path.join(staged, 'src/host/pane/act.js'), 'utf8'), 'what a page is given is no module');
   const main = text('src/host/main.js');

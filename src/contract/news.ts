@@ -7,6 +7,7 @@ import type { TurnRef } from './state.ts';
 export interface EngineNews {
   /** The conversation left memory or was removed: every module drops what it holds for it. */
   gone: { conversation: string; removed: boolean };
+  titled: { conversation: string };
   /** A row of the list changed (title, pin, archive, a new one). The screen's `list` event follows, coalesced. */
   listed: { conversation?: string };
   /** The project changed or went (`removed`), or its folder's state was read again. No id: any of them. */

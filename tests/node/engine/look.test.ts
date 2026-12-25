@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { byteLength } from '../../../src/lib/text.ts';
 import { buildChecks } from '../../../src/engine/checks.ts';
 import { inputHash } from '../../../src/core/model.ts';
+import { parseJson } from '../../../src/shared/codec/codec.ts';
 import type { Message, ToolUse } from '../../../src/shared/model.ts';
 import { TRANSCRIPTS_DIR } from '../../../src/store/archive.ts';
 import { counts, isRequest, REQUESTS } from '../../../src/store/look_log.ts';
@@ -87,6 +88,19 @@ test('text a change removed that is still elsewhere is an offer of its own; one 
   await quiet();
   assert.equal(off.now().look, undefined);
   assert.equal(d.events().length, 1);
+});
+
+test('look verifies 2.0 decimal spelling', async () => {
+  const d = await open();
+  d.put('notes/later.md', 'The colour of the sky\n');
+  const { id, turn } = await d.working('project');
+  const pages = transcriptStore(join(d.dataDir, TRANSCRIPTS_DIR));
+  const tool = SPELLING[0]!;
+  const text = JSON.stringify(tool.input).replace('{', '{"n":1.0,');
+  const detail = { pages: await pages.appendDetail(id, tool.id, text), bytes: byteLength(text), hash: inputHash(parseJson(text)) };
+  d.s.conversations.message(id, turn.reply, (m) => void (m.tools = [{ ...tool, input: {}, detail }]));
+  d.done(id);
+  await until(() => d.s.conversations.get(id)?.messages.find((m) => m.id === turn.reply)?.look);
 });
 
 test('a change whose input was moved to its pages is read whole, and one that is not what it was offers nothing', async () => {

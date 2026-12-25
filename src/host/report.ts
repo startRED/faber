@@ -39,7 +39,7 @@ export const buildReport = (d: Details): ProblemReport => {
   return { version, environment, url };
 };
 
-/** contract-request: `since` of src/projects/crash.ts (lane projects). This reads only the two fields the report uses. */
+/** The newest one, with only the two fields the report uses. */
 async function lastCrash(dataDir: string): Promise<Details['crash']> {
   try {
     const file = await open(join(dataDir, CRASHES), 'r');

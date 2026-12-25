@@ -149,6 +149,12 @@ test('an agent sees the background commands of its own family alone', async () =
 
 const refused = (caller: Caller, command: string, args: unknown): string | undefined => refusalOf(caller, command, specOf(command)!, args, family);
 
+test('only the screen can show or remove a damaged conversation', () => {
+  for (const caller of [PERSON, agent('x')])
+    for (const command of ['show_damaged_conversation', 'remove_damaged_conversation'] as const)
+      assert.equal(refused(caller, command, { id: 'x' }), 'error.reach.screen');
+});
+
 test('only the screen switches computer control on', () => {
   for (const caller of [PERSON, agent('root')]) {
     for (const [command, args] of [
@@ -186,6 +192,7 @@ test('an agent drives its own family and asks for the others', () => {
 });
 
 test('Full access never turns a person’s command into an agent’s', () => {
+  assert.equal(refused(agent('root'), 'continue_project_summary', { sourceId: 'root', sourceMessage: 'reply', projectId: 'destination', summary: 'Approved', choice: { vendor: 'auto' } }), 'error.reach.person');
   const always = () => true;
   assert.equal(followsMode(agent('root'), 'show_panel', 'ask', {}, 'error.reach.ask', true, always), true);
   assert.equal(followsMode(agent('root'), 'show_panel', 'ask', {}, 'error.reach.ask', false, always), false);

@@ -50,12 +50,6 @@ interface Seen {
   readonly answer: string;
   readonly used: number;
 }
-// contract-request: `Sessions.commands`, the `results` and `running` of waits/background.ts.
-export interface CommandResults {
-  results(conversation: string, id: string | null, limit: number): readonly CommandRecord[];
-  running(conversation: string, id: string | null, limit: number): readonly CommandRecord[];
-}
-
 // ---- What a page says ----
 
 const failed = (call: ToolUse): boolean => call.ok === false && !call.declined && !call.interrupted;
@@ -188,7 +182,6 @@ export const reading = (s: Services) => {
       return read && { version: read.version, of: (head) => ({ id, startedBy: head.startedBy, count: read.total, messages: read.messages }) };
     });
 
-  // contract-request: `headers` of the store with a role, and with the version it read. With one, no whole conversation is read here.
   const headers = (reader: string, id: string, start: number, limit: number, role: Role | null): Promise<ConversationHeaders> =>
     from(reader, id, (c) => headersOf(c as Conversation, start, limit, role ?? undefined), async () => {
       const read = await files.read(id);
@@ -273,8 +266,7 @@ export const reading = (s: Services) => {
     const id = asked.id ?? reader;
     const { startedBy } = await page(reader, id, 0, 0);
     if (reader !== id && startedBy !== reader) refuse('command results are available to their conversation or its direct starter');
-    const { commands } = s.sessions as { readonly commands?: CommandResults };
-    if (!commands) return refuse('this version of Faber does not keep command results yet');
+    const { commands } = s.sessions;
     const rows = asked.runningOnly ? commands.running(id, asked.tool, asked.limit) : commands.results(id, asked.tool, asked.limit);
     if (asked.tool !== null && rows.length === 0) refuse(asked.runningOnly ? 'no running command with that id was found' : 'no result with that id remains in this Faber run');
     return commandRows(id, rows, asked.tool !== null, asked.runningOnly);

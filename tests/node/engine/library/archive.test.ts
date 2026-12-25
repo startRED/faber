@@ -2,11 +2,13 @@
 // kept by a pin.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Fail } from '../../../../src/shared/failure.ts';
 import { setArchived } from '../../../../src/engine/archive.ts';
 import { autoArchive } from '../../../../src/engine/auto_archive.ts';
 import type { Services } from '../../../../src/contract/ports.ts';
 import type { Conversation, Message } from '../../../../src/shared/model.ts';
 import { libraryWorld, type LibraryWorld } from './world.ts';
+import { quietWaits } from '../support/quiet.ts';
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
@@ -17,7 +19,7 @@ const world = async (): Promise<{ w: LibraryWorld; s: Services; merged: string }
   const s = Object.assign(Object.create(w.services) as Services, {
     switches: { automatic: () => true, off: () => false },
     checks: { stop: () => {} },
-    waits: { off: () => {} },
+    waits: { ...quietWaits, off: () => {} },
     turns: { busy: (id: string) => busy.has(id), current: () => undefined, showQueue: () => {} },
     pulls: { followed: (id: string) => followed.get(id) ?? null },
   });
@@ -73,4 +75,42 @@ test('the person brings one back as new, and archiving drops what Faber queued a
   assert.equal(archived(s, 'c'), false);
   assert.equal(s.conversations.get('c')!.messages.at(-1)!.follow?.kept, true);
   await assert.rejects(setArchived(s, 'none', true), { key: 'error.conversationGone' });
+});
+
+test('one that could not be put away, or brought back, is as it was, and nothing of it reaches the disk later', async () => {
+  const { w, s } = await world();
+  const ended: string[] = [];
+  Object.assign(s, { checks: { stop: () => ended.push('checks') }, waits: { ...quietWaits, off: () => ended.push('waits') }, turns: { ...s.turns, showQueue: () => ended.push('queue') } });
+  const item = (id: string, more: object = {}) => ({ id, text: id, choice: { vendor: 'auto' }, at: 0, ...more });
+  done(s, 'c', { updatedAt: 5, pinnedAt: 1, waitingOn: { note: 'a build', since: 1, until: 2 }, queued: [item('mine'), item('report', { wake: { why: 'wake.keepGoing' } }), item('last')] as never }, { follow: follow('merged') });
+  await s.conversations.saved('c');
+  const files = w.store.conversations as { write: typeof w.store.conversations.write };
+  const { write } = files;
+  const now = (): unknown => JSON.parse(JSON.stringify(s.conversations.get('c')));
+  const onDisk = async (): Promise<unknown> => JSON.parse(JSON.stringify((await w.store.conversations.read('c'))?.conversation));
+  /** The save fails, and `meanwhile` happens while it is tried. */
+  const refused = async (on: boolean, meanwhile = (): void => {}): Promise<void> => {
+    files.write = async () => {
+      meanwhile();
+      throw new Fail('error.store.write');
+    };
+    await assert.rejects(setArchived(s, 'c', on), { key: 'error.chat.saveFailed' });
+    files.write = write;
+  };
+  const before = now();
+  await refused(true);
+  assert.deepEqual([now(), ended], [before, []]);
+  await refused(true, () => s.conversations.edit('c', 'turns', (c) => void (c.queued = [...(c.queued ?? []).filter((q) => q.id !== 'mine'), item('new') as never])));
+  assert.deepEqual(s.conversations.get('c')?.queued?.map((q) => q.id), ['report', 'last', 'new'], 'what the person did meanwhile stays');
+  assert.deepEqual([archived(s, 'c'), s.conversations.get('c')?.pinnedAt], [false, 1]);
+  await s.conversations.saved('c');
+  assert.deepEqual(await onDisk(), now());
+
+  await setArchived(s, 'c', true);
+  assert.deepEqual(ended, ['checks', 'queue', 'waits']);
+  const away = now();
+  await refused(false);
+  assert.deepEqual(now(), away);
+  await s.conversations.saved('c');
+  assert.deepEqual(await onDisk(), away);
 });

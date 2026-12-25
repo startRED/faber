@@ -221,8 +221,7 @@ const readOne = (key: string): string => `(async (key) => {
   };
   return JSON.stringify(await pack(record));
 })(${JSON.stringify(key)})`;
-/** Leaves `draft` as all this field holds. The mark goes after the files, so a draft never points at files that did not come. */
-const writeDraft = (key: string, { text, files }: Draft): string => `(async (key, text, record) => {
+const writeFiles = (key: string, files: string | null): string => `(async (key, record) => {
   const unpack = (value) => {
     if (Array.isArray(value)) return value.map(unpack);
     if (!value || typeof value !== 'object') return value;
@@ -231,8 +230,6 @@ const writeDraft = (key: string, { text, files }: Draft): string => `(async (key
     }
     return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, unpack(inner)]));
   };
-  const mark = ${JSON.stringify(ATTACHED)} + key;
-  if (record === null) localStorage.removeItem(mark);
   const db = await (${DATABASE})(true);
   await new Promise((resolve, reject) => {
     const change = db.transaction('attachments', 'readwrite', { durability: 'strict' });
@@ -242,10 +239,14 @@ const writeDraft = (key: string, { text, files }: Draft): string => `(async (key
     change.onabort = change.onerror = () => reject(change.error);
   });
   db.close();
+})(${JSON.stringify(key)}, JSON.parse(${JSON.stringify(files ?? 'null')}))`;
+// A late transaction cannot change the words: the main process checks the deadline before sending this second script.
+const writeDraft = (key: string, { text, files }: Draft): string => `((key, text, attached) => {
+  const mark = ${JSON.stringify(ATTACHED)} + key;
   if (text === null) localStorage.removeItem(${JSON.stringify(KEPT)} + key); else localStorage.setItem(${JSON.stringify(KEPT)} + key, text);
-  if (record !== null) localStorage.setItem(mark, '1');
+  if (attached) localStorage.setItem(mark, '1'); else localStorage.removeItem(mark);
   if (localStorage.getItem(${JSON.stringify(IMPORTED)} + key) === 'pending') localStorage.setItem(${JSON.stringify(IMPORTED)} + key, '1');
-})(${JSON.stringify(key)}, ${JSON.stringify(text)}, JSON.parse(${JSON.stringify(files ?? 'null')}))`;
+})(${JSON.stringify(key)}, ${JSON.stringify(text)}, ${files !== null})`;
 const writeLocal = (local: [string, string][]): string => `(() => {
   let written = 0;
   for (const [key, value] of ${JSON.stringify(local)}) {
@@ -273,33 +274,57 @@ export interface Move {
   log?: (stage: string, detail: string) => void;
 }
 
-async function hidden<T>(move: Move, session: Session, page: string, work: (run: (script: string) => Promise<unknown>) => Promise<T>): Promise<T> {
+async function hidden<T>(move: Move, session: Session, page: string, over: AbortSignal, work: (run: Run) => Promise<T>): Promise<T> {
+  over.throwIfAborted();
   const window = new move.electron.BrowserWindow({
     show: false, webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: false },
   });
+  const destroy = () => window.destroy();
+  over.addEventListener('abort', destroy, { once: true });
   try {
     await window.loadURL(page);
-    return await work((script) => window.webContents.executeJavaScript(script));
+    return await work((script) => {
+      over.throwIfAborted();
+      return window.webContents.executeJavaScript(script);
+    });
   } finally {
-    window.destroy();
+    over.removeEventListener('abort', destroy);
+    if (!over.aborted) destroy();
   }
 }
 
 /** Copies an old profile into `folder` and opens an empty page of its origin there, for `work` to read. */
-async function reading<T>(move: Move, source: Source, folder: string, work: (read: (script: string) => Promise<unknown>) => Promise<T>): Promise<T> {
-  await snapshot(source, folder);
-  const old = move.electron.session.fromPath(folder, { cache: false });
-  const { protocol } = new URL(source.origin);
-  const page = `${source.origin}/moving.html`;
-  // Nothing of the old profile can reach the network: the one empty page is answered here, everything else is refused.
-  old.webRequest.onBeforeRequest((request, answer) => answer({ cancel: request.url !== page }));
-  old.protocol.handle(protocol.slice(0, -1), () => new Response('<!doctype html>', {
-    headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': "default-src 'none'" },
-  }));
+async function reading<T>(move: Move, source: Source, folder: string, limit: number, work: (read: Run, over: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const over = controller.signal;
+  const late = Promise.withResolvers<never>();
+  const timer = setTimeout(() => {
+    // Destroy both pages before releasing the composer, even if executeJavaScript never answers.
+    controller.abort();
+    late.reject(new Error('legacy draft reader timed out'));
+  }, limit);
   try {
-    return await hidden(move, old, page, work);
+    return await Promise.race([readCopy(), late.promise]);
   } finally {
-    await old.clearStorageData().catch(() => {});
+    clearTimeout(timer);
+  }
+
+  async function readCopy(): Promise<T> {
+    await snapshot(source, folder);
+    over.throwIfAborted();
+    const old = move.electron.session.fromPath(folder, { cache: false });
+    const { protocol } = new URL(source.origin);
+    const page = `${source.origin}/moving.html`;
+    // Nothing of the old profile can reach the network: the one empty page is answered here, everything else is refused.
+    old.webRequest.onBeforeRequest((request, answer) => answer({ cancel: request.url !== page }));
+    old.protocol.handle(protocol.slice(0, -1), () => new Response('<!doctype html>', {
+      headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': "default-src 'none'" },
+    }));
+    try {
+      return await hidden(move, old, page, over, (read) => work(read, over));
+    } finally {
+      await old.clearStorageData().catch(() => {});
+    }
   }
 }
 
@@ -310,20 +335,22 @@ const fieldsOf = (local: Iterable<string>): string[] =>
 async function draftIn(run: Run, stored: ReadonlyMap<string, string>, key: string): Promise<Draft> {
   // Half of a 1.0 draft that 2.0 was still taking over, which it hides too.
   if (stored.get(IMPORTED + key) === 'pending') return { text: null, files: null };
-  const files = stored.get(ATTACHED + key) === '1' ? await run(readOne(key)) as string | undefined : undefined;
-  return { text: stored.get(KEPT + key) ?? null, files: files ?? null };
+  const attached = stored.get(ATTACHED + key) === '1';
+  const files = attached ? await run(readOne(key)) : null;
+  if (attached && (typeof files !== 'string' || files === 'null')) throw new Error('A saved attachment record is missing');
+  return { text: stored.get(KEPT + key) ?? null, files: typeof files === 'string' ? files : null };
 }
 
 /** Moves what is due; `drafts` holds what the last move saw of each field, and then what this one saw. Nothing is written once
  * it is `over`: the person may be typing in the same fields by then. */
-const carry = (move: Move, source: Source, folder: string, drafts: Record<string, string>, over: AbortSignal): Promise<Moved> =>
-  reading(move, source, folder, (read) => hidden(move, move.into.session, move.into.page, async (write) => {
+const carry = (move: Move, source: Source, folder: string, drafts: Record<string, string>): Promise<Moved> =>
+  reading(move, source, folder, LIMIT_MS, (read, over) => hidden(move, move.into.session, move.into.page, over, async (write) => {
     const [theirs, ours] = [new Map((await read(LIST) as Listed).local), new Map((await write(LIST) as Listed).local)];
     const moved: Moved = { local: 0, attachments: 0, failed: 0 };
     const bring = async (key: string, draft: Draft, last?: string) => {
       const met = meet(draft, await draftIn(write, ours, key), last);
       if (!met) return;
-      over.throwIfAborted();
+      await write(writeFiles(key, met.files));
       await write(writeDraft(key, met));
       if (met.text !== null) moved.local += 1;
       if (met.files !== null) moved.attachments += 1;
@@ -335,6 +362,7 @@ const carry = (move: Move, source: Source, folder: string, drafts: Record<string
         await bring(key, draft, drafts[key]);
         drafts[key] = digestOf(draft);
       } catch {
+        over.throwIfAborted();
         // Its words at least, and only once. The next start tries the files again.
         moved.failed += 1;
         const words = { text: theirs.get(KEPT + key) ?? null, files: null };
@@ -376,7 +404,7 @@ export async function draftsFrom1(move: Move, completed: readonly string[]): Pro
   if (!source) return null;
   const folder = await mkdtemp(path.join(move.temp, READER));
   try {
-    return await reading(move, source, folder, async (read) => {
+    return await reading(move, source, folder, 25_000, async (read) => {
       const { local, keys } = await read(LIST) as Listed;
       const records = new Map<string, unknown>();
       for (const key of keys) records.set(key, JSON.parse(await read(readOne(key)) as string));
@@ -430,11 +458,7 @@ export async function moveFrom2(move: Move, ready: Promise<boolean> = Promise.re
       return 'none';
     }
     folder = await mkdtemp(path.join(move.temp, READER));
-    const [late, over] = [new AbortController(), new AbortController()];
-    const moved = await Promise.race([
-      carry(move, source, folder, drafts, over.signal).finally(() => late.abort()),
-      pause(LIMIT_MS, undefined, { signal: late.signal }).then(() => { over.abort(); throw new Error('the move took too long'); }),
-    ]);
+    const moved = await carry(move, source, folder, drafts);
     move.into.session.flushStorageData();
     await mark(moved.failed ? failed() : 0);
     move.log?.('drafts-moved', `${moved.local} fields, ${moved.attachments} attachments, ${moved.failed} failed`);

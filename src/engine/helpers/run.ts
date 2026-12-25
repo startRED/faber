@@ -1,11 +1,10 @@
 // What Faber keeps of a helper while it works, and of one that is still getting ready. None of it is saved: the call on the reply
 // holds what the person sees, and a restart ends every helper.
 import type { Permissions, Session } from '../../contract/driver.ts';
-import type { Services } from '../../contract/ports.ts';
+import type { BackgroundCommands, Services } from '../../contract/ports.ts';
 import { Refused } from '../../drivers/progress/common.ts';
 import type { Vendor, WebSearch } from '../../shared/model.ts';
-import type { WithCommands } from '../sessions.ts';
-import type { WithWorkWaits } from '../worker_memory.ts';
+import type { Takings } from '../sessions/taken_back.ts';
 import type { Records } from './record.ts';
 
 /** The longest a helper may work: the agent and its turn wait for it all that time. */
@@ -98,7 +97,7 @@ export interface Start {
   readonly stop: AbortController;
   /** It was let in: until then it takes nobody's place. */
   placed?: boolean;
-  /** Why it may not start after all, said to its lead. */
+  /** Why it may not start as things are now, said to its lead. */
   refused?: string;
 }
 export interface Ending {
@@ -118,16 +117,16 @@ export interface Crew {
   readonly starting: Map<string, Start>;
   /** Ended, with a long report still being written down. */
   readonly ending: Map<string, Ending>;
-  /** How often the person took something back: a start that was getting ready meanwhile begins again. */
-  takenBack: number;
+  /** What the person took back: a start that was getting ready meanwhile looks again. */
+  readonly takings: Takings;
   /** Faber closes. */
   closing: boolean;
 }
 
 /** The commands helpers left running, on the list of the conversation that called them. */
-export const commandsOf = (s: Services): WithCommands['commands']['helper'] => (s.sessions as unknown as WithCommands).commands.helper;
+export const commandsOf = (s: Services): BackgroundCommands['helper'] => s.sessions.commands.helper;
 /** Its processes count in the memory limit from here until the answer is called. */
-export const counted = (s: Services, session: Session): (() => void) => (s.sessions as WithWorkWaits).owns?.(session) ?? (() => {});
+export const counted = (s: Services, session: Session): (() => void) => s.sessions.owns(session);
 
 export const runsIn = ({ runs }: Crew, conversation: string): Run[] => [...runs.values()].filter((run) => run.conversation === conversation);
 /** The same helper is still at work: asked again after any wait. */

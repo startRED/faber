@@ -71,7 +71,9 @@ Native pieces and generated pages have their own [visual-answer rules](visual-an
   reload, print, save and view-source shortcuts do nothing. A menu opens only on a conversation (Rename, Pin or Unpin when not archived, Export, Move to group, Remove from group when assigned and Move to project (project-name picker) in Chat, Archive or Unarchive, Delete), a Chat group (Rename, Delete), a project (New
   conversation in this project, Open folder, Remove from Faber), a message (Copy; Edit and Go back before this message on yours;
   Redo on a saved restore; Copy with formatting marks and Retry with the chosen model on an answer),
-  selected text (Copy) and a text field (Cut, Copy, Paste, Select all, with the ones that cannot apply disabled); anywhere
+  selected text (Copy) and a text field (Cut, Copy, Paste, Select all, with the ones that cannot apply disabled; on a misspelt
+  word, up to four corrections come first, by Windows' own speller: nothing is downloaded for it, and a language Windows has no
+  speller for has no underline, `src/desktop/spelling.ts`); anywhere
   else nothing opens. Each menu stays short, with only actions for its target. A destructive one goes last in the danger colour and asks twice
   by changing its own text; the second activation must be a separate gesture (one that follows within half a second is ignored).
   Go back and Redo instead open the shared confirmation described in [rewind.md](rewind.md);

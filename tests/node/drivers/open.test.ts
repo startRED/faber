@@ -32,6 +32,12 @@ test('a Stop before the process runs drops the messages that waited for it, and 
   const sent: string[] = [];
   late.attach(({ kind }) => void sent.push(kind), undefined);
   assert.deepEqual([stops, sent], [1, ['compact']]);
+  const gone = lateSession(undefined, () => void (stops += 1));
+  gone.session.send({ text: 'In Lisbon' });
+  gone.session.interrupt();
+  gone.session.close();
+  await settle();
+  assert.equal(stops, 1, 'nobody is there to hear of one that is closed');
 });
 
 const envOf = ({ starts }: PlayedLauncher): EnvChanges => starts[0]?.env ?? assert.fail('nothing started');
@@ -225,6 +231,22 @@ test('Claude Code starts with the rules that open its own copy and nothing else 
       assert.ok(closes(rules, join(own, 'a.txt')) && closes(rules, join(home(root), other, 'a.txt')));
     }
   }
+});
+
+test('usage alone keeps the smaller reported context window', async () => {
+  const [process, heard] = [new FakeProcess(), new Heard()];
+  const stdout = new TextEncoder().encode('Options:\n  --autocompact <auto|tokens>            Compact at that size\n');
+  const driver = claudeDriver('claude', { ...claudeParts(process), timers: heldClock(), programs: { run: async () => ({ code: 0, stdout, stderr: new Uint8Array(), cut: false }) } });
+  await driver.probe();
+  const session = driver.open({ launch: launchOf({ area: 'chat', helper: 'off', model: 'sonnet' }), sink: heard.sink });
+  session.send({ text: 'first' });
+  await settle();
+  process.say({ type: 'result', subtype: 'success', modelUsage: { sonnet: { contextWindow: 200_000 } } });
+  session.send({ text: 'next' });
+  process.say({ type: 'assistant', message: { usage: { input_tokens: 42 } } });
+  await settle();
+  assert.deepEqual(heard.of('context').at(-1), { type: 'context', used: 42, window: 200_000 });
+  session.close();
 });
 
 test('Claude Code gets the same token, hidden and ended the same way', async () => {

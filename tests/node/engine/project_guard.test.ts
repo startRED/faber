@@ -68,6 +68,17 @@ test('conversations that finished and nobody opened yet hold new ones back', asy
   assert.deepEqual(limits.admit('p', 'childConversation'), { kind: 'reviewQueueFull', pending: 2, limit: 2 });
 });
 
+test('pausing leaves background-only work alone', async () => {
+  const d = await desk();
+  const { id } = await d.working('project');
+  d.done(id);
+  await settled();
+  d.around.work.set(id, { commands: 1, agents: 0, label: 'build', since: 0, running: [{ command: 'build', started: 0 }] });
+  assert.equal(d.s.turns.busy(id), true);
+  await projectLimits(d.s).setPaused('p', true);
+  assert.ok(!d.s.conversations.get(id)?.stopped);
+});
+
 test('a pause stops what runs and lets nothing in', async () => {
   const d = await desk();
   const limits = projectLimits(d.s);

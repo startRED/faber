@@ -122,8 +122,7 @@ export const records = (s: Services) => {
       });
     },
     /**
-     * The lead's own steps under way: until they return it cannot think.
-     * contract-request: `turns` knows them (`openTools`); a command it left in the background still counts here.
+     * The lead's own steps under way: until they return it cannot think. A command it left in the background counts too.
      */
     open(conversation: string): readonly string[] {
       const reply = s.turns.current(conversation)?.reply;

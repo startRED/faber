@@ -2,7 +2,6 @@
 import type { Services } from '../../contract/ports.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Recents } from '../../shared/store.ts';
-import type { KeptFile } from '../../store/kept.ts';
 import { checkedFolder } from '../../store/permissions.ts';
 import { recentsRules } from '../../store/recents.ts';
 
@@ -12,7 +11,7 @@ export const rules = recentsRules(checkedFolder);
 export async function changeRecents(s: Pick<Services, 'store'>, change: (now: Recents) => Recents | Promise<Recents>): Promise<void> {
   let refused: Fail | undefined;
   try {
-    await (s.store.recents as KeptFile<Recents>).change(async (now) => {
+    await s.store.recents.change(async (now) => {
       try {
         return await change(now);
       } catch (e) {

@@ -2,13 +2,11 @@
 import { choiceOf, insideAProject } from '../host/storage_choice.ts';
 import { cancelMove, moveStatus, removeOld, requestMove, underDesktop } from '../host/storage_choice/storage_move.ts';
 import type { LeafFactory, Services } from '../contract/ports.ts';
-import type { CopyPort } from './copies.ts';
-import type { GoalsPlus } from './goals.ts';
-import type { LocalPlus } from './local.ts';
 import { installing } from './tools/install_hold.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { Fail } from '../shared/failure.ts';
-import { background } from '../lib/background.ts';
+import { removeOld as removeOriginals } from '../projects/tools/moving.ts';
+import { measure } from '../store/storage.ts';
 
 /** Rust's `is_working`: what a restart would cut. */
 const working = (s: Services): boolean =>
@@ -16,21 +14,25 @@ const working = (s: Services): boolean =>
   // An install goes on after Stop, with nothing in the list.
   s.tools.busy() ||
   installing() ||
-  (s.copies as CopyPort).sweeping() ||
+  s.copies.sweeping() ||
   // The test of a local model, or a download the person may have left for the night.
-  (s.local as LocalPlus).working() ||
-  (s.goals as GoalsPlus).goalRunning() ||
+  s.local.working() ||
+  s.goals.goalRunning() ||
   // A conversation that goes on by itself works between its turns too.
   [...s.conversations.loaded()].some((c) => c.keepGoing);
-
-const projectsNow = (s: Services): Map<string, string> => new Map([...s.conversations.loaded()].flatMap(({ id, projectId }) => (projectId === undefined ? [] : [[id, projectId]])));
 
 /** `moves`: whether the shell shows a move, so one can be offered. */
 export const storageWith = (moves: () => boolean): LeafFactory<'storage'> => (s) => {
   const scans = keyedMutex();
+  let finishing: Promise<void> | undefined;
   return {
+    async start() {
+      // Old copies the person had removed, and that were still going when Faber closed.
+      finishing = removeOriginals(s.dataDir, true).catch(() => s.log('old copies of moved tools stay for a later start'));
+    },
+    stop: async () => finishing,
     handlers: {
-      storage_usage: () => scans.run('scan', () => background('storage').run('measureStorage', s.dataDir, projectsNow(s))),
+      storage_usage: () => scans.run('scan', () => measure(s.dataDir, (id) => s.conversations.get(id)?.projectId)),
       async storage_choice() {
         return (await choiceOf(s)).status();
       },
@@ -48,7 +50,6 @@ export const storageWith = (moves: () => boolean): LeafFactory<'storage'> => (s)
           if (insideAProject(folder, s.store.projects.now().map((p) => p.path))) throw new Fail('error.storage.choice');
         }
         call.checkRevoked();
-        // contract-request: `copies` and `tools` read the new place from `choiceOf(services).configuration()`.
         const status = await choice.save(folder);
         // A move asked for the old choice is not one for the new.
         await cancelMove(s.dataDir).catch(() => {});

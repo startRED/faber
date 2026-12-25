@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { branch, branchHere } from '../../../../src/engine/branch.ts';
-import { moveToProject } from '../../../../src/engine/move_chat.ts';
+import { copyProjectAttachments, moveToProject } from '../../../../src/engine/move_chat.ts';
 import { available, inherit, selected } from '../../../../src/engine/native_fork.ts';
 import { keepFamily } from '../../../../src/engine/versions.ts';
 import type { Services } from '../../../../src/contract/ports.ts';
@@ -13,6 +13,7 @@ import type { SendRequest } from '../../../../src/shared/engine.ts';
 import type { Conversation, Message } from '../../../../src/shared/model.ts';
 import { temporaryFolder } from '../../temp.ts';
 import { libraryWorld } from './world.ts';
+import { quietSessions } from '../support/quiet.ts';
 
 const sent: SendRequest[] = [];
 const world = async (project?: string) => {
@@ -23,7 +24,7 @@ const world = async (project?: string) => {
       return req.conversationId!;
     }, busy: () => false, current: () => undefined, running: () => ({ revision: 0, items: [] }), showQueue: () => {}, moving: () => () => {} },
     changes: { blocked: () => false, writing: () => false },
-    sessions: { retire: () => {} },
+    sessions: { ...quietSessions, retire: () => {} },
   });
   return { w, s };
 };
@@ -61,6 +62,19 @@ test('branch here keeps the messages up to the answer, without what belongs to t
   assert.ok(!existsSync(join(w.dataDir, 'chats', id, '.env')), 'what the rules never let be read is not copied');
   assert.ok(w.store.groups.now()[0]!.conversationIds.includes(id));
   await assert.rejects(branch(s, { conversationId: 'c', messageId: 'gone', text: 'x', choice: { vendor: 'auto' } }, false), { key: 'error.messageGone' });
+});
+
+test('branching snapshots inputs before copying pages', async () => {
+  const { w, s } = await world();
+  const tool = { id: 'call', name: 'Write', input: { content: 'original' } };
+  s.conversations.create({ id: 'c', area: 'chat', messages: [said('a', 'assistant', { tools: [tool] })] });
+  w.store.archive.transcripts.copyCalls = async () => {
+    s.conversations.message('c', 'a', (m) => {
+      m.tools = [{ ...tool, input: {}, detail: { pages: 1, bytes: 1, hash: 'changed' } }];
+    });
+  };
+  const id = await branchHere(s, 'c', 'a');
+  assert.deepEqual(s.conversations.get(id)?.messages[0]?.tools?.[0]?.input, tool.input);
 });
 
 test('a branch of a chat in no folder leaves the folders of chats alone', async () => {
@@ -103,6 +117,24 @@ test('a branch in a project works in a copy of its own, from the branch of its s
   Object.assign(s, { copies: copies(() => { throw new Fail('error.copy.failed'); }) });
   await assert.rejects(branch(s, { conversationId: 'c', messageId: 'q2', text: 'x', choice: { vendor: 'claude' } }, false), { key: 'error.copy.failed' });
   assert.equal([...s.conversations.loaded()].length, before, 'no copy, no conversation');
+});
+
+test('a quick question holds a chat move', async () => {
+  const { s } = await world();
+  s.conversations.create({ id: 'c', area: 'chat', title: 'Trip' });
+  Object.assign(s, { helpers: { asking: (id: string) => id === 'c' } });
+  await assert.rejects(moveToProject(s, 'c', 'site'), { key: 'error.moveChat.busy' });
+});
+
+test('an unwritable attachment destination reports a write fault', async () => {
+  const { s, w } = await world();
+  const source = s.conversations.create({ id: 'c', area: 'chat', title: 'Trip', messages: [said('q', 'user', { attachments: ['plan.txt'] })] });
+  const folder = join(w.dataDir, 'chats', 'c', 'attachments');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'plan.txt'), 'day one');
+  Object.assign(s, { newId: () => 'occupied' });
+  mkdirSync(join(w.dataDir, 'attachments', 'other', 'occupied.tmp'), { recursive: true });
+  await assert.rejects(copyProjectAttachments(s, source, 'other', source.messages), { key: 'error.store.write' });
 });
 
 test('a chat moves into a project with its attachments, leaves its group and forgets its sessions', async () => {

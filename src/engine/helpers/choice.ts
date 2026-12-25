@@ -3,10 +3,9 @@
 import type { Permissions } from '../../contract/driver.ts';
 import type { LiveSession, Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
-import { familyOf, profileM, stepOk, uniform } from '../../core/budget.ts';
 import { strictness } from '../../core/model.ts';
 import { request } from '../../core/proof.ts';
-import { candidates, type FactorOf, type Profile, PROFILES } from '../../core/route.ts';
+import { candidates, type Profile, PROFILES } from '../../core/route.ts';
 import { LOCAL_CALLS, mayHelp, named, NO_ADVISER, other, type Piece, profile, readOnly, select } from '../../drivers/helper.ts';
 import { isBlank, trim } from '../../lib/text.ts';
 import type { Conversation, Effort, PermissionMode, Vendor } from '../../shared/model.ts';
@@ -36,17 +35,6 @@ export const refusalOf = (why: string): NoHelper =>
 /** Its sign-in is a confirmed plan, whatever is left of it now. */
 export const subscribed = (s: Services, vendor: Vendor): boolean => s.routing.vendors().includes(vendor) && (vendor === 'gemini' || s.routing.snap(vendor).billing === 'subscription');
 
-/** contract-request: `Routing.factor` (`RoutingPlus`): the hours of the week and the weights each account learned are inside `routing`. */
-export const factorOf = (s: Services): FactorOf => {
-  const { factor } = s.routing as { readonly factor?: FactorOf };
-  if (factor) return factor;
-  const now = s.clock.now();
-  const offset = -new Date(now).getTimezoneOffset() * 60;
-  return ({ vendor, model }) => {
-    const its = s.routing.snap(vendor);
-    return { m: profileM(its, familyOf(model), uniform(), offset, now / 1000), w: 1, stepOk: stepOk(its, now / 1000), read: 0 };
-  };
-};
 /** This request already gave that AI a piece: the next one need not mix. */
 const hadMaker = (record: Read | undefined, vendor: Vendor): boolean => {
   const messages = record?.messages ?? [];
@@ -100,7 +88,7 @@ export const choose = (s: Services, { conversation, live, input, piece, review }
   const pick = (): Profile | null => {
     if (only !== undefined) return profile(able, only, economy);
     const makers = [live.vendor, hadMaker(s.conversations.get(conversation), alternative) ? alternative : live.vendor];
-    return select(piece, { lead, leadVendor: live.vendor, candidates: able, makers, factor: factorOf(s), economy });
+    return select(piece, { lead, leadVendor: live.vendor, candidates: able, makers, factor: s.routing.factor, economy });
   };
   // The AI the person named does the piece even below the bar Faber would have picked by.
   const selected = pick() ?? (wanted ? strongestOf(able) : null);

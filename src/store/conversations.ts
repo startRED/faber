@@ -10,13 +10,13 @@ import { bool, def, parseJson, req, str, struct } from '../shared/codec/codec.ts
 import type { Conversation, Message, Role, RunStateName, Summary } from '../shared/model.ts';
 import type { ChildOnStart, ConversationHeaders } from '../shared/store.ts';
 import { savedState } from '../core/conversation_state.ts';
-import { fault, plainId, utf8 } from './fault.ts';
+import { fault, isFault, plainId, utf8 } from './fault.ts';
 import { type Row, type Rows, stampOf } from './list.ts';
 import { type Page, type ProjectHistory, type Selection, inProject, readHeaders, readLatest, readPage } from './history.ts';
 import { type Rest, paced } from './pace.ts';
 import type { Stamp } from './plain.ts';
 import { fieldBefore } from './scan.ts';
-import { type Frozen, type Known, type Loaded, type Opened, exists, freezeRecord, load, loadMain, nothingKnown, prepare, recordBytes, sweep, tidy, withRecord } from './records.ts';
+import { type Frozen, type Known, type Loaded, type Newest, type Opened, exists, freezeRecord, load, loadMain, nothingKnown, prepare, recordBytes, sweep, tidy, withRecord } from './records.ts';
 import { type Indexed, childOnStartOf, indexOf } from './row.ts';
 import type { TranscriptStore } from './transcript.ts';
 
@@ -60,7 +60,7 @@ export interface Conversations {
 
   get(id: string): Promise<Conversation | undefined>;
   /** With the version of its file, which is missing when the file changed while it was read. */
-  getAsOf(id: string): Promise<{ conversation: Conversation; version: Version | undefined } | undefined>;
+  getAsOf(id: string, newest?: Newest): Promise<{ conversation: Conversation; version: Version | undefined } | undefined>;
   /** Every field but, when it is long, its earlier messages. */
   head(id: string): Promise<Conversation | undefined>;
   /** Whether the file is still the one `version` was read from. */
@@ -209,10 +209,14 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
   };
   const nextGeneration = (id: string): number => ++saves(id).next;
 
-  const getAsOf: Conversations['getAsOf'] = async (id) => {
+  const getAsOf: Conversations['getAsOf'] = async (id, newest) => {
     if (!plainId(id)) return undefined;
     const before = await stampOf(path(id));
-    const loaded = await load(directory, id, paced()).catch(() => undefined);
+    const row = newest && rows.known(id);
+    // What a helper kept after the record was saved may change any message: then nothing is said before all of it is read.
+    const asSaidYet = row && row.stamp === before && !(await transcripts.hasMore(id, row.index.agent?.pages));
+    const hear = asSaidYet ? { count: newest!.count, hear: (c: Conversation) => void (c.id === id && newest!.hear(c)) } : undefined;
+    const loaded = await load(directory, id, paced(), hear).catch(() => undefined);
     if (!loaded || loaded.conversation.id !== id) return undefined;
     rows.readable(id);
     const { conversation: c } = loaded;
@@ -391,7 +395,11 @@ export const conversations = ({ directory, disk, locks, rows, transcripts, aroun
     get: async (id) => (await getAsOf(id))?.conversation,
     getAsOf,
     async head(id) {
-      const c = plainId(id) ? await loadMain(directory, id, paced()).catch(() => undefined) : undefined;
+      if (!plainId(id)) return undefined;
+      const c = await loadMain(directory, id, paced()).catch((e: unknown) => {
+        if (isFault(e, 'corrupt')) return undefined;
+        throw e;
+      });
       return c?.id === id ? c : undefined;
     },
     still: async (id, version) => (await stampOf(path(id))) === version,

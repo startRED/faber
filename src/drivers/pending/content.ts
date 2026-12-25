@@ -1,5 +1,4 @@
 // What a tool returned besides plain words: pictures, resources, structured data.
-// contract-request: belongs to src/core/content.ts (engine-core/src/content.rs).
 import { MAX_PART_IMAGE, type Part } from '../contract.ts';
 import { at, isObject, list, str, valueText } from '../json.ts';
 import { byteLength, take } from '../text.ts';

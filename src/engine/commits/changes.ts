@@ -39,7 +39,7 @@ const sameCopy = (a: WorkCopy, b: WorkCopy | undefined): boolean =>
 
 /** Answers an agent's `workspace` action. Null: the turn that asked is over, and nobody hears an answer. */
 export type InspectWorkspace = (turn: TurnRef) => Promise<{ readonly ok: boolean; readonly text: string } | null>;
-// contract-request: the lane that answers the agent's conversation calls (helpers) wires it, one for each engine.
+/** One for each engine: it numbers its reads. */
 export function workspaceInspector(s: Services): InspectWorkspace {
   let reads = 0;
   const evidence = (id: string, git: RecoverySnapshot | null, unavailable: string | null): { ok: true; text: string } => ({

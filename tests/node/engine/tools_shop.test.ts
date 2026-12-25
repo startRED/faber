@@ -4,9 +4,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Handler } from '../../../src/contract/handlers.ts';
 import type { Services } from '../../../src/contract/ports.ts';
-import type { WithInstalled } from '../../../src/engine/plans/batch.ts';
 import { tools } from '../../../src/engine/tools.ts';
-import { type OwnShop, ownShop, type WithRuntime } from '../../../src/engine/tools/shop.ts';
+import { type OwnShop, ownShop } from '../../../src/engine/tools/shop.ts';
 import type { ToolRow } from '../../../src/shared/host.ts';
 import { net, SKILL, still } from '../projects/support/tool_files.ts';
 import { skill } from '../projects/support/tool_depot.ts';
@@ -36,7 +35,7 @@ test('the engine’s own module answers the Catalog screen and the agent from th
   assert.ok(rows.length > 50, `${rows.length} rows`);
   assert.deepEqual(rows.filter((row) => row.installed || row.hasCopy || row.enabled).map((row) => row.id), []);
   // Dictation asks the same catalog for its kit.
-  const { runtime } = own.port as WithRuntime;
+  const { runtime } = own.port;
   const speech = rows.find((row) => row.id === 'faster-whisper');
   assert.deepEqual(await runtime?.facts('faster-whisper'), { available: speech?.runtimeAvailable, uv: speech?.uvAvailable, size: speech?.runtimeDownloadSize });
   assert.ok((speech?.runtimeDownloadSize ?? 0) > 0);
@@ -78,11 +77,11 @@ test('a plan hears which tools are installed by the ids of the catalog', async (
   let shop: OwnShop | undefined;
   const { tools: port } = await toolsBench({ shop: (s) => (shop = ownShop(s, { items: [made.item], plugins: [], reach: net({}, null), node: () => NODE, runtimes: still }, async () => undefined)) });
   after(() => shop?.kits.close());
-  const { installed } = port as unknown as WithInstalled;
+  const { installed } = port;
   await shop!.open();
-  assert.deepEqual(await installed(), []);
+  assert.deepEqual(await installed?.(), []);
   await shop!.installer.installFrom(made.item, made.sources);
-  assert.deepEqual(await installed(), ['careful']);
+  assert.deepEqual(await installed?.(), ['careful']);
 });
 
 test('Catalog opening keeps the Undo of what an agent removed; the next start drops it', async () => {

@@ -8,7 +8,7 @@ import { heldBy } from '../../../src/engine/auto/held.ts';
 import { asker } from '../../../src/engine/sessions/ask.ts';
 import type { Message } from '../../../src/shared/model.ts';
 
-const judged = () => {
+const judged = (watcher = false) => {
   const spent: { costUsd?: number }[] = [];
   const conversation: number[] = [];
   let [closed, covered, unbounded] = [0, true, 0];
@@ -21,10 +21,20 @@ const judged = () => {
     conversations: { get: () => ({}) }, plans: { spend: (_: string, usd: number) => void conversation.push(usd) },
   } as unknown as Services;
   const port = asker(services, async () => {}, () => () => {}, 5000);
-  const question: SideQuestion = { vendor: 'claude', model: 'claude-sonnet-5-6', effort: 'medium', instructions: '', text: 'Compare.', part: 'creativeJudge', withinMs: 1000, conversation: 'x' };
+  const question: SideQuestion = { vendor: 'claude', model: 'claude-sonnet-5-6', effort: 'medium', instructions: '', text: 'Compare.', withinMs: 1000, part: watcher ? 'watcher' : 'creativeJudge', ...(!watcher && { conversation: 'x' }) };
   return { answer: port.ask(question), say: (event: object) => sink(event as EngineEvent), spent, conversation, closed: () => closed, unbounded: () => unbounded, timeUp: () => timeUp() };
 };
 const done = { type: 'done', ok: true, reason: 'done', costTotalUsd: 0.25, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false };
+
+test('a watcher stops above 2048 bytes without a conversation', async () => {
+  const at = judged(true);
+  await new Promise((next) => setImmediate(next));
+  at.say({ type: 'text', text: 'é'.repeat(1024) });
+  assert.equal(at.closed(), 0);
+  at.say({ type: 'text', text: 'x' });
+  assert.equal(at.closed(), 1);
+  assert.equal(await at.answer, null);
+});
 
 test('an answer longer than a judge may give ends the question, and the price that still comes is added once', async () => {
   const at = judged();

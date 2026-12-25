@@ -51,12 +51,12 @@ export const cards = (s: Services): Cards => {
   const desks = new Map<string, Map<string, Known>>();
   const messageOf = (id: string, reply: string) => s.conversations.get(id)?.messages.findLast((m) => m.id === reply);
   const waiting = (id: string, reply: string): readonly Permission[] => messageOf(id, reply)?.permissions ?? [];
-  const forget = (id: string, request: string): void => {
+  const forget = (id: string, request: string, answered = false): void => {
     const desk = desks.get(id);
     const known = desk?.get(request);
     desk?.delete(request);
     if (desk?.size === 0) desks.delete(id);
-    known?.own?.dropped?.();
+    if (!answered) known?.own?.dropped?.();
   };
   const clear = (id: string, reply: string, requests: readonly string[]): boolean => {
     const left = waiting(id, reply).filter((p) => !requests.includes(p.requestId));
@@ -114,12 +114,13 @@ export const cards = (s: Services): Cards => {
       for (const [request, known] of desks.get(id) ?? []) if (known.reply !== reply) drop(id, known.reply, [request]);
     },
     take(id, reply, request) {
-      desks.get(id)?.delete(request);
+      forget(id, request, true);
       clear(id, reply, [request]);
     },
     withdrawn: forget,
     gone(id) {
       for (const request of desks.get(id)?.keys() ?? []) forget(id, request);
+      desks.delete(id);
     },
   };
 };

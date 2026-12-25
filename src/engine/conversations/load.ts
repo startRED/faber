@@ -1,7 +1,9 @@
 // What a conversation read from the disk becomes: no CLI runs it, so an answer cut off by a crash shows as stopped, never as
 // typing for ever, and what waited behind it goes only when the person sends it.
 import { foundCommits, holdQueue } from '../../core/model.ts';
+import { field } from '../../lib/json.ts';
 import { hasOpenPermission, holdReturns } from '../wait/rules.ts';
+import { endKind, runningItem } from '../turns/running.ts';
 import { editable } from '../../store/messages.ts';
 import type { Conversation, Message, ToolUse } from '../../shared/model.ts';
 
@@ -18,10 +20,10 @@ const openHelper = (tool: ToolUse): boolean =>
   tool.ok === undefined &&
   HELPER_CALLS.has(tool.name) &&
   (!tool.interrupted || tool.sign !== undefined || (tool.team !== undefined && (tool.team.state !== 'ended' || tool.team.messages.some((m) => m.state === 'waiting'))));
-const isCodexPlan = (m: Message): boolean => m.vendor === 'codex' && m.status === 'done';
+const keepsPlan = (m: Message): boolean => m.status === 'done' && (m.vendor === 'codex' || !!m.permissions?.some((p) => p.tool === 'ExitPlanMode' && field(p.input, 'retryEdited') === true));
 const unsettled = (m: Message): boolean => {
   if (m.status === 'streaming' || m.tools?.some(openHelper)) return true;
-  return m.permissions !== undefined && (!isCodexPlan(m) || m.permissions.some((p) => p.tool !== 'ExitPlanMode'));
+  return m.permissions !== undefined && (!keepsPlan(m) || m.permissions.some((p) => p.tool !== 'ExitPlanMode'));
 };
 
 const cutHelper = (tool: ToolUse, now: number, newId: () => string): ToolUse => {
@@ -36,13 +38,26 @@ const cutHelper = (tool: ToolUse, now: number, newId: () => string): ToolUse => 
 /** Ends what a message says is still going on. */
 export const settle = (m: Message, now: number, newId: () => string): void => {
   if (m.tools?.some(openHelper)) m.tools = m.tools.map((tool) => cutHelper(tool, now, newId));
-  const kept = isCodexPlan(m) ? m.permissions?.filter((p) => p.tool === 'ExitPlanMode') : undefined;
+  const kept = keepsPlan(m) ? m.permissions?.filter((p) => p.tool === 'ExitPlanMode') : undefined;
   if (kept) m.permissions = kept;
   else delete m.permissions;
   if (m.status === 'streaming') m.status = 'stopped';
 };
 
 const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/**
+ * Whether a conversation just read is already what `afterReading` makes of it, and asks nothing of the person: then its newest
+ * messages may be shown before the rest is read.
+ */
+export const atRest = (c: Conversation): boolean => {
+  const last = c.messages.at(-1);
+  return (
+    last !== undefined && !last.closed && !c.queued?.length && !c.commandGate && !c.temporary && !c.keepGoing && !c.waitingOn &&
+    c.messages.every((m) => !unsettled(m) && sameList(foundCommits(m), m.commits ?? [])) &&
+    runningItem(c, { paused: false, resumesPlan: false, command: null, background: null }) === null && endKind(c) !== 'needsYou'
+  );
+};
 
 export const afterReading = (c: Conversation, now: number, newId: () => string): Conversation => {
   const last = c.messages.at(-1);

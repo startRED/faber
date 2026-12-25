@@ -96,7 +96,7 @@ export interface Talking extends Omit<Asking, 'programs'> {
  * was late, or printed more than an account's answer. The process is gone when this settles.
  */
 const talk = async <T>({ launcher, clock, cli, cwd, withinMs }: Talking, args: readonly string[], first: unknown, heard: (line: string, say: (message: unknown) => void) => T | 'more' | 'failed'): Promise<T | undefined> => {
-  const opened = await launcher.open({ cli, args, cwd, env: markedEnv() }).catch(() => undefined);
+  const opened = await launcher.open({ cli, args, cwd, env: markedEnv(), belowNormal: true }).catch(() => undefined);
   if (!opened) return undefined;
   const { process } = opened;
   let cancel = (): void => {};

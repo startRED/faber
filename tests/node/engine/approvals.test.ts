@@ -552,7 +552,7 @@ test('what git runs by itself is asked every time, for each CLI and wherever a r
   const repository = (path: string, config = ''): void => {
     file(`${path}/HEAD`, 'ref: refs/heads/main');
     file(`${path}/config`, config);
-    mkdirSync(join(at, path, 'objects'), { recursive: true });
+    for (const own of ['objects', 'refs']) mkdirSync(join(at, path, own), { recursive: true });
   };
   // The person's own settings, for the hooks of every repository.
   file('person', '[Core]\n\thooksPath = "own-hooks" ; for all\n[include]\n  path = more/shared\n');
@@ -630,27 +630,31 @@ test('a read is only for where its file led when the card was drawn, as an edit 
   }
 });
 
-test('the clicked card is looked at last, after the others an Always answers', { skip: process.platform !== 'win32' }, async (t) => {
-  const d = await desk();
-  const { id, turn } = await d.working('chat');
-  const place = await d.s.conversations.folder(id);
-  for (const name of ['conf', 'other', '.ssh']) mkdirSync(join(place, name), { recursive: true });
+test('the clicked card and the others an Always answers are looked at together, last of all', { skip: process.platform !== 'win32' }, async (t) => {
   const files = (dir: string) => ({ changes: Array.from({ length: 10 }, (_, i) => ({ path: `${dir}/f${i}`, kind: { type: 'update' }, diff: '+a' })) });
-  await d.asks(id, 'clicked', 'fileChange', files('conf'));
-  for (const beside of ['b1', 'b2', 'b3']) await d.asks(id, beside, 'fileChange', files('other'));
-  // The folder of the clicked card is swapped while the second of the others is looked at.
-  let looks = 0;
-  const { postMessage } = Worker.prototype;
-  t.mock.method(Worker.prototype, 'postMessage', function (this: Worker, job: { name: string; args: [string[]] }) {
-    if (job.name === 'landing' && job.args[0][0]?.startsWith('other') && (looks += 1) === 2) {
-      rmdirSync(join(place, 'conf'));
-      symlinkSync(join(place, '.ssh'), join(place, 'conf'), 'junction');
-    }
-    postMessage.call(this, job);
-  });
-  assert.equal(await answer(d, id, turn.reply, 'clicked', true, true), STALE);
-  await until(() => d.answers().length === 1);
-  assert.deepEqual([d.answers(), d.waiting(id), grants(d, id)], [['clicked:no'], ['b1', 'b2', 'b3'], undefined]);
+  // A folder is swapped right before the look that holds the clicked card.
+  for (const [swapped, said, left] of [['conf', STALE, [['clicked:no'], ['b1', 'b2', 'c1']]], ['other', 'ok', [['clicked:yes', 'c1:yes'], ['b1', 'b2']]]] as const) {
+    const d = await desk();
+    const { id, turn } = await d.working('chat');
+    const place = await d.s.conversations.folder(id);
+    for (const name of ['conf', 'other', 'plain', '.ssh']) mkdirSync(join(place, name), { recursive: true });
+    await d.asks(id, 'clicked', 'fileChange', files('conf'));
+    for (const [beside, dir] of [['b1', 'other'], ['b2', 'other'], ['c1', 'plain']] as const) await d.asks(id, beside, 'fileChange', files(dir));
+    let done = false;
+    const { postMessage } = Worker.prototype;
+    const posts = t.mock.method(Worker.prototype, 'postMessage', function (this: Worker, job: { name: string; args: [readonly (string | string[])[]] }) {
+      if (!done && /^landings?$/.test(job.name) && job.args[0].flat().includes('conf/f0')) {
+        done = true;
+        rmdirSync(join(place, swapped));
+        symlinkSync(join(place, '.ssh'), join(place, swapped), 'junction');
+      }
+      postMessage.call(this, job);
+    });
+    assert.equal(await answer(d, id, turn.reply, 'clicked', true, true), said);
+    await until(() => d.answers().length === left[0].length);
+    posts.mock.restore();
+    assert.deepEqual([d.answers(), d.waiting(id)], left, swapped);
+  }
 });
 
 test('a folder that becomes a link while the request is still being judged gets no yes, of the person or of a rule', { skip: process.platform !== 'win32' }, async (t) => {
@@ -664,7 +668,7 @@ test('a folder that becomes a link while the request is still being judged gets 
     let checked = false;
     const { postMessage } = Worker.prototype;
     const posts = t.mock.method(Worker.prototype, 'postMessage', function (this: Worker, job: { name: string }) {
-      if (checked && job.name === 'landing') {
+      if (checked && job.name === 'landings') {
         rmdirSync(join(place, 'conf'));
         symlinkSync(join(place, '.ssh'), join(place, 'conf'), 'junction');
         checked = false;
@@ -966,6 +970,23 @@ test('a plan the person rewrote refuses the one of the AI and carries theirs', a
   assert.deepEqual(d.answers(), ['plan:no']);
   assert.match(JSON.stringify(d.heard[0]?.reply), /planEdited/);
   assert.match(d.s.conversations.get(id)?.queued?.[0]?.text ?? '', /their version[^]*\n\nMine\.$/);
+});
+
+test('an edited plan survives a failed save and retries after the session closes', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Original' });
+  d.failing.saves = true;
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask', 'Mine'), 'error.settings.saveFailed');
+  d.failing.saves = false;
+  d.done(id, false);
+  await settled();
+  const retry = d.waiting(id)[0];
+  assert.ok(retry);
+  assert.equal(inputOf(d, id, retry)['plan'], 'Mine');
+  assert.equal(await approve(d, id, turn.reply, retry, 'ask'), 'ok');
+  assert.deepEqual(d.answers(), ['plan:no']);
+  assert.match(d.s.conversations.get(id)?.messages[2]?.text ?? '', /their version[^]*\n\nMine$/);
 });
 
 test('the screen hears the level of an approved plan before the message that goes out under it', async () => {

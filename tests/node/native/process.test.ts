@@ -167,6 +167,34 @@ test('a detached program runs outside every tree', async (t) => {
   await eventually(() => existsSync(file) && readFileSync(file, 'utf8') === 'ran', 'the detached program writes its file');
 });
 
+const NATIVE = JSON.stringify(new URL('../../../src/native/index.ts', import.meta.url).href);
+const module = (script: string): string[] => ['--input-type=module', '-e', script];
+
+test('a process ended while it starts programs leaves none, however it ends', async (t) => {
+  // FABER_ENDINGS=200 is the long proof.
+  const endings = Number(process.env.FABER_ENDINGS ?? 16);
+  const cwd = folder(t);
+  let next = 0;
+  const one = async (i: number): Promise<void> => {
+    const end = i % 2 ? 'process.exit(0)' : "process.kill(process.pid, 'SIGKILL')";
+    using child = await spawn({ file: process.execPath, endTreeWithRoot: false, args: module(`
+      import { openPty, spawn } from ${NATIVE};
+      const file = process.execPath, args = ['-e', 'setInterval(() => {}, 1000)'], cwd = ${JSON.stringify(cwd)};
+      (await spawn({ file, args, cwd })).stdout.resume();
+      process.stdout.write('ready');
+      for (let n = 0; n < 3; n++) void spawn({ file, args, cwd, memoryCap: 256 << 20 });
+      void openPty({ file, args, cwd, cols: 80, rows: 24 });
+      const from = performance.now();
+      while (performance.now() - from < ${((i * 7) % 30).toString()});
+      ${end};`) });
+    child.stderr.resume();
+    await until(child.stdout, 'ready');
+    await child.exited;
+    await eventually(() => child.tree.activeCount() === 0, `ending ${i} leaves no program`);
+  };
+  await Promise.all(Array.from({ length: 3 }, async () => { while (next < endings) await one(next++); }));
+});
+
 test('of two spellings of one variable the last one counts, every time', { skip: !windows }, async (t) => {
   const read = async (env: Record<string, string | null>): Promise<string> => {
     const child = await spawn({ file: process.execPath, args: ['-p', 'process.env.FABER_CASE'], env });

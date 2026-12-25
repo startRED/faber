@@ -25,6 +25,28 @@ const take = async (world: World, id = 1, where = box) => {
   assert.equal(await world.wait(place(world.pane, 7, id, where)), true);
 };
 
+test('Stay restores the previous tab and preserves both addresses', async () => {
+  const world = makeWorld();
+  await world.wait(showPage(world.pane, 'c', A));
+  await world.pass(3_000);
+  world.page.stay = true;
+  await world.wait(showPage(world.pane, 'c', B));
+  world.news({ kind: 'titled' });
+  await world.pass(3_000);
+  const tabs = world.tabs.get('c')!;
+  assert.deepEqual([world.pane.tab, tabs.front, ...tabs.tabs.map((t) => t.url)], ['t1', 't1', A, B]);
+  assert.equal(world.callsOf('Page.resetNavigationHistory').length, 0);
+});
+
+test('an unanswered Runtime.enable does not block opening', async () => {
+  const world = makeWorld();
+  world.page.hang = 'Runtime.enable';
+  const shown = showPage(world.pane, 'c', A);
+  await settled();
+  assert.equal(world.urls.get('main'), A);
+  assert.ok(await shown);
+});
+
 test('the agent opens a page on a private profile and reads it', async () => {
   const world = makeWorld();
   const page = await world.open('c', 't1', A);
@@ -513,7 +535,7 @@ test('developer mode runs the picked extensions in a profile of its own, away fr
   const data = temporaryFolder('developer');
   const folder = path.join(data, 'extension');
   await mkdir(folder);
-  await writeFile(path.join(folder, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Mine', version: '1.0' }));
+  await writeFile(path.join(folder, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Mine', version: '1.0', permissions: ['cookies'] }));
   const world = makeWorld(data);
   const { pane } = world;
   const loads: unknown[] = [];
@@ -531,7 +553,7 @@ test('developer mode runs the picked extensions in a profile of its own, away fr
   await setExtension(pane, folder, 'off');
   assert.deepEqual(drops, ['id1']);
   const rows = await addExtension(pane, folder);
-  assert.deepEqual(rows[0], { folder, name: 'Mine', version: '1.0', error: null, enabled: true, reloaded: false });
+  assert.deepEqual(rows[0], { folder, name: 'Mine', version: '1.0', missing: ['cookies'], error: null, enabled: true, reloaded: false });
   assert.equal(loads.length, 2);
   world.settings.extensionDevMode = false;
   followMode(pane);

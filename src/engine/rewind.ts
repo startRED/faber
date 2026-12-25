@@ -8,12 +8,11 @@ import { newId } from '../lib/ids.ts';
 import { Fail } from '../shared/failure.ts';
 import type { RewindPoint } from '../shared/model.ts';
 import { gitOf } from './commit.ts';
-import type { AnswerReads } from './commits.ts';
 import type { ScanAsked } from './rewind/calls.ts';
 import { bindingsOf, type HistoryThread, type OpenHistory, openHistory } from './rewind/history.ts';
 import { historyThere, overlap, pendingRecovery } from './rewind/places.ts';
 import { answerReads } from './rewind/review.ts';
-import { type Steers, steering } from './rewind/steer.ts';
+import { steering } from './rewind/steer.ts';
 import { type Writers, writersOf } from './rewind/writers.ts';
 
 /** The thread goes after this long with nothing to do and no point to close: an idle Faber holds none. */
@@ -53,16 +52,6 @@ export interface Rewinding {
   /** Tries the points again that a restore kept from being closed. */
   resume(): void;
 }
-export interface RewindPort extends Changes, Steers, Pick<AnswerReads, 'answerChanges' | 'answerChangePatch'> {
-  /** Where the AI's own session was before this turn, and the thread it belongs to: a restore can then cut that one. */
-  cursor(turn: TurnRef, cursor: RewindPoint['cursor'], thread: string | undefined): void;
-  // contract-request: the copies ask this before they remove a folder (`CopyNeeds.inUse`).
-  sealingIn(folder: string): boolean;
-  // contract-request: `conversations.remove` asks this in the place of `blocked`. It waits for the baseline of its turn and for a
-  // restore that has its folder. Throws `error.rewind.deleteRecovery` for a conversation whose restore is not finished.
-  mayRemove(conversation: string): Promise<void>;
-}
-
 export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   /** Baselines being taken, by conversation. */
   const capturing = new Map<string, Promise<void>>();
@@ -396,12 +385,15 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     // Where it works was not looked at yet: it waits, since a restore never takes long.
     return folder === undefined || (folder !== null && [...admission].some((other) => overlap(other, folder)));
   };
-  const port: RewindPort = {
+  const port: Changes = {
     ...answerReads(s, history),
     steer: steers.steer,
     steered: steers.steered,
     forgetSteer: steers.forgetSteer,
     capture,
+    ready() {
+      if (!closing && gitOf(s)) void history();
+    },
     seal(id) {
       writers.observe(id);
       seal(id);
@@ -428,7 +420,6 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
       seal(conversation);
     },
     writing: writers.writing,
-    // contract-request: `turns` puts this before the text it sends.
     notice(id) {
       const summary = s.conversations.get(id)?.rewindSummary;
       if (summary === undefined) return null;
