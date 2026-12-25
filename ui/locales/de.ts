@@ -1571,6 +1571,7 @@ export const de: Messages = {
   'error.rewind.message': 'Diese Nachricht ist nicht mehr verfügbar.',
   'error.rewind.path': 'Diese Datei lässt sich nicht sicher wiederherstellen.',
   'error.rewind.recovery': 'Die Wiederherstellung wurde unterbrochen. Schließe sie ab, bevor du fortfährst.',
+  'error.rewind.recoveryFolder': 'Faber kann diese Wiederherstellung nicht abschließen: Der Ordner {detail} wurde verschoben oder ersetzt. Lege ihn wieder an seinen Platz und versuche es dann noch einmal.',
   'error.rewind.running': 'Es läuft noch Arbeit. Halte sie vor dem Zurückgehen an.',
   'error.rewind.space': 'Für Dateikopien ist nicht genug freier Speicherplatz auf dem Datenträger vorhanden.',
   'error.rewind.stopUnconfirmed': 'Faber konnte noch nicht bestätigen, dass diese Arbeit beendet ist. Warte und prüfe erneut.',
