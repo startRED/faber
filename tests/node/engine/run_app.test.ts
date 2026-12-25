@@ -20,7 +20,7 @@ const program = () => {
   const [stdout, stderr] = [new PassThrough(), new PassThrough()];
   const exit = Promise.withResolvers<number>();
   const me = {
-    stdout, stderr, stubborn: false, going: Promise.resolve(), terminated: 0, closed: false, exit: (code = 0) => exit.resolve(code),
+    stdout, stderr, monitored: false, stubborn: false, going: Promise.resolve(), terminated: 0, closed: false, exit: (code = 0) => exit.resolve(code),
     child: {
       pid: 1, stdin: new PassThrough(), stdout, stderr, exited: exit.promise, kill: () => {},
       close: () => void (me.closed = true),
@@ -43,6 +43,7 @@ const open = async ({ npm = true } = {}) => {
     async spawn(options) {
       const made = program();
       started.push({ options, program: made });
+      process.nextTick(() => void (made.monitored = made.stdout.listenerCount('data') > 0));
       return made.child;
     },
     budget: () => ((held.budgets += 1), { env: { CARGO_MAKEFLAGS: '-j' }, release: () => void (held.budgets -= 1) }),
@@ -79,6 +80,16 @@ test('without a ledger to trust no app starts', async () => {
   assert.equal((await d.start(id)).phase, 'confirm');
 });
 const seenOf = (view: RunAppView): string => (view.phase === 'confirm' ? view.seen : assert.fail(`expected a confirmation, got ${view.phase}`));
+
+test('the app monitor attaches before the next I/O after launch', async () => {
+  const d = await open();
+  d.declares('vite');
+  const id = d.conversation();
+  const app = await d.runs(id);
+  await settled();
+  await d.stopApp(id);
+  assert.equal(app.monitored, true);
+});
 
 test('the first local address is the page, never one cut in two, and the end tells the last lines', async () => {
   const d = await open();

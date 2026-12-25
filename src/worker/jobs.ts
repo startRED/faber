@@ -8,6 +8,7 @@ import { roomsOf } from '../engine/rooms.ts';
 import { copyRoots } from '../host/storage_choice/saved.ts';
 import { changedFiles, folderFiles } from '../projects/verify/changes.ts';
 import { cleanPart } from '../projects/verify/clean.ts';
+import { programFor } from '../projects/verify/run.ts';
 import { seedCopy } from '../projects/project/seed.ts';
 import { serverNames, serverSetup } from '../projects/mcp_servers.ts';
 import { result } from '../projects/verify/outcome.ts';
@@ -52,6 +53,7 @@ export const JOBS = {
   seedCopy,
   /** A part of what a check printed, without its secrets. */
   cleanPart,
+  programFor,
   /** What changed in a folder, or its sources when git knows nothing of it, with what tells each content. */
   changedFiles,
   folderFiles,

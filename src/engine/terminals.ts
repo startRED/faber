@@ -243,15 +243,18 @@ export const nativeBackend = (s: Services): Backend => async (spec, sink) => {
     pty.output.pause();
     sink.drained = () => void pty.output.resume();
   });
-  void pty.exited.then((code) => {
+  let finishing: Promise<boolean> | undefined;
+  void pty.exited.then(async (code) => {
     sink.exit(code);
+    // The last tree query still needs the job handle after the shell exits.
+    if (finishing) await finishing;
     pty.close();
   }, () => sink.exit(null));
   return {
     write: (data) => void pty.input.write(data),
     resize: (cols, rows) => pty.resize(cols, rows),
     end: () => pty.tree.terminate(),
-    finish: (withinMs) => pty.tree.finish(withinMs),
+    finish: (withinMs) => (finishing = pty.tree.finish(withinMs)),
   };
 };
 
