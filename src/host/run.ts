@@ -1,5 +1,6 @@
 // One running engine: the world it works in, its modules, and the one way a command comes in and an event goes out. What
 // carries those (lines on the standard streams, the desktop's ports) is somebody else's: lines.ts and electron.ts.
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { automatic } from '../core/automations.ts';
@@ -101,9 +102,12 @@ export const startHost = async ({ dataDir, test, version, commit, installedDataD
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
   const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
   // The folder is claimed before anything moves in it, so no second engine opens in the middle of a move.
-  const claimed = await claimData(dataDir, outside.quit).catch((e: unknown) => {
+  const claimed = await claimData(dataDir, outside.quit).catch(async (e: unknown) => {
     held.close();
-    throw e;
+    // Another Faber that is open holds the move's lock too: it is named, rather than a folder that cannot be written.
+    const free = await (outside.storage?.hold ?? storageHold)(join(dataDir, 'storage-move', 'start.lock'), 0).catch(() => null);
+    free?.close();
+    throw free === undefined ? new AnotherFaber() : e;
   });
   // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
