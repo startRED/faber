@@ -502,6 +502,17 @@ test('the PATH gains the folder once and keeps every other entry and its kind', 
   assert.deepEqual([wrote.length, locked], [2, 0], 'and nobody is left waiting');
 });
 
+test('a folder already on the PATH asks for no lock, and one that is not waits for it a bounded time', async (t) => {
+  const held = (lock: UserPath['lock']): UserPath => ({ read: async () => ({ text: 'C:\\x', kind: 'plain' }), change: () => assert.fail('nothing to change'), lock });
+  await registerPath('C:\\X\\', held(() => assert.fail('the lock was asked for')));
+  await assert.rejects(registerPath('C:\\y', held(() => Promise.reject(new Error('no such folder')))), /no such folder/);
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  // Each try takes a while on a busy PC.
+  await assert.rejects(registerPath('C:\\y', held(async () => ((now += 1000), null))), /another Faber/);
+  assert.equal(now, 5000);
+});
+
 test('what another program writes to the PATH meanwhile stays, and a folder it wrote over is added again', async () => {
   /** A PATH that others change just before the changes and just after the writes given. */
   const shared = (others: Record<string, (now: string) => string>) => {

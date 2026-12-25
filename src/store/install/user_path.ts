@@ -31,8 +31,9 @@ export function pathWith({ text, kind }: PathValue, dir: string, env: Env = own)
   return kept === '' ? dir : `${kept};${dir}`;
 }
 
+/** How long another Faber may keep the lock, and how often it is asked for. */
+const LOCK_LIMIT = 5000;
 const LOCK_WAIT = 20;
-const LOCK_TRIES = 250;
 /** A PATH that changes under every one of these looks is not being changed by a person or an installer. */
 const LOOKS = 20;
 
@@ -49,19 +50,27 @@ export async function registerPath(dir: string, path: UserPath): Promise<void> {
   if (!dir.isWellFormed()) throw new Error('the folder name is not valid text');
   // The PATH would take it for two folders, the second one relative to wherever a program runs.
   if (dir.includes(';') || !win32.isAbsolute(dir)) throw new Error('the PATH cannot hold this folder name');
+  /** What to write over, and what; null when the folder is there. */
+  const missing = async (): Promise<{ readonly seen: PathValue | null; readonly next: PathValue } | null> => {
+    const seen = await path.read();
+    const from: PathValue = seen ?? { text: '', kind: 'expand' };
+    const text = pathWith(from, dir);
+    return text === null ? null : { seen, next: { ...from, text } };
+  };
+  // Before the lock: an install whose folder is there already needs nothing from whoever has it.
+  if (!(await missing())) return;
+  const until = performance.now() + LOCK_LIMIT;
   let lock = await path.lock();
-  for (let tries = 1; !lock; tries++) {
-    if (tries === LOCK_TRIES) throw new Error('another Faber is changing the PATH');
+  while (!lock) {
+    if (performance.now() >= until) throw new Error('another Faber is changing the PATH');
     await sleep(LOCK_WAIT);
     lock = await path.lock();
   }
   try {
     for (let looks = 0; looks < LOOKS; looks++) {
-      const seen = await path.read();
-      const from: PathValue = seen ?? { text: '', kind: 'expand' };
-      const text = pathWith(from, dir);
-      if (text === null) return;
-      await path.change(seen, { ...from, text });
+      const change = await missing();
+      if (!change) return;
+      await path.change(change.seen, change.next);
     }
     throw new Error('the PATH keeps changing');
   } finally {
