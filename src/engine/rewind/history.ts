@@ -1,5 +1,6 @@
 // The engine's side of the history's thread, and how a conversation crosses to it.
 import { Worker } from 'node:worker_threads';
+import { asFail } from '../../projects/rewind/budget.ts';
 import type { Names } from '../../projects/rewind/names.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Message } from '../../shared/model.ts';
@@ -65,7 +66,7 @@ export const openHistory: OpenHistory = async ({ data, at, names, lost }) => {
       }
       case 'list': {
         const { id } = message;
-        names(message.asked, message.withinMs).then((listed) => ask({ type: 'names', id, names: listed }), () => ask({ type: 'names', id }));
+        names(message.asked, message.withinMs).then((listed) => ask({ type: 'names', id, names: listed }), (error: unknown) => ask({ type: 'names', id, key: asFail(error).key }));
       }
     }
   });

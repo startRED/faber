@@ -47,9 +47,12 @@ export function resolveLanguage(chosen: string | undefined, system: readonly str
   const bases = system.map((tag) => tag.toLowerCase().split(/[-_]/)[0]);
   return known(chosen) ?? bases.map((base) => known(base === 'pt' ? 'pt-BR' : base)).find((one) => one !== undefined) ?? 'en';
 }
-/** The languages the person asked the system for. contract-request: on Windows the engine's process only sees the format's
- * language; the whole list needs `app.getPreferredSystemLanguages()` of the desktop. */
-export const systemLanguages = (): string[] => {
+let fromDesktop: readonly string[] = [];
+/** What the desktop was told by the system, once at the start: on Windows this process only sees the regional format. */
+export const askedLanguages = (list: readonly string[]): void => void (fromDesktop = [...list]);
+/** The languages the person asked the system for, first choice first. */
+export const systemLanguages = (): readonly string[] => {
+  if (fromDesktop.length > 0) return fromDesktop;
   const asked = ['LC_ALL', 'LC_MESSAGES', 'LANG'].flatMap((name) => process.env[name] || []);
   return process.platform !== 'win32' && asked.length > 0 ? asked : [Intl.DateTimeFormat().resolvedOptions().locale];
 };

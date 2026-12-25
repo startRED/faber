@@ -37,6 +37,8 @@ interface Transfer {
   readonly request: string;
   readonly byHand: boolean;
   retried: boolean;
+  /** It runs on another AI than `pick` now. */
+  moving: boolean;
   readonly check: Asked['check'];
   readonly scope: Asked['scope'];
   readonly confidence: number;
@@ -65,6 +67,9 @@ export interface Recover {
   chosen(turn: OfTurn): boolean;
   /** Its account stopped paying in the middle: a turn that may go on elsewhere does. */
   goOn(turn: TurnRef): boolean;
+  /** A turn that moved did not end well on its new AI: its reply is put back as it was and says so. False when it did not move, or
+   * when its limit ended it with "Keep going" on, which moves it again. */
+  moveBroke(turn: OfTurn, limit: boolean): boolean;
   /** Stop: the last reply neither waits, moves nor may go on any more. True when it had ended for its quota and offered that. */
   stopWaiting(conversation: string): boolean;
   /** Replies whose hour came while the PC slept. */
@@ -133,6 +138,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
       request: requestOf(c, asked),
       byHand: saved?.by_hand ?? chosen({ conversation: id, reply }),
       retried: saved?.retried ?? false,
+      moving: false,
       check: oneOf(CHECKS, saved?.check ?? sized?.check, 'glance'),
       scope: oneOf([...SCOPES, ...BEST_SCOPES], saved?.scope ?? sized?.scope, 'tight'),
       confidence: saved?.confidence ?? confidence(id) ?? 0.95,
@@ -182,6 +188,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
     if (lastOf(id)?.id === reply && !closing) s.turns.fail({ conversation: id, reply }, error);
   };
   const again = async (id: string, t: Transfer, pick: Pick): Promise<void> => {
+    t.moving = false;
     try {
       await start(id, t, pick, continuation(id, t), false);
       t.pick = pick;
@@ -210,6 +217,7 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
   };
   const goTo = async (id: string, t: Transfer, pick: Pick, text: string, carried: 'full' | 'summary' | 'recent', whole: boolean): Promise<void> => {
     const from = lastOf(id)?.vendor;
+    t.moving = true;
     // An account not confirmed yet is not one that bills: it keeps the words about quota.
     const billed = from !== undefined && accounts.billing(from) === 'usageBilled';
     s.conversations.message(id, t.reply, (m) => {
@@ -411,6 +419,13 @@ export const recoveryOf = (s: Services, { accounts, auto, mayRun, mayAsk, confid
       if (chosen(turn) && !keepsGoing(conversation)) return false;
       s.sessions.retire(conversation, true);
       inBackground(conversation, reply, false);
+      return true;
+    },
+    moveBroke({ conversation, reply }, limit) {
+      const t = transfers.get(conversation);
+      if (t?.reply !== reply || !t.moving || (limit && keepsGoing(conversation))) return false;
+      soft(() => s.helpers.stop(conversation), undefined);
+      moveFailed(conversation, t);
       return true;
     },
     stopWaiting(id) {

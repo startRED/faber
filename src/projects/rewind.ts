@@ -14,7 +14,7 @@ import type { RewindCursor, RewindPoint } from '../shared/model.ts';
 import type { RewindSavedConversation } from '../shared/projects.ts';
 import { BASELINE_LIMIT, FILE_LIMIT, PATH_LIMIT, RECOVERY_RESERVE } from './rewind/budget.ts';
 import { LISTING_LIMIT, type Names } from './rewind/names.ts';
-import { CapturePolicy, nestedRepository, silentlyExcluded } from './rewind/policy.ts';
+import { CapturePolicy, folderInPlace, nestedRepository, silentlyExcluded } from './rewind/policy.ts';
 import { type Image, type Point, type Snapshot, bytesOf, coverageOf, emptySnapshot } from './rewind/records.ts';
 import { Restorer } from './rewind/restore.ts';
 import { Reviewer } from './rewind/review.ts';
@@ -177,6 +177,8 @@ export class History extends Reviewer {
         snapshot.excluded.add(path);
         return null;
       } catch (error) {
+        // Leaving the name out would leave out everything below it.
+        if (folderInPlace(reader.path, path)) return null;
         if (silentlyExcluded(reader.path, path)) {
           snapshot.excluded.add(path);
           return null;

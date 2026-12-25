@@ -40,6 +40,8 @@ test("a call of Antigravity goes through Faber's tool server into the engine and
   t.after(async () => engine.ended ?? engine.stop());
   await engine.started();
   await engine.call('setup_check', { vendor: 'antigravity' });
+  const { ok: state } = (await engine.call('state')) as { ok: { antigravityModels?: { id: string }[] } };
+  assert.deepEqual(state.antigravityModels?.map((model) => model.id), ['gemini-4-neon-high'], 'the models of the check are there for the screen');
   const { ok: id, error } = (await engine.call('send', { req: { area: 'project', projectId: 'site', text: 'Hello', images: [], files: [], choice: { vendor: 'gemini' } } })) as { ok: string; error?: unknown };
   assert.equal(error, undefined);
   await engine.idle();

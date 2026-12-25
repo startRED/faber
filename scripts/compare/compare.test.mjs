@@ -4,7 +4,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { alike } from './alike.mjs';
-import { differences, judge, unexplained } from './differ.mjs';
+import { differences, judge, openAsRust, unexplained } from './differ.mjs';
 import { ROOT } from './engine.mjs';
 import { eachLine } from './lines.mjs';
 import { folded, Normal } from './normal.mjs';
@@ -21,6 +21,16 @@ test('ids and times of a run are forgiven, which id is which is not', () => {
   assert.ok(!same({ id: ID[0], replyTo: ID[0] }, { id: ID[0], replyTo: ID[1] }));
   assert.ok(!same({ at: 1700000000000 }, { at: 1700000000001 }), 'a time the case wrote has to stay');
   assert.ok(!same({ at: now }, { at: null }));
+});
+
+test("Faber's own program is one, whether it is Rust's file or Node on its script, and another script is another", () => {
+  const server = (command, ...args) => ({ name: 'faber', command, args });
+  const flag = '--faber-conversation-mcp';
+  const script = path.join(ROOT, 'src/cli/main.ts');
+  const rust = seen(1, { ...server('x', flag, '5000'), command: '<engine>' });
+  assert.deepEqual(seen(2, server(process.execPath, script, flag, '6000')), rust);
+  assert.notDeepEqual(seen(2, server(process.execPath, path.join(ROOT, 'other.ts'), flag, '6000')), rust);
+  assert.notDeepEqual(seen(2, server(process.execPath, script, 'status')), rust);
 });
 
 test('the folder of a run is forgiven however it is written, another folder is not', () => {
@@ -120,6 +130,60 @@ test('a number that moved is forgiven only after a command not written yet', () 
   assert.equal(state(steps(there, '<request 9>'), steps(gone, '<request 8>')), 'equal');
   assert.equal(state(steps(there, '<request 9>'), steps(there, '<request 8>')), 'different');
   assert.equal(state(steps(there, '<request 9>'), steps(gone, '<turn 8>')), 'different');
+});
+
+test('a saved point that Rust alone left open is accepted, and nothing else about it', () => {
+  const point = (sealed, entry, saved = 6) => ({ id: '<id 4>', messageId: '<id 3>', turnId: '<id 5>', coverage: { saved }, sealed, cursor: { entry, turn: null } });
+  const [open, closed] = [point(false, null), point(true, '<cursor 1>')];
+  const found = (a, b) => differences(a, openAsRust(a, b)).map(({ where }) => where);
+  assert.deepEqual(found({ steps: [{ ok: [open] }] }, { steps: [{ ok: [closed] }] }), []);
+  assert.deepEqual(found({ rewind: closed }, { rewind: open }), ['/rewind/sealed', '/rewind/cursor/entry'], 'never one that is open here alone');
+  assert.deepEqual(found({ rewind: open }, { rewind: point(true, '<cursor 1>', 5) }), ['/rewind/coverage/saved']);
+  const record = (info, after, more = '') => `${JSON.stringify({ info, conversation: '<id 1>', before: { files: {} }, after }).slice(0, -1)},"at":<time>,"writers":["turn:<id 5>"${more ? ',"session:<pid>"],"review_shared":false' : ']'},"unknown_author":false}`;
+  const [a, b] = [record(open, null), record(closed, { files: { 'a "}': { bytes: 1 } } }, 'more')];
+  assert.equal(openAsRust(a, b), a);
+  assert.deepEqual(found({ file: a }, { file: b.replace('"conversation":"<id 1>"', '"conversation":"<id 2>"') }), ['/file']);
+  assert.deepEqual(found({ file: b }, { file: a }), ['/file']);
+  const page = (info) => JSON.stringify({ messages: [{ id: 'q', rewind: info }, { id: 'a', rewind: { ...info, id: '<id 9>' } }] }, null, 2);
+  assert.equal(openAsRust(page(open), page(closed)), page(open));
+});
+
+test('a preview that Rust alone fills because the AI waits is accepted, and any other is not', () => {
+  const file = (path, action, conflict = false) => ({ path, action, conflict, unavailable: false });
+  const preview = (files, running = []) => ({
+    files, running, coverage: { saved: 2 }, conflicts: files.filter((one) => one.conflict).length,
+    ...Object.fromEntries([['replace', 'replacements'], ['recreate', 'recreations'], ['remove', 'removals']].map(([action, count]) => [count, files.filter((one) => one.action === action).length])),
+  });
+  const waits = [{ conversationId: '<id 1>', unknown: true, writers: ['process-tree:<pid>'] }];
+  const [rust, ts] = [preview([file('a', 'replace', true), file('b', 'replace', true)], waits), preview([file('a', 'replace'), file('made', 'remove')])];
+  const found = (a, b) => differences(a, openAsRust(a, b)).length;
+  assert.equal(found(rust, ts), 0);
+  assert.equal(found(preview([], waits), preview([])), 0);
+  assert.notEqual(found(ts, rust), 0, 'never the other way round');
+  assert.notEqual(found({ ...rust, running: [{ ...waits[0], writers: ['turn', 'process-tree:<pid>'] }] }, ts), 0, 'something else runs');
+  assert.notEqual(found(rust, { ...ts, coverage: { saved: 1 } }), 0);
+  assert.notEqual(found(rust, { ...ts, removals: 0 }), 0, 'its own count is wrong');
+  assert.notEqual(found(rust, preview([file('a', 'recreate')])), 0);
+  assert.notEqual(found(rust, preview([file('a', 'replace'), file('c', 'replace')])), 0, 'a file Rust did not save');
+  assert.notEqual(found(preview([file('a', 'replace', true), file('gone', 'recreate', true)], waits), preview([file('a', 'replace')])), 0, 'a file that has to come back');
+});
+
+test('the place of the AI in a saved point moves no other id', () => {
+  const [one, two, three] = [1, 2, 3].map((n) => `${n}`.repeat(8) + '-1111-4111-8111-111111111111');
+  const said = (sealed, entry) => {
+    const normal = new Normal('F:/w/world', Date.now());
+    const info = { id: one, sealed, cursor: { entry, turn: null } };
+    return [normal.value({ rewind: info }), normal.text(JSON.stringify({ rewind: info })), normal.value({ id: two })];
+  };
+  assert.deepEqual(said(true, three)[2], said(false, null)[2]);
+  assert.equal(said(true, three)[0].rewind.cursor.entry, '<cursor 1>');
+  assert.match(said(true, three)[1], /"entry":"<cursor 1>"/);
+});
+
+test('a saved point tells whether a CLI had started programs, not how many', () => {
+  const writers = (...names) => new Normal('F:/w/world', Date.now()).text(JSON.stringify({ writers: names }));
+  assert.equal(writers('process-tree:12', 'process-tree:345', 'turn:x'), writers('process-tree:6', 'turn:x'));
+  assert.notEqual(writers('process-tree:12', 'turn:x'), writers('turn:x'));
 });
 
 test('an accepted difference covers its place alone', () => {
