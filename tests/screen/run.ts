@@ -3,7 +3,7 @@
 //
 //   node tests/screen/run.ts [part of a name] [--app <electron main>] [--exe <program>] [--list]
 //
-// `--app` defaults to src/desktop/main.ts when it exists; `--exe` drives a program instead (the Rust test build).
+// `--app` defaults to src/desktop/main.ts once its engine exists; `--exe` drives a program instead (the Rust test build).
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,7 +23,8 @@ if (values.list) {
   console.log(chosen.map((scenario) => scenario.name).join('\n'));
   process.exit(0);
 }
-const main = values.app ?? (existsSync(path.join(root, 'src/desktop/main.ts')) ? 'src/desktop/main.ts' : 'tests/runner/host.ts');
+// The real shell starts the engine from src/host/main.ts; until that exists the stand-in draws the screen.
+const main = values.app ?? (existsSync(path.join(root, 'src/host/main.ts')) ? 'src/desktop/main.ts' : 'tests/runner/host.ts');
 const target: Target = values.exe ? { kind: 'program', file: path.resolve(values.exe) } : { kind: 'electron', main };
 const shots = path.join(root, '.faber/verify/screen/shots');
 let failed = 0;

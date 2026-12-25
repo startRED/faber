@@ -9,6 +9,7 @@
 //
 // `<world>/fake/use.json` names the recording of the next process of each vendor: `{"claude":"claude/chat.jsonl"}`, or
 // `{"claude":{"file":"claude/chat.jsonl","any":true}}` to answer any words with that recording, again and again.
+// With `"hold":true` it answers no turn before the case releases it.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -68,7 +69,7 @@ export class Replay {
     const first = !this.started;
     this.started = true;
     if (first && registersHooks(msg) && !registersHooks(recorded)) {
-      return [{ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: {} } }];
+      return [{ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { capabilities: ['mcp_call_check_permissions_v1'] } } }];
     }
     if (msg.method !== recorded?.method) {
       if (['skills/list', 'thread/name/set'].includes(msg.method)) return [];
@@ -125,16 +126,35 @@ const JOBS = [
 ];
 const jobFor = (instructions) => JOBS.find(([start]) => instructions?.startsWith(start))?.[1];
 
-/** A recorded answer with its words replaced by `text`, without the pieces it streamed in. */
+/** A recorded answer with its words replaced by `text`: said in one piece, and without the quota it told of. */
 function reworded(outputs, text) {
   const say = (item) => (item?.type === 'agentMessage' ? { ...item, text } : item);
-  return outputs.filter((msg) => msg.type !== 'stream_event' && msg.method !== 'item/agentMessage/delta').map((msg) => {
+  let said = false;
+  return outputs.filter((msg) => msg.type !== 'rate_limit_event' && msg.method !== 'item/agentMessage/delta' && !(msg.event?.delta?.type === 'text_delta' && (said || !(said = true)))).map((msg) => {
+    if (msg.event?.delta?.type === 'text_delta') return { ...msg, event: { ...msg.event, delta: { ...msg.event.delta, text } } };
     if (msg.type === 'assistant') return { ...msg, message: { ...msg.message, content: [{ type: 'text', text }] } };
     if (msg.type === 'result') return { ...msg, result: text };
     if (msg.params?.item) return { ...msg, params: { ...msg.params, item: say(msg.params.item) } };
     if (msg.params?.turn?.items) return { ...msg, params: { ...msg.params, turn: { ...msg.params.turn, items: msg.params.turn.items.map(say) } } };
     return msg;
   });
+}
+
+/** What Claude Code answers about its background commands and the server of an MCP app, which no recording holds. */
+const TOOLS = [
+  { name: 'show', annotations: { readOnly: true }, _meta: { ui: { resourceUri: 'ui://maps/view' } } },
+  { name: 'add', annotations: { readOnly: false } },
+  { name: 'inner', annotations: { readOnly: true }, _meta: { ui: { visibility: ['model'] } } },
+];
+const CONTROL = {
+  stop_task: () => ({}),
+  mcp_status: () => ({ mcpServers: [{ name: 'maps', status: 'connected', tools: TOOLS }] }),
+  mcp_read_resource: ({ uri }) => ({ contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: '<p>A map</p>', _meta: { ui: { csp: { connectDomains: ['https://example.com'] } } } }] }),
+  mcp_call: ({ tool, arguments: given }) => ({ content: [{ type: 'text', text: `${tool} ${JSON.stringify(given)}` }] }),
+};
+function claudeControl(msg) {
+  const answer = msg.type === 'control_request' && CONTROL[msg.request?.subtype];
+  return answer ? [{ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: answer(msg.request) } }] : undefined;
 }
 
 /** Codex's account questions and its model list, answered the same in every process. */
@@ -201,7 +221,11 @@ async function main([world, vendor, ...args]) {
   if (is('login', 'status')) return process.stderr.write('Logged in using ChatGPT\n');
 
   const chosen = existsSync(path.join(folder, 'use.json')) ? JSON.parse(readFileSync(path.join(folder, 'use.json'), 'utf8'))[vendor] : undefined;
-  const { file, any } = typeof chosen === 'string' ? { file: chosen, any: false } : chosen ?? {};
+  const { file, any, hold } = typeof chosen === 'string' ? { file: chosen, any: false } : chosen ?? {};
+  const held = async () => {
+    writeFileSync(path.join(folder, 'held'), '');
+    while (!existsSync(path.join(folder, 'release'))) await sleep(20);
+  };
   const chat = vendor === 'gemini' ? undefined : `${vendor}/chat.jsonl`;
   let job = jobFor(args[args.indexOf('--system-prompt') + 1]);
   let entries = file && !job ? load(file) : chat && !file || job ? load(chat) : [];
@@ -219,10 +243,32 @@ async function main([world, vendor, ...args]) {
   const began = Date.now();
   setInterval(() => { if (statSync(path.join(folder, `die-${vendor}`), { throwIfNoEntry: false })?.mtimeMs > began) process.exit(1); }, 40).unref();
 
-  for await (const line of createInterface({ input: process.stdin })) {
-    if (!line.trim()) continue;
+  // The control questions are answered at once, also while a recording is held; the rest waits for its turn.
+  const waiting = [];
+  let wake = () => {};
+  const input = createInterface({ input: process.stdin });
+  input.on('line', (line) => {
+    if (!line.trim()) return;
     const msg = JSON.parse(line);
     note({ in: msg, at: Date.now() });
+    const answer = vendor === 'claude' && claudeControl(msg);
+    if (answer) {
+      answer.forEach(say);
+      if (!busy) note({ rests: true });
+    } else {
+      waiting.push(msg);
+      wake();
+    }
+  });
+  let closed = false;
+  let busy = false;
+  input.on('close', () => { closed = true; wake(); });
+
+  for (;;) {
+    while (!waiting.length && !closed) await new Promise((done) => { wake = done; });
+    if (!waiting.length) break;
+    const msg = waiting.shift();
+    busy = true;
     let out;
     try {
       // The process that only reads the plan's limits.
@@ -240,14 +286,14 @@ async function main([world, vendor, ...args]) {
       return leave(1);
     }
     for (const mismatch of replay.mismatches.splice(0)) note({ mismatch, at: Date.now() });
+    if (hold && !job && isTurn(msg)) await held();
     for (const answer of out) {
-      if ('faber_hold' in answer) {
-        writeFileSync(path.join(folder, 'held'), '');
-        while (!existsSync(path.join(folder, 'release'))) await sleep(20);
-      } else if ('faber_pause' in answer) await sleep(Number(answer.faber_pause) || 0);
+      if ('faber_hold' in answer) await held();
+      else if ('faber_pause' in answer) await sleep(Number(answer.faber_pause) || 0);
       else say(answer);
     }
     // Everything asked so far is answered: the comparator waits for this before it looks.
+    busy = waiting.length > 0;
     note({ rests: true });
   }
 }

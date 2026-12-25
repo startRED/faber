@@ -2,6 +2,7 @@
 import type { AllHandlers } from '../contract/handlers.ts';
 import type { CallAnswerer, ModuleFactory, PortName, Services } from '../contract/ports.ts';
 import type { CallType } from '../contract/driver.ts';
+import { notPorted } from './not_ported.ts';
 import { conversations } from './conversations.ts';
 import { turns } from './turns.ts';
 import { sessions } from './sessions.ts';
@@ -31,7 +32,8 @@ import { storage } from './storage.ts';
 import { terminals } from './terminals.ts';
 import { testing } from './testing.ts';
 
-const PORTS: { readonly [N in PortName]: ModuleFactory<N> } = { conversations, turns, sessions, approvals, waits, routing, helpers, siblings, plans, checks, changes, projects, copies, goals, pulls, tools, browser, local };
+type Ports = { readonly [N in PortName]: ModuleFactory<N> };
+const PORTS: Ports = { conversations, turns, sessions, approvals, waits, routing, helpers, siblings, plans, checks, changes, projects, copies, goals, pulls, tools, browser, local };
 const LEAVES = { app, apps, commits, dictation, library, memory, shell, storage, terminals, testing };
 
 /** What the host gives the engine: `Services` without the engine's own modules. */
@@ -59,16 +61,19 @@ const merged = <T extends object>(what: string, parts: readonly (T | undefined)[
 };
 
 type Part = { handlers?: AllHandlers; calls?: Engine['calls']; tools?: Engine['tools']; start?(): Promise<void>; stop?(): Promise<void> };
-export const buildEngine = (world: World, replaced: { readonly [N in PortName]?: ModuleFactory<N> } = {}): Engine => {
+/** The whole engine. */
+export const buildEngine = (world: World): Engine => buildModules(world, PORTS, Object.values(LEAVES));
+/** Only these modules, for a test: a port that is not given says so (`error.host.notPorted`) when something is asked of it. */
+export const buildModules = (world: Partial<World>, ports: Partial<Ports>, leaves: readonly ((services: Services) => object)[] = []): Engine => {
   const services = { ...world } as Record<string, unknown>;
   const built: Part[] = [];
   for (const name of Object.keys(PORTS) as PortName[]) {
-    const make = (replaced[name] ?? PORTS[name]) as (services: Services) => Part & { port: unknown };
+    const make = (ports[name] ?? (() => ({ port: notPorted(name) }))) as (services: Services) => Part & { port: unknown };
     const module = make(services as unknown as Services);
     services[name] = module.port;
     built.push(module);
   }
-  for (const make of Object.values(LEAVES)) built.push(make(services as unknown as Services) as Part);
+  for (const make of leaves) built.push(make(services as unknown as Services) as Part);
   return {
     services: services as unknown as Services,
     handlers: merged('command', built.map((b) => b.handlers)),

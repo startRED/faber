@@ -1,5 +1,6 @@
 // Plays one case on one engine in a world folder of its own, and answers the transcript that is compared.
 import { execFileSync } from 'node:child_process';
+import http from 'node:http';
 import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -16,6 +17,7 @@ function git(world, cwd, args) {
 function write(world, name, content) {
   const file = path.join(world, name);
   mkdirSync(path.dirname(file), { recursive: true });
+  if (typeof content?.$base64 === 'string') return writeFileSync(file, Buffer.from(content.$base64, 'base64'));
   writeFileSync(file, typeof content === 'string' || Buffer.isBuffer(content) ? content : `${JSON.stringify(content, null, 2)}\n`);
 }
 
@@ -42,6 +44,23 @@ function seed(world, { files = {}, copy = {}, repos = [] }) {
     git(world, path.join(world, repo), ['add', '-A']);
     git(world, path.join(world, repo), ['commit', '-q', '--allow-empty', '-m', 'first']);
   }
+}
+
+/** What a case's `site(origin)` holds, by path, on a loopback address: where both engines download from (`FABER_SETUP_SOURCE`). */
+async function served(site) {
+  if (!site) return undefined;
+  let pages = {};
+  const server = http.createServer((request, answer) => {
+    const page = pages[request.url.split('?')[0]];
+    const body = Buffer.isBuffer(page) || typeof page === 'string' ? Buffer.from(page) : Buffer.from(JSON.stringify(page ?? ''));
+    const from = Number(/^bytes=(\d+)-/.exec(request.headers.range ?? '')?.[1] ?? 0);
+    answer.writeHead(page === undefined ? 404 : from ? 206 : 200, { 'content-length': body.length - from, ...(from ? { 'content-range': `bytes ${from}-${body.length - 1}/${body.length}` } : {}) });
+    answer.end(body.subarray(from));
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  pages = site(origin);
+  return { origin, close: () => { server.closeAllConnections(); server.close(); } };
 }
 
 /** `$name` alone is the saved value itself; inside a longer text it is written there. */
@@ -133,7 +152,8 @@ export async function play(test, kind, world, { keep = false } = {}) {
   const steps = [];
   const problems = [];
   const said = [];
-  let engine = new Engine(kind, world, clis);
+  const site = await served(test.site);
+  let engine = new Engine(kind, world, clis, site?.origin);
   let from = 0;
   const trace = [];
   const stops = [];
@@ -166,7 +186,7 @@ export async function play(test, kind, world, { keep = false } = {}) {
           saved[name] = typeof where === 'function' ? where(answer.ok) : at(answer.ok, where);
           if (saved[name] === undefined) problems.push(`${step.cmd} has no ${where} to save as ${name}: ${JSON.stringify(answer).slice(0, 300)}`);
         }
-        steps.push({ command: step.cmd, ...(step.by ? { by } : {}), ...(step.skip ? { answered: step.skip } : answer) });
+        steps.push({ command: step.cmd, ...(step.by ? { by } : {}), ...(step.skip && 'ok' in answer ? { ok: `<${step.skip}>` } : answer) });
       } else if ('idle' in step) await engine.idle(typeof step.idle === 'number' ? step.idle : quiet);
       else if (step.wait) {
         const heard = await engine.heard(filled(step.wait, saved), step.fromStart ? 0 : from);
@@ -197,7 +217,7 @@ export async function play(test, kind, world, { keep = false } = {}) {
       } else if (step.restart) {
         await end();
         const next = step.engine === 'other' ? (engine.kind === 'rust' ? 'ts' : 'rust') : engine.kind;
-        engine = new Engine(test.alone ? kind : next, world, clis);
+        engine = new Engine(test.alone ? kind : next, world, clis, site?.origin);
         from = 0;
         await engine.started();
         await engine.idle(quiet);
@@ -209,6 +229,7 @@ export async function play(test, kind, world, { keep = false } = {}) {
     problems.push(error.message);
   }
   await end();
+  site?.close();
   const normal = new Normal(world, begun);
   const found = listed(world);
   normal.learn(found.map(([name, bytes]) => [name, bytes.toString('utf8')]));

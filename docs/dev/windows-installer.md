@@ -18,7 +18,9 @@ Faber 2.0's updater runs the new installer over itself, so every place stays the
 
 There are no file associations. 2.0 waits up to 60 seconds for itself to end, then its helper (a copy of 2.0 in the temporary
 folder) runs `/S /UPDATE /D=<folder>` and opens `<folder>\faber.exe` again. Exit code 0 with a changed `faber.exe` is a good
-install. Anything else leaves `update-failed` in the data folder, puts the old `faber.exe` back if it changed, and opens 2.0.
+install. Anything else is noted in `update.log` (2.0 builds after the public 2.0.0 also leave `update-failed`), puts the old
+`faber.exe` back if it changed, and opens 2.0. With an unsent draft in an open box, 2.0 installs only when the person presses
+"Update ready, restart".
 
 The new files are written beside the old ones and renamed into place, `faber.exe` last. A failure puts every old file back.
 Files the installer did not put there are never touched.
