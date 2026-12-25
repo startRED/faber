@@ -8,7 +8,7 @@ import type { Signals } from '../../contract/driver.ts';
 import { AGY_BACKOFF, type Billing, type Purpose, type Snap, type Why, familyOf, familyOut, gate, windowsShowRoom } from '../../core/budget.ts';
 import { claudeEnvBilled } from '../../core/signals.ts';
 import { limitedFamily } from '../../core/failure.ts';
-import { type Account, type Books, type Ledger, learnWeights, newBooks, of, planDetected, planFailed, planMissing, plausible, primary, record, snap as snapOf, span, spendPart, spendSaved, worked } from '../../store/ledger.ts';
+import { type Account, type Books, type Ledger, learnWeights, newBooks, of, planDetected, planFailed, planMissing, plausible, primary, record, settleLatePart, snap as snapOf, span, spendPart, spendSaved, worked } from '../../store/ledger.ts';
 import { recoverUnbounded } from '../../store/project_budget.ts';
 import type { UsagePart, Vendor } from '../../shared/model.ts';
 
@@ -30,6 +30,8 @@ export interface Work {
   readonly startedAt: number;
   readonly costUsd?: number;
   readonly incomplete: boolean;
+  /** The price of a call that was counted when it was stopped: only the money is added. */
+  readonly late?: boolean;
 }
 /** What a test may put in place of the PC's own. */
 export interface AccountParts {
@@ -202,9 +204,13 @@ export const accountsOf = (s: Services, { env = () => Object.entries(process.env
       }
       save(true);
     },
-    spent({ part, vendor, model, startedAt, costUsd, incomplete }) {
+    spent({ part, vendor, model, startedAt, costUsd, incomplete, late }) {
       const [at, start, cost] = [now(), startedAt / 1000, costUsd ?? null];
       const held = account(vendor);
+      if (late) {
+        settleLatePart(held, part, cost, at, offset(s.clock.now()));
+        return save(true);
+      }
       const main = primary(held, at);
       const read = main === null ? undefined : held.saved.readings[main]?.read_at;
       const end = read !== undefined && read >= start && read <= at ? read : at;
