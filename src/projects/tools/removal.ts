@@ -1,9 +1,10 @@
 // Removes a tool and brings it back. A removed copy waits outside the folders sessions read, with a receipt that says how it
 // was, until another removal or the next start of Faber. Bringing it back needs no network and is finished after a cut.
 import { lstat, mkdir, rmdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { missing } from '../../lib/files.ts';
 import type { ToolItem } from '../../shared/projects.ts';
+import { externalRootName } from '../../store/storage.ts';
 import { plainFolder } from '../tool_inventory.ts';
 import { checkShelves, type Depot, enabled, locked, tell } from './depot.ts';
 import { holdsExactly, smallFile } from './kits/files.ts';
@@ -91,7 +92,7 @@ async function driveGone(depot: Depot, id: string): Promise<boolean> {
   } catch {
     return false;
   }
-  return typeof named === 'string' && (await lstat(named).then(() => false, missing));
+  return typeof named === 'string' && basename(named) === 'tools' && externalRootName(dirname(named)) && (await lstat(named).then(() => false, missing));
 }
 /** The person removes a tool whose drive is away, perhaps for good: it leaves the list and frees its place. Nothing on
  * the drive is touched; a mark says so, for the day it returns. */

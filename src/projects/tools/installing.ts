@@ -11,12 +11,12 @@ import { type Installer, InstallRefused, type Refused } from './kits/installer.t
 import { isComputer } from './kits/store.ts';
 import { checkRoot, fileRoots, record, sourceRoot } from './location.ts';
 import { validId } from './names.ts';
-import { discard, move } from './plain.ts';
+import { move } from './plain.ts';
 import { recoverFor, replaceFrom } from './replacement.ts';
 import { stage } from './stage.ts';
 import { folderAt, hasFiles, installed, ledger, pluginOf, present, removedCopy, SHELVES, writeLedger } from './stock.ts';
 import { switches } from './switches.ts';
-import { forgottenOn, setAside } from './fate.ts';
+import { forgottenOn, retire, setAside } from './fate.ts';
 
 /** Why an agent may not install it: Faber holds something of it. */
 export async function held(depot: Depot, item: ToolItem): Promise<Refused | undefined> {
@@ -66,7 +66,7 @@ async function publish(depot: Depot, item: ToolItem, root: string, made: string,
   await writeLedger(depot, { ...saved, [item.id]: item.commit }).catch(async (e: unknown) => {
     // The files go out again: nothing unlisted may be loaded. Files that cannot be taken back keep their drive, where a later
     // install finds them.
-    if (await discard(root, dest).then(() => true, () => false)) await forget();
+    if (await retire(depot, item.id, root, dest).then(() => true, () => false)) await forget();
     throw new Error(`Could not publish the catalog ledger: ${String(e)}`, { cause: e });
   });
   await tell(depot, true);

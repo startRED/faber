@@ -39,7 +39,7 @@ export async function mayDelete(place: Place, id: string, root: string, path: st
   const home = await recordedRoot(place, id);
   if (!listed || home === undefined || !(await usable(place, root))) return false;
   if ((await forgottenOn(place, id, root)) || (!journal && (await inAMove(place, id)))) return false;
-  if (!listed(id)) return true;
+  if (!listed(id)) return !(await taken(forgottenOf(place, id)));
   // Listed: replaced only when the tool stands where its record says, and this is none of the folders it stands in.
   if (!(await usable(place, home)) || !(await stands(home, id))) return false;
   return !(SHELVES.some((shelf) => path === join(home, shelf, id)) || ((await sameStore(home, root)) && SHELVES.some((shelf) => path === join(root, shelf, id))));

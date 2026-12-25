@@ -216,6 +216,19 @@ test('a ledger too large is never written over, and a damaged one is kept aside 
   assert.deepEqual([kept.length, read(root, kept[0]!), [...(await store.installed()).keys()]], [1, 'not a ledger', ['careful']]);
 });
 
+test('a failed first ledger write sets the published install aside', async () => {
+  const data = fresh();
+  const { item, sources } = await skill(data);
+  const store = open(data, { items: [item] });
+  const free = refuseWrites('installed.json');
+  try {
+    await assert.rejects(store.installFrom(item, sources), /Could not publish the catalog ledger/);
+  } finally {
+    free();
+  }
+  assert.equal(read(data, 'tools/forgotten/careful/SKILL.md'), SKILL);
+});
+
 test('an install that cannot write the ledger takes its files out again', async () => {
   const data = fresh();
   const { item, sources } = await skill(data);

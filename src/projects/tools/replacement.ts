@@ -16,7 +16,7 @@ import { fingerprint, receiptBounds } from './replacement/fingerprint.ts';
 import { stage } from './stage.ts';
 import { disabledCopy, folderOf, itemOf, ledger, ownBytes, pluginOf, removedCopy, savedLedger, shelfOf, type Stock, strictText, taken, writeLedger } from './stock.ts';
 import { switches, switchesPath } from './switches.ts';
-import { retire } from './fate.ts';
+import { retire, setAside } from './fate.ts';
 
 const placeOf = (stock: Stock, { disabled_location, item }: ReplacementPlan): Promise<string> => (disabled_location ? disabledCopy(stock, item.id) : folderOf(stock, item));
 /** The item's own switches in the bytes of a switches file, which holds the choices about every item. */
@@ -98,7 +98,12 @@ async function publish(depot: Depot, asked: ReplacementPlan, made: string, stora
     await mkdir(pending.path);
     await depot.fault?.('journal');
     await writeJournal(pending.path, { plan, finished: false, rolled_back: false });
-    await retire(depot, id, storage, journal);
+    if (plan.previous_receipt !== null) {
+      const previous = await readJournal(journal);
+      const old = join(journal, 'old');
+      if ((await taken(old)) && (await fingerprint(old)) !== previous.plan.old_digest) await setAside(storage, journal, id);
+      else await retire(depot, id, storage, journal);
+    }
     await move(pending.path, journal);
   } finally {
     await pending.done();

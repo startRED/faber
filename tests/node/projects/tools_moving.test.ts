@@ -73,6 +73,21 @@ const crash = (f: Fixture, at: MoveStep['at'], before = (): void => {}): Promise
     throw new Error('crash');
   })), /^Error: crash$/);
 
+test('rollback sets a changed destination aside', async () => {
+  const f = fixture();
+  await move(f, during('published', () => put(join(f.to, VOICE, 'notes'), 'mine')));
+  await f.whole('voice', false);
+  assert.equal(read(f.to, 'forgotten/voice/notes'), 'mine');
+});
+
+test('an unreadable shelf stops removal of old copies', async () => {
+  const f = fixture();
+  const shelf = join(f.data, FOLDER, 'old/attempt/runtimes');
+  put(shelf, 'not a directory');
+  await assert.rejects(removeOld(f.data), /cannot be read/);
+  assert.equal(read(shelf), 'not a directory');
+});
+
 test('every tool moves and its original is set aside', async () => {
   const f = fixture();
   const steps: string[] = [];

@@ -80,6 +80,15 @@ test('only the copy the person confirmed is replaced', async () => {
   assert.equal(live(root), SKILL);
 });
 
+test('a changed backup is set aside on the next replacement', async () => {
+  const { root, store, sources } = await moved();
+  await store.replaceFrom(await store.capture('careful'), sources);
+  put(join(root, 'replacements/careful/old/notes'), 'mine');
+  await store.replaceFrom(await store.capture('careful'), sources);
+  assert.equal(read(root, 'forgotten/careful/old/notes'), 'mine');
+  assert.equal(read(root, 'replacements/careful/old/SKILL.md'), NEW);
+});
+
 test('a kept copy that changes after the question stops the replacement', async () => {
   const { root, store, sources } = await moved();
   await store.replaceFrom(await store.capture('careful'), sources);
