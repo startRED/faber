@@ -11,7 +11,7 @@
 {"command":"visual_pieces","ok":[{"block":0,"data":{"items":["Weigh the flour","Wait an hour"],"title":"Before the oven","type":"checklist"},"end":108,"messageId":"p2","start":0,"value":[true,true]},{"block":1,"data":{"items":[{"label":"Rye","text":"Dark."},{"label":"Wheat","text":"Light."}],"title":"Breads","type":"tabs"},"end":243,"messageId":"p2","start":117,"value":1}]}
 ],
 "says":{
-"everywhere":[{"kind":"list"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
 },
 "calls":[
 

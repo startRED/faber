@@ -87,7 +87,7 @@
 {"command":"storage_move","ok":{"last":null,"movable":0,"movableBytes":0,"oldBytes":0,"pending":false}}
 ],
 "says":{
-"everywhere":[{"kind":"list"},{"asks":[{"conversation":"work","id":"<request 1>","label":"organize","state":"pending"}],"kind":"asks"}],
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]},{"asks":[{"conversation":"work","id":"<request 1>","label":"organize","state":"pending"}],"kind":"asks"}],
 "orders":[{"filter":{"extensions":["md"],"name":"Markdown"},"kind":"pick","mode":"save","name":"Why the sky is blue.md"}]
 },
 "calls":[

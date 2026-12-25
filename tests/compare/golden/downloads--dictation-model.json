@@ -6,7 +6,7 @@
 {"command":"dictation_status","ok":{"chosen":null,"cores":"<cores>","device":null,"freeMb":"<freeMb>","kit":{"available":true,"installed":false,"size":170289796,"uv":false},"loaded":null,"models":[{"id":"tiny","installed":false,"recommended":"<recommended>","size":0},{"id":"base","installed":false,"recommended":"<recommended>","size":147882941},{"id":"small","installed":false,"recommended":"<recommended>","size":486212372},{"id":"medium","installed":false,"recommended":"<recommended>","size":1530571735}]}}
 ],
 "says":{
-"everywhere":[{"kind":"list"}]
+"everywhere":[{"kind":"list"},{"kind":"usage","vendors":[]}]
 },
 "calls":[
 
