@@ -20,12 +20,6 @@ export const PROMPT = `if (window.name !== 'faber-prompt') window.prompt = funct
   }
 };`;
 
-/** Electron tells a page that nobody answered yet that it was refused, and the page then never asks. */
-export const NOTICES = `(() => {
-  const own = globalThis.Notification && Object.getOwnPropertyDescriptor(Notification, 'permission');
-  if (own?.get) Object.defineProperty(Notification, 'permission', { ...own, get: () => (own.get.call(Notification) === 'denied' ? 'default' : own.get.call(Notification)) });
-})();`;
-
 /** Takes these messages over from Electron, which shows them as its own, with no site's name. The two events are Electron's
  * inner ones: pane.proof.mjs shows they still come. */
 export function openMessages(contents: WebContents, questions: Questions, words: () => Words): void {

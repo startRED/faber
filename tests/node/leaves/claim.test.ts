@@ -44,3 +44,13 @@ test('with a move pending the claim waits for the engine that is closing, and wi
   await claimData(data, undefined, claim, 2_000);
   assert.equal(tries, 3);
 });
+
+test('another Faber that is open is named, not a folder that cannot be written', only, async (t) => {
+  const { root, data } = folder(t.name);
+  mkdirSync(join(root, 'home'));
+  Object.assign(process.env, { PATH: '', USERPROFILE: join(root, 'home'), APPDATA: join(root, 'home'), HOME: join(root, 'home'), LOCALAPPDATA: join(root, 'home') });
+  const theirs = await claimFolder(data);
+  const start = startHost({ dataDir: data, test: true, version: '0.0.0', commit: 'c', installedDataDir: null }, { claude: { definitions: () => [], shorten: async () => undefined } }, { shell: (async () => false) as never, tell: () => {}, show: () => {}, storage: { hold: async () => undefined } });
+  await assert.rejects(start, { key: 'error.store.otherFaber' });
+  await theirs.close();
+});
