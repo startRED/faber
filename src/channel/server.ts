@@ -47,6 +47,8 @@ export const EVENTS_KEPT = 256;
 const EVENT_CHARS_KEPT = 16 * 1024 * 1024;
 /** How long a client may take for its `hello`, a line may wait for its reader, and answers may still come after the last request. */
 const PATIENCE = 5000;
+/** How long a turn may still take to answer after the token of its AI was revoked. */
+const HUNG = 600_000;
 
 const failureOf = (e: unknown): WireError => {
   if (!(e instanceof Fail)) return { key: 'error.host.badReply' };
@@ -115,10 +117,11 @@ export interface Channel {
   readonly guard: Guard;
   readonly secret: Secret;
   readonly clock: Clock;
+  readonly log: (line: string) => void;
 }
 
 /** Serves one client until it leaves. Its agent depth is at least `atLeast`, whatever its hello says. */
-export const serveConnection = async (stream: Duplex, { backend, guard, secret, clock }: Channel, atLeast = 0): Promise<void> => {
+export const serveConnection = async (stream: Duplex, { backend, guard, secret, clock, log }: Channel, atLeast = 0): Promise<void> => {
   // Closing is ordinary: the end of the reading says so.
   stream.on('error', () => {});
   const gone = new Promise<void>((resolve) => (stream.destroyed ? resolve() : void stream.once('close', () => resolve())));
@@ -190,8 +193,16 @@ export const serveConnection = async (stream: Duplex, { backend, guard, secret, 
       if (held) guard.answered(held, args, answer);
       held = undefined;
     };
-    // A command that never ends keeps no place among the turns once its caller lost its right to ask.
-    if (ticket) session?.revoked.addEventListener('abort', () => void clock.after(PATIENCE, settle), { once: true });
+    // Nothing here can cut it short, and it may still start its turn after its caller lost the right to ask: it keeps its place
+    // until it ends. One that hangs gives it back in the end, or two of them would keep every AI out until Faber restarts.
+    if (ticket) {
+      const free = (): void => {
+        if (!held) return;
+        settle();
+        log(`the channel freed the place of ${cmd}, which has not ended ${HUNG / 60_000} minutes after its AI was gone`);
+      };
+      session?.revoked.addEventListener('abort', () => void clock.after(HUNG, free), { once: true });
+    }
     let line: string;
     try {
       const ok = (await backend.dispatch(caller, cmd, args, session?.revoked)) ?? null;
@@ -261,18 +272,17 @@ const hangUp = (stream: Duplex, clock: Clock): Promise<void> =>
     stream.end(() => stream.destroy());
   });
 
-export interface ServeOptions {
-  readonly backend: Backend;
-  readonly secret: Secret;
-  readonly clock: Clock;
-}
+export type ServeOptions = Omit<Channel, 'guard'>;
 /** Serves the channel of the Faber whose data is in `data`. It rejects when another Faber serves it, whose secret stays. */
-export const serveChannel = async (data: string, { backend, secret, clock }: ServeOptions): Promise<{ close(): void }> => {
+export const serveChannel = async (data: string, { backend, secret, clock, log }: ServeOptions): Promise<{ close(): void }> => {
   const guard = turnGuard();
-  const channel: Channel = { backend, guard, secret, clock };
+  const channel: Channel = { backend, guard, secret, clock, log };
   const open = new Set<Duplex>();
   let refused = 0;
+  let closed = false;
   const server = await listenUserPipe(pipeOf(data), ({ socket, inOwnTree }) => {
+    // One that Windows let in before the pipe closed, and that is only heard of now.
+    if (closed) return void socket.on('error', () => {}).destroy();
     if (open.size >= MAX_CONNECTIONS) {
       socket.on('error', () => {});
       // Past as many again, not even the reason is said: a flood of clients keeps nothing here.
@@ -287,6 +297,7 @@ export const serveChannel = async (data: string, { backend, secret, clock }: Ser
   });
   const stopWatching = backend.watchRunning(guard.running);
   const close = (): void => {
+    closed = true;
     server.close();
     stopWatching();
     for (const socket of open) socket.destroy();

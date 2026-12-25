@@ -64,6 +64,11 @@ export type PaneCalls = {
   paneLoadCapture: { args: { url: string; blockedHosts: string[] }; answer: void };
   /** One DevTools Protocol command on the view's page. */
   paneCall: { args: { view: PaneView; method: string; params: unknown }; answer: unknown };
+  /**
+   * One action in the conversation's own view of the app itself, and how the view looks after it (`picture`: a JPEG in base64).
+   * That view is none of `PaneView`: the first action opens it, and it closes by itself. Fails in the words the agent reads.
+   */
+  paneAppControl: { args: { conversation: string; input: Record<string, unknown> }; answer: { title: string; text: string; picture: string | null } };
   /** Clears every cookie, storage and cache of the view's profile. */
   paneClear: { args: { view: PaneView }; answer: void };
   paneCookies: { args: { view: PaneView; cookies: PaneCookie[] }; answer: void };
