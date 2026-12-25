@@ -568,7 +568,7 @@ export const turns: ModuleFactory<'turns'> = (s) => {
       case 'cursor': {
         const cursor = { entry: event.entry ?? null, turn: event.turn ?? null };
         const session = s.conversations.get(conversation)?.sessions[live?.vendor ?? 'claude'];
-        if (session !== undefined) change(turn, (m) => void (m.nativePoint = { session, cursor }));
+        if (session !== undefined) change(turn, (m) => void (m.nativePoint = { session, cursor: { entry: cursor.entry ?? null, turn: cursor.turn ?? null } }));
         return;
       }
       case 'cacheWarm':

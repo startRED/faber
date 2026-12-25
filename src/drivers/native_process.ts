@@ -1,6 +1,7 @@
 // A real child process as the drivers see one. The child and its tree come from `src/native`, which starts the unmodified CLI
 // inside its own job and never through a shell.
 import type { Readable, Writable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { NativeChild } from '../native/types.ts';
 import { type DriverProcess, LineSplitter, WriteError } from './process.ts';
 
@@ -8,6 +9,8 @@ import { type DriverProcess, LineSplitter, WriteError } from './process.ts';
 export type Child = Pick<NativeChild, 'stdin' | 'stdout' | 'stderr' | 'exited' | 'kill' | 'close' | 'tree'>;
 
 const STDERR_KEPT = 2_000;
+/** How long an ended process has to say its code. */
+const CODE_MS = 1_000;
 
 /** What writes the CLI's input. A stream that was already closed took nothing; any other failure may have cut a line. */
 const writer =
@@ -85,8 +88,13 @@ export const driverProcess = (child: Child): DriverProcess => {
       child.kill();
       child.stdin.destroy();
       gone = await child.tree.finish();
-      if (gone) child.close();
-      return gone;
+      if (!gone) return false;
+      // Closing the handle before the code arrived would lose why the CLI ended.
+      const waited = new AbortController();
+      await Promise.race([code, delay(CODE_MS, undefined, { signal: waited.signal }).catch(() => {})]);
+      waited.abort();
+      child.close();
+      return true;
     },
     ended: async () => ({ code: await code, stderr }),
     descendants: () => (gone ? [] : child.tree.descendants()),

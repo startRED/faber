@@ -77,7 +77,11 @@ function reallyMissing(full: string): boolean {
   const list = parts(full);
   const names = list.filter((part) => part.kind === 'name').map((part) => part.text);
   if (names.some((name, i) => badStream(name, i === names.length - 1))) return false;
-  const seen = (count: number, name: string[] = []): string => literally(`${list[0]?.text ?? ''}\\${[...names.slice(0, count), ...name].join('\\')}`);
+  const seen = (count: number, name: string[] = []): string => {
+    const below = [...names.slice(0, count), ...name];
+    const root = `${list[0]?.text ?? ''}\\`;
+    return below.length ? literally(root + below.join('\\')) : (drive(root) ?? root);
+  };
   const at = names.findIndex(impossible);
   // An impossible name is only noticed once the folder before it is found.
   if (at >= 0) return !statSync(seen(at), { throwIfNoEntry: false })?.isDirectory();
@@ -91,19 +95,64 @@ function reallyMissing(full: string): boolean {
   return !link && (LACKED.includes(type.toUpperCase()) || (stream === '' && type.toUpperCase() === '$BITMAP'));
 }
 
+/** `X:\`, which Node opens by no other name: of `\\?\X:\` it drops the last `\`, and what is left is the drive itself. */
+const drive = (verbatim: string): string | null => /^\\\\\?\\([a-z]:\\)\\*$/i.exec(verbatim)?.[1] ?? null;
+/** `\\.\X:\...` and `//?/X:/...`: folded as any path is, though `..` may even take the drive away. Other devices stay as they are. */
+function device(path: string): string | Trouble {
+  const names: string[] = [];
+  const segments = path.slice(4).split(/[\\/]/);
+  let open = segments.at(-1) === '';
+  segments.forEach((segment, i) => {
+    if (segment === '' || segment === '.') return;
+    if (segment === '..') names.pop();
+    else names.push(i < segments.length - 1 && segment.endsWith('.') && !segment.endsWith('..') ? segment.slice(0, -1) : segment);
+  });
+  if (!open && names.length) {
+    names.push(bare(names.pop() ?? ''));
+    if (names.at(-1) === '') open = names.pop() === '';
+  }
+  if (!names.length) return 'failed';
+  if (path[2] === '.' && names.length === 1 && /^nul[.: ]*$/i.test(names[0] ?? '')) return '\\\\.\\NUL';
+  if (/^[a-z]:$/i.test(names[0] ?? '')) return `\\\\?\\${names.join('\\')}${open ? '\\' : ''}`;
+  return /^[a-z]:$/i.test(segments[0] ?? '') ? 'missing' : path;
+}
+/** What Windows says of a `\\?\` path with `/`, `.` or `..` in it: they are names there, and Node would fold them. */
+function unfolded(verbatim: string): Trouble | null {
+  const names = verbatim.slice(4).split('\\');
+  const at = names.findIndex((name, i) => name === '.' || name === '..' || name.includes('/') || (name === '' && i > 1 && names.slice(i).some(Boolean)));
+  if (at < 0) return null;
+  if (at === 0 || (names[at] === '.' && at < names.length - 1)) return 'missing';
+  const before = `\\\\?\\${names.slice(0, at).join('\\')}\\`;
+  return isDirectory(drive(before) ?? before) ? 'failed' : 'missing';
+}
+const isDirectory = (full: string): boolean => {
+  try {
+    return statSync(full).isDirectory();
+  } catch {
+    return false;
+  }
+};
 /** The path as Windows opens it, or why it opens nothing. */
 function opened(path: string): Asked<string> {
   if (path === '') return no('missing');
   if (path.includes('\0')) return no('failed');
-  const full = fullPath(path);
+  const written = WINDOWS && !isVerbatim(path) && /^[\\/]{2}[?.][\\/]/.test(path) ? device(path) : fullPath(path);
+  if (written === 'missing' || written === 'failed') return no(written);
+  const odd = WINDOWS && isVerbatim(written) ? unfolded(written) : null;
+  if (odd) return no(odd);
+  const full = drive(written) ?? written;
   // Windows opens the null device but has no path for it; and a longer path than this exists nowhere.
   return full === '\\\\.\\NUL' || full.length > MAX_PATH ? no('failed') : { ok: true, value: full };
 }
 function trouble(full: string, error: unknown): { ok: false; why: Trouble } {
   const code = (error as NodeJS.ErrnoException).code;
   // A share or a host that does not answer is "not found" in Rust, and has no name in Node.
-  const share = WINDOWS && code === 'UNKNOWN' && /^\\\\(?![?.]\\(?!UNC\\))/i.test(full);
-  return no((code === 'ENOENT' && reallyMissing(full)) || share ? 'missing' : 'failed');
+  const share = WINDOWS && code === 'UNKNOWN' && /^\\\\(?![?.]\\(?!UNC\\))/i.test(full.replaceAll('/', '\\'));
+  try {
+    return no((code === 'ENOENT' && reallyMissing(full)) || share ? 'missing' : 'failed');
+  } catch {
+    return no('failed');
+  }
 }
 function ask<T>(path: string, call: (full: string) => T): Asked<T> {
   const full = opened(path);

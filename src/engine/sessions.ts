@@ -43,6 +43,8 @@ const read = (c: Read): Conversation => c as Conversation;
 
 export const sessions: ModuleFactory<'sessions'> = (s) => {
   const open = new Map<string, Held>();
+  /** The two halves of how full a context is, as each was last reported. */
+  const reported = new Map<string, { readonly used?: number; readonly window?: number }>();
   const starts = keyedMutex();
   let lastSid = 0;
   let closing = false;
@@ -107,12 +109,24 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (base) s.conversations.edit(conversation, 'sessions', (c) => void (c.costBase = { ...c.costBase, [held.vendor]: base }));
     return { ...rest, ...(cost === null ? {} : { costTotalUsd: cost }) };
   };
+  /** How full the context is, once both halves are known: a CLI may report either alone. */
   const heardContext = (conversation: string, event: Extract<EngineEvent, { type: 'context' }>): void => {
-    const before = s.conversations.get(conversation)?.context;
-    const context = { ...before, ...(event.used === undefined ? {} : { used: event.used }), ...(event.window === undefined ? {} : { window: event.window }) };
-    if (context.used === undefined || isDeepStrictEqual(before, context)) return;
-    s.conversations.edit(conversation, 'sessions', (c) => void (c.context = context as NonNullable<Conversation['context']>));
-    s.tell({ type: 'context', conversationId: conversation, context: context as NonNullable<Conversation['context']> });
+    const before = reported.get(conversation);
+    const [used, window] = [event.used ?? before?.used, event.window ?? before?.window];
+    reported.set(conversation, { ...(used !== undefined && { used }), ...(window !== undefined && { window }) });
+    if (used === undefined || window === undefined) return;
+    if (isDeepStrictEqual(s.conversations.get(conversation)?.context, { used, window })) return;
+    s.conversations.edit(conversation, 'sessions', (c) => void (c.context = { used, window }));
+    s.tell({ type: 'context', conversationId: conversation, context: { used, window } });
+  };
+  /** The size before a compaction is no longer true: the meter goes blank until the CLI says the new one. */
+  const compacted = (conversation: string, vendor: Vendor, after: number | undefined): void => {
+    if (after !== undefined) return heardContext(conversation, { type: 'context', used: after });
+    if (vendor === 'codex' || !s.conversations.get(conversation)?.context) return;
+    const { window } = reported.get(conversation) ?? {};
+    reported.set(conversation, window === undefined ? {} : { window });
+    s.conversations.edit(conversation, 'sessions', (c) => void delete c.context);
+    s.tell({ type: 'context', conversationId: conversation, context: null });
   };
   /** True when the event was about the session and not about its turn. */
   const own = (conversation: string, held: Held, event: EngineEvent): boolean => {
@@ -128,6 +142,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
         return true;
       case 'context':
         heardContext(conversation, event);
+        return true;
+      case 'compacted':
+        compacted(conversation, vendor, event.after);
         return true;
       case 'commands':
         s.conversations.edit(conversation, 'sessions', (c) => void (c.commands = { ...c.commands, [vendor]: event.commands.map((command) => ({ ...command })) }));
@@ -268,7 +285,10 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   };
 
   s.news.on('work', ({ conversation }) => rest(conversation));
-  s.news.on('gone', ({ conversation }) => retire(conversation, true));
+  s.news.on('gone', ({ conversation }) => {
+    retire(conversation, true);
+    reported.delete(conversation);
+  });
   s.news.on('clis', ({ vendors }) => {
     for (const vendor of vendors) probed.delete(vendor);
     for (const [id, held] of open) {

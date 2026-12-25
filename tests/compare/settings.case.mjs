@@ -61,8 +61,8 @@ export default [
     name: 'preferences-kept',
     steps: [
       { cmd: 'global_memory_list' },
-      ...['format', 'style', 'workflow', 'tools', 'language', 'taste', 'nonsense'].map((category) => ({ cmd: 'global_memory_add', args: { category, text: `Prefer short ${category} answers.` }, either: true })),
-      { cmd: 'global_memory_add', args: { category: 'language', text: '' }, bad: true }, { cmd: 'global_memory_list' },
+      ...['language', 'taste', 'stack', 'lesson', 'nonsense'].map((category) => ({ cmd: 'global_memory_add', args: { category, text: `Prefer short ${category} answers.` }, either: true })),
+      { cmd: 'global_memory_add', args: { category: 'language', text: '' }, bad: true }, { cmd: 'global_memory_list', save: { kept: 'items.1.id' } }, { cmd: 'global_memory_remove', args: { id: '$kept' } },
       { cmd: 'global_memory_remove', args: { id: 'nope' }, either: true }, { cmd: 'global_memory_promote', args: { id: 'nope' }, either: true }, { cmd: 'global_memory_dismiss', args: { id: 'nope' }, either: true },
       { restart: true, engine: 'other' }, { cmd: 'global_memory_list' },
     ],

@@ -9,7 +9,7 @@ import { childEnv, claudeRulePath, deniesDataWrite, editsOwnCopy, checkedInput, 
 import type { Driver, Session, SessionOpen, Vendor } from '../contract.ts';
 import type { PermissionChecks } from './approvals.ts';
 import type { ServerParts } from './faber_server.ts';
-import { flagsFromHelp, modeForClaude, supportsFork } from './launch.ts';
+import { autocompactTokens, flagsFromHelp, modeForClaude, supportsFork } from './launch.ts';
 import { type ClaudeOptions, type Spawner, startClaude, startClaudeFork } from './session.ts';
 import type { ClaudeWords, PermissionPaths } from './world.ts';
 
@@ -77,13 +77,27 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
       ...(identity && { identity }),
     };
   };
+  /**
+   * The size a conversation is counted against: the point where this CLI was told to compact, since it never grows beyond
+   * it, or the room a model on this PC was given.
+   */
+  const counted = ({ launch, sink }: SessionOpen): SessionOpen['sink'] => {
+    let model = launch.model;
+    return (event) => {
+      if (event.type === 'started') model ??= event.model;
+      if (event.type !== 'context') return sink(event);
+      const point = (flags.autocompact && vendor === 'claude' && model !== undefined ? autocompactTokens(model) : undefined) ?? launch.tuning.local?.context;
+      sink(point === undefined ? event : { ...event, window: Math.min(point, event.window ?? point) });
+    };
+  };
   return {
     vendor,
     open(start): Session {
       // The rules of a separate copy need its checks at every call, which the copies module still has to bring.
       if (start.copy) throw new Fail('error.host.notPorted', 'a session in a separate copy');
       const options = optionsOf(start);
-      return start.fork ? startClaudeFork(options, { point: start.fork, supported: forks, valid: (point) => valid(point, vendor) }, start.sink) : startClaude(options, start.sink);
+      const sink = counted(start);
+      return start.fork ? startClaudeFork(options, { point: start.fork, supported: forks, valid: (point) => valid(point, vendor) }, sink) : startClaude(options, sink);
     },
     canFork: () => forks,
     runs: (mode) => modeForClaude(mode, { ...flags, autoMode: flags.autoMode && vendor !== 'local' }),
