@@ -5,7 +5,7 @@ import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
-import type { WithCommands, WithFirst } from '../../../src/engine/sessions.ts';
+import type { WithCommands, WithFirst, WithGoal, WithReplaced } from '../../../src/engine/sessions.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
 
@@ -40,10 +40,12 @@ const withSession = async (ceiled = false) => {
       if (command.kind !== 'contextUsage') done.push(`${command.kind}${of}`);
     });
   }, close: async () => {} };
+  const checks: { tools: Record<string, { version: string }> } = { tools: {} };
+  const toolChecks = { now: () => checks, change: async (change: (now: typeof checks) => typeof checks) => Object.assign(checks, change(checks)) };
   const record = { id: 'x', area: 'chat', title: '', messages: [{ id: 'r', role: 'assistant', text: '', at: 0, status: 'done' }], sessions: {} };
   const port = (made: object) => (() => ({ port: made })) as never;
   const { services, handlers } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] } } } as never,
+    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
     {
       sessions,
       routing: port({ codexModels: () => [] }),
@@ -58,7 +60,7 @@ const withSession = async (ceiled = false) => {
     },
   );
   await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
-  return { done, pass, say: (event: EngineEvent) => sink(event), sinks, services, handlers };
+  return { done, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
 };
 
 test('an idle process closes after two minutes', async () => {
@@ -134,7 +136,40 @@ test('a process another replaced still stops its command and says its end, and o
   assert.deepEqual([listed(at), at.services.sessions.background('x')], [[], null]);
   at.sinks[0]?.(STARTED);
   assert.deepEqual(listed(at), [], 'a process that is gone starts nothing');
+  at.sinks[0]?.({ type: 'startReport', seen: { vendor: 'claude', version: '2.1.400' } });
+  assert.equal(at.checks.tools.claude?.version, '2.1.400', 'what a CLI said it loaded is about the CLI, whichever process said it');
   assert.ok(at.services.sessions.live('x'));
+});
+
+const another = (at: Awaited<ReturnType<typeof withSession>>) => {
+  at.services.sessions.retire('x', false);
+  return at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
+};
+test('Stop reaches every process another replaced, until each is known to be gone', async () => {
+  const at = await withSession();
+  await another(at);
+  await another(at);
+  const stop = (): void => (at.services.sessions as unknown as WithReplaced).stopReplaced('x');
+  at.done.length = 0;
+  (at.services.sessions as unknown as WithReplaced).stopReplaced('other');
+  stop();
+  assert.deepEqual(at.done, ['interrupt', 'interrupt 2'], 'the open one is the turn\'s to stop');
+  at.done.length = 0;
+  at.sinks[0]?.({ type: 'writerExit', confirmed: false });
+  at.sinks[1]?.({ type: 'writerExit', confirmed: true });
+  stop();
+  assert.deepEqual(at.done, ['interrupt'], 'an exit nobody saw proves nothing');
+});
+
+test('removing a conversation closes what its replaced processes still run; one that only went back to its file keeps them', async () => {
+  const at = await withSession();
+  await another(at);
+  at.done.length = 0;
+  at.services.news.say('gone', { conversation: 'x', removed: false });
+  assert.deepEqual(at.done, ['close 2']);
+  at.done.length = 0;
+  at.services.news.say('gone', { conversation: 'x', removed: true });
+  assert.deepEqual(at.done, ['close', 'close 2']);
 });
 
 /** One start in a project, with the answers its rules give. What was opened and what was let go stay visible. */
@@ -203,6 +238,32 @@ test('hooks turned off or on take a new process: the one that runs keeps what it
 test('a Codex thread that planned is told to leave Plan once its plan was approved', async () => {
   const leaves = async (rules: object): Promise<boolean | undefined> => (await starting('codex', rules)).opened[0]?.leavePlan;
   assert.deepEqual([await leaves({ codexPlan: true }), await leaves({ codexPlan: true, mode: () => 'plan' }), await leaves({})], [true, false, false]);
+});
+
+test('a goal of a Codex thread that the person stopped does not go on by itself, until nothing of it is left or Keep going is on', async () => {
+  const { starts, start, say, record, services } = await starting('codex', { record: { sessions: { codex: 'thread' } } });
+  const goals = (): unknown[] => starts.map((s) => s.nativeGoal);
+  const { holdGoal, rearmGoal } = services.sessions as unknown as WithGoal;
+  holdGoal('x');
+  assert.deepEqual(record.codexGoalIntent, { thread: 'thread', hold: true });
+  await start();
+  assert.deepEqual(goals(), [undefined, 'checkStopped'], 'the open session could go on with it');
+  say({ type: 'nativeGoalHoldCleared', sessionId: 'another', afterRearm: false });
+  say({ type: 'nativeGoalHoldCleared', sessionId: 'thread', afterRearm: true });
+  assert.ok(record.codexGoalIntent, 'the CLI let another goal go, or an older one');
+  say({ type: 'nativeGoalHoldCleared', sessionId: 'thread', afterRearm: false });
+  assert.equal(record.codexGoalIntent, undefined);
+  await start();
+  assert.equal(starts.length, 2, 'and the session goes on');
+  holdGoal('x');
+  rearmGoal('x');
+  await start();
+  assert.equal(starts.length, 2, 'it was never held there');
+  holdGoal('x');
+  await start();
+  rearmGoal('x');
+  await start();
+  assert.deepEqual(goals().slice(2), ['checkStopped', 'rearm']);
 });
 
 test('a stricter level chosen while a session starts is the one it opens at', async () => {

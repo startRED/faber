@@ -1571,6 +1571,7 @@ export const fr: Messages = {
   'error.rewind.message': 'Ce message n’est plus disponible.',
   'error.rewind.path': 'Ce fichier ne peut pas être restauré en toute sécurité.',
   'error.rewind.recovery': 'La restauration a été interrompue. Terminez-la avant de continuer.',
+  'error.rewind.recoveryFolder': 'Faber ne peut pas terminer cette restauration : le dossier {detail} a été déplacé ou remplacé. Remettez-le à sa place, puis réessayez.',
   'error.rewind.running': 'Du travail est encore en cours. Arrêtez-le avant de revenir en arrière.',
   'error.rewind.space': 'L’espace libre sur le disque est insuffisant pour les copies de fichiers.',
   'error.rewind.stopUnconfirmed': 'Faber ne peut pas encore confirmer que ce travail est terminé. Patientez, puis vérifiez à nouveau.',

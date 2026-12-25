@@ -1736,6 +1736,7 @@ export const en = {
   'error.rewind.message': 'This message is no longer available.',
   'error.rewind.path': 'This file cannot be restored safely.',
   'error.rewind.recovery': 'Restore was interrupted. Finish it before continuing.',
+  'error.rewind.recoveryFolder': 'Faber cannot finish this restore: the folder {detail} was moved or replaced. Put it back, then try again.',
   'error.rewind.running': 'Work is still running. Stop it before going back.',
   'error.rewind.space': 'There is not enough free disk space to save file copies.',
   'error.rewind.stopUnconfirmed': 'Faber has not confirmed that this work stopped. Wait and check again.',

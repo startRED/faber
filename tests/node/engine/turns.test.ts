@@ -148,8 +148,7 @@ test('an approved plan goes ahead of the messages that wait, and out after a Sto
   await desk.s.turns.sendByItself(id, 'Go ahead with the plan.', { why: 'wake.approvedPlan' });
   assert.deepEqual(desk.s.conversations.get(id)?.queued?.map((q) => q.text), ['Go ahead with the plan.', 'Later']);
   desk.says(id, { type: 'done', ok: false, reason: '', inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false } as never);
-  await settled();
-  assert.ok(sent(desk).at(-1)?.startsWith('Go ahead with the plan.'));
+  await until(() => sent(desk).at(-1)?.startsWith('Go ahead with the plan.'));
   assert.deepEqual(desk.s.conversations.get(id)?.queued?.map((q) => q.text), ['Later']);
 });
 
@@ -201,8 +200,7 @@ test('an approved plan is the next turn, before a message told to wait for the e
   await desk.call('time_queued', { id, turnId: desk.s.conversations.get(id)?.queued?.[0]?.id ?? '', after: true });
   await desk.s.turns.sendByItself(id, 'Go ahead with the plan.', { why: 'wake.approvedPlan' });
   ends(desk, id);
-  await settled();
-  assert.ok(sent(desk).at(-1)?.startsWith('Go ahead with the plan.'));
+  await until(() => sent(desk).at(-1)?.startsWith('Go ahead with the plan.'));
 });
 
 const PICK = { vendor: 'claude', model: 'claude-opus-5-6', effort: 'medium', reason: 'reason.chosen', pace: null } as const;
@@ -389,8 +387,7 @@ test('files go with their message, at once or from the queue, and one that canno
   await desk.s.turns.send(asks('And this', { conversationId: id, files: [PAPER] }));
   assert.deepEqual(desk.disk.get(id)?.queued?.map((q) => q.attachments), [['paper-1.txt']]);
   ends(desk, id);
-  await settled();
-  assert.ok(sent(desk).at(-1)?.includes('- attachments/paper-1.txt'));
+  await until(() => sent(desk).at(-1)?.includes('- attachments/paper-1.txt'));
 
   for (let n = 0; n < 20; n += 1) await desk.s.turns.send(asks(`${n}`, { conversationId: id })).catch(() => {});
   assert.equal(await keyOf(desk.s.turns.send(asks('Too many', { conversationId: id, files: [PAPER] }))), 'error.queueFull');
@@ -601,6 +598,21 @@ test('the end of a turn removes the temporary files of a chat\'s own folder, bef
   ends(desk, id);
   await new Promise((done) => setTimeout(done, 150));
   assert.ok(existsSync(own));
+});
+
+test('the files a chat reply made are shown with it, without what the person attached or the next turn made', async (t) => {
+  const desk = await deskOf(t);
+  const { id, turn } = await desk.working();
+  const folder = desk.live.get(id)?.folder ?? assert.fail();
+  await mkdir(join(folder, 'attachments'), { recursive: true });
+  await mkdir(join(folder, 'out'));
+  await writeFile(join(folder, 'attachments/mine.txt'), 'x');
+  await writeFile(join(folder, 'out/chart.png'), 'png');
+  const files = (reply: string) => desk.s.conversations.get(id)?.messages.find((m) => m.id === reply)?.files;
+  ends(desk, id);
+  await desk.s.turns.send(asks('And now?', { conversationId: id }));
+  await until(() => sent(desk).at(-1)?.includes('And now?'));
+  assert.deepEqual(files(turn.reply), [{ path: 'out/chart.png', size: 3 }], 'known before the next turn can make its own');
 });
 
 test('a message to a conversation that is gone starts a new one with its text, and one that cannot be read is refused', async (t) => {
