@@ -25,6 +25,7 @@ class FakeWindow extends EventEmitter {
   }
   loadURL = async () => {};
   isMinimized = () => false;
+  hookWindowMessage(): void {}
   show(): void {}
   focus(): void {}
 }
