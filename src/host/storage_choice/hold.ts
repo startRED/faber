@@ -4,16 +4,16 @@
 import { lockFile } from '../../native/index.ts';
 
 /** Undefined when another process did not let go within `withinMs`. */
-export type Hold = (file: string, withinMs: number) => Promise<{ close(): void } | undefined>;
+export type Hold = (file: string, withinMs: number, stop?: AbortSignal) => Promise<{ close(): void } | undefined>;
 
 export type Lock = (file: string) => Promise<{ close(): void } | null>;
 const RETRY = 100;
 
-export const holdWith = (lock: Lock): Hold => async (file, withinMs) => {
+export const holdWith = (lock: Lock): Hold => async (file, withinMs, stop) => {
   for (const until = performance.now() + withinMs; ; ) {
     const held = await lock(file);
     if (held) return held;
-    if (performance.now() >= until) return undefined;
+    if (performance.now() >= until || stop?.aborted) return undefined;
     await new Promise((next) => setTimeout(next, RETRY));
   }
 };

@@ -67,6 +67,8 @@ export interface Outside {
   /** The same event whole, for whoever listens beside the screen. */
   readonly overheard?: (event: AppEvent) => void;
   readonly show: Services['show'];
+  /** Aborted when Faber is closing while it still starts: a storage move stops at its next step. */
+  readonly quit?: AbortSignal;
   /** Shows a storage move and takes its lock in a test; the desktop's own is used when absent. */
   readonly storage?: { readonly shell?: MoveShell; readonly hold?: Hold };
 }
@@ -91,7 +93,7 @@ export const startHost = async ({ dataDir, test, version, installedDataDir }: Ho
   // Before anything opens the data: a move a crash cut is put right, then the one the person asked for runs. A failure
   // leaves the data where it is and Faber opens. The lock is kept while the engine lives.
   const desktop: MoveShell | undefined = underDesktop() ? { storageMove: (progress) => outside.show('faber:event', { type: 'storageMove', progress }) } : undefined;
-  const moving = await atStart(dataDir, choice, outside.storage?.shell ?? desktop, outside.storage?.hold ?? storageHold)
+  const moving = await atStart(dataDir, choice, outside.storage?.shell ?? desktop, outside.storage?.hold ?? storageHold, undefined, outside.quit)
     .catch((e: unknown) => {
       log(`the storage move was left for the next start: ${e instanceof Fail ? e.key : e instanceof Error ? e.message : 'unknown'}`);
       return undefined;

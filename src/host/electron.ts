@@ -39,7 +39,9 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
   const heard = screens(({ command, args }) =>
     engine().then(({ dispatch }) => dispatch({ kind: 'screen' }, command, args)).then((ok) => ({ ok: ok ?? null }), (e: unknown) => ({ err: failureOf(e) })),
   );
+  const quit = new AbortController();
   const shutDown = async (): Promise<void> => {
+    quit.abort();
     // One that never opened has nothing to save.
     await (await host?.catch(() => undefined))?.stop();
     setImmediate(() => process.exit(0));
@@ -64,6 +66,7 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
   const begin = (start: EngineStart): void => {
     host = startHost({ dataDir: start.dataDir, test: start.test, version: start.version, installedDataDir: start.installedDataDir }, parts, {
       shell,
+      quit: quit.signal,
       tell: heard.tell,
       overheard: heard.overheard,
       show: (event, payload) => heard.show({ event, payload } as ScreenMessage),
