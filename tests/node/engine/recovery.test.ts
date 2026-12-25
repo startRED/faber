@@ -25,6 +25,14 @@ const full = (d: RoutingDesk, vendor: 'claude' | 'codex', resetsAt: number): voi
   d.port.signals(vendor, { reach: { out: resetsAt } });
 };
 
+test('a yes or a move for a conversation that is gone is stale, and nothing starts', async () => {
+  const d = await two();
+  const asked = { id: 'gone', turnId: 'none' };
+  await assert.rejects(async () => d.module.handlers.approve_credits?.({ ...asked, vendor: 'claude' }, PERSON), stale);
+  await assert.rejects(async () => d.module.handlers.move_turn?.(asked, PERSON), stale);
+  assert.equal(d.dispatched.length, 0);
+});
+
 test('an AI out of quota hands Auto\'s turn to another with room, with what it had already done', async () => {
   const d = await two();
   d.sent('c', 'fix it', { area: 'chat' });
