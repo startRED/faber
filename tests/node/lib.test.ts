@@ -176,6 +176,48 @@ test('marks that come together save once, and a mark during a save makes one mor
   assert.equal(saves.pending('c'), false);
 });
 
+test('however long a key is marked while its saves are slow, who asks waits for the running save and one more', async () => {
+  for (const fails of [false, true]) {
+    const clock = testClock();
+    let written = 0;
+    let now = 0;
+    let end = (): void => {};
+    let begun = 0;
+    const running = { now: 0, most: 0 };
+    const saves = coalesced(clock, 100, async () => {
+      const taken = now;
+      begun += 1;
+      running.most = Math.max(running.most, (running.now += 1));
+      await new Promise<void>((go) => (end = go));
+      running.now -= 1;
+      if (fails) throw new Fail('error.store.write');
+      written = taken;
+    }, () => {});
+    // A reply that writes on: thirty waits run out while the first save is still at the disk.
+    for (let n = 0; n < 30; n += 1) {
+      now += 1;
+      saves.mark('c');
+      clock.tick(100);
+      await new Promise(setImmediate);
+    }
+    now += 1;
+    saves.mark('c');
+    let answered = false;
+    const mine = now;
+    const asked = saves.flush('c').catch(() => {}).then(() => (answered = true));
+    for (const save of [1, 2]) {
+      assert.deepEqual([begun, answered], [save, false]);
+      end();
+      await new Promise(setImmediate);
+      await new Promise(setImmediate);
+    }
+    assert.deepEqual([answered, begun, running.most], [true, 2, 1]);
+    if (!fails) assert.equal(written, mine);
+    assert.equal(saves.pending('c'), fails, 'a save that failed is still due');
+    await asked;
+  }
+});
+
 test('a mark that may wait never holds back one that may not, nor is held by it', async () => {
   const clock = testClock();
   let saved = 0;

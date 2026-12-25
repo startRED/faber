@@ -130,25 +130,36 @@ exec node scripts/base.mjs pre-push "$@"
 /** Whether the hook file should be written: it is missing, or it is an older copy of Faber's. */
 export const shouldWrite = (existing) => existing === null || (existing !== HOOK && existing.split('\n')[1] === MARK);
 
+const root = resolve(import.meta.dirname, '..');
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true, maxBuffer: 16 << 20 });
+
+/** CI checks the commit itself and needs no hook; a folder that is not a clone has nowhere to put one. */
+function install() {
+  if (process.env.CI) return;
+  attempt(() => {
+    const hook = resolve(root, git('rev-parse', '--git-path', 'hooks').trim(), 'pre-push');
+    if (!shouldWrite(attempt(() => readFileSync(hook, 'utf8')))) return;
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, HOOK);
+    chmodSync(hook, 0o755);
+  });
+}
+
 function main() {
-  const root = resolve(import.meta.dirname, '..');
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true, maxBuffer: 16 << 20 });
   const changed = changedPaths(git('-c', 'core.quotepath=false', 'status', '--porcelain', '-uall'));
   const found = check(root, git('worktree', 'list', '--porcelain'), changed);
   for (const problem of found) console.log(`FAIL  lane    ${problem}`);
   if (found.length) return 1;
-  // CI checks the commit itself and needs neither.
+  install();
   if (!process.env.CI) {
-    const hook = resolve(root, git('rev-parse', '--git-path', 'hooks').trim(), 'pre-push');
-    if (shouldWrite(attempt(() => readFileSync(hook, 'utf8')))) {
-      mkdirSync(dirname(hook), { recursive: true });
-      writeFileSync(hook, HOOK);
-      chmodSync(hook, 0o755);
-    }
     spawnSync(process.execPath, [join(root, 'scripts', 'base.mjs')], { cwd: root, stdio: 'inherit', windowsHide: true });
   }
   console.log('Lane claims hold.');
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) process.exitCode = main();
+if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
+  // `npm ci` runs `lanes.mjs hook` (package.json, prepare): the hook only, no claims.
+  if (process.argv[2] === 'hook') install();
+  else process.exitCode = main();
+}

@@ -33,8 +33,6 @@ export interface ProjectNeeds {
 }
 /** contract-request: these belong in the port. Until then a caller narrows `services.projects` to this. */
 export interface ProjectsPlus extends Projects {
-  /** For the command `open_folders` of the module shell. */
-  openFolders(paths: readonly string[]): Promise<Project[]>;
   /** Every project's folder is looked at again: at the start and whenever the window comes to the front. */
   refreshFolders(): Promise<void>;
   /** The build folders of new copies, for the module copies. Cut when the engine stops. */
@@ -47,6 +45,18 @@ const NONE: ProjectNeeds = { stopApps: async () => {}, endTerminals: () => {} };
 const checkId = (id: string): string => {
   if (!validId(id)) throw new Fail('error.journal.badId');
   return id;
+};
+/** Opens each folder that can be opened, the first of the list ending up the most recent. Fails only when none can. */
+export const openFolders = async (projects: Pick<Projects, 'openFolder'>, paths: readonly string[]): Promise<Project[]> => {
+  const opened: Project[] = [];
+  let failure: unknown = new Fail('error.environment.folders');
+  for (const path of paths.toReversed()) {
+    await projects.openFolder(path).then((project) => opened.unshift(project), (e: unknown) => {
+      failure = e;
+    });
+  }
+  if (opened.length === 0) throw failure;
+  return opened;
 };
 /** Automation keeps private definitions in the project's record; dedicated commands authorize them apart. */
 const hideAutomation = (project: Project): Project => {
@@ -127,18 +137,6 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
     return { ...project, ...now };
   };
 
-  /** Opens each folder that can be opened, the first of the list ending up the most recent. Fails only when none can. */
-  const openFolders = async (paths: readonly string[]): Promise<Project[]> => {
-    const opened: Project[] = [];
-    let failure: unknown = new Fail('error.environment.folders');
-    for (const path of paths.toReversed()) {
-      await port.openFolder(path).then((project) => opened.unshift(project), (e: unknown) => {
-        failure = e;
-      });
-    }
-    if (opened.length === 0) throw failure;
-    return opened;
-  };
   /** The folder of the dialog; null when it was closed. */
   const picked = async (): Promise<string | null> => {
     try {
@@ -157,7 +155,6 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
       if (!choice) throw new Fail('error.storage.unreachable');
       return choice.configuration();
     },
-    openFolders,
     refreshFolders: states.refresh,
     get(id) {
       const project = s.store.projects.now().find((p) => p.id === id);
@@ -224,7 +221,7 @@ export const projectsWith = (more: (services: Services) => Partial<ProjectNeeds>
       async start_environment({ id }) {
         const saved = environment(s.store.recents.now(), id);
         if (!saved) throw new Fail('error.environment.gone');
-        return openFolders(saved.folders);
+        return openFolders(port, saved.folders);
       },
       answer_pictures: ({ id }) => answerPictures(s, id),
       project_rooms: ({ id }) => projectRooms(s, id),

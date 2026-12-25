@@ -142,6 +142,17 @@ test('a ready update waits while the window is visible', windows, async (t) => {
   assert.deepEqual(w.did, []);
 });
 
+test("the person's own restart installs over the open window, and Faber comes back with it", windows, async (t) => {
+  const w = world(t);
+  w.visible = true;
+  starting(t, w.did);
+  const updater = createUpdater(w.host);
+  assert.equal((await updater.checkNow()).phase, 'ready');
+  await updater.restartNow();
+  assert.deepEqual([w.did.length, ...w.did.slice(0, 3), w.did[4]], [5, 'reserve', 'resume', 'shut down', 'exit']);
+  assert.match(w.did[3]!, /Faber-setup\.exe .*\/AFTER=window /);
+});
+
 test('nothing installs without a downloaded update', windows, async (t) => {
   const w = world(t);
   w.offered = null;
@@ -219,12 +230,18 @@ test('a manifest that never answers is given up on at its deadline, with nothing
   const deadline = new AbortController();
   const given: number[] = [];
   t.mock.method(AbortSignal, 'timeout', (ms: number) => (given.push(ms), deadline.signal));
+  let began = (): void => {};
+  const asked = new Promise<void>((done) => (began = done));
   w.host.fetch = (url, { signal }) => new Promise((_, reject) => {
     w.asked.push(url);
-    signal.addEventListener('abort', () => reject(new Error('timed out')));
+    const over = (): void => reject(new Error('timed out'));
+    if (signal.aborted) return over();
+    signal.addEventListener('abort', over);
+    began();
   });
   const check = createUpdater(w.host).checkNow();
-  for (let i = 0; i < 100 && w.asked.length === 0; i++) await new Promise((next) => setImmediate(next));
+  // A check that ends before it asks is said by the look below, not by a wait without an end.
+  await Promise.race([asked, check.catch(() => {})]);
   deadline.abort();
   await assert.rejects(check, /error\.update\.checkFailed/);
   assert.deepEqual([given, w.asked.length, downloads()], [[START_CHECK], 1, []]);

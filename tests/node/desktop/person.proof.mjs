@@ -1,21 +1,24 @@
 // Faber as a person has it: its own folders, one instance, its messages on the screen. That is no run for anybody's computer,
-// so it only goes on a hosted machine that has no Faber: `node tests/node/desktop/person.proof.mjs`.
+// so it only goes on a hosted machine that has no Faber: `node tests/node/desktop/person.proof.mjs`. FABER_PROOF_PROGRAM is a
+// packed Faber to try instead of this checkout, built to hear the test variables (an installed one ignores them).
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { parkedPagesDraw } from './parked.mjs';
 import { endSession, freePort, page, root } from './window.proof.mjs';
 
 const data = path.join(process.env.APPDATA ?? '', 'Faber');
 if (process.env.GITHUB_ACTIONS !== 'true' || existsSync(data)) throw new Error('only on a hosted machine with no Faber');
 const { SystemRoot, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, TMP } = process.env;
-const program = path.join(root, 'node_modules/electron/dist/electron.exe');
+const packed = process.env.FABER_PROOF_PROGRAM;
+const program = packed ?? path.join(root, 'node_modules/electron/dist/electron.exe');
 const port = await freePort();
 const stub = path.join(root, 'tests/node/desktop/stub-engine.ts');
 
 function start(env = {}) {
-  const child = spawn(program, [root], { stdio: 'inherit', env: {
+  const child = spawn(program, packed ? [] : [root], { stdio: 'inherit', env: {
     SystemRoot, windir: SystemRoot, SystemDrive: 'C:', ComSpec: `${SystemRoot}\\System32\\cmd.exe`, APPDATA, LOCALAPPDATA, USERPROFILE, TEMP, TMP, PATH: `${SystemRoot}\\System32;${SystemRoot}`,
     FABER_CDP_PORT: String(port), FABER_TEST_DIST: path.join(root, 'tests/node/desktop/fixture-screen'), ...env,
   } });
@@ -24,7 +27,7 @@ function start(env = {}) {
   return { child, port, ended, running: () => code === undefined, output: () => '' };
 }
 /** The programs of Faber that are no part of another one. */
-const mains = () => execFileSync('powershell', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='electron.exe'\" | ? { $_.CommandLine -notmatch '--type=' } | % { $_.ProcessId }"], { encoding: 'utf8' })
+const mains = () => execFileSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='${path.basename(program)}'" | ? { $_.CommandLine -notmatch '--type=' } | % { $_.ProcessId }`], { encoding: 'utf8' })
   .split(/\s+/).filter(Boolean).map(Number);
 const until = async (what, look, ms = 60_000) => {
   for (const over = performance.now() + ms; !(await look()); await wait(100)) if (performance.now() > over) throw new Error(`never happened: ${what}`);
@@ -41,6 +44,13 @@ try {
   // The engine breaks with words not sent, and the person opens Faber by its icon instead of the message's button.
   const first = start({ FABER_ENGINE_ENTRY: stub });
   const screen = await joined(first);
+  // With the window open and the switches a person's Faber has.
+  await parkedPagesDraw(async (command, args = {}) => {
+    const { ok, err } = await screen.run(`ask(${JSON.stringify(command)}, ${JSON.stringify(args)})`);
+    if (err !== undefined) throw new Error(typeof err === 'string' ? err : JSON.stringify(err));
+    return ok;
+  }, 'faber-live');
+  console.log('pages out of sight draw themselves: ok');
   await screen.run('localStorage.setItem("typed", "just now")');
   void screen.run('ask("crash")').catch(() => {});
   await until('Faber told of the engine', () => /engine engine 7/.test(log()));

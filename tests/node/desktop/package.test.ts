@@ -1,10 +1,10 @@
 // The package holds every file the app opens (scripts/package-files.mjs): a missing one would only show on a person's PC.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, CLI, fileList, packedFor, stageApp } from '../../../scripts/dist.mjs';
+import { APP, CLI, fileList, joinApp, packedFor, stageApp } from '../../../scripts/dist.mjs';
 import { needsOf, readsOf } from '../../../scripts/package-files.mjs';
 
 const folder = mkdtempSync(path.join(tmpdir(), 'faber-package-'));
@@ -79,4 +79,36 @@ test('a folder whose files are chosen at run time is needed whole, as the reposi
   assert.deepEqual(missing, ['words/pt.json (src/a.js)']);
   put(lacking, { 'src/a.js': "import { join } from 'node:path'; read(join(import.meta.dirname, '..', name));" });
   assert.throws(() => needsOf(['src/a.js'], { staged: lacking, source }), /name the folder/);
+});
+
+test('a start reads a few scripts, not one for each module of the engine', async () => {
+  const joined = path.join(folder, 'joined');
+  cpSync(staged, joined, { recursive: true });
+  const { files } = await joinApp(joined);
+  const text = (file: string) => readFileSync(path.join(joined, file), 'utf8');
+  /** What is loaded before the first line of `file` runs, and what it goes on to load at once. */
+  const loadedBy = (file: string, seen = new Set<string>()): Set<string> => {
+    if (seen.has(file)) return seen;
+    seen.add(file);
+    for (const name of readsOf(file, text(file)).imports.filter((name) => name.startsWith('.'))) {
+      const to = path.posix.join(path.posix.dirname(file), name);
+      if (!to.includes('/locales/')) loadedBy(to, seen);
+    }
+    return seen;
+  };
+  const before = packedFor(['src/host/main.js'], staged).filter((file) => file.endsWith('.js')).length;
+  assert.ok(before > 500, `the engine alone is ${before} scripts`);
+  for (const entry of APP) assert.ok(loadedBy(entry).size <= 40, `${entry} loads ${loadedBy(entry).size} scripts`);
+
+  // Every place a thread or another process starts from is still there, beside what it opens.
+  for (const file of ['src/worker/entry.js', 'src/engine/rewind/thread.js', CLI, 'src/desktop/preload.cjs']) assert.ok(existsSync(path.join(joined, file)), file);
+  assert.deepEqual(packedFor([CLI], joined), packedFor([CLI], staged), 'the command line is as it was');
+  assert.equal(text('src/host/pane/act.js'), readFileSync(path.join(staged, 'src/host/pane/act.js'), 'utf8'), 'what a page is given is no module');
+  const main = text('src/host/main.js');
+  assert.ok(!/^import .*joined/m.test(main), 'the rules of the memory come before the rest of the engine');
+  // A joined file says the places of the modules inside it from where it is itself.
+  const places = files.flatMap((file) => [...text(file).matchAll(/import\.meta\.dirname, "([^"]+)"|new URL\("([^"]+)", import\.meta\.url\)\.href/g)]
+    .map(([, dir, address]) => path.posix.join(path.posix.dirname(file), dir ?? path.posix.dirname(address!))));
+  assert.ok(places.length > 10);
+  for (const place of places) assert.ok(existsSync(path.join(staged, place)), place);
 });
