@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { allowedFolder, openChoice } from '../../../src/host/storage_choice.ts';
-import { atStart, cancelMove, FOLDER, lastOutcome, type Mover, moveStatus, removeOld, requestMove } from '../../../src/host/storage_choice/storage_move.ts';
+import { atStart, cancelMove, FOLDER, type Hold, lastOutcome, type Mover, moveStatus, removeOld, requestMove } from '../../../src/host/storage_choice/storage_move.ts';
 import { localFolder } from '../../../src/host/folder.ts';
 import type { StorageMoveProgress } from '../../../src/shared/host.ts';
 
@@ -70,19 +70,19 @@ test('a damaged choice falls back, is never written over, and a test run has non
 });
 
 const fakeMover = (moved: string[], over: Partial<Mover> = {}): Mover => ({
-  plan: async () => [{ bytes: 5 }],
-  recover: async () => null,
+  plan: async () => [{ id: 'notes', folder: 'plugin/skills/notes', bytes: 5 }],
+  recover: async () => undefined,
   run: async (_, root, step) => {
-    step({ kind: 'item', number: 1, total: 1, bytes: 5 });
-    step({ kind: 'copied', bytes: 5 });
+    await step({ at: 'item', id: 'notes', number: 1, total: 1, bytes: 5 });
+    await step({ at: 'copied', bytes: 5 });
     moved.push(root);
     return { moved: ['notes'], bytes: 5, left: [], stopped: null };
   },
   oldBytes: async () => 0,
   removeOld: async () => {},
-  hold: async () => ({ close: () => {} }),
   ...over,
 });
+const held: Hold = async () => ({ close: () => {} });
 
 test('a move runs at a start, once, only for the folder still chosen and outside every project', async () => {
   const { root, data, chosen } = profile();
@@ -92,37 +92,35 @@ test('a move runs at a start, once, only for the folder still chosen and outside
   const shown: StorageMoveProgress[] = [];
   const shell = { storageMove: (p: StorageMoveProgress) => void shown.push(p) };
   const request = join(data, FOLDER, 'request.json');
-  await requestMove(data, choice, fakeMover(moved));
-  assert.equal((await moveStatus(data, choice, fakeMover(moved))).pending, true);
-  await atStart(data, choice, undefined, fakeMover(moved));
+  await requestMove(data, choice, true, fakeMover(moved));
+  assert.equal((await moveStatus(data, choice, true, fakeMover(moved))).pending, true);
+  await atStart(data, choice, undefined, held, fakeMover(moved));
   assert.ok(existsSync(request), 'a shell that cannot show it leaves the request');
   writeFileSync(join(data, 'projects.json'), JSON.stringify([{ path: dirname(target) }]));
-  await atStart(data, choice, shell, fakeMover(moved));
+  await atStart(data, choice, shell, held, fakeMover(moved));
   assert.deepEqual([moved, (await lastOutcome(data))?.stopped, existsSync(request)], [[], 'error.storage.moveTarget', false]);
   writeFileSync(join(data, 'projects.json'), '{');
-  await requestMove(data, choice, fakeMover(moved));
-  await atStart(data, choice, shell, fakeMover(moved));
+  await requestMove(data, choice, true, fakeMover(moved));
+  await atStart(data, choice, shell, held, fakeMover(moved));
   assert.deepEqual(moved, [], 'an unreadable list of projects refuses rather than guesses');
   writeFileSync(join(data, 'projects.json'), JSON.stringify([{ path: join(root, 'elsewhere') }]));
-  await requestMove(data, choice, fakeMover(moved));
-  await atStart(data, choice, shell, fakeMover(moved));
+  await requestMove(data, choice, true, fakeMover(moved));
+  await atStart(data, choice, shell, held, fakeMover(moved));
   assert.deepEqual([moved, (await lastOutcome(data))?.moved, shown[0]?.total, shown.at(-1)?.done], [[target], ['notes'], 1, true]);
-  await requestMove(data, choice, fakeMover(moved));
-  await atStart(data, choice, shell, fakeMover(moved, { recover: async () => Promise.reject(new Error('cut')) }));
+  await requestMove(data, choice, true, fakeMover(moved));
+  await atStart(data, choice, shell, held, fakeMover(moved, { recover: async () => Promise.reject(new Error('cut')) }));
+  assert.equal(await atStart(data, choice, shell, async () => undefined, fakeMover(moved)), undefined, 'without the lock nothing is touched');
   assert.deepEqual([moved.length, (await lastOutcome(data))?.stopped], [1, 'error.storage.moveInterrupted']);
 });
 
-test('without a mover nothing is offered, and nothing to move is refused', async () => {
+test('a shell that shows no move offers none, and nothing to move is refused', async () => {
   const { data, chosen } = profile();
   const choice = await openChoice(data, false);
-  await assert.rejects(requestMove(data, choice, undefined), { key: 'error.storage.move' });
-  await assert.rejects(requestMove(data, choice, fakeMover([])), { key: 'error.storage.moveTarget' });
+  await assert.rejects(requestMove(data, choice, false), { key: 'error.storage.move' });
+  await assert.rejects(requestMove(data, choice, true), { key: 'error.storage.moveTarget' });
   await choice.save(chosen);
-  await assert.rejects(requestMove(data, choice, fakeMover([], { plan: async () => [] })), { key: 'error.storage.moveNothing' });
+  await assert.rejects(requestMove(data, choice, true), { key: 'error.storage.moveNothing' });
   await cancelMove(data);
-  assert.deepEqual(await moveStatus(data, choice, undefined), { movable: 0, movableBytes: 0, pending: false, oldBytes: 0, last: null });
-  await removeOld(data, undefined);
-  mkdirSync(join(data, FOLDER, 'old'), { recursive: true });
-  assert.equal((await moveStatus(data, choice, undefined)).oldBytes, null);
-  await assert.rejects(removeOld(data, undefined), { key: 'error.storage.moveRemove' });
+  assert.deepEqual(await moveStatus(data, choice, false), { movable: 0, movableBytes: 0, pending: false, oldBytes: 0, last: null });
+  await removeOld(data);
 });

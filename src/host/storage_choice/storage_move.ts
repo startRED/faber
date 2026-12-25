@@ -1,10 +1,11 @@
 // Settings > General > Storage, "Move tools here". The screen saves a request; the move itself runs at the next start, before
 // the engine exists, so nothing that uses a tool runs while it moves. The result stays for Storage to show, and the originals
 // stay until the person removes them.
-import { lstat, mkdir, readdir, readFile, rm } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { realDisk, replaceFile } from '../../lib/files.ts';
 import { realPath } from '../../projects/project/lease.ts';
+import { type OnStep, oldBytes, plan, type PlannedMove, recover, removeOld as removeOriginals, run } from '../../projects/tools/moving.ts';
 import { storageMoveOutcome } from '../../shared/codec/projects.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
 import { Fail } from '../../shared/failure.ts';
@@ -22,27 +23,30 @@ const PROJECTS_LIMIT = 16 * 1024 * 1024;
 /** The chosen folder is not the one asked for, or no longer passes the checks a choice must pass. */
 const TARGET = 'error.storage.moveTarget';
 const INTERRUPTED = 'error.storage.moveInterrupted';
+const LOCK = 'start.lock';
 const WAIT_MS = 120_000;
 
-/** What the mover says as it works. */
-export type Step = { kind: 'item'; number: number; total: number; bytes: number } | { kind: 'copied'; bytes: number } | { kind: 'other' };
-
-/** contract-request: src/projects/tools/moving.ts (lane installs) gives this; until then nothing is moved or recovered. */
 export interface Mover {
-  plan(data: string, target: string): Promise<readonly { bytes: number }[]>;
-  /** Puts right a move a crash cut; null when there was none. Throws when it cannot. */
-  recover(data: string): Promise<StorageMoveOutcome | null>;
-  run(data: string, target: string, step: (step: Step) => void): Promise<StorageMoveOutcome>;
-  oldBytes(data: string): Promise<number | null>;
+  plan(data: string, target: string): Promise<readonly PlannedMove[]>;
+  /** Puts right a move a crash cut; undefined when there was none. Throws when it cannot. */
+  recover(data: string): Promise<StorageMoveOutcome | undefined>;
+  run(data: string, target: string, step: OnStep): Promise<StorageMoveOutcome>;
+  oldBytes(data: string): Promise<number | undefined>;
   removeOld(data: string): Promise<void>;
-  /** Held by each engine for its whole life, so no start moves while another Faber still runs on the folder. Undefined when
-   * another one did not let go within `withinMs`. */
-  hold(data: string, withinMs: number): Promise<{ close(): void } | undefined>;
 }
+/** The first engine's own steps (src/projects/tools/moving.ts). */
+export const realMover: Mover = { plan, recover, run, oldBytes, removeOld: removeOriginals };
+
+/** Held by each engine for its whole life, so no start moves while another Faber still runs on the folder. Undefined when
+ * another one did not let go within `withinMs`. */
+export type Hold = (lockFile: string, withinMs: number) => Promise<{ close(): void } | undefined>;
+
 /** What shows a move as it happens. */
 export interface MoveShell {
   storageMove(progress: StorageMoveProgress): void;
 }
+/** Only a shell that shows the move while Faber starts moves tools: the desktop, which runs the engine as its utility process. */
+export const underDesktop = (): boolean => (process as { parentPort?: unknown }).parentPort !== undefined;
 
 const folder = (data: string): string => join(data, FOLDER);
 const exists = (path: string): Promise<boolean> => lstat(path).then(() => true, () => false);
@@ -113,17 +117,17 @@ async function runMove(data: string, root: string, shell: MoveShell, mover: Move
   let outcome: StorageMoveOutcome;
   try {
     outcome = await mover.run(data, root, (step) => {
-      if (step.kind === 'item') {
+      if (step.at === 'item') {
         progress = { number: step.number, total: step.total, copied: 0, bytes: step.bytes, done: false };
         return say();
       }
-      if (step.kind === 'copied') progress.copied = step.bytes;
+      if (step.at === 'copied') progress.copied = step.bytes;
       // Copying and reading back alike keep the line coming, so a screen that starts listening late still shows it.
       if (performance.now() - shown >= 250) say();
     });
   } catch {
     // An error the move could not undo by itself: the same recovery as after a crash, now or at the next start.
-    outcome = (await mover.recover(data).catch(() => null)) ?? stopped(INTERRUPTED);
+    outcome = (await mover.recover(data).catch(() => undefined)) ?? stopped(INTERRUPTED);
   }
   shell.storageMove({ ...progress, done: true });
   return outcome;
@@ -131,7 +135,7 @@ async function runMove(data: string, root: string, shell: MoveShell, mover: Move
 
 async function startMove(data: string, choice: Choice, shell: MoveShell | undefined, mover: Mover): Promise<void> {
   const request = join(folder(data), REQUEST);
-  let cut: StorageMoveOutcome | null;
+  let cut: StorageMoveOutcome | undefined;
   try {
     cut = await mover.recover(data);
   } catch {
@@ -163,10 +167,12 @@ async function startMove(data: string, choice: Choice, shell: MoveShell | undefi
 }
 
 /** Before the engine opens. Answers the lock the host keeps for its life; with none, nothing was recovered or moved. */
-export async function atStart(data: string, choice: Choice, shell: MoveShell | undefined, mover: Mover): Promise<{ close(): void } | undefined> {
+export async function atStart(data: string, choice: Choice, shell: MoveShell | undefined, hold: Hold, mover: Mover = realMover): Promise<{ close(): void } | undefined> {
+  await realPath(folder(data));
+  await mkdir(folder(data), { recursive: true });
   const pending = (await Promise.all(PENDING.map((name) => exists(join(folder(data), name))))).some(Boolean);
   // Nothing to recover or move: no reason to make the start wait for another Faber.
-  const held = await mover.hold(data, pending ? WAIT_MS : 0).catch(() => undefined);
+  const held = await hold(join(folder(data), LOCK), pending ? WAIT_MS : 0).catch(() => undefined);
   if (held) await startMove(data, choice, shell, mover);
   return held;
 }
@@ -176,29 +182,22 @@ const targetNow = (data: string, choice: Choice): string | undefined => {
   return status.custom && !status.locked && status.folder !== data ? status.folder : undefined;
 };
 
-/** Originals a move of the first engine left, which only a mover can measure or remove. */
-const keptOriginals = async (data: string): Promise<boolean> =>
-  readdir(folder(data)).then(
-    (names) => names.some((name) => name === 'old' || name.startsWith('.removing-')),
-    (e: unknown) => (e as { code?: string }).code !== 'ENOENT',
-  );
-
-/** `mover` undefined: nothing can be moved, so nothing is offered. */
-export async function moveStatus(data: string, choice: Choice, mover: Mover | undefined): Promise<StorageMove> {
-  const target = targetNow(data, choice);
-  const planned = mover && target !== undefined ? await mover.plan(data, target).catch(() => []) : [];
+/** `moves`: whether this shell moves tools; without it nothing is offered. */
+export async function moveStatus(data: string, choice: Choice, moves: boolean, mover: Mover = realMover): Promise<StorageMove> {
+  const target = moves ? targetNow(data, choice) : undefined;
+  const planned = target !== undefined ? await mover.plan(data, target).catch(() => []) : [];
   return {
     movable: planned.length,
     movableBytes: planned.reduce((sum, item) => sum + item.bytes, 0),
     pending: await exists(join(folder(data), REQUEST)),
-    oldBytes: mover ? await mover.oldBytes(data).catch(() => null) : (await keptOriginals(data)) ? null : 0,
+    oldBytes: (await mover.oldBytes(data).catch(() => undefined)) ?? null,
     last: await lastOutcome(data),
   };
 }
 
 /** Saves the person's request. The caller restarts Faber when that cuts nothing. */
-export async function requestMove(data: string, choice: Choice, mover: Mover | undefined): Promise<void> {
-  if (!mover) throw new Fail('error.storage.move');
+export async function requestMove(data: string, choice: Choice, moves: boolean, mover: Mover = realMover): Promise<void> {
+  if (!moves) throw new Fail('error.storage.move');
   const target = targetNow(data, choice);
   if (target === undefined) throw new Fail(TARGET);
   const planned = await mover.plan(data, target).catch(() => {
@@ -223,9 +222,8 @@ export const cancelMove = (data: string): Promise<void> =>
   });
 
 /** "Remove old copies": deletes the originals moves kept. No tool resolves to them. */
-export async function removeOld(data: string, mover: Mover | undefined): Promise<void> {
-  if (!mover && (await keptOriginals(data))) throw new Fail('error.storage.moveRemove');
-  await mover?.removeOld(data).catch(() => {
+export async function removeOld(data: string, mover: Mover = realMover): Promise<void> {
+  await mover.removeOld(data).catch(() => {
     throw new Fail('error.storage.moveRemove');
   });
   await remove(join(folder(data), RESULT)).catch(() => {});
