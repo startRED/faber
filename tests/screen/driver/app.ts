@@ -3,7 +3,7 @@
 // Which app it drives is the run's choice: an Electron main file (`src/desktop/main.ts`) or a program (the Rust test build, the
 // reference while both exist).
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -115,13 +115,16 @@ export class Ctx {
     return lines.map((line) => JSON.parse(line) as { args?: string[] }).filter((row): row is { args: string[] } => Array.isArray(row.args));
   }
 
-  /** What a failure prints beside its message: the app's last words and what the fake CLI did not expect. */
+  /** What a failure prints beside its message: the app's last words, the fake CLI's talk and the saved conversations. */
   diagnosis(): string {
-    const mismatches = path.join(this.sandbox.state, 'mismatches.log');
+    const trace = path.join(this.sandbox.state, 'cli.log');
+    const talk = existsSync(trace) ? readFileSync(trace, 'utf8').trim().split('\n').filter((line) => !/ in .{0,3}"type":"keep_alive"/.test(line)).slice(-40).join('\n') : '';
+    const folder = path.join(this.sandbox.data, 'conversations');
+    const conversations = existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => readFileSync(path.join(folder, name), 'utf8').slice(-700)) : [];
     return [
       ...this.#live.map((live) => live.output.trim().slice(-1500)),
-      existsSync(mismatches) ? readFileSync(mismatches, 'utf8').trim().slice(-1500) : '',
-      ...this.records().map((r) => `cli ${r.args.join(' ').slice(0, 200)}`),
+      talk,
+      ...conversations,
     ].filter(Boolean).join('\n');
   }
 
