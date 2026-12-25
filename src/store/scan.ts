@@ -29,6 +29,26 @@ const valueAfter = (bytes: Buffer, end: number): number | undefined => {
 };
 const isSpace = (c: number | undefined): boolean => c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09;
 
+/** Throws when an object in `bytes`, at any depth, has two values under one name. */
+export const saidOnce = (bytes: Buffer): void => {
+  const open: (Set<string> | undefined)[] = [];
+  for (let i = 0; i < bytes.length; i++) {
+    const c = bytes[i];
+    if (c === 0x7b) open.push(new Set());
+    else if (c === 0x5b) open.push(undefined);
+    else if (c === 0x7d || c === 0x5d) open.pop();
+    if (c !== QUOTE) continue;
+    const end = afterText(bytes, i);
+    const names = open.at(-1);
+    if (names && valueAfter(bytes, end) !== undefined) {
+      const name = JSON.parse(utf8(bytes.subarray(i, end))) as string;
+      if (names.has(name)) wrong();
+      names.add(name);
+    }
+    i = end - 1;
+  }
+};
+
 export interface Cut {
   /** The object with that list empty. */
   rest: string;
@@ -94,6 +114,33 @@ export const cutList = async (bytes: Buffer, key: string, rest: Rest): Promise<C
 const isBlankPiece = (bytes: Buffer, from: number, to: number): boolean => {
   for (let i = from; i < to; i++) if (!isSpace(bytes[i])) return false;
   return true;
+};
+
+/**
+ * The bytes of the top-level field `name`, empty when the object has none before its field `until`. Undefined when `bytes`
+ * ends too soon to tell.
+ */
+export const fieldBefore = (bytes: Buffer, name: string, until: string): Buffer | undefined => {
+  let depth = 0;
+  let from = -1;
+  try {
+    for (let i = 0; i < bytes.length; i++) {
+      const c = bytes[i];
+      if (c === QUOTE) {
+        const end = afterText(bytes, i);
+        const value = depth === 1 ? valueAfter(bytes, end) : undefined;
+        const key = value === undefined ? undefined : (JSON.parse(utf8(bytes.subarray(i, end))) as string);
+        if (key === until && from < 0) return Buffer.alloc(0);
+        if (key === name) from = value!;
+        i = (key === undefined ? end : value!) - 1;
+      } else if (c === 0x7b || c === 0x5b) depth++;
+      else if (c === 0x7d || c === 0x5d) depth--;
+      if ((c === 0x7d && depth === 0) || (from >= 0 && depth === 1 && c === 0x2c)) return from < 0 ? Buffer.alloc(0) : bytes.subarray(from, i);
+    }
+  } catch {
+    // Cut in the middle of a text.
+  }
+  return undefined;
 };
 
 /**

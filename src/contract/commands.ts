@@ -1663,7 +1663,7 @@ export const COMMANDS = {
     args: {},
     result: nothing,
   },
-} satisfies Record<string, CommandSpec>;
+} as const satisfies Record<string, CommandSpec>;
 
 export type CommandName = keyof typeof COMMANDS;
 /** What each command takes. An optional argument may also be null, as the screen sends it. */

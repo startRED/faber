@@ -216,6 +216,8 @@ const orderedMap = (entries: [string, unknown][], to: Writing): unknown => {
 
 const sortedValue = (v: unknown, to: Writing): unknown => {
   if (typeof v === 'string') return whole(v);
+  // An integer of unknown spelling is taken for one; anything else is a float to serde.
+  if (typeof v === 'number' && (!Number.isInteger(v) || Object.is(v, -0) || Math.abs(v) >= 1e21)) return floatOut(v, to);
   if (typeof v !== 'object' || v === null) return v === undefined ? null : v;
   const own = spelled.get(v);
   if (Array.isArray(v)) return v.map((item, i) => asSpelled(own, String(i), sortedValue(item, to)));

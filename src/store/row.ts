@@ -1,12 +1,12 @@
 // The sidebar row of a conversation and the few extra facts an agent's list needs, all taken from the saved record.
-import type { Conversation, Message, Plan, PlanCount, Summary } from '../shared/model.ts';
+import { childLine, childState, replyStateOf, runState, savedState } from '../core/conversation_state.ts';
+import { planCount } from '../core/model.ts';
+import { tally } from '../core/results.ts';
+import type { Conversation, Message, Summary } from '../shared/model.ts';
 import { toWire } from '../shared/codec/json.ts';
 import { indexedSummary } from '../shared/codec/store.ts';
 import type { AgentSummary, ChildOnStart, IndexedSummary, ReplyIndex } from '../shared/store.ts';
-import { childLine, childState, replyStateOf, runState, savedState, tally } from './core_pending.ts';
 import { pagePositions } from './transcript.ts';
-
-const planCount = (plan: Plan): PlanCount => ({ done: plan.steps.filter((s) => s.state === 'done').length, total: plan.steps.length });
 
 /** The sidebar row. Its done card is kept whole; whether it still shows is decided when listed. */
 export const summary = (c: Conversation): Summary => {

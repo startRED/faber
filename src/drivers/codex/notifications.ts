@@ -1,6 +1,6 @@
 // Turns one `codex app-server` notification into engine events. Reads only; `state` is the thread's own memory.
 import { fromCodex, fromText, reason } from '../../core/failure.ts';
-import { apiPriceForPrompt } from '../../core/pending_a.ts';
+import { apiPriceForPrompt } from '../../core/usage.ts';
 import { codexAccount, codexSignals, isEmpty } from '../../core/signals.ts';
 import { native } from '../contract.ts';
 import type { DoneEvent, EngineEvent, Signals } from '../contract.ts';
