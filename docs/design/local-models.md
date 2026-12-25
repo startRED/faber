@@ -9,7 +9,7 @@ model list under "This PC", next to the subscriptions, and its settings are the 
   chose, the one Faber installed when they asked (below), or the newest one LM Studio installed
   (`~/.lmstudio/extensions/backends`, the NVIDIA build first). One server at a time, on `127.0.0.1`, at a free port, with a new
   random key per start. The key travels in the environment, so a list of processes does not show it
-  (`engine-store/src/local_models.rs`).
+  (`src/store/local_models.ts`).
 - **The agent** is Claude Code's own program, unmodified, with the server's address and key in the environment of that
   one process. The token and the key are always set: with the address alone the CLI would send the person's sign-in there. The
   address skips the person's proxy, which would otherwise read the conversation, and every other provider their environment
@@ -29,7 +29,7 @@ A home PC reads slowly (about 50 tokens a second on an 8 GB card with a 34 GB mi
 word before the person's own is time they wait. The agent starts with its own short instructions, seven tools (read,
 write, edit, two searches, commands, web page), no personal plugins, hooks or connected servers, no effort and no
 subagents. In Projects it also has Faber's checks and the helper tool. Permission cards, saved points, changes and the
-undo work as with any other AI. `Tuning.local` (`engine-drivers/src/claude.rs`) is the one switch.
+undo work as with any other AI. `Tuning.local` (`src/drivers/claude.ts`) is the one switch.
 
 Faber asks it for no plan and no closing block, because it has no tool for the first and nothing teaches it the second: the
 project's start card leaves that line out, *Keep going* tells it to end with one plain line instead, and a broken block it writes
@@ -37,11 +37,11 @@ anyway only leaves its answer. What
 would wait for a plan goes to the person's card with the command in view, and runs in Full access; its last words are how its
 work ends, unless Faber refused what it called done or the last checks failed. With no plan before it, an "Always allow" covers its
 everyday work alone: a command that deletes, rewrites history, publishes or goes online, a file outside the folder, `.git`,
-sign-ins and Faber's own data show their card each time, in Chat too (`risky_on_this_pc`, `engine/src/engine/plan.rs`). The command's
+sign-ins and Faber's own data show their card each time, in Chat too (`riskyOnThisPc`, `src/engine/approvals/boundary.ts`). The command's
 words decide; what a script it runs does is not looked into, and installing packages follows the "Always allow". With no block there is no "done" to hold against the project's checks, so
 Faber's own run of them does not start when *Keep going* ends.
 
-**Its context is shared out for a home PC** (`Room`, `engine-store/src/local_models.rs`). Claude Code keeps room for its longest
+**Its context is shared out for a home PC** (`Room`, `src/store/local_models.ts`). Claude Code keeps room for its longest
 answer (20,000 tokens at most) and 13,000 tokens more, numbers made for windows of 200K. A 64K context was summed up at 32K, and with
 32K nothing was left. A summary takes five to eight minutes here, and files of up to 25,000 tokens filled the rest again after each
 one, until the program gave up ("Autocompact is thrashing"). Faber limits the answer to a sixth of the context and what a file or a
@@ -51,7 +51,7 @@ gives up, the line under the reply says to send "continue", which goes on from t
 ## Handing work to another AI
 
 Only when a subscription is connected, and one piece at a time. Faber adds the person's own messages, word for word, to every
-piece a local lead hands over, and tells the other AI to judge the piece by them (`with_request`, `engine-drivers/src/helper.rs`).
+piece a local lead hands over, and tells the other AI to judge the piece by them (`with_request`, `src/drivers/helper.ts`).
 The person can turn that off for each model ("Send your request to the AI that helps", on by default): the other AI then gets the
 brief alone and is told that a model on this PC wrote it and that the person's messages were left out (`without_request`). It
 counts from the next piece on, and only the person can change it. When the choice cannot be read, the piece is refused. A model
@@ -61,7 +61,7 @@ hands over at most 12 pieces, because this lead costs nothing to run and what it
 out: it cannot start or write to other conversations, and in a conversation another AI started it hands over nothing, because
 the words there are not the person's.
 
-It sees its own, shorter version of the helper tool (`local_tool`, `engine-drivers/src/helper.rs`), with a field the other leads do
+It sees its own, shorter version of the helper tool (`local_tool`, `src/drivers/helper.ts`), with a field the other leads do
 not have: the AI the person asked for by name. That AI does the piece even when Faber would have picked a stronger one; without a name
 Faber picks. The name counts only when the person's own messages have it, never inside a file name, so the model cannot name another
 AI to take a refused piece to, and a name Faber does not know is answered with the ones it does. A small model fills the call in wrong ways that are
@@ -80,7 +80,7 @@ Auto, helpers, reviews, titles and every other automatic job never pick a local 
 
 **Models join the list by themselves** (R625). When Faber opens and when the page is shown, it looks in LM Studio's folder, in
 its own and in the one the person chose for downloads, reads the first bytes of each new file
-(`engine-store/src/local_models/gguf.rs`) and leaves out what cannot lead a conversation: a model that turns text into numbers, an
+(`src/store/local_models/gguf.ts`) and leaves out what cannot lead a conversation: a model that turns text into numbers, an
 add-on, one made for less than 16K tokens. A model the person takes off the list stays off and waits at the bottom with "Add".
 "Choose file…" takes any `.gguf`, the first part when it comes in parts.
 
@@ -97,7 +97,7 @@ other `llama-server` option.
 
 **Send your request to the AI that helps** is the other choice shown (see "Handing work to another AI").
 
-**Test** (`engine/src/engine/local/trial.rs`) answers "is it any good here?" in two to four minutes. It loads the model as it is set,
+**Test** (`src/engine/local/trial.ts`) answers "is it any good here?" in two to four minutes. It loads the model as it is set,
 reads about 2,000 tokens of made-up code and writes 200. A shorter round goes first and does not count: it also brings the file into
 memory. Then it asks the model to read a file with a tool and answer from it; the file does not exist, Faber plays its part. For a
 mixture of experts it loads it once more with the experts in normal memory and a cache of the ones in use on the card
@@ -124,9 +124,9 @@ verdict away, because it was measured with others.
   opens the panel: how fast it reads and writes, what it uses of the PC, and "Free the memory".
 - **On the settings page** the row of the loaded model has the same figures (`LocalUseFigures`, `ui/LocalUse.tsx`), also during a test.
 - **The speeds** are the engine's own, from its log: the last three seconds while it writes, and the whole step when one ends
-  (`speed_of`, `engine/src/engine/local.rs`). A step under 128 tokens read or 16 written says nothing about speed and is left out.
+  (`speed_of`, `src/engine/local.ts`). A step under 128 tokens read or 16 written says nothing about speed and is left out.
 - **The use** is the model's alone, never the whole PC's: its share of the processor and of the graphics card, and its part of the
-  memory of each (`engine/src/engine/local/usage.rs`). The card's numbers are Windows' own counters for one program
+  memory of each (`src/engine/local/usage.ts`). The card's numbers are Windows' own counters for one program
   (`card_use`, `winproc/src/gpu.rs`), the ones its Task Manager shows, so any maker's card has them; other systems show the
   processor and the memory. Memory counts the model's file while it is in memory, which Windows can take back when it needs to.
 - **Its cost** is paid only while somebody looks: the figures ask every 2 seconds while they are on the screen of a shown window, and
@@ -136,13 +136,13 @@ verdict away, because it was measured with others.
 
 Nothing is asked of any site before the person presses a button, no account is used, and only the words they typed go out.
 
-- **Search** (`engine-store/src/local_models/hub.rs`) asks Hugging Face for GGUF models, or reads the link or `owner/name` typed;
+- **Search** (`src/store/local_models/hub.ts`) asks Hugging Face for GGUF models, or reads the link or `owner/name` typed;
   with nothing typed, the popular ones. A model behind a form is left out, because it needs the person's account there.
 - **Versions.** Each says whether it fits well, tightly or not at all. A mixture of experts may have most of itself in normal memory
   (well up to the card plus half of it); any other model has to fit in the card with 3 GB to spare. A table the engine leaves
   on the disk (`per_layer_token_embd`, half of some models) does not count; the last part's own header says it is one. Faber
   marks the largest version that fits well, or else the smallest that still answers well.
-- **The download** (`engine/src/engine/local/fetch.rs`) runs one at a time and in order. What came waits as `.<digest>.part`; a lost
+- **The download** (`src/engine/local/fetch.ts`) runs one at a time and in order. What came waits as `.<digest>.part`; a lost
   connection tries again five times, a pause or a restart goes on from the same byte (after a restart it waits for "Continue"). An
   update of Faber by itself waits for it, as it does for a test. A file takes its name only when its SHA-256 is the one the site
   announced, and all the parts take theirs together. When the site changed the files meanwhile, it starts again. A part already on this disk is
@@ -150,18 +150,18 @@ Nothing is asked of any site before the person presses a button, no account is u
   read. It refuses to start
   without 1 GB to spare, and never writes over another file of the same name.
 - **Where.** `local-models` in Faber's data folder, or the folder the person picks; models already downloaded stay where they are.
-- **The engine** (`engine-store/src/local_models/pc.rs`): one build of llama.cpp, fixed with the digest of each file, from its own
+- **The engine** (`src/store/local_models/pc.ts`): one build of llama.cpp, fixed with the digest of each file, from its own
   releases on GitHub: the CUDA one (666 MB) for an NVIDIA card with driver 580 or newer, the Vulkan one (31 MB) for any other PC with
   Windows. It goes to `faber-trust/local-engine` in Faber's data folder, among the records no agent may write to in any mode, because
   what is there runs without a card. A model downloaded on a PC without an engine brings it along. When a
   new Faber fixes a newer build the page offers "Update"; nothing changes by itself. Other systems choose the file.
-- Only the person reaches these commands (`Reach::Person`, `host/src/table.rs`). Faber's AI may open the page.
+- Only the person reaches these commands (`Person` reach, `src/contract/commands.ts`). Faber's AI may open the page.
 
 ## Costs
 
 Nothing until a local model is used: no process and no timer. When the app starts it reads one small file, the names in the model
 folders and the first bytes of files it has not seen. A download is one task and about 1 MB while it runs. In use, the server is
-the model itself, outside Faber's 500 MB (R125): with the 34 GB model above, 12.2 GB of memory and 7.1 GB on the graphics card, given
+the model itself, outside Faber's 625 MB (R630): with the 34 GB model above, 12.2 GB of memory and 7.1 GB on the graphics card, given
 back when it ends. Faber adds one task that reads its log.
 
 ## Limits

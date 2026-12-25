@@ -2,7 +2,7 @@
 
 The published contract of the Projects area: screens, separate copies, stored records and how checks run.
 
-After edits, checks or a plan, both drivers read the conclusion from a hidden JSON block at the end of the closing message, saving the same box as legacy `wrap_up`. Successful checks are reused while inputs and env stay unchanged; done needs evidence, and plan steps may carry an executable `check` that must pass after the last edit. In Full access, if `verify` has not passed since the last edit, Faber runs fast checks before accepting `done` (revoking `done` and sending `wake.checksFixing` on non-zero exit, or marking `noCheck` when none are set; R599). Unproven or failing `done` conclusions are refused up to 3 times per done claim (`MAX_ASKS = 3`), in Keep going too, then downgraded to `needs_you` (never `done`) and Keep going halts with `reason.keepGoing.checks`. `ProofLines` (`ui/Plan.tsx`) shows confirmed/missing items, failed or missing checks, and guard facts, opening with "Not confirmed as done" in amber ink when downgraded. Token savings need a live comparison (`engine-drivers/src/progress.rs`, `new_tools_omit_wrap_up_but_legacy_calls_are_recognized`).
+After edits, checks or a plan, both drivers read the conclusion from a hidden JSON block at the end of the closing message, saving the same box as legacy `wrap_up`. Successful checks are reused while inputs and env stay unchanged; done needs evidence, and plan steps may carry an executable `check` that must pass after the last edit. In Full access, if `verify` has not passed since the last edit, Faber runs fast checks before accepting `done` (revoking `done` and sending `wake.checksFixing` on non-zero exit, or marking `noCheck` when none are set; R599). Unproven or failing `done` conclusions are refused up to 3 times per done claim (`MAX_ASKS = 3`), in Keep going too, then downgraded to `needs_you` (never `done`) and Keep going halts with `reason.keepGoing.checks`. `ProofLines` (`ui/Plan.tsx`) shows confirmed/missing items, failed or missing checks, and guard facts, opening with "Not confirmed as done" in amber ink when downgraded. Token savings need a live comparison (`src/drivers/progress.ts`, `new_tools_omit_wrap_up_but_legacy_calls_are_recognized`).
 
 
 A successful Codex command receipt can prove a direct executable inside its PowerShell launcher, including bare `&&` chains and lines that explicitly exit on each nonzero native status. Recognized PowerShell writes into source invalidate earlier receipts, and a script that can mask a failed command contributes no inner receipt.
@@ -13,7 +13,7 @@ A file list or patch read replaced while it waits returns a read error with a re
 
 ## Projects
 
-The engine types live in `engine-projects/src/project.rs` and its modules (`checks.rs`, `copy.rs`, `git.rs`, `remote.rs`, `lease.rs`).
+The engine types live in `src/projects/project.ts` and its modules (`checks.ts`, `copy.ts`, `git.ts`, `remote.ts`, `lease.ts`).
 
 ### Screens
 
@@ -42,7 +42,7 @@ mission board and the local build card left the bundle with their 30 s poll (R17
   Claude Code has no list to ask, so its sessions come from its history files of that folder only (parity F5).
 - "Project map" (the open project conversation's row menu, or the palette) opens in the right column
   (`ui/ProjectMap.tsx`, task 206): a list of rooms, never a graph. Up to eight screens (files in `pages`, `routes`, `screens` or `views`, or
-  `page` files) then the heaviest parts, twelve at most, from the map's scan (`engine/src/engine/rooms.rs`). The room the
+  `page` files) then the heaviest parts, twelve at most, from the map's scan (`src/engine/rooms.ts`). The room the
   newest answer changed is lit, in colour and words; while an answer works, the rooms its edits touch. An open room shows
   its newest before and after picture, up to five recently changed files (the last 20 answers' saved changes), "Go back to
   that answer" and "Ask about this part" (fills the composer). One read per open and per answer end.
@@ -126,7 +126,7 @@ final check, or a previously opened writer on Unix, remains the accepted normal 
 ### Separate copies
 
 A person's short first request in a project conversation waits for one cheap read before it reaches the agent (R574,
-`engine/src/engine/clarify.rs`): at most 12 s, beside Auto's routing, while the reply shows its usual typing state; a model
+`src/engine/clarify.ts`): at most 12 s, beside Auto's routing, while the reply shows its usual typing state; a model
 chosen by hand starts at once, unjudged, so the read never adds a wait of its own. A choice
 that would waste the work if guessed wrong becomes one question on a card in the agent's first reply; a request about looks
 that names no look gets two or three one-line directions there instead. Nothing else on screen changes, and a Stop during the
@@ -135,9 +135,9 @@ read starts nothing. Cost: one small model call per new project conversation, no
 Copies and registered projects share the [portable Git workflow](../product/git-workflow.md): idle, rate-limited
 housekeeping and safe retirement at startup and turn boundaries, with no extra screen, timer or permanent process.
 
-A project conversation works in a separate copy of the repository (R201, `engine-projects/src/project/copy.rs`): a git
+A project conversation works in a separate copy of the repository (R201, `src/projects/project/copy.ts`): a git
 worktree in `<data>/copies/<conversation id>` on the branch `faber/<a few words>-<4 characters of the id>`, made with the
-git runner of `project/git.rs` (fixed argv, no shell, hooks and filters off) from the head the person has checked out, before
+git runner of `project/git.ts` (fixed argv, no shell, hooks and filters off) from the head the person has checked out, before
 the first message reaches the CLI. The agent starts in the same place of the copy as the project folder is in the
 repository. The copy is made outside the engine's lock and in a blocking task of the shell, so a slow checkout holds
 neither the screen nor the other conversations. Nothing polls: a copy is removed when its conversation is deleted, and

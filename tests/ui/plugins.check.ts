@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
-import catalog from '../../engine-projects/src/tools.json';
+import catalog from '../../src/projects/tools/tools.json';
 import { api, type ToolRow, type Vendor } from '../../ui/api.ts';
 import { Catalog, forgetCatalogView } from '../../ui/Catalog.tsx';
 import { LANGUAGES, catalogName, lang, t, useLanguage } from '../../ui/i18n.ts';

@@ -156,7 +156,7 @@ test('the README says how to install and never that there is nothing to install'
 test('a catalog total written in a public or living page matches tools.json, dated measurements aside', () => {
   const catalog = JSON.stringify({ skills: Array(118).fill({}), servers: Array(4).fill({}) });
   const found = tree({
-    'engine-projects/src/tools.json': catalog,
+    'src/projects/tools/tools.json': catalog,
     'README.md': '[Install](https://example.com/releases/latest) with 114 skills.\n',
     'docs/README.md': `${index}| [product-map.md](product-map.md) | M |\n`,
     'docs/a.md': '# A\n\nIt manages 114 pinned skills, one tool server and plugins.\n\nA session loads at most 6 skills.\n',
@@ -164,9 +164,9 @@ test('a catalog total written in a public or living page matches tools.json, dat
     'docs/product-map.md': '# M\n\nWith all 114 pinned skills enabled, nine warm-cache checks had a median.\n',
   });
   assert.deepEqual(found, [
-    'README.md: says 114 skills; engine-projects/src/tools.json has 118',
-    'docs/a.md: says 114 skills; engine-projects/src/tools.json has 118',
-    'docs/a.md: says one tool servers; engine-projects/src/tools.json has 4',
+    'README.md: says 114 skills; src/projects/tools/tools.json has 118',
+    'docs/a.md: says 114 skills; src/projects/tools/tools.json has 118',
+    'docs/a.md: says one tool servers; src/projects/tools/tools.json has 4',
   ]);
 });
 

@@ -2,6 +2,22 @@
 
 How the Settings and composer permission choices behave.
 
+## Refused on purpose
+
+The TypeScript engine refuses some things Faber 2.0 let through. A person meets one as a refused step, or a card "Always
+allow" did not answer:
+
+- A path Windows reads as another: a name ending in a dot or space, a space around it, curly quotes, or another spelling of a
+  drive, the home folder or Faber's data folder.
+- An AI tool's sign-in folder or file reached by another name or a shortcut, in Full access too.
+- A network path an AI names, without contacting that computer.
+- A request too large to check.
+
+The rules are in `tests/node/store/fuzz/stricter.ts`. Still open: Full access can list a sign-in folder (R564), and only a
+sandbox stops a folder swapped between check and use.
+
+## The levels
+
 Access is per conversation (board F08, R617): the chip sets a conversation's own level and `Settings.permissions` is the
 default for new ones. How each reader takes the effective level, and how grants and stricter moves work, is in
 [access.md](access.md).
@@ -27,14 +43,16 @@ Isolated conversations include instructions for using an explicit path with `rg`
 treated as its search source. If reading Git exclude metadata is denied, agents can retry with `--no-ignore-exclude`.
 That skips Git's local exclude metadata and keeps `.gitignore` rules. See the [ripgrep maintainer's explanation of piped input](https://github.com/BurntSushi/ripgrep/discussions/2047).
 
-A decision the person wrote and kept as "never touch `path`" (R575) needs no card of its own: in every mode Claude Code's file
-tools are denied the path, a guarded Codex sandbox keeps it read-only, and an approval that names it is declined before any card,
-with a line telling the agent to leave it as it is. In Full access a shell command is not stopped; nothing on screen claims more.
-The paths are read when a session starts (a rule kept mid-conversation holds from the next start), each on its own; a path
-through a link, outside the project or with pattern characters (in it or in the project's folder) protects nothing, at most 32
-count within 2,048 characters, and a decision list that cannot be read keeps the paths last read in this run (none on the first
-start). A helper keeps the paths its lead started with, even if the list lost them since. Only path fields (`source` and `destination` too) and command lines are compared, never a description; a command line
-that only mentions the name, as in a commit message, is refused too.
+A person's kept "never touch `path`" rule (R575) applies at the next start. Claude Code's file tools deny it in every
+mode and guarded Codex sandboxes make it read-only. Faber declines matching approvals without a card and tells the agent
+why. It checks path fields (including source and destination) and command lines, even commit messages, but ignores
+descriptions. Full access cannot stop shell commands. Helpers retain their lead's original paths.
+
+Up to 32 existing paths fit in 2,048 characters. Links, outside paths and patterns in either path or project folder
+are excluded. Faber reports and sets aside damaged approvals, then counts all person-marked rules, confirmed ones first.
+Each project's reads and saves take turns. Missing or unreadable notes and a ten-second timeout keep the folder's last
+rules this run, minus revocations. A copy without a list follows the project. With no list, missing notes protect
+nothing and a timeout or read error stops the start. The next start retries.
 
 - R140 (Chat; the person's own project sessions take the same modes, and mission roles never do): the default access is a
   menu of the four levels (R617; a stored Accept edits is listed while it is the choice), each with one plain line and its long text behind the closed "?" of the row, which is not in the page
@@ -74,7 +92,7 @@ that only mentions the name, as in a commit message, is refused too.
   Outside the registered-copy case below, a working folder inside a Store is refused. Before every guarded approval,
   including a remembered one, a metadata-only scan of every Store refuses symbolic
   links, multiply linked files, unreadable entries and more than 100,000 entries, without holding a file against Faber's own
-  saves. `look` in `engine-store/src/permissions.rs` leaves bulk to the path rule: pages of old tool output (a linked page is
+  saves. `look` in `src/store/permissions.ts` leaves bulk to the path rule: pages of old tool output (a linked page is
   refused when read), `reports`, catalog files (digest-checked at launch) and project files in working copies. A copy or
   report that is a link has its real place denied, a copy's checked too. Rules at the top of a copy and any other folder
   are checked. What remains: a file whose second name an unsandboxed program or package cache left in a

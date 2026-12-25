@@ -1,20 +1,70 @@
-// Every English text is shown somewhere: the engine suite's own check (engine/tests/shown_texts.rs), which reads files and
-// needs nothing of the engine, compiled by itself. As a test of the engine it cost a landing 48 minutes on 2026-12-23: a wait for
-// a build folder, then the whole engine compiled to run it.
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+// Every text in `ui/locales/en.ts` is shown somewhere: a screen or the standalone demo names it, the engine or the shell
+// returns the key, or the screen builds it from a fixed start (`look.${id}.name`). A text nothing shows still has to be
+// translated and reviewed in every language, so a key that loses its last use goes in the same commit.
+//
+//   node scripts/shown-texts.mjs
+
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+/** The keys of the English texts: each entry starts a line, indented by two spaces and quoted either way. */
+export const keys = (en) => [...en.matchAll(/^  (['"])((?:(?!\1).)*)\1:/gm)].map((found) => found[2]);
+
+/** The fixed starts of keys built at run time: a template literal or a Rust format string with a dot before its first hole. */
+export function builtStarts(code) {
+  const starts = [];
+  for (const text of code) {
+    for (const [quote, hole] of [['`', '${'], ['"', '{']]) {
+      for (const piece of text.split(quote).slice(1)) {
+        const at = piece.indexOf(hole);
+        const start = piece.slice(0, Math.max(at, 0));
+        if (start.includes('.') && /^[A-Za-z0-9._]+$/.test(start)) starts.push(start);
+      }
+    }
+  }
+  return starts;
+}
+
+/** Every text between two quotes of one kind with no quote of any kind inside, and between two escaped ones. One pass. */
+export function quoted(code) {
+  const found = new Set();
+  for (const text of code) {
+    let last = null;
+    for (const { 0: quote, index } of text.matchAll(/['"`]/g)) {
+      if (last?.quote === quote) {
+        const inside = text.slice(last.index + 1, index);
+        found.add(inside);
+        if (quote === '"' && text[last.index - 1] === '\\' && inside.endsWith('\\')) found.add(inside.slice(0, -1));
+      }
+      last = { quote, index };
+    }
+  }
+  return found;
+}
+
+// "What's new" reads every `notes.<id>.<kind>` from the English file itself (ui/notes.ts). Old saved replies still render
+// their halt reason, route reason and act lines through the screen.
+const listed = (key) => /^notes\.(\d+|next(-\d+)?)\./.test(key) || ['reason.keepGoing.checks', 'reason.autoCheaper', 'wake.secondOpinion'].includes(key);
+
+export function unshown(english, code) {
+  const [starts, named] = [builtStarts(code), quoted(code)];
+  return keys(english).filter((key) => !listed(key) && !named.has(key) && !starts.some((start) => key.startsWith(start)));
+}
+
 const root = resolve(import.meta.dirname, '..');
-const folder = join(root, '.faber', 'verify');
-mkdirSync(folder, { recursive: true });
-const out = mkdtempSync(join(folder, 'shown-texts-'));
-const run = (program, args) => {
-  const { status, error } = spawnSync(program, args, { cwd: root, env: { ...process.env, CARGO_MANIFEST_DIR: join(root, 'engine') }, stdio: 'inherit', windowsHide: true });
-  if (error) console.error(String(error));
-  return status ?? 1;
-};
-try {
-  const program = join(out, `shown-texts${process.platform === 'win32' ? '.exe' : ''}`);
-  process.exitCode = run('rustc', ['--edition=2024', '--test', join(root, 'engine/tests/shown_texts.rs'), '-C', 'debuginfo=0', '-o', program]) || run(program, []);
-} finally { rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+const FOLDERS = ['ui', 'src'];
+
+function sources() {
+  const files = FOLDERS.flatMap((folder) => readdirSync(join(root, folder), { recursive: true }).map((name) => join(root, folder, name)))
+    .filter((file) => /\.(tsx?|c?js)$/.test(file) && !/[\\/]ui[\\/]locales[\\/]/.test(file));
+  // The standalone demo stages its texts outside the app.
+  return [...files, join(root, 'scripts', 'stageshow.mjs')].map((file) => readFileSync(file, 'utf8'));
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
+  const english = readFileSync(join(root, 'ui/locales/en.ts'), 'utf8');
+  if (keys(english).length <= 500) throw new Error('The keys of ui/locales/en.ts were not found');
+  const unused = unshown(english, sources());
+  if (unused.length) console.error(`Texts in ui/locales/en.ts that nothing shows: ${unused.join(', ')}`);
+  process.exitCode = unused.length ? 1 : 0;
+}

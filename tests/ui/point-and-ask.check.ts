@@ -8,7 +8,7 @@ import { sendErrors } from '../../ui/PageErrors.tsx';
 import { pagePick } from '../../ui/Site.tsx';
 import { quietTabs } from './site-tabs.check.ts';
 import { check, deepEqual, equal, frames, ok } from './check.ts';
-import act, { type PickAnswer } from '../../host/src/pane/act.js';
+import act, { type PickAnswer } from '../../src/host/pane/act.js';
 
 // Point at something in the running app and ask about it (task 205; docs/product-map.md, "Page in Faber's browser").
 

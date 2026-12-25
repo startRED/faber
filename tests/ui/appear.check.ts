@@ -1,6 +1,6 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import type { Project, UpdateStatus } from '../../ui/api.ts';
 import { Collapse, Fold, Opt, PickMenu } from '../../ui/controls.tsx';
 import { UpdateLine } from '../../ui/UpdateStage.tsx';

@@ -95,6 +95,7 @@ import { ProjectGoals } from './ProjectGoals.tsx';
 import { ProjectMemory } from './ProjectMemory.tsx';
 import { WhatsNew } from './WhatsNew.tsx';
 import { mac, WindowControls } from './WindowControls.tsx';
+import { testEdition } from './shell.ts';
 import { keepGoingWarning, mayGoTo } from './keep-going.ts';
 import { KeepGoingNote } from './KeepGoingNote.tsx';
 
@@ -275,7 +276,7 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
     if (!list || loadingMoreChanges()) return;
     setLoadingMoreChanges(true);
     try {
-      const page = await api.changes(list.key.split('\0')[0]!, list.next);
+      const page = await api.changes(list.key.split('\0')[0]!, list.next ?? undefined);
       if (list.key !== changesKey()) return;
       const files = [...new Map([...list.files, ...page.files].map((file) => [file.path, file])).values()];
       setChanges({ ...page, files, key: list.key });
@@ -2568,8 +2569,11 @@ export function App(props: { initial: AppState; update?: UpdateStatus; inbox: { 
       {/* The title bar is the window's title bar: empty space drags the window, double click maximizes. */}
       <header class="top" classList={{ mac }} data-tauri-drag-region>
         <span class="brand" data-tauri-drag-region>
-          <Mark size={17} /><b>{t('brand.name')}</b>
+          <Mark size={17} /><b>{testEdition ?? t('brand.name')}</b>
         </span>
+        <Show when={testEdition}>
+          <span class="test-edition" title={t('window.testEditionHint')} data-tauri-drag-region>{t('window.testEdition')}</span>
+        </Show>
         <Show when={!step() && !setupOpen() && !settingsOpen() && !notesOpen()}>
           <button
             type="button"

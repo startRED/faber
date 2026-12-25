@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-const launcher = path.resolve(import.meta.dirname, '../engine-projects/src/computer-launch.py');
+const launcher = path.resolve(import.meta.dirname, '../src/projects/tools/runtime/computer-launch.py');
 const python = (process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python'])
   .find(command => spawnSync(command, ['-I', '-B', '-c', 'import sys; assert sys.version_info >= (3, 10)'],
     { windowsHide: true, timeout: 5000 }).status === 0);
@@ -54,7 +54,7 @@ def main():
 });
 
 // The limits themselves, against a stand-in screen and a stand-in user32 that only records what reached it.
-const guardFile = path.resolve(import.meta.dirname, '../engine-projects/src/computer-guard.py');
+const guardFile = path.resolve(import.meta.dirname, '../src/projects/tools/runtime/computer-guard.py');
 const probe = `
 import ctypes, importlib.util, json, os, sys, tempfile
 spec = importlib.util.spec_from_file_location('g', sys.argv[1]); g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)

@@ -5,13 +5,14 @@
 New work lands directly on `dev` and is checked after (R556). `node scripts/ship.mjs` (or `npm run ship`)
 refuses a dirty tree or a red base (`FABER_PUSH_ON_RED=1` ships the fix), squashes every commit ahead of
 `origin/dev` into one on its newest tip without touching the branch, numbers it (`numbers.mjs assign --amend`),
-runs the quick proofs that tree needs (lint, typecheck, docs, build, formatting; the script tests when `scripts/` or `.github/`
-changed; the command line's list test when the command table changed, the list check CI failed on most; Clippy with warnings denied when Rust changed, which a lane's own Clippy on the same files serves from the
-[results ledger](build-folders.md#the-build-coordinator); the docs check alone for words) and pushes it. Those that take no build folder run side by
-side, so one try tells everything they found; the script tests, some of which measure time, and the Cargo proofs follow one by one. When
-the base moved meanwhile, it squashes, numbers and proves again on the new tip (at most three tries), since a change in
-another file can still break this one. A branch with an open pull request gets a `Pull-request: #<n>` trailer, a comment with
-the landed commit and the pull request closed. `--dry-run` stops before the push.
+runs the quick proofs that tree needs and pushes it: the docs check alone for words; otherwise lint, typecheck, docs,
+build and the committed native binary (`native-build.mjs --check`), then the script tests when `scripts/` or `.github/`
+changed and the tests of what changed since the base. No Rust is compiled; a change to the addon's Rust adds
+`cargo fmt --check`. The first group runs side by side, so one try tells everything it found; the tests, some of which
+measure time, follow one group at a time. When the base moved
+meanwhile, it squashes, numbers and proves again on the new tip (at most three tries), since a change in another file
+can still break this one. A branch with an open pull request gets a `Pull-request: #<n>` trailer, a comment with the
+landed commit and the pull request closed. `--dry-run` stops before the push.
 
 Each delivery uses a locked detached worktree under `.faber/verify/`, sharing Git objects instead of copying the whole
 repository. Its HEAD, index and fetched base ref are private; the caller's branch, index and configuration stay intact.
@@ -27,7 +28,7 @@ The push starts `ci.yml` on `dev`, with a separate concurrency group for every r
 replaces an untested commit. Pull requests and queue branches still cancel superseded runs. `main`, which updates installed copies,
 moves only to a commit whose `gate` is green (R127), so a red commit never reaches anyone's Faber. When the gate is red, `scripts/revert-red.mjs` reverts a confirmed required failure immediately if the parent gate passed and no later commit passed. It reads each required job's conclusion, runner ID and step conclusions from GitHub's jobs API. A cancelled, timed-out, unstarted or unconfirmed job holds the base instead; a failed job with a runner and failed step identifies a failure, though the API cannot prove its underlying cause. A revert or unavailable runner is left alone. Main still moves only after a green gate.
 
-The ship proof also runs the isolated unused-English-text test when the English locale changes or a removed source line contains an English key, a dynamic key prefix, or a template literal containing `${` under `ui/` outside `ui/locales/`. Other changes do not run it; the checks can conservatively select extra changes. It reads files only, so `scripts/shown-texts.mjs` compiles `engine/tests/shown_texts.rs` by itself, in seconds and without a build folder.
+The ship proof also runs the isolated unused-English-text test when the English locale changes or a removed source line contains an English key, a dynamic key prefix, or a template literal containing `${` under `ui/` outside `ui/locales/`. Other changes do not run it; the checks can conservatively select extra changes. It reads files only (`scripts/shown-texts.mjs`) and takes seconds.
 
 Main advances only by fast-forward; a competing promotion that already includes the checked commit is success.
 The CI workflow defaults to GitHub repository content reads. Jobs that query Actions or checks, publish results,
@@ -36,7 +37,7 @@ The daily preview (R591) takes the newest green base commit from `main` at 09:37
 `feat`, `fix` or `perf` changed the shipped app since the last build. For an urgent release, dispatch
 `auto-release.yml` on `main`, leaving the SHA empty for the newest green commit or giving a full SHA on both shared
 branches whose gate passed. If a tag was pushed but its release did not start, dispatch `release.yml` on that tag.
-Test-app jobs and their warm caches build only `dist-test`; independent check jobs still build production assets.
+The screen scenario jobs build only `dist-test`; the `checks` job still builds the production screen.
 
 Why (2026-11-05): through the queue a pull request took a median 6.7 h from opened to landed, p90 23.9 h, and 30% of
 queue runs were red; a direct landing waits only for its quick proofs while `main` keeps the same guarantee.
@@ -45,8 +46,9 @@ queue runs were red; a direct landing waits only for its quick proofs while `mai
 
 The queue below stays only for pull requests queued before the fast lane; it goes once they have landed.
 
-`gate` (R173) is a job in `ci.yml` that is green only when `changes`, `check`, `app` and `screen` passed or were left
-out on purpose by the plan. `main` and the queue (R162) run after it, so the queue only pushes a commit whose gate
+`gate` (R173) is a job in `ci.yml` that is green only when `changes`, `preflight`, `docs`, `checks`, `node`, `ui`,
+`screen` and `proofs` passed or were left out on purpose by the plan. `proofs` runs the `*.proof.mjs` files (real
+Electron, real git) whenever the screen scenarios run. `main` and the queue (R162) run after it, so the queue only pushes a commit whose gate
 passed. GitHub no longer requires it on `dev` (R186): a required check made GitHub refuse the land job's own
 push even with the gate green ("Required status check gate is expected", queue/pr-74 on 2026-10-17), and the queue
 already lets in only checked commits.
@@ -85,24 +87,20 @@ When its checks pass, the queue status asks for `--finish` and keeps the checked
 it again; `--finish` still refuses an incompatible base or a changed pull request.
 If GitHub never acquired a runner, the gate stays red but the report retries the train once instead of splitting or
 blaming riders. Another capacity failure holds the train with an infrastructure summary; it never reports a code failure.
-A commit landed on `dev` asks for no Mac machine (R621): GitHub often has none, and the base waited for it. The daily run on
-`main`, the one before a stable, pull requests and the queue still check the Mac.
-Before the costly app builds and native suites, an Ubuntu preflight checks the combined tree's documentation and Rust
-formatting. A failure stops those jobs and leaves the gate red; the existing checks still run after a passing preflight.
-On run 41950963030, a formatting error had already failed while the gate waited another ten minutes for the other jobs.
+CI runs on Windows and Ubuntu only: the native addon is committed for Windows, so no job checks macOS. A `preflight`
+job stands before the others; since R629 it checks nothing of its own, and the `docs` job checks the documents.
 
 The PC checks before it queues (R190 V2). `land.mjs` runs, on the very commit it is about to queue, the suites CI would
-run for the change (`cargo t --suite <name>`, each whole), in one worktree it keeps for that
-(`faber-wt-landing` beside the main checkout, marked as its own and building into `target/landing`, one landing at a
-time, on Windows only, where the screen suite runs). First it runs the cheap checks the change needs: formatting and Clippy for Rust, lint and typecheck for the screen, and the docs check. CI still runs its own. When they pass, it
+run for the change (`npm run test:node`, `test:ui` and `test:screen`, each whole), in one worktree it keeps for that
+(`faber-wt-landing` beside the main checkout, marked as its own, one landing at a time, on Windows only, where the
+screen suite runs). First it runs the cheap checks the change needs: lint, typecheck, `cargo fmt` for Rust files and
+the docs check. CI still runs its own. When they pass, it
 posts the commit status `faber/verify` with the owner's own `gh` sign-in, saying the tree and the suites
-(`tree <hash> covers rust ui screen`), and only then pushes the queue branch. The `changes` job takes that status only
+(`tree <hash> covers node ui screen`), and only then pushes the queue branch. The `changes` job takes that status only
 from the repository's owner, only on a queue branch and only for the tree it names, and leaves those suites out: the
 lints still run, and a tree without it runs as before. So a lane runs `land.mjs` in the background (the suites take
 minutes). A failure there queues nothing and prints the failing tests; `--no-verify`, a run on CI (the land job's
-run again on a new base), no `cargo` on the PATH or another landing checking at the time queue without the status,
-and CI runs every suite. The status is only as trusted as the owner's PC: any program there can post it with the
-owner's sign-in, as the spec accepts, and the daily run on `main` catches a false green within a day. Every suite still runs on `main` once a day and before a commit becomes stable, which is also
-where macOS also runs its native suites. Trains and standalone queue checks run the scoped macOS Rust and UI suites
-inside the existing Mac lints job, sharing its runner and cache. A Windows PC's proof never skips these native suites.
-The existing Ubuntu documents job checks Linux engine and runner compilation whenever the queue needs lints.
+run again on a new base), another system or another landing checking at the time queue without the status, and CI runs
+every suite. The status is only as trusted as the owner's PC: any program there can post it with the owner's sign-in, as
+the spec accepts, and the daily run on `main` catches a false green within a day. Every suite still runs on `main` once a
+day and before a commit becomes stable.

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-const launcher = path.resolve(import.meta.dirname, '../engine-projects/src/runtime-launch.py');
+const launcher = path.resolve(import.meta.dirname, '../src/projects/tools/runtime/audio-launch.py');
 const python = (process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python'])
   .find(command => spawnSync(command, ['-I', '-B', '-c', 'import sys; assert sys.version_info >= (3, 10)'],
     { windowsHide: true, timeout: 5000 }).status === 0);
@@ -138,13 +138,6 @@ runpy.run_path(sys.argv[0], run_name='__main__')
   assert.equal(result.status, 2, result.stderr);
   assert.match(result.stderr, /output directory is not writable/);
   assert.doesNotMatch(result.stderr, /ModuleNotFoundError/);
-});
-
-test('uv launch explicitly clears inherited Python and uv overrides before allowing host variables', () => {
-  const source = readFileSync(path.resolve(import.meta.dirname, '../engine-projects/src/tools/runtime.rs'), 'utf8');
-  const builder = source.slice(source.indexOf('fn uv_command('), source.indexOf('fn wait_uv('));
-  assert.match(builder, /\.env_clear\(\)/);
-  assert.ok(builder.indexOf('.env_clear()') < builder.indexOf('process.env('), 'clear before applying the host allow-list');
 });
 
 test('the screen says it painted before it waits for the host', () => {

@@ -1,6 +1,6 @@
 // Does each of Faber's own guides still help (task 451)? A guide written for an older model becomes dead weight or a wrong
 // instruction, and nobody re-reads guides; running the same cases with the guide, with an emptied guide and with none
-// notices. Opt-in, never part of `cargo t` or CI: `--run` calls the real CLIs with the person's own sign-in.
+// notices. Opt-in, never part of CI: `--run` calls the real CLIs with the person's own sign-in.
 //
 //   node scripts/guide-eval.mjs --validate                      offline: every case parses, every grader has its tests
 //   node scripts/guide-eval.mjs --preview [options]             what a run would start and cost, per guide; starts nothing
@@ -14,7 +14,7 @@
 // (front matter: `regex`, `file_exists` or `tool_used` and their options). Those three grader types are computed with
 // the plain functions below, so a case grades the same through Claude Code's own command and through this runner.
 // Beside them, `samples.json` is each case's grader tests: made-up results, each naming the graders it must fail.
-// `guide.rs` compiles in only `SKILL.md`, so the `evals/` folders never reach the app.
+// The cases live in `tests/evals/guides/`, so they never reach the app.
 //
 // Every case runs `--samples` times per tool in three arms: `guide` (the real guide), `empty` (the same guide with its
 // body removed: the control) and `none` (no guide). Claude Code gets the guide as a plugin, as Faber's Projects deliver
@@ -31,7 +31,9 @@ import { failure, program, run } from './persona-eval.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** Where the first-party guides live, one folder each with its `SKILL.md`. */
-export const GUIDE_FOLDERS = ['frontend-skills', 'game-skills', 'knowledge-skills'].map((group) => join(ROOT, 'engine-projects', 'src', group));
+export const GUIDES = join(ROOT, 'src', 'projects', 'guide', 'skills');
+/** Each guide's cases, one folder per guide. Outside `src/`, so the app never carries them. */
+export const EVALS = join(ROOT, 'tests', 'evals', 'guides');
 export const MEASUREMENTS = join(ROOT, 'bench', 'guide-eval', 'measurements');
 export const ARMS = ['guide', 'empty', 'none'];
 export const TOOLS = ['claude', 'codex'];
@@ -128,19 +130,16 @@ export function readGrader(name, text) {
   return grader;
 }
 
-/** Every guide with its cases, read from disk. A case that cannot be read keeps the reason in `error`. */
-export function loadGuides(folders = GUIDE_FOLDERS) {
+/** In group order, including guides whose cases are missing. */
+const ORDER = ['frontend-craft', 'frontend-proof', 'media-craft', 'media-proof', 'workflow-proof', 'roblox-game-dev', 'project-notes'];
+export function loadGuides() {
   const guides = [];
-  for (const group of folders) {
-    if (!existsSync(group)) continue;
-    for (const name of readdirSync(group).sort()) {
-      const dir = join(group, name);
-      if (!existsSync(join(dir, 'SKILL.md'))) continue;
-      const skill = readFileSync(join(dir, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
-      const evals = join(dir, 'evals');
-      const cases = existsSync(evals) ? readdirSync(evals).sort().filter((id) => statSync(join(evals, id)).isDirectory() && id !== 'results' && id !== 'mocks').map((id) => loadCase(join(evals, id), id)) : [];
-      guides.push({ name, dir, skill, description: frontMatter(skill).data.description ?? '', cases });
-    }
+  for (const name of ORDER) {
+    const dir = join(GUIDES, name);
+    const evals = join(EVALS, name);
+    const skill = readFileSync(join(dir, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+    const cases = (existsSync(evals) ? readdirSync(evals) : []).sort().filter((id) => statSync(join(evals, id)).isDirectory() && id !== 'results' && id !== 'mocks').map((id) => loadCase(join(evals, id), id));
+    guides.push({ name, dir, evals, skill, description: frontMatter(skill).data.description ?? '', cases });
   }
   return guides;
 }
@@ -502,7 +501,7 @@ function writePlugin(folder, guide, arm, withEvals) {
   writeFileSync(join(folder, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'faber-guide-eval', description: `Faber's ${guide.name} guide (${arm}).`, version: '1.0.0' }));
   mkdirSync(join(folder, 'skills', guide.name), { recursive: true });
   writeFileSync(join(folder, 'skills', guide.name, 'SKILL.md'), arm === 'empty' ? emptied(guide.skill) : guide.skill);
-  if (withEvals) cpSync(join(guide.dir, 'evals'), join(folder, 'evals'), { recursive: true });
+  if (withEvals) cpSync(guide.evals, join(folder, 'evals'), { recursive: true });
   return folder;
 }
 

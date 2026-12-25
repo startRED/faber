@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync,
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { scheduleWorktreeSweep } from './cargo.mjs';
 import { onlyMarkers, optionsFor, sweepWorktrees } from './worktree-sweep.mjs';
 
 const now = Date.now();
@@ -130,22 +129,3 @@ test('a failed process scan keeps data and reports why', (t) => {
   assert.deepEqual(calls, []);
 });
 
-test('only the hourly storage receipt launches a hidden, detached worktree sweep', () => {
-  const copy = path.resolve('active-worktree');
-  const starts = [];
-  let detached = false;
-  const launch = (command, args, options) => {
-    starts.push({ command, args, options });
-    return { on: (event) => assert.equal(event, 'error'), unref: () => { detached = true; } };
-  };
-  const receipt = 'Faber worktree sweep due\r\nBuild storage: 25.1 GB -> 23.9 GB\n';
-  assert.equal(scheduleWorktreeSweep(receipt, copy, { CI: 'true' }, launch), receipt.split('\r\n')[1]);
-  assert.equal(scheduleWorktreeSweep('ordinary output\n', copy, {}, launch), 'ordinary output\n');
-  assert.deepEqual(starts, []);
-  assert.equal(scheduleWorktreeSweep(receipt, copy, {}, launch), receipt.split('\r\n')[1]);
-  assert.equal(starts.length, 1);
-  assert.equal(starts[0].command, process.execPath);
-  assert.equal(path.basename(starts[0].args[0]), 'worktree-sweep.mjs');
-  assert.deepEqual(starts[0].options, { cwd: copy, env: {}, detached: true, stdio: 'ignore', windowsHide: true });
-  assert.equal(detached, true);
-});

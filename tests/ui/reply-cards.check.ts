@@ -1,7 +1,7 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { type Message, type Plan } from '../../ui/api.ts';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { LANGUAGES, lang, t, useLanguage } from '../../ui/i18n.ts';
 import { Thread } from '../../ui/Thread.tsx';
 import { check, equal, ok } from './check.ts';

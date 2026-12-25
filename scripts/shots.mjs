@@ -6,12 +6,15 @@
 //   node scripts/shots.mjs after             (when the change is done)
 //   node scripts/shots.mjs after --filter homes:
 //
-// The folder is `<target>/faber-test/critique/<label>/`. It runs hidden like every screen test (C006): the window lives on
+// The folder is `.faber/verify/critique/<label>/`. It runs hidden like every screen test (C006): the window lives on
 // a desktop no monitor shows. Nothing here calls an AI: the critique is a separate session that reads the folder.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { build, launch, resize } from './app.mjs';
+import { CRITIQUE } from './council.mjs';
 
 /** The screens the composition scenario photographs, by the name its photos start with. */
 export const SCREENS = ['chat-home', 'project-home', 'conversation', 'project-conversation', 'settings'];
@@ -24,7 +27,7 @@ const TOUCHES = [
   [/^ui\/Composer\.tsx$/, ['chat-home', 'project-home', 'conversation', 'project-conversation']],
   [/^ui\/(Thread|Markdown|Steps|FaberAct|Run|Team|Details)\.tsx$|^ui\/(worklog|foot)\.ts$/, ['conversation', 'project-conversation']],
   [/^ui\/Settings[A-Za-z]*\.tsx$/, ['settings']],
-  [/^ui\/|^src-tauri\/src\/themes\.json$|^index\.html$/, [ALL]],
+  [/^ui\/|^assets\/themes\.json$|^index\.html$/, [ALL]],
 ];
 
 /** The main screens a list of changed files can change, in the scenario's order. */
@@ -81,6 +84,7 @@ export function statusPaths(text) {
 
 /** A label names one folder inside the critique folder, nothing else. */
 export const LABEL = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+export { CRITIQUE };
 
 function git(root, args) {
   const out = spawnSync('git', ['-c', 'core.quotepath=false', ...args], { cwd: root, encoding: 'utf8', windowsHide: true });
@@ -93,7 +97,40 @@ function changed(root) {
   return [...new Set([...committed, ...statusPaths(git(root, ['status', '--porcelain', '-uall']))])];
 }
 
-function main(argv) {
+const SIZES = [{ w: 1920, h: 1080 }, { w: 1280, h: 800 }];
+
+/** How a person gets to each main screen of the sandbox's `work` seed, from any other. */
+const clickText = (selector, text) => `(() => { const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((n) => n.textContent.includes(${JSON.stringify(text)}));
+  el?.click(); return !!el; })()`;
+const GO = {
+  'chat-home': async (cdp) => { await cdp.press('Control+1'); await cdp.press('Control+n'); },
+  conversation: async (cdp) => { await cdp.press('Control+1'); await cdp.waitFor('the chat', clickText('.conversation-title', 'Ideias')); },
+  'project-conversation': async (cdp) => { await cdp.press('Control+2'); await cdp.waitFor('the project conversation', clickText('.conversation-title', 'Login com Google')); },
+  'project-home': async (cdp) => { await cdp.press('Control+2'); await cdp.press('Control+n'); },
+  settings: async (cdp) => { await cdp.press('Control+,'); await cdp.waitFor('Settings', "!!document.querySelector('.settings')"); },
+};
+
+/** Photographs the main screens, hidden and sandboxed, as `critique-<screen>-<w>x<h>.png` in `folder`. */
+async function photograph(screens, folder) {
+  build();
+  const app = await launch({ seed: 'work', lang: 'pt-BR' });
+  try {
+    for (const size of SIZES) {
+      await resize(app.cdp, size);
+      for (const screen of screens) {
+        await app.cdp.press('Escape');
+        await GO[screen](app.cdp);
+        // Long enough for the screen's own motion to end.
+        await sleep(800);
+        await app.cdp.screenshot(join(folder, `critique-${screen}-${size.w}x${size.h}.png`));
+      }
+    }
+  } finally {
+    for (const problem of await app.stop()) console.error(problem);
+  }
+}
+
+async function main(argv) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const label = argv[0];
   if (!label || !LABEL.test(label)) {
@@ -102,28 +139,24 @@ function main(argv) {
   }
   const extra = argv.includes('--filter') ? argv[argv.indexOf('--filter') + 1] : undefined;
   const screens = argv.includes('--every-screen') ? [...SCREENS] : keep(changed(root));
-  const configured = process.env.CARGO_TARGET_DIR;
-  const target = join(configured ? (isAbsolute(configured) ? configured : join(root, configured)) : join(root, 'target'), 'faber-test');
-  const since = Date.now();
-  let status = 0;
-  for (const filter of ['sentinel: the main screens', extra].filter(Boolean)) {
-    const run = spawnSync('cargo', ['t', '--suite', 'screen', '--filter', filter], { cwd: root, stdio: 'inherit', windowsHide: true });
-    // A failed scenario still leaves its photos, and a failed one is what most needs a look.
-    if (run.status !== 0) status = run.status ?? 1;
-  }
-  const shots = join(target, 'shots');
-  const photos = existsSync(shots) ? readdirSync(shots).map((name) => ({ name, modified: statSync(join(shots, name)).mtimeMs })) : [];
-  const kept = pick(photos, since, screens, Boolean(extra));
-  const folder = join(target, 'critique', label);
+  const folder = join(CRITIQUE, label);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
-  const sizes = kept.map((name) => {
-    copyFileSync(join(shots, name), join(folder, name));
-    return [name, pngSize(readFileSync(join(folder, name)))];
-  });
+  await photograph(screens, folder);
+  let status = 0;
+  if (extra) {
+    // A screen scenario asked for by name drives the test build and leaves its own photos; a failed one is what most needs a look.
+    const since = Date.now();
+    const node = (args) => spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit', windowsHide: true }).status ?? 1;
+    status = node(['node_modules/vite/bin/vite.js', 'build', '--mode', 'test', '--outDir', '../dist-test', '--logLevel', 'warn']) || node(['tests/screen/run.ts', extra]);
+    const shots = join(root, '.faber', 'verify', 'screen', 'shots');
+    const taken = existsSync(shots) ? readdirSync(shots).map((name) => ({ name, modified: statSync(join(shots, name)).mtimeMs })) : [];
+    for (const name of pick(taken, since, [], true)) copyFileSync(join(shots, name), join(folder, name));
+  }
+  const sizes = readdirSync(folder).filter((name) => name.endsWith('.png')).sort().map((name) => [name, pngSize(readFileSync(join(folder, name)))]);
   writeFileSync(join(folder, 'index.md'), index(label, screens, sizes));
-  console.log(`${kept.length} photos in ${folder}`);
+  console.log(`${sizes.length} photos in ${folder}`);
   return status;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(await main(process.argv.slice(2)));

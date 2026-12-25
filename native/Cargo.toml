@@ -1,0 +1,34 @@
+# The only native piece of the TypeScript engine: a small Node-API addon over `winproc/`. It is a workspace of its own, so the
+# old workspace's builds and tests never see it. Rebuild with `node scripts/native-build.mjs`; the result is committed.
+[package]
+name = "faber-native"
+description = "What Node cannot do itself: jobs, user-only pipes, protected files and terminals."
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/startRED/faber"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+faber-winproc = { path = "../winproc" }
+napi = { version = "3", default-features = false, features = ["dyn-symbols", "napi6"] }
+napi-derive = { version = "3", default-features = false }
+portable-pty = "0.9"
+
+[target.'cfg(windows)'.dependencies]
+win32job = "2"
+
+[build-dependencies]
+napi-build = "2"
+
+[workspace]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+panic = "abort"

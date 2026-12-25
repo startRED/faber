@@ -1,0 +1,25 @@
+name: release trial
+
+# A release that never happens: the same build, signature and proof as release.yml, with a key made in the run, on a version
+# of each channel. It has no secret and may only read the repository, so it cannot publish. Push `check/ts-release-<n>`.
+on:
+  push:
+    branches: ['check/ts-release-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['99.0.0', '99.0.1-preview.1']
+    uses: ./.github/workflows/release-build.yml
+    with:
+      version: ${{ matrix.version }}
+      trial: true

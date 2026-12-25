@@ -66,15 +66,16 @@ How the Settings screen looks and behaves. The first run and the tutorial are in
 - The move runs in the host at the next start, before the engine exists; each host holds `storage-move/start.lock` for
   its life, so no session, kit, install, storage change or other Faber meets a moving tool; the first frame shows "Moving your tools",
   the item number and its bytes. It runs only for the folder still chosen, checked again as a new choice is, with none
-  of the chosen folder, its parent or `Faber-storage` in a project. Per tool (`engine-projects/src/tools/moving.rs` has
+  of the chosen folder, its parent or `Faber-storage` in a project. Per tool (`src/projects/tools/moving.ts` has
   the order): copy to `move-staging` hashing and flushing every file and folder, publish, read the source again by
   content, read the copy back where it lies following no link, set the original aside in `storage-move/old/<attempt>/`,
   then write and flush `tools/locations/<id>.json`, the switch. A tool with an update half done, in two kinds, already at
   the destination or whose place something else took stays; one that changed, was held open or did not match stays with
   its reason; lost room (each needs its size plus 256 MB) or a lost drive stops the move. After a crash the next start
   decides by each record as the disk has it (`storage-move/journal.json`): originals with no record go back and the
-  copies it published go (nothing else), copies a record names stay, and a copy on a drive that is away waits in `storage-move/leftovers.json` until
-  a start reaches it. Nothing new moves then, and a move never retries itself. Storage says what moved and what stayed.
+  copies it published go (nothing else but a copy equal to its original that nobody noted), copies a record names stay, and a copy on a drive that is away waits in `storage-move/leftovers.json` until
+  a start reaches it, half a copy in `storage-move/halves.json`. Nothing new moves then, and a move never retries itself. Storage says what moved and what stayed.
+- *Tools waiting to go back*: kept by a cut move until their place is free.
 - *Old copies of moved tools* shows their size with *Remove* and a second confirm (`storage_move_remove`). The
   originals are out of every folder a tool is found in, so removing them needs no lock and cannot reach a running tool.
   The folder is renamed before it is deleted, so a cut removal still shows its size and finishes at the next one.

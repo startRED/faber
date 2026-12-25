@@ -26,7 +26,7 @@ The local half of board `5-19`, in the Changes tab of a project conversation wit
   failed hook, a missing identity, a changed list or a running reply are said in the person's words and the box keeps
   its text. A save that a check, Git or the time limit stopped says that nothing was saved and Git is as it was, and to ask the AI. After a save the list is read again, saved files lose their boxes, and the conversation's work log gets one
   quiet line. The commands are `commit_files`, `commit_message` and `commit_local`, reach `person`: an agent neither finds
-  nor sends them, and the engine checks every path against the changed list it computes itself (`engine-projects/src/changes/commit.rs`).
+  nor sends them, and the engine checks every path against the changed list it computes itself (`src/projects/changes/commit.ts`).
   "Review the send to GitHub" (Ctrl+Enter in the title or the details too) asks the conversation's AI to prepare the pull request for the branch and to wait for the person's go-ahead; the commit box itself never pushes. Out of this: undoing one block.
 
 How a save stays safe:

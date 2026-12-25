@@ -10,6 +10,7 @@
 
 import { LANGUAGES, t } from '../../ui/i18n.ts';
 import type { Key } from '../../ui/locales/en.ts';
+import { invoke } from '../../ui/shell.ts';
 import { runAll, type Result } from './check.ts';
 import { mojibake } from '../ux/mojibake.ts';
 import { crash, progress, report } from './crash.ts';
@@ -154,6 +155,7 @@ declare global {
     __faberChecksFilter?: string;
     __faberText: (key: string, vars?: Vars, language?: string | null) => string;
     __faberMojibake: (text: string) => string | undefined;
+    __faberInvoke: typeof invoke;
   }
 }
 
@@ -172,6 +174,8 @@ function textFor(key: string, vars: Vars = {}, language?: string | null): string
 
 window.__faberChecks = runAll;
 window.__faberText = textFor;
+// The screen scenarios ask the app's commands through the screen's own door, whichever shell draws it.
+window.__faberInvoke = invoke;
 window.__faberMojibake = mojibake;
 
 /** Called by main after the look and global context-menu host are ready; imports alone never start checks. */

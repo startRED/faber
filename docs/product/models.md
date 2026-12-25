@@ -25,7 +25,7 @@ name. Auto aims for a model that does the task well, fast and without waste.
   request alone and says what kind of task it is, how hard, and whether its scope is tight or open. It never sees the candidates.
 - A fixed table then picks the model, tuned for quality first: each profile has general intelligence and
   agentic coding scores, seconds per task, and cost per task priced by the quota left on its subscription right now, so
-  a nearly spent subscription hands work to one with room (`engine-core/src/route.rs`).
+  a nearly spent subscription hands work to one with room (`src/core/route.ts`).
 - Measured on 10/10/2026 with the real router on 22 requests, run twice: 81 of 88 picks right, half the routes under
   2.8 s and nine in ten under 3.9 s. An earlier design that let the router choose among anonymous, shuffled profiles
   got 76 of 88, spent more and was slower: the router judges requests well, the table weighs price against quality.
@@ -58,7 +58,7 @@ name. Auto aims for a model that does the task well, fast and without waste.
   Easy/medium chat allows slower premium rows within its 450 s pool.
   Ties favor lower price, then shorter time. Quota factors can apply this rule across vendors.
   The existing stronger retry also carries xhigh through the choice contract; the manual picker still offers three buttons.
-- **Long reads are priced by the token** (`engine-core/src/route.rs`, `read_cost`). Per-task prices assume a typical read; a
+- **Long reads are priced by the token** (`src/core/route.ts`, `read_cost`). Per-task prices assume a typical read; a
   message with a long document or many pictures, or a long conversation moved to another model, reads far more, so each
   model's cost adds what that read costs at its own price per token (its long-prompt tiers included), with the context
   the conversation's model already holds read from its cache. The bar does not move: a long read only changes which of the
@@ -76,7 +76,7 @@ name. Auto aims for a model that does the task well, fast and without waste.
   Later sends only read finished verdicts. The first answer shows the chosen model and why. While the person types, the
   draft is routed at most twice per message. An accepted send, including queueing or steering into a running answer,
   resets that conversation's count and discards its queued draft classification; other conversations keep theirs
-  (`engine/src/engine/auto.rs`).
+  (`src/engine/auto.ts`).
   Later messages never warm a spare router on keystrokes: a draft classification opens it only when it fires. Each later
   Auto message may ask the router up to twice. The router uses a thread on the shared
   Codex app-server when Luna is available and allowed, otherwise a separate Claude Haiku process for that request.
@@ -86,13 +86,13 @@ name. Auto aims for a model that does the task well, fast and without waste.
 - The router also says how the work can be checked: by a machine (a test, an exit code, a number to recount), at a
   glance, or blind (the person cannot tell a wrong answer from a right one). A blind medium request in code, math or
   research gets the hard bar, as math always did, because the model's own checking matters most where nobody else can
-  check (done, `engine-core/src/route.rs`; measured in [quota-pacing.md](cache-router.md#cache-and-router-measured-on-13102026)).
+  check (done, `src/core/route.ts`; measured in [quota-pacing.md](cache-router.md#cache-and-router-measured-on-13102026)).
 - Code that changed with nothing checking it first offers the makers' first step: the same model checks its own work
   ("Check the work", R565; Faber's verify counts as a check). An answer whose last check failed, or one still unchecked
   right after that offer, offers one step up. Below high, raise the same model one effort first. From high onward, compare that row (if present) with the cheapest row of
   another model of the same vendor that improves at least one score without lowering either. Offer the cheaper,
   then faster on a tie; only account-allowed rows qualify. Sonnet high → Opus low; Opus high → Opus xhigh, the
-  top. It runs in a new branch (`engine-core/src/nudge.rs`).
+  top. It runs in a new branch (`src/core/nudge.ts`).
 - **Each later Auto message has its own effort inside the conversation's model.** A finished verdict from typing picks the
   cheapest sufficient effort using the same bars as a first message, or the held model's strongest row. Open medium work
   on a smaller model already held (Sonnet, Terra) runs at high at most, never extra high for the scope alone: past high the
@@ -105,7 +105,7 @@ name. Auto aims for a model that does the task well, fast and without waste.
   their screen row appears only on an effort change or a stronger-model offer; the first answer keeps its row. Technical
   details retain kind, difficulty, scope and check. A bar beyond the held model offers the existing stronger retry in a new
   branch once per conversation, taken or ignored; later requests still use the held model's strongest row.
-- **The table learns from what the person retries and keeps** (done, `engine-store/src/auto_learned.rs`; the owner said yes, with a
+- **The table learns from what the person retries and keeps** (done, `src/store/auto_learned.ts`; the owner said yes, with a
   notice). Only two things count, and only for a conversation's first answer, the one Auto itself picked (later answers keep
   its model): a retry of a finished Auto answer (the same request asked again) says the pick was not good enough, and
   counts twice when it takes the step up above; the next message of that conversation says the answer was kept. An edited request is a new request, a stopped answer may only have been slow, and a failed check is Faber's own
@@ -158,13 +158,13 @@ phase.
    Other changes still need the person's picker, permission mode or setting, revoked or changed Codex catalog tools,
    a plan-limit hand-over (rule 4), Faber's guide arriving in a session, Auto's one move up after a light start or a late verdict, or
    Auto's model by role (R612, `by_role`).
-   Proof: `engine/tests/auto.rs`, `a_second_message_without_a_verdict_keeps_the_process_model_and_effort` and `auto_effort_`.
+   Proof: `tests/node/engine/routing.test.ts`, `tests/node/engine/auto_roles.test.ts` and `tests/node/engine/warm.test.ts`.
 4. **Hand work to another model through a written summary or a diff, not the conversation.** Thinking blocks are tied to
    the model that wrote them.
 5. **Interrupt gracefully before killing, watch for silence, and kill the whole process tree on Windows.** The stop uses
    the CLI's control-protocol interrupt, waits for the result, then kills the tree (a job object on Windows, the process
    group elsewhere). An answer whose CLI says nothing for 15 minutes, with no step running and no question waiting, is
-   stopped the same way and ends with `reason.silent` (`engine/src/engine/silence.rs`, R396). A native Codex web lookup
+   stopped the same way and ends with `reason.silent` (`src/engine/silence.ts`, R396). A native Codex web lookup
    alone uses that cutoff when its turn is the only known writer and no steering delivery is pending. Its interrupt
    targets that turn; a shared service that has not confirmed the stop stays open.
    A lone Claude native search can ask once at the same cutoff, after a fresh process tree check. An acknowledged
@@ -185,7 +185,7 @@ A project agent can hand reading, building or review to a helper, and is told to
 These rules hold today. Work out of quota [moves to any AI with room](../design/keep-going.md#out-of-quota), with
 its earlier messages or their summary; a helper gets a brief. The silence cutoff protects commands, other tools, helper
 processes and quick questions. A project plan gives an estimate. Past 150% of it, Faber warns once and switches to economy
-until `wrap_up` reports done (`engine/src/engine/plan.rs`, `engine-drivers/src/progress.rs`). The running total covers turns,
+until `wrap_up` reports done (`src/engine/plans.ts`, `src/drivers/progress.ts`). The running total covers turns,
 helpers and quick questions in the conversation and those it started. Unpriced work counts as zero and a rewind restores
 no spend. An estimate first given after a costly stretch counts the whole turn. Each session starts with its mode, model
 and effort. CLI probes without sessions carry no model. Faber keeps startup `capabilities` and maps results to `reason.*`.

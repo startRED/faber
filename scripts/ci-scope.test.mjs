@@ -1,4 +1,4 @@
-// node --test scripts: CI starts only the suites a change set needs, by testkit's own rules (R163).
+// node --test scripts: CI starts only the suites a change set needs, by the rules of ci-scope.mjs (R163).
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -9,78 +9,57 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isWords, scope, suitesFor } from './ci-scope.mjs';
 
-test('each path picks the suites of the table testkit tests too (testkit/src/plan.rs)', () => {
+test('each path picks its suites', () => {
+  const all = ['node', 'ui', 'screen'];
   const cases = [
-    ['engine-store/src/store.rs', ['rust', 'screen']],
-    ['src-tauri/src/main.rs', ['rust', 'ui', 'screen']],
-    ['Cargo.lock', ['rust', 'ui', 'screen']],
-    ['.cargo/config.toml', ['rust', 'ui', 'screen']],
-    ['ui/App.tsx', ['ui', 'screen']],
-    ['package.json', ['ui', 'screen']],
-    ['tests/ui/i18n.check.ts', ['ui']],
-    ['tests/fixtures/claude/chat.jsonl', ['rust', 'screen']],
-    ['engine/tests/codex_session.rs', ['rust']],
-    ['src-tauri/tests/icons.rs', ['rust']],
-    ['engine/Cargo.toml', ['rust', 'ui', 'screen']],
-    ['testkit/src/plan.rs', ['rust', 'ui', 'screen']],
-    ['.github/workflows/ci.yml', ['rust', 'ui', 'screen']],
-    ['tests/other/notes.txt', ['rust', 'ui', 'screen']],
-    ['docs/product-map.md', ['rust']],
-    ['docs/design.md', []],
-    ['engine/NOTES.md', []],
-    ['scripts/land.mjs', []],
-    ['scripts/land.test.mjs', []],
-    ['scripts/ci-scope.mjs', ['rust', 'ui', 'screen']],
-    ['scripts/numbers.mjs', ['rust', 'ui', 'screen']],
+    ['src/store/store.ts', all], ['ui/App.tsx', all], ['package.json', all], ['.github/workflows/ci.yml', all], ['native/src/lib.rs', all],
+    ['tests/ui/i18n.check.ts', ['ui']], ['tests/screen/run.ts', ['screen']], ['tests/node/lib.test.ts', ['node']],
+    ['tests/fixtures/claude/chat.jsonl', all], ['docs/product-map.md', []], ['docs/design.md', []], ['src/README.md', []],
+    ['scripts/land.mjs', []], ['scripts/land.test.mjs', []], ['scripts/ci-scope.mjs', all], ['scripts/numbers.mjs', all],
   ];
   for (const [path, want] of cases) assert.deepEqual(suitesFor(path), want, path);
 });
 
-test('docs/ and .md files are words, except the map a test reads', () => {
+test('docs/ and .md files are words', () => {
   for (const file of ['docs/roadmap.md', 'docs/history/research/probe.json', 'README.md', 'ui/locales/README.md']) assert.ok(isWords(file), file);
-  for (const file of ['docs/product-map.md', 'ui/App.tsx', 'package.json', 'mdfile', 'docs.rs']) assert.ok(!isWords(file), file);
+  for (const file of ['ui/App.tsx', 'package.json', 'mdfile', 'docs.ts']) assert.ok(!isWords(file), file);
 });
 
 test('a change set adds its suites together, words need nothing and an empty set runs everything', () => {
-  assert.deepEqual(scope(['ui/App.tsx', 'README.md']), { lints: true, rust: false, ui: true, screen: true });
-  assert.deepEqual(scope(['engine/src/x.rs', 'tests/ui/a.check.ts']), { lints: true, rust: true, ui: true, screen: true });
-  assert.deepEqual(scope(['tests/ui/a.check.ts']), { lints: true, rust: false, ui: true, screen: false });
-  assert.deepEqual(scope(['docs/roadmap.md', 'AGENTS.md']), { lints: false, rust: false, ui: false, screen: false });
-  assert.deepEqual(scope([]), { lints: true, rust: true, ui: true, screen: true });
+  assert.deepEqual(scope(['ui/App.tsx', 'README.md']), { lints: true, node: true, ui: true, screen: true });
+  assert.deepEqual(scope(['tests/node/a.test.ts', 'tests/ui/a.check.ts']), { lints: true, node: true, ui: true, screen: false });
+  assert.deepEqual(scope(['tests/ui/a.check.ts']), { lints: true, node: false, ui: true, screen: false });
+  assert.deepEqual(scope(['docs/roadmap.md', 'AGENTS.md']), { lints: false, node: false, ui: false, screen: false });
+  assert.deepEqual(scope([]), { lints: true, node: true, ui: true, screen: true });
 });
 
 test('the queue and release scripts and the scripts tests run the lints only, which run those tests', () => {
-  for (const file of ['scripts/land.mjs', 'scripts/tasks.mjs', 'scripts/channel.mjs', 'scripts/pace.mjs', 'scripts/direction.mjs', 'scripts/bench/run.test.mjs']) {
+  for (const file of ['scripts/land.mjs', 'scripts/tasks.mjs', 'scripts/channel.mjs', 'scripts/pace.mjs', 'scripts/direction.mjs', 'scripts/bench/faber-turn.test.mjs', 'scripts/bench/light.test.mjs']) {
     assert.ok(!isWords(file), file);
-    assert.deepEqual(scope([file, 'docs/dev/workflow.md']), { lints: true, rust: false, ui: false, screen: false }, file);
+    assert.deepEqual(scope([file, 'docs/dev/workflow.md']), { lints: true, node: false, ui: false, screen: false }, file);
   }
   // Every scripts test the lints job runs is in the rule, and no script a suite or the runner reads is.
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   for (const file of pkg.scripts['test:scripts'].split(' ').filter((w) => w.endsWith('.test.mjs'))) {
     assert.deepEqual(suitesFor(file), [], file);
   }
-  for (const file of ['scripts/base.mjs', 'scripts/owed.mjs', 'scripts/ci-scope.mjs', 'scripts/docs.mjs', 'scripts/numbers.mjs', 'scripts/release-notes.mjs', 'scripts/screen-costs.mjs', 'scripts/shots.mjs', 'scripts/woff2-only.mjs', 'scripts/first-user.mjs', 'scripts/cargo.mjs', 'scripts/persona-eval.mjs']) {
-    assert.deepEqual(suitesFor(file), ['rust', 'ui', 'screen'], file);
+  for (const file of ['scripts/base.mjs', 'scripts/owed.mjs', 'scripts/ci-scope.mjs', 'scripts/docs.mjs', 'scripts/numbers.mjs', 'scripts/release-notes.mjs', 'scripts/shots.mjs', 'scripts/woff2-only.mjs', 'scripts/persona-eval.mjs']) {
+    assert.deepEqual(suitesFor(file), ['node', 'ui', 'screen'], file);
   }
 });
 
 test('the command reads the list from its input and prints one output line per decision', () => {
   const script = fileURLToPath(new URL('./ci-scope.mjs', import.meta.url));
   const run = (input) => spawnSync(process.execPath, [script], { input, encoding: 'utf8' }).stdout;
-  assert.equal(run('docs/roadmap.md\r\nui/App.tsx\r\n'), 'lints=true\nrust=false\nui=true\nscreen=true\n');
-  assert.equal(run(''), 'lints=true\nrust=true\nui=true\nscreen=true\n');
+  assert.equal(run('docs/roadmap.md\r\nui/App.tsx\r\n'), 'lints=true\nnode=true\nui=true\nscreen=true\n');
+  assert.equal(run(''), 'lints=true\nnode=true\nui=true\nscreen=true\n');
 });
 
-test('bad documents and Rust formatting stop expensive jobs before they start', () => {
+test('bad documents stop expensive jobs before they start', () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-  const job = (name) => ci.split(`\n  ${name}:`)[1]?.split(/\n  [a-z][\w-]*:/)[0] ?? '';
-  const preflight = job('preflight');
-  assert.match(preflight, /node scripts\/docs\.mjs/);
-  assert.match(preflight, /cargo fmt --all --check/);
-  assert.match(preflight, /needs\.changes\.outputs\.lints == 'true'/);
-  for (const name of ['check', 'app', 'costs', 'docs']) {
-    assert.match(job(name), /needs: \[changes, preflight\]/, `${name} waits for preflight`);
-  }
+  const job = (name) => ci.split(`\n  ${name}:\n`)[1]?.split(/\n  [a-z][\w-]*:/)[0] ?? '';
+  assert.match(job('preflight'), /node scripts\/docs\.mjs/);
+  for (const name of ['checks', 'node', 'ui', 'screen', 'docs']) assert.match(job(name), /needs: \[changes, preflight\]/, `${name} waits for preflight`);
   const gate = job('gate');
   assert.match(gate, /needs: \[changes, preflight,/);
   assert.match(gate, /PREFLIGHT: \$\{\{ needs\.preflight\.result \}\}/);
@@ -101,13 +80,9 @@ test('shared-base proofs have their own groups while obsolete PR and queue runs 
   assert.match(concurrency, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \|\| startsWith\(github\.ref, 'refs\/heads\/queue\/'\) \}\}/);
 });
 
-test('test-app jobs build only test assets and keep the production build in independent checks', () => {
+test('main only ever moves forward', () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-  const job = (name) => ci.split(`\n  ${name}:`)[1]?.split(/\n  [a-z][\w-]*:/)[0] ?? '';
-  assert.match(job('app'), /cargo t --build-only/);
-  assert.doesNotMatch(job('app'), /run: npm run build/);
-  assert.match(job('check'), /run: npm run build/);
-  const main = job('main');
+  const main = ci.split('\n  main:\n')[1].split(/\n  [a-z][\w-]*:/)[0];
   assert.match(main, /if ! git push origin "\$GITHUB_SHA:refs\/heads\/main"; then\n\s+#.*\n\s+git fetch --quiet origin main\n\s+if git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main; then exit 0; fi/);
   assert.doesNotMatch(main, /git push.*--force/);
 });
@@ -161,34 +136,6 @@ test('a green workflow change asks for finish instead of splitting and recheckin
   }
 });
 
-test('main warms lint/app caches; Rust suites refresh their cache only when they actually run (R165)', () => {
-  // A Windows checkout may end its lines with CRLF.
-  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const warm = ci.slice(ci.indexOf('\n  warm:'), ci.indexOf('\n  main:'));
-  const warmed = [...warm.matchAll(/\{ os: ([a-z0-9-]+), cache: ([a-z-]+) \}/g)].map((m) => `${m[1]} ${m[2]}`);
-  // The check entries are JSON in the changes job; the macOS lints entry is built from a shell variable.
-  const read = [
-    ...[...ci.matchAll(/"os":"([a-z0-9-]+)","part":"[^"]*",(?:"shard":"[^"]*",)?"cache":"([a-z-]+)"/g)].map((m) => `${m[1]} ${m[2]}`),
-    ...[...ci.matchAll(/\\"os\\":\\"([a-z0-9-]+)\\",\\"part\\":\\"\$part\\",\\"cache\\":\\"([a-z-]+)\\"/g)].map((m) => `${m[1]} ${m[2]}`),
-    ...(/\n {2}app:[\s\S]*?shared-key: app\n/.test(ci) ? ['windows-latest app'] : []),
-  ];
-  assert.equal(read.length, 5, read.join(', '));
-  assert.deepEqual([...new Set(warmed)].sort(), [...new Set(read.filter((key) => !key.endsWith(' rust')))].sort());
-  assert.equal(ci.match(/uses: Swatinem\/rust-cache@[0-9a-f]{40} # v2\b/g).length, 3, 'check, app and warm');
-  assert.equal(ci.match(/save-if: \$\{\{ github\.ref == 'refs\/heads\/main'(?: && matrix\.shard != '1\/2')? \}\}/g).length, 2, 'check and app save only on main');
-});
-
-test('Windows COM updates stay on the minor line required by WebView2', () => {
-  const config = readFileSync(new URL('../.github/dependabot.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-  const cargo = config.split('  - package-ecosystem: cargo\n')[1]?.split('\n  - package-ecosystem:')[0];
-  assert.ok(cargo, 'Cargo dependency updates must remain configured');
-  assert.match(cargo, /dependency-name: windows-core\s+versions: \['>=0\.63'\]/,
-    'Keep 0.62 patch updates; a later minor must wait for WebView2 to use matching COM types');
-  const manifest = readFileSync(new URL('../src-tauri/Cargo.toml', import.meta.url), 'utf8');
-  assert.match(manifest, /windows-core = "0\.62"/);
-  assert.match(manifest, /webview2-com = "0\.39"/);
-});
-
 test('a runner GitHub never provided retries once and never blames riders (41518314073)', async () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const script = (section) => {
@@ -206,7 +153,7 @@ test('a runner GitHub never provided retries once and never blames riders (41518
     setOutput: (_, value) => { unavailable = value; }, warning: () => {},
     summary: { addRaw: (value) => { summaries.push(value); return { write: async () => {} }; } },
   };
-  const jobs = [{ name: 'check (macos-15, lints rust ui)', runner_id: 0, steps: [],
+  const jobs = [{ name: 'Node tests (1/3)', runner_id: 0, steps: [],
     conclusion: 'cancelled', check_run_url: 'https://api.github.com/repos/owner/repo/check-runs/42' }];
   let annotations = [{ message: 'The job was not acquired by Runner of type hosted even after multiple attempts' }];
   const github = {
@@ -216,12 +163,12 @@ test('a runner GitHub never provided retries once and never blames riders (41518
   };
   await detect(github, context, core);
   assert.equal(unavailable, 'true', 'actual cancelled/runner_id=0 incident must not blame code');
-  for (const name of ['changes', 'preflight', 'docs', 'costs', 'app', 'ui', 'screen (1/8)']) {
+  for (const name of ['changes', 'preflight', 'docs', 'Lint, types, docs, build', 'Screen checks (1/4)', 'Screen scenarios (2/4)']) {
     jobs[0].name = name;
     await detect(github, context, core);
     assert.equal(unavailable, 'true', name);
   }
-  jobs[0].name = 'check (macos-15, lints rust ui)';
+  jobs[0].name = 'Node tests (1/3)';
   await retry(github, context, core, { env: { GITHUB_RUN_ATTEMPT: '1' } });
   assert.deepEqual(dispatched, { ...context.repo, workflow_id: 'ci.yml', ref: 'queue/pr-1', inputs: { runner_retry: 'true' } });
   dispatched = undefined;
@@ -234,7 +181,7 @@ test('a runner GitHub never provided retries once and never blames riders (41518
   await detect(github, context, core);
   assert.equal(unavailable, 'false', 'a capacity notice alone is not proof of an unacquired job');
   jobs[0].runner_id = 7;
-  jobs[0].steps = [{ name: 'cargo t', conclusion: 'failure' }];
+  jobs[0].steps = [{ name: 'node --test', conclusion: 'failure' }];
   annotations = [{ message: 'The job was not acquired by Runner of type hosted even after multiple attempts' }];
   await detect(github, context, core);
   assert.equal(unavailable, 'false', 'started code failures still blame/split normally');

@@ -89,7 +89,7 @@ goals, memory, terminal sessions) or arrives late scrolls below it and cannot mo
 
 The "Open a project" screen (Projects with none open) and the Chat folder setting list the last five folders used, newest
 first, one click each: a short name and the dimmed parent path. The engine judges each one when the list is read
-(`recents` command, `engine-store/src/recents.rs`): a folder that is gone or refused by R124 shows dimmed with its reason and
+(`recents` command, `src/store/recents.ts`): a folder that is gone or refused by R124 shows dimmed with its reason and
 cannot be picked, and a refused folder is never stored. Right-click on a row opens Faber's shared one-line menu, "Remove
 from recents", which asks once before it forgets (C009). In the project area a "+" on each row builds a selection that
 can be opened at once or saved as a named environment (up to 12 environments, 8 folders each; the same name replaces).
@@ -126,7 +126,7 @@ placement and parks the box. Layers covering the page still take it out of the w
 hit-tested as painted content synchronously, with its input block restored before returning; the stage behind it
 does not hide its native page during an overlay exit either.
 The pane is a native rectangle, so the shell draws the box's corners over the page in the card's colour, smooth, and gives
-the page the screen's thin scrollbars (`src-tauri/src/pane/round.js`, in a world of its own the page's scripts never see,
+the page the screen's thin scrollbars (`src/host/pane/round.js`, in a world of its own the page's scripts never see,
 `site_round`). With no page yet the box stays, calm, with a globe and what it is for in its middle. Where Firefox keeps a profile, the
 More menu has "Sign in with your Firefox": a dialog on the rewind dialog's surface (the page steps aside
 for it like for any layer) with one primary action per step, Continue, then Bring over; the site list scrolls inside a

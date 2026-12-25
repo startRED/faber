@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { Ambient } from '../../ui/Ambient.tsx';
 import { appliedLook, applyLook, watchSystem } from '../../ui/appearance.ts';
 import { keepRoot, sala } from './appearance.check.ts';

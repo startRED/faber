@@ -9,7 +9,7 @@ import { keepParts, timeline } from '../../ui/timeline.ts';
 import { teamCounts, teamOutcome, teamTime, teamWire } from '../../ui/team.ts';
 import { applyLook } from '../../ui/appearance.ts';
 import { t, useLanguage } from '../../ui/i18n.ts';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { check, deepEqual, equal, finished, frames, ok } from './check.ts';
 import { keepRoot, sala } from './appearance.check.ts';
 

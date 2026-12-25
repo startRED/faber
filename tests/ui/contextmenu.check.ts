@@ -1,9 +1,9 @@
 import { type Accessor, createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { api, type Area, type Message, type Project, type RunningItem, type Summary, type Unsaved } from '../../ui/api.ts';
 import { ContextMenuHost } from '../../ui/ContextMenu.tsx';
-import { installContextMenu, openMenu } from '../../ui/contextmenu.ts';
+import { corrections, installContextMenu, menu, openField, openMenu } from '../../ui/contextmenu.ts';
 import { pickUp } from '../../ui/running.ts';
 import { type FoldItem, foldHelpers, nest } from '../../ui/sidebar.ts';
 import { Sidebar } from '../../ui/Sidebar.tsx';
@@ -74,6 +74,69 @@ function sidebar(
     root,
   );
 }
+
+check('right-click: a late correction belongs only to its word', () => {
+  const root = stage();
+  try {
+    const field = root.appendChild(document.createElement('textarea'));
+    field.value = 'wrogn sentense';
+    field.focus();
+    for (const at of [2, 8]) {
+      field.setSelectionRange(at, at);
+      openField(new MouseEvent('contextmenu'), field, true);
+    }
+    corrections('wrogn', ['wrong']);
+    equal(menu(), undefined);
+    corrections('sentense', ['sentence']);
+    const item = menu()!.items[0]!;
+    // The open menu has the focus; it gives it back before what was picked runs (ui/ContextMenu.tsx).
+    field.focus();
+    item.run();
+    equal(field.value, 'wrogn sentence');
+  } finally {
+    clickOutside();
+    root.remove();
+  }
+});
+
+check('right-click: a correction cannot follow focus into another field', () => {
+  const root = stage();
+  try {
+    const field = root.appendChild(document.createElement('textarea'));
+    const other = root.appendChild(document.createElement('textarea'));
+    field.value = other.value = 'wrogn';
+    field.focus();
+    field.select();
+    openField(new MouseEvent('contextmenu'), field, true);
+    corrections('wrogn', ['wrong']);
+    const item = menu()!.items[0]!;
+    equal(item.label, 'wrong');
+    other.focus();
+    other.select();
+    item.run();
+    equal(other.value, 'wrogn');
+    equal(field.value, 'wrogn');
+  } finally {
+    clickOutside();
+    root.remove();
+  }
+});
+
+check('right-click: dismissal cancels a field menu waiting for spelling', async () => {
+  const root = stage();
+  try {
+    const field = root.appendChild(document.createElement('textarea'));
+    for (const dismiss of [clickOutside, () => root.dispatchEvent(new Event('scroll'))]) {
+      openField(new MouseEvent('contextmenu'), field, true);
+      dismiss();
+      await settle(300);
+      equal(menu(), undefined);
+    }
+  } finally {
+    clickOutside();
+    root.remove();
+  }
+});
 
 check('right-click: an empty area, a button and the chrome show no menu and the browser menu is stopped', async () => {
   const root = stage();

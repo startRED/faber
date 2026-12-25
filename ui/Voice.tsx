@@ -190,7 +190,7 @@ export const setVoiceDevice = setDevice;
 export function primeVoice() {
   if (primed) return;
   primed = true;
-  void api.dictationStatus(lang()).then((s) => setDevice(s.device), () => { primed = false; });
+  void api.dictationStatus(lang()).then((s) => setDevice(s.device ?? undefined), () => { primed = false; });
 }
 
 /** 16-bit samples as base64 of their little-endian bytes (every system Faber runs on is little-endian). */

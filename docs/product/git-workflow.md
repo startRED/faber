@@ -80,10 +80,8 @@ checks, keys caches by their real inputs and removes redundant setup without dro
 
 ## Evidence
 
-`engine/tests/git_maintenance.rs` covers shared-directory deduplication, idle admission, missing or unsupported Git,
-path refusal and resource/command pins. `engine/tests/copy_cleanup.rs` covers ordinary projects with no conversation
-and preservation of running or unsaved copies, ignored files included, and of a removal a program interrupted. `engine/tests/persona.rs` covers delivery of the portable workflow to
-Projects without adding it to Chat. Existing verifier and driver tests continue to cover their own behavior.
+`tests/node/projects/maintenance.test.ts` covers the housekeeping of shared git folders and `tests/node/engine/copies.test.ts`
+the separate copies. `tests/node/drivers/persona.test.ts` covers the words each area's AI gets. Existing verifier and driver tests continue to cover their own behavior.
 
 Faber's development delivery additionally uses a temporary detached worktree instead of a complete clone
 ([landing](../dev/landing.md)). A local Windows comparison of the same revision measured about 100 seconds for the

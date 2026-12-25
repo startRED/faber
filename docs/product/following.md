@@ -187,14 +187,14 @@ frames) and checked against today's code. It fills the steps of R161 and never b
     - **Edges:** a conversation with no turn yet has nothing to copy, so the tab says so; a quota stop shows the usual
       quota message; a 720 px window shows the tab over the running list with a back arrow, as the side chat does.
     - Check: `tests/ui/quick-question.check.ts` asks while a recorded turn runs and proves the main turn, its queue and
-      its CLI session did not change; `engine/tests/` proves the fork and the read-only tool list.
+      its CLI session did not change; `tests/node/engine/` proves the fork and the read-only tool list.
 
 **Across all of them:**
 
 - **Quiet during games.** Built on Windows (R191): the tray's check of a game in front is one the screen asks
   (`game_in_front`). While it holds, pictures stop, rows stop repainting and events wait
   as one summary for the person's return. Nothing opens a window or takes focus.
-- **Cost first.** Faber idles near 110 MB today against the 400 MB test (R125). Steps 1 to 6 add no process and only
+- **Cost first.** Faber idled near 110 MB on 2.0, and the test fails above 500 MB (R630). Steps 1 to 6 add no process and only
   the rows on screen. A second webview is the big cost: one live view at a time. The Windows spike measured it
   (2026-10-17, [the spike note](../history/superpowers/specs/2026-10-17-agent-pane-webview-spike.md)): a child webview of the one
   window adds about 30 MB on a simple page and 70 to 80 MB on a real site, uses 8 to 14% of one core while acting and

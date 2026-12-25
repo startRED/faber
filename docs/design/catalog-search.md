@@ -38,4 +38,4 @@ offers the public search.
 keeps one small answer in a signal while the Catalog is open; nothing stays alive after it closes. No new process.
 
 Checks: `tests/ui/catalog.check.ts` (question first, overview and subjects, public search only by its button, unchecked with no control, origin line);
-`host/src/tools.rs` (`origin`).
+`src/host/tools.ts` (`origin`).

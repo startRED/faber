@@ -5,21 +5,13 @@ on:
     branches: [main, dev, 'queue/**']
   pull_request:
   # The land job starts a queue branch again by hand after rebasing it: a push made with this run's token starts nothing.
-  # The land job also starts a full base check; main starts a warm run, and promote-stable.yml a full preview check.
+  # The land job also starts a full base check; promote-stable.yml starts a full preview check.
   workflow_dispatch:
     inputs:
-      warm:
-        description: Only build, and save the Rust caches (main only)
-        type: boolean
-        default: false
       runner_retry:
         description: One retry after GitHub did not provide a runner
         type: boolean
         default: false
-      cutover_tag:
-        description: Verify this signed desktop draft on a disposable Windows runner
-        type: string
-        required: false
   # Every suite once a day on main, whatever the queue skipped (R165).
   schedule:
     - cron: '17 6 * * *'
@@ -36,79 +28,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/queue/') }}
 
 jobs:
-  cutover:
-    if: github.event_name == 'workflow_dispatch' && inputs.cutover_tag != ''
-    name: Signed desktop cutover (${{ matrix.baseline }})
-    runs-on: windows-latest
-    timeout-minutes: 12
-    permissions:
-      # GitHub only lists drafts for callers with release write access. The test itself gets no token.
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        baseline: ['1.0.2', '1.0.3']
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - name: Download the original draft and baseline
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CUTOVER_TAG: ${{ inputs.cutover_tag }}
-          BASELINE: ${{ matrix.baseline }}
-        run: |
-          if ($env:CUTOVER_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$') {
-            throw 'Unsupported cutover tag'
-          }
-          $dir = Join-Path $env:RUNNER_TEMP 'faber-cutover'
-          New-Item -ItemType Directory $dir | Out-Null
-          $name = 'Faber_' + $env:CUTOVER_TAG.Substring(1) + '_x64-setup.exe'
-          $release = gh release view $env:CUTOVER_TAG --json isDraft,assets | ConvertFrom-Json
-          if (!$release.isDraft) { throw 'The transition proof takes an unpublished draft' }
-          $asset = @($release.assets | Where-Object name -eq $name)
-          if ($asset.Count -ne 1 -or $asset[0].digest -cnotmatch '^sha256:[a-f0-9]{64}$') {
-            throw 'The signed Windows asset has no unambiguous digest'
-          }
-          gh release download $env:CUTOVER_TAG --dir $dir --pattern $name --pattern ($name + '.sig')
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (@($release.assets | Where-Object name -eq latest.json).Count -eq 1) {
-            gh release download $env:CUTOVER_TAG --dir $dir --pattern latest.json
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          gh release download ('v' + $env:BASELINE) --dir $dir --pattern ('Faber_' + $env:BASELINE + '_x64-setup.exe')
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "CUTOVER_DIGEST=$($asset[0].digest)" >> $env:GITHUB_ENV
-      - name: Exercise the signed Windows transition
-        env:
-          CUTOVER_TAG: ${{ inputs.cutover_tag }}
-          BASELINE: ${{ matrix.baseline }}
-        run: node scripts/verify-desktop-cutover.mjs
-      - name: Save the observed digest and transition results
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: desktop-cutover-${{ matrix.baseline }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/faber-cutover/result.json
-          if-no-files-found: warn
-
-  # Which jobs this change needs, by testkit's own rules (testkit/suites.json, scripts/ci-scope.mjs, R163): the same
-  # suites `cargo t` picks locally. Words only (docs/ or a .md file) need none. A push may skip a suite only when the
-  # commit before it is green, so main never reaches unproven code (R127); a queue commit is compared with dev,
-  # where it lands, and needs dev green the same way (R165). Anything this job cannot tell runs everything.
   changes:
     # Internal human PRs land only through the queue, which checks the exact squash; do not check their merge twice.
     # Forks and Dependabot keep their independent proofs.
     if: >-
-      !inputs.cutover_tag && (
-        github.event_name != 'pull_request' ||
-        github.event.pull_request.head.repo.full_name != github.repository ||
-        github.event.pull_request.user.login == 'dependabot[bot]'
-      )
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -117,44 +43,29 @@ jobs:
       statuses: read
     outputs:
       lints: ${{ steps.decide.outputs.lints }}
-      rust: ${{ steps.decide.outputs.rust }}
+      node: ${{ steps.decide.outputs.node }}
       ui: ${{ steps.decide.outputs.ui }}
       screen: ${{ steps.decide.outputs.screen }}
-      app: ${{ steps.decide.outputs.app }}
-      check: ${{ steps.decide.outputs.check }}
-      matrix: ${{ steps.decide.outputs.matrix }}
-      parts: ${{ steps.decide.outputs.parts }}
-      tested: ${{ steps.decide.outputs.tested }}
-      warm: ${{ steps.decide.outputs.warm }}
       waits: ${{ steps.decide.outputs.waits }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             scripts/ci-scope.mjs
-            testkit/suites.json
           sparse-checkout-cone-mode: false
       - id: decide
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           OWNER: ${{ github.repository_owner }}
-          WARM: ${{ github.event_name == 'workflow_dispatch' && inputs.warm && github.ref == 'refs/heads/main' }}
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-          # Native suites catch Unix filesystem and WebKit failures that cross Clippy cannot (#609, #610).
-          # Run them once on a train, or on a workflow change checked alone, as well as nightly/full checks.
-          MAC: >-
-            ${{ github.event_name == 'schedule' || startsWith(github.ref, 'refs/heads/queue/') ||
-            github.ref == 'refs/heads/train' ||
-            (github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/heads/queue/')) }}
         shell: bash
         run: |
           set -uo pipefail
           scope=""
-          mac_scope=""
           # A commit is green when a run of this workflow that checked that very commit passed: a push, a queue run, or one
-          # started by hand. A pull request checks a merge commit instead, and a warm run of main checks nothing.
+          # started by hand. A pull request checks a merge commit instead.
           green() {
             local count
             count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$1&status=success&per_page=100" \
@@ -186,13 +97,8 @@ jobs:
             if [ "$EVENT" != pull_request ] && grep -q '=false' <<<"$found"; then
               green "$base" || { echo "Everything runs: $base, the commit this one builds on, is not green (yet)"; return; }
             fi
-            # A Windows PC's proof cannot cover native macOS suites.
-            if [ -n "$verify" ]; then
-              mac_scope=$(jq -r '.files[].filename' <<<"$compare" | node scripts/ci-scope.mjs) || { mac_scope=""; return; }
-            fi
             scope=$found
           }
-          warm=false
           waits=false
           # A pull request queued by a person waits for the next train (R497): this run tests nothing, its train job
           # sends a train if none runs, and the train's own run checks it with the riders before it. One that changes a
@@ -206,58 +112,18 @@ jobs:
           fi
           if [ "$waits" = true ]; then
             echo "Queued: it rides the next train, whose run checks it"
-            scope=$(printf 'lints=false\nrust=false\nui=false\nscreen=false')
-          elif [ "$WARM" = true ]; then
-            warm=true
-            echo "A warm run: it builds what the checks build and saves the Rust caches, and tests nothing"
-            scope=$(printf 'lints=false\nrust=false\nui=false\nscreen=false')
+            scope=$(printf 'lints=false\nnode=false\nui=false\nscreen=false')
           elif [ "$EVENT" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/dev ]; then
             # The base can combine independently checked changes, so check the whole tree.
             echo "Everything runs: the base was checked by hand"
           else
             decide
           fi
-          [ -n "$scope" ] || scope=$(printf 'lints=true\nrust=true\nui=true\nscreen=true')
+          [ -n "$scope" ] || scope=$(printf 'lints=true\nnode=true\nui=true\nscreen=true')
           echo "$scope"
           get() { if grep -q "^$1=true$" <<<"$scope"; then echo true; else echo false; fi; }
-          lints=$(get lints); rust=$(get rust); ui=$(get ui); screen=$(get screen)
-          [ -n "$mac_scope" ] || mac_scope=$scope
-          # `cache` names the Rust cache of each kind of job; the warm job below builds the same kinds under the same names.
-          entries=()
-          if [ "$lints" = true ]; then
-            entries+=('{"os":"windows-latest","part":"lints","cache":"lints"}')
-            # One Mac runner and cache for the lints and every native suite the change needs.
-            part=lints
-            if [ "$MAC" = true ]; then
-              if grep -q '^rust=true$' <<<"$mac_scope"; then part+=' rust'; fi
-              if grep -q '^ui=true$' <<<"$mac_scope"; then part+=' ui'; fi
-            fi
-            # A landed commit does not ask for a Mac: GitHub often has none, and `dev`, `main` and the next release all waited for
-            # it (R621). The daily run, the one before a stable, pull requests and the queue still do.
-            if [ "$MAC" = true ] || [ "$EVENT" != push ]; then
-              entries+=("{\"os\":\"macos-15\",\"part\":\"$part\",\"cache\":\"lints-ui\"}")
-            fi
-          fi
-          if [ "$rust" = true ]; then
-            # In halves, side by side: whole, this one job ran 5 to 8 minutes after every other had ended.
-            entries+=('{"os":"windows-latest","part":"rust 1/2","shard":"1/2","cache":"rust"}')
-            entries+=('{"os":"windows-latest","part":"rust 2/2","shard":"2/2","cache":"rust"}')
-          fi
-          app=false
-          if [ "$ui" = true ] || [ "$screen" = true ]; then app=true; fi
-          check=false
-          if [ ${#entries[@]} -gt 0 ]; then check=true; fi
-          matrix=$(IFS=,; echo "{\"include\":[${entries[*]}]}")
-          # The parts that run the Windows test app: the ui suite, and the screen suite in eight.
-          parts=()
-          if [ "$ui" = true ]; then parts+=('"ui"'); fi
-          if [ "$screen" = true ]; then for i in 1 2 3 4 5 6 7 8; do parts+=("\"$i/8\""); done; fi
-          tested=false
-          if [ ${#parts[@]} -gt 0 ]; then tested=true; fi
           {
-            echo "lints=$lints"; echo "rust=$rust"; echo "ui=$ui"; echo "screen=$screen"
-            echo "app=$app"; echo "check=$check"; echo "matrix=$matrix"
-            echo "parts=$(IFS=,; echo "[${parts[*]}]")"; echo "tested=$tested"; echo "warm=$warm"; echo "waits=$waits"
+            echo "lints=$(get lints)"; echo "node=$(get node)"; echo "ui=$(get ui)"; echo "screen=$(get screen)"; echo "waits=$waits"
           } >> "$GITHUB_OUTPUT"
 
   # Stop a malformed combined tree before building apps or starting the native suites (run 41950963030).
@@ -268,225 +134,182 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: node scripts/docs.mjs
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
-        if: needs.changes.outputs.lints == 'true'
-        with:
-          toolchain: stable
-          components: rustfmt
-      - if: needs.changes.outputs.lints == 'true'
-        run: cargo fmt --all --check
-
-  # The lints and native suites on Windows and macOS. A train shares each required suite across its riders.
-  check:
+  # A train shares each required suite across its riders.
+  checks:
+    name: Lint, types, docs, build
     needs: [changes, preflight]
-    if: needs.changes.outputs.check == 'true'
-    name: check (${{ matrix.os }}, ${{ matrix.part }})
+    if: needs.changes.outputs.lints == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npx tsc --noEmit -p tsconfig.node.json
+      - run: npm run test:scripts
+        if: ${{ !cancelled() }}
+      # The app loads the committed addon; the hosted machine has Rust, so its crate is tested too.
+      - run: node scripts/native-build.mjs --check
+        if: ${{ !cancelled() }}
+      - run: cargo test -p faber-winproc
+        if: ${{ !cancelled() }}
+      - run: npm run build
+        if: ${{ !cancelled() }}
+
+  node:
+    name: Node tests (${{ matrix.part }}/3)
+    needs: [changes, preflight]
+    if: needs.changes.outputs.node == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
-    runs-on: ${{ matrix.os }}
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
-        with:
-          toolchain: stable
-          components: clippy, rustfmt
-      # One cache per kind of job: each builds different things (Clippy's metadata, the test programs, the test app).
-      # Only main saves (R165): a run reads the caches of its own branch and of main, and every branch that saved its own
-      # pushed the others out of the 10 GB GitHub keeps.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ${{ matrix.cache }}
-          # The two halves share a cache; the second half builds more of the workspace, so it saves it.
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard != '1/2' }}
       - run: npm ci
-      - run: npm run build
-      # bash stops at the first failing line; PowerShell would only report the last one.
-      - if: contains(matrix.part, 'lints')
-        shell: bash
-        run: |
-          npm run lint
-          npm run typecheck
-          npm run test:scripts
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo clippy -p faber --features test-hooks -- -D warnings
-      # run.log says how much of it was the compiler (`time  compile`). A Mac has no `shard` and runs the whole suite.
-      - if: contains(matrix.part, 'rust')
-        run: cargo t --suite rust ${{ matrix.shard && format('--shard {0}', matrix.shard) || '' }}
-      # On macOS the hidden test window's page stopped mid-run: a check that typed waited on a spelling check while the
-      # app waited on the page's scrolling (the checks page turns spelling off, tests/ui/crash.ts). The system's text
-      # services, App Nap and an idle display stay off too while the screen checks run.
-      - if: contains(matrix.part, 'ui') && runner.os == 'macOS'
-        run: |
-          defaults write NSGlobalDomain NSAppSleepDisabled -bool YES
-          for key in NSAutomaticTextCompletionEnabled NSAutomaticInlinePredictionEnabled NSAutomaticSpellingCorrectionEnabled \
-            NSAutomaticCapitalizationEnabled NSAutomaticPeriodSubstitutionEnabled WebAutomaticSpellingCorrectionEnabled \
-            WebContinuousSpellCheckingEnabled WebGrammarCheckingEnabled; do
-            defaults write NSGlobalDomain "$key" -bool NO
-          done
-      - if: contains(matrix.part, 'ui')
-        run: ${{ runner.os == 'macOS' && 'caffeinate -dimsu ' || '' }}cargo t --suite ui
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+      # The hosted machine's own folder comes as a short 8.3 name, which paths read back from Windows never are.
+      - run: node --test --test-timeout=180000 --test-shard=${{ matrix.part }}/3 "tests/node/**/*.test.ts"
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+
+  ui:
+    name: Screen checks (${{ matrix.part }}/4)
+    needs: [changes, preflight]
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: log-${{ runner.os }}-${{ strategy.job-index }}
-          # The screen shows only failures; run.log has every line of the last `cargo t` (R154).
-          path: |
-            target/faber-test/shots/
-            target/faber-test/run.log
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/ui-suite.mjs --shard ${{ matrix.part }}/4 --jobs 1
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-suite-${{ matrix.part }}
+          path: .faber/verify/ui-suite
+          include-hidden-files: true
           if-no-files-found: ignore
 
-  # The Windows test app is built once and handed to the ui part and the eight screen parts (R163).
-  app:
-    needs: [changes, preflight]
-    if: needs.changes.outputs.app == 'true'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: app
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: npm ci
-      # The runner builds dist-test itself; the check jobs already validate the independent production build.
-      - run: cargo t --build-only
-      # Exactly the programs `--prebuilt` checks for (testkit/src/testbuild.rs, `built_programs`).
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-app
-          retention-days: 1
-          path: |
-            target/debug/faber-test.exe
-            target/debug/fake-cli.exe
-            target/debug/examples/cache_probe.exe
-            target/faber-test/debug/faber.exe
-          if-no-files-found: error
-
-  # How long each screen scenario took in the newest green runs, so the parts are dealt by today's seconds and not by a
-  # table that ages (scripts/screen-costs.mjs, R165). It never fails: without the runs it hands on the table in the repo.
-  costs:
+  screen:
+    name: Screen scenarios (${{ matrix.part }}/4)
     needs: [changes, preflight]
     if: needs.changes.outputs.screen == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: |
-            scripts/screen-costs.mjs
-            testkit/screen-costs.json
-          sparse-checkout-cone-mode: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/screen-costs.mjs fetch > screen-costs.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: screen-costs
-          retention-days: 1
-          path: screen-costs.json
-
-  # The ui suite and the screen suite in eight parts, dealt by CI seconds. A part builds nothing: it runs the programs of
-  # the app job. Node stays installed, and the Rust the runner image already has, because some scenarios run a project's
-  # own checks; installing the newest Rust took each part 20 to 30 s.
-  screen:
-    needs: [changes, app, costs]
-    if: >-
-      always() && needs.changes.outputs.tested == 'true' && needs.app.result == 'success' &&
-      (needs.costs.result == 'success' || (needs.costs.result == 'skipped' && needs.changes.outputs.screen == 'false'))
-    name: ${{ matrix.part == 'ui' && 'ui' || format('screen ({0})', matrix.part) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ${{ fromJSON(needs.changes.outputs.parts) }}
     runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: test-app
-          path: target
-      # `rustup run` hands the runner what `cargo t` would (RUSTUP_HOME, the toolchain): the sandbox has its own home, and a
-      # mission proof (the canary) runs cargo inside it.
-      - if: matrix.part == 'ui'
-        run: rustup run stable ./target/debug/faber-test.exe --suite ui --prebuilt
-      - if: matrix.part != 'ui'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: screen-costs
-          path: target
-      - if: matrix.part != 'ui'
-        run: rustup run stable ./target/debug/faber-test.exe --suite screen --shard ${{ matrix.part }} --costs target/screen-costs.json --prebuilt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: ${{ matrix.part == 'ui' && 'log-ui' || format('log-screen-{0}', strategy.job-index) }}
-          path: |
-            target/faber-test/shots/
-            target/faber-test/run.log
-          if-no-files-found: ignore
-
-  # A warm run (R165) builds on main what the lint/app jobs build and saves it as that kind's Rust cache, which every
-  # branch, queue and pull request can read. The land and main jobs start one after main moves; the daily run saves too.
-  # When main already holds a cache for the exact dependencies, the job restores it, sees it is current and stops.
-  # Rust tests already compile and run in the queue; the nightly native Rust jobs refresh their caches on main.
-  warm:
-    needs: changes
-    if: needs.changes.outputs.warm == 'true'
-    name: warm (${{ matrix.os }}, ${{ matrix.cache }})
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-latest, cache: lints }
-          - { os: macos-15, cache: lints-ui }
-          - { os: windows-latest, cache: app }
-    runs-on: ${{ matrix.os }}
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: node node_modules/vite/bin/vite.js build --mode test --outDir ../dist-test --logLevel warn
+      - run: node tests/screen/run.ts --shard ${{ matrix.part }}/4
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          toolchain: stable
-          components: clippy, rustfmt
-      - id: cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: ${{ matrix.cache }}
-      - if: steps.cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -e
-          npm ci
-          # Test-app caches build dist-test themselves; production assets are needed only by the lint caches.
-          case "${{ matrix.cache }}" in lints*) npm run build ;; esac
-          case "${{ matrix.cache }}" in
-            lints) cargo clippy --workspace --all-targets -- -D warnings; cargo clippy -p faber --features test-hooks -- -D warnings ;;
-            lints-ui) cargo clippy --workspace --all-targets -- -D warnings; cargo clippy -p faber --features test-hooks -- -D warnings; cargo t --build-only ;;
-            app) cargo t --build-only ;;
-          esac
+          name: screen-${{ matrix.part }}
+          path: .faber/verify/screen
+          include-hidden-files: true
+          if-no-files-found: ignore
 
-  # Reuse the existing Ubuntu job for the Linux compile guard; no desktop libraries or app build are needed.
-  # The documents still run for every change, including words only.
+  proofs:
+    name: Proofs
+    needs: [changes, preflight]
+    if: needs.changes.outputs.screen == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      # A job's `env` cannot read `runner`: a step says it.
+      - run: |
+          "FABER_PROOF_DIR=$env:RUNNER_TEMP\proof", "TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      # window.proof.mjs opens the built screen.
+      - run: npm run build
+      - run: node tests/node/desktop/crashes.proof.mjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/desktop/drafts.proof.mjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/desktop/ends.proof.mjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/desktop/engine.proof.mjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/desktop/pane.proof.mjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/desktop/person.proof.mjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/desktop/profiles.proof.mjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/desktop/questions.proof.mjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/desktop/updates.proof.mjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/desktop/window.proof.mjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/host/answered.proof.mjs ${{ runner.temp }}\answered
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/host/one_engine.proof.mjs ${{ runner.temp }}\one-engine
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+      - run: node tests/node/projects/git.proof.mjs ${{ runner.temp }}\git-proof
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+
+  # The documents run for every change, including words only.
   docs:
     needs: [changes, preflight]
     # Waiting riders dispatch a train; its docs job checks the combined tree before it can land.
@@ -497,20 +320,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: node scripts/docs.mjs
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
-        if: needs.changes.outputs.lints == 'true' && github.event_name != 'pull_request'
-        with:
-          toolchain: stable
-      - name: Linux engine and runner compile guard
-        if: needs.changes.outputs.lints == 'true' && github.event_name != 'pull_request'
-        run: cargo check -p faber-engine-core -p faber-engine-store -p faber-engine-projects -p faber-engine-drivers -p faber-engine -p faber-testkit --all-targets
 
   # One check that is green only when CI is (R174): dev requires it, so a pull request set to merge by itself
   # lands the moment every part passed, and never on a red, cancelled or wrongly skipped one. Green means what it means
   # for main below: every job passed, or the plan left it out on purpose.
   # A waiting queue run tested nothing, so it has no gate at all: a green one would let `land.mjs --finish` land it.
   gate:
-    needs: [changes, preflight, docs, check, app, screen]
+    needs: [changes, preflight, docs, checks, node, ui, screen, proofs]
     if: always() && needs.changes.result != 'skipped' && needs.changes.outputs.waits != 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -532,7 +348,7 @@ jobs:
               });
               for (const job of jobs) {
                 if (job.runner_id || job.steps?.length || !job.check_run_url ||
-                    !/^(check \(|changes$|preflight$|docs$|costs$|app$|ui$|screen \()/.test(job.name)) continue;
+                    !/^(changes$|preflight$|docs$|Lint, types|Node tests|Screen checks|Screen scenarios|Proofs)/.test(job.name)) continue;
                 const annotations = await github.paginate(github.rest.checks.listAnnotations, {
                   ...repo, check_run_id: Number(job.check_run_url.split('/').pop()), per_page: 100,
                 });
@@ -551,12 +367,15 @@ jobs:
           PREFLIGHT: ${{ needs.preflight.result }}
           RUNNER_UNAVAILABLE: ${{ steps.runner.outputs.unavailable }}
           DOCS: ${{ needs.docs.result }}
-          CHECK: ${{ needs.check.result }}
-          APP: ${{ needs.app.result }}
+          CHECKS: ${{ needs.checks.result }}
+          NODE: ${{ needs.node.result }}
+          UI: ${{ needs.ui.result }}
           SCREEN: ${{ needs.screen.result }}
-          PLAN_CHECK: ${{ needs.changes.outputs.check }}
-          PLAN_APP: ${{ needs.changes.outputs.app }}
-          PLAN_TESTED: ${{ needs.changes.outputs.tested }}
+          PROOFS: ${{ needs.proofs.result }}
+          PLAN_CHECKS: ${{ needs.changes.outputs.lints }}
+          PLAN_NODE: ${{ needs.changes.outputs.node }}
+          PLAN_UI: ${{ needs.changes.outputs.ui }}
+          PLAN_SCREEN: ${{ needs.changes.outputs.screen }}
         shell: bash
         run: |
           ok() { [ "$1" = success ] || { [ "$1" = skipped ] && [ "$2" = false ]; }; }
@@ -564,9 +383,11 @@ jobs:
           [ "$CHANGES" = success ] || { echo "::error::changes: $CHANGES"; exit 1; }
           [ "$PREFLIGHT" = success ] || { echo "::error::preflight: $PREFLIGHT"; exit 1; }
           [ "$DOCS" = success ] || { echo "::error::docs: $DOCS"; exit 1; }
-          ok "$CHECK" "$PLAN_CHECK" || { echo "::error::check: $CHECK"; exit 1; }
-          ok "$APP" "$PLAN_APP" || { echo "::error::app: $APP"; exit 1; }
-          ok "$SCREEN" "$PLAN_TESTED" || { echo "::error::screen: $SCREEN"; exit 1; }
+          ok "$CHECKS" "$PLAN_CHECKS" || { echo "::error::checks: $CHECKS"; exit 1; }
+          ok "$NODE" "$PLAN_NODE" || { echo "::error::node: $NODE"; exit 1; }
+          ok "$UI" "$PLAN_UI" || { echo "::error::ui: $UI"; exit 1; }
+          ok "$SCREEN" "$PLAN_SCREEN" || { echo "::error::screen: $SCREEN"; exit 1; }
+          ok "$PROOFS" "$PLAN_SCREEN" || { echo "::error::proofs: $PROOFS"; exit 1; }
           echo "Every required part the plan chose passed."
 
   # main follows every green dev commit on its own (R127), so nobody has to remember to move it.
@@ -574,7 +395,7 @@ jobs:
   main:
     needs: gate
     if: >-
-      always() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.warm)) &&
+      always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       github.ref == 'refs/heads/dev' &&
       needs.gate.result == 'success'
     runs-on: ubuntu-latest
@@ -597,8 +418,6 @@ jobs:
             if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then exit 0; fi
             exit 1
           fi
-          # A push made with this token starts no workflow, so main's warm run is started by hand (R165).
-          gh workflow run ci.yml --ref main -f warm=true
 
   revert:
     needs: gate
@@ -698,8 +517,6 @@ jobs:
               # Green on top of the whole dev, so main follows at once (R127).
               if git merge-base --is-ancestor origin/main "$GITHUB_SHA"; then
                 git push origin "$GITHUB_SHA:refs/heads/main"
-                # Pushes made with this token start no workflow, so main's warm run is started by hand (R165).
-                gh workflow run ci.yml --ref main -f warm=true
               fi
               git push origin --delete "$branch"
               echo "Landed $GITHUB_SHA."; exit 0
@@ -856,10 +673,10 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          gh label create nightly --color B60205 --description 'The nightly run (macOS suites included) failed' 2>/dev/null || true
+          gh label create nightly --color B60205 --description 'The nightly run failed' 2>/dev/null || true
           open=$(gh issue list --label nightly --state open --limit 1 --json number --jq '.[0].number // empty')
           if [ -n "$open" ]; then
             gh issue comment "$open" --body "Failed again on \`$GITHUB_SHA\`: $RUN"
           else
-            gh issue create --label nightly --title 'The nightly run failed' --body "The nightly run of \`main\` (every suite, macOS included) failed on \`$GITHUB_SHA\`: $RUN. Fix it with a queued commit that closes this issue."
+            gh issue create --label nightly --title 'The nightly run failed' --body "The nightly run of \`main\` (every suite) failed on \`$GITHUB_SHA\`: $RUN. Fix it with a queued commit that closes this issue."
           fi

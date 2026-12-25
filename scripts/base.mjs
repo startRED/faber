@@ -2,11 +2,11 @@
 // session sees the red run and its failing checks before it pushes (docs/dev/workflow.md#red-base).
 //
 //   node scripts/base.mjs             prints the red base and what failed, or nothing when it is green or unknown
-//   node scripts/base.mjs pre-push    the git hook `cargo t` installs: refuses a push to dev while it is red,
+//   node scripts/base.mjs pre-push    the git hook scripts/lanes.mjs installs: refuses a push to dev while it is red,
 //                                     or one that carries a number placeholder (scripts/numbers.mjs)
 //
 // It asks GitHub through `gh` and keeps the answer for three minutes in the shared git folder, one file per version of
-// this script, so every worktree and every `cargo t` reads it once. Offline, signed out or without `gh` it says nothing
+// this script, so every worktree and every run of it reads it once. Offline, signed out or without `gh` it says nothing
 // and never blocks: it is a warning light, not a gate. `FABER_PUSH_ON_RED=1 git push` pushes anyway, for the commit
 // that fixes the base.
 
@@ -44,9 +44,10 @@ export function verdict(runs) {
 export function tipPassed(red, tip, runs, jobsFor) {
   if (!/^[a-f0-9]{40}$/.test(tip) || tip === red.run.headSha) return false;
   const required = [
-    'changes', 'preflight', 'docs', 'app', 'costs', 'ui', 'gate',
-    'check (windows-latest, lints)', 'check (windows-latest, rust 1/2)', 'check (windows-latest, rust 2/2)', 'check (macos-15, lints rust ui)',
-    ...Array.from({ length: 8 }, (_, i) => `screen (${i + 1}/8)`),
+    'changes', 'preflight', 'docs', 'gate', 'Lint, types, docs, build', 'Proofs',
+    ...Array.from({ length: 3 }, (_, i) => `Node tests (${i + 1}/3)`),
+    ...Array.from({ length: 4 }, (_, i) => `Screen checks (${i + 1}/4)`),
+    ...Array.from({ length: 4 }, (_, i) => `Screen scenarios (${i + 1}/4)`),
   ];
   for (const candidate of runs) {
     if (candidate.headSha !== tip || candidate.createdAt <= red.run.createdAt || candidate.status !== 'completed' ||

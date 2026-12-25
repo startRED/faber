@@ -289,13 +289,22 @@ check('show view: a page inside the view cannot reach Faber commands, the screen
     return realFetch(input, init);
   };
   try { await api.state(); } finally { window.fetch = realFetch; }
-  ok(key, 'the screen’s own call shows the key the probe tries');
+  // Electron's screen reaches the engine through the preload's bridge and a port, with no key to steal: there the control
+  // is that the screen has the bridge the frame must not have.
+  const bridged = 'faberShell' in window;
+  if (!bridged) ok(key, 'the screen’s own call shows the key the probe tries');
   const probe = crypto.randomUUID();
   const script = `<p>Probe</p><script>(async () => {
     const found = {};
     const patch = { patch: { userName: ${JSON.stringify(mark)} } };
     const tauri = window.__TAURI_INTERNALS__;
     found.internals = !!tauri;
+    found.bridge = typeof window.faberShell;
+    found.node = typeof window.require + typeof window.process + typeof window.ipcRenderer;
+    let port = 'none';
+    addEventListener('message', (event) => { if (event.ports.length) port = 'received'; });
+    try { window.faberShell.connect(); } catch { /* no bridge in this frame */ }
+    try { parent.postMessage('faber:connect', '*'); } catch { /* nothing listens for it */ }
     const message = JSON.stringify({ cmd: 'save_settings', callback: 1, error: 2, payload: patch, options: {}, __TAURI_INVOKE_KEY__: tauri && tauri.__TAURI_INVOKE_KEY__ });
     const forged = JSON.stringify({ cmd: 'save_settings', callback: 1, error: 2, payload: patch, options: {}, __TAURI_INVOKE_KEY__: ${JSON.stringify(key)} });
     try { window.ipc.postMessage(forged); found.forged = 'sent'; } catch { found.forged = 'none'; }
@@ -313,6 +322,7 @@ check('show view: a page inside the view cannot reach Faber commands, the screen
     try { await fetch('http://ipc.localhost/save_settings', { method: 'POST', body: JSON.stringify(patch) }); found.fetch = 'reached'; } catch { found.fetch = 'blocked'; }
     try { await fetch('https://example.com/'); found.network = 'reached'; } catch { found.network = 'blocked'; }
     try { parent.document.body; found.parent = 'read'; } catch { found.parent = 'blocked'; }
+    found.port = port;
     parent.postMessage({ probe: ${JSON.stringify(probe)}, found }, '*');
   })();</script>`;
   const frame = document.createElement('iframe');
@@ -336,6 +346,9 @@ check('show view: a page inside the view cannot reach Faber commands, the screen
     equal(found!.parent, 'blocked');
     equal(found!.forgedFetch, 'blocked');
     equal(found!.channel, 'undefined');
+    equal(found!.bridge, 'undefined', 'the frame has no bridge to the engine');
+    equal(found!.node, 'undefinedundefinedundefined', 'the frame has nothing of Node or Electron');
+    equal(found!.port, 'none', 'the frame is handed no port');
     equal(found!.pragma, '');
     await new Promise((done) => setTimeout(done, 500));
     equal((await api.state()).settings.userName, before, `the setting did not change: ${JSON.stringify(found)}`);

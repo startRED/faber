@@ -44,25 +44,19 @@ who caused that historical interruption.
 
 ### External Windows process proof
 
-Build the desktop command and the windowless example with the project Cargo wrapper. Pass their executable paths to the
-PowerShell 7 proof:
+One command, with nothing to build:
 
 ```powershell
-node scripts/cargo.mjs build -p faber-cli
-node scripts/cargo.mjs build -p faber-channel --features host --example external_wake_host
-pwsh -NoProfile -File scripts/prove-external-wake.ps1 -CliPath <faber-cli.exe> -TestHostPath <external_wake_host.exe>
+node tests/node/desktop/wake.proof.mjs
 ```
 
-The example uses Faber's real command host and local channel with its own data. The proof checks `tooSoon` before the
-saved deadline, closes the isolated host, and uses the same command to start a second process after the deadline. It
-checks the persisted account blocker, an obsolete deadline, no extra reply, and the exit of both captured command
-streams while the host stays up. The native timer and the explicit request can both reach the blocker, so the receipt
-records the outcome and the process change. This uses zero model calls and requires an awake computer. It checks the
-command and engine with the windowless host. The installed desktop and an operating-system schedule need separate proofs.
+Two processes of the real desktop app, hidden, are started by `faber wake` itself. It is refused with startup disabled,
+answers `tooSoon` before the saved time, and after the app is ended and the time passed the same command starts a second
+process that answers `blocked` with `error.noSubscription`; another deadline is `obsolete` and no message is added. It
+needs an awake Windows PC and about two minutes, with zero model calls. An operating-system schedule needs its own proof.
 
-On 2026-11-19, the prior Windows command exited but left its captured streams open until the child host ended. The same
-proof passed with detached launch and handle inheritance disabled. It observed two distinct host processes, the same
-deadline before and after restart, the persisted account blocker and no new reply. Cleanup stopped both test processes.
+On 2026-11-19, on the Rust build, the proof passed with detached launch and handle inheritance disabled: two distinct
+host processes, the same deadline before and after restart, the persisted account blocker and no new reply.
 
 ### Other proof results
 
@@ -74,7 +68,7 @@ event type and IDs; the controlled driver checks cover reply ownership and the S
 - Regression checks failed before the corresponding fixes. Final local proofs: 483 engine library cases,
   41 helper cases, 74 and 82 driver recordings, 13 focused UI cases and all seven project checks passed.
   The final 17 wait cases include no-event deadlines, restart receipts, account refusal, new heads and merges.
-- On 2026-11-19 the isolated live Windows `autonomy_probe` completed in 42.7 seconds with Haiku/low.
+- On 2026-11-19 the isolated live Windows `autonomy_probe` (of the Rust engine; now `node scripts/bench/selfdev.mjs wait`) completed in 42.7 seconds with Haiku/low.
   Process 24960 saved the conversation and exited without engine shutdown. Process 16020 read the same wait start and
   deadline from disk 28.633 seconds early, then observed the account blocker 9 milliseconds after the deadline. After
   account confirmation it recorded one resumed reply. Process 15444 observed the same reply with no wait or dispatch
@@ -87,11 +81,11 @@ event type and IDs; the controlled driver checks cover reply ownership and the S
   requires both facts before applying the account event that can release the saved wait.
 - An isolated native Electron process restart preserved the exact saved deadline. Its restored timer
   reached visible account refusal without an external event or model turn; no-CLI memory was 128.12 MB.
-- A hidden Windows Tauri test closed the app before the saved deadline and reopened after it expired. The
+- A hidden Windows test of the Tauri app (2.0) closed the app before the saved deadline and reopened after it expired. The
   exact deadline and visible account refusal survived. The fake account confirmation caused one resumed model
   invocation, with the earlier messages included in its input. A third process reopened the saved reply and
   repeated the account check without dispatching again. The disconnected process tree used 159.9 MB.
-- A separate hidden Windows Tauri run started with an overdue saved wait and an unavailable CLI. It preserved the
+- A separate hidden Windows run of the Tauri app started with an overdue saved wait and an unavailable CLI. It preserved the
   deadline, the visible refusal and both messages. A second process confirmed the real subscription, with no paid
   fallback available, and received one GPT-6 Luna/medium reply. The third reopened that reply and repeated the
   account check without sending again. The 11.42 s run contained all three app trees. The disconnected sample
@@ -114,7 +108,7 @@ event type and IDs; the controlled driver checks cover reply ownership and the S
   the wait scenarios passed across one combined run and a focused rerun after a DevTools connection reset.
   The blocked and queued states were inspected at 1,280, 720 and 390 pixels.
 - The native app was exercised with synthetic data and inspected at 1280, 720 and 390 pixels. The final
-  no-CLI fixture measured 166.55 MB, below the 400 MB test ceiling. No resident production process was added.
+  no-CLI fixture measured 166.55 MB, below the test ceiling (400 MB then, 500 MB since R630). No resident production process was added.
   CLI process-tree peak and incremental processor cost were not measured.
 - A 4.34-second Windows integration run terminated an owned helper process mid-task in a disposable real Git
   worktree. The helper had created a merge conflict. The engine retained the partial words, included confirmed

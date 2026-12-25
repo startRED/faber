@@ -158,7 +158,7 @@ accident. `tests/ui/grammar.check.ts` reads the real stylesheet and fails on a b
   own answer). `.field.sm` is the 28 px one, `.field.hex` the colour code and `.field.search` the sidebar search, a
   box that holds an icon and an input. The composer and the edit box of a sent message sit inside their own bubbles.
 - **No `:has()` on the shell or the page:** once it has matched, each block of a streamed answer restyles the whole
-  sidebar. A state of the window is a class from `ui/App.tsx`, as `home-menu` is while a composer menu is open.
+  sidebar. A state of the window is a class from `ui/App.tsx`, as `home-menu` is while a composer menu is open. Nor `> * + *`: write `> :where(:not(:first-child))`.
 - **Hover:** a row or a button changes its background or its colour on hover and never its brightness.
 - **Blur:** a panel that is at least 94 % opaque draws no backdrop blur; only the scrim has one.
 
@@ -177,7 +177,7 @@ accident. `tests/ui/grammar.check.ts` reads the real stylesheet and fails on a b
 
 While a game or another full-screen app is in front of the shown window (R191), the screen acts as if its window were
 hidden. The shell answers `game_in_front` from the check the tray already makes before a notification
-(`host/src/tray/front.rs`, `decide::game_in_front`): Windows names a full-screen, Direct3D, presentation or store
+(`src/host/tray/front.ts`, `decide::game_in_front`): Windows names a full-screen, Direct3D, presentation or store
 app, or another process's window covers its whole monitor (a borderless game). Faber's own window never counts.
 
 - The screen asks (`ui/quiet.ts`, `watchGames`) only while its window is shown without the focus: once at the blur and
@@ -228,7 +228,7 @@ app, or another process's window covers its whole monitor (a borderless game). F
 
 ### How a look reaches the screen
 
-- `src-tauri/src/themes.json` is the single source of tokens, and `host/src/look.rs` is the only code that computes
+- `assets/themes.json` is the single source of tokens, and `src/host/look.ts` is the only code that computes
   a colour. It applies the theme, the user's choices and the colour validator, checks the 26 pairs, and returns the CSS
   variables, the motion level, the effect switches and any notice. The screen never computes a colour.
 - `state()` returns the look of the saved appearance, and `main.tsx` writes it on `<html>` before the first frame. The

@@ -20,7 +20,7 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 Start with an open issue labelled [`good first issue`](https://github.com/startRED/faber/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 or [`help wanted`](https://github.com/startRED/faber/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
 
-Three kinds of help need no Rust or TypeScript:
+Three kinds of help need no TypeScript:
 
 - Try Faber on Linux or an Intel Mac and [report what happened](https://github.com/startRED/faber/issues/new?template=platform_report.yml).
 - Review your own language in `ui/locales/` as a native speaker, with the [translation form](https://github.com/startRED/faber/issues/new?template=translation.yml).
@@ -45,15 +45,14 @@ fix it and it will be reviewed. There is no promised reply time.
 
 ## Development setup
 
-You need Node 24 or newer, a stable Rust toolchain and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
-for your system. Then:
+You need Node 24 or newer; no Rust. Then:
 
 ```bash
 npm ci
 npm run dev
 ```
 
-The [README](README.md#for-developers-and-ai-agents) has, under Build from source, the Linux packages and the full list of proof commands.
+The [README](README.md#for-developers-and-ai-agents) has, under Build from source, the other commands.
 
 ## Pull requests
 
@@ -65,10 +64,10 @@ The [README](README.md#for-developers-and-ai-agents) has, under Build from sourc
 3. Run the checks and make sure they all exit 0:
 
    ```bash
-   npm run lint && npm run typecheck && npm run docs && npm run build && cargo fmt --all --check && npm run test:scripts && node scripts/cargo.mjs t --claims
+   npm run proof
    ```
 
-   `node scripts/cargo.mjs t` also runs the tests your changes affect. The heavy suites and Clippy run in CI.
+   It runs the tests your changes affect. The whole suites run in CI.
 4. Fill in the pull request template. Your fork's pull request runs the checks independently. A maintainer reviews it,
    and an approved one is squashed into a single commit on `dev`. You do not need `scripts/ship.mjs` or
    `scripts/land.mjs`; those are for the maintainer's own workflow.
@@ -88,7 +87,7 @@ A change is done when a check fails without it. When it changes what a person se
 - Every text on screen lives in `ui/locales/`; English (`en.ts`) is the source.
 - Living pages under `docs/` stay within 240 lines and 20 KB, are listed in [docs/README.md](docs/README.md) and have
   working links. `npm run docs` checks this.
-- Memory is a feature. With no CLI running Faber stays under 500 MB, and the end-to-end test fails above 400 MB. A change
+- Memory is a feature. With no CLI running Faber stays under 625 MB, and the end-to-end test fails above 500 MB. A change
   to processes, long-lived state or how much the screen keeps drawn states its memory and processor cost in the pull
   request.
 

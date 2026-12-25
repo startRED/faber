@@ -29,13 +29,13 @@ ordinary list update; the draft, model choice and composer controls do not chang
 a rename back to the initial name. Branched, picked-up and agent-started conversations retain their existing names.
 One bounded request uses the cheapest available model at low effort, a connected subscription and the existing quota
 gate. Completed titles with reported usage add known spend to the subscription ledger and conversation total; denial, failure or a
-30-second timeout keeps the fallback, without retries or an extra control. Checks: `engine/tests/title.rs` and
+30-second timeout keeps the fallback, without retries or an extra control. Checks: `tests/node/engine/title.test.ts` and
 `tests/ui/composer.check.ts` (`composer: a localized first-exchange title updates the existing sidebar row without changing the draft`).
 
 The conversation model and effort share one pill. Auto shows its own name before a turn and, once the latest reply
 records an Auto decision, adds the provider mark, model and effort from Faber's routing action when available. A quota
 handoff names the destination. The model that ran stays on the answer. A Claude row and chip name the
-version that runs (`router::pinned`). Menus stay in the stage; a titled one starts at its chip's left edge. Draft warming does not expose
+version that runs (`pinned` in `src/core/router.ts`). Menus stay in the stage; a titled one starts at its chip's left edge. Draft warming does not expose
 a model decision to the screen. There is no Auto priority setting or quota forecast.
 
 The native top-layer menu matches the composer width. It opens below when there is room and above near the bottom.
@@ -123,7 +123,7 @@ A successful save means the storage transaction completed; writes request the br
 This is not a power-loss guarantee. A pending or failed write is not promised to survive a crash, and this draft store
 does not close the later send/engine-acknowledgement gap. The outgoing-intent work remains separate. Component restoration
 and storage-failure checks live in `tests/ui/composer.check.ts` and `tests/ui/unsent.check.ts`; the native restart scenario
-lives in `testkit/src/screen/draft_attachments.rs`.
+lives in `tests/screen/scenarios/drafts.ts`.
 
 Removal has a durable intent too: removing attachments preserves newer typed words, while a confirmed conversation
 deletion clears its main and side drafts. An engine refusal leaves both intact. An interrupted removal is retried on
@@ -132,7 +132,7 @@ the next opening; a failure uses the existing save-error toast and its Try again
 Sending first saves the message or queued intent. If that write fails, the existing save-error notice appears and the
 message returns through the same rejected-send draft restoration in Chat and Projects. Newer words stay first,
 followed by the refused message and its attachments; repeated refusal events never duplicate it. Retrying adds it once;
-no AI turn or steering begins before admission (`engine/src/engine/send_admission.rs`). Queued edits remain in memory when
+no AI turn or steering begins before admission (`src/engine/turns.ts`). Queued edits remain in memory when
 writing fails; Send now, automatic draining and handover at the end of an agent step must save their current words
 before sending them. A failed step handover keeps the edited queue intact and retries storage at the next handover. Files copied before
 admission may remain in the attachment folder after a refusal; the guard does not delete files.
@@ -141,7 +141,7 @@ default for new conversations does not move. If a later check fails, such as web
 request starts, the message stays sent with an ordinary failed reply; Keep going ends with its existing failure reason,
 leaving human queued messages untouched and scheduling no continuation. The composer stays empty for this accepted message (`tests/ui/save-error.check.ts`).
 
-The native refused-send scenario in `testkit/src/screen/draft_attachments.rs` blocks only its conversation's atomic
+The native refused-send scenario in `tests/screen/scenarios/drafts.ts` blocks only its conversation's atomic
 write with a fixture-owned empty temporary directory. It checks saved history, draft PNG/PDF bytes and native retry
 once after ordinary warmup, then reports the complete flow's app-tree memory and CPU separately from idle overhead.
 It removes only that empty blocker; copied attachments and GPU cache cleanup remain outside this proof.
@@ -165,7 +165,7 @@ It removes only that empty blocker; copied attachments and GPU cache cleanup rem
   offers Keep planning (then write edits in this composer) or Approve and run with its ordinary permission choice.
   Approval starts one normal turn, paced by Auto, whose report is the reply's usual Markdown with linked claims and
   a Sources list ([conversation.md](conversation.md#answers)). No new surface, motion, timer, setting or research loop
-  (`tests/ui/research.check.ts`, `engine/tests/engine.rs`: `research_claude_plan_edit_approve_report`, `research_codex_plan_edit_approve_report`).
+  (`tests/ui/research.check.ts`, `tests/node/engine/research_turn.test.ts`).
 - In both areas, Up in an empty box or with the caret on its first visual line recalls earlier messages, unless an `@` or `/`
   list is open. A temporary mirror copies the textarea's typography, wrapping and content width (excluding its scrollbar);
   the browser's text range measures the caret's line. It is removed in the same call, with no cache or idle work.
@@ -180,7 +180,7 @@ It removes only that empty blocker; copied attachments and GPU cache cleanup rem
   Ctrl+R opens the same list, with the
   box as its search field; typing filters, Enter inserts without sending, Escape or leaving the box restores the draft.
   Empty results and a read failure use the list's quiet status line. No extra surface, motion, setting or stored value;
-  one blocking engine read, cached only during focus (`tests/ui/prompt-history.check.ts`, `engine/tests/prompt_history.rs`).
+  one blocking engine read, cached only during focus (`tests/ui/prompt-history.check.ts`, `tests/node/store/search.test.ts`).
 - History uses the ready sidebar index's area, project and last-activity metadata to choose files before opening them.
   While that index is still building, one directory listing orders files by modification time, with the open conversation
   first; the bounded reader checks each file's own area and project before reading messages. Recall never waits for

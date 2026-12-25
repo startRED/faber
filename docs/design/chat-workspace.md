@@ -3,7 +3,12 @@
 On Windows, default Chat work lives outside Faber's data folder. Startup recovers existing work by its recorded
 directory identity before loading conversations; an ambiguous destination refuses startup without replacing either
 folder. Reopening keeps the same files, and removing a chat removes its private work. A folder the person picked
-remains theirs and is never removed with the conversation. On macOS and Linux, startup also moves private Chat
+remains theirs and is never removed with the conversation, also when it is a private one: a private folder that a
+project or another chat works in, or in a folder inside it, stays, and so does one while Faber cannot tell. Before a deletion is
+answered, the chat's folder and what was attached are renamed to `.faber-gone-<id>-<random>`; from there they go in the
+background, and the next start finishes what was left. While something in a folder is in use the rename is refused: what can go
+is deleted at its place before the answer, and the rest stays for good. Nothing at the old place is touched after the answer.
+On macOS and Linux, startup also moves private Chat
 work to a sibling named by appending `-chat-work` to the resolved data-folder name. A separate
 `chat-workspace-unix.json` record binds the work root by device and inode before
 an atomic move that never replaces a destination. Reopening or recovering an interrupted move preserves the
@@ -27,6 +32,8 @@ manager and brings the message back, because it holds the steps; **Close** ends 
 | `copied` | The folders are not the recorded ones, as after restoring a backup | Move the work folder and the record away, then copy the files back |
 | `damaged` | `chat-workspace.json` cannot be read | Put a backup of it back, or the same steps as `copied` |
 | `link` | A link stands where Faber needs a real folder | Rename the link and put the real folder there |
+| `running` | Another Faber, such as an older one, has the data open ([why](../dev/windows-installer.md#20-and-this-faber-at-once)) | Close it completely, from its icon next to the clock when its window is not seen, or restart the computer when there is none; there is no folder to open |
+| `closing` | An older Faber gave its place back and is still saving | Nothing: this one opens by itself. The message comes after a second and a half |
 
 Any other failure of the start, and every refusal on macOS and Linux, shows the data folder and the system's own words
 (`other`). Faber moves, renames and adopts nothing by itself: the record names the folder the AI may write to, so choosing
@@ -39,7 +46,7 @@ place as the only open Faber, so the folder can be moved and opening Faber again
 
 A window opens at 1280x800 logical px, centred on the main screen. Where the work area (the screen less the taskbar) is
 smaller, it opens that much smaller, 8 px a side left free, so nothing starts under the taskbar (`opening_size`,
-`src-tauri/src/main.rs`; the minimum of 720x480 shrinks with it on a screen that cannot hold it). This is worked out for
+`src/desktop/main.ts`; the minimum of 720x480 shrinks with it on a screen that cannot hold it). This is worked out for
 common laptop sizes and scales and was not measured on a real laptop. Size and place are not remembered. Hidden test runs
 stay 1280x800 offscreen.
 

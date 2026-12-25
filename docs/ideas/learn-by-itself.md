@@ -72,7 +72,7 @@ Checked on `origin/dev` at `3226530e2` (2026-12-01).
 
 - Project notes with a short index and one file per topic, 6 KiB and 12 KiB targets, a path line in the start card, and
   a stale mark on notes whose cited files disappeared: `engine-store/src/project_memory.rs`,
-  `engine-projects/src/knowledge-skills/project-notes/SKILL.md`.
+  `src/projects/guide/skills/project-notes/SKILL.md`.
 - A Memory screen where a person reviews and edits project instructions, notes and learning: product map, "Project memory".
 - Approvals for taste and lesson entries, without which they stay out of sessions: `engine/src/engine.rs`
   (`append_project_learning`), stored in `faber-trust/learning-kept.json`.

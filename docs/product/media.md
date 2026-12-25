@@ -21,8 +21,8 @@ media checklist. They add no setting, card, tool, process or permission.
 
 | Skill | When it applies | Source |
 | :--- | :--- | :--- |
-| media-craft | Before making narration, voice-over, music or sound effects | [Instructions](../../engine-projects/src/frontend-skills/media-craft/SKILL.md) |
-| media-proof | Before saying narration, music or effects are done | [Instructions](../../engine-projects/src/frontend-skills/media-proof/SKILL.md) |
+| media-craft | Before making narration, voice-over, music or sound effects | [Instructions](../../src/projects/guide/skills/media-craft/SKILL.md) |
+| media-proof | Before saying narration, music or effects are done | [Instructions](../../src/projects/guide/skills/media-proof/SKILL.md) |
 
 The request always wins: a voice, tool or method it names is used. The agent never asks the person for their voice,
 a recording or consent; it uses the engine's built-in voices or voice design, and clones only from a real recording
@@ -72,5 +72,5 @@ launchers load the checked local files and disable automatic model downloads. No
 
 The skill bodies are static text read only when used; discovery grows by two descriptions or one index sentence. Every
 model the skills mention runs as a one-shot command that exits (R125). Delivery checks
-(`engine-projects/src/guide.rs`, `engine/src/engine/kits.rs`) establish that both AIs receive the skills, not that the
+(`src/projects/guide.ts`, `src/engine/kits.ts`) establish that both AIs receive the skills, not that the
 sound is better: that needs the paired video runs in [benchmark](../dev/benchmark.md#request-coverage).

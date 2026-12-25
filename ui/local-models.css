@@ -7,7 +7,7 @@
 .settings :is(.local-head, .local-version, .local-versions) .btn { flex: none; height: var(--h-sm); padding: 0 12px; border-radius: 8px; font-size: var(--fs-body); font-weight: 500; }
 .settings .local-form .st-ctl input.field[type='text'] { width: 280px; }
 .local-form { padding-bottom: 8px; }
-.local-form > * + * { border-top: 1px solid var(--line); }
+.local-form > :where(:not(:first-child)) { border-top: 1px solid var(--line); }
 .local-log { max-height: 160px; margin: 0 0 12px; padding: 10px 12px; overflow: auto; border-radius: var(--r-sm); background: var(--bg); color: var(--ink-2); font: var(--fs-xs) / 1.5 var(--font-data); white-space: pre-wrap; overflow-wrap: anywhere; }
 .settings .local-head .local-verdict { overflow: visible; white-space: normal; }
 .local-empty { margin: 0; padding: 12px 0; }

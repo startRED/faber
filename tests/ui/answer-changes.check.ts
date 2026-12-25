@@ -4,7 +4,7 @@ import { AnswerChanges } from '../../ui/AnswerChanges.tsx';
 import { api, type AnswerChanges as Review, type FileChange, type Message, type RewindPoint } from '../../ui/api.ts';
 import { Thread } from '../../ui/Thread.tsx';
 import { lang, t, useLanguage } from '../../ui/i18n.ts';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { check, deepEqual, equal, ok } from './check.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));

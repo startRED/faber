@@ -130,8 +130,8 @@ canonicalization or inherited environment settings. Do not treat this feature as
 OS enforcement was initially checked only through help, schema and tagged source. The live probes below supersede
 that limit for this Windows host; automated tests still never call real CLIs. An attempted `codex sandbox windows --help`
 was interpreted as a command because there is no `windows` subcommand, and failed to start that program; it was not a
-successful sandbox probe or a model session. The Windows junction test uses a Windows-only **dev dependency** because stable Rust cannot create
-junctions and this PC lacks symlink privilege; no test shells out and the dependency does not ship in Faber.
+successful sandbox probe or a model session. The junction test of that review was Rust, with a test-only dependency, since this PC lacks symlink
+privilege; no test shells out.
 
 Primary references: [Claude permission rules](https://code.claude.com/docs/en/permissions),
 [external read setting](https://code.claude.com/docs/en/settings-reference#permissions-blockreadsoutsideworkingdirectories),
@@ -152,10 +152,13 @@ Primary references: [Claude permission rules](https://code.claude.com/docs/en/pe
 This section supersedes the earlier integration and runtime limitations where noted. Both independent reviews
 targeted `4b6339f`. Each newly fixed gap first failed a regression assertion or the authorized live probe.
 
+The test names in the evidence columns are the Rust tests of the time. Since R629 the behaviour is tested under
+`tests/node/` (`store/permissions-*.test.ts`, `drivers/codex_guarded.test.ts`, `drivers/claude_launch.test.ts`).
+
 | Review finding | Verdict and change | Regression evidence |
 |---|---|---|
 | Opus H1: missing mutation coverage | Real. Both areas assert the catch-all ask rule, unknown/external-tool rejection and home/workspace credential denies. Nine source mutations each failed an assertion. | `review3_catch_all_routes_untrusted_tools_to_the_host_in_both_areas`; `review3_codex_credential_denies_survive_in_both_areas_and_on_resume` |
-| Opus H2: unattended integrations can push | Real. Apps/plugins/browser/computer use and automatic MCP dependency installation are disabled. An empty `mcp_servers` table does not clear inherited tables: before start/resume, the CLI's config API supplies names and Faber overrides each server with `enabled=false`. Values are skipped with `serde::de::IgnoredAny`, never forwarded or recorded. Both CLIs also disable hooks/startup integrations in Don't ask. Ask retains its setup. | `review3_user_mcp_servers_are_disabled_before_start_and_resume_without_copying_values`; `review3_unattended_startup_cannot_run_integration_hooks_even_after_opt_in` |
+| Opus H2: unattended integrations can push | Real. Apps/plugins/browser/computer use and automatic MCP dependency installation are disabled. An empty `mcp_servers` table does not clear inherited tables: before start/resume, the CLI's config API supplies names and Faber overrides each server with `enabled=false`. Values are skipped, never forwarded or recorded. Both CLIs also disable hooks/startup integrations in Don't ask. Ask retains its setup. | `review3_user_mcp_servers_are_disabled_before_start_and_resume_without_copying_values`; `review3_unattended_startup_cannot_run_integration_hooks_even_after_opt_in` |
 | Opus M1: overly broad folders | Real. Don't ask rejects canonical home folders, drive roots and Windows/Program Files/AppData trees, including existing chosen folders on launch. Ask permits them. Only Faber-owned per-conversation scratch is exempt from the AppData restriction. Settings explains the restriction. | `review3_sensitive_chat_roots_are_refused_only_without_prompts`; `review3_sensitive_roots_include_canonical_home_drive_and_system_subtrees` |
 | Opus M2 / Gemini H1: Windows backend | The launch ambiguity was real; the claim that thread config is ignored is false. Installed-version `ConfigManager::load_with_cli_overrides` appends request overrides after server overrides, so the thread's MXC selection wins. Official docs also say unelevated applies a restricted token and ACL boundaries; it is not unrestricted, although it lacks denied reads. Startup now pins MXC too, removing ambiguity. Final canary reads/writes failed with actual filesystem `EPERM` errors under MXC. | `review3_codex_unattended_projects_disable_integrations_and_pin_mxc`; `review3_live_captures_contain_actual_denied_file_operations_and_git_requests` |
 | Gemini H2: git mutations | Real command-policy gap, not proof of a successful published-history rewrite. Read-only `.git` protects history but is not a git command allowlist: `clean` can delete worktree files. Don't ask now disables native Codex shell tools and exposes a host command tool using the same validator/sandbox argv as Claude. Direct push/reset/rebase/clean requests are declined. Existing sessions restart once with visible history to install that tool; gated sessions resume normally. | `review3_command_gate_declines_git_mutations_and_runs_builds_only_in_the_sandbox`; `review3_legacy_sessions_restart_with_history_and_gated_sessions_resume` |
@@ -186,7 +189,7 @@ canonicalizing an ancestor drive, so child `NODE_OPTIONS` uses Node's supported 
 without granting ancestor reads. The final local Node script ran under both CLIs: opening the read canary and
 opening the write canary each returned `EPERM`; reset was declined by Faber; neither canary nor the published
 head changed. Final and before captures live in `tests/fixtures/security-probes/{claude,codex}{,-before}.json`, with paths
-scrubbed and no account data. `engine/examples/security_probe.rs` is manual-only, never an automated test.
+scrubbed and no account data. The probe was manual, never an automated test (the probe left with the Rust engine).
 A broad `:workspace` MXC capability check also failed while enumerating this host's unrecognized `G:` volume;
 the restricted final profile succeeded. No volume, credential file or account configuration was changed by Faber.
 
@@ -232,7 +235,7 @@ for anything whose source you do not trust. The owner saw this risk and chose it
 
 | | Claude Code | Codex |
 |---|---|---|
-| Arguments | `--permission-mode bypassPermissions` and a settings JSON that carries only the deny rules (`claude_args`, engine-drivers/src/claude.rs). No `--safe-mode`, `--strict-mcp-config` or `--setting-sources`. Chat keeps its fixed tool list. | `codex app-server` with no flags (`codex_args`, engine-drivers/src/codex.rs). thread/start and thread/resume carry `sandbox: danger-full-access` and `approvalPolicy: never`, with no `config` and no dynamic tools (`codex_thread`). |
+| Arguments | `--permission-mode bypassPermissions` and a settings JSON that carries only the deny rules (`claudeArgs`, `src/drivers/claude/args.ts`). No `--safe-mode`, `--strict-mcp-config` or `--setting-sources`. Chat keeps its fixed tool list. | `codex app-server` with no flags (`codexArgs`, `src/drivers/codex/args.ts`). thread/start and thread/resume carry `sandbox: danger-full-access` and `approvalPolicy: never`, with no `config` and no dynamic tools (`codex_thread`). |
 | Credential folders | **Enforced for Claude's file tools**: Read and Edit deny rules (Write follows Edit) for `~/.claude`, `~/.codex`, `~/.gemini` (the Antigravity CLI keeps its state in `~/.gemini/antigravity-cli`), `~/.ssh`, `~/.aws`, `~/.docker`, `~/.azure`, `~/.kube`, the GitHub CLI folders, `~/.claude.json*`, `~/.git-credentials`, `~/.npmrc` and updater keys. A folder moved with CLAUDE_CONFIG_DIR, CODEX_HOME, GEMINI_CLI_HOME, GH_CONFIG_DIR, DOCKER_CONFIG, AZURE_CONFIG_DIR or an AWS file variable is denied where it now is. | **Not enforced.** Codex can read them. |
 | Commands (Bash, PowerShell) | **Partly.** Claude Code applies the same rules to the plain file commands it recognises (`cat`, `head`, `tail`, `sed`, `tee`, redirections), and not to a script or program that opens files itself. | **Not enforced.** |
 | Requests the CLI still forwards | Refused by the engine in **both modes** with no card when the request names a credential folder or file in any spelling (case, slashes, `~`, `%USERPROFILE%`), or runs in or from one (Codex sends the command's folder; Claude's requests are judged from the working folder). Full access answers yes to the rest. **Best effort, not a guarantee** (see below). | The same, decided in the driver (a refusal is always safe) and again in the engine. |
@@ -256,7 +259,7 @@ credential file. So full access sends no profile, and the Settings text says so.
 
 **The command-line match is a net, not a wall.** A shell can build a name out of pieces the text never shows: quote splicing
 (`cat .co""dex/auth.json`), a variable, a glob, a script that opens the file itself. No text match follows those, and the code
-says so (`touches_credentials`). The protection that holds is Claude's deny rules for its file tools and the recognised file
+says so (`touchesCredentials`). The protection that holds is Claude's deny rules for its file tools and the recognised file
 commands. The screen claims nothing beyond that.
 
 **Pre-approvals in the tools' own settings.** Ask asks before commands and file changes, except the ones the person already
@@ -271,7 +274,7 @@ material you do not trust. The Settings text says exactly this.
 ### Changes that follow
 
 - Working folders: the home folder and drive roots stay allowed in both modes. Refused with a calm message
-  (`error.workingFolder`, `permissions::forbidden_folder`): the Windows folder, Program Files, a credential folder and any
+  (`error.workingFolder`, `forbiddenFolder`): the Windows folder, Program Files, a credential folder and any
   folder inside one (R124). The check runs when a project is added, when a Chat folder is chosen and again when a turn starts
   (for a Chat folder too, since R124b). R124b: the folder is resolved to its real path first (links, junctions, 8.3 names, the
   verbatim `\\?\` form and administrative-share aliases of this PC such as `\\localhost\C$`), and both the written and the resolved
@@ -279,7 +282,7 @@ material you do not trust. The Settings text says exactly this.
   being absent is refused. R124c: a network path to an administrative share (a share name ending in `$`, any host) is refused,
   since aliases such as the PC's LAN address cannot all be recognised; the check also runs on every turn, also when the process of
   the earlier turn is reused (the process is started again if the folder now resolves elsewhere), and the CLI starts in the
-  resolved path that was checked (`permissions::checked_folder`; the `\?` prefix is dropped only if the shorter spelling resolves to the very same folder, since `safe.` would otherwise become `safe`; the default private Chat folder is checked like a chosen one, R124d). Between the check and the start the folder could still be swapped
+  resolved path that was checked (`checkedFolder`; the `\?` prefix is dropped only if the shorter spelling resolves to the very same folder, since `safe.` would otherwise become `safe`; the default private Chat folder is checked like a chosen one, R124d). Between the check and the start the folder could still be swapped
   by someone with write access to its parents; that window is not closed. This protects the folder the person picks; it does not
   limit what a command run inside it can reach, and the Settings text says the blocking of those folders for commands is best effort.
 - Hooks: the Settings switch applies only to Ask before commands. With full access the person's hooks always run.
@@ -301,13 +304,12 @@ material you do not trust. The Settings text says exactly this.
   shell off in every mode, and it runs on a Codex process of its own started with the `Isolated` arguments (one extra idle
   process once Auto routes through Codex; its memory cost was not measured here).
 - Switching from Don't ask to Ask stops running turns. R124b: on Windows every CLI the drivers start joins a job object with
-  kill-on-close and no breakaway (`proc::spawn_command`, the safe `win32job` crate). Stopping ends
+  kill-on-close and no breakaway (the native addon, `native/` over `winproc/`, with the safe `win32job` crate). Stopping ends
   the job first and closes the input after, so a CLI that exits when its input closes cannot orphan its workers, and a CLI that
   quits on its own leaves none either. If the system refuses the job, `taskkill /T` (run directly, never through a shell) is
   the fallback and a failure is logged. Round 3 (R124c) closed the startup race: the CLI is created suspended
-  (`CREATE_SUSPENDED`, with `CREATE_NO_WINDOW`), put in the job, and only then resumed (`proc::spawn_command`), so nothing it
-  starts can be outside the job. Resuming needs the thread handle, which std and tokio do not give, so the thread is found through a
-  toolhelp snapshot in the one unsafe call of Faber, in its own crate (`winproc/`, outside the workspace's `forbid(unsafe_code)`).
+  (`CREATE_SUSPENDED`, with `CREATE_NO_WINDOW`), put in the job, and only then resumed, so nothing it
+  starts can be outside the job (`winproc/`, the crate that holds Faber's unsafe Windows calls).
   If the job cannot be made or joined, the process is killed before it ran a single instruction and the spawn fails with the
   usual start error: no CLI runs uncontained on Windows, so the `taskkill` fallback only serves test doubles and other systems.
   The engine asks the drivers to stop and does not wait for the end: the live entry is removed first, so any late event is

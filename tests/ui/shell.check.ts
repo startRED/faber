@@ -1,6 +1,6 @@
 import { createComponent, createRoot } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { api, type AppState, type Conversation } from '../../ui/api.ts';
 import { agentWide, showAgent } from '../../ui/AgentChat.tsx';
 import { showSite } from '../../ui/Site.tsx';

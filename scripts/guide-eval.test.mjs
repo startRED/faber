@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -9,6 +9,9 @@ import {
 } from './guide-eval.mjs';
 
 const guides = loadGuides();
+test('a limited budget visits guides in group order', () => {
+  assert.deepEqual(guides.map((g) => g.name), ['frontend-craft', 'frontend-proof', 'media-craft', 'media-proof', 'workflow-proof', 'roblox-game-dev', 'project-notes']);
+});
 const run = (over = {}) => ({ text: '', files: [], read: () => undefined, trace: '', tools: [], ...over });
 
 test('every first-party guide carries three to five cases whose graders pass their own tests', () => {
@@ -40,12 +43,11 @@ test('a case is written the way a person who does not program writes, and lets t
   }
 });
 
-test('the engine compiles in only each guide file, never the evals beside it', () => {
-  const source = readFileSync(resolve(import.meta.dirname, '../engine-projects/src/guide.rs'), 'utf8');
-  const included = [...source.matchAll(/include_str!\("([^"]+)"\)/g)].map((m) => m[1]);
-  assert.ok(included.length >= 7);
-  for (const path of included) assert.match(path, /(^|\/)(SKILL|guide)\.md$/, path);
-  assert.doesNotMatch(source, /include_dir|include_bytes|evals/);
+test('the app carries each guide and never its cases', () => {
+  for (const g of guides) {
+    assert.ok(g.dir.includes(join('src', 'projects', 'guide')), g.dir);
+    assert.ok(!existsSync(join(g.dir, 'evals')), `${g.name}: cases go in tests/evals/guides`);
+  }
 });
 
 test('a validation names a case with no samples, an unknown grader, a bad pattern, or a pattern the guide itself matches', () => {

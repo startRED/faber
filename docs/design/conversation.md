@@ -118,7 +118,7 @@ The newest finished reply's foot line says its state, its work time and what the
   shared-server thread to close blocks rewind without keeping the current idle session alive. Stop leaves waiting messages in the queue without
   keeping a retired session alive; the person can send them later on a new session. Nothing moves, and no setting or first-run step comes with it.
 - While an answer streams the engine reports at most every 33 ms, each update carrying only new words and thinking
-  (`textFrom`, `thinkingFrom` in `host/src/feed.rs`) and changed steps (`toolsFrom`), combined in `ui/opening.ts`. The screen applies every waiting event in one batch
+  (`textFrom`, `thinkingFrom` in `src/host/feed.ts`) and changed steps (`toolsFrom`), combined in `ui/opening.ts`. The screen applies every waiting event in one batch
   once per animation frame (`ui/frame.ts`, with a 100 ms fallback while hidden), keeps unchanged timeline parts as the
   same object (`keepParts` in `ui/timeline.ts`), and draws the text block by block (`ui/markdown.tsx`): an unchanged
   block keeps its DOM and only the open one is parsed and sanitised again. A tick that changed only tools builds no text.

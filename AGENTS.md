@@ -14,13 +14,13 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
   in through each CLI's own flow, and the CLI binaries run unmodified.
 - Never bundle third-party tools, skills, models or MCP servers: the curated catalog downloads them from their source.
 - No vendor names (Claude, Anthropic, Codex, OpenAI, ChatGPT, Gemini, Google) in product, feature or package names.
-- Child processes never go through a shell (`engine-store/src/cli.rs` resolves npm's real executable); code that builds a shell
-  line (`host/src/terminal.rs`) checks every piece first. Unit tests never spawn processes, touch real git or call a real CLI.
+- Child processes never go through a shell (`src/store/cli.ts` resolves npm's real executable); code that builds a shell
+  line (`src/host/terminal.ts`) checks every piece first. Unit tests never spawn processes, touch real git or call a real CLI.
 - Every text on screen lives in `ui/locales/`, each language written by hand, never machine-translated; English (`en.ts`)
   is the source and a native speaker reviews each new language. The engine returns keys (`error.*`, `reason.*`).
 - What's-new entries are written once a week by one session, never per change ([how](docs/dev/whats-new.md), R557). A decision
   row is only for a direction the owner chose or a rule that changes what a person gets; one that goes against a row goes to him.
-- Memory is a feature: with no CLI running Faber stays under 500 MB and the end-to-end test fails above 400 MB (R125). Aim
+- Memory is a feature: with no CLI running Faber stays under 625 MB and the end-to-end test fails above 500 MB (R630). Aim
   for the lightest result; a change to processes, long-lived state or how much the screen keeps drawn states its memory and
   processor cost in the commit body; a process or big DOM kept alive needs a reason and a measurement. Telemetry is off by default.
 - At most three lanes at once, one per area ([lanes](docs/dev/workflow.md#lanes)); no manager of leads, no conversations
@@ -41,25 +41,26 @@ Chosen next-step ideas and the meta-harness plan live in [docs/ideas/README.md](
   base comes first ([red base](docs/dev/workflow.md#red-base)). Green `feat`, `fix` and `perf` commits that touch what ships
   enter the daily preview and weekly stable (R591); `docs`, `test`, `ci`, `refactor` and `chore` do not trigger a release.
 
-Stack: `engine/` (Rust: the `Engine`) on `engine-drivers/` (the CLI drivers) on `engine-projects/` (projects, tools,
-checks) on `engine-store/` (JSON files) on `engine-core/` (the model; no windows); `host/` (the command table for the
-window, command line and agent tools); `src-tauri/` (Tauri 2 desktop app); `channel/`, `cli/` (local command line);
-`winproc/` (unsafe process calls); `builds/` (one build budget and proof ledger); `ui/` (SolidJS + TypeScript);
-`tests/` (screen checks); `testkit/` (`cargo t`). Windows is the primary platform. macOS and Linux are
-community-supported. [Memory and processes](docs/product/architecture.md#architecture).
+Stack (R629): TypeScript on Electron. `src/` is the engine and desktop app, run by Node 24 as it is ([map, rules and how
+to add things](src/README.md) come first); `ui/` the screen (SolidJS); `tests/` Node tests, screen checks and scenarios;
+`assets/` what app and screen both read. `native/` is the one compiled piece: a prebuilt addon over `winproc/` (process
+calls), so nobody else compiles. Windows is the primary platform.
+[Memory and processes](docs/product/architecture.md#architecture).
 
 ## Proof commands
 
-All exit 0 before shipping (`ship.mjs` runs the same quick proofs on the exact tree); inside Faber use its `verify` tool.
+All exit 0 before shipping; inside Faber use its `verify` tool.
 
 ```bash
-npm run lint && npm run typecheck && npm run docs && npm run build && cargo fmt --all --check && npm run test:scripts && node scripts/cargo.mjs t --claims
+npm run proof
 ```
 
-Heavy suites (`cargo t --all`, Clippy, macOS) run in CI on the landed commit, not on the PC ([testing](docs/dev/testing.md)). A
-command over two minutes runs in the background: wait for its notice, never a `sleep` or `until` loop, never poll CI. Compile
-through `node scripts/cargo.mjs <cargo arguments>`. On the maintainer's PC, Rust lives outside the default folders; export
-before any `cargo` or `npm run dev`:
+It runs lint, types, docs, the screen build, the check of the committed native binary, the lane claim, the unshown-text
+check and the tests of what changed (`npm test`; `npm run test:all` runs them all). `npm run dev` builds the screen and
+opens the app; `npm run dist` builds the Windows installer ([testing](docs/dev/testing.md)). A command over two minutes
+runs in the background: wait for its notice, never a `sleep` or `until` loop, never poll CI. Only a change to `native/`
+or `winproc/` needs Rust (`node scripts/native-build.mjs`); on the maintainer's PC, where Rust lives outside the default
+folders, export this first:
 
 ```bash
 export RUSTUP_HOME='E:\Apps\rust\rustup' CARGO_HOME='E:\Apps\rust\cargo' PATH="/e/Apps/zig:/e/Apps/rust/cargo/bin:$PATH"

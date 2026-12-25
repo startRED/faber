@@ -1,0 +1,136 @@
+// A project task that ended with work done and no conclusion, or with one Faber refused, is asked once to close it. The same
+// message asks for the project's notes over their size to be folded, and what the person kept is looked for again once that
+// was done: a kept decision that is gone is told to the agent with the next message. "Keep going" asks in its own turns.
+// It reacts to the end of a turn; the notes are read by the worker. Memory: one short key for each text of a note asked about.
+import { needsConclusion, resultKind } from '../core/conversation_state.ts';
+import { queueWaits } from '../core/model.ts';
+import { MAX_ASKS, REFUSED, start } from '../core/proof.ts';
+import type { Services } from '../contract/ports.ts';
+import type { Read } from '../contract/state.ts';
+import { isBlank, takeChars } from '../lib/text.ts';
+import { Fail } from '../shared/failure.ts';
+import type { Conversation, Message } from '../shared/model.ts';
+import type { FoldState, OverNote } from '../store/project_memory/fold.ts';
+import { hasOpenPermission } from './wait/rules.ts';
+import type { Tools } from './waits/tools.ts';
+
+const CONCLUDE = 'Faber sends this, not the person: your last turn ended without concluding the task. Check what really got done, then end your closing message with the <|faber-wrap-up|> JSON block and the outcome: done only if the whole request is finished and you verified it, blocked if you cannot go on, needs_you if the next move is the person\'s. Say what is not done or not verified. Write your closing message to the person before that block.';
+const CORRECT = 'Faber sends this, not the person: your conclusion was not accepted yet. The person already has your last message, so do not write it again. Do only what the reason below asks, then answer with the corrected <|faber-wrap-up|> JSON block alone; put a sentence before it only when something you told the person changed.';
+const TIDY = 'Faber sends this, not the person: before closing, tidy the project notes, then end your closing message with the <|faber-wrap-up|> block restating the task\'s outcome and verification.';
+const LOST = 'Notice: A decision kept by the person is missing after folding .faber/decisions.md; check and restore it.';
+const REASON = 2000;
+
+/**
+ * What to say of a refused conclusion when the person already has the closing message it came with and keeps it on screen.
+ * The answer to a message Faber sent folds away under the next one: that one is written again, and this answers null.
+ */
+export const correct = (c: Read): string | null => {
+  const request = (start(c as Conversation) ?? -1) + 1;
+  const told = (m: Readonly<Message>): boolean => m.role === 'assistant' && !isBlank(m.text.slice(Math.max(0, ...(m.tools ?? []).map((t) => t.at ?? 0))));
+  const at = c.messages.findLastIndex(told);
+  if (at < request || at < 0) return null;
+  return !c.messages[at - 1]?.wake && c.messages[at]?.conclusionError !== undefined ? CORRECT : null;
+};
+/** One request for a missing conclusion, and one after each refusal of its proof, which stop at `MAX_ASKS`. */
+const askLeft = (c: Read): boolean => {
+  const from = c.messages.findLastIndex((m) => m.role === 'user' && !m.wake && !m.joins);
+  const replies = c.messages.slice(from + 1);
+  const asked = replies.filter((m) => m.wake?.why === 'wake.conclusion').length;
+  if (asked === 0 && !replies.some((m) => m.conclusionRequested)) return true;
+  const last = c.messages.at(-1);
+  return asked <= MAX_ASKS && !last?.conclusionRequested && (last?.conclusionError?.startsWith(REFUSED) ?? false);
+};
+const foldText = (notes: readonly OverNote[]): string => {
+  // A name from the repository stays on one line, so it adds no instruction of its own.
+  const names = notes.map(({ path, size, target }) => `${JSON.stringify(path).slice(1, -1)} (${(size / 1024).toFixed(1)} KB, target ${Math.floor(target / 1024)} KB)`);
+  return `Fold ${names.join(', ')}: merge duplicates and drop what a later line overrides; keep decisions the person kept and move other overridden decisions to .faber/decisions-old.md. The target is a wish, a live item is not: with nothing left to merge, drop nothing and leave the file as it is.`;
+};
+
+interface Around {
+  readonly waitsForCommand: (conversation: string) => boolean;
+  readonly refusal: (conversation: string) => string | null;
+  /** The same, once the folder was looked at. */
+  readonly roomRefusal: (conversation: string) => Promise<string | null>;
+}
+export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, refusal, roomRefusal }: Around) => {
+  /** Texts of notes already asked about: an agent that found nothing to merge is not asked again at every end. */
+  const asked = new Set<string>();
+
+  const mayAsk = (id: string): boolean => {
+    const c = s.conversations.get(id);
+    const last = c?.messages.at(-1);
+    if (!c || c.area !== 'project' || c.stopped || c.archivedAt !== undefined || c.keepGoing || c.waitingOn || c.compacting || queueWaits(c.queued)) return false;
+    // A model on this PC knows neither the closing block nor how Faber keeps its notes.
+    if (last?.status !== 'done' || last.vendor === 'local' || hasOpenPermission(c)) return false;
+    if (s.turns.current(id) || waitsForCommand(id) || refusal(id) !== null) return false;
+    const kind = resultKind(c as Conversation);
+    return (kind === 'done' || kind === 'unconcluded') && askLeft(c);
+  };
+  /** What an earlier fold lost of what the person kept. Notes read only in part prove nothing: they are looked at again. */
+  const checkFolds = (id: string, folded: readonly Readonly<Message>[], present: FoldState['present']): void => {
+    let lost = false;
+    folded.forEach((m, i) => {
+      const left = present[i];
+      if (!left) return;
+      lost ||= left.length !== m.foldKept?.length;
+      s.conversations.message(id, m.id, (one) => delete one.foldKept);
+    });
+    const last = s.conversations.get(id)?.messages.at(-1);
+    if (lost && last) s.conversations.message(id, last.id, (m) => void (m.foldLost = true));
+  };
+  const ask = (id: string, state: FoldState | null): void => {
+    if (!mayAsk(id)) return;
+    const c = s.conversations.get(id) as Read;
+    const last = c.messages.at(-1) as Readonly<Message>;
+    const asks = s.switches.automatic('conclude');
+    const conclude = asks && resultKind(c as Conversation) === 'unconcluded' && needsConclusion(c as Conversation);
+    const refused = asks ? last.conclusionError : undefined;
+    const notes = state && s.switches.automatic('foldNotes') ? state.over.filter((note) => !asked.has(note.key)) : [];
+    if (!conclude && notes.length === 0 && refused === undefined) return;
+    const text = [
+      (refused === undefined ? null : correct(c)) ?? (conclude ? CONCLUDE : TIDY),
+      ...(notes.length > 0 ? [foldText(notes)] : []),
+      ...(refused === undefined ? [] : [`The previous conclusion was rejected: ${takeChars(refused, REASON)}. Correct it in the closing block.`]),
+    ].join('\n');
+    for (const note of notes) asked.add(note.key);
+    s.conversations.message(id, last.id, (m) => {
+      m.conclusionRequested = true;
+      if (notes.length > 0 && state?.kept?.length) m.foldKept = [...state.kept];
+    });
+    t.send(id, text, { why: 'wake.conclusion' }).catch((e: unknown) => {
+      s.log(`a conclusion was not asked for: ${e instanceof Fail ? e.key : 'unknown'}`);
+      t.settled(id);
+    });
+  };
+  const look = async (id: string, reply: string, project: string): Promise<void> => {
+    const folder = await s.conversations.folder(id);
+    const folded = (s.conversations.get(id)?.messages ?? []).filter((m) => m.foldKept?.length);
+    const state = await Promise.resolve(s.store.decisions.read(project))
+      .then((kept) => s.workers.run('foldState', folder, kept, folded.map((m) => m.foldKept ?? [])))
+      .catch(() => null);
+    const refused = await roomRefusal(id);
+    // A Stop, a new message or another folder takes the place of this question.
+    if (t.closing() || s.turns.current(id) || s.conversations.get(id)?.messages.at(-1)?.id !== reply || (await s.conversations.folder(id)) !== folder) return;
+    if (s.turns.current(id) || s.conversations.get(id)?.messages.at(-1)?.id !== reply) return;
+    if (state) checkFolds(id, folded, state.present);
+    if (refused === null) ask(id, state);
+  };
+
+  return {
+    /** The conversation's turn ended, and nothing else goes on with it. */
+    ended(id: string): void {
+      const c = s.conversations.get(id);
+      const reply = c?.messages.at(-1)?.id;
+      if (c?.area !== 'project' || c.projectId === undefined || reply === undefined || s.switches.off('followUps')) return;
+      // A fold already asked for is still checked for what it lost.
+      const wanted = (s.switches.automatic('conclude') || s.switches.automatic('foldNotes')) && mayAsk(id);
+      if (wanted || c.messages.some((m) => m.foldKept?.length)) look(id, reply, c.projectId).catch(t.lost);
+    },
+    /** The message on its way, with what a fold lost, said once. */
+    withLost(id: string, text: string): string {
+      const lost = (s.conversations.get(id)?.messages ?? []).filter((m) => m.foldLost);
+      for (const { id: message } of lost) s.conversations.message(id, message, (m) => delete m.foldLost);
+      return lost.length > 0 ? `${text}\n${LOST}` : text;
+    },
+  };
+};

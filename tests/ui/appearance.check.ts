@@ -1,4 +1,4 @@
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { breath, clearance, dustShadows, makeGrains } from '../../ui/Ambient.tsx';
 import type { AppState, Appearance, Look, SavedSettings } from '../../ui/api.ts';
 import { appliedLook, applyLook, effectiveMotion, inOrder, previewer, refreshed, saveAndApply, switchTheme, watchSystem, windowHidden } from '../../ui/appearance.ts';

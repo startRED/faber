@@ -34,20 +34,14 @@ from there. Faber's own checks need the Rust paths too, from the project folder'
 
 ## Measuring when it splits
 
-`cargo run -p faber-engine --example leader_eval [-- claude|codex]` sends twelve hand-labelled requests (six big, six small)
-to fresh project conversations through the real engine and CLIs, on the owner's subscriptions, each in a throwaway
-repository under the system's temporary folder. A run stops when the reply ends, after three started conversations
-or after 150 seconds, and every conversation is then stopped. It prints, per request,
-the conversations started, the plan's steps and a verdict, then per vendor how many big requests started two or more
-conversations or planned three or more steps, and how many small ones started none (that one must stay 6 of 6), with
-tokens and dollars at API price. Run it before and after a change to the agent's instructions or tools
-(`engine-drivers/src/persona.rs`, `engine-drivers/src/sibling.rs`); `cargo test -p faber-engine --example leader_eval` checks its counting.
-
-`cargo run -p faber-engine --example fanout_eval [-- runs children]` measures what a wave of reports costs a lead: a Haiku
-lead starts `children` Haiku conversations that each write one file, waits and checks them. Runs alternate report batching
-off and on (`Engine::set_batch_reports`) and print lead turns, report wakes and the reports they carried, cache reads,
-first-time tokens, dollars, seconds from the last conversation's end to the lead's next answer, files right and reports
-lost. Run it before and after a change to how reports reach a lead (`siblings.rs`, `report_hold.rs`).
+`node scripts/bench/selfdev.mjs split [--vendor claude|codex] [--only 1,7]` sends twelve hand-labelled requests (six big,
+six small, in `bench/selfdev/split.mjs`) to fresh project conversations through the real engine and CLIs, on the owner's
+subscriptions, each in a throwaway repository under the system's temporary folder. A request is done when the reply ends,
+after three started conversations or after 150 seconds, and every conversation is then stopped. It prints, per request,
+the conversations started, the plan's steps, a verdict and the dollars at API price, then how many big requests split or
+planned and how many small ones were answered directly (that one must be all of them). Run it before and after a change
+to the agent's instructions or tools (`src/drivers/persona.ts`, `src/drivers/sibling.ts`); its counting is checked in
+`scripts/bench/light.test.mjs`.
 
 ## What stays the owner's
 

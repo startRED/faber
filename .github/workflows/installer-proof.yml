@@ -1,0 +1,138 @@
+name: installer proof
+
+# Installs, updates, breaks, goes back and uninstalls on a Windows that is thrown away (scripts/prove-install.mjs). It
+# publishes nothing, reads no secret and signs with a key made during the run.
+on:
+  push:
+    branches: ['check/installer-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prove:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm ci --prefix installer
+      - run: node --test tests/node/update.test.ts tests/node/legacy_drafts.test.ts tests/node/native/instance.test.ts tests/node/desktop/package.test.ts
+      - run: npm run build
+      - name: The public 2.0.0
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/faber-proof"
+          curl -fsSL -o "$RUNNER_TEMP/faber-proof/Faber_2.0.0_x64-setup.exe" https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_x64-setup.exe
+      - run: node scripts/prove-install.mjs --build
+      # By itself, with what it has so far kept every few minutes: a machine that is lost takes everything else with it.
+      - run: node scripts/prove-install.mjs --start
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-01
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-02
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-03
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-04
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-05
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-06
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-07
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-08
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-09
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-10
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-11
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-12
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-13
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --follow
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installer-proof-14
+          path: |
+            ${{ runner.temp }}/faber-proof/report.json
+            ${{ runner.temp }}/faber-proof/*.log
+      - run: node scripts/prove-install.mjs --end

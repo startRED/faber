@@ -1,0 +1,398 @@
+// One checked copy of everything switched on in the catalog; each session takes its own bounded part of it from memory. What
+// is off, not installed, damaged or of another pin never enters the copy, and what a session gets is checked again at its start.
+import { lstat, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { ServerLaunch } from '../../contract/driver.ts';
+import type { Clock } from '../../lib/clock.ts';
+import { missing, realDisk, replaceFile } from '../../lib/files.ts';
+import { byteOrder } from '../../shared/codec/codec.ts';
+import { decode, encode } from '../../shared/codec/json.ts';
+import { kitSelection, toolItem } from '../../shared/codec/projects.ts';
+import { Fail } from '../../shared/failure.ts';
+import type { KitReport } from '../../shared/model.ts';
+import type { KitSelection, PluginDefinition, ToolItem } from '../../shared/projects.ts';
+import { byCodePoint, byteLength } from '../../lib/text.ts';
+import { frontValue } from '../project_skills/front.ts';
+import { checkForLaunch, retained } from './kits/check.ts';
+import { type Choice, choose, CONTEXT_BUDGET, eligible, type Ready, type Shelf, usable, type Wants } from './kits/choose.ts';
+import { keep, smallFile } from './kits/files.ts';
+import { profileForItem, type UsageProfile } from './kits/profile.ts';
+import { itemCapability, projectStacks } from './kits/selection.ts';
+import { InvalidItem, type Snapshot, snapshot, sourceDigest, sweep, uuidOf, type Wanted } from './kits/snapshot.ts';
+import type { FindNode } from './node.ts';
+import { isComputer, launchName, ownerOf, serves, type ToolStore } from './kits/store.ts';
+
+export { agentOverrides, checkedDescription, instructions, isClaude, resources, skillIndex } from './kits/choose.ts';
+export { jobAllowsSkill } from './kits/selection.ts';
+export { COMPUTER, isComputer, launchName, serves } from './kits/store.ts';
+export type { AgentPart, PluginParts, Runtimes, ToolStore } from './kits/store.ts';
+export { type Downloaded, type Installer, InstallRefused, type Refused } from './kits/installer.ts';
+
+const MAX_ALWAYS = 3;
+const RETRY_FIRST = 1_000;
+const RETRY_MAX = 60_000;
+const SELECTION = 'selection.json';
+
+/** The person's switches. Nothing when they cannot be read: then everything counts as off. */
+async function readSelection(store: ToolStore): Promise<KitSelection | undefined> {
+  const path = join(store.root, SELECTION);
+  const off = await Promise.all(store.items.map(({ id }) => store.switchedOff(id)));
+  const moved = store.items.filter((_, at) => off[at]).map(({ id }) => id);
+  // A link or a folder in its place is there and cannot be read.
+  const absent = await lstat(path).then(() => false, missing);
+  const saved = absent ? { disabled: [], always: [] } : await smallFile(path).then((bytes) => bytes && parsed(bytes));
+  return saved && { always: saved.always, disabled: [...new Set([...saved.disabled, ...moved])].sort(byteOrder) };
+}
+const parsed = (bytes: Buffer): KitSelection | undefined => {
+  try {
+    return decode(kitSelection, bytes.toString('utf8'));
+  } catch {
+    return undefined;
+  }
+};
+/** Changes the switches; the caller holds the store. Throws when the saved ones cannot be read. */
+export async function editSelection(store: ToolStore, change: (selection: KitSelection) => KitSelection): Promise<void> {
+  const saved = await readSelection(store);
+  if (!saved) throw new Error('Could not read catalog switches');
+  const next = change(saved);
+  await mkdir(store.root, { recursive: true });
+  await replaceFile(realDisk, join(store.root, SELECTION), encode(kitSelection, next));
+}
+/** The server set of a session, for a thread that keeps the servers it began with. */
+const serverKey = (items: readonly ToolItem[]): string => {
+  const servers = items.filter(serves).sort((a, b) => byCodePoint(a.id, b.id));
+  return servers.length === 0 ? 'servers:none' : `servers:${uuidOf(`[${servers.map((item) => encode(toolItem, item)).join(',')}]`)}`;
+};
+
+export interface KitAsk extends Omit<Wants, 'stacks'> {
+  readonly folder: string | undefined;
+  /** The stacks of the project's manifests. */
+  readonly stacks: readonly string[];
+  /** Waits for a copy of today's catalog. A Chat starts with what is ready. */
+  readonly wait: boolean;
+  /** The tools of the thread this start goes on with, for the CLI that keeps a thread's servers. */
+  readonly previous?: readonly string[];
+}
+export interface Kit {
+  readonly choice: Choice;
+  readonly report: KitReport;
+  /** The servers the session has, by all that starts them. Nothing while no checked copy is there. */
+  readonly servers: string | undefined;
+  /** The shared copy it reads. */
+  readonly identity: string | undefined;
+  release(): void;
+}
+export interface Kits {
+  readonly store: ToolStore;
+  /** Prepares the copy. Many asks become one. */
+  prepare(): Promise<void>;
+  /** Hears of a change of the store, after it: `installed` when files were written, so a tool under the same pin is looked at again. */
+  changed(installed?: boolean): Promise<void>;
+  kit(ask: KitAsk): Promise<Kit>;
+  /** What is wrong with each installed tool, without waiting for a copy. */
+  statuses(): Promise<Map<string, string>>;
+  statusOf(id: string): string | undefined;
+  /** Another number once what is installed or switched on is another thing. Whoever made the change is answered after it. */
+  version(): number;
+  selection(): Promise<KitSelection>;
+  /** Installed and switched on now. Switches that cannot be read count as off. */
+  on(id: string): Promise<boolean>;
+  /** `editSelection` on this store. */
+  edit(change: (selection: KitSelection) => KitSelection): Promise<void>;
+  setAlways(id: string, always: boolean): Promise<void>;
+  /** Installed items and plugin parts. */
+  installed(): Promise<ReadonlyMap<string, string>>;
+  /** Today's key of these servers, to know whether a saved thread's ones were taken back. */
+  serverIdentity(ids: readonly string[], where: Pick<Wants, 'area' | 'permissions' | 'disabled'>): string;
+  error(): string | undefined;
+  close(): void;
+}
+export interface KitsParts {
+  readonly clock: Clock;
+  readonly node: FindNode;
+  /** Free memory of the graphics card, for the runtimes that need it. */
+  readonly vram: () => Promise<number | null>;
+  /** The rows of Catalog say something else now. */
+  readonly onChange?: () => void;
+}
+
+export function kits(store: ToolStore, { clock, node, vram, onChange = () => {} }: KitsParts): Kits {
+  let generation = 0;
+  let installed: ReadonlyMap<string, string> = new Map();
+  let selection: KitSelection = { disabled: [], always: [] };
+  let failed = new Set<string>();
+  /** The tools whose cut replacement could not be undone. */
+  let stuck: ReadonlySet<string> = new Set();
+  let error: string | undefined;
+  let ready: Ready | undefined;
+  /** The items of the last copy made, which is not made again while nothing changed. */
+  let attempted: string | undefined;
+  let retryAt: number | undefined;
+  let retryDelay = 0;
+  let memory: number | undefined;
+  let closed = false;
+
+  const isPart = (item: ToolItem): boolean => ownerOf(store, item.id) !== item.id;
+  const installedNow = async (): Promise<Map<string, string>> => {
+    const own = new Map(await store.installed());
+    for (const item of store.resources) if (isPart(item) && own.has(ownerOf(store, item.id))) own.set(item.id, item.commit);
+    return own;
+  };
+  /** The switches with each plugin's own for its parts. */
+  const switches = async (): Promise<KitSelection> => {
+    const saved = await readSelection(store);
+    if (!saved) return { disabled: [...store.items, ...store.resources].map((item) => item.id), always: [] };
+    const parts = (ids: readonly string[]): string[] => [...ids, ...store.resources.filter((item) => isPart(item) && ids.includes(ownerOf(store, item.id))).map((item) => item.id)];
+    return { disabled: parts(saved.disabled), always: parts(saved.always) };
+  };
+  const drop = (): void => {
+    ready?.snapshot?.release();
+    ready = undefined;
+  };
+  /** One at a time, so an older reading never lands over a newer switch. */
+  let reading: Promise<unknown> = Promise.resolve();
+  const refresh = (force = false): Promise<void> => {
+    const mine = reading.then(async () => {
+      const [items, chosen] = [await installedNow(), await switches()];
+      const said = (map: ReadonlyMap<string, string>, { disabled, always }: KitSelection): string => JSON.stringify([[...map].sort(([a], [b]) => byteOrder(a, b)), [...disabled].sort(byteOrder), [...always].sort(byteOrder)]);
+      if (force || said(items, chosen) !== said(installed, selection)) {
+        generation += 1;
+        drop();
+        error = attempted = retryAt = undefined;
+        failed = new Set();
+        retryDelay = 0;
+      }
+      installed = items;
+      selection = chosen;
+    });
+    reading = mine.catch(() => {});
+    return mine;
+  };
+
+  const seen = (): string => JSON.stringify([error, [...failed].sort(byteOrder), ready?.snapshot?.root]);
+  /** Says a change of the rows once, and nothing when nothing changed. */
+  const telling = (work: () => void): void => {
+    const before = seen();
+    work();
+    if (seen() !== before && !closed) onChange();
+  };
+  const isOn = (id: string): boolean => installed.has(id) && !selection.disabled.includes(id);
+  const wantedNow = async (): Promise<Wanted> => {
+    const items = store.resources.filter((item) => isOn(item.id));
+    if (memory === undefined && items.some((item) => item.runtime?.min_vram_mb !== undefined)) memory = (await vram().catch(() => null)) ?? undefined;
+    const fits = ({ runtime }: ToolItem): boolean => runtime?.min_vram_mb === undefined || (memory !== undefined && memory >= runtime.min_vram_mb);
+    return { items: items.filter(fits), plugins: store.plugins.filter((plugin) => isOn(plugin.id)) };
+  };
+  const partsOf = (plugin: string): string[] => store.resources.filter((item) => item.id.startsWith(`${plugin}--`)).map((item) => item.id);
+
+  /** The items whose files are the pinned ones; the others join `damaged`. Throws when one cannot be read. */
+  const sound = async ({ items, plugins }: Wanted, damaged: Set<string>): Promise<{ items: ToolItem[]; plugins: PluginDefinition[] }> => {
+    const good: PluginDefinition[] = [];
+    let unread = false;
+    for (const plugin of plugins) {
+      if (damaged.has(plugin.id)) partsOf(plugin.id).forEach((id) => damaged.add(id));
+      else if (await store.parts.verified(plugin)) good.push(plugin);
+      else if (await store.parts.changed(plugin)) [plugin.id, ...partsOf(plugin.id)].forEach((id) => damaged.add(id));
+      else unread = true;
+    }
+    if (unread) throw new Error('The plugin source could not be checked');
+    const checked: ToolItem[] = [];
+    for (const item of items) {
+      if (damaged.has(item.id)) continue;
+      const right = (item.runtime === undefined || (await store.runtimes.verified(item))) && (await sourceDigest(store, item)) === item.digest;
+      if (right) checked.push(item);
+      else damaged.add(item.id);
+    }
+    return { items: checked, plugins: good };
+  };
+  const copied = async (wanted: { items: ToolItem[]; plugins: PluginDefinition[] }, damaged: Set<string>, at: number): Promise<Snapshot | undefined> => {
+    const current = async (): Promise<boolean> => {
+      await refresh();
+      return generation === at;
+    };
+    for (;;) {
+      try {
+        return await snapshot(store, wanted, { node, current });
+      } catch (e) {
+        if (!(e instanceof InvalidItem)) throw e;
+        damaged.add(e.id);
+        wanted.items = wanted.items.filter((item) => item.id !== e.id);
+      }
+    }
+  };
+  /** The words of each skill, from the copy a session reads. */
+  const read = async (items: readonly ToolItem[], copy: Snapshot | undefined): Promise<Pick<Ready, 'texts' | 'profiles'>> => {
+    const texts = new Map<string, string>();
+    const profiles = new Map<string, UsageProfile>();
+    if (copy?.skills === undefined) return { texts, profiles };
+    for (const item of items.filter((one) => !serves(one))) {
+      const folder = join(copy.skills, item.id);
+      const bytes = await smallFile(join(folder, 'SKILL.md'));
+      if (!bytes) throw new Error('Unreadable catalog instructions');
+      const body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      const whole = `\nCatalog skill ${item.id} (supporting files: ${folder}):\n${body}\n`;
+      // One larger than a session's whole budget is never given whole: its index line leads to the file.
+      texts.set(item.id, item.runtime ? await store.runtimes.line(item) : byteLength(body) <= CONTEXT_BUDGET ? whole : 'x'.repeat(CONTEXT_BUDGET + 1));
+      profiles.set(item.id, profileForItem(item, frontValue(body, 'description') ?? itemCapability(item.id)));
+    }
+    return { texts, profiles };
+  };
+
+  const fail = (): void => {
+    drop();
+    attempted = undefined;
+    error = 'error.tools.snapshot';
+    retryDelay = Math.min(RETRY_MAX, Math.max(RETRY_FIRST, retryDelay * 2));
+    retryAt = clock.steady() + retryDelay;
+  };
+  const prepareOnce = async (): Promise<Wanted | undefined> => {
+    try {
+      const left = await store.recover();
+      const same = left.size === stuck.size && [...left].every((id) => stuck.has(id));
+      stuck = left;
+      await refresh(!same);
+    } catch {
+      generation += 1;
+      telling(fail);
+      return undefined;
+    }
+    const at = generation;
+    const wanted = await wantedNow();
+    const asked = JSON.stringify(wanted);
+    if (attempted === asked) return wanted;
+    const damaged = new Set(stuck);
+    let next: Ready | undefined;
+    let copy: Snapshot | undefined;
+    try {
+      const good = await sound(wanted, damaged);
+      copy = await copied(good, damaged, at);
+      const computer: ServerLaunch[] = [];
+      for (const item of good.items) if (isComputer(item)) computer.push(await store.runtimes.launch(item));
+      next = { generation: at, items: good.items, snapshot: copy, servers: [...(copy?.servers ?? []), ...computer], ...(await read(good.items, copy)) };
+    } catch {
+      copy?.release();
+    }
+    if (generation !== at || closed) {
+      next?.snapshot?.release();
+      return undefined;
+    }
+    telling(() => {
+      if (!next) fail();
+      else {
+        drop();
+        ready = next;
+        attempted = asked;
+        error = retryAt = undefined;
+        retryDelay = 0;
+      }
+      failed = damaged;
+    });
+    return wanted;
+  };
+
+  let running: Promise<void> | undefined;
+  let again = false;
+  const prepare = (): Promise<void> => {
+    if (closed || (retryAt !== undefined && retryAt > clock.steady())) return running ?? Promise.resolve();
+    again = true;
+    running ??= (async () => {
+      while (again && !closed) {
+        again = false;
+        const wanted = await prepareOnce();
+        await sweep(store, wanted).catch(() => {});
+      }
+    })().finally(() => {
+      running = undefined;
+    });
+    return running;
+  };
+
+  const shelf = (): Shelf => ({ resources: store.resources, installed, selection, failed, error, ready: ready?.generation === generation ? ready : undefined });
+  const note = (damaged: readonly string[], unread: boolean): void =>
+    telling(() => {
+      for (const id of damaged) [id, ...partsOf(id)].forEach((one) => failed.add(one));
+      if (!unread) return;
+      error = 'error.tools.snapshot';
+      attempted = undefined;
+      retryAt ??= clock.steady() + RETRY_FIRST;
+    });
+  const statusOf = (id: string): string | undefined => {
+    const item = store.items.find((one) => one.id === id);
+    if (item && installed.has(id) && installed.get(id) !== item.commit) return 'error.tools.update';
+    return failed.has(id) ? 'error.tools.reinstall' : undefined;
+  };
+
+  const self: Kits = {
+    store,
+    prepare,
+    async changed(files = false) {
+      await refresh(files);
+      void prepare();
+    },
+    async kit({ folder, wait, previous = [], ...ask }) {
+      const stacks = await projectStacks(folder, ask.stacks);
+      if (wait) await prepare();
+      else await refresh().catch(() => {});
+      const wants: Wants = { ...ask, stacks };
+      const choice = choose(shelf(), wants);
+      // Kept from here on: nothing below may sweep what is being checked.
+      const release = choice.ready?.snapshot ? keep(choice.ready.snapshot.root) : () => {};
+      try {
+        let { choice: now, damaged, unread } = await checkForLaunch(store, choice);
+        note(damaged, unread);
+        if (previous.length > 0 && choice.servers.length === 0) {
+          const kept = await retained(store, shelf(), now, previous);
+          if (kept) {
+            note(kept.damaged, kept.unread);
+            now = kept.choice;
+          }
+        }
+        if (!wait) void prepare();
+        const has = (id: string): boolean => now.skillIds.includes(id) || now.servers.some(({ name }) => name === launchName({ id }));
+        const why = damaged.length > 0 ? 'error.tools.reinstall' : unread ? 'error.tools.snapshot' : (choice.report.error ?? error ?? previous.map(statusOf).find((one) => one !== undefined));
+        const { error: _old, ...report } = choice.report;
+        return {
+          choice: now,
+          report: { ...report, ids: report.ids.filter(has), ...(why === undefined ? {} : { error: why }) },
+          servers: now.catalogReady ? serverKey((now.ready?.items ?? []).filter((item) => now.servers.some(({ name }) => name === launchName(item)))) : undefined,
+          identity: now.ready?.snapshot && uuidIn(now.ready.snapshot.root),
+          release,
+        };
+      } catch (e) {
+        release();
+        throw e;
+      }
+    },
+    async statuses() {
+      await refresh();
+      if (attempted === undefined) void prepare();
+      return new Map([...failed, ...installed.keys()].flatMap((id) => {
+        const why = statusOf(id);
+        return why === undefined ? [] : [[id, why]];
+      }));
+    },
+    statusOf,
+    version: () => generation,
+    selection: async () => (await readSelection(store)) ?? { disabled: [], always: [] },
+    on: async (id) => (await installedNow()).has(id) && !(await switches()).disabled.includes(id),
+    edit: (change) => editSelection(store, change),
+    async setAlways(id, always) {
+      if (!store.items.some((item) => item.id === id)) throw new Fail('error.tools.unknown');
+      await store.locked(() => self.edit((saved) => {
+        const rest = saved.always.filter((one) => one !== id);
+        if (always && rest.length >= MAX_ALWAYS) throw new Error('At most three catalog items can be always on');
+        return { ...saved, always: always ? [...rest, id].sort(byteOrder) : rest };
+      }));
+      await self.changed();
+    },
+    installed: installedNow,
+    serverIdentity: (ids, where) => serverKey(store.resources.filter((item) => serves(item) && ids.includes(item.id) && usable(shelf(), item, where) && eligible(item, where))),
+    error: () => error,
+    close() {
+      closed = true;
+      drop();
+    },
+  };
+  return self;
+}
+const uuidIn = (root: string): string => root.slice(Math.max(root.lastIndexOf('/'), root.lastIndexOf('\\')) + 1);

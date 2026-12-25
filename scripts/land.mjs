@@ -18,10 +18,10 @@
 // land job (`--land`); a red train sends its first half again (`--split`). Before that, batches (R190 V3): a pull request
 // that touches other parts than one queued is squashed on top of it (at most `BATCH` deep). `--alone` never batches.
 //
-// Before it queues, it runs on this PC the suites CI would run for the change (`cargo t --suite <name>`, each whole) on
+// Before it queues, it runs on this PC the suites CI would run for the change (`npm run test:node`, `test:ui`, `test:screen`, each whole) on
 // the very commit it queues, in one worktree kept for that (R190 V2). When they pass, it posts the commit status
 // `faber/verify` with that tree and those suites, and CI leaves them out; the lints still run there. With --no-verify,
-// on CI (the land job's run again on a new base), with no `cargo` here, or while another landing checks on this PC, it
+// on CI (the land job's run again on a new base), or while another landing checks on this PC, it
 // queues without one and CI runs every suite as before. A failure here queues nothing.
 //
 // `--sweep` (also at the end of each `--land`, so after every pull request's landing) runs again the landing of the
@@ -144,7 +144,7 @@ export function refusal(pr) {
 
 /**
  * Why the PC checks nothing before queueing, or nothing: `env` is the process's, `args` the command line's. Only
- * Windows checks: the screen suite runs there alone, and elsewhere `cargo t` skips it and still exits 0.
+ * Windows checks: the screen suite runs there alone, and the other systems have no native addon.
  */
 export function noCheck(env, args, platform) {
   if (args.includes('--dry-run')) return 'a dry run';
@@ -351,9 +351,8 @@ async function land(number, dry, given, args, opts = {}) {
 }
 
 /**
- * Runs each of `suites` whole on `commit`, in the one worktree this PC keeps for landings, with Cargo's own build folder
- * under the main checkout's `target`, so each landing builds only what changed. True when every suite passed, false when
- * one failed, null when it could not run here (no `cargo`, or another landing checks now), so CI runs every suite.
+ * Runs each of `suites` whole on `commit`, in the one worktree this PC keeps for landings. True when every suite passed,
+ * false when one failed, null when it could not run here (another landing checks now), so CI runs every suite.
  */
 function check(commit, suites, lints = []) {
   const common = resolve(git('rev-parse', '--path-format=absolute', '--git-common-dir').trim());
@@ -364,12 +363,6 @@ function check(commit, suites, lints = []) {
     return null;
   }
   try {
-    try {
-      run('cargo', ['--version']);
-    } catch {
-      console.log('No cargo on the PATH here: no check, so CI runs every suite.');
-      return null;
-    }
     // Beside the main checkout, as the other faber-wt-<name> worktrees, so it builds into target/landing; never under
     // .claude/worktrees, where a lane could have the same name.
     const dir = join(dirname(main), 'faber-wt-landing');
@@ -389,33 +382,21 @@ function check(commit, suites, lints = []) {
       execFileSync(process.execPath, [npm, 'ci', '--no-audit', '--no-fund'], { cwd: dir, stdio: 'inherit', windowsHide: true });
       writeFileSync(join(dir, 'node_modules', '.faber-lock'), readFileSync(join(dir, 'package-lock.json')));
     }
-    const env = { ...process.env, CARGO_TARGET_DIR: join(main, 'target', 'landing') };
     const npm = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    const script = (name) => [process.execPath, [npm, 'run', '-s', name]];
     const commands = {
       fmt: ['cargo', ['fmt', '--all', '--check']],
-      // The first of the lint suite's Clippy proofs only (testkit/src/runner.rs LINTS): the whole suite, with its test-hooks
-      // and macOS proofs, took over 3 minutes on a busy PC (2026-10-30), so those stay CI's.
-      clippy: ['cargo', ['clippy', '--workspace', '--all-targets', '--', '-D', 'warnings']],
-      lint: [process.execPath, [npm, 'run', '-s', 'lint']],
-      typecheck: [process.execPath, [npm, 'run', '-s', 'typecheck']],
+      lint: script('lint'),
+      typecheck: script('typecheck'),
       docs: [process.execPath, ['scripts/docs.mjs']],
     };
-    for (const lint of lints) {
-      const [command, args] = commands[lint];
-      console.log(`Checking ${lint} on this PC before queueing...`);
+    const suiteCommands = { node: script('test:node'), ui: script('test:ui'), screen: script('test:screen') };
+    for (const [name, [command, args]] of [...lints.map((lint) => [lint, commands[lint]]), ...suites.map((suite) => [suite, suiteCommands[suite]])]) {
+      console.log(`Checking ${name} on this PC before queueing...`);
       try {
-        execFileSync(command, args, { cwd: dir, env, stdio: 'inherit', windowsHide: true });
+        execFileSync(command, args, { cwd: dir, stdio: 'inherit', windowsHide: true });
       } catch (error) {
-        console.error(localProofFailure(lint, error));
-        return false;
-      }
-    }
-    for (const suite of suites) {
-      console.log(`Checking ${suite} on this PC before queueing (cargo t --suite ${suite})...`);
-      try {
-        execFileSync('cargo', ['t', '--suite', suite], { cwd: dir, env, stdio: 'inherit', windowsHide: true });
-      } catch (error) {
-        console.error(localProofFailure(suite, error));
+        console.error(localProofFailure(name, error));
         return false;
       }
     }

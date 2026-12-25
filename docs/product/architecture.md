@@ -4,68 +4,51 @@ How Faber is built and updated, what makes it better over time, and the curated 
 
 ## Architecture
 
-Faber's desktop app uses Tauri 2 and an in-process Rust host and engine. Windows is the primary platform.
-macOS and Linux are community-supported.
+Faber's desktop app and engine are TypeScript on Electron (R629). Windows is the primary platform. The native addon is
+committed for Windows only, so macOS and Linux have no build yet.
 
 ```text
-App (Tauri 2: window, tray, notifications, auto-update)
- └─ UI (SolidJS + TypeScript, in the system webview) ── fixed command list ──┐
-Host (Rust, `host/`): the command table every front end calls (window, command line, tests) ─┘
-Engine (Rust crates inside the app)
- ├─ Lead agent: live CLI session + Faber toolbox (MCP)
- ├─ Drivers: Claude Code (stream-json), Codex (app-server), Antigravity (ACP)
- ├─ Checks of what a CLI update broke
- ├─ Router: quality floor + quota price + what it learns from redone answers
- ├─ Project memory: plain files in the project's .faber/ folder
- ├─ Snapshots and undo · permission policy
- ├─ Curated catalog and store
- └─ Planned, not built yet: a live manifest (compatibility matrix, provider policy switch, driver descriptors)
+Main process (Electron, src/desktop/): window, tray, updates, the browser pane
+ ├─ Screen (ui/, SolidJS + TypeScript, sandboxed) ── a message port of its own to the engine ──┐
+ └─ Engine process (utilityProcess, src/host/ and src/engine/) ◄───────────────────────────────┘
+     ├─ Lead agent: live CLI session + Faber toolbox (MCP)
+     ├─ Drivers: Claude Code (stream-json), Codex (app-server), Antigravity (ACP)
+     ├─ Router: quality floor + quota price + what it learns from redone answers
+     ├─ Project memory: plain files in the project's .faber/ folder
+     ├─ Snapshots and undo · permission policy
+     ├─ Curated catalog and store
+     └─ Planned, not built yet: a live manifest (compatibility matrix, provider policy switch, driver descriptors)
+Command line (src/cli/) ── local channel (src/channel/) ──► the running engine
+Native addon (native/ over winproc/): process jobs, process identity and program lookup, user-only pipes, protected files, terminals
 ```
 
-- **The engine is five crates, in layers, so a build redoes little.** `engine-core/` (`faber-engine-core`, ~14,000
-  lines): the conversation model and the types it names, processes, routing and events. `engine-store/`
-  (`faber-engine-store`, ~14,000): storage, permissions, a project's memory, rules and budget records, search,
-  transcripts and the CLI installs. `engine-projects/` (`faber-engine-projects`, ~24,000): projects and their copies, the
-  tool catalog, checks (`verify`), rewind and file views. `engine-drivers/` (`faber-engine-drivers`, ~10,000): the Claude
-  Code, Codex and Antigravity drivers, the persona, the helper, the agent's own tools and the account readings. `engine/`
-  (`faber-engine`, ~37,000): the `Engine` itself and a facade that re-exports the four below whole, so every caller keeps
-  `faber_engine::model` and the like. Cargo rebuilds a crate and everything above it, so the crates most edited sit
-  highest; a type two layers need lives in the lower one and the upper re-exports it under its old path
-  (`sibling::State` is `conversation_state::State`, `project::memory` is `project_memory`). `cargo t` tests only the
-  packages a change touches and those built on them; test fixtures the upper crates' tests share sit behind the
-  `test-support` feature, never in a shipped build.
-- **Rust, Tauri 2 and SolidJS.** Chosen on 2026-10-10, while the app was still small, for weight and memory: Tauri
-  uses the system webview (WebView2 on Windows, WebKit on macOS and Linux), and the installed app has no Node runtime.
-  SolidJS updates the parts of the screen that changed, including during streamed answers.
-- **Tauri browser lifecycle.** Closing the last owned tab releases its native view and keeps its history for reopening.
-- **One command table for the screen, the command line and the AI's tools.** The table in `host/src/table.rs` serves the
-  window (`Host::dispatch`), the `faber` command line (`cli/`) and the AI's tools (`Host::dispatch_as`). The command line
-  reaches the running Faber over a local channel (`channel/`: a user-only named pipe on Windows or Unix socket, guarded by
-  a per-run secret in `<data>/channel/secret` and per-conversation tokens). Each command in the table declares its reach
-  (`free`, `own`, `ask`, `person`, `screen`), and `Host::dispatch_as` (`host/src/reach.rs`) checks that in Rust before
-  any command runs ([command line](cli.md)).
-- **A memory budget, enforced by a test.** Faber itself (window open, no CLI running) stays under 500 MB when it is
-  complete; the end-to-end test fails above 400 MB (R125). The limit is a safety net: each change still aims at the
-  lightest and most responsive result it can reach. Anything that keeps a
-  process or a large DOM alive needs a reason and a measurement. Measured on 2026-10-10 as Task Manager counts it
-  (private working set): 89 MB idle, 114 MB with a thousand-message conversation open (only the last 40 messages are
-  drawn, more on scrolling up), 4 MB closed to the tray (the screen is freed; the engine keeps running and the window
-  comes back where it was). For comparison, the Claude desktop app used 2.5 GB that day. A streaming reply reaches the
-  screen up to 30 times a second, so an update carries only the steps that changed since the last one
-  (`host/src/feed.rs`): sent whole, a long agent reply (thousands of steps, 11 MB) was parsed by the webview at each
-  update, and on 2026-10-22 the window grew to 8.3 GB after a few hours of such replies. The engine keeps in memory
-  only the conversation on screen and the ones something is still working on (`engine/src/engine/evict.rs`, R461),
-  checked again every five minutes. Every conversation used to
-  stay until Faber closed: 707 MB in the engine after three hours (2026-10-27). The sidebar's list reads only the files
-  that changed since it last read them (`Store::list`), instead of decoding all of them (202 MB) twice a turn. The
-  screen check `long session` opens twelve big conversations in turn and fails if the app keeps them.
-- **One lock, and nothing heavy under it.** Every click, CLI event and timer takes the engine's lock, so whatever holds
-  it freezes the screen. A conversation's messages are shared pointers (`engine-core/src/messages.rs`): a snapshot
-  copies pointers and a change copies one message. Reading, writing and preparing a conversation for the screen happen
-  on a snapshot, after the lock is released (`Engine::preload`, `engine/src/engine/save.rs`). Saves made close together
-  become one, about 100 ms later, and a save writes only the part of a long conversation that changed
-  (`engine-store/src/records.rs`). A wait or a hold of 200 ms or more is written to `engine-slow.log`. Before
-  (2026-12-21), each event of a 101 MB conversation wrote the whole file with the lock held.
+- **One language for the screen and the engine.** Node runs the sources as they are (types are erased), so a change is
+  proven without a build step. `src/shared/` holds the types of everything stored or sent; the [map of `src/`](../../src/README.md)
+  says what each folder holds and may import. Before R629 the app was Tauri 2 with a Rust engine; the data folder and its
+  files kept their shape, so an older Faber still opens them.
+- **The screen reaches the engine directly.** The main process hands the screen a port to the engine, so nothing the screen
+  says or hears passes through it. Only the window's own commands go to the main process.
+- **The native addon is the one compiled piece.** It holds what Node cannot do on Windows. Its binary is committed in
+  `native/prebuilt/`, so only a change to `native/` or `winproc/` needs Rust, and `node scripts/native-build.mjs --check`
+  says whether the binary is the one of those sources.
+- **The browser pane** is a sandboxed view of the main window with no preload and no Node. Closing the last owned tab
+  releases its view.
+- **One command table for the screen, the command line and the AI's tools.** `src/contract/commands.ts` lists every
+  command and who may send it (`free`, `own`, `ask`, `person`, `screen`); `src/host/dispatch.ts` and `src/host/reach.ts`
+  check that before any command runs. The command line reaches the running Faber over a local channel (`src/channel/`: a
+  user-only named pipe on Windows or Unix socket, guarded by a per-run secret in `<data>/channel/secret` and
+  per-conversation tokens) ([command line](cli.md)).
+- **A memory budget.** Faber itself (window open, no CLI running) stays under 625 MB when it is complete, and a screen
+  scenario fails above 500 MB, or above 320 MB with a warm CLI (R630). The limit is a safety net: each change still aims at the lightest and most responsive
+  result it can reach. Anything that keeps a process or a large DOM alive needs a reason and a measurement. Closing the
+  window to the tray destroys it, which frees the screen's memory; the engine keeps running. Only the last messages of a
+  long conversation are drawn, a streaming reply sends the screen only what changed (`src/host/feed.ts`), and the engine
+  keeps in memory only the conversations something still needs (`src/engine/conversations.ts`).
+- **Nothing heavy on the engine's loop.** One JavaScript thread answers every click, CLI event and timer. Work that reads
+  or hashes a lot goes to worker threads (`src/lib/workers.ts`, `src/worker/`) or runs in slices, and there is no lock
+  around the engine: after an `await`, a module asks again whether what it knew still stands. Only
+  removals nobody waits for (old copies, old tool folders) run at Windows' background priority, for the processor and the
+  disk (`src/store/removal.ts`): work a person waits for may stand still there while a build keeps every processor busy.
 - **CLIs that cost almost nothing while idle.** A Claude Code process takes about 120 MB just waiting (more in long
   sessions, and each session starts its own copies of the user's MCP servers), and it has no way to serve two
   conversations. So Faber never starts it when the window opens (a Chat
@@ -116,9 +99,9 @@ Engine (Rust crates inside the app)
 
 - **Faber itself** checks for signed updates in the background (R551). The sidebar can restart after a download.
   On Windows, idle installation waits until work has stopped and the window is hidden or minimized
-  (`src-tauri/src/update.rs`). Its helper reopens Faber, but never while the
-  installer may still run. A failed install is written to `update-failed` and shown in the sidebar with a retry; only an
-  unattended one leaves that version alone for a day. After a failure Faber keeps looking, so a fix replaces it.
+  (`src/desktop/update.ts`). The installer waits until Faber has ended, puts the new files in place whole or not at
+  all, and reopens it. A failed install is shown in the sidebar with a retry. After a failure Faber keeps looking, so a
+  fix replaces it.
 - **The CLIs.** Faber installs the newest release of Claude Code and Codex. Holding one back to a version GitHub tested
   overnight comes with the live manifest, not built yet
   ([spec](../history/superpowers/specs/2026-10-24-cli-tools-live-manifest.md)).
@@ -173,9 +156,8 @@ plugin resources reuse the kit selector. Native definitions add only task instru
 A Codex role is a Faber-written file holding only instructions (Codex documents no inline role instructions) and is compared
 byte for byte at launch; Codex reads it again when a subagent spawns, so a rewrite after the thread started by something
 with write access to the shared kit folder is the same integrity limit as for skills Codex reads lazily.
-The implementation is `engine-projects/src/tools/plugins.rs` and `engine-projects/src/tools/plugin_delivery.rs`; local-fixture lifecycle
-and delivery checks are `engine/tests/plugins.rs` and `tests/ui/plugins.check.ts`. No extra process or idle work is added;
-native full-app memory and processor measurements remain the lead's validation.
+The implementation is `src/projects/tools/plugins.ts` and `src/projects/tools/plugin_delivery.ts`; its tests are in
+`tests/node/` and `tests/ui/plugins.check.ts`. No extra process or idle work is added.
 
 - **Faber's catalog is a pinned list.** Each item has one source commit, a digest and a license, shown on screen, and
   nothing ships in the installer: an item downloads from its original source when it is installed. The digest is
@@ -183,7 +165,7 @@ native full-app memory and processor measurements remain the lead's validation.
   harmless. Non-commercial and attribution licenses get a notice.
   - Planned, not built yet: first-run packs by area of work with "Install all recommended", and asking the person to
     accept a model's license on its hosting site.
-- **Curation is by hand.** The list is a file in the repository (`engine-projects/src/tools.json`), changed like any
+- **Curation is by hand.** The list is a file in the repository (`src/projects/tools/tools.json`), changed like any
   code. An item belongs there only if its license allows the use, it is maintained, it is not a weaker duplicate and it
   works with at least one supported CLI. An item is marked recommended only with evidence that it helps.
   - Planned, not built yet: an automated smoke test that installs each item from its source, a security scan, and a

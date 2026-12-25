@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Fixture screen</title>
+<div id="root"></div>
+<script>
+// A screen of a few controls for tests of the desktop alone: it joins the engine as the real one does.
+{
+  const waiting = new Map();
+  let next = 0;
+  globalThis.heard = [];
+  addEventListener('message', (event) => {
+    if (event.data !== 'faber:port') return;
+    const port = event.ports[0];
+    port.onmessage = ({ data }) => {
+      if (data.event) heard.push(data);
+      else waiting.get(data.id)?.(data);
+    };
+    globalThis.ask = (command, args = {}) => new Promise((done) => {
+      waiting.set(++next, done);
+      port.postMessage({ id: next, command, args });
+    });
+    void ask('state').then(({ ok }) => {
+      root.innerHTML = '<h1></h1><button>Count</button><input aria-label="Note"><input type="password" aria-label="Secret">';
+      root.querySelector('h1').textContent = 'Seen by ' + ok;
+      let clicks = 0;
+      const button = root.querySelector('button');
+      button.addEventListener('click', () => { document.title = 'Clicked ' + ++clicks; });
+      return faberShell.invoke('screen_ready');
+    });
+  });
+  const root = document.getElementById('root');
+  faberShell.connect();
+}
+</script>
+</html>

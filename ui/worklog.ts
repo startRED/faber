@@ -1,6 +1,6 @@
 import { readCommand, type CommandKind } from './commands.ts';
 import { prettyModel } from './models.ts';
-import { findingBlocks, type Change, type ChangedLine, type Message, type ReviewFinding, type ReviewRound, type ToolUse } from './api.ts';
+import { findingBlocks, type Change, type ChangedLine, type Message, type ReviewFinding, type ReviewRound, type ToolUse, type Vendor } from './api.ts';
 import { lang, t } from './i18n.ts';
 import { readsIn } from './language.ts';
 import type { Key } from './locales/en.ts';
@@ -323,7 +323,7 @@ export interface AgentStep {
   kind: string;
   /** A helper from the other AI, not a subagent of the agent's own CLI. */
   helper: boolean;
-  vendor?: 'claude' | 'codex';
+  vendor?: Vendor;
   model?: string;
   effort?: string;
   job?: string;

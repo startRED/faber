@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -26,7 +26,6 @@ import {
   userFacing,
 } from './channel.mjs';
 
-const conf = JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
 
 test('only vX.Y.Z and vX.Y.Z-preview.N are release tags', () => {
   assert.deepEqual(parse('v0.3.16-preview.2'), { major: 0, minor: 3, patch: 16, preview: 2 });
@@ -67,8 +66,8 @@ test('daily previews require fresh shipping changes and never repeat covered cod
   assert.equal(duePreview([], [], null, (last) => last === null), 'v0.0.1-preview.1');
 });
 
-test('a fix to the packaged Windows command line can trigger a preview', () => {
-  assert.ok(SHIPS.includes('scripts/cli-bin.mjs'));
+test('a fix to the installer and its command line can trigger a preview', () => {
+  assert.ok(SHIPS.includes('installer'));
 });
 
 test('preview dispatch is daily or manual and reads only the green base', () => {
@@ -176,13 +175,6 @@ test('the newest build is the one with the later code, and the stable on a tie',
   assert.equal(pick('v0.3.16', 'v0.3.16-preview.3'), 'v0.3.16-preview.3');
 });
 
-test('every bundle target accepts a pre-release version: no MSI, whose WiX wants numbers only', () => {
-  const targets = conf.bundle.targets;
-  assert.ok(Array.isArray(targets) && targets.length > 0, 'bundle.targets is an explicit list');
-  for (const target of targets) assert.ok(!['msi', 'wix', 'all'].includes(target), `${target} would reject vX.Y.Z-preview.N`);
-  assert.deepEqual([...targets].sort(), ['app', 'appimage', 'deb', 'dmg', 'nsis']);
-});
-
 // ---- the whole decision, against a real repository ----
 
 const script = fileURLToPath(new URL('./channel.mjs', import.meta.url));
@@ -216,7 +208,7 @@ function repo(steps) {
           isDraft: kind === 'draft' || kind === 'building',
           building: kind === 'building',
           publishedAt: new Date(Date.now() - hours * 3600_000).toISOString(),
-          manifest: { version: tag.slice(1), platforms: kind === 'partial' ? { 'linux-x86_64': {} } : platforms },
+          manifest: { version: tag.slice(1), platforms: kind === 'partial' ? {} : platforms },
         }))
       )
     );
@@ -228,7 +220,7 @@ test('the weekly promotion takes the newest preview a day old and tags the stabl
   const r = repo([
     ['feat: first', 'ui/a.ts', 'v0.3.15', 300],
     ['feat: b', 'ui/b.ts', 'v0.3.16-preview.1', 60],
-    ['fix: c', 'engine/c.rs', 'v0.3.16-preview.2', 30],
+    ['fix: c', 'src/c.ts', 'v0.3.16-preview.2', 30],
     ['feat: d', 'ui/d.ts', 'v0.3.16-preview.3', 1],
   ]);
   r.publish([
@@ -284,9 +276,9 @@ test('the promotion counts from the release, skipping drafts and builds that did
   const r = repo([
     ['feat: first', 'ui/a.ts', 'v0.3.15', 300],
     ['feat: b', 'ui/b.ts', 'v0.3.16-preview.1', 100],
-    ['fix: c', 'engine/c.rs', 'v0.3.16-preview.2', 90],
-    ['fix: d', 'engine/d.rs', 'v0.3.16-preview.3', 80],
-    ['fix: e', 'engine/e.rs', 'v0.3.16-preview.4', 70],
+    ['fix: c', 'src/c.ts', 'v0.3.16-preview.2', 90],
+    ['fix: d', 'src/d.ts', 'v0.3.16-preview.3', 80],
+    ['fix: e', 'src/e.ts', 'v0.3.16-preview.4', 70],
   ]);
   r.publish([
     ['v0.3.16-preview.1', 60],
@@ -309,7 +301,7 @@ test('the promotion counts from the release, skipping drafts and builds that did
 test('code whose only build is stuck as a draft still gets a preview, under a new number', () => {
   const r = repo([
     ['feat: first', 'ui/a.ts', 'v0.3.15', 300],
-    ['fix: b', 'engine/b.rs', 'v0.3.16-preview.1', 60],
+    ['fix: b', 'src/b.ts', 'v0.3.16-preview.1', 60],
     ['docs: words', 'docs/x.md', null, 30],
   ]);
   const fixed = r.git('rev-parse', 'v0.3.16-preview.1^{commit}').trim();
@@ -364,11 +356,11 @@ test('a release run that leaves a draft opens or updates one issue, away from th
 test('the issue names the version, the waiting digest and the next step of update-proof.md', () => {
   const digest = `sha256:${'a1'.repeat(32)}`;
   const waiting = stuckNote('v0.3.16-preview.4', '77', 'o/r', digest);
-  for (const part of ['v0.3.16-preview.4', digest, 'https://github.com/o/r/actions/runs/77', '-f cutover_tag=v0.3.16-preview.4', `FABER_TAURI_VERIFIED_WINDOWS_INSTALLER --body ${digest}`, 'gh run rerun 77 --failed', 'docs/dev/update-proof.md']) {
+  for (const part of ['v0.3.16-preview.4', digest, 'https://github.com/o/r/actions/runs/77', `FABER_TAURI_VERIFIED_WINDOWS_INSTALLER --body ${digest}`, 'gh run rerun 77 --failed', 'docs/dev/update-proof.md']) {
     assert.ok(waiting.includes(part), part);
   }
   const proof = readFileSync(new URL('../docs/dev/update-proof.md', import.meta.url), 'utf8');
-  for (const name of ['cutover_tag', 'FABER_TAURI_VERIFIED_WINDOWS_INSTALLER']) assert.ok(proof.includes(name), name);
+  for (const name of ['## Confirming a release', 'FABER_TAURI_VERIFIED_WINDOWS_INSTALLER']) assert.ok(proof.includes(name), name);
   // A build that failed has no installer to confirm, so nobody is told to confirm one.
   for (const none of [undefined, '', 'null']) {
     const failed = stuckNote('v0.3.16', '78', 'o/r', none);
@@ -381,7 +373,7 @@ test('user-facing and notes-base read the real history', () => {
   const r = repo([
     ['feat: first', 'ui/a.ts', 'v0.3.15', 300],
     ['chore: tidy', 'docs/x.md', null, 60],
-    ['fix: b', 'engine/b.rs', 'v0.3.16-preview.1', 30],
+    ['fix: b', 'src/b.ts', 'v0.3.16-preview.1', 30],
   ]);
   try {
     assert.equal(r.run('user-facing', 'v0.3.15', 'v0.3.16-preview.1').status, 0);
@@ -394,26 +386,6 @@ test('user-facing and notes-base read the real history', () => {
 
 test('desktop runtime directories count as shipped', async () => {
   const { SHIPS } = await import('./channel.mjs');
-  for (const dir of ['ui', 'engine', 'host', 'src-tauri']) assert.ok(SHIPS.includes(dir), dir);
+  for (const dir of ['ui', 'src', 'native', 'installer']) assert.ok(SHIPS.includes(dir), dir);
 });
 
-// Without a seal over the whole bundle, a Mac with Apple silicon calls the download damaged and offers no way to open it.
-test('the Mac app is sealed, so a person can allow the download in System Settings', () => {
-  assert.equal(conf.bundle.macOS.signingIdentity, '-');
-});
-
-test('the Windows installer shows Faber and speaks the languages of the app', () => {
-  const nsis = conf.bundle.windows.nsis;
-  const read = (file) => readFileSync(new URL(`../src-tauri/${file}`, import.meta.url));
-  for (const icon of [nsis.installerIcon, nsis.uninstallerIcon]) assert.deepEqual([...read(icon).subarray(0, 4)], [0, 0, 1, 0], icon);
-  // The only sizes the installer draws, as plain 24-bit bitmaps.
-  for (const [file, width, height] of [[nsis.headerImage, 150, 57], [nsis.sidebarImage, 164, 314]]) {
-    const bmp = read(file);
-    const shape = [bmp.toString('latin1', 0, 2), bmp.readInt32LE(18), bmp.readInt32LE(22), bmp.readUInt16LE(28), bmp.readUInt32LE(30)];
-    assert.deepEqual(shape, ['BM', width, height, 24, 0], file);
-  }
-  const names = { en: 'English', 'pt-BR': 'PortugueseBR', es: 'Spanish', fr: 'French', de: 'German' };
-  const app = readdirSync(new URL('../ui/locales', import.meta.url)).filter((f) => f.endsWith('.ts')).map((f) => names[f.slice(0, -3)] ?? f);
-  assert.deepEqual([...nsis.languages].sort(), app.sort());
-  assert.equal(nsis.languages[0], 'English', 'what a system in any other language gets');
-});

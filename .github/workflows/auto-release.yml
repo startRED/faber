@@ -7,7 +7,7 @@ name: auto-release
 # bump by hand (a plain vX.Y.0 tag).
 #
 # Version scheme: plain semver pre-releases. They sort below the release they precede (0.3.16-preview.9 < 0.3.16), which is
-# the order the updater applies, and every bundle in tauri.conf.json accepts them. Windows MSI (WiX) would reject them
+# the order the updater applies, and the Windows installer accepts them. Windows MSI (WiX) would reject them
 # because it wants numbers only; MSI is not built, and scripts/channel.test.mjs fails if it is ever added.
 on:
   schedule:

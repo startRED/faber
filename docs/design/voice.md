@@ -183,7 +183,7 @@ The folder is swept when Faber starts. No transcript, clip name or path is logge
 
 `ui/capture.ts` uses `getUserMedia` and an `AudioWorklet` (`ui/capture-worklet.js`, a file because the page's CSP has no
 blob scripts) that resamples to 16 kHz mono 16-bit in 20 ms blocks. It never uses `MediaRecorder` (its format depends on
-the web view) or the Web Speech API (it sends audio to a vendor). `src-tauri/src/microphone.rs` decides who may
+the web view) or the Web Speech API (it sends audio to a vendor). `src/desktop/microphone.ts` decides who may
 listen with one rule, `decide`: the microphone only for Faber's own page (`tauri://localhost`, or the dev server in a
 debug build, no other port), never the camera, anything else as before. Windows wires it to WebView2's
 `PermissionRequested` (which names the requesting frame) on the main window, and a refusing handler on the browser pane
@@ -199,8 +199,8 @@ engines have not been run.
 
 ## Checks
 
-`engine/src/dictation/tests.rs` (a fake recogniser: sessions, order, idle unload by paused time, the 5-minute limit, the
-clip deleted on every path), `engine/src/dictation/{wav,hints,models}.rs`, `host/src/dictation.rs`,
-`src-tauri/src/microphone.rs` (the rule), `tests/ui/voice.check.ts` (the pause detector, the words into the draft, the
+`tests/node/leaves/dictation.test.ts` (a fake recogniser: sessions, order, idle unload by paused time, the 5-minute limit, the
+clip deleted on every path), `src/engine/dictation/{wav,hints,models}.ts`, `src/host/dictation.ts`,
+`src/desktop/microphone.ts` (the rule), `tests/ui/voice.check.ts` (the pause detector, the words into the draft, the
 hint list, every state and every failure with a fake input and a fake recogniser, the box and its keys) and
 `scripts/dictation-worker-check.mjs` (the real worker on a real clip, by hand: it needs the installed kit).

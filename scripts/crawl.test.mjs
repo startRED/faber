@@ -8,10 +8,10 @@ import { BLOCKED_COMMANDS, probeSource } from './crawl-page.mjs';
 
 test('options: defaults, every flag and every bad value refused', () => {
   const d = parseArgs([]);
-  assert.deepEqual([d.seed, d.size, d.port, d.journeys, d.crawl, d.attach, d.strict], ['boards', { w: 1920, h: 1080 }, 4341, true, true, false, false]);
-  const o = parseArgs(['--seed', 'copy', '--size', '720x900', '--port', '4350', '--only', 'settings,palette', '--no-journeys', '--attach', '--strict', '--out', 'x']);
-  assert.deepEqual([o.seed, o.size, o.port, o.only, o.journeys, o.attach, o.strict, o.out], ['copy', { w: 720, h: 900 }, 4350, ['settings', 'palette'], false, true, true, 'x']);
-  for (const bad of [['--seed', 'real'], ['--port', '80'], ['--port', '4320'], ['--size', '1920'], ['--lang', 'pt;rm'], ['--wat'], ['--seed']]) {
+  assert.deepEqual([d.seed, d.size, d.port, d.journeys, d.crawl, d.attach, d.strict], ['work', { w: 1920, h: 1080 }, 4341, true, true, false, false]);
+  const o = parseArgs(['--seed', 'ready', '--size', '720x900', '--port', '4350', '--only', 'settings,palette', '--no-journeys', '--attach', '--strict', '--out', 'x']);
+  assert.deepEqual([o.seed, o.size, o.port, o.only, o.journeys, o.attach, o.strict, o.out], ['ready', { w: 720, h: 900 }, 4350, ['settings', 'palette'], false, true, true, 'x']);
+  for (const bad of [['--seed', 'copy'], ['--port', '80'], ['--port', '4320'], ['--size', '1920'], ['--lang', 'pt;rm'], ['--wat'], ['--seed']]) {
     assert.throws(() => parseArgs(bad), undefined, bad.join(' '));
   }
 });
@@ -36,7 +36,7 @@ test('the markdown report lists the worst first and links each picture', () => {
     { kind: 'clipped', detail: 'a | b', screen: 'home', step: 'click', shot: 'shots/001-clipped.png' },
     { kind: 'error', detail: 'boom', screen: 'settings', step: '', shot: 'shots/002-error.png' },
   ]);
-  const md = renderMarkdown({ seed: 'boards', size: '1920x1080', clicks: 7, screens: [{ name: 'home', controls: 9, clicked: 7, skipped: 2, note: '' }], journeys: [{ name: 'double send', ok: false, note: 'stopped' }], findings });
+  const md = renderMarkdown({ seed: 'work', size: '1920x1080', clicks: 7, screens: [{ name: 'home', controls: 9, clicked: 7, skipped: 2, note: '' }], journeys: [{ name: 'double send', ok: false, note: 'stopped' }], findings });
   assert.ok(md.indexOf('| error |') < md.indexOf('| clipped |'), 'high before medium');
   assert.match(md, /\[shots\/001-clipped\.png\]\(shots\/001-clipped\.png\)/);
   assert.match(md, /a \/ b/, 'a pipe in a detail cannot break the table');
@@ -49,8 +49,8 @@ test('the page probe is valid page code and keeps windows, folders, links, sign-
   assert.doesNotThrow(() => new Function(source));
   assert.match(source, /"prefixes":\["set","notes"\]/);
   const block = new RegExp(BLOCKED_COMMANDS);
-  for (const cmd of ['plugin:window|close', 'plugin:dialog|open', 'open_link', 'open_folders', 'add_project', 'setup_sign_in', 'tools_install', 'update_restart', 'storage_move_request']) {
+  for (const cmd of ['open_link', 'open_folders', 'add_project', 'setup_sign_in', 'tools_install', 'update_restart', 'storage_move_request']) {
     assert.equal(block.test(cmd), true, cmd);
   }
-  for (const cmd of ['state', 'send', 'save_settings', 'open', 'plugin:event|listen', 'rename', 'remove']) assert.equal(block.test(cmd), false, cmd);
+  for (const cmd of ['state', 'send', 'save_settings', 'open', 'rename', 'remove']) assert.equal(block.test(cmd), false, cmd);
 });

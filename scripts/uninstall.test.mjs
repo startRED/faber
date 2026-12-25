@@ -11,12 +11,12 @@ const named = (file, pattern) => {
   return found[1];
 };
 
-const data = named('host/src/lib.rs', /fn default_data_dir\([^)]*\) -> PathBuf \{\s*config_dir\.join\("([^"]+)"\)/);
-const chat = data + named('host/src/lib.rs', /chat_dir: \{[^}]*name\.push\("([^"]+)"\);\s*data_dir\.with_file_name\(name\)/);
-const choice = named('engine-store/src/storage.rs', /const CHOICE_FILE: &str = "([^"]+)"/);
-const places = named('host/src/storage_choice.rs', /struct Saved \{[^}]*?(\w+): BTreeSet<PathBuf>/);
-/** The window's own profile, with the text and files of messages never sent: Tauri names it after the bundle. */
-const profile = JSON.parse(read('src-tauri/tauri.conf.json')).identifier;
+const data = named('src/desktop/rules.ts', /env\.FABER_DATA_DIR \|\| path\.join\(config, '([^']+)'\)/);
+const chat = data + named('src/host/world.ts', /chatDirOf = [^\n]*\$\{basename\(dataDir\)\}([^`]+)`/);
+const choice = named('src/store/permissions/ports.ts', /const CHOICE_FILE = '([^']+)'/);
+const places = named('src/shared/codec/host.ts', /storageChoiceSaved[^\n]*\n[^\n]*\n\s*(\w+): req\(pathSet\)/);
+/** The window's own profile, with the text and files of messages never sent. */
+const profile = named('src/desktop/legacy_drafts.ts', /const BUNDLE = '([^']+)'/);
 
 /** The README's own section, up to the next heading. */
 const section = () => {
@@ -56,10 +56,11 @@ test('the README reads the list of chosen places, then clears them, before it de
   assert.ok(reads < clears && clears < removes, `the steps go ${reads + 1}, ${clears + 1}, ${removes + 1}`);
 });
 
-// Tauri's uninstaller only clears folders named after the bundle identifier. Whoever teaches it to remove the data folder
+// The uninstaller only clears folders named after the bundle identifier. Whoever teaches it to remove the data folder
 // changes these pages in the same commit.
-test('the pages say the box in the uninstaller keeps the conversations while no hook removes them', () => {
+test('the pages say the box in the uninstaller keeps the conversations while it never removes them', () => {
   assert.notEqual(profile, data);
-  assert.doesNotMatch(read('src-tauri/windows/cutover.nsh'), /NSIS_HOOK_(PRE|POST)UNINSTALL/);
+  const removed = [...read('installer/windows/faber.nsi').matchAll(/Push "\$(?:LOCAL)?APPDATA\\([^"]+)"\s+Call un\.RemoveTree/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(removed)], ['${BUNDLEID}']);
   assert.match(section(), /\*\*Delete the application data\*\*[^.]*does not remove/);
 });

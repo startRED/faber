@@ -1,9 +1,35 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { rolldown } from 'rolldown';
+import { temporaryFolder } from '../tests/node/temp.ts';
 import config from '../vite.config.ts';
+import { screenPolicy } from '../src/desktop/rules.ts';
+import { joinScripts } from './join-scripts.mjs';
+
+test('packed scripts and screen escape Unicode without changing names, messages, patterns or notices', async (t) => {
+  const folder = temporaryFolder('scripts');
+  const input = join(folder, 'words.js');
+  writeFileSync(input, `/*! License retained */
+    /** Documentation only */
+    export function greeting() { return ['Olá 世界 🚀', /^世界🚀$/u.test('世界🚀')]; }`);
+  const screen = await rolldown({ input });
+  t.after(() => screen.close());
+  const { output } = await screen.generate(config.build.rolldownOptions?.output ?? {});
+  await joinScripts(folder, ['words.js']);
+  const packed = readFileSync(input, 'utf8');
+  assert.doesNotMatch(packed, /Documentation only/);
+  for (const code of [packed, output[0].code]) {
+    assert.doesNotMatch(code, /Olá/);
+    assert.match(code, /License retained/);
+    const { greeting } = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+    assert.equal(greeting.name, 'greeting');
+    assert.deepEqual(greeting(), ['Olá 世界 🚀', true]);
+  }
+});
 
 test('the built screen starts only through the exact hash-authorized loader, without a host nonce', () => {
   const plugin = config.plugins.find((p) => p.name === 'visual-runtime');
@@ -13,10 +39,9 @@ test('the built screen starts only through the exact hash-authorized loader, wit
   assert.ok(!made.html.includes('type="module"'), 'parser entries must stay inert, without a deliberate CSP violation');
   assert.ok(!made.html.includes('modulepreload'), 'parser preloads must not violate the inherited strict script policy either');
   const hash = createHash('sha256').update(made.tags[0].children).digest('base64');
-  const security = JSON.parse(readFileSync(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8')).app.security;
-  assert.ok(security.csp.includes(`'sha256-${hash}'`), 'the injected bytes must match the host policy');
-  assert.ok(!security.csp.includes('nonce-'));
-  assert.deepEqual(security.dangerousDisableAssetCspModification, ['script-src']);
+  const policy = screenPolicy(`<script>${made.tags[0].children}</script>`);
+  assert.ok(policy.includes(`'sha256-${hash}'`), 'the injected bytes must match the shell policy');
+  assert.ok(!policy.includes('nonce-'));
 });
 
 test('the actual visual loader preserves script integrity and authored configuration before the request starts', async () => {

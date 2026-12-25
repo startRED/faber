@@ -37,11 +37,11 @@ Accept edits is no longer offered, and a stored one, global or per conversation,
 Every reader of the mode reads the conversation's effective level (`Core::access`): the launch of each CLI and its reuse,
 the Codex server key, plan mode and plan cards, research, the done gate, Auto's Antigravity choice for a known conversation
 and the host's reach (R587). Raising a level stays the person's: `set_access` has person reach, and `send` may carry the
-level a new conversation starts with only from the screen (`host/src/reach.rs`). An agent's new conversation carries its own
+level a new conversation starts with only from the screen (`src/host/reach.ts`). An agent's new conversation carries its own
 conversation's level whenever that conversation has one, and a branch keeps the source's level, never its grants. A
 conversation made stricter makes the loaded conversations it started that are now looser as strict, which stops their turns.
 An agent never sends work to, resumes or drives through a host command a conversation with more access than its own
-(`not_looser`, also in `host/src/lib.rs`).
+(`notLooser`, `src/engine/siblings/rules.ts`).
 Turning on Full access, for a conversation or as the default, asks once and says which it applies to. Plan approval sets
 the approved level on the conversation, and research moves only its conversation to Plan, in the same write as its message.
 The composer shows the pending choice while it saves and restores the saved choice if the engine refuses it; the plan

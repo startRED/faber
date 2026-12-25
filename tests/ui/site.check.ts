@@ -16,7 +16,7 @@ import { Cookies } from '../../ui/Cookies.tsx';
 import { extensionMode, setExtensionMode } from '../../ui/Extensions.tsx';
 import { closeMenu, menu } from '../../ui/contextmenu.ts';
 import { check, deepEqual, equal, frames, matches, ok } from './check.ts';
-import act from '../../host/src/pane/act.js';
+import act from '../../src/host/pane/act.js';
 
 // A page the agent opened in Faber's browser (R161 step 7; docs/product-map.md, "Page in Faber's browser").
 
@@ -191,8 +191,8 @@ check('extensions: the bar shows Extensions only in developer mode, and its pane
   const modes: boolean[] = [];
   let reloaded = () => {};
   let rows = [
-    { folder: 'C:\\dev\\tab-tidy', name: 'Tab Tidy', version: '0.3', error: null, enabled: true, reloaded: false },
-    { folder: 'C:\\dev\\broken', name: null, version: null, error: 'error.extension.badManifest', enabled: false, reloaded: false },
+    { folder: 'C:\\dev\\tab-tidy', name: 'Tab Tidy', version: '0.3', error: null, enabled: true, reloaded: false, missing: ['cookies', 'contextMenus'] },
+    { folder: 'C:\\dev\\broken', name: null, version: null, missing: [], error: 'error.extension.badManifest', enabled: false, reloaded: false },
   ];
   api.siteExtensions = async () => rows;
   api.onSiteExtensions = async (listener) => ((reloaded = listener), () => {});
@@ -229,6 +229,8 @@ check('extensions: the bar shows Extensions only in developer mode, and its pane
       ['Tab Tidy', 'v0.3'],
       ['broken', t('error.extension.badManifest')],
     ], 'each folder by its manifest name and version, or the folder and why it does not load');
+    deepEqual(list().map((row) => row.querySelector('.site-extension-missing')?.textContent), [t('site.extensions.missing', { list: 'cookies, contextMenus' }), undefined],
+      'what it asks for that this browser has not is said under it, and nothing under one that asks for nothing more');
     deepEqual(list().map((row) => row.querySelector<HTMLInputElement>('input[role=switch]')!.checked), [true, false]);
 
     rows = [{ ...rows[0]!, reloaded: true }, rows[1]!];
@@ -649,7 +651,7 @@ check('picture history: Back and Forward show one capture with its time and posi
   }
 });
 
-// The agent's actions as they run inside the page (`host/src/pane/act.js`), here on a page made for the check.
+// The agent's actions as they run inside the page (`src/host/pane/act.js`), here on a page made for the check.
 
 function onPage(html: string, run: (page: HTMLElement) => void | Promise<void>) {
   const page = document.createElement('div');

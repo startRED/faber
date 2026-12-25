@@ -1,0 +1,543 @@
+{
+ "files": {
+  "answers": [
+   [
+    "changes",
+    {},
+    {
+     "ok": {
+      "files": [
+       {
+        "path": "README.md",
+        "added": 0,
+        "removed": 3,
+        "binary": false,
+        "countsKnown": true,
+        "tooLarge": false,
+        "status": "deleted"
+       },
+       {
+        "path": "logo.png",
+        "added": 0,
+        "removed": 0,
+        "binary": true,
+        "countsKnown": false,
+        "tooLarge": false,
+        "status": "added"
+       },
+       {
+        "path": "long.txt",
+        "added": 9000,
+        "removed": 0,
+        "binary": false,
+        "countsKnown": true,
+        "tooLarge": false,
+        "status": "added"
+       },
+       {
+        "path": "new file.txt",
+        "added": 1,
+        "removed": 0,
+        "binary": false,
+        "countsKnown": true,
+        "tooLarge": false,
+        "status": "added"
+       },
+       {
+        "path": "pão.txt",
+        "added": 1,
+        "removed": 0,
+        "binary": false,
+        "countsKnown": true,
+        "tooLarge": false,
+        "status": "added"
+       },
+       {
+        "path": "src/price.js",
+        "added": 1,
+        "removed": 1,
+        "binary": false,
+        "countsKnown": true,
+        "tooLarge": false,
+        "status": "modified"
+       }
+      ],
+      "incomplete": false,
+      "next": null
+     }
+    }
+   ],
+   [
+    "change_patch",
+    {
+     "path": "src/price.js"
+    },
+    {
+     "ok": {
+      "text": "--- a/src/price.js\n+++ b/src/price.js\n@@ -1 +1 @@\n-export const price = (loaves) => loaves * 4;\n+export const price = (loaves) => loaves * 5;\r\n",
+      "tooLarge": false,
+      "binary": false,
+      "error": null
+     }
+    }
+   ],
+   [
+    "change_patch",
+    {
+     "path": "new file.txt"
+    },
+    {
+     "ok": {
+      "text": "--- /dev/null\n+++ b/new file.txt\n@@ -0,0 +1,1 @@\n+new\n",
+      "tooLarge": false,
+      "binary": false,
+      "error": null
+     }
+    }
+   ],
+   [
+    "change_patch",
+    {
+     "path": "pão.txt"
+    },
+    {
+     "ok": {
+      "text": "--- /dev/null\n+++ b/pão.txt\n@@ -0,0 +1,1 @@\n+pão\n",
+      "tooLarge": false,
+      "binary": false,
+      "error": null
+     }
+    }
+   ],
+   [
+    "change_patch",
+    {
+     "path": "README.md"
+    },
+    {
+     "ok": {
+      "text": "--- a/README.md\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-# Bakery\n-\n-A page for a bakery.\n",
+      "tooLarge": false,
+      "binary": false,
+      "error": null
+     }
+    }
+   ],
+   [
+    "change_patch",
+    {
+     "path": "logo.png"
+    },
+    {
+     "ok": {
+      "text": "",
+      "tooLarge": false,
+      "binary": true,
+      "error": null
+     }
+    }
+   ],
+   [
+    "change_patch",
+    {
+     "path": "long.txt"
+    },
+    {
+     "ok": {
+      "text": "",
+      "tooLarge": true,
+      "binary": false,
+      "error": null
+     }
+    }
+   ],
+   [
+    "change_patch",
+    {
+     "path": "test/price.test.js"
+    },
+    {
+     "ok": {
+      "text": "",
+      "tooLarge": false,
+      "binary": false,
+      "error": null
+     }
+    }
+   ],
+   [
+    "change_patch",
+    {
+     "path": "..\\x"
+    },
+    {
+     "ok": {
+      "text": "",
+      "tooLarge": false,
+      "binary": false,
+      "error": "error.changes.read"
+     }
+    }
+   ],
+   [
+    "change_patch",
+    {
+     "path": ".env"
+    },
+    {
+     "ok": {
+      "text": "",
+      "tooLarge": false,
+      "binary": false,
+      "error": "error.changes.read"
+     }
+    }
+   ],
+   [
+    "change_patch",
+    {
+     "path": "target/out.bin"
+    },
+    {
+     "ok": {
+      "text": "",
+      "tooLarge": false,
+      "binary": false,
+      "error": "error.changes.read"
+     }
+    }
+   ],
+   [
+    "commit_files",
+    {},
+    {
+     "ok": [
+      "README.md",
+      "logo.png",
+      "long.txt",
+      "new file.txt",
+      "pão.txt",
+      "src/price.js"
+     ]
+    }
+   ],
+   [
+    "commit_local",
+    {
+     "paths": [],
+     "message": "nothing"
+    },
+    {
+     "error": {
+      "key": "error.commit.pick",
+      "detail": ""
+     }
+    }
+   ],
+   [
+    "commit_local",
+    {
+     "paths": [
+      "src/price.js"
+     ],
+     "message": "  "
+    },
+    {
+     "error": {
+      "key": "error.commit.message",
+      "detail": ""
+     }
+    }
+   ],
+   [
+    "commit_local",
+    {
+     "paths": [
+      "index.html"
+     ],
+     "message": "not changed there"
+    },
+    {
+     "error": {
+      "key": "error.commit.changed",
+      "detail": ""
+     }
+    }
+   ],
+   [
+    "commit_local",
+    {
+     "paths": [
+      "src/price.js",
+      "pão.txt"
+     ],
+     "message": "feat: dearer bread"
+    },
+    {
+     "error": {
+      "key": "error.commit.failed",
+      "detail": "lint says no"
+     }
+    }
+   ],
+   [
+    "after the hook",
+    " D README.md\u0000 M src/price.js\u0000?? logo.png\u0000?? long.txt\u0000?? new file.txt\u0000?? pão.txt\u0000"
+   ],
+   [
+    "commit_local",
+    {
+     "paths": [
+      "src/price.js",
+      "README.md",
+      "pão.txt"
+     ],
+     "message": "feat: dearer bread\n\nFlour costs more."
+    },
+    {
+     "ok": {
+      "commit": "<id>",
+      "files": 3
+     }
+    }
+   ],
+   [
+    "commit_files",
+    {},
+    {
+     "ok": [
+      "logo.png",
+      "long.txt",
+      "new file.txt"
+     ]
+    }
+   ],
+   [
+    "changes",
+    {},
+    {
+     "ok": {
+      "files": [
+       {
+        "path": "README.md",
+        "added": 0,
+        "removed": 3,
+        "binary": false,
+        "countsKnown": true,
+        "tooLarge": false,
+        "status": "deleted"
+       },
+       {
+        "path": "logo.png",
+        "added": 0,
+        "removed": 0,
+        "binary": true,
+        "countsKnown": false,
+        "tooLarge": false,
+        "status": "added"
+       },
+       {
+        "path": "long.txt",
+        "added": 9000,
+        "removed": 0,
+        "binary": false,
+        "countsKnown": true,
+        "tooLarge": false,
+        "status": "added"
+       },
+       {
+        "path": "new file.txt",
+        "added": 1,
+        "removed": 0,
+        "binary": false,
+        "countsKnown": true,
+        "tooLarge": false,
+        "status": "added"
+       },
+       {
+        "path": "pão.txt",
+        "added": 1,
+        "removed": 0,
+        "binary": false,
+        "countsKnown": true,
+        "tooLarge": false,
+        "status": "added"
+       },
+       {
+        "path": "src/price.js",
+        "added": 1,
+        "removed": 1,
+        "binary": false,
+        "countsKnown": true,
+        "tooLarge": false,
+        "status": "modified"
+       }
+      ],
+      "incomplete": false,
+      "next": null
+     }
+    }
+   ],
+   [
+    "change_patch",
+    {
+     "path": "src/price.js"
+    },
+    {
+     "ok": {
+      "text": "--- a/src/price.js\n+++ b/src/price.js\n@@ -1 +1 @@\n-export const price = (loaves) => loaves * 4;\n+export const price = (loaves) => loaves * 5;\r\n",
+      "tooLarge": false,
+      "binary": false,
+      "error": null
+     }
+    }
+   ],
+   [
+    "saved",
+    {
+     "refs": "refs/heads/faber/dearer-copi feat: dearer bread\nrefs/heads/main first\n",
+     "logs": [
+      "Ana <ana@example.com> feat: dearer bread\n\nFlour costs more.\n\n\nD\tREADME.md\nA\t\"p\\303\\243o.txt\"\nM\tsrc/price.js\nAna <ana@example.com> first\n\n\nA\t.gitignore\nA\tREADME.md\nA\tindex.html\nA\tpackage.json\nA\tsrc/price.js\nA\ttest/price.test.js\n",
+      "Ana <ana@example.com> first\n\n\nA\t.gitignore\nA\tREADME.md\nA\tindex.html\nA\tpackage.json\nA\tsrc/price.js\nA\ttest/price.test.js\n"
+     ],
+     "status": [
+      [
+       "$world\\site",
+       " M index.html\n!! .env\n"
+      ],
+      [
+       "$world\\data\\copies\\copied",
+       "?? logo.png\n?? long.txt\n?? \"new file.txt\"\n"
+      ]
+     ],
+     "trees": [
+      "$world\\site",
+      "$world\\data\\copies\\copied"
+     ],
+     "config": "core.repositoryformatversion=0\ncore.filemode=false\ncore.bare=false\ncore.logallrefupdates=true\ncore.symlinks=false\ncore.ignorecase=true\n"
+    }
+   ],
+   [
+    "remove",
+    {},
+    {
+     "error": {
+      "key": "error.copy.unsaved",
+      "detail": "logo.png, long.txt, new file.txt",
+      "data": {
+       "changes": true
+      }
+     }
+    }
+   ],
+   [
+    "remove",
+    {
+     "discard": true
+    },
+    {
+     "ok": null
+    }
+   ]
+  ],
+  "state": {
+   "refs": "refs/heads/main first\n",
+   "logs": [
+    "Ana <ana@example.com> first\n\n\nA\t.gitignore\nA\tREADME.md\nA\tindex.html\nA\tpackage.json\nA\tsrc/price.js\nA\ttest/price.test.js\n"
+   ],
+   "status": [
+    [
+     "$world\\site",
+     " M index.html\n!! .env\n"
+    ]
+   ],
+   "trees": [
+    "$world\\site"
+   ],
+   "config": "core.repositoryformatversion=0\ncore.filemode=false\ncore.bare=false\ncore.logallrefupdates=true\ncore.symlinks=false\ncore.ignorecase=true\n"
+  }
+ },
+ "sweep": {
+  "answers": {
+   "merged": false,
+   "work": true,
+   "dirty": true,
+   "kept": true,
+   "loose": true,
+   "orphan": false,
+   "theirs": true,
+   "workTarget": true
+  },
+  "state": {
+   "refs": "refs/heads/faber/dirty-dirt first\nrefs/heads/faber/kept-kept first\nrefs/heads/faber/loose-loos first\nrefs/heads/faber/work-work only here\nrefs/heads/main first\n",
+   "logs": [
+    "Ana <ana@example.com> first\n\n\nA\t.gitignore\nA\tREADME.md\nA\tindex.html\nA\tpackage.json\nA\tsrc/price.js\nA\ttest/price.test.js\n",
+    "Ana <ana@example.com> first\n\n\nA\t.gitignore\nA\tREADME.md\nA\tindex.html\nA\tpackage.json\nA\tsrc/price.js\nA\ttest/price.test.js\n",
+    "Ana <ana@example.com> first\n\n\nA\t.gitignore\nA\tREADME.md\nA\tindex.html\nA\tpackage.json\nA\tsrc/price.js\nA\ttest/price.test.js\n",
+    "Ana <ana@example.com> only here\n\n\nM\tsrc/price.js\nAna <ana@example.com> first\n\n\nA\t.gitignore\nA\tREADME.md\nA\tindex.html\nA\tpackage.json\nA\tsrc/price.js\nA\ttest/price.test.js\n",
+    "Ana <ana@example.com> first\n\n\nA\t.gitignore\nA\tREADME.md\nA\tindex.html\nA\tpackage.json\nA\tsrc/price.js\nA\ttest/price.test.js\n"
+   ],
+   "status": [
+    [
+     "$world\\site",
+     "!! .env\n"
+    ],
+    [
+     "$world\\data\\copies\\dirty",
+     "?? new.txt\n"
+    ],
+    [
+     "$world\\data\\copies\\kept",
+     "!! build-notes/mine.txt\n"
+    ],
+    [
+     "$world\\data\\copies\\loose",
+     ""
+    ],
+    [
+     "$world\\data\\copies\\work",
+     ""
+    ]
+   ],
+   "trees": [
+    "$world\\site",
+    "$world\\data\\copies\\dirty",
+    "$world\\data\\copies\\kept",
+    "$world\\data\\copies\\loose",
+    "$world\\data\\copies\\work"
+   ],
+   "config": "core.repositoryformatversion=0\ncore.filemode=false\ncore.bare=false\ncore.logallrefupdates=true\ncore.symlinks=false\ncore.ignorecase=true\n"
+  }
+ },
+ "first": {
+  "id": "d2e56543-f0f0-4519-8cd4-8de880458b61",
+  "answers": {
+   "path": "$world\\data\\copies\\d2e56543-f0f0-4519-8cd4-8de880458b61",
+   "branch": "faber/fix-the-price-of-d2e5",
+   "root": "$world/site",
+   "base": "refs/heads/main"
+  },
+  "state": {
+   "refs": "refs/heads/faber/fix-the-price-of-d2e5 first\nrefs/heads/main first\n",
+   "logs": [
+    "Ana <ana@example.com> first\n\n\nA\t.gitignore\nA\tREADME.md\nA\tindex.html\nA\tpackage.json\nA\tsrc/price.js\nA\ttest/price.test.js\n",
+    "Ana <ana@example.com> first\n\n\nA\t.gitignore\nA\tREADME.md\nA\tindex.html\nA\tpackage.json\nA\tsrc/price.js\nA\ttest/price.test.js\n"
+   ],
+   "status": [
+    [
+     "$world\\site",
+     "!! .env\n"
+    ],
+    [
+     "$world\\data\\copies\\d2e56543-f0f0-4519-8cd4-8de880458b61",
+     ""
+    ]
+   ],
+   "trees": [
+    "$world\\site",
+    "$world\\data\\copies\\d2e56543-f0f0-4519-8cd4-8de880458b61"
+   ],
+   "config": "core.repositoryformatversion=0\ncore.filemode=false\ncore.bare=false\ncore.logallrefupdates=true\ncore.symlinks=false\ncore.ignorecase=true\n"
+  }
+ }
+}

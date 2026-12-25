@@ -4,9 +4,10 @@ What the AI writes, measured with the real CLIs.
 
 
 Tests replay recorded CLIs, so they prove what Faber sends and draws, never what a model writes back. Two opt-in
-evaluations ask the real CLIs instead, with the person's own sign-in, and never run in `cargo t` or CI: Auto's router
-(`engine/examples/route_eval.rs`) and the words Faber gives both CLIs (`node scripts/persona-eval.mjs`, task 130, an
-idea from T3 Code's `evals/`). The second runs synthetic cases the way the owner writes: one per weak spot the
+evaluations ask the real CLIs instead, with the person's own sign-in, and never run in tests or CI: Auto's router
+(`node scripts/bench/route-eval.mjs [--runs 1] [--effort low|medium] [--vendor claude|codex]`, over the labelled requests
+of `src/core/route/labelled.ts`) and the words Faber gives both CLIs (`node scripts/persona-eval.mjs`, task 130, an idea
+from T3 Code's `evals/`). The second runs synthetic cases the way the owner writes: one per weak spot the
 2026-10-29 diagnosis found (English helper titles on a Portuguese screen, technical words let in by a pasted log) or
 the owner's language rule (a Portuguese screen and a message of only a pasted
 English log gets Portuguese), one for the answer's shape and normal-use controls that both versions must pass (among
@@ -14,7 +15,8 @@ them an English screen with a person writing Portuguese, and the reverse: the pe
 screen language gets the words Faber builds for that screen. Silence about what still runs has no case: `claude -p` waits for a
 background command before it answers, and one `codex exec` turn cannot start one, so no single headless turn shows it. Each
 case runs `--samples` times per CLI with the old words (`scripts/persona-eval/persona-v24.json`, frozen before task 454;
-`persona-v8.json` is the side task 130 compared) and the new ones (`engine/examples/persona_text.rs`), on the same model,
+`persona-v8.json` is the side task 130 compared) and the new ones (`scripts/persona-eval/words.mjs`, which the script reads
+by itself), on the same model,
 each in a fresh folder; Codex runs the cases one `codex exec` turn can hold. A project lead's cases
 (`scripts/persona-eval/lead-cases.mjs`, task 454) run one per rule that left the lead's always-loaded words for a guide
 (a lasting choice recorded and an ordinary task left out, a bug reproduced with the caller's input and the same kind of
@@ -25,20 +27,20 @@ new side also prints whether it opened the guide. The grader is plain functions 
 `npm run test:scripts`); the run prints passes per case and side and the cost (Claude Code's figure, both CLIs' tokens),
 and keeps every answer in `target/persona-eval/`. Claude Code adds the signed-in account's email to every run, and a name in it can pull an answer
 toward another language with either version, so compare the two sides, never one side's count alone. A change to the persona runs it before landing and names the result. The largest prompt Faber appends (a project lead's)
-has a byte budget in `engine/tests/claude_session.rs` (E2 of the 2026-11-13 harness study): raising it is a change
+has a length budget in `tests/node/drivers/persona.test.ts` (E2 of the 2026-11-13 harness study): raising it is a change
 with this evaluation's number, never a silent growth. A change to when a lead starts a team also runs
-`engine/examples/leader_eval.rs` ([self-development](self-development.md)).
+`node scripts/bench/selfdev.mjs split` ([self-development](self-development.md)).
 
 ## Guides carry their tests
 
 Each first-party guide (`frontend-craft`, `frontend-proof`, `media-craft`, `media-proof`, `workflow-proof`,
-`roblox-game-dev`, `project-notes`) keeps three to five cases in an `evals/` folder beside its `SKILL.md` (task 451). A
+`roblox-game-dev`, `project-notes`) keeps three to five cases in `tests/evals/guides/<name>/` (task 451), outside the app. A
 guide written for an older model turns into dead weight or a wrong instruction, and nobody re-reads guides; running the
 same case with and without the guide notices. Each case is a request written the way a person who does not program
 writes it, chosen where the plain tool is likely to fall short without the guide.
 
-The layout is Claude Code's `claude plugin eval` layout, followed exactly: `evals/<case>/prompt.md` (front matter:
-`max_turns`, `timeout_seconds`, `allowed_tools`, `tags`; body: the request), `evals/<case>/graders/<name>.md` (one
+The layout is Claude Code's `claude plugin eval` layout, followed exactly: `<case>/prompt.md` (front matter:
+`max_turns`, `timeout_seconds`, `allowed_tools`, `tags`; body: the request), `<case>/graders/<name>.md` (one
 grader each, its options in the front matter) and, for a case that starts from files, `case.yaml` naming `scaffold.sh`,
 which copies `workspace/`. Claude Code has no graders written as code, so the cases use only its `regex`, `file_exists`
 and `tool_used` types, and `scripts/guide-eval.mjs` computes those same three with plain functions. Our own addition is
@@ -80,9 +82,9 @@ before each run, so it may pass it by the run in flight.
 The first measurement (2026-12-03, Claude Code only, one sample, US$ 6.09 of a US$ 8 cap) was for calibrating cost.
 `frontend-proof`: guide 1.00, emptied 0.42, none 0.42, keep. `project-notes`: guide 1.00, none 0.00, but the emptied
 guide 0.78, so no verdict: its description alone (`.faber/notes/`) carries most of the lift. `roblox-game-dev`: guide
-0.79, none 0.46, no verdict, since the cap stopped the emptied arm after three of four cases. Run it when a guide changes and when a new model or tool version arrives. `guide.rs` compiles in only each
-`SKILL.md`: on 2026-12-03 the release `faber-sidecar` was 23,508,480 bytes before and after the `evals/` folders.
+0.79, none 0.46, no verdict, since the cap stopped the emptied arm after three of four cases. Run it when a guide changes and when a new model or tool version arrives. `src/projects/guide.ts` reads only each
+`SKILL.md`; the cases never reach the app.
 
-The three guides a project session's own words name (`engine-projects/src/work-skills/`: `team-work`, `record-decision`,
+The three guides a project session's own words name (`src/projects/guide/skills/`: `team-work`, `record-decision`,
 `fix-a-bug`, task 454) hold rules that used to be always loaded, so their cases are the lead cases of
-`scripts/persona-eval.mjs` above, old words against new, rather than `evals/` folders here.
+`scripts/persona-eval.mjs` above, old words against new, rather than folders under `tests/evals/guides/`.

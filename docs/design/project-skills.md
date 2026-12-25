@@ -15,7 +15,7 @@ protects a project's own setup (R598): what a repository brings is the repositor
 `.agents/skills/` is the one folder the makers agree on: Codex and Antigravity read it themselves and Claude Code gets it
 from Faber. Faber records nothing about `.claude/skills/`: Claude Code reads it itself, only when the session loads the
 project's own settings (once the person trusted them;
-`engine-projects/src/project_settings.rs`). A skill found there is then not copied a second time.
+`src/projects/project_settings.ts`). A skill found there is then not copied a second time.
 
 ## What each tool gets
 
@@ -91,7 +91,7 @@ loaded, its skills also sit in the tool's listing, so the project's share there 
 
 | Part | Target | When passed |
 |---|---|---|
-| Faber's own guides (`engine-projects/src/guide.rs`) | 2,000 characters, a quarter of the 8,000 | A test fails. They cost about 1,230 on 2026-12-03. |
+| Faber's own guides (`src/projects/guide.ts`) | 2,000 characters, a quarter of the 8,000 | A test fails. They cost about 1,230 on 2026-12-03. |
 | The catalog's index | 6,000 bytes ([catalog](catalog.md)) | Entries are left out of the index (existing rule). |
 | The project's skills in use | 6,000 characters, the rest of the 8,000 | Memory says so; nothing is turned off. They are the person's. |
 
@@ -137,8 +137,8 @@ the folder.
   the person turned on. A record is not dropped when its project is removed.
 - A person's own skills (`~/.agents/skills`, `~/.claude/skills`) are theirs and unchanged.
 
-Code: `engine-projects/src/project_skills.rs` (reading, hashing, copies, the count), `engine-store/src/store.rs` (the
-record), `engine/src/engine/project_skills.rs` (list, on and off, remove), `engine/src/engine/mcp_servers.rs` (a
-session's set), `engine-drivers/src/claude.rs`, `codex.rs` and `agy/session.rs` (delivery), `ui/ProjectSkills.tsx`.
-Checks: the tests of `engine/src/engine/project_skills.rs` (one recorded tool per maker) and of the files above,
+Code: `src/projects/project_skills.ts` (reading, hashing, copies, the count), `src/store/store.ts` (the
+record), `src/engine/project_skills.ts` (list, on and off, remove), `src/engine/mcp_servers.ts` (a
+session's set), `src/drivers/claude.ts`, `codex.ts` and `agy/session.ts` (delivery), `ui/ProjectSkills.tsx`.
+Checks: the tests of `src/engine/project_skills.ts` (one recorded tool per maker) and of the files above,
 `tests/ui/project-skills.check.ts`.

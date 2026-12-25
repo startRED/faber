@@ -49,8 +49,8 @@ Codex and Antigravity programs on your own computer and resells nothing. You nee
 and nothing about your use is reported to us. You sign in to each tool the way its maker built it, and Faber never
 reads those sign-in files.
 
-It is built to stay light: a Rust engine and a native window instead of a bundled browser, so it opens fast and
-stays out of the way while the AI tools do the heavy work. AI agents do most of the typing, and Faber is the tool
+It is TypeScript on Electron, with one small native piece for what Node cannot do on Windows, and it stays out of the
+way while the AI tools do the heavy work. AI agents do most of the typing, and Faber is the tool
 used to build Faber.
 
 ## One request, start to finish
@@ -204,31 +204,32 @@ project's own pages.
 
 ## Install
 
-Open [the latest version](https://github.com/startRED/faber/releases/latest), find **Assets** at the bottom (click it
-if it is folded) and download the one file for your computer (`<version>` is the number on that page). Skip the
-other files: they serve updates and download checks.
+**Windows** gets the new versions. Open [the latest version](https://github.com/startRED/faber/releases/latest), find
+**Assets** at the bottom (click it if it is folded) and download `Faber_<version>_x64-setup.exe` (`<version>` is the
+number on that page). Skip the other files: they serve updates and download checks.
+
+**macOS and Linux stay on 2.0.0 for now.** Newer versions are built for Windows only. Get your file from
+[Faber 2.0.0](https://github.com/startRED/faber/releases/tag/v2.0.0):
 
 | Computer | File |
 | :--- | :--- |
-| Windows | `Faber_<version>_x64-setup.exe` |
-| Mac with Apple silicon (Apple menu > About This Mac says "Chip") | `Faber_<version>_aarch64.dmg` |
-| Mac with an Intel processor (About This Mac says "Processor") | `Faber_<version>_x64.dmg` |
-| Linux | `Faber_<version>_amd64.AppImage`, or `Faber_<version>_amd64.deb` on Debian and Ubuntu |
+| Mac with Apple silicon (Apple menu > About This Mac says "Chip") | [`Faber_2.0.0_aarch64.dmg`](https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_aarch64.dmg) |
+| Mac with an Intel processor (About This Mac says "Processor") | [`Faber_2.0.0_x64.dmg`](https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_x64.dmg) |
+| Linux | [`Faber_2.0.0_amd64.AppImage`](https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_amd64.AppImage), or [`Faber_2.0.0_amd64.deb`](https://github.com/startRED/faber/releases/download/v2.0.0/Faber_2.0.0_amd64.deb) on Debian and Ubuntu |
 
 - **Windows:** run the `.exe`. Faber is not code-signed yet, so Windows may say "Windows protected your PC": click
   **More info**, then **Run anyway**.
 - **Mac:** open the `.dmg` and drag Faber into **Applications**. Faber is not notarized by Apple yet: if the Mac says
   it cannot check the app, open **System Settings > Privacy & Security**, click **Open Anyway** next to Faber, and
-  open it again. A release can come out without the Mac files: take
-  [the newest one](https://github.com/startRED/faber/releases) that has them.
+  open it again.
 - **Linux:** Ubuntu 22.04, Debian 12 or anything newer. Mark the `.AppImage` as executable and open it, or install
   the `.deb`.
 - **First start:** connect one of your plans: Claude Pro or Max for Claude Code, ChatGPT Plus or Pro for Codex, or
   Google AI Pro or Ultra for Antigravity (its free plan works too, with a smaller weekly limit). If a tool is
   missing, **Install** downloads the official program and checks it is the original; **Sign in** opens that tool's
-  own sign-in. Faber updates itself after that; the `.deb` does not yet, so download the new one by hand.
+  own sign-in. On Windows, Faber updates itself after that.
 
-Windows is the best tested system. The macOS and Linux files open on clean machines, but have seen less use.
+Windows is the best tested system. The macOS and Linux files of 2.0.0 open on clean machines, but have seen less use.
 Keep a backup of your projects (git, or a copy). Every release carries build provenance:
 `gh attestation verify <file> --repo startRED/faber`.
 
@@ -307,7 +308,7 @@ privately as described in [SECURITY.md](SECURITY.md).
 
 | Question | Answer |
 | :--- | :--- |
-| What it is | A desktop app (Rust engine, SolidJS screen, Tauri 2 shell) that drives the official Claude Code, Codex and Antigravity command-line tools, unmodified, never through a shell, on the user's own subscriptions |
+| What it is | A desktop app (TypeScript engine, SolidJS screen, Electron shell) that drives the official Claude Code, Codex and Antigravity command-line tools, unmodified, never through a shell, on the user's own subscriptions |
 | What it is not | An API client or a fork of those tools. It holds no API key, reads none of their sign-in files and ships no model |
 | Harness rules | A rule like "never touch this folder" denies Claude Code's file edits there in every mode, and Codex keeps it read-only in its guarded modes. Not yet on Codex in Full access, on Antigravity, or on commands the AI runs |
 | Long runs | Keep going stops by itself after 200 working turns or six failures in a row. A standing goal tied to one of your checks opens at most two fixes a day, and none once the day's cost reaches US$2 at API prices |
@@ -321,22 +322,16 @@ privately as described in [SECURITY.md](SECURITY.md).
 
 <br />
 
-You need Node 24 or newer, a stable Rust toolchain and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
-for your system. On Windows that means the C++ build tools and WebView2. On Linux it means:
+You need Node 24 or newer. No Rust: the one native piece is committed, built, in `native/prebuilt/`.
+
+Then run `npm ci` and `npm run dev` to build the screen and open the app; `npm run dist` builds the Windows installer.
+Windows is the platform Faber is built for: the native piece exists for it only. Before a change goes in, this exits 0:
 
 ```bash
-sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+npm run proof
 ```
 
-Then run `npm ci` and `npm run dev` to open the Tauri app with live reload. Windows is the primary platform.
-macOS and Linux are community-supported. Before a change goes in, all of these exit 0:
-
-```bash
-npm run lint && npm run typecheck && npm run docs && npm run build && cargo fmt --all --check && npm run test:scripts && node scripts/cargo.mjs t --claims
-```
-
-`node scripts/cargo.mjs t` runs the tests that depend on the files you changed; `t --all` runs the full suite,
-including the hidden-window screen tests on Windows.
+It runs lint, types, docs, the screen build and the tests of what changed; `npm run test:all` runs every test.
 
 </details>
 

@@ -1,5 +1,5 @@
 import { createSignal, Index, Show } from 'solid-js';
-import type { FaberAct } from './api.ts';
+import type { FaberAct, Vendor } from './api.ts';
 import { ActorMark } from './icons/kinds.tsx';
 import { fromEngine, lang, t } from './i18n.ts';
 import { en, type Key } from './locales/en.ts';
@@ -38,7 +38,7 @@ const label = (act: FaberAct) => {
 };
 
 /** The closed line: who acted (one AI when only it decided, else Faber) and what happened, counted, with no reasons. */
-export function actSummary(acts: FaberAct[]): { actor: string; mark: 'faber' | 'claude' | 'codex' | 'gemini'; text: string } {
+export function actSummary(acts: FaberAct[]): { actor: string; mark: 'faber' | Vendor; text: string } {
   const one = acts[0]?.actor;
   const solo = one?.who === 'ai' && acts.every((act) => act.kind !== 'helper' && act.actor.who === 'ai' && act.actor.vendor === one.vendor && act.actor.role === one.role);
   const byWhat = new Map<string, { act: FaberAct; n: number }>();

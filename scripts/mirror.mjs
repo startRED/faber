@@ -1,8 +1,8 @@
 // The mirror: the real Faber screen in any browser, for a person or an AI agent to see, click, type and compare with the
-// Figma boards. It runs the hidden, sandboxed test build the screen suite uses (`testkit/examples/mirror.rs`: its own
-// desktop no monitor shows, a temporary data folder, the fake CLI instead of every AI) and serves it on loopback only.
+// design boards. It runs the app hidden in a sandbox (scripts/app.mjs: a data folder of its own, the stand-in CLI instead
+// of every AI) and serves its screen on loopback only.
 //
-//   node scripts/mirror.mjs [--seed boards|empty|copy] [--port 4320] [--lang pt-BR] [--size 1440x900|1920x1080] [--no-build]
+//   node scripts/mirror.mjs [--seed work|ready|empty] [--port 4320] [--lang pt-BR] [--size 1440x900|1920x1080] [--no-build]
 //                           [--recording mirror/run.jsonl]  (what the fake Claude answers a message with; default claude/chat.jsonl)
 //   node scripts/mirror.mjs shot <file.png> [--port 4320]              (the running mirror's screen, as a PNG)
 //   node scripts/mirror.mjs compare <board.png> <out.png> [--port 4320] (board | app | differences, side by side)
@@ -11,23 +11,15 @@
 // {selector} or {x,y}, /type {text}, /key {key, modifiers}, /wheel {x,y,deltaX,deltaY}, /eval {expression}, /resize {w,h},
 // /reset, /compare (body: a PNG), /quit, and /mouse and /keyevent (raw DevTools input, used by the page).
 // Docs: docs/dev/mirror.md.
-import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { createInterface } from 'node:readline';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readConversation } from './conversation-file.mjs';
-
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const EXE = process.platform === 'win32' ? '.exe' : '';
-const TARGET = process.env.CARGO_TARGET_DIR ? resolve(ROOT, process.env.CARGO_TARGET_DIR) : join(ROOT, 'target');
-const SEEDS = ['boards', 'empty', 'copy'];
+import { build, launch, resize, SEEDS } from './app.mjs';
 
 /** The command line, checked: every value is known before anything is built or started. */
 export function parseArgs(argv) {
-  const opts = { cmd: 'serve', files: [], seed: 'boards', port: 4320, lang: 'pt-BR', size: { w: 1440, h: 900 }, build: true };
+  const opts = { cmd: 'serve', files: [], seed: 'work', port: 4320, lang: 'pt-BR', size: { w: 1440, h: 900 }, build: true };
   const rest = [...argv];
   if (rest[0] === 'shot' || rest[0] === 'compare') opts.cmd = rest.shift();
   while (rest.length) {
@@ -62,51 +54,6 @@ export function loopbackRequest(headers, port) {
   const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
   if (!hosts.includes(headers.host ?? '')) return false;
   return headers.origin === undefined || hosts.some((h) => headers.origin === `http://${h}`);
-}
-
-/** What `--seed copy` may take from the real data folder: settings, the project list and conversation records, never
- *  sign-ins, keys, tokens, the browser profile, attachments or the `copies` worktrees. Paths are relative, with `/`. */
-export function copyAllowed(rel) {
-  return rel === 'settings.json' || rel === 'projects.json' || /^conversations\/[A-Za-z0-9_-]+\.json$/.test(rel);
-}
-
-/** Settings that would reach outside the sandbox (start with Windows, keep the PC awake, load the person's hooks or extensions). */
-const SETTINGS_OUT = ['autostart', 'keepAwake', 'userHooks', 'browserExtensions'];
-/** Conversation fields that point at real folders or would start work on their own. */
-const CONVERSATION_OUT = ['copy', 'workingFolder', 'browser', 'queued', 'keepGoing'];
-
-export function cleanCopied(rel, value) {
-  const out = { ...value };
-  for (const key of rel === 'settings.json' ? SETTINGS_OUT : CONVERSATION_OUT) delete out[key];
-  return out;
-}
-
-/** Stages the allow-listed files of `from` into `to`, read-only on `from`: only listed names are ever opened. */
-export function stageCopy(from, to) {
-  let copied = 0;
-  for (const rel of ['settings.json', 'projects.json', ...listNames(join(from, 'conversations')).map((n) => `conversations/${n}`)]) {
-    if (!copyAllowed(rel)) continue;
-    const id = /^conversations\/(.+)\.json$/.exec(rel)?.[1];
-    let value;
-    try {
-      value = id ? readConversation(join(from, 'conversations'), id) : JSON.parse(readFileSync(join(from, rel), 'utf8'));
-    } catch (error) {
-      if (error.code === 'ENOENT' || error instanceof SyntaxError) continue; // Gone, or a record the app could not read either.
-      throw error;
-    }
-    mkdirSync(dirname(join(to, rel)), { recursive: true });
-    writeFileSync(join(to, rel), JSON.stringify(Array.isArray(value) ? value : cleanCopied(rel, value)));
-    copied++;
-  }
-  return copied;
-}
-
-function listNames(dir) {
-  try {
-    return readdirSync(dir);
-  } catch {
-    return [];
-  }
 }
 
 /** The page's own script: draws the screen as fast as frames come and sends every mouse and key event to the app. */
@@ -171,152 +118,71 @@ export function compareScript(board, shot) {
 })()`;
 }
 
-/** The hidden test build, one JSON operation per line; answers come back in order. */
-function driver(flags) {
-  const exe = join(TARGET, `debug/examples/mirror${EXE}`);
-  const child = spawn(exe, flags, { cwd: ROOT, windowsHide: true, env: { ...process.env, CARGO_TARGET_DIR: TARGET, FABER_CARGO_WRAPPER: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
-  const lines = createInterface({ input: child.stdout });
-  const waiting = [];
-  const seen = [];
-  let ended = null;
-  const closed = new Promise((done) => child.on('close', (code) => done(code)));
-  lines.on('line', (line) => {
-    if (line === 'READY' || line === 'CLEAN') seen.push(line);
-    else if (line.startsWith('{') && waiting.length) waiting.shift().done(line);
-  });
-  closed.then((code) => {
-    ended = new Error(`the test app ended (exit ${code})`);
-    for (const w of waiting.splice(0)) w.fail(ended);
-  });
-  return {
-    pid: child.pid,
-    closed,
-    async ready() {
-      while (!seen.includes('READY')) {
-        if (ended) throw ended;
-        await new Promise((d) => setTimeout(d, 200));
-      }
-    },
-    op(op, value, extra = {}) {
-      if (ended) return Promise.reject(ended);
-      return new Promise((done, fail) => {
-        waiting.push({ done: (line) => { const a = JSON.parse(line); 'error' in a ? fail(new Error(`${op}: ${a.error}`)) : done(a.ok); }, fail });
-        child.stdin.write(JSON.stringify({ op, value, ...extra }) + '\n');
-      });
-    },
-    /** Ends the app through its own cleanup and audit; only if that hangs is this one child ended. */
-    async quit() {
-      if (ended) return;
-      child.stdin.write('{"op":"quit"}\n');
-      const timer = setTimeout(() => child.kill(), 90_000);
-      const code = await closed;
-      clearTimeout(timer);
-      if (code !== 0 || !seen.includes('CLEAN')) throw new Error(`the test app did not end clean (exit ${code})`);
-    },
-  };
-}
-
-function run(args) {
-  return new Promise((done, fail) => {
-    const child = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, CARGO_TARGET_DIR: TARGET }, stdio: 'inherit', windowsHide: true });
-    child.once('error', fail);
-    child.once('close', (code) => (code === 0 ? done() : fail(new Error(`${args.join(' ')} failed (${code})`))));
-  });
-}
-
 async function serve(opts) {
-  if (opts.build) await run([join(ROOT, 'scripts/cargo.mjs'), 'build', '--quiet', '-p', 'faber-testkit', '--example', 'mirror']);
+  if (opts.build) build();
   let size = opts.size;
   let app;
-  let stage;
   let stopping = false;
-  const start = async (build) => {
-    const flags = ['--lang', opts.lang, ...(build ? ['--build'] : []), ...(opts.recording ? ['--recording', opts.recording] : [])];
-    if (opts.seed === 'copy') {
-      const real = join(process.env.APPDATA ?? '', 'Faber');
-      stage = mkdtempSync(join(tmpdir(), 'faber-mirror-copy-'));
-      console.log(`copy: ${stageCopy(real, stage)} allow-listed files from ${real} (read only)`);
-      flags.push('--seed', 'data', '--data', stage);
-    } else flags.push('--seed', opts.seed);
-    const mine = (app = driver(flags));
-    // Only the app in use ending by itself stops the mirror; the one a reset quits does not.
-    mine.closed.then(() => app === mine && !stopping && (console.error('the test app ended by itself'), process.exit(1)));
-    try {
-      await app.ready();
-    } finally {
-      if (stage) rmSync(stage, { recursive: true, force: true });
-      stage = undefined;
-    }
-    await app.op('call', 'Emulation.setDeviceMetricsOverride', { params: { width: size.w, height: size.h, deviceScaleFactor: 1, mobile: false } });
+  const start = async () => {
+    const mine = (app = await launch({ seed: opts.seed, lang: opts.lang, size, ...(opts.recording ? { recording: opts.recording } : {}) }));
+    // Only the app in use ending by itself stops the mirror; the one a reset ends does not.
+    mine.child.once('exit', () => app === mine && !stopping && (console.error(`the app ended by itself. ${mine.output()}`), process.exit(1)));
   };
-  await start(opts.build);
+  await start();
 
-  const capture = async (format, quality) => Buffer.from((await app.op('call', 'Page.captureScreenshot', { params: { format, quality } })).data, 'base64');
-  const mouse = (params) => app.op('call', 'Input.dispatchMouseEvent', { params: { button: 'none', ...params } });
-  const click = async (x, y) => {
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await mouse({ type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-  };
+  const call = (method, params) => app.cdp.call(method, params);
+  const capture = async (format, quality) => Buffer.from((await call('Page.captureScreenshot', { format, ...(quality ? { quality } : {}) })).data, 'base64');
+  const mouse = (params) => call('Input.dispatchMouseEvent', { button: 'none', ...params });
   const stop = async (code = 0) => {
     if (stopping) return;
     stopping = true;
     server.close();
-    try {
-      await app?.quit();
-    } catch (error) {
-      console.error(error.message);
-      code = 1;
-    }
+    for (const problem of (await app?.stop()) ?? []) console.error(problem);
     process.exit(code);
   };
   const routes = {
     'GET /': async () => [200, 'text/html; charset=utf-8', PAGE],
     'GET /shot.png': async () => [200, 'image/png', await capture('png')],
     'GET /frame.jpg': async () => [200, 'image/jpeg', await capture('jpeg', 80)],
-    'GET /state': async () => json({ ...(await app.op('eval', '({ url: location.href, width: innerWidth, height: innerHeight, title: document.title })')), seed: opts.seed, lang: opts.lang }),
+    'GET /state': async () => json({ ...(await app.cdp.eval('({ url: location.href, width: innerWidth, height: innerHeight, title: document.title })')), seed: opts.seed, lang: opts.lang }),
     'POST /click': async (b) => {
       let { x, y } = b;
       if (b.selector) {
-        const at = await app.op('eval', `(() => { const el = document.querySelector(${JSON.stringify(String(b.selector))}); if (!el) return null;
+        const at = await app.cdp.eval(`(() => { const el = document.querySelector(${JSON.stringify(String(b.selector))}); if (!el) return null;
           el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
         if (!at) return [404, 'text/plain', `no element matches ${b.selector}`];
         ({ x, y } = at);
       }
       if (!Number.isFinite(x) || !Number.isFinite(y)) return [400, 'text/plain', 'click needs a selector or x and y'];
-      await click(x, y);
+      await app.cdp.clickAt(x, y);
       return json({ x, y });
     },
     'POST /mouse': async (b) => json(await mouse(b)),
     'POST /wheel': async (b) => json(await mouse({ type: 'mouseWheel', x: b.x ?? size.w / 2, y: b.y ?? size.h / 2, deltaX: b.deltaX ?? 0, deltaY: b.deltaY ?? 0 })),
-    'POST /type': async (b) => json(await app.op('call', 'Input.insertText', { params: { text: String(b.text ?? '') } })),
-    'POST /key': async (b) => json(await app.op('press', [...(b.modifiers ?? []), String(b.key)].join('+'))),
-    'POST /keyevent': async (b) => json(await app.op('call', 'Input.dispatchKeyEvent', { params: b })),
-    'POST /eval': async (b) => json(await app.op('eval', String(b.expression))),
+    'POST /type': async (b) => json(await app.cdp.insertText(String(b.text ?? ''))),
+    'POST /key': async (b) => json(await app.cdp.press([...(b.modifiers ?? []), String(b.key)].join('+'))),
+    'POST /keyevent': async (b) => json(await call('Input.dispatchKeyEvent', b)),
+    'POST /eval': async (b) => json(await app.cdp.eval(String(b.expression))),
     'POST /resize': async (b) => {
       if (!(b.w >= 320 && b.w <= 3840 && b.h >= 240 && b.h <= 2160)) return [400, 'text/plain', 'resize needs w 320-3840 and h 240-2160'];
       size = { w: b.w, h: b.h };
-      return json(await app.op('call', 'Emulation.setDeviceMetricsOverride', { params: { width: size.w, height: size.h, deviceScaleFactor: 1, mobile: false } }));
+      return json(await resize(app.cdp, size));
     },
     'POST /reset': async () => {
       const old = app;
       app = undefined;
-      // The sandbox audit may complain about the app that ends (a process still running); the new sandbox is wanted all the same,
-      // and the caller is told.
-      let warning;
-      try {
-        await old.quit();
-      } catch (error) {
-        warning = error.message;
-        console.error(warning);
-      }
-      await start(false);
-      return json(warning ? { warning } : true);
+      // What the audit of the app that ends complains about is told to the caller; the new sandbox is wanted all the same.
+      const problems = await old.stop();
+      for (const problem of problems) console.error(problem);
+      await start();
+      return json(problems.length ? { warning: problems.join('; ') } : true);
     },
     'POST /compare': async (_b, raw) => {
-      const result = await app.op('eval', compareScript(raw.toString('base64'), (await capture('png')).toString('base64')));
+      const result = await app.cdp.eval(compareScript(raw.toString('base64'), (await capture('png')).toString('base64')));
       return [200, 'image/png', Buffer.from(result.png, 'base64'), { 'x-differ': result.differ.toFixed(4), 'x-sizes': `${result.board.join('x')} ${result.app.join('x')}` }];
     },
-    // What the app itself wrote to its error output: why a page or an extension did not open, for one.
-    'GET /log': async () => [200, 'text/plain; charset=utf-8', await app.op('log')],
+    // What the app itself wrote to its error output.
+    'GET /log': async () => [200, 'text/plain; charset=utf-8', app.output()],
     'POST /quit': async () => {
       setTimeout(() => void stop(), 10);
       return json(true);
@@ -340,7 +206,7 @@ async function serve(opts) {
       send(500, 'text/plain', error.message);
     }
   });
-  server.listen(opts.port, '127.0.0.1', () => console.log(`Faber mirror (${opts.seed}, ${size.w}x${size.h}) on http://127.0.0.1:${opts.port}/  app driver pid ${app.pid}`));
+  server.listen(opts.port, '127.0.0.1', () => console.log(`Faber mirror (${opts.seed}, ${size.w}x${size.h}) on http://127.0.0.1:${opts.port}/  app pid ${app.pid}`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => void stop());
 }
 

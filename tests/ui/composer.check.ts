@@ -1,6 +1,6 @@
 import { createComponent, createSignal } from 'solid-js';
 import { delegateEvents, render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { type Choice, type Command, type Message, type Summary, type PermissionMode, type Vendor } from '../../ui/api.ts';
 import { Composer, type Draft, PermissionChip, StopAsk } from '../../ui/Composer.tsx';
 import { PALETTE_COMMANDS } from '../../ui/Palette.tsx';

@@ -4,7 +4,7 @@ import { ContextMeter } from '../../ui/Context.tsx';
 import { api, type ContextFill } from '../../ui/api.ts';
 import { heardParts, NEAR, near, percentOf, share } from '../../ui/context.ts';
 import { catalogName, t, useLanguage } from '../../ui/i18n.ts';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { appWith, settle as wait } from './app-with.ts';
 import { check, equal, ok } from './check.ts';
 

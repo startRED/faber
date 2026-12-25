@@ -1,6 +1,6 @@
 // The cases of a project's own lead (task 454): one per rule that left the lead's always-loaded words for a guide opened
 // on match, and one for a sentence deleted as a repeat. Each runs in a fresh folder seeded with `files`, with the words a
-// lead gets (`lead` in `engine/examples/persona_text.rs`) and the guides Faber ships beside them, the way Faber hands
+// lead gets (`lead` in `words.mjs`) and the guides Faber ships beside them, the way Faber hands
 // them over: Claude Code loads the guide folder as a plugin, Codex gets the line that points to it after its developer
 // instructions. A case passes on what the agent did (the files it left, the commands it ran, its reply), so the old words,
 // which carried the rule inline, and the new ones, which carry a line that names the guide, are graded alike. Whether the

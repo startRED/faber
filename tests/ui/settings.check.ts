@@ -1,7 +1,7 @@
 import { AUTOMATIONS } from '../../ui/Automatic.tsx';
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { api, type AppState, type Appearance, type CheckResult, type Look, type PermissionMode, type Project, type QuotaReading, type Settings as Saved, stricterPick, type Vendor, type VendorUsage } from '../../ui/api.ts';
 import { App } from '../../ui/App.tsx';
 import { AppearanceSection } from '../../ui/Appearance.tsx';
@@ -1864,7 +1864,7 @@ check('storage: the new destination is shown and Reset restores the default fold
 
 check('storage: every language has the view written by hand, and the closed line fits its row', () => {
   const keys = Object.keys(en).filter((key) => key.startsWith('set.storage') || key === 'set.group.storage') as (keyof typeof en)[];
-  equal(keys.length, 42);
+  equal(keys.length, 44);
   const written = (value: unknown) => typeof value === 'string' ? value.length > 0 : !!value && typeof value === 'object' && 'one' in value && 'other' in value;
   for (const [code, words] of Object.entries({ ptBR, es, fr, de })) {
     for (const key of keys) ok(written(words[key]), `${code}: ${key}`);

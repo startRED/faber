@@ -1,6 +1,6 @@
 import { createComponent, createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { Empty } from '../../ui/Empty.tsx';
 import { App } from '../../ui/App.tsx';
 import { Projects } from '../../ui/Projects.tsx';

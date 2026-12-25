@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { Composer, mentionAt, mentionText } from '../../ui/Composer.tsx';
 import type { Mention } from '../../ui/api.ts';
 import { check, deepEqual, equal, ok } from './check.ts';

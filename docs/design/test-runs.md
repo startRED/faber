@@ -4,7 +4,7 @@ What the AI reads after a test run: in Verify, and in a run it starts in its own
 [projects](projects.md#how-checks-run).
 
 A test run costs the AI every line it prints, passing ones included, each time it runs. Faber reads Cargo's libtest,
-Vitest, Jest, pytest and `go test` (`engine-projects/src/project/proof/output/runs.rs`): Verify returns each failure
+Vitest, Jest, pytest and `go test` (`src/projects/project/proof/output/runs.ts`): Verify returns each failure
 with its place and message and the runner's own tally, never the run's last lines, and the whole output stays in its log.
 What a test prints between the runner's own lines (`--nocapture`, `-s`, console blocks, parallel `go test -v`) stays in
 the log.
@@ -33,7 +33,7 @@ Which AI gets it for the commands it runs itself, read on 2026-12-03 on the make
   `PostToolUse` answer's `updatedToolOutput` replaces a built-in tool's output. Faber's driver already answers the
   stream-json control protocol those hooks use (`can_use_tool`, `mcp_message`), so its hook is a callback of its own, never
   a command, and guarded modes keep `"disableAllHooks": true`: the person's and the project's hooks stay exactly as off.
-  The driver (`engine-drivers/src/claude/test_runs.rs`) registers it with the `initialize` request before a project
+  The driver (`src/drivers/claude/test_runs.ts`) registers it with the `initialize` request before a project
   session's first turn (its agent, a helper, a reviewer; never Chat, a side question or a quick question on the side),
   for `PostToolUse` after Bash and PowerShell only, and answers each `hook_callback`. A long run that passed comes back as
   its short form, its log named by its whole path, since the shell may have changed folder; anything else gets an empty

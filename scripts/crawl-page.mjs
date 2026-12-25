@@ -1,6 +1,6 @@
 // The crawler's eyes inside the app's page: `PROBE` is installed once per page load (and again after every /reset) through the
 // mirror's /eval and answers as `window.__crawl`. It never clicks or types; the crawler does that with real mouse and key
-// events. It records what the page does (errors, rejected promises, shell commands), blocks the few shell commands that
+// events. It records what the page does (errors, rejected promises, shell commands), blocks the few commands that
 // would reach outside the sandbox (windows, folders, links, sign-in, installs) and finds what looks wrong on screen.
 //
 // `probe` is plain page code: it is sent as text, so it may use nothing from this file.
@@ -20,22 +20,30 @@ function probe(config) {
     };
   }
 
-  // Shell commands travel as fetches to http://ipc.localhost/<command> (Tauri's own `invoke` cannot be replaced): noted, and the
-  // ones that reach outside the sandbox answer "nothing" instead of running.
+  // Engine commands travel over the engine's port as { id, command, args }: noted with how they ended, and the ones that
+  // reach outside the sandbox are answered "nothing" instead of being sent.
   const block = new RegExp(config.block);
-  const fetched = window.fetch;
-  window.fetch = function fetch(input, init) {
-    const url = String(input?.url ?? input);
-    const cmd = /^https?:\/\/ipc\.localhost\/([^?]+)/.exec(url)?.[1];
-    if (!cmd) return fetched.call(this, input, init);
-    const name = decodeURIComponent(cmd);
-    if (block.test(name)) return (log.blocked.push(name), Promise.resolve(new Response('null', { status: 200, headers: { 'Tauri-Response': 'ok', 'Content-Type': 'application/json' } })));
-    const result = fetched.call(this, input, init);
-    if (!name.startsWith('plugin:event|')) {
-      result.then(async (r) => log.ipc.push(r.headers.get('Tauri-Response') === 'error' ? { cmd: name, error: short(await r.clone().text()) } : { cmd: name }), (error) => log.ipc.push({ cmd: name, error: short(error) }));
+  const asked = new WeakMap();
+  const post = MessagePort.prototype.postMessage;
+  MessagePort.prototype.postMessage = function postMessage(message, ...rest) {
+    const { id, command } = message ?? {};
+    if (typeof command !== 'string') return post.call(this, message, ...rest);
+    if (block.test(command)) return (log.blocked.push(command), void setTimeout(() => this.onmessage?.({ data: { id, ok: null } })));
+    let waiting = asked.get(this);
+    if (!waiting) {
+      asked.set(this, (waiting = new Map()));
+      this.addEventListener('message', ({ data }) => {
+        const cmd = waiting.get(data?.id);
+        if (cmd === undefined) return;
+        waiting.delete(data.id);
+        log.ipc.push('err' in data ? { cmd, error: short(JSON.stringify(data.err)) } : { cmd });
+      });
     }
-    return result;
+    waiting.set(id, command);
+    return post.call(this, message, ...rest);
   };
+  // The window's own buttons go to the main process past the page's reach: closing or minimizing would end the run.
+  addEventListener('click', (e) => e.target instanceof Element && e.target.closest('.caption button') && (e.stopImmediatePropagation(), log.blocked.push('window button')), true);
   // Native pickers and permission prompts would hold the whole window: a file picker is kept shut, a microphone is denied, a new window is not opened.
   const pick = HTMLInputElement.prototype.click;
   HTMLInputElement.prototype.click = function click(...args) {
@@ -344,8 +352,8 @@ function probe(config) {
   };
 }
 
-/** Shell commands that would leave the sandbox: windows, native dialogs, links and folders, sign-in, installs, restarts. */
-export const BLOCKED_COMMANDS = '^(plugin:(window|dialog|opener|shell|process|updater)\\||open_link$|open_folders$|open_log_folder$|open_terminal$|open_theme$|show_file$|add_project$|storage_choose$|storage_move|update_restart$|setup_sign_in$|setup_install$|tools_install$|tools_replace$|dictation_model_install$|run_app_start$)';
+/** Engine commands that would leave the sandbox: native dialogs, links and folders, sign-in, installs, restarts. */
+export const BLOCKED_COMMANDS = '^(open_link$|open_folders$|open_log_folder$|open_terminal$|open_theme$|show_file$|add_project$|storage_choose$|storage_move|update_restart$|setup_sign_in$|setup_install$|tools_install$|tools_replace$|dictation_model_install$|run_app_start$)';
 
 /** The page code with its settings, ready for /eval. `keys` are every key of the English texts. */
 export function probeSource(keys) {
