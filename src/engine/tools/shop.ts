@@ -1,11 +1,10 @@
 // The catalog of a running engine: the store on this computer, and the kits its sessions read.
-import { isAbsolute } from 'node:path';
 import type { Services } from '../../contract/ports.ts';
 import { choiceOf } from '../../host/storage_choice.ts';
 import { availableVramMb } from '../../native/index.ts';
 import { kits } from '../../projects/tools/kits.ts';
+import { nodeOnPath } from '../../projects/tools/node.ts';
 import { type StoreOptions, tools, type Tools } from '../../projects/tools.ts';
-import { findCli } from '../../store/cli.ts';
 import type { Shop } from '../toolbox.ts';
 
 export interface OwnShop extends Shop {
@@ -63,10 +62,6 @@ function onChosenDrive(s: Services, options: Partial<StoreOptions>, place: typeo
   };
 }
 
-const nodeOnPath = (): string | undefined => {
-  const command = findCli('node')?.command;
-  return command !== undefined && isAbsolute(command) ? command : undefined;
-};
 /** `options` and `place`: for a test. */
 export function ownShop(s: Services, options: Partial<StoreOptions> = {}, place = chosen): OwnShop {
   const node = options.node ?? nodeOnPath;

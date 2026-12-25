@@ -98,7 +98,7 @@ test('the brief an agent began a conversation with never counts as the person’
       ends(desk, id);
     }
   }
-  assert.deepEqual(asked, [false, true, true, true]);
+  assert.deepEqual(asked, [false, false, true, true, true], 'the brief is asked of again after its wait for memory');
 });
 
 test('a goal with no money left goes on only with a plan the person approved', async (t) => {
@@ -117,6 +117,26 @@ test('a paused project starts nothing by itself', async (t) => {
   await settled();
   await desk.s.projects.edit('p', (p) => ({ ...p, paused: true }));
   assert.equal(await keyOf(desk.s.turns.sendByItself(id, 'Go on.', { why: 'wake.keepGoing' })), 'reason.project.paused');
+});
+
+test('the chip changes what the person has waiting too, and refuses an AI Faber does not know', async (t) => {
+  const desk = await deskOf(t);
+  const { id } = await desk.working('chat');
+  await desk.call('send', { req: asks('Later', { conversationId: id }), access: null });
+  await desk.s.turns.sendByItself(id, 'A report.', { why: 'wake.childDone' });
+  const held = () => desk.s.conversations.get(id)?.queued?.map((q) => [q.text, q.choice]);
+  const nobody = { vendor: 'nobody' as Vendor };
+  const before = held();
+  assert.equal(await keyOf(desk.call('set_choice', { id, choice: nobody })), 'error.noSubscription');
+  assert.equal(await keyOf(desk.call('set_choice', { id: 'gone', choice: nobody })), 'error.noSubscription', 'before it looks for the conversation');
+  assert.deepEqual([desk.s.conversations.get(id)?.choice?.vendor, held()], ['claude', before]);
+  const said = desk.told.length;
+  await desk.call('set_choice', { id, choice: { vendor: 'codex', model: 'gpt-6' } });
+  const chosen = { vendor: 'codex', model: 'gpt-6', effort: 'medium' };
+  assert.deepEqual([desk.s.conversations.get(id)?.choice, held()], [chosen, [['Later', chosen], before?.[1]]], 'what Faber queued reads the choice when it starts');
+  assert.ok(desk.told.slice(said).some((e) => e.type === 'queue'));
+  await desk.call('set_choice', { id, choice: { vendor: 'auto', effort: 'high' } });
+  assert.deepEqual(desk.s.conversations.get(id)?.choice, { vendor: 'auto' });
 });
 
 test('an approved plan goes ahead of the messages that wait, and out after a Stop', async (t) => {
@@ -581,4 +601,34 @@ test('the end of a turn removes the temporary files of a chat\'s own folder, bef
   ends(desk, id);
   await new Promise((done) => setTimeout(done, 150));
   assert.ok(existsSync(own));
+});
+
+test('a message to a conversation that is gone starts a new one with its text, and one that cannot be read is refused', async (t) => {
+  const desk = await deskOf(t);
+  const id = await desk.s.turns.send(asks('Buy bread', { conversationId: 'gone' }));
+  assert.notEqual(id, 'gone');
+  await settled();
+  assert.deepEqual([desk.s.conversations.get(id)?.messages[0]?.text, sent(desk)], ['Buy bread', ['Buy bread']]);
+
+  desk.s.store.conversations.read = () => Promise.reject(new Fail('error.store.read'));
+  const before = [...desk.s.conversations.loaded()].length;
+  await assert.rejects(desk.s.turns.send(asks('And milk', { conversationId: 'broken' })), { key: 'error.store.read' });
+  assert.equal([...desk.s.conversations.loaded()].length, before);
+});
+
+test('the end of a long failure is kept for a project, masked, and never shown', async (t) => {
+  const desk = await deskOf(t);
+  const long = `${'progress\n'.repeat(1000)}PASSWORD=plain-value\nPermission denied`;
+  const fails = async (area: 'chat' | 'project', event: object = {}) => {
+    const { id } = await desk.working(area);
+    desk.says(id, { type: 'tool', id: 'b', name: 'Bash', input: { command: 'run' } });
+    desk.says(id, { type: 'toolResult', id: 'b', ok: false, declined: false, text: long, parts: [], ...event });
+    return { id, tail: desk.lastOf(id).tools?.[0]?.failure_tail };
+  };
+  const { id, tail } = await fails('project');
+  assert.match(tail ?? '', /Permission denied$/);
+  assert.doesNotMatch(tail ?? '', /plain-value/);
+  const { messages } = (await desk.call('open', { id })) as { messages: Message[] };
+  assert.equal(messages.at(-1)?.tools?.[0]?.failure_tail, undefined);
+  for (const [area, event] of [['chat', {}], ['project', { declined: true }], ['project', { ok: true }], ['project', { text: 'Permission denied' }]] as const) assert.equal((await fails(area, event)).tail, undefined);
 });

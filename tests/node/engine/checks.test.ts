@@ -10,6 +10,7 @@ import { MAX_ASKS, OWN_RUN, REFUSED, refusals } from '../../../src/core/proof.ts
 import { buildChecks } from '../../../src/engine/checks.ts';
 import { countsAs, type PartMark, type PlansPlus, type RefusedDone, tried } from '../../../src/engine/verifying.ts';
 import { type Runner, type Started, type Verifier, verifier } from '../../../src/projects/verify.ts';
+import { shaken } from '../../../src/projects/verify/outcome.ts';
 import type { Conversation, Message, PlanPart, ToolUse, WrapUp } from '../../../src/shared/model.ts';
 import type { VerifyOutcome, VerifyVerdict } from '../../../src/shared/projects.ts';
 import { fake, printed, type Says } from '../projects/verify_support.ts';
@@ -333,6 +334,19 @@ test('a fast run in which no check passed proves nothing: every check runs, and 
     if (!state) assert.ok(doubted(d.reply(turn)));
     assert.deepEqual(asked, runs);
   }
+});
+
+test('a pass whose files kept changing goes to the person as not verified, never back to the agent', async () => {
+  const asked: string[] = [];
+  const d = await open({}, { made: () => answering(asked, { checks: [shaken({ command: 'npm test', verdict: 'passed', millis: 1 })] }, {}) });
+  const { id, turn } = await d.working('project');
+  d.concludes(turn);
+  await until(() => !d.s.checks.running(id));
+  const { checks, wrapUp, proofAsks } = d.reply(turn);
+  assert.deepEqual([checks?.state, checks?.passed, checks?.failed?.[0]?.command, proofAsks], ['needsYou', 0, 'npm test', undefined]);
+  assert.match(checks?.failed?.[0]?.lines?.[0] ?? '', /changed while it ran/);
+  assert.ok(wrapUp?.done === false && wrapUp.proof?.labelled);
+  assert.equal(d.s.turns.current(id), undefined);
 });
 
 test("the agent's own verify in which nothing ran leaves the done to Faber's checks", async () => {

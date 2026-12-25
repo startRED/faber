@@ -48,13 +48,15 @@ async function finishRestore(depot: Depot, item: ToolItem): Promise<void> {
   await saveSwitch(depot, await switches(depot), item.id, state.enabled);
   await writeReceipt(removed, { ...state, restoring: false, restored: true });
 }
-/** Finishes every Undo that was cut, before a check could throw away files that moved and are in no ledger yet. */
-export async function recoverRestores(depot: Depot): Promise<void> {
-  await recoverAll(depot);
+/** Finishes every Undo that was cut, before a check could throw away files that moved and are in no ledger yet.
+ * Answers the tools whose cut replacement could not be undone. */
+export async function recoverRestores(depot: Depot): Promise<Set<string>> {
+  const stuck = await recoverAll(depot);
   await checkShelves(depot);
   for (const root of await fileRoots(depot)) {
     const names = new Set(await listed(join(root, 'removed')));
-    for (const item of depot.items) if (names.has(item.id) && (await sourceRoot(depot, item.id)) === root) await finishRestore(depot, item);
+    for (const item of depot.items) if (names.has(item.id) && !stuck.has(item.id) && (await sourceRoot(depot, item.id)) === root) await finishRestore(depot, item);
   }
   await rmdir(join(depot.root, 'removed')).catch(() => {});
+  return stuck;
 }

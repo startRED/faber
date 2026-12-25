@@ -1,10 +1,12 @@
 // What only a copy holds: the question asked before any copy goes. A question git cannot answer counts as unsaved.
 import { lstat, open, readdir, stat } from 'node:fs/promises';
 import type { WorkCopy } from '../../../shared/model.ts';
+import { inBatches } from '../../../lib/batch.ts';
+import { missing } from '../../../lib/files.ts';
 import { lines } from '../../../lib/text.ts';
 import { exists } from '../../../store/permissions/disk.ts';
 import { join } from '../../../store/permissions/path.ts';
-import { ask, type Executor } from '../git.ts';
+import { ask, sameFolder, type Executor } from '../git.ts';
 import { isLeaving } from './leaving.ts';
 
 /** The build folder names a cleanup reclaims, at a copy's top or beside a manifest one or two folders down. */
@@ -64,15 +66,27 @@ export async function sameFile(a: string, b: string): Promise<boolean> {
   }
 }
 
-const STATUS = ['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching', '--ignore-submodules=none'];
+/** Files git was told not to look at (`skip-worktree`, `assume-unchanged`): `status` never says whether one changed, so each
+ * that is on the disk counts as changed. Those a partial checkout leaves out are not there. Null: git does not answer. */
+async function unwatched(git: Executor, copy: WorkCopy): Promise<string[] | null> {
+  const list = await ask(git, copy.path, ['ls-files', '-v', '-z']);
+  const marked = list?.split('\0').filter((entry) => /^[Sa-z] /.test(entry)).map((entry) => entry.slice(2));
+  if (!marked) return null;
+  const there = await inBatches(marked, (name) => lstat(join(copy.path, name)).then(() => true, (e: unknown) => !missing(e)));
+  return marked.filter((_, i) => there[i]);
+}
+
+const STATUS = ['status', '--porcelain', '-z', '--untracked-files=all', '--ignored=matching'];
 /**
  * The copy's files that exist nowhere else: the ones changed or added, then the ones git ignores, without what a build makes
  * again and without a file the project has byte for byte. Null when git does not answer. The switches are said in full
- * because the repository's own settings can hide new files and submodule changes.
+ * because the repository's own settings can hide new files and submodule changes. `moved`: the copy was looked at just now
+ * and moved since. A submodule knows its folder by the old place, and only whether its commit changed can still be told.
  */
-export async function onlyHere(git: Executor, copy: WorkCopy): Promise<Pick<Unsaved, 'changed' | 'ignored'> | null> {
-  const list = await ask(git, copy.path, STATUS);
-  if (list === null) return null;
+export async function onlyHere(git: Executor, copy: WorkCopy, moved = false): Promise<Pick<Unsaved, 'changed' | 'ignored'> | null> {
+  const list = await ask(git, copy.path, [...STATUS, `--ignore-submodules=${moved ? 'dirty' : 'none'}`]);
+  const hidden = list === null ? null : await unwatched(git, copy);
+  if (list === null || hidden === null) return null;
   const [changed, ignored]: [string[], string[]] = [[], []];
   const entries = list.split('\0').filter(Boolean);
   for (let i = 0; i < entries.length; i++) {
@@ -85,10 +99,27 @@ export async function onlyHere(git: Executor, copy: WorkCopy): Promise<Pick<Unsa
       if (/[RC]/.test(state)) i++;
     } else if (!rebuilt(name) && !(await sameFile(join(copy.path, name), join(copy.root ?? '', name)))) ignored.push(name);
   }
-  return { changed, ignored };
+  return { changed: [...changed, ...hidden.filter((name) => !changed.includes(name))], ignored };
 }
 
-const commitOf = (git: Executor, cwd: string, ref: string): Promise<string | null> => ask(git, cwd, ['rev-parse', '--verify', '--quiet', ref]);
+export const commitOf = (git: Executor, cwd: string, ref: string): Promise<string | null> => ask(git, cwd, ['rev-parse', '--verify', '--quiet', ref]);
+
+export interface WorkTree {
+  readonly path: string;
+  readonly head: string | null;
+  /** The full name of its branch, or null when it is on none. */
+  readonly branch: string | null;
+}
+/** The work trees git knows besides the repository's own folder, there or not. Null when it does not answer. */
+export async function workTrees(git: Executor, root: string): Promise<WorkTree[] | null> {
+  const list = await ask(git, root, ['worktree', 'list', '--porcelain', '-z']);
+  if (list === null) return null;
+  return list.split('\0\0').slice(1).flatMap((entry) => {
+    const said = (name: string): string | null => entry.split('\0').find((line) => line.startsWith(name))?.slice(name.length) ?? null;
+    const path = said('worktree ');
+    return path === null ? [] : [{ path, head: said('HEAD '), branch: said('branch ') }];
+  });
+}
 
 /** Whether everything `tip` holds is also on a ref other than `own`: another local branch that stays, or a remote one. The
  * branch of a copy being deleted holds nothing for anybody: with two related copies deleted in a row, both would go. */
@@ -113,8 +144,8 @@ async function submodulesHold(git: Executor, copy: WorkCopy): Promise<boolean> {
   const places = listed.split('\0').flatMap((entry) => (entry.startsWith('160000 ') ? [[...entry.slice(entry.indexOf('\t') + 1).split('/'), '.git'].reduce(join, copy.path)] : []));
   const nested = await Promise.all(places.map(async (place) => ((await isFolder(place)) ? repositoriesIn(place) : [])));
   for (const repository of [...(await repositoriesIn(join(own, 'modules'))), ...nested.flat()]) {
-    // Its HEAD, its branches and what was stashed in it (the pattern, since `--all` would also bring every tag).
-    const only = await ask(git, copy.path, [`--git-dir=${repository}`, 'rev-list', '--max-count=1', 'HEAD', '--branches', '--glob=refs/stas[h]', '--not', '--remotes']);
+    // The work tree is said because its own settings may name one that is gone. Its HEAD, its branches and what was stashed in it (the pattern, since `--all` would also bring every tag).
+    const only = await ask(git, copy.path, [`--git-dir=${repository}`, `--work-tree=${copy.path}`, 'rev-list', '--max-count=1', 'HEAD', '--branches', '--glob=refs/stas[h]', '--not', '--remotes']);
     if (only !== '') return true;
   }
   return false;
@@ -131,6 +162,11 @@ export async function unsaved(git: Executor, copy: WorkCopy): Promise<Unsaved> {
     files = await onlyHere(git, copy);
     head = await commitOf(git, copy.path, 'HEAD');
     other = files === null || head === null || (await submodulesHold(git, copy));
+  } else if (await isFolder(root)) {
+    // Deleted by hand: git still knows the commit it was at, which may be on no branch.
+    const known = await workTrees(git, root);
+    other = known === null;
+    head = known?.find(({ path }) => sameFolder(path, copy.path))?.head ?? null;
   }
   const own = `refs/heads/${copy.branch}`;
   const tip = await commitOf(git, root, own);
@@ -151,22 +187,24 @@ async function landedIn(git: Executor, root: string, tip: string, target: string
   if (fork === null) return false;
   const names = await ask(git, root, ['diff', '--name-only', '-z', ...COMPARE, fork, tip]);
   const files = names?.split('\0').filter(Boolean);
-  if (!files || files.length > MOST_FILES) return false;
+  // Commits that undo one another change no file, and are nowhere else.
+  if (!files || files.length === 0 || files.length > MOST_FILES) return false;
   return (await ask(git, root, ['diff', '--quiet', ...COMPARE, target, tip, '--', ...files])) !== null;
 }
 
 /** The copy can go by itself: its HEAD is still on its own branch, that branch's work is in the person's branch or its
- * upstream, and no file exists only here. */
-export async function merged(git: Executor, copy: WorkCopy): Promise<boolean> {
+ * upstream, and no file exists only here. Answers the commit this was seen of, and null when the copy has to stay.
+ * `moved` as in `onlyHere`. */
+export async function merged(git: Executor, copy: WorkCopy, moved = false): Promise<string | null> {
   const own = `refs/heads/${copy.branch}`;
-  if (!(await isFolder(copy.path)) || (await ask(git, copy.path, ['symbolic-ref', '--quiet', 'HEAD'])) !== own) return false;
+  if (!(await isFolder(copy.path)) || (await ask(git, copy.path, ['symbolic-ref', '--quiet', 'HEAD'])) !== own) return null;
   const root = copy.root ?? '';
-  if (copy.base === undefined) return false;
+  if (copy.base === undefined) return null;
   const tip = await commitOf(git, root, own);
-  if (tip === null) return false;
+  if (tip === null) return null;
   const upstream = await ask(git, root, ['for-each-ref', '--format=%(upstream)', copy.base]);
   const landed = (await landedIn(git, root, tip, copy.base)) || (!!upstream && (await landedIn(git, root, tip, upstream)));
   // Last, since it walks the whole copy: a sweep asks this of every idle copy, and most have not landed.
-  const files = landed ? await onlyHere(git, copy) : null;
-  return files !== null && files.changed.length === 0 && files.ignored.length === 0 && !(await submodulesHold(git, copy));
+  const files = landed ? await onlyHere(git, copy, moved) : null;
+  return files !== null && files.changed.length === 0 && files.ignored.length === 0 && !(await submodulesHold(git, copy)) ? tip : null;
 }

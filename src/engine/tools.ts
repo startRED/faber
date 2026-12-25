@@ -88,6 +88,7 @@ export function buildTools(s: Services, { shop: opened, computer: given, windows
     ...(isWhole(computer) ? { computer } : {}),
     delivery: servers.delivery,
     standing: servers.standing,
+    own: servers.own,
     tuning,
     servers: servers.servers,
     busy: () => box?.busy() ?? false,

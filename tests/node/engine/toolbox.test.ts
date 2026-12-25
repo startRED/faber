@@ -67,6 +67,7 @@ const agent = async (permissions: Permissions = 'ask', { settings, area = 'proje
     },
   };
 };
+type Agent = Awaited<ReturnType<typeof agent>>;
 
 test('an install waits on a card of Faber’s own words; yes writes the decision first, installs, and says so', async () => {
   const a = await agent();
@@ -199,6 +200,23 @@ test('the store is looked at again after the yes', async () => {
   await a.click(call, true);
   assert.deepEqual(await a.heard(call), [false, box.REMOVED]);
   assert.deepEqual([a.did, a.lines()], [[], []]);
+});
+
+test('a stop or a stricter mode while the store is looked at again after the yes changes nothing', async () => {
+  for (const [take, said] of [[(a: Agent) => a.s.conversations.edit(a.id, 'turns', (c) => void (c.stopped = true)), /stopped/], [(a: Agent) => void a.live.set(a.id, { ...a.live.get(a.id)!, permissions: 'plan' }), /Plan/]] as const) {
+    const a = await agent();
+    const call = await a.carded({ install: 'careful' });
+    const look = a.installer.held;
+    a.installer.held = async (item) => {
+      const answer = await look(item);
+      take(a);
+      return answer;
+    };
+    await a.click(call, true);
+    const [ok, text] = await a.heard(call);
+    assert.ok(!ok && said.test(text), text);
+    assert.deepEqual([a.did, a.lines()], [[], []]);
+  }
 });
 
 test('a failed install says that nothing changed, and one already under way is refused', async () => {

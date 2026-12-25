@@ -1,21 +1,20 @@
 // Puts the catalog's pin in the place of a copy the store holds, for exactly the copy the person confirmed. The old bytes stay
 // beside a journal: a replacement cut at any step is finished as "not done" by the next change, from those bytes.
-import { mkdir, readdir, rename } from 'node:fs/promises';
-import { basename, join } from 'node:path';
-import { realDisk, replaceFile, retryBusy } from '../../lib/files.ts';
+import { mkdir, readdir } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { realDisk, replaceFile } from '../../lib/files.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
-import { kitSelection, pluginDefinition, replacementJournal, replacementPlan } from '../../shared/codec/projects.ts';
-import type { ReplacementJournal, ReplacementPlan } from '../../shared/projects.ts';
+import { kitSelection, replacementJournal, replacementPlan } from '../../shared/codec/projects.ts';
+import type { ReplacementJournal, ReplacementPlan, ToolItem } from '../../shared/projects.ts';
 import { type Depot, locked, otherRoots, tell } from './depot.ts';
 import type { Sources } from './download.ts';
 import { temporaryCopy } from './kits/files.ts';
 import { checkRoot, sourceRoot } from './location.ts';
 import { isPin, validId } from './names.ts';
 import { discard, move, mustBePlain } from './plain.ts';
-import { boundsOf, copyOriginal, fingerprint, receiptBounds } from './replacement/fingerprint.ts';
-import { sameItem } from './same.ts';
+import { fingerprint, receiptBounds } from './replacement/fingerprint.ts';
 import { stage } from './stage.ts';
-import { disabledCopy, folderOf, itemOf, ownBytes, pluginOf, removedCopy, savedLedger, type Stock, strictText, taken, writeLedger } from './stock.ts';
+import { disabledCopy, folderOf, itemOf, ownBytes, pluginOf, removedCopy, savedLedger, shelfOf, type Stock, strictText, taken, writeLedger } from './stock.ts';
 import { switches, switchesPath } from './switches.ts';
 
 const placeOf = (stock: Stock, { disabled_location, item }: ReplacementPlan): Promise<string> => (disabled_location ? disabledCopy(stock, item.id) : folderOf(stock, item));
@@ -140,72 +139,74 @@ async function readJournal(folder: string): Promise<ReplacementJournal> {
   if (!validId(plan.item.id) || basename(folder) !== plan.item.id || (finished && rolled_back) || plan.old_commit === '' || !isPin(plan.old_digest)) throw new Error('Invalid replacement journal');
   return journal;
 }
-/** Throws unless the catalog, the switches and the ledger still say what the interrupted replacement started from. */
-async function checkUnchanged(depot: Depot, plan: ReplacementPlan, storage: string): Promise<void> {
+/** Throws unless the tool still has its place in the catalog, and its switches and commit are what the interrupted replacement
+ * started from. A Faber with another pin undoes it as well: only the kept bytes and where they go matter for that. */
+async function checkUnchanged(depot: Depot, plan: ReplacementPlan, now: ToolItem): Promise<void> {
   const { item, plugin, selection, old_commit } = plan;
-  const [now, own] = [itemOf(depot, item.id), pluginOf(depot, item.id)];
-  const text = (definition: typeof plugin | undefined): string => (definition ? encode(pluginDefinition, definition) : '');
-  if (!now || !sameItem(now, item) || text(own) !== text(plugin)) throw new Error('The interrupted replacement needs attention in Catalog');
+  if (shelfOf(depot, now) !== shelfOf({ plugins: plugin ? [plugin] : [] }, item)) throw new Error('The interrupted replacement needs attention in Catalog');
   const saved = await ownBytes(switchesPath(depot));
-  const whole = saved ? selection !== null && saved.equals(Uint8Array.from(selection)) : selection === null;
-  const same = storage === depot.root ? whole : ownSwitches(saved, item.id) === ownSwitches(selection, item.id);
-  if (!same || (await taken(await removedCopy(depot, item.id)))) throw new Error('The interrupted catalog state changed');
+  if (ownSwitches(saved, item.id) !== ownSwitches(selection, item.id) || (await taken(await removedCopy(depot, item.id)))) throw new Error('The interrupted catalog state changed');
   const commit = (await savedLedger(depot))[item.id];
   if (commit !== old_commit && commit !== item.commit) throw new Error('The interrupted catalog ledger changed');
 }
-/** Puts the kept copy back in its place; the kept bytes stay. */
-async function bringBack(depot: Depot, { item, old_digest }: ReplacementPlan, storage: string, folder: string, dest: string): Promise<void> {
+/** Puts the kept copy back in its place. It is moved, not copied: a full disk has no room for a third one. */
+async function bringBack(depot: Depot, { old_digest }: ReplacementPlan, folder: string, dest: string): Promise<void> {
   const old = join(folder, 'old');
   const isOld = (path: string): Promise<boolean> => fingerprint(path).then((now) => now === old_digest);
   if (!(await isOld(old))) throw new Error('The retained copy changed');
-  if ((await taken(dest)) && !(await isOld(dest).catch(() => false))) {
+  if (await taken(dest)) {
+    if (await isOld(dest).catch(() => false)) return;
     await mustBePlain(dest, 'folder');
     if (await taken(join(folder, 'rejected'))) throw new Error('Interrupted catalog recovery needs attention');
     await move(dest, join(folder, 'rejected'));
   }
-  if (!(await taken(dest))) {
-    const copy = await temporaryCopy(storage, '.staging-');
-    try {
-      await copyOriginal(old, copy.path, boundsOf(item.runtime !== undefined), () => depot.fault?.('recovery'));
-      if (!(await isOld(copy.path))) throw new Error('The retained copy changed during recovery');
-      await retryBusy(() => rename(copy.path, dest));
-    } finally {
-      await copy.done();
-    }
-  }
-  if (!(await isOld(dest))) throw new Error('Could not restore the retained catalog copy');
+  await depot.fault?.('recovery');
+  await mkdir(dirname(dest), { recursive: true });
+  await move(old, dest);
 }
 async function recoverOne(depot: Depot, storage: string, folder: string): Promise<void> {
   await mustBePlain(folder, 'folder');
-  const journal = await readJournal(folder);
-  const { plan, finished, rolled_back } = journal;
+  const { plan, finished, rolled_back } = await readJournal(folder);
   if ((await sourceRoot(depot, plan.item.id)) !== storage) return;
-  const old = join(folder, 'old');
-  if (finished || rolled_back) {
-    if ((finished || (await taken(old))) && (await fingerprint(old)) !== plan.old_digest) throw new Error('The retained catalog copy needs attention');
-    return;
-  }
-  await checkUnchanged(depot, plan, storage);
+  // Nothing uses what a finished one keeps, so whatever became of it stops nobody.
+  if (finished || rolled_back) return;
+  const now = itemOf(depot, plan.item.id);
+  // Not in this Faber's catalog: its bytes wait for one that has it.
+  if (!now) return;
+  await checkUnchanged(depot, plan, now);
   const dest = await placeOf(depot, plan);
-  if (await taken(old)) await bringBack(depot, plan, storage, folder, dest);
+  if (await taken(join(folder, 'old'))) await bringBack(depot, plan, folder, dest);
+  // Moved back by a recovery that was cut, or never moved away.
   else if ((await fingerprint(dest)) !== plan.old_digest) throw new Error('The original catalog copy is missing');
   await writeLedger(depot, { ...(await savedLedger(depot)), [plan.item.id]: plan.old_commit });
   await writeJournal(folder, { plan, finished: false, rolled_back: true });
 }
-/** Undoes every replacement of one store that was cut short, and checks what the others kept. */
-export async function recoverAt(depot: Depot, storage: string): Promise<void> {
+/** Undoes every replacement of one store that was cut short. Answers the tools it could not finish, each with the reason: one
+ * tool's trouble never stops another. Throws when the store itself cannot be used. */
+export async function recoverAt(depot: Depot, storage: string): Promise<Map<string, unknown>> {
+  const failed = new Map<string, unknown>();
   await checkRoot(depot, storage);
   const root = join(storage, 'replacements');
-  if (!(await taken(root))) return;
-  for (const name of await readdir(root)) await recoverOne(depot, storage, join(root, name));
+  if (!(await taken(root))) return failed;
+  for (const name of await readdir(root)) await recoverOne(depot, storage, join(root, name)).catch((e: unknown) => failed.set(name, e));
+  return failed;
 }
+/** Before a change of one tool: throws while its own replacement cannot be finished. */
 export async function recoverFor(depot: Depot, id: string): Promise<void> {
-  await recoverAt(depot, depot.root);
   const storage = await sourceRoot(depot, id);
-  if (storage !== depot.root) await recoverAt(depot, storage);
+  for (const root of new Set([depot.root, storage])) {
+    const failed = await recoverAt(depot, root);
+    if (failed.has(id)) throw failed.get(id);
+  }
 }
-/** Every store. Another drive's trouble does not stop Faber's own tools. */
-export async function recoverAll(depot: Depot): Promise<void> {
-  await recoverAt(depot, depot.root);
-  for (const storage of await otherRoots(depot)) await recoverAt(depot, storage).catch(() => {});
+/** Every store. Another drive's trouble does not stop Faber's own tools. Answers the tools left unfinished. */
+export async function recoverAll(depot: Depot): Promise<Set<string>> {
+  const failed = new Set((await recoverAt(depot, depot.root)).keys());
+  for (const storage of await otherRoots(depot)) for (const id of (await recoverAt(depot, storage).catch(() => new Map<string, unknown>())).keys()) failed.add(id);
+  return failed;
+}
+/** Whether a replacement of the tool was cut short, or its journal cannot be read: an agent's change waits for the person. */
+export async function unfinished(depot: Depot, id: string): Promise<boolean> {
+  const folder = join(await sourceRoot(depot, id), 'replacements', id);
+  return (await taken(folder)) && readJournal(folder).then(({ finished, rolled_back }) => !finished && !rolled_back, () => true);
 }

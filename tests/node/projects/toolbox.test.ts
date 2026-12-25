@@ -58,6 +58,8 @@ test('what the person installed and public records are named as data, and a sile
   assert.ok(!text.includes('"other"'));
   assert.match(text, /^acme\/tools\/review \(Skill\) — Unchecked\. Faber cannot install this yet/m);
   assert.match(text, /^io\.x\/review \(Tool server, github\.com\/x\/y\) — Unchecked/m);
+  const long = search('', { native: [[`a${'\u{1f600}'.repeat(300_000)}`, 'server']] });
+  assert.ok(long.includes(`"a${'\u{1f600}'.repeat(63)}" (`) && long.length < 10_000, 'a name of any length is cut');
   assert.match(search('review', { open: undefined }), /Public directories are unavailable\.$/);
 });
 

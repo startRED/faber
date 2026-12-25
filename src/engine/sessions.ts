@@ -28,6 +28,7 @@ import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
 import type { WaitsPlus } from './waits.ts';
+import { type MemoryParts, type WithWorkWaits, workerMemory } from './worker_memory.ts';
 import { type BackgroundWork, backgroundWork } from './waits/background.ts';
 
 /** How many idle processes stay warm, and how long one waits for the next message. */
@@ -109,7 +110,9 @@ export interface WithAgain {
   startAgain(conversation: string): boolean;
 }
 
-export const sessions: ModuleFactory<'sessions'> = (s) => {
+/** `parts`: a test brings its own reading of the memory. Without one it measures nothing: how full this PC is must not decide it. */
+export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'sessions'> => (s) => {
+  const memory = workerMemory(s, { measured: !s.test, ...parts });
   const open = new Map<string, Held>();
   /** The two halves of how full a context is, as each was last reported. */
   const reported = new Map<string, { readonly used?: number; readonly window?: number }>();
@@ -411,8 +414,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   /** Whether the history goes with this turn. The session owes it until a message is handed to it (`first`). */
   const heardFirst = (held: Held, record: Read): boolean => held.untold && contextMessages(read(record)).length > 0;
   type Started = Awaited<ReturnType<Sessions['start']>>;
-  /** `stands`: whoever asked still wants it. It is asked again after every wait: a stopped reply loads no model and opens nothing. */
-  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0): Promise<Started> => {
+  /** `stands`: whoever asked still wants it. It is asked again after every wait: a stopped reply loads no model and opens nothing.
+   * `opens`: no open session goes on, so what the project's files say is read at once. */
+  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0, opens = !open.has(conversation)): Promise<Started> => {
     if (rounds > MAX_AGAIN) {
       s.log('a session did not start: its settings changed at every look');
       throw new Fail('error.driverStopped');
@@ -435,7 +439,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     if (seen.moved(level)) return afresh();
     // Its server first: another address or another size of context is another session, as any other setting is.
     const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
-    const before = await seen.standing(permissions);
+    const before = opens ? await seen.standing(permissions) : { own: await seen.own(permissions) };
     if (!stands()) return null;
     if (seen.moved(level)) return afresh();
     const record = s.conversations.get(conversation);
@@ -453,6 +457,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     // One that was only prepared did not know the words yet: its tools are chosen again. Codex keeps those a thread began with.
     const again = same && held.prepared && mode === 'turn';
     if (same && !again) return reused(held);
+    if (!('all' in before)) return begin(conversation, asked, mode, stands, rounds, true);
     if (held && (!again || vendor === 'codex')) retire(conversation, false);
     if (!cli) throw new Fail('error.notConnected');
     const forked = record.nativeFork;
@@ -491,15 +496,18 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     const fork = forks && resume === forked.point.session ? forked.point : undefined;
     const sid = ++lastSid;
     const hold = s.conversations.hold(conversation);
+    let disown = (): void => {};
     const letGo = (): void => {
       hold();
       launch.tools.release();
+      disown();
     };
     const process: Process = { sid, vendor, gone: false };
     const sink = sinkOf(conversation, process);
     let session;
     try {
       session = s.drivers[vendor].open({ launch, sink, identity: { id: conversation, revoke: () => {} }, ...(fork ? { fork } : {}) });
+      disown = memory.owns(session);
       if (vendor === 'local') session = s.local.untilLoaded(session, tuning.local!);
     } catch (e) {
       letGo();
@@ -530,8 +538,8 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
   });
 
   const waiting = notPorted<Sessions>('sessions');
-  const asides = asker(s, known);
-  const port: Sessions & WithContext & WithFirst & WithCommands = {
+  const asides = asker(s, known, memory.owns);
+  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits = {
     live: (conversation) => open.get(conversation),
     first(conversation, text, images) {
       const held = open.get(conversation);
@@ -572,7 +580,9 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     background: background.work,
     commands: background,
     openApart: (apart) => waiting.openApart(apart),
-    room: (key, conversation, stop) => waiting.room(key, conversation, stop),
+    room: memory.room,
+    workWaits: memory.waiting,
+    owns: memory.owns,
   };
   const handlers: HandlersOf<'sessions'> = {
     ...background.handlers,
@@ -604,6 +614,7 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     },
     async stop() {
       closing = true;
+      memory.close();
       context.stop();
       asides.close();
       for (const id of [...open.keys()]) retire(id, true);
@@ -611,3 +622,4 @@ export const sessions: ModuleFactory<'sessions'> = (s) => {
     },
   };
 };
+export const sessions: ModuleFactory<'sessions'> = sessionsWith();

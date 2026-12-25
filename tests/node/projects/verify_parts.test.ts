@@ -7,8 +7,9 @@ import { setImmediate as turn } from 'node:timers/promises';
 import { test } from 'node:test';
 import { testClock } from '../../../src/lib/clock.ts';
 import { admission, cap, FLOOR } from '../../../src/projects/verify/admit.ts';
-import { changed } from '../../../src/projects/verify/changes.ts';
+import { changed, changedFiles, look, moved } from '../../../src/projects/verify/changes.ts';
 import { type Entry, journal, KEPT } from '../../../src/projects/verify/journal.ts';
+import { inputKey, NO_LOCAL } from '../../../src/projects/verify/plan.ts';
 import { heavy, reads, RUST_FORMAT, rustDependents, rustManifests, watch } from '../../../src/projects/verify/select.ts';
 import { temporaryFolder } from '../temp.ts';
 import { scripted } from './git_support.ts';
@@ -50,6 +51,68 @@ test('work committed on main itself is not known, so nothing is cut off', async 
   assert.equal(await changed(on, '.'), undefined, 'on main, main is no base');
   // The branch a copy came from is: a copy with no commit of its own has only what is not committed.
   assert.deepEqual((await changed(on, '.', 'refs/heads/main'))?.files, []);
+});
+
+test('a look marks what differs even when what changed is not known, and lists new files from the top', async () => {
+  const top = join(base, 'mono');
+  const app = join(top, 'app');
+  mkdirSync(app, { recursive: true });
+  writeFileSync(join(app, 'a.ts'), 'one');
+  const on = git({
+    [ROOT]: `${top}\n`, [TIP]: `${HEAD}\n`, 'merge-base HEAD refs/heads/main': `${HEAD}\n`,
+    [`diff --name-only -z --no-renames ${HEAD} --`]: 'app/a.ts\0app/gone.ts\0', [FRESH]: 'shared/new.js\0',
+  });
+  const before = await look(on, app);
+  assert.equal(before.changed, undefined);
+  assert.deepEqual(before.marks?.map(([path]) => path), ['app/a.ts', 'app/gone.ts', 'shared/new.js']);
+  assert.equal(on.calls.find(({ args }) => args.includes('ls-files'))?.cwd, top);
+  assert.deepEqual(moved(before.marks, (await look(on, app)).marks), []);
+  writeFileSync(join(app, 'a.ts'), 'two');
+  assert.deepEqual(moved(before.marks, (await look(on, app)).marks), ['app/a.ts']);
+});
+
+test('a folder outside git is looked at too, without what it builds', async () => {
+  const dir = join(base, 'plain');
+  for (const name of ['src', 'dist', 'node_modules/x', '.cache']) mkdirSync(join(dir, name), { recursive: true });
+  for (const name of ['src/a.js', 'dist/a.js', 'node_modules/x/a.js', '.cache/a.js', 'debug.log']) writeFileSync(join(dir, name), '1');
+  const before = await look(null, dir);
+  assert.deepEqual([before.changed, before.marks?.map(([path]) => path)], [undefined, ['src/a.js']]);
+  writeFileSync(join(dir, 'dist/b.js'), '1');
+  writeFileSync(join(dir, 'src/b.js'), '1');
+  assert.deepEqual(moved(before.marks, (await look(null, dir)).marks), ['src/b.js']);
+});
+
+test('what a check writes itself is no change of the work', () => {
+  const own = ['app/dist/x.js', 'coverage/lcov.info', 'junit.xml', 'reports/test-results.json', 'x.log', 'test.db', 'a.tsbuildinfo'];
+  assert.deepEqual(moved([], own.map((path) => [path, '1'] as const)), []);
+  const work = ['report.ts', 'data.json', 'pom.xml', '0/.env', 'a.md'];
+  assert.deepEqual(moved([], work.map((path) => [path, '1'] as const)), work);
+});
+
+test('a pass is of the .env files and the installed packages too, which git ignores', async () => {
+  const dir = join(base, 'ignored');
+  mkdirSync(join(dir, 'node_modules'), { recursive: true });
+  const asked = git({ [ROOT]: `${dir}\n`, [TIP]: `${HEAD}\n`, 'merge-base HEAD refs/heads/main': `${FORK}\n`, [`diff --name-only -z --no-renames ${FORK} --`]: '', [FRESH]: '' });
+  const check = { command: 'npm test', tokens: ['npm', 'test'], watch: 'all', heavy: false } as const;
+  const key = async (): Promise<string | undefined> => inputKey(check, NO_LOCAL, (await changed(asked, dir, 'refs/heads/main')) ?? assert.fail('nothing known'));
+  const keys = [await key()];
+  writeFileSync(join(dir, '.env'), 'A=1');
+  keys.push(await key());
+  writeFileSync(join(dir, '.env'), 'A=12');
+  keys.push(await key());
+  writeFileSync(join(dir, 'node_modules/.package-lock.json'), '{}');
+  keys.push(await key());
+  assert.equal(new Set(keys).size, 4);
+  assert.equal(await key(), keys[3]);
+});
+
+test('with too many files changed what changed counts as not known, and the sources are marked first', async () => {
+  const names = Array.from({ length: 6000 }, (_, n) => `node_modules/p/${n}.js`);
+  const files = await changedFiles(base, [Buffer.from(names.join('\0')), Buffer.from('src/z.ts\0')], []);
+  assert.equal(files.files, undefined);
+  assert.equal(files.marks[0]?.[0], 'src/z.ts');
+  const more = await changedFiles(base, [Buffer.from([...names, 'src/z.ts', 'zz.js'].join('\0'))], []);
+  assert.ok(moved(files.marks, more.marks).includes('*'));
 });
 
 // ----- Journal -----

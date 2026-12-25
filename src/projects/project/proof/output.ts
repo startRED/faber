@@ -23,6 +23,8 @@ export interface Report {
   measurements: string[];
   /** One line: passed or failed, and the tool's own tally when it prints one. */
   summary: string;
+  /** The command ended well though the test runner's own tally has failures (`vitest run || true`). */
+  disagrees: boolean;
   /** The only failure is the output's last lines, shown whole. */
   fallback: boolean;
 }
@@ -100,7 +102,8 @@ export function read(output: string, exit: number | undefined, root: string, dep
     seen.add(key);
     return true;
   });
-  const status = exit === 0 ? 'passed' : exit === undefined ? 'did not finish' : `failed (exit ${exit})`;
+  const disagrees = exit === 0 && (found.tests?.failed ?? 0n) > 0n;
+  const status = disagrees ? 'ended with exit 0, but its own tally has failed tests' : exit === 0 ? 'passed' : exit === undefined ? 'did not finish' : `failed (exit ${exit})`;
   const fallback = exit !== 0 && failures.length === 0;
   if (fallback) {
     const last = lines(text)
@@ -115,8 +118,14 @@ export function read(output: string, exit: number | undefined, root: string, dep
   }
   let line = found.tallies.length === 0 ? status : `${status}: ${found.tallies.join('; ')}`;
   if (!known && exit !== 0) line += ' (output not recognised; its last lines are shown)';
-  return { fallback: fallback && failures.length > 0, failures, measurements: found.measurements, summary: line };
+  return { disagrees, fallback: fallback && failures.length > 0, failures, measurements: found.measurements, summary: line };
 }
+
+/** Where a private key begins and ends: PEM, PGP and PuTTY, whose last line is its checksum. */
+export const KEY_BEGINS = /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|PuTTY-User-Key-File-\d/;
+const KEY_ENDS = /-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|Private-(?:MAC|Hash):/;
+/** A line as a person sees it: no colour codes, and none of the zero bytes that stand between the letters in UTF-16. */
+export const bare = (text: string): string => plain(text.includes('\0') ? text.replaceAll('\0', '') : text, '');
 
 /**
  * The output with every line the secret scanner flags replaced, so neither the log nor a role ever holds a printed secret.
@@ -128,13 +137,12 @@ export function withheld(output: string, hasSecret: (text: string) => boolean, s
   let text = '';
   let { inKey } = state;
   for (const line of output.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
-    const bare = plain(line, '');
-    const key = (marker: string) => bare.includes(marker) && bare.includes('PRIVATE KEY-----');
-    inKey ||= key('-----BEGIN');
-    if (inKey || hasSecret(line) || hasSecret(bare))
+    const said = bare(line);
+    inKey ||= KEY_BEGINS.test(said);
+    if (inKey || hasSecret(line) || (said !== line && hasSecret(said)))
       text += `[line withheld: it looks like a secret]${line.endsWith('\n') ? '\n' : ''}`;
     else text += line;
-    inKey &&= !key('-----END');
+    inKey &&= !KEY_ENDS.test(said);
   }
   state.inKey = inKey;
   return text;

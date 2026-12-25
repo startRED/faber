@@ -1,9 +1,10 @@
 // When the control of the computer answers, and who may hold it. Ported from the tests of `computer.rs` and those of
 // `engine.rs` that stop and revoke it. What the server does with the file is proved by its own Python tests.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import type { ServerLaunch } from '../../../src/contract/driver.ts';
 import type { LiveSession } from '../../../src/contract/ports.ts';
 import { computerUse, personsMessage, SERVER } from '../../../src/engine/computer.ts';
@@ -105,6 +106,26 @@ test('the file stands for the person’s turn alone', async () => {
   d.live.set(id, { ...(d.live.get(id) as LiveSession), given: [] });
   computer.turn(id, reply, false);
   assert.ok(!existsSync(file), 'a session without the server gets no file');
+});
+
+test('a file of an old turn that a server still holds is emptied as Faber starts, and the tools are built all the same', async () => {
+  const { d, id, file, computer, reply } = await world();
+  computer.turn(id, reply, false);
+  const other = join(d.dataDir, 'computer-control', 'other.json');
+  writeFileSync(other, '{"turn":"old"}');
+  const remove = fs.rmSync;
+  const held = mock.method(fs, 'rmSync', (path: string, options: object) => {
+    if (path !== other) throw Object.assign(new Error('held'), { code: 'EPERM' });
+    remove(path, options);
+  });
+  syncBuiltinESMExports();
+  try {
+    computerUse(d.s, { windowsPid: PID, on: async () => true });
+  } finally {
+    held.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual([readFileSync(file, 'utf8'), existsSync(other)], ['{}', false]);
 });
 
 test('what was switched off for the project reaches neither a start nor a turn of a session that has it', async () => {

@@ -55,6 +55,8 @@ async function make(root: string, part: string, skills: Skills): Promise<void> {
     throw e;
   });
   if (there && !(await plainFolder(root))) throw new Error("the copy's place is not a folder");
+  // Another Faber may have made it meanwhile, and a session of its may read it already.
+  if (there && (await whole(root, skills))) return rm(part, { recursive: true });
   if (there) await rm(root, { recursive: true });
   await retryBusy(() => rename(part, root));
 }
@@ -71,6 +73,25 @@ async function sweep(home: string, current: string, now: number): Promise<void> 
   }
 }
 
+/** The folders being looked at or made now. Two starts of one project ask for the same one at the same moment: were each to make
+ * it, the second would take away the folder the first was just given. */
+const making = new Map<string, Promise<boolean>>();
+/** Whether the folder holds exactly these skills in the end. */
+async function made(home: string, root: string, skills: Skills): Promise<boolean> {
+  if (await whole(root, skills)) {
+    await writeFile(join(root, USED), '').catch(() => {});
+    return true;
+  }
+  const part = join(home, `.part-${randomUUID().replaceAll('-', '')}`);
+  try {
+    await make(root, part, skills);
+    return true;
+  } catch {
+    await rm(part, { recursive: true, force: true }).catch(() => {});
+    return whole(root, skills);
+  }
+}
+
 /** One folder per set of skills, named by the exact bytes it holds, so sessions with the same set share it and a changed set
  * never rewrites a folder a live session reads. Nothing when a checked copy cannot be made. */
 export async function copies(data: string, skills: Skills): Promise<string | undefined> {
@@ -83,17 +104,12 @@ export async function copies(data: string, skills: Skills): Promise<string | und
   const root = join(home, hash.digest('hex').slice(0, 32));
   await mkdir(home, { recursive: true }).catch(() => {});
   if (!(await plainFolder(home))) return undefined;
-  if (await whole(root, skills)) {
-    await writeFile(join(root, USED), '').catch(() => {});
-  } else {
-    const part = join(home, `.part-${randomUUID().replaceAll('-', '')}`);
-    try {
-      await make(root, part, skills);
-    } catch {
-      await rm(part, { recursive: true, force: true }).catch(() => {});
-      if (!(await whole(root, skills))) return undefined;
-    }
+  let ready = making.get(root);
+  if (!ready) {
+    ready = made(home, root, skills).finally(() => making.delete(root));
+    making.set(root, ready);
   }
+  if (!(await ready)) return undefined;
   await sweep(home, root, Date.now());
   return root;
 }

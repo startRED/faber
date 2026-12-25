@@ -1,6 +1,5 @@
 // MCP Apps (docs/design/mcp-apps.md): what a tool step keeps of its app, and what the screen that draws it may ask of the
 // session's own MCP client. The page is read from the server each time it is drawn, and nothing here starts a CLI.
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AppAnswer, AppRequest, EngineEvent, Session } from '../contract/driver.ts';
 import type { HandlersOf } from '../contract/handlers.ts';
@@ -10,6 +9,7 @@ import { appKey, inputHash, tuningOf } from '../core/model.ts';
 import { PREFIX } from '../core/own_servers.ts';
 import { asText, field, isRecord } from '../lib/json.ts';
 import { byteLength } from '../lib/text.ts';
+import { projectSetup } from '../projects/mcp_servers.ts';
 import { parseJson } from '../shared/codec/codec.ts';
 import { toWire, valueText } from '../shared/codec/json.ts';
 import { ownServer } from '../shared/codec/model.ts';
@@ -122,20 +122,15 @@ export function mcpApps(s: Services, serverIdentity: (id: string) => string | un
 
   // ---- Which server an app belongs to ----
 
-  /** How the project's `.mcp.json` sets this server up. */
-  const entryOf = async (project: string | undefined, server: string): Promise<unknown> => {
+  /** A hash of how the project's `.mcp.json` sets this server up. */
+  const setupOf = async (project: string | undefined, server: string): Promise<string | undefined> => {
     const folder = project === undefined ? undefined : s.projects.get(project)?.path;
     if (folder === undefined || server.startsWith(PREFIX) || server.startsWith('faber-')) return undefined;
-    const text = await readFile(join(folder, '.mcp.json'), 'utf8').catch(() => undefined);
-    try {
-      return text === undefined ? undefined : under(parseJson(text), 'mcpServers', server);
-    } catch {
-      return undefined;
-    }
+    return projectSetup(s.workers, folder, server);
   };
   /** Where a server comes from, and a hash of how it is set up where Faber can read that. One set up in the CLI itself has
    * none: Faber never reads the CLI's own settings. */
-  const sourceOf = (server: string, entry: unknown): readonly [Source, string | undefined] => {
+  const sourceOf = (server: string, setup: string | undefined): readonly [Source, string | undefined] => {
     if (server.startsWith(PREFIX)) {
       const saved = s.store.ownServers.now().find((one) => one.name === server.slice(PREFIX.length));
       return ['own', saved && inputHash(toWire(ownServer, saved))];
@@ -144,7 +139,7 @@ export function mcpApps(s: Services, serverIdentity: (id: string) => string | un
       const identity = serverIdentity(server.slice('faber-'.length));
       return ['catalog', identity === undefined ? undefined : inputHash(identity)];
     }
-    return (entry ?? null) === null ? ['user', undefined] : ['project', inputHash(entry)];
+    return setup === undefined ? ['user', undefined] : ['project', setup];
   };
   const stepOf = (messages: readonly Message[], call: string): readonly [Message, ToolUse] | undefined => {
     for (const message of messages.toReversed()) {
@@ -161,9 +156,9 @@ export function mcpApps(s: Services, serverIdentity: (id: string) => string | un
     const [message, tool] = (opened.area === 'project' && stepOf(opened.messages, call)) || [];
     if (!message?.vendor || !tool?.app) throw new Fail('error.messageGone');
     const { app } = tool;
-    const entry = await entryOf(opened.projectId, app.server);
+    const setup = await setupOf(opened.projectId, app.server);
     if (!tuningOf(s.store.settings.now()).apps) throw new Fail('error.app.off');
-    const [source, config] = sourceOf(app.server, entry);
+    const [source, config] = sourceOf(app.server, setup);
     const gone = config === undefined && (source === 'own' || source === 'catalog');
     const off = opened.projectId !== undefined && s.projects.get(opened.projectId)?.disabledMcpServers?.includes(app.server);
     const live = s.sessions.live(conversation);
@@ -183,7 +178,7 @@ export function mcpApps(s: Services, serverIdentity: (id: string) => string | un
     const text = result === undefined ? undefined : valueText(result);
     if (text !== undefined && byteLength(text) > RESULT_BYTES) return;
     await during(conversation, async () => {
-      const [, config] = sourceOf(server, await entryOf(c.projectId, server));
+      const [, config] = sourceOf(server, await setupOf(c.projectId, server));
       let kept: ToolDetail | undefined;
       if (text !== undefined) kept = { pages: await details.appendDetail(conversation, appKey(call), text), bytes: byteLength(text), hash: inputHash(result) };
       const now = s.conversations.get(conversation);

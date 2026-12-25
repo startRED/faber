@@ -144,7 +144,7 @@ export async function sweepAll(sweeping: Sweeping): Promise<void> {
   const stopped: Stopped[] = [];
   for (const data of [s.dataDir, ...needs.storage().roots].filter(storage.available)) {
     await needs.seed.sweepLeftovers(data);
-    for (const id of await found(data, allowed)) {
+    for (const id of await found(git, data, allowed)) {
       if (!allowed()) break;
       // A copy whose build folders are being copied in stays as it is until that ends.
       if (needs.seed.seeding(join(home(data), id))) continue;

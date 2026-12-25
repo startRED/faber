@@ -192,7 +192,7 @@ export function audio(id: string, payload: string, runtime: Partial<ToolRuntime>
 }
 /** Ports of an install that starts nothing: uv is never there and the drive has room. */
 export const still: RuntimePorts = {
-  uv: () => undefined,
+  uv: async () => undefined,
   start: () => Promise.reject(new Error('A unit test starts no program')),
   vram: () => Promise.resolve(null),
   space: () => Promise.resolve(Number.MAX_SAFE_INTEGER),
