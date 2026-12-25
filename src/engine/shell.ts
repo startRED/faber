@@ -5,6 +5,7 @@ import { copyFile, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path';
 import type { LeafFactory, Services } from '../contract/ports.ts';
 import { newEpoch } from '../lib/ids.ts';
+import { failedView, view } from '../projects/fileview.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation } from '../shared/model.ts';
 import { checkedFolder, forbiddenFolder, workingRoot } from '../store/permissions.ts';
@@ -59,6 +60,10 @@ async function chatFile(s: Services, id: string, path: string): Promise<{ root: 
   return root !== null && file !== undefined && (await isFile(file)) ? { root, file } : null;
 }
 
+/** The folder any conversation works in, checked now; null when it has none or it is refused. */
+const workFolder = (s: Services, id: string): Promise<string | null> =>
+  s.conversations.folder(id).then(checkedFolder).catch(() => null);
+
 /** The folder a chat will work in: any the person picks, but the system's and the ones that hold sign-ins and keys. */
 async function chosenFolder(path: string): Promise<string> {
   if (await forbiddenFolder(path)) throw new Fail('error.workingFolder');
@@ -108,7 +113,7 @@ async function noteFolder(s: Services, folder: string): Promise<void> {
 
 export const shell: LeafFactory<'shell'> = (s) => ({
   // Not here yet: `open_folders` (needs the opening of a project on the port `Projects`), `show_project` (src/host/folder.ts, lane
-  // leaves), `read_file_at` (src/projects/fileview.ts, lane git) and `media_*` (src/engine/media.ts, lane leaves).
+  // leaves) and `media_*` (src/engine/media.ts, lane leaves).
   handlers: {
     async open_log_folder() {
       const crashes = join(s.dataDir, CRASHES);
@@ -137,9 +142,13 @@ export const shell: LeafFactory<'shell'> = (s) => ({
       return true;
     },
     async show_file({ id, path }) {
-      const folder = await s.conversations.folder(id).then(checkedFolder).catch(() => null);
+      const folder = await workFolder(s, id);
       const file = folder === null ? undefined : await insideFolder(folder, path);
       if (file !== undefined && (await stat(file).then(() => true, () => false))) await s.shell('reveal', { path: file });
+    },
+    async read_file_at({ id, path }) {
+      const folder = await workFolder(s, id);
+      return folder === null ? failedView('error.file.missing') : view(folder, path).catch(() => failedView('error.file.read'));
     },
     async read_image({ id, path }) {
       const kind = IMAGES[extname(path).toLowerCase()];
