@@ -274,7 +274,7 @@ forBoth('a message to a helper that waits for its command begins or joins its ne
   if (h0?.vendor === 'claude') {
     assert.deepEqual(h0.notes, [], 'kept until its own turn begins');
     h0.says({ type: 'ownTurn' });
-    h0.says({ type: 'injected', tag: h0.notes[0]?.[0] as string });
+    h0.says({ type: 'injected', tag: h0.notes[0]?.[0] ?? '' });
   } else {
     assert.equal(h0?.sent.length, 2, 'a Codex thread at rest needs a turn to read it');
     h0?.says({ type: 'turnStarted' });
@@ -505,11 +505,12 @@ test('the model on this PC helps nobody, and has one helper at a time', async (t
   await refused(d, id, 'h0', { title: 'Piece 0', brief: 'Check it.' });
   const alone = (await d.working('project')).id;
   assert.match(await refused(d, alone), /there are no words from the person/, 'only the wake of the engine');
+  d.tools.tuning = { local: { port: 1, context: 2, name: 'm' } };
   d.around.vendors = ['codex'];
   d.around.snaps.codex = snap({ billing: 'subscription' });
   const h = await d.hire(id, 'h1', { title: 'Piece 1', brief: 'Check it.' });
   assert.equal(h.vendor, 'codex');
-  assert.equal(h.start.launch.local, undefined, 'no address of the local model goes to another CLI');
+  assert.equal(h.start.launch.tuning.local, undefined, 'no address of the local model goes to another CLI');
   assert.match(h.sent[0] ?? '', /Fix the parser\./, "the person's own words go with a brief a small model wrote");
   const before = d.replies().length;
   d.asks(id, 'h2', { title: 'Piece 2', brief: 'Check it too.' });

@@ -272,7 +272,7 @@ export const helpers = ((s: Services): Built<'helpers'> => {
       stop: (conversation, why) => why === undefined && cutForReport(conversation) ? settle(conversation) : stopAll(conversation, why === undefined, why ?? (crew.closing ? 'the engine is shutting down' : CLOSING)),
       settle,
       stopLooser(web) {
-        for (const run of [...runs.values()]) {
+        for (const run of runs.values()) {
           // One whose level cannot be read is held to the strictest.
           const now = s.conversations.get(run.conversation) ? s.approvals.mode(run.conversation) : 'plan';
           if (strictness(run.permissions) < strictness(now) || webStrictness(run.web) < webStrictness(web)) work.end(run, false, "the person reduced the helper's permissions or web access");

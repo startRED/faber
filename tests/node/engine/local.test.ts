@@ -167,7 +167,7 @@ test('an idle server ends with its agents, and a reply under way keeps it', plai
 
 test('a helper asked for by an agent of this PC keeps its server after the reply ended', plain(async (desk) => {
   await desk.port.serve('a', desk.model('first').id);
-  desk.conversation('c');
+  desk.conversation('c', false);
   const [server] = desk.starts;
   desk.helped.add('c');
   assert.equal(await keyOf(desk.port.serve('other', desk.model('second').id)), 'error.localModel.busy', 'its report comes back to this very model');

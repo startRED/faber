@@ -320,7 +320,7 @@ test('a reviewer has nobody to ask', async (t) => {
   d.says(id, { type: 'reviewCall', id: 'rev', input: { request: 'Done.', files: [] } });
   await until(() => d.opened.length > 0 || d.replies().length > 0);
   const [reviewer] = d.opened;
-  assert.ok(reviewer, d.replies()[0]?.[2]);
+  assert.ok(reviewer, d.replies()[0]?.[2] ?? 'no reviewer');
   assert.equal(reviewer.start.launch.permissions, 'plan');
   reviewer.team('ask', { do: 'ask', text: 'May I?' });
   assert.deepEqual(reviewer.replies[0], ['ask', false, 'Nobody can answer: decide yourself.']);

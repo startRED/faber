@@ -99,6 +99,11 @@ export interface Crew {
   closing: boolean;
 }
 
+// contract-request: `Sessions.owns` (worker_memory.ts, `WithWorkWaits`): the processes of a session opened outside `sessions`.
+type WithOwns = { owns?(session: Session): () => void };
+/** Its processes count in the memory limit from here until the answer is called. */
+export const counted = (s: Services, session: Session): (() => void) => (s.sessions as WithOwns).owns?.(session) ?? (() => {});
+
 export const runsIn = ({ runs }: Crew, conversation: string): Run[] => [...runs.values()].filter((run) => run.conversation === conversation);
 /** The same helper is still at work: asked again after any wait. */
 export const stands = ({ runs }: Crew, run: Run): boolean => runs.get(run.call) === run;
