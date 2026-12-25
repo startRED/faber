@@ -179,13 +179,13 @@ const save = async (s: Services, patch: Settings): Promise<Settings> => {
     throw new Fail('error.settings.saveFailed');
   }
   const old = before as Settings;
+  // Stop turns under the old settings before the archive or the shell can yield to a new turn.
+  s.news.say('settings', { before: old, after, picked });
   const stricter = strictness(after.permissions ?? 'dontAsk') > strictness(old.permissions ?? 'dontAsk');
   if (stricter) await s.store.archive.clearGrants((id) => s.conversations.get(id) !== undefined).catch(() => s.log('the grants of closed conversations were not cleared'));
   // contract-request: a new `userName` drops the blank conversation being typed, and computer control is revoked.
   // The screen hears them as Settings shows them.
   s.tell({ type: 'settings', settings: await shown(s, after) });
-  // Turns under way stop, grants in memory go and the pane follows from this news (approvals, browser, sessions).
-  s.news.say('settings', { before: old, after, picked });
   return after;
 };
 

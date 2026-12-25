@@ -972,6 +972,23 @@ test('a plan the person rewrote refuses the one of the AI and carries theirs', a
   assert.match(d.s.conversations.get(id)?.queued?.[0]?.text ?? '', /their version[^]*\n\nMine\.$/);
 });
 
+test('an edited plan survives a failed save and retries after the session closes', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'Original' });
+  d.failing.saves = true;
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask', 'Mine'), 'error.settings.saveFailed');
+  d.failing.saves = false;
+  d.done(id, false);
+  await settled();
+  const retry = d.waiting(id)[0];
+  assert.ok(retry);
+  assert.equal(inputOf(d, id, retry)['plan'], 'Mine');
+  assert.equal(await approve(d, id, turn.reply, retry, 'ask'), 'ok');
+  assert.deepEqual(d.answers(), ['plan:no']);
+  assert.match(d.s.conversations.get(id)?.messages[2]?.text ?? '', /their version[^]*\n\nMine$/);
+});
+
 test('the screen hears the level of an approved plan before the message that goes out under it', async () => {
   const d = await desk({ settings: { permissions: 'plan' } });
   const { id, turn } = await d.working();

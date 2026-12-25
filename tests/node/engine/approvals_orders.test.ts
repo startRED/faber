@@ -58,6 +58,18 @@ const watchDecisions = (d: Desk): readonly Promise<void>[] => {
 };
 const rm = { command: 'rm -rf src' };
 
+test('refusals and ordinary question answers skip the folder', async (t) => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, 'action', 'Bash', { command: 'npm test' });
+  await d.asks(id, 'question', 'AskUserQuestion');
+  const folder = t.mock.method(d.s.conversations, 'folder');
+  assert.equal(await answer(d, id, turn.reply, 'action', false), 'ok');
+  await d.call('answer_question', { id, turnId: turn.reply, requestId: 'question', answers: {} });
+  assert.deepEqual(d.answers(), ['action:no', 'question:yes']);
+  assert.equal(folder.mock.callCount(), 0);
+});
+
 test('a click on the plan contract never allows the action that comes back under its id', async () => {
   for (const command of ['answer', 'answer_question'] as const) {
     for (const first of ['click', 'action']) {
@@ -313,6 +325,18 @@ test('a level whose save failed never undoes the one picked after it', async () 
   assert.equal(await first, 'error.settings.saveFailed');
   assert.equal(await second, 'ok');
   assert.equal(d.approvals.mode(id), 'plan');
+});
+
+test('answering the last owned card releases its conversation desk', async (t) => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  const set = t.mock.method(Map.prototype, 'set');
+  assert.ok(d.approvals.own(turn, { requestId: 'own', tool: 'faber.tools.install', input: {}, answered: () => {} }));
+  set.mock.restore();
+  const desks = set.mock.calls.find(({ arguments: [key, value] }) => key === id && value instanceof Map && value.has('own'))?.this;
+  assert.ok(desks instanceof Map);
+  assert.equal(await answer(d, id, turn.reply, 'own'), 'ok');
+  assert.equal(desks.has(id), false);
 });
 
 test('a card of Faber’s own needs its turn and process, and its Always the grants it was drawn under', async () => {
