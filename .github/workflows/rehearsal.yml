@@ -1,0 +1,255 @@
+# A rehearsal of ci.yml's gate and landing jobs that cannot reach dev, main or a queue branch: the token may only read.
+# rehearsal/landing.mjs says how the landing jobs run. The run is green when every expectation holds.
+name: rehearsal
+
+on:
+  push:
+    branches: [check/ci-rehearsal]
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+jobs:
+  changes_green:
+    runs-on: ubuntu-latest
+    outputs:
+      lints: 'true'
+      node: 'true'
+      ui: 'false'
+      screen: 'false'
+      waits: 'false'
+    steps:
+      - run: echo stand-in
+  preflight_green:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo stand-in
+  docs_green:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/docs.mjs
+  checks_green:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo stand-in
+  node_green:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo stand-in
+  ui_green:
+    runs-on: ubuntu-latest
+    if: false
+    steps:
+      - run: echo stand-in
+  screen_green:
+    runs-on: ubuntu-latest
+    if: false
+    steps:
+      - run: echo stand-in
+  proofs_green:
+    runs-on: ubuntu-latest
+    if: false
+    steps:
+      - run: echo stand-in
+  gate_green:
+    name: gate (green scenario)
+    needs: [changes_green, preflight_green, docs_green, checks_green, node_green, ui_green, screen_green, proofs_green]
+    if: always() && needs.changes_green.result != 'skipped' && needs.changes_green.outputs.waits != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+    outputs:
+      runner_unavailable: ${{ steps.runner.outputs.unavailable }}
+    steps:
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        id: runner
+        with:
+          script: |
+            // A job GitHub never started says nothing about the riders' code.
+            const repo = context.repo;
+            let unavailable = false;
+            try {
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+                ...repo, run_id: context.runId, filter: 'latest', per_page: 100,
+              });
+              for (const job of jobs) {
+                if (job.runner_id || job.steps?.length || !job.check_run_url ||
+                    !/^(changes$|preflight$|docs$|Lint, types|Node tests|Screen checks|Screen scenarios|Proofs)/.test(job.name)) continue;
+                const annotations = await github.paginate(github.rest.checks.listAnnotations, {
+                  ...repo, check_run_id: Number(job.check_run_url.split('/').pop()), per_page: 100,
+                });
+                if (job.conclusion === 'startup_failure' || annotations.some(a =>
+                  /job was not acquired by Runner/i.test(a.message))) unavailable = true;
+              }
+            } catch (error) {
+              // Do not blame riders when infrastructure evidence cannot be read either.
+              core.warning(`Runner availability could not be read: ${error.message}`);
+              unavailable = true;
+            }
+            core.setOutput('unavailable', String(unavailable));
+            if (unavailable) await core.summary.addRaw('RETRY: GitHub did not provide a runner (or its evidence). No rider is blamed; landing remains blocked.').write();
+      - env:
+          CHANGES: ${{ needs.changes_green.result }}
+          PREFLIGHT: ${{ needs.preflight_green.result }}
+          RUNNER_UNAVAILABLE: ${{ steps.runner.outputs.unavailable }}
+          DOCS: ${{ needs.docs_green.result }}
+          CHECKS: ${{ needs.checks_green.result }}
+          NODE: ${{ needs.node_green.result }}
+          UI: ${{ needs.ui_green.result }}
+          SCREEN: ${{ needs.screen_green.result }}
+          PROOFS: ${{ needs.proofs_green.result }}
+          PLAN_CHECKS: ${{ needs.changes_green.outputs.lints }}
+          PLAN_NODE: ${{ needs.changes_green.outputs.node }}
+          PLAN_UI: ${{ needs.changes_green.outputs.ui }}
+          PLAN_SCREEN: ${{ needs.changes_green.outputs.screen }}
+        shell: bash
+        run: |
+          ok() { [ "$1" = success ] || { [ "$1" = skipped ] && [ "$2" = false ]; }; }
+          [ "$RUNNER_UNAVAILABLE" != true ] || { echo "::error::RETRY: runner unavailable; no rider is blamed"; exit 1; }
+          [ "$CHANGES" = success ] || { echo "::error::changes: $CHANGES"; exit 1; }
+          [ "$PREFLIGHT" = success ] || { echo "::error::preflight: $PREFLIGHT"; exit 1; }
+          [ "$DOCS" = success ] || { echo "::error::docs: $DOCS"; exit 1; }
+          ok "$CHECKS" "$PLAN_CHECKS" || { echo "::error::checks: $CHECKS"; exit 1; }
+          ok "$NODE" "$PLAN_NODE" || { echo "::error::node: $NODE"; exit 1; }
+          ok "$UI" "$PLAN_UI" || { echo "::error::ui: $UI"; exit 1; }
+          ok "$SCREEN" "$PLAN_SCREEN" || { echo "::error::screen: $SCREEN"; exit 1; }
+          ok "$PROOFS" "$PLAN_SCREEN" || { echo "::error::proofs: $PROOFS"; exit 1; }
+          echo "Every required part the plan chose passed."
+
+  changes_red:
+    runs-on: ubuntu-latest
+    outputs:
+      lints: 'true'
+      node: 'true'
+      ui: 'false'
+      screen: 'false'
+      waits: 'false'
+    steps:
+      - run: echo stand-in
+  preflight_red:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo stand-in
+  docs_red:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/docs.mjs
+  checks_red:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo stand-in
+  node_red:
+    runs-on: ubuntu-latest
+    steps:
+      - run: exit 1
+  ui_red:
+    runs-on: ubuntu-latest
+    if: false
+    steps:
+      - run: echo stand-in
+  screen_red:
+    runs-on: ubuntu-latest
+    if: false
+    steps:
+      - run: echo stand-in
+  proofs_red:
+    runs-on: ubuntu-latest
+    if: false
+    steps:
+      - run: echo stand-in
+  gate_red:
+    name: gate (red scenario)
+    needs: [changes_red, preflight_red, docs_red, checks_red, node_red, ui_red, screen_red, proofs_red]
+    if: always() && needs.changes_red.result != 'skipped' && needs.changes_red.outputs.waits != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+    outputs:
+      runner_unavailable: ${{ steps.runner.outputs.unavailable }}
+    steps:
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        id: runner
+        with:
+          script: |
+            // A job GitHub never started says nothing about the riders' code.
+            const repo = context.repo;
+            let unavailable = false;
+            try {
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+                ...repo, run_id: context.runId, filter: 'latest', per_page: 100,
+              });
+              for (const job of jobs) {
+                if (job.runner_id || job.steps?.length || !job.check_run_url ||
+                    !/^(changes$|preflight$|docs$|Lint, types|Node tests|Screen checks|Screen scenarios|Proofs)/.test(job.name)) continue;
+                const annotations = await github.paginate(github.rest.checks.listAnnotations, {
+                  ...repo, check_run_id: Number(job.check_run_url.split('/').pop()), per_page: 100,
+                });
+                if (job.conclusion === 'startup_failure' || annotations.some(a =>
+                  /job was not acquired by Runner/i.test(a.message))) unavailable = true;
+              }
+            } catch (error) {
+              // Do not blame riders when infrastructure evidence cannot be read either.
+              core.warning(`Runner availability could not be read: ${error.message}`);
+              unavailable = true;
+            }
+            core.setOutput('unavailable', String(unavailable));
+            if (unavailable) await core.summary.addRaw('RETRY: GitHub did not provide a runner (or its evidence). No rider is blamed; landing remains blocked.').write();
+      - env:
+          CHANGES: ${{ needs.changes_red.result }}
+          PREFLIGHT: ${{ needs.preflight_red.result }}
+          RUNNER_UNAVAILABLE: ${{ steps.runner.outputs.unavailable }}
+          DOCS: ${{ needs.docs_red.result }}
+          CHECKS: ${{ needs.checks_red.result }}
+          NODE: ${{ needs.node_red.result }}
+          UI: ${{ needs.ui_red.result }}
+          SCREEN: ${{ needs.screen_red.result }}
+          PROOFS: ${{ needs.proofs_red.result }}
+          PLAN_CHECKS: ${{ needs.changes_red.outputs.lints }}
+          PLAN_NODE: ${{ needs.changes_red.outputs.node }}
+          PLAN_UI: ${{ needs.changes_red.outputs.ui }}
+          PLAN_SCREEN: ${{ needs.changes_red.outputs.screen }}
+        shell: bash
+        run: |
+          ok() { [ "$1" = success ] || { [ "$1" = skipped ] && [ "$2" = false ]; }; }
+          [ "$RUNNER_UNAVAILABLE" != true ] || { echo "::error::RETRY: runner unavailable; no rider is blamed"; exit 1; }
+          [ "$CHANGES" = success ] || { echo "::error::changes: $CHANGES"; exit 1; }
+          [ "$PREFLIGHT" = success ] || { echo "::error::preflight: $PREFLIGHT"; exit 1; }
+          [ "$DOCS" = success ] || { echo "::error::docs: $DOCS"; exit 1; }
+          ok "$CHECKS" "$PLAN_CHECKS" || { echo "::error::checks: $CHECKS"; exit 1; }
+          ok "$NODE" "$PLAN_NODE" || { echo "::error::node: $NODE"; exit 1; }
+          ok "$UI" "$PLAN_UI" || { echo "::error::ui: $UI"; exit 1; }
+          ok "$SCREEN" "$PLAN_SCREEN" || { echo "::error::screen: $SCREEN"; exit 1; }
+          ok "$PROOFS" "$PLAN_SCREEN" || { echo "::error::proofs: $PROOFS"; exit 1; }
+          echo "Every required part the plan chose passed."
+
+  landing:
+    needs: [gate_green, gate_red]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: node rehearsal/landing.mjs
+      - name: The gate passed the green parts and stopped the red one
+        if: always()
+        env:
+          GREEN: ${{ needs.gate_green.result }}
+          RED: ${{ needs.gate_red.result }}
+        run: |
+          echo "gate green scenario: $GREEN, gate red scenario: $RED"
+          [ "$GREEN" = success ] && [ "$RED" = failure ]
