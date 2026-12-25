@@ -98,7 +98,7 @@ export const antigravityDriver = (parts: AntigravityParts): Driver => {
     async given(launch) {
       const { persona: words, builtin, leads } = optionsOf({ launch, sink: () => {} });
       const turn = { ...(words !== undefined && { persona: words }), server: 'faber', tools: builtin?.tools ?? NO_TOOLS, leads, resumed: launch.resume !== undefined };
-      const text = trim(trim(firstTurnText(turn, persona, '')).replace(/(User request:)+$/, ''));
+      const text = trim(trim(firstTurnText(turn, persona, '')).replace(/(?<!User request:)(User request:)+$/, ''));
       return text === '' ? [] : [{ kind: 'instructions', text }];
     },
     canFork: () => false,
