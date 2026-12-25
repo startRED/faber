@@ -27,7 +27,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node scripts/compare/day.mjs --rounds 3 --report day.json
+      - run: node scripts/compare/day.mjs --rounds 8 --report day.json
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}

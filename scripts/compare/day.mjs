@@ -420,7 +420,8 @@ try {
     kept = await looks();
     console.log(`      ${w.at}: ${kept.length} conversations`);
   }
-  await w.later(HOUR);
+  // The same conversations in an engine that did none of the work: what is above this one keeps for itself.
+  await w.measure('opened with all of them');
   await w.stop();
   await w.nobody('the last close');
 
