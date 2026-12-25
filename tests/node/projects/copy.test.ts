@@ -221,7 +221,7 @@ test('commits only a submodule of the copy has are kept, wherever its git folder
   for (const place of [join(own, 'libs/a'), join(own, 'libs/a/modules/deep'), join(copy.path, 'vendor/b/.git')]) put(join(place, 'HEAD'));
   git.tracked = `100644 ${HEAD} 0\tsrc/a\x00160000 ${HEAD} 0\tvendor/b\x00160000 ${HEAD} 0\tnot/there\0`;
   assert.deepEqual([(await unsaved(wrapped, copy)).other, await merged(wrapped, copy)], [false, true]);
-  assert.deepEqual(asked.slice(0, 3), [join(own, 'libs', 'a'), join(own, 'libs', 'a', 'modules', 'deep'), join(join(copy.path, 'vendor/b'), '.git').replace('vendor\\b', 'vendor/b')]);
+  assert.deepEqual(asked.slice(0, 3), [join(own, 'libs', 'a'), join(own, 'libs', 'a', 'modules', 'deep'), join(copy.path, 'vendor/b/.git')]);
   for (const answer of [`${LOOSE}\n`, false] as const) {
     only = answer;
     assert.deepEqual([(await unsaved(wrapped, copy)).other, await merged(wrapped, copy)], [true, false], String(answer));
