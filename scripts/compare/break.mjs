@@ -16,8 +16,8 @@ import { calls, Engine, ROOT } from './engine.mjs';
 const beside = path.resolve(ROOT, '../ts-tmp');
 const WORLDS = path.join(process.env.FABER_COMPARE_DIR ?? path.join(existsSync(beside) ? beside : os.tmpdir(), 'compare'), 'break');
 const FAULTS = `--import=${pathToFileURL(path.join(ROOT, 'scripts/compare/fault.mjs')).href}`;
-const recorded = (name) => readFileSync(path.join(ROOT, 'tests/fixtures', name), 'utf8').trim().split('\n');
-const CHAT = { claude: recorded('claude/chat.jsonl'), codex: recorded('codex/chat.jsonl') };
+export const recorded = (name) => readFileSync(path.join(ROOT, 'tests/fixtures', name), 'utf8').trim().split('\n');
+export const CHAT = { claude: recorded('claude/chat.jsonl'), codex: recorded('codex/chat.jsonl') };
 const WORDS = { claude: 'text_delta', codex: 'agentMessage/delta' };
 const out = (msg) => JSON.stringify({ dir: 'out', msg });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -31,7 +31,7 @@ const commandOf = (pid) => {
 };
 
 const opts = { cases: '', workers: 2, rust: true, keep: false, report: '' };
-for (let i = 2; i < process.argv.length; i += 1) {
+for (let i = 2; import.meta.main && i < process.argv.length; i += 1) {
   const arg = process.argv[i];
   if (arg === '--no-rust') opts.rust = false;
   else if (arg === '--keep') opts.keep = true;
@@ -40,7 +40,7 @@ for (let i = 2; i < process.argv.length; i += 1) {
 }
 
 /** One data folder, the engines that open it one after another, and every message the person sent. */
-class World {
+export class World {
   constructor(name, clis) {
     this.folder = path.join(WORLDS, name.replace(/[^a-z0-9]+/gi, '-'));
     this.clis = clis;
@@ -68,8 +68,8 @@ class World {
     this.write('fake/use.json', this.used);
   }
 
-  async start({ kind = 'ts', faults = false } = {}) {
-    const engine = new Engine(kind, this.folder, this.clis, undefined, faults ? { NODE_OPTIONS: FAULTS } : {});
+  async start({ kind = 'ts', faults = false, more = {} } = {}) {
+    const engine = new Engine(kind, this.folder, this.clis, undefined, faults ? { NODE_OPTIONS: FAULTS } : more);
     this.engine = engine;
     await engine.started();
     return engine;
@@ -116,11 +116,11 @@ class World {
   note() { for (const { pid } of calls(this.folder)) this.pids.add(pid); }
 
   /** The words are the person's, once in the whole case. `id` of the answer, or undefined when nobody answered any more. */
-  async send(text, id, vendor = this.clis[0], more = {}) {
+  async send(text, id, vendor = this.clis[0], { choice = { vendor }, ...more } = {}) {
     const one = { text, vendor, id, answered: false };
     this.sent.push(one);
     try {
-      const { ok, error } = await this.engine.call('send', { req: { ...(id && { conversationId: id }), ...(this.project ? { area: 'project', projectId: this.project } : { area: 'chat' }), text, images: [], files: [], choice: { vendor } }, ...more });
+      const { ok, error } = await this.engine.call('send', { req: { ...(id && { conversationId: id }), ...(this.project ? { area: 'project', projectId: this.project } : { area: 'chat' }), text, images: [], files: [], choice }, ...more });
       Object.assign(one, { answered: error === undefined, refused: error, id: ok ?? id });
       return ok;
     } catch {
@@ -140,9 +140,9 @@ class World {
       .filter((text) => text && !text.startsWith('Settings language:')).map((text) => text.split('\nNow the user says:\n').at(-1));
   }
 
-  /** Every conversation, as the open engine shows it. */
+  /** Every conversation, the ones put away too, as the open engine shows it. */
   async shown() {
-    const { ok: rows = [], error } = await this.engine.call('conversations', {});
+    const { ok: rows = [], error } = await this.engine.call('conversations', { archived: false });
     this.ok(error === undefined, `the list does not open: ${JSON.stringify(error)}`);
     const views = [];
     for (const { id } of rows) {
@@ -169,7 +169,7 @@ class World {
         if (m.role !== 'assistant') { this.ok(messages[at + 1]?.role === 'assistant' || (await this.engine.call('open', { id })).ok?.queued?.length, `"${m.text.slice(0, 40)}" has no reply, and nothing says why`); continue; }
         this.ok(m.status !== 'streaming', `a reply still streams with nobody at work`);
         this.ok(m.status === 'done' || m.error || m.closed || m.stoppedByYou || m.status === 'stopped', `a reply ended as ${m.status} without a word`);
-        this.ok(m.status !== 'done' || m.text !== '' || m.permissions?.length || m.tools?.length || m.error || m.note, 'a reply is done and empty, and says nothing of it');
+        this.ok(m.status !== 'done' || m.text !== '' || m.permissions?.length || m.tools?.length || m.error || m.note || messages[at + 1]?.wake?.why === 'wake.approvedPlan', 'a reply is done and empty, and says nothing of it');
       }
     }
     return views;
@@ -262,10 +262,10 @@ class World {
 const SITE = { 'price.js': 'export const price = () => 2;\n', 'about.txt': 'About us\n', 'gone.txt': 'Here from the start\n', 'mine.txt': 'Of the person\n' };
 
 /** The recorded reply, one word every `ms`. */
-const slowly = (vendor, ms) => CHAT[vendor].flatMap((line) => (line.includes(WORDS[vendor]) ? [line, { faber_pause: ms }] : [line]));
+export const slowly = (vendor, ms) => CHAT[vendor].flatMap((line) => (line.includes(WORDS[vendor]) ? [line, { faber_pause: ms }] : [line]));
 /** The recorded reply with something else after its first words. */
 const after = (vendor, ...rest) => { const at = CHAT[vendor].findIndex((line) => line.includes(WORDS[vendor])) + 1; return [...CHAT[vendor].slice(0, at), ...rest]; };
-const heldAt = (vendor) => { const lines = after(vendor); return [...lines, { faber_hold: true }, ...CHAT[vendor].slice(lines.length)]; };
+export const heldAt = (vendor) => { const lines = after(vendor); return [...lines, { faber_hold: true }, ...CHAT[vendor].slice(lines.length)]; };
 
 const all = [];
 const add = (name, run, clis = ['claude']) => all.push({ name, run, clis });
@@ -682,30 +682,34 @@ add('long/5,000 messages', async (w) => {
   w.ok(held.filter((m) => /^Old question/.test(m.text)).length === 2500, 'old messages are gone');
 });
 
-const wanted = opts.cases ? opts.cases.split(';') : [''];
-const [part, parts] = (opts.shard ?? '1/1').split('/').map(Number);
-const waiting = all.filter(({ name }) => wanted.some((text) => name.includes(text))).filter((_, at) => at % parts === part - 1);
-if (waiting.length === 0) throw new Error('no such case');
-const results = [];
-const began = Date.now();
-await Promise.all(Array.from({ length: Number(opts.workers) }, async () => {
-  for (let next = waiting.shift(); next; next = waiting.shift()) {
-    const world = new World(next.name, next.clis);
-    const at = Date.now();
-    try {
-      await next.run(world);
-    } catch (error) {
-      world.broken.push(`${error.message.slice(0, 900)} (the engine: ${world.engine?.ended ?? 'open'})${world.engine?.stderr ? `\n      it said: ${world.engine.stderr.slice(-600)}` : ''}`);
-      world.note();
-      world.engine?.child.kill();
+/** Every case asked for. day.mjs lives in the same `World`, and runs none of them. */
+async function walk() {
+  const wanted = opts.cases ? opts.cases.split(';') : [''];
+  const [part, parts] = (opts.shard ?? '1/1').split('/').map(Number);
+  const waiting = all.filter(({ name }) => wanted.some((text) => name.includes(text))).filter((_, at) => at % parts === part - 1);
+  if (waiting.length === 0) throw new Error('no such case');
+  const results = [];
+  const began = Date.now();
+  await Promise.all(Array.from({ length: Number(opts.workers) }, async () => {
+    for (let next = waiting.shift(); next; next = waiting.shift()) {
+      const world = new World(next.name, next.clis);
+      const at = Date.now();
+      try {
+        await next.run(world);
+      } catch (error) {
+        world.broken.push(`${error.message.slice(0, 900)} (the engine: ${world.engine?.ended ?? 'open'})${world.engine?.stderr ? `\n      it said: ${world.engine.stderr.slice(-600)}` : ''}`);
+        world.note();
+        world.engine?.child.kill();
+      }
+      results.push({ name: next.name, broken: world.broken, told: world.told });
+      console.log(`${world.broken.length ? 'BROKE' : 'held '} ${next.name}  ${((Date.now() - at) / 1000).toFixed(1)}s${world.told ? `  (${world.told})` : ''}`);
+      for (const what of new Set(world.broken)) console.log(`    - ${what}`);
+      if (!opts.keep && !world.broken.length) rmSync(world.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
-    results.push({ name: next.name, broken: world.broken, told: world.told });
-    console.log(`${world.broken.length ? 'BROKE' : 'held '} ${next.name}  ${((Date.now() - at) / 1000).toFixed(1)}s${world.told ? `  (${world.told})` : ''}`);
-    for (const what of new Set(world.broken)) console.log(`    - ${what}`);
-    if (!opts.keep && !world.broken.length) rmSync(world.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  }
-}));
-if (opts.report) writeFileSync(opts.report, JSON.stringify(results, null, 2));
-const broke = results.filter(({ broken }) => broken.length).length;
-console.log(`${results.length - broke} of ${results.length} held, in ${Math.round((Date.now() - began) / 1000)} s`);
-process.exit(broke ? 1 : 0);
+  }));
+  if (opts.report) writeFileSync(opts.report, JSON.stringify(results, null, 2));
+  const broke = results.filter(({ broken }) => broken.length).length;
+  console.log(`${results.length - broke} of ${results.length} held, in ${Math.round((Date.now() - began) / 1000)} s`);
+  process.exit(broke ? 1 : 0);
+}
+if (import.meta.main) await walk();
