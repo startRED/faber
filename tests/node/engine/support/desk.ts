@@ -7,6 +7,7 @@ import type { ApprovalsPlus } from '../../../../src/engine/approvals.ts';
 import { approvals } from '../../../../src/engine/approvals.ts';
 import { buildModules } from '../../../../src/engine/build.ts';
 import { conversations } from '../../../../src/engine/conversations.ts';
+import type { GoalsPlus } from '../../../../src/engine/goals.ts';
 import { turns } from '../../../../src/engine/turns.ts';
 import { waits, type WaitsPlus } from '../../../../src/engine/waits.ts';
 import { type BackgroundWork, backgroundWork } from '../../../../src/engine/waits/background.ts';
@@ -146,6 +147,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     helpers: new Map<string, string[]>(),
     automatic: new Set<string>(),
     capped: false,
+    checkingGoal: false,
     /** What the conversation's pull request showed when last read, and what its watcher was told of the waits. */
     pr: undefined as WaitPr | undefined,
     prWaits: [] as string[],
@@ -186,7 +188,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
       return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
     copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), sweep: () => {} } }),
-    goals: () => ({ port: { outOfMoney: () => around.capped, spent: () => {} } }),
+    goals: () => ({ port: { outOfMoney: () => around.capped, spent: () => {}, goalRunning: () => around.checkingGoal } as Pick<GoalsPlus, 'outOfMoney' | 'spent' | 'goalRunning'> }),
     pulls: () => ({ port: { followed: () => null, look: () => {}, waitPr: () => around.pr, waitStarted: (id) => void around.prWaits.push(`started ${id}`), waitRestored: (id) => void around.prWaits.push(`restored ${id}`) } }),
     sessions: (s) => ({
       port: {
