@@ -115,7 +115,10 @@ export const backgroundWork = (s: Services) => {
         let cancel = (): void => {};
         const late = new Promise<undefined>((done) => void (cancel = s.clock.after(STOP_WITHIN, () => done(undefined))));
         const asked = session.stopBackground(native);
-        const delivery = await Promise.race([asked.value, late]).finally(() => cancel());
+        const delivery = await Promise.race([asked.value, late]).finally(() => {
+          cancel();
+          asked.cancel();
+        });
         if (delivery === 'delivered') return;
         throw new Fail(delivery === 'unknown' ? 'error.backgroundGone' : 'error.backgroundStop');
       },

@@ -270,6 +270,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};
     let folders: Leaving | undefined;
+    let draft: Entry | undefined;
     try {
       putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
@@ -280,6 +281,12 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
       // Its process goes first: a turn still running would write the record again.
       s.sessions.retire(id, true);
+      // An unsaved draft goes with its session, before folder cleanup can yield to another start.
+      const entry = memory.get(id);
+      if (entry && !entry.kept && entry.holds === 0 && entry.record.area === 'chat' && !entry.record.temporary) {
+        draft = entry;
+        memory.delete(id);
+      }
       await saves.drop(id);
       if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
       // Written down before the record goes: from then on nothing else names its folders, and Faber may end at any moment.
@@ -287,6 +294,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (!head?.temporary) folders = await leftovers.leaving(id, head?.workingFolder);
       await s.store.conversations.remove(id);
     } catch (e) {
+      if (draft && !memory.has(id)) memory.set(id, draft);
       leaving.delete(id);
       await folders?.stay();
       await putBack().catch(() => {});

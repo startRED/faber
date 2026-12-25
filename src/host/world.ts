@@ -64,10 +64,10 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
       found = now;
       if (moved.length > 0) changed(moved);
     },
-    async open({ cli, args, cwd, env }) {
+    async open({ cli, args, cwd, env, belowNormal = false }) {
       let child: NativeChild;
       try {
-        child = await agentSpawn({ file: cli.command, args: [...cli.prefix, ...args], cwd, env });
+        child = await agentSpawn({ file: cli.command, args: [...cli.prefix, ...args], cwd, env, belowNormal });
       } catch (e) {
         if ((e as { code?: string }).code === 'NotFound') throw new Fail('error.notConnected');
         throw e;

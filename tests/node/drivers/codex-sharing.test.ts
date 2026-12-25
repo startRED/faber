@@ -2,12 +2,25 @@
 // must reach all of them, once, and only after everything that could still write is confirmed gone.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Inbox } from '../../../src/drivers/codex/inbox.ts';
 import type { CommandOutput, CommandRunner } from '../../../src/drivers/codex/runner.ts';
 import { CodexServer } from '../../../src/drivers/codex/server.ts';
 import { SHARED_SERVICE_STOPPED } from '../../../src/drivers/codex/timers.ts';
 import { threadOf } from './codex-rules.ts';
 import { bench, conversation, delta, FakeServer, FakeTree, flush, greet, Heard, optionsWith, recording, replay, TestClock, turnEnded, work } from './codex-wire.ts';
 import type { Bench, Conversation, Message } from './codex-wire.ts';
+
+test('the inbox releases consumed entries and discards unread output on close', () => {
+  const inbox = new Inbox(new TestClock());
+  inbox.hear({ kind: 'line', line: 'old output' });
+  inbox.tell({ kind: 'session', key: 1, command: { kind: 'send', turn: { text: 'old prompt' } } });
+  inbox.hear({ kind: 'line', line: 'pending output' });
+  inbox.take(false);
+  inbox.take(false);
+  assert.doesNotMatch(JSON.stringify(inbox), /old output|old prompt/);
+  inbox.close('error.driverStopped');
+  assert.equal(inbox.take(false), undefined);
+});
 
 const PROBE = 'thread/loaded/list';
 const STOP_UNCONFIRMED = 'error.cli.stopUnconfirmed';

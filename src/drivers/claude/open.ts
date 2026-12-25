@@ -119,11 +119,13 @@ export const claudeDriver = (vendor: Extract<Vendor, 'claude' | 'local'>, parts:
    */
   const counted = ({ launch, sink }: SessionOpen): SessionOpen['sink'] => {
     let model = launch.model;
+    let reported: number | undefined;
     return (event) => {
       if (event.type === 'started') model ??= event.model;
       if (event.type !== 'context') return sink(event);
       const point = (flags.autocompact && vendor === 'claude' && model !== undefined ? autocompactTokens(model) : undefined) ?? launch.tuning.local?.context;
-      sink(point === undefined ? event : { ...event, window: Math.min(point, event.window ?? point) });
+      reported = event.window ?? reported;
+      sink(point === undefined ? event : { ...event, window: Math.min(point, reported ?? point) });
     };
   };
   const probe = async (): Promise<void> => {

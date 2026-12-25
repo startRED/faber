@@ -319,7 +319,7 @@ test('a yes belongs to the files the card showed: when they change, the card goe
 });
 
 test('the account and the models are read from a server of their own, which then ends', async () => {
-  const { driver, wires } = bench();
+  const { driver, wires, launcher } = bench();
   const models = driver.models?.();
   await flush();
   const wire = at(wires, 0);
@@ -330,6 +330,7 @@ test('the account and the models are read from a server of their own, which then
 
   const account = driver.readAccount?.();
   await flush();
+  assert.deepEqual(launcher.starts.map((start) => !!start.belowNormal), [false, true]);
   const second = at(wires, 1);
   await greet(second);
   second.refuse(await second.expect('account/rateLimits/read'), 'no');

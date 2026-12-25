@@ -70,7 +70,7 @@ export interface Launcher {
   /** Looks again after an install or an update; says `clis` when something differs. */
   refresh(): Promise<void>;
   /** `env` changes what is inherited; null removes a name. Rejects with `error.notConnected` when the program is gone. */
-  open(start: { readonly cli: Cli; readonly args: readonly string[]; readonly cwd: string; readonly env: Readonly<Record<string, string | null>> }): Promise<{ readonly process: DriverProcess; readonly tree: ProcessTree }>;
+  open(start: { readonly cli: Cli; readonly args: readonly string[]; readonly cwd: string; readonly env: Readonly<Record<string, string | null>>; readonly belowNormal?: boolean }): Promise<{ readonly process: DriverProcess; readonly tree: ProcessTree }>;
 }
 /** Git over a checked list of arguments (src/projects/project/git.ts builds them; the executor only runs them). */
 export interface Git extends Executor {
