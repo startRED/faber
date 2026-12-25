@@ -760,6 +760,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
 
   /** Its CLI no longer has the session this start went on from, in the words each says it. */
   const sessionLost = (message: string): boolean => /no rollout found|no conversation found|already has an active writer/i.test(message);
+  /** Nothing of the reply ran yet, in this try or in one before it: it may begin again unasked. */
+  const untried = (turn: Turn): boolean => !turn.retried && !turn.work?.again && nothingSaid(replyOf(turn));
   const nothingSaid = (m: Readonly<Message> | undefined): boolean => m !== undefined && isBlank(m.text) && !m.thinking && !m.tools?.length;
   /** On a new session, with what was said before in the message. */
   const startAgain = (turn: Turn, work: Dispatch): void => {
@@ -802,14 +804,14 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     // The driver could not take the old thread up again and sent it nothing: what Faber saved may open a new one.
     const unopened = vendor === 'codex' && event.message === IDLE_RESUME_UNCONFIRMED;
     const lost = turn.resumed && vendor !== undefined && sessionLost(event.message);
-    if (unopened && turn.resumed && work && !turn.retried && !stopped && nothingSaid(reply) && s.conversations.get(conversation)?.tentative?.codex === undefined) {
+    if (unopened && turn.resumed && work && !stopped && untried(turn) && s.conversations.get(conversation)?.tentative?.codex === undefined) {
       s.sessions.forget(conversation, 'codex');
       return startAgain(turn, work);
     }
     if (lost) {
       const c = s.conversations.get(conversation);
       // Only a session that never took a turn is replaced in silence, and only for a reply that holds no work.
-      const silent = c?.tentative?.[vendor] === undefined && !turn.retried && !stopped && nothingSaid(reply) && !c?.messages.some((m) => m.role === 'assistant' && m.vendor === vendor && m.status !== 'error' && m.id !== turn.reply);
+      const silent = c?.tentative?.[vendor] === undefined && !stopped && untried(turn) && !c?.messages.some((m) => m.role === 'assistant' && m.vendor === vendor && m.status !== 'error' && m.id !== turn.reply);
       s.sessions.forget(conversation, vendor);
       if (silent) {
         startAgain(turn, work as Dispatch);
@@ -1593,7 +1595,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     keepChild: pages.keep,
     startAgain(id) {
       const turn = open.get(id);
-      if (!turn?.work || turn.retried || !nothingSaid(replyOf(turn))) return false;
+      if (!turn?.work || !untried(turn)) return false;
       s.sessions.retire(id, true);
       startAgain(turn, turn.work);
       return true;
