@@ -90,8 +90,11 @@ export class AgyDriver implements Machine<RelayInput> {
   get over(): boolean {
     return this.#ended && (this.#wire.gone || !this.#parts.owned);
   }
+  get stopDeadline(): number | undefined {
+    return this.#ended ? undefined : this.#watch.deadline;
+  }
   get deadline(): number | undefined {
-    return this.#ended ? undefined : (this.#watch.deadline ?? this.#startupDeadline);
+    return this.#ended ? undefined : (this.stopDeadline ?? this.#startupDeadline);
   }
 
   *start(): Steps {

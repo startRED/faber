@@ -22,6 +22,27 @@ test('the inbox releases consumed entries and discards unread output on close', 
   assert.equal(inbox.take(false), undefined);
 });
 
+test('the server releases unread lines on exit and never holds late lines', async () => {
+  const wire = new FakeServer();
+  const events: string[] = [];
+  let say = (_line: string): void => {};
+  wire.onLine = (listener) => {
+    say = listener;
+  };
+  Object.assign(wire, {
+    holdLine(line: string) {
+      events.push(line);
+      return () => events.push('released');
+    },
+  });
+  const server = CodexServer.start(optionsWith(() => wire, new TestClock()));
+  wire.close();
+  say('queued');
+  await server.ended;
+  say('late');
+  assert.deepEqual(events, ['queued', 'released']);
+});
+
 const PROBE = 'thread/loaded/list';
 const STOP_UNCONFIRMED = 'error.cli.stopUnconfirmed';
 const approval = (id: string, thread: string): Message => ({
