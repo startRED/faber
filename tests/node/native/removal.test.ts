@@ -110,8 +110,8 @@ test('the folder above exchanged for a link between two tries leads nowhere else
 });
 
 /**
- * Works in `sub\\a`. Once the first file of `sub` goes it takes the others away, last first, and makes a junction of the empty
- * folder where it stands, which holding a folder open does not prevent. Says 0 when it did.
+ * Works in `sub\\a`, when there is one. Once the first file of `sub\\b` goes it takes all of `sub` away, and makes a junction of
+ * the empty folder where it stands, which holding a folder open does not prevent. Says 0 when it did.
  */
 const EXCHANGER = `param([string]$Sub, [string]$Away, [string]$To)
 Add-Type @'
@@ -131,15 +131,18 @@ public static class Exchanger {
     }
   }
   public static int Run(string sub, string away, string to) {
-    var names = Directory.GetFiles(sub); Array.Sort(names, StringComparer.Ordinal);
-    Directory.SetCurrentDirectory(sub + "\\\\a");
+    var first = Directory.GetFiles(sub + "\\\\b")[0];
+    var names = Directory.GetFileSystemEntries(sub);
+    if (Directory.Exists(sub + "\\\\a")) Directory.SetCurrentDirectory(sub + "\\\\a");
     Console.Out.WriteLine("here"); Console.Out.Flush();
-    for (var from = Environment.TickCount; File.Exists(names[0]);) if (Environment.TickCount - from > 20000) return -1;
+    var from = Environment.TickCount;
+    while (File.Exists(first)) if (Environment.TickCount - from > 20000) return -1;
     Directory.SetCurrentDirectory(away);
-    MoveFileExW(sub + "\\\\a", away + "\\\\a", 0);
-    for (var i = names.Length - 1; i > 0; i--) if (!MoveFileExW(names[i], away + "\\\\" + Path.GetFileName(names[i]), 0) && Marshal.GetLastWin32Error() == 2) break;
-    int said = 0;
-    for (var tries = 0; tries < 200; tries++) { said = Set(sub, to); if (said == 0 || said == 2 || said == 3) break; }
+    int said;
+    do {
+      foreach (var name in names) MoveFileExW(name, away + "\\\\" + Path.GetFileName(name), 0);
+      said = Set(sub, to);
+    } while (said != 0 && Directory.Exists(sub) && Environment.TickCount - from < 25000);
     return said;
   }
 }
@@ -152,12 +155,16 @@ for (const how of ['removeFolder', 'removeTree with keepRoot'] as const) {
     const outer = folder(t);
     const script = join(outer, 'exchanger.ps1');
     writeFileSync(script, EXCHANGER);
-    const names = Array.from({ length: 2_000 }, (_, i) => `c${String(i).padStart(4, '0')}`);
+    const many = Array.from({ length: 1_500 }, (_, i) => join('b', `${i}`));
+    const names = Array.from({ length: 20 }, (_, i) => `c${i}`);
     let exchanged = 0;
     for (let round = 0; round < 4; round++) {
       const [tree, away, theirs] = ['tree', 'away', 'theirs'].map((name) => join(outer, `${name}${round}`)) as [string, string, string];
       const sub = join(tree, 'sub');
-      for (const dir of [join(sub, 'a'), away, theirs]) mkdirSync(dir, { recursive: true });
+      for (const dir of [join(sub, 'b'), away, theirs]) mkdirSync(dir, { recursive: true });
+      // What is in use makes a removal go piece by piece. Emptying stops at it, so there the program works elsewhere.
+      if (how === 'removeFolder') mkdirSync(join(sub, 'a'));
+      for (const name of many) writeFileSync(join(sub, name), '');
       // The same names on both sides: one read in the folder must not be removed through the link.
       for (const name of names) for (const dir of [sub, theirs]) writeFileSync(join(dir, name), '');
       const program = await spawn({ file: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, sub, away, theirs], cwd: outer });

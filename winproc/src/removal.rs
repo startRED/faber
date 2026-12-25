@@ -103,7 +103,8 @@ fn delete(file: &File) -> io::Result<()> {
     }
     let error = io::Error::last_os_error();
     // A drive that is not NTFS knows only the older way: gone once the last handle closes.
-    if !matches!(error.raw_os_error().map(|code| code as u32), Some(ERROR_INVALID_PARAMETER | ERROR_NOT_SUPPORTED | ERROR_INVALID_FUNCTION)) {
+    if !matches!(error.raw_os_error().map(|code| code as u32), Some(ERROR_INVALID_PARAMETER | ERROR_NOT_SUPPORTED | ERROR_INVALID_FUNCTION))
+    {
         return Err(error);
     }
     let later = FILE_DISPOSITION_INFO { DeleteFile: true };
