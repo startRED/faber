@@ -5,9 +5,26 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Engine } from '../compare/engine.mjs';
+import { program } from '../persona-eval.mjs';
 
 const VENDORS = ['claude', 'codex', 'gemini'];
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** The CLI as the engine would start it: the one the environment names (its variable is the engine's own), else the installed one. */
+export function cliOf(vendor) {
+  const named = process.env[`FABER_CLI_${vendor.toUpperCase()}`];
+  if (named === undefined) return program(vendor);
+  if (named === '') throw new Error(`${vendor} is not installed`);
+  const { command, prefix } = JSON.parse(named);
+  return [command, ...prefix];
+}
+export const installed = (vendor) => {
+  try {
+    return !!cliOf(vendor);
+  } catch {
+    return false;
+  }
+};
 
 /** A started engine whose data is `<dir>/state`. It finds only the CLIs of `vendors`. */
 export async function openFaber(dir, vendors) {
@@ -35,6 +52,19 @@ class Faber {
     const said = await this.engine.call(command, args, undefined, timeout);
     if ('error' in said) throw new Error(`${command}: ${typeof said.error === 'string' ? said.error : JSON.stringify(said.error)}`);
     return said.ok;
+  }
+
+  /** Reads the plan of each AI, as the app does at its start: Auto and Faber's own steps ask nothing of one that may bill per use. */
+  async confirmPlans(vendors) {
+    await this.ask('quota_attention', { visible: true, focused: true });
+    let left = vendors;
+    for (const end = Date.now() + 60_000; left.length && Date.now() < end; await sleep(300)) {
+      const { usage } = await this.ask('quota');
+      const billed = usage.find((row) => left.includes(row.vendor) && !row.billingUnknown && (row.billedPerUse || row.overageOn));
+      if (billed) throw new Error(`${billed.vendor} would bill this run: it needs a subscription with no paid use on`);
+      left = left.filter((vendor) => !usage.some((row) => row.vendor === vendor && !row.billingUnknown));
+    }
+    if (left.length) throw new Error(`the plan of ${left.join(' and ')} could not be read`);
   }
 
   /** Full access, and the project of `folder`, added once. */

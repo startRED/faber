@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { outcomeOf } from '../../src/core/conversation_state.ts';
-import { lastReply, openFaber, sleep, spentSince } from './faber.mjs';
+import { installed, lastReply, openFaber, sleep, spentSince } from './faber.mjs';
 
 /** How long a finished reply with no checks must stay the last one: Faber's own next step starts inside it. */
 const ROW_GRACE = 8_000;
@@ -127,8 +127,10 @@ async function run(options) {
   if (options.checkOnly) return { checkOnly: true, vendor: options.vendor, folder: options.folder };
   const { vendor } = options;
   const dir = options.stateDir ?? mkdtempSync(join(tmpdir(), 'faber-turn-'));
-  const faber = await openFaber(dir, vendor === 'auto' ? ['claude', 'codex'] : [vendor]);
+  const vendors = vendor === 'auto' ? ['claude', 'codex'].filter(installed) : [vendor];
+  const faber = await openFaber(dir, vendors);
   try {
+    await faber.confirmPlans(vendors);
     const projectId = await faber.project(options.folder, false);
     const { receipt, baseline } = await turn(faber, text, { ...options, projectId, limitMs: options.timeoutSecs * 1000 });
     // The last costs are written when the engine closes.

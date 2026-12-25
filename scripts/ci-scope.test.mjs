@@ -34,7 +34,7 @@ test('a change set adds its suites together, words need nothing and an empty set
 });
 
 test('the queue and release scripts and the scripts tests run the lints only, which run those tests', () => {
-  for (const file of ['scripts/land.mjs', 'scripts/tasks.mjs', 'scripts/channel.mjs', 'scripts/pace.mjs', 'scripts/direction.mjs', 'scripts/bench/faber-turn.test.mjs']) {
+  for (const file of ['scripts/land.mjs', 'scripts/tasks.mjs', 'scripts/channel.mjs', 'scripts/pace.mjs', 'scripts/direction.mjs', 'scripts/bench/faber-turn.test.mjs', 'scripts/bench/light.test.mjs']) {
     assert.ok(!isWords(file), file);
     assert.deepEqual(scope([file, 'docs/dev/workflow.md']), { lints: true, node: false, ui: false, screen: false }, file);
   }
