@@ -67,6 +67,12 @@ export interface ServerLaunch {
 }
 /** How Faber's own guide reaches the session, decided when it starts. */
 export type Guide = { readonly kind: 'off' | 'text' } | { readonly kind: 'index' | 'plugin'; readonly dir: string };
+export interface SavedServers {
+  /** Their key by what is installed and switched on now. */
+  readonly now: string;
+  /** The ids to save for the thread: the ones of its earlier turns stay while its servers are the same. */
+  merge(ids: readonly string[], identity: string | undefined): readonly string[];
+}
 /** The tools, skills and written context handed to one start, prepared by the tools module. Every driver reads its part. */
 export interface ToolDelivery {
   readonly startCard?: string;
@@ -101,6 +107,13 @@ export interface ToolDelivery {
   readonly agentOverrides: readonly (readonly [string, unknown])[];
   /** The folder's own CLI settings may load: there are none, or the person trusted them. */
   readonly ownConfig: boolean;
+  /** What this start got of the catalog, saved with the session: another identity starts a new one. */
+  readonly kit?: {
+    readonly ids: readonly string[];
+    readonly identity: string | undefined;
+    /** The servers of the thread this start goes on with, for the CLI that keeps them. */
+    readonly saved?: SavedServers;
+  };
   /** Keeps the prepared files while the session lives. */
   release(): void;
 }
@@ -197,6 +210,8 @@ export interface Driver {
   given?(launch: Launch): Promise<readonly GivenAtStart[]>;
   /** Whether the installed CLI can go on from a point of another session. */
   canFork(): boolean;
+  /** Only for a CLI that may take a plugin folder: whether the installed one does. Undefined until its help was read. */
+  takesPlugins?(): boolean | undefined;
   /** The mode the installed CLI really runs for one asked. */
   runs(mode: Permissions): Permissions;
   /** Reads again what the CLI can do, after it was updated. */
