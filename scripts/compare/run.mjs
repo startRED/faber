@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { differences, explanations, judge, unexplained } from './differ.mjs';
+import { differences, explanations, judge, openAsRust, unexplained } from './differ.mjs';
 import { program, ROOT } from './engine.mjs';
 import { play } from './play.mjs';
 import { table } from './table.mjs';
@@ -153,7 +153,8 @@ async function main() {
       else if (opts.mode === 'record') {
         if (!problems.length) kept.push([test.name, plays[0].transcript]);
       } else {
-        const [a, b] = opts.engine === 'golden' ? [unpack(JSON.parse(readFileSync(golden, 'utf8'))), plays[0].transcript] : plays.map((one) => one.transcript);
+        const [a, own] = opts.engine === 'golden' ? [unpack(JSON.parse(readFileSync(golden, 'utf8'))), plays[0].transcript] : plays.map((one) => one.transcript);
+        const b = openAsRust(a, own);
         found = unexplained(test.name, differences(a, b), accepted);
         judge(tally, a, b, found, test.name);
       }

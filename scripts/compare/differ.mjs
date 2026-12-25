@@ -20,6 +20,53 @@ export function differences(a, b, where = '', out = []) {
   return out;
 }
 
+/** Where the JSON value that starts at `at` ends, in a text whose replaced parts (`<time>`) are no JSON. */
+function valueEnd(text, at) {
+  let [deep, quoted] = [0, false];
+  for (let i = at; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '\\') i += 1;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === '{' || c === '[') deep += 1;
+    else if ((c === '}' || c === ']') && deep) deep -= 1;
+    else if ((c === ',' || c === '}' || c === ']') && !deep) return at + text.slice(at, i).trimEnd().length;
+  }
+  return text.length;
+}
+const OPEN_POINT = /("id":\s*"[^"]*",\s*"messageId":\s*"[^"]*"[^{}]*"coverage":\s*\{[^{}]*\},\s*)("sealed":\s*)false(,\s*"cursor":\s*)(\{[^{}]*\})/g;
+function openText(a, b) {
+  let text = b;
+  for (const [, point, sealed, cursor, none] of a.matchAll(OPEN_POINT)) {
+    const from = text.indexOf(`${point}${sealed}true${cursor}`);
+    if (from < 0) continue;
+    const at = from + `${point}${sealed}true${cursor}`.length;
+    text = `${text.slice(0, from)}${point}${sealed}false${cursor}${none}${text.slice(valueEnd(text, at))}`;
+    // The point's own record: closing it adds what the turn left, who wrote and the AI's session to go back to.
+    if (!text.startsWith('{"info":')) continue;
+    for (const field of ['"after":', '"writers":', '"review_shared":', '"native":']) {
+      const [mine, own] = [text.indexOf(field), a.indexOf(field)];
+      if (mine < 0) continue;
+      const end = valueEnd(text, mine + field.length);
+      text = own < 0 ? text.slice(0, mine).replace(/,$/, '') + text.slice(end) : text.slice(0, mine) + a.slice(own, valueEnd(a, own + field.length)) + text.slice(end);
+    }
+  }
+  return text;
+}
+/**
+ * `b` with the saved points open that `a`, Rust's, left open. Rust counts the console Windows gives every AI process
+ * (`conhost.exe`) as a program that may still write, so while an AI only waits for its next message no point closes there. Here
+ * it does, which was accepted. Only that way round, and only what closing adds: the rest of the point is compared.
+ */
+export function openAsRust(a, b) {
+  if (typeof a === 'string' && typeof b === 'string') return a === b ? b : openText(a, b);
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return b;
+  if (Array.isArray(b)) return b.map((one, i) => openAsRust(a[i], one));
+  const out = Object.fromEntries(Object.entries(b).map(([name, one]) => [name, openAsRust(a[name], one)]));
+  return a.sealed === false && b.sealed === true && a.cursor && b.cursor ? { ...out, sealed: false, cursor: a.cursor } : out;
+}
+
 /** Said of a command nobody wrote yet: as of a name that does not exist, or that a piece it needs is still to come. */
 export const absent = (step) => /^error\.host\.(unknownCommand|notPorted)\b/.test(step?.error?.key ?? step?.error ?? '');
 

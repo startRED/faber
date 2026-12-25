@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { differences, judge, unexplained } from './differ.mjs';
+import { differences, judge, openAsRust, unexplained } from './differ.mjs';
 import { ROOT } from './engine.mjs';
 import { eachLine } from './lines.mjs';
 import { folded, Normal } from './normal.mjs';
@@ -74,6 +74,34 @@ test('a number that moved is forgiven only after a command not written yet', () 
   assert.equal(state(steps(there, '<request 9>'), steps(gone, '<request 8>')), 'equal');
   assert.equal(state(steps(there, '<request 9>'), steps(there, '<request 8>')), 'different');
   assert.equal(state(steps(there, '<request 9>'), steps(gone, '<turn 8>')), 'different');
+});
+
+test('a saved point that Rust alone left open is accepted, and nothing else about it', () => {
+  const point = (sealed, entry, saved = 6) => ({ id: '<id 4>', messageId: '<id 3>', turnId: '<id 5>', coverage: { saved }, sealed, cursor: { entry, turn: null } });
+  const [open, closed] = [point(false, null), point(true, '<cursor 1>')];
+  const found = (a, b) => differences(a, openAsRust(a, b)).map(({ where }) => where);
+  assert.deepEqual(found({ steps: [{ ok: [open] }] }, { steps: [{ ok: [closed] }] }), []);
+  assert.deepEqual(found({ rewind: closed }, { rewind: open }), ['/rewind/sealed', '/rewind/cursor/entry'], 'never one that is open here alone');
+  assert.deepEqual(found({ rewind: open }, { rewind: point(true, '<cursor 1>', 5) }), ['/rewind/coverage/saved']);
+  const record = (info, after, more = '') => `${JSON.stringify({ info, conversation: '<id 1>', before: { files: {} }, after }).slice(0, -1)},"at":<time>,"writers":["turn:<id 5>"${more ? ',"session:<pid>"],"review_shared":false' : ']'},"unknown_author":false}`;
+  const [a, b] = [record(open, null), record(closed, { files: { 'a "}': { bytes: 1 } } }, 'more')];
+  assert.equal(openAsRust(a, b), a);
+  assert.deepEqual(found({ file: a }, { file: b.replace('"conversation":"<id 1>"', '"conversation":"<id 2>"') }), ['/file']);
+  assert.deepEqual(found({ file: b }, { file: a }), ['/file']);
+  const page = (info) => JSON.stringify({ messages: [{ id: 'q', rewind: info }, { id: 'a', rewind: { ...info, id: '<id 9>' } }] }, null, 2);
+  assert.equal(openAsRust(page(open), page(closed)), page(open));
+});
+
+test('the place of the AI in a saved point moves no other id', () => {
+  const [one, two, three] = [1, 2, 3].map((n) => `${n}`.repeat(8) + '-1111-4111-8111-111111111111');
+  const said = (sealed, entry) => {
+    const normal = new Normal('F:/w/world', Date.now());
+    const info = { id: one, sealed, cursor: { entry, turn: null } };
+    return [normal.value({ rewind: info }), normal.text(JSON.stringify({ rewind: info })), normal.value({ id: two })];
+  };
+  assert.deepEqual(said(true, three)[2], said(false, null)[2]);
+  assert.equal(said(true, three)[0].rewind.cursor.entry, '<cursor 1>');
+  assert.match(said(true, three)[1], /"entry":"<cursor 1>"/);
 });
 
 test('an accepted difference covers its place alone', () => {

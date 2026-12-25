@@ -54,6 +54,10 @@ const HELD = [
 /** Lists in a file whose order is a matter of time. */
 const LISTS = { 'data/conversation-list.json': ['rows', 'file', 'rows are kept as they were read, by several threads'] };
 
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+/** Where the AI's session was, in a saved point. Counted apart: a point that is closed in one engine alone would move every later id. */
+const POINT_CURSOR = /"sealed":\s*(?:true|false),\s*"cursor":\s*\{[^{}]*\}/g;
+
 export class Normal {
   /** `started` is when the run began: only times near it are the run's own; a stored or recorded one is compared. */
   constructor(world, started) {
@@ -121,6 +125,7 @@ export class Normal {
       .replace(/Build commit: (?:[0-9a-f]{7,40}|unknown)/g, 'Build commit: <the program>')
       // A file's time with its nanoseconds.
       .replace(/\[(\d{10}),\d{1,9}\]/g, (all, digits) => (this.near(digits) ? '<time>' : all))
+      .replace(POINT_CURSOR, (all) => all.replace(UUID, (id) => this.named('cursor', id)))
       // Generated ids, by the order they are met: which conversation is which still has to agree.
       .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, (id) => this.named('id', id))
       .replace(/(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])/gi, (id) => this.named('id', id))
@@ -153,6 +158,7 @@ export class Normal {
     if (value?.name === 'FABER_AGY_MCP_SECRET') return { name: value.name, value: '<random>' };
     if (value?.args?.[0] === '--faber-conversation-mcp' && value.args[1] !== '<port>') return this.value({ ...value, args: [value.args[0], '<port>', ...value.args.slice(2)] });
     if (value && typeof value === 'object') {
+      if (typeof value.sealed === 'boolean' && value.cursor) value = { ...value, cursor: Object.fromEntries(Object.entries(value.cursor).map(([name, id]) => [name, typeof id === 'string' ? id.replace(UUID, (one) => this.named('cursor', one)) : id])) };
       const marks = [value.grantsEpoch, value.permissionsRevision, value.modeRevision, ...(value.epoch ? [value.epoch, value.revision] : [])];
       for (const mark of marks) if (/^[0-9a-f]{64}$/.test(mark ?? '')) this.digests.add(mark);
       const key = (name) => (this.above.has(path.normalize(name).toLowerCase()) ? '<a folder above the world>' : this.text(name));
