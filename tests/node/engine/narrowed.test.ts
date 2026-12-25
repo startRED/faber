@@ -27,9 +27,10 @@ const given = (w: World, id: string, name: string): void => {
   const live = w.d.s.sessions.live(id);
   Object.assign(live as object, { given: [...(live?.given ?? []), { kind: 'server', name }] });
 };
+/** `paths`: what is read from now on. One that cannot be read says so only to who asks what the person says now. */
 const forbids = (w: World, paths: () => Promise<string[]>): Promise<void> => {
-  Object.assign(w.d.s.projects, { neverTouch: paths });
-  return takenBack(w).neverTouch('p');
+  Object.assign(w.d.s.projects, { neverTouch: (_project: string, _folder: string, changed?: true) => (changed ? paths() : Promise.resolve([])) });
+  return takenBack(w).neverTouch('p', async () => {});
 };
 const project = (w: World, change: object) => w.d.s.store.projects.change((all) => all.map((p) => ({ ...p, ...change })));
 
@@ -58,7 +59,7 @@ const KEEPS: Readonly<Record<string, Change>> = {
   'how it writes': { make: (w) => picks(w, { showAssumptions: true }) },
   'another tool server is off': { make: (w, id) => (given(w, id, 'files'), takenBack(w).serverGone('mail'), takenBack(w).serverGone('files', 'other')) },
   'fewer paths nobody may touch': { before: (w) => void (w.settings.now = { protected: ['F:/one', 'F:/two'] }), make: (w) => forbids(w, async () => ['F:/one']) },
-  'the paths of another project': { make: (w) => (Object.assign(w.d.s.projects, { neverTouch: async () => ['F:/two'] }), takenBack(w).neverTouch('other')) },
+  'the paths of another project': { make: (w) => (Object.assign(w.d.s.projects, { neverTouch: async () => ['F:/two'] }), takenBack(w).neverTouch('other', async () => {})) },
 };
 
 /** A project's conversation whose first answer ended, with its session open. */
@@ -133,7 +134,10 @@ for (const [name, change] of Object.entries(NARROWS)) {
 test('while the rules of the project are read no turn begins by itself, and one may once they are the same', both(async (w) => {
   const { id } = await rested(w, 'claude', KEEPS['nothing changed']!);
   const read = Promise.withResolvers<string[]>();
-  const looked = [forbids(w, () => read.promise), forbids(w, () => Promise.resolve([]))];
+  let asked = 0;
+  // Two changes: the look after the first takes longer than all of the second.
+  const paths = () => ((asked += 1) === 1 ? read.promise : Promise.resolve([]));
+  const looked = [forbids(w, paths), forbids(w, paths)];
   await looked[1];
   await goesOn(w, 'claude');
   assert.equal(w.d.s.turns.current(id), undefined);

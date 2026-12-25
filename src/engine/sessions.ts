@@ -175,8 +175,8 @@ export interface WithTakenBack {
   wider(conversation: string): void;
   /** This tool server is off, gone or another one. In every project, without `project`. */
   serverGone(name: string, project?: string): void;
-  /** What the person said nobody may touch in this project may have changed. */
-  neverTouch(project: string): Promise<void>;
+  /** `change` may change what the person said nobody may touch in this project: until its end is known nothing begins by itself. */
+  neverTouch<T>(project: string, change: () => Promise<T>): Promise<T>;
 }
 
 /** `parts`: a test brings its own reading of the memory. Without one it measures nothing: how full this PC is must not decide it. */
@@ -286,16 +286,28 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         if (held.given.some((part) => part.kind === 'server' && part.name === name)) narrow(id, held);
       }
     },
-    async neverTouch(project) {
-      const mine = [...open].filter(([id]) => s.conversations.get(id)?.projectId === project);
-      for (const [, held] of mine) held.looks = (held.looks ?? 0) + 1;
-      await Promise.all(mine.map(async ([id, held]) => {
-        // Rules that cannot be read may forbid anything.
-        const now = await (s.projects as WithFreshRules).neverTouch(project, held.folder, true).catch(() => undefined);
-        held.looks = (held.looks ?? 1) - 1;
-        const more = now === undefined || now.some((path) => !held.tuning.protected?.includes(path));
-        if (more && open.get(id) === held) narrow(id, held);
-      }));
+    async neverTouch(project, change) {
+      const mark = () => {
+        const mine = [...open].filter(([id]) => s.conversations.get(id)?.projectId === project);
+        for (const [, held] of mine) held.looks = (held.looks ?? 0) + 1;
+        return mine;
+      };
+      const unmark = (held: Held): void => void (held.looks = (held.looks ?? 1) - 1);
+      const before = mark();
+      try {
+        return await change();
+      } finally {
+        // Also those that opened meanwhile, and after a change that failed: a part of it may be on the disk.
+        const now = mark();
+        for (const [, held] of before) unmark(held);
+        await Promise.all(now.map(async ([id, held]) => {
+          // Rules that cannot be read may forbid anything.
+          const paths = await (s.projects as WithFreshRules).neverTouch(project, held.folder, true).catch(() => undefined);
+          unmark(held);
+          const more = paths === undefined || paths.some((path) => !held.tuning.protected?.includes(path));
+          if (more && open.get(id) === held) narrow(id, held);
+        }));
+      }
     },
   };
   /** What only got ready before its CLI was updated in place still is the old version, and has no work to lose. */

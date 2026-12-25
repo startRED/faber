@@ -5,13 +5,14 @@ import { test } from 'node:test';
 import { temporaryFolder } from '../temp.ts';
 import { type EngineEvent, type IdleThreadRelease, type ServerKey, sessionFrom, type SessionOpen } from '../../../src/contract/driver.ts';
 import type { EngineNews } from '../../../src/contract/news.ts';
-import type { ModuleFactory } from '../../../src/contract/ports.ts';
+import type { ModuleFactory, Services } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import { heldBy } from '../../../src/engine/auto/held.ts';
-import type { WithAdvertised, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from '../../../src/engine/sessions.ts';
+import type { WithAdvertised, WithCommands, WithFirst, WithGoal, WithReplaced, WithReset, WithTakenBack } from '../../../src/engine/sessions.ts';
 import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
+import { Fail } from '../../../src/shared/failure.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
 
 test('forgetting a session drops its saved and its unproven id, and leaves the other vendors theirs', () => {
@@ -65,6 +66,7 @@ const withSession = async (ceiled = false, turns: object = {}, vendor: 'claude' 
       turns: port({ busy: () => false, current: () => undefined, heard: () => {}, ...turns }),
       checks: port({ running: () => false }),
       helpers: port({ running: () => [] }),
+      projects: port({ paused: () => false, asksToPublish: () => false, neverTouch: async () => [] }),
       waits: port({ waitingCommand: () => null, ceiled: () => ceiled }),
       changes: port({ writers: () => {}, blocked: () => false }),
     },
@@ -248,6 +250,35 @@ test("the process its peers share does not keep an idle Codex thread, a writer o
   at.say({ type: 'writers', active: ['process-tree'], unknown: true });
   at.pass(120_000);
   assert.equal(at.releases.length, 2);
+});
+
+const takenBack = (at: { services: Services }) => at.services.sessions as unknown as WithTakenBack;
+/** A conversation of a project whose session has these paths nobody may touch; `now` is what the person says. */
+const guarded = async () => {
+  const at = await withSession(false, { current: () => undefined });
+  const project = { paths: ['F:/one'] };
+  Object.assign(at.record, { projectId: 'p' });
+  Object.assign(at.services.projects, { neverTouch: async () => project.paths });
+  Object.assign(at.services.tools, { tuning: async () => ({ protected: project.paths }) });
+  await at.start();
+  return { at, project, has: () => (at.services.sessions.live('x') as unknown as { tuning: { protected: string[] } }).tuning.protected };
+};
+test('nothing begins by itself while a path is being added, and a session that opened meanwhile is looked at too', async () => {
+  const { at, project } = await guarded();
+  const live = () => at.services.sessions.live('x') as unknown as { looks?: number; narrowed?: boolean };
+  const saved = Promise.withResolvers<string>();
+  const taking = takenBack(at).neverTouch('p', () => saved.promise);
+  assert.equal(live().looks, 1);
+  at.services.sessions.retire('x', true);
+  await at.start();
+  assert.equal(live().narrowed, undefined);
+  project.paths = ['F:/one', 'F:/two'];
+  saved.resolve('kept');
+  assert.equal(await taking, 'kept');
+  assert.equal(live(), undefined, 'nothing runs in it, so it goes at once');
+
+  const failed = takenBack(at).neverTouch('p', () => Promise.reject(new Fail('error.memory.write')));
+  await assert.rejects(failed, { key: 'error.memory.write' });
 });
 
 test('only three idle processes stay warm; the threads of Codex, which share theirs, are not counted', async () => {
