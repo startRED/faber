@@ -318,7 +318,7 @@ test('another folder under the same name is never touched', async () => {
   assert.equal(s.saved.messages.length, 1);
 });
 
-test('a link, a hard link, a locked file and a folder in the file\'s place are left as they are', async () => {
+test('a link, a hard link and a locked file are left as they are', async () => {
   const s = await Desk.start();
   const names = ['link/file', 'hard', 'locked', 'folder', 'plain'];
   for (const name of names) s.write(name, 'before');
@@ -337,11 +337,11 @@ test('a link, a hard link, a locked file and a folder in the file\'s place are l
   const root = await openRoot(s.folder);
   const lock = await root.openFile('locked');
   const preview = await s.history.previewRestore(s.request('m1', 'files'));
-  assert.deepEqual(preview.files.filter((file) => file.unavailable).map((file) => file.path), ['folder', 'hard', 'link/file']);
+  assert.deepEqual(preview.files.filter((file) => file.unavailable).map((file) => file.path), ['hard', 'link/file']);
   const result = await s.restore('m1', 'files', 3, names);
   lock.close();
   root.close();
-  assert.deepEqual([result.restored, result.failed, result.partial, result.recovery], [['plain'], ['folder', 'hard', 'link/file', 'locked'], true, false]);
+  assert.deepEqual([result.restored, result.failed, result.partial, result.recovery], [['folder', 'plain'], ['hard', 'link/file', 'locked'], true, false]);
   assert.equal(readFileSync(join(outside, 'file'), 'utf8'), 'after');
   assert.deepEqual([s.read('second-name'), s.read('locked'), s.read('plain')], ['after', 'after', 'before']);
   assert.deepEqual(readdirSync(s.folder).filter((name) => name.startsWith('.faber-rewind-')), []);
@@ -640,4 +640,21 @@ test('a file the turn moved goes back whole when nothing is in its way', async (
   await s.seal(2);
   const { restored, partial } = await s.restore('m1', 'files', 3);
   assert.deepEqual([restored, partial, s.has('new/a'), s.read('old/a')], [['new/a', 'old/a'], false, false, 'text']);
+});
+
+test('a file whose place an empty folder took comes back when chosen, and the folder stays when not', async () => {
+  const s = await changed();
+  rmSync(s.path('file'));
+  mkdirSync(s.path('file/inner'), { recursive: true });
+  assert.deepEqual((await s.history.previewRestore(s.request('m1', 'files'))).files, [{ path: 'file', action: 'recreate', conflict: true, unavailable: false }]);
+  assert.deepEqual((await s.restore('m1', 'files', 3)).kept, ['file']);
+  assert.ok(s.has('file/inner'));
+  assert.deepEqual([(await s.restore('m1', 'files', 4, ['file'])).restored, s.read('file')], [['file'], 'before']);
+  // The same of what is undone.
+  const again = await changed();
+  const { id } = await again.restore('m1', 'files', 3);
+  await again.history.acknowledge(id);
+  rmSync(again.path('file'));
+  mkdirSync(again.path('file'));
+  assert.deepEqual([(await again.redo(id, 4, ['file'])).restored, again.read('file')], [['file'], 'after']);
 });

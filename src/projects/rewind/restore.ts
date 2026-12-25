@@ -213,7 +213,7 @@ export class Restorer extends Store {
       return above === undefined || gone.has(above) ? now : undefined;
     } catch {
       try {
-        return under(path, gone) && onlyHolds(folder, path, gone) ? null : undefined;
+        return onlyHolds(folder, path, gone) ? null : undefined;
       } catch {
         return undefined;
       }
@@ -227,11 +227,11 @@ export class Restorer extends Store {
   #gone(journal: Journal): Set<string> {
     return new Set(journal.operations.filter(({ applied, before, after }) => (journal.redo ? !applied && before === null : applied && after === null)).map(({ path }) => path));
   }
-  /** Where a folder took the place of the file, it goes once what the turns put in it did: also the versions moved aside there. */
-  async #makeRoom(root: ProtectedRoot, journal: Journal, path: string): Promise<void> {
-    if (!onDisk(join(journal.root, path))?.isDirectory() || !under(path, this.#gone(journal))) return;
-    for (const [index, operation] of journal.operations.entries()) if (under(path, [operation.path])) await this.#recoverOperation(root, journal, index);
-    clearFolder(journal.root, path);
+  /** A folder took the place of the file and holds nothing any more, once the versions moved aside in it are saved. */
+  async #emptied(root: ProtectedRoot, journal: Journal, path: string): Promise<boolean> {
+    if (!onDisk(join(journal.root, path))?.isDirectory()) return false;
+    if (under(path, this.#gone(journal))) for (const [index, operation] of journal.operations.entries()) if (under(path, [operation.path])) await this.#recoverOperation(root, journal, index);
+    return onlyHolds(journal.root, path, new Set());
   }
   /** Opens the folder a record was made in, only while it is still that very folder. */
   async #inFolder<T>(record: { readonly root: string; readonly root_identity: Bytes }, work: (root: ProtectedRoot) => Promise<T>): Promise<T> {
@@ -501,9 +501,10 @@ export class Restorer extends Store {
     const name = `.faber-rewind-${journal.id}-${index}`;
     try {
       if (!allowed(journal.root, path)) throw new Fail('error.rewind.path');
-      if (target) await this.#makeRoom(root, journal, path);
-      const now = await this.#toReplace(root, path);
+      const emptied = target !== null && (await this.#emptied(root, journal, path));
+      const now = emptied ? null : await this.#toReplace(root, path);
       if ((change.unknown || this.#differs(now, change.post)) && !chosen.includes(path)) return void result.kept.push(path);
+      if (emptied) clearFolder(journal.root, path);
       const saved = now && (await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity));
       journal.operations.push({
         path, before: saved, after: target, applied: false, after_identity: null,
@@ -597,9 +598,10 @@ export class Restorer extends Store {
     const name = `.faber-rewind-${journal.id}-redo-${index}`;
     try {
       if (!allowed(journal.root, path)) throw new Fail('error.rewind.path');
-      if (before) await this.#makeRoom(root, journal, path);
-      const now = await this.#toReplace(root, path);
+      const emptied = before !== null && (await this.#emptied(root, journal, path));
+      const now = emptied ? null : await this.#toReplace(root, path);
       if (this.#changedSince(operation, now) && !chosen.includes(path)) return void result.kept.push(path);
+      if (emptied) clearFolder(journal.root, path);
       // Also a version nobody expected is saved before it is replaced or removed.
       if (now) journal.retained.push([path, await this.saveBytes(journal.folder, now.bytes, now.protection, now.identity)]);
       await this.#commit(journal);
