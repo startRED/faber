@@ -179,7 +179,7 @@ async function prove() {
   });
 
   // ---- 2.0's own page, through WebView2's debugging port
-  const page = async (script) => {
+  const evaluated = async (script) => {
     const target = await eventually('2.0 did not open its page', async () =>
       (await (await fetch('http://127.0.0.1:9333/json')).json()).find((item) => item.type === 'page' && item.url.startsWith('http://tauri.localhost')));
     const socket = new WebSocket(target.webSocketDebuggerUrl);
@@ -195,6 +195,11 @@ async function prove() {
         socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: script, awaitPromise: true, returnByValue: true } }));
       });
     } finally { socket.close(); }
+  };
+  const page = async (script) => {
+    // The browser lists the address before the page is there, and an empty page keeps nothing.
+    await eventually("2.0's page did not load", () => evaluated(`location.origin === 'http://tauri.localhost' && document.readyState === 'complete'`));
+    return evaluated(script);
   };
   // The runner's account is elevated, where WebView2 ignores the environment variable for this and reads the machine's policy.
   const POLICY = 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
