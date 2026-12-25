@@ -49,9 +49,11 @@ const foldText = (notes: readonly OverNote[]): string => {
 
 interface Around {
   readonly waitsForCommand: (conversation: string) => boolean;
-  readonly roomRefusal: (conversation: string) => string | null;
+  readonly refusal: (conversation: string) => string | null;
+  /** The same, once the folder was looked at. */
+  readonly roomRefusal: (conversation: string) => Promise<string | null>;
 }
-export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, roomRefusal }: Around) => {
+export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, refusal, roomRefusal }: Around) => {
   /** Texts of notes already asked about: an agent that found nothing to merge is not asked again at every end. */
   const asked = new Set<string>();
 
@@ -61,7 +63,7 @@ export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, roo
     if (!c || c.area !== 'project' || c.stopped || c.archivedAt !== undefined || c.keepGoing || c.waitingOn || c.compacting || queueWaits(c.queued)) return false;
     // A model on this PC knows neither the closing block nor how Faber keeps its notes.
     if (last?.status !== 'done' || last.vendor === 'local' || hasOpenPermission(c)) return false;
-    if (s.turns.current(id) || waitsForCommand(id) || roomRefusal(id) !== null) return false;
+    if (s.turns.current(id) || waitsForCommand(id) || refusal(id) !== null) return false;
     const kind = resultKind(c as Conversation);
     return (kind === 'done' || kind === 'unconcluded') && askLeft(c);
   };
@@ -109,11 +111,12 @@ export const conclusionRequests = (s: Services, t: Tools, { waitsForCommand, roo
     const state = await Promise.resolve(decisions.read(project))
       .then((kept) => s.workers.run('foldState', folder, kept, folded.map((m) => m.foldKept ?? [])))
       .catch(() => null);
+    const refused = await roomRefusal(id);
     // A Stop, a new message or another folder takes the place of this question.
     if (t.closing() || s.turns.current(id) || s.conversations.get(id)?.messages.at(-1)?.id !== reply || (await s.conversations.folder(id)) !== folder) return;
     if (s.turns.current(id) || s.conversations.get(id)?.messages.at(-1)?.id !== reply) return;
     if (state) checkFolds(id, folded, state.present);
-    ask(id, state);
+    if (refused === null) ask(id, state);
   };
 
   return {
