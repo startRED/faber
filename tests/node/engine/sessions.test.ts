@@ -160,7 +160,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
       approvals: port({ mode: rules.mode ?? (() => 'ask') }),
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
       tools: port({ tuning: async () => ({ ...rules.tuning }), own: async () => rules.own, standing: async () => ({ own: rules.own, all: `${rules.own} ${rules.switches}` }), delivery }),
-      turns: port({ busy: () => true, current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),
+      turns: port({ busy: () => rules.first !== 'prepare', current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),
       changes: port({ writers: () => {}, blocked: () => rules.blocked ?? false }),
     },
   );

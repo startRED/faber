@@ -387,6 +387,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const project = area === 'project';
     const full = permissions === 'dontAsk';
     const local = pick.vendor === 'local';
+    // Codex keeps the tools of its first turn for the whole thread: it has these in every mode, and each call asks the mode of now.
+    const fullTools = project && (full || pick.vendor === 'codex');
     const helper = project ? 'offers' : 'off';
     const request = record.messages.findLast((m) => m.role === 'user')?.text ?? '';
     const delivery: KitDelivery = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
@@ -413,10 +415,10 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
       ...(research === undefined ? {} : { research }),
-      browse: !local && project && full && !(s.tools as WithWindow).windowless,
+      browse: !local && fullTools && !(s.tools as WithWindow).windowless,
       conversations: !local && project,
       leads: !local && project && record.startedBy === undefined && record.goalFix === undefined,
-      verify: project && full,
+      verify: fullTools,
       progress: !local && project,
       faber: !local,
     };
@@ -601,7 +603,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
     start(conversation, pick, mode, stands = () => true) {
-      const wanted = (): boolean => !closing && stands();
+      // What is only got ready never replaces a process at work. A turn with no session yet (0) waits for this very start.
+      const free = (): boolean => mode !== 'prepare' || !s.turns.busy(conversation) || s.turns.current(conversation)?.sid === 0;
+      const wanted = (): boolean => !closing && stands() && free();
       return starts.run(conversation, async () => {
         if (!wanted()) return null;
         // A start given up while it waits for something that never answers holds back nobody: it opens nothing any more.

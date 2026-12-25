@@ -38,6 +38,13 @@ test('open_log_folder shows the crash file when there is one, and nothing in a t
   assert.deepEqual(callsOf(quiet, 'reveal'), []);
 });
 
+test('what only the window answers says there is none', async (t) => {
+  const world = await opened(t);
+  for (const [command, args] of [['screen_ready', {}], ['visual_open', {}], ['visual_page', { id: 'x', revision: 1, document: '<p>x</p>' }], ['visual_close', { id: 'x' }]] as const) {
+    await assert.rejects(world.ask(command, args), { key: 'error.host.noWindow' }, command);
+  }
+});
+
 test('show_panel opens the panels it knows and no other', async (t) => {
   const world = await opened(t);
   await world.ask('show_panel', { panel: 'voice' });
