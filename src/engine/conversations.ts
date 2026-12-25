@@ -218,19 +218,20 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     for (const { record } of others) await remove(record.id).catch((e: unknown) => s.tell({ type: 'saveFailed', key: e instanceof Fail ? e.key : 'error.chat.deleteFailed' }));
   };
 
-  const unused = ({ record, holds, kept }: Entry, running: ReadonlySet<string>): boolean => {
+  /** `needed`: at work, or the one that started a conversation still in memory, which reports to it. */
+  const unused = ({ record, holds, kept }: Entry, needed: ReadonlySet<string>): boolean => {
     const { id, messages, queued, keepGoing, compacting } = record;
-    if (holds > 0 || id === onScreen || running.has(id) || queued?.length || keepGoing || compacting || record.temporary) return false;
+    if (holds > 0 || id === onScreen || needed.has(id) || queued?.length || keepGoing || compacting || record.temporary) return false;
     const asked = messages.findLast((m) => m.role === 'user' && !m.wake);
     return !kept || !asked || s.clock.now() - asked.at >= RECENT;
   };
   /** A conversation holds every step it ever took, so one nobody uses goes back to its file. */
   const letGo = async (): Promise<void> => {
-    const idle = () => new Set(s.turns.running().items.map((item) => item.conversationId));
-    for (const entry of [...memory.values()].filter((e) => unused(e, idle()))) {
+    const needed = () => new Set([...s.turns.running().items.map((item) => item.conversationId), ...[...memory.values()].flatMap(({ record }) => record.startedBy ?? [])]);
+    for (const entry of [...memory.values()].filter((e) => unused(e, needed()))) {
       const { id } = entry.record;
       if (!(await saves.flush(id).then(() => true, () => false))) continue;
-      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, idle())) forget(id, false);
+      if (memory.get(id) === entry && !saves.pending(id) && unused(entry, needed())) forget(id, false);
     }
   };
   const letGoLater = (): void => {
