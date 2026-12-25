@@ -452,6 +452,16 @@ test('a patch is judged by the places it writes, never by the text it writes the
   }
 });
 
+test('Full access takes a patch of many files, and still finds the sign-in among them', async () => {
+  const d = await desk({ settings: { permissions: 'dontAsk' } });
+  const { id } = await d.working('chat');
+  const many = Array.from({ length: 300 }, (_, i) => ({ path: `src/f${i}.ts`, kind: { type: 'update' }, diff: '+a' }));
+  await d.asks(id, 'many', 'fileChange', { changes: many });
+  await d.asks(id, 'one', 'fileChange', { changes: [...many, { path: '.codex/auth.json', kind: { type: 'add' }, diff: 'x' }] });
+  await until(() => d.answers().length === 2);
+  assert.deepEqual(d.answers(), ['many:yes', 'one:no']);
+});
+
 test('a patch that asks for a folder is the person\'s every time', async () => {
   const d = await desk();
   const { id } = await d.working('chat', { allowAlways: ['fileChange'] });

@@ -5,7 +5,7 @@
 // Every doubt is a no: a reply that ended, a process that was replaced, a card that changed since it was drawn, a second
 // answer while the first one travels.
 import { strictness } from '../core/model.ts';
-import { patchAction } from '../core/patch.ts';
+import { partsOf, patchAction } from '../core/patch.ts';
 import { asText, field, isRecord } from '../lib/json.ts';
 import type { Delivery, Receiver } from '../contract/driver.ts';
 import { FORM_TOOL, TOOL_CALL } from '../contract/driver.ts';
@@ -315,7 +315,11 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     if (!full) return touchesCredentials(action, folder, environment);
     // A command that names its own working folder runs there.
     const own = asText(field(input, 'cwd'));
-    return (await touchesSignIn(action, folder, environment, tool)) || (own !== null && touchesSignIn(action, folder === null ? own : join(folder, own), environment, tool));
+    for (const part of tool === 'fileChange' ? partsOf(action) : [action]) {
+      if (await touchesSignIn(part, folder, environment, tool)) return true;
+      if (own !== null && (await touchesSignIn(part, folder === null ? own : join(folder, own), environment, tool))) return true;
+    }
+    return false;
   };
   const decide = (turn: TurnRef, live: LiveSession, request: Permission, folder: string | null, refused: boolean): void => {
     const { conversation: id } = turn;
