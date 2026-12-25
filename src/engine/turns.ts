@@ -25,7 +25,8 @@ import { titleOf } from './conversations/title.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
 import { around, sentTexts } from './sent.ts';
-import { interrupted } from './agy.ts';
+import { TURN_START_FAILURE } from '../drivers/codex.ts';
+import { interrupted, reasonHeard } from './agy.ts';
 import { SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
@@ -664,10 +665,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     // An update leaves a running process on the old version: the next message starts the updated program.
     if (why === 'reason.fail.cliTooOld') s.sessions.retire(conversation, true);
+    if (!ok && !byPerson && moveBroke(turn, limit)) return;
     if (limit) return limited(turn, event.reason);
     if (ended) s.sessions.retire(conversation, true);
     finish(turn);
   };
+  /** It had moved here from another AI, and its reply is ended as it was there. */
+  const moveBroke = (turn: Turn, limit: boolean): boolean => soft('routing.moveBroke', () => router().moveBroke?.(turn, limit) ?? false, false);
   /** The plan's limit ended it: it moves to another vendor, waits for the reset, or says that it cannot go on. */
   const limited = (turn: Turn, words: string): void => {
     const { conversation, reply } = turn;
@@ -738,7 +742,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       delete m.openingSession;
       delete m.finishedAt;
     });
-    finish(turn);
+    // A start that was refused says nothing about the account, whatever its words are.
+    const limit = !lost && !event.message.startsWith(TURN_START_FAILURE) && planLimit(words);
+    if (!stopped && moveBroke(turn, limit)) return;
+    if (!limit) return finish(turn);
+    // What it was handed and never took in died with its process: it waits in the queue again.
+    if (unsend(conversation, turn)) showQueue(conversation);
+    limited(turn, words);
   };
 
   // ---- What the session says while the turn runs ----
@@ -932,7 +942,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return void change(turn, (m) => delete m.sent);
       case 'reason':
         turn.why = event.key;
-        return;
+        return soft('routing.limited', () => reasonHeard(s, replyOf(turn)?.vendor ?? live?.vendor ?? 'claude', event.key), undefined);
       case 'parked':
         return soft('approvals.parked', () => s.approvals.parked(refOf(turn), event), undefined);
       case 'injected':
