@@ -3,7 +3,7 @@
 //! the mutex alone it goes on starting, so the window is there before the mutex and is gone only after it.
 
 use crate::pipe::with_user_security;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
@@ -21,9 +21,9 @@ use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW,
-    GetWindowLongPtrW, MSG, MSGFLT_ALLOW, PostMessageW, RegisterClassExW, SetWindowLongPtrW, UnregisterClassW, WM_CLOSE, WM_COPYDATA,
-    WM_NULL, WM_SETTEXT, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPED,
+    ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, MSG, MSGFLT_ALLOW,
+    PostMessageW, RegisterClassExW, UnregisterClassW, WM_CLOSE, WM_COPYDATA, WM_NULL, WM_SETTEXT, WNDCLASSEXW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_OVERLAPPED,
 };
 
 /// What a second 2.0 sends: its folder and its arguments, apart by NUL, or by `|` from an older plugin.
@@ -51,23 +51,34 @@ struct Listener {
     last: Cell<Option<Instant>>,
 }
 
+impl Listener {
+    fn hear(&self) {
+        if self.last.get().is_none_or(|at| at.elapsed() >= APART) {
+            self.last.set(Some(Instant::now()));
+            (self.front)();
+        }
+    }
+}
+
+thread_local! {
+    /// The window's own, by its thread. Not kept in the window: any program of the same user can change what a window keeps.
+    static LISTENER: RefCell<Option<Listener>> = const { RefCell::new(None) };
+}
+
 unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_COPYDATA => {
-            // SAFETY: the pointer is null or the listener `serve` keeps alive for as long as the window exists.
-            let listener = unsafe { (GetWindowLongPtrW(window, GWLP_USERDATA) as *const Listener).as_ref() };
             // SAFETY: Windows copies this message's structure and its `cbData` bytes into this process until we answer.
             let sent = unsafe { (lparam as *const COPYDATASTRUCT).as_ref() };
-            if let (Some(listener), Some(sent)) = (listener, sent) {
+            if let Some(sent) = sent {
                 let bytes = if sent.lpData.is_null() || sent.cbData as usize > LAUNCH_MAX {
                     &[]
                 } else {
                     // SAFETY: as above, and the size was checked.
                     unsafe { std::slice::from_raw_parts(sent.lpData.cast::<u8>(), sent.cbData as usize) }
                 };
-                if wants_front(sent.dwData, bytes) && listener.last.get().is_none_or(|at| at.elapsed() >= APART) {
-                    listener.last.set(Some(Instant::now()));
-                    (listener.front)();
+                if wants_front(sent.dwData, bytes) {
+                    LISTENER.with_borrow(|listener| listener.iter().for_each(Listener::hear));
                 }
             }
             1
@@ -87,9 +98,8 @@ fn wide(text: &str) -> Vec<u16> {
 /// Makes the window on this thread, says so through `made` and answers its messages until `stop`.
 fn serve(id: &str, front: Box<dyn Fn()>, stop: &AtomicBool, made: &SyncSender<io::Result<isize>>) {
     let (class, title) = (wide(&format!("{id}-sic")), wide(&format!("{id}-siw")));
-    let listener = Listener { front, last: Cell::new(None) };
-    // SAFETY: the names outlive every call that takes them; the class, its window and `listener` are this thread's own, and the
-    // window is destroyed before `listener` goes.
+    LISTENER.set(Some(Listener { front, last: Cell::new(None) }));
+    // SAFETY: the names outlive every call that takes them; the class and its window are this thread's own.
     unsafe {
         let module = GetModuleHandleW(std::ptr::null());
         let mut shape: WNDCLASSEXW = std::mem::zeroed();
@@ -119,7 +129,6 @@ fn serve(id: &str, front: Box<dyn Fn()>, stop: &AtomicBool, made: &SyncSender<io
         if window.is_null() {
             let _ = made.send(Err(io::Error::last_os_error()));
         } else {
-            SetWindowLongPtrW(window, GWLP_USERDATA, &raw const listener as isize);
             // So a 2.0 without administrator rights is also heard by a Faber that has them.
             ChangeWindowMessageFilterEx(window, WM_COPYDATA, MSGFLT_ALLOW, std::ptr::null_mut());
             if made.send(Ok(window as isize)).is_ok() {
