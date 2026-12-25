@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -107,6 +107,8 @@ test('private files and folders open to the signed-in user alone', { skip: !wind
   mkdirSync(path.join(dir, 'open'));
   // Tightening an existing folder needs full control of it, which a data drive's own list may not give.
   await run('icacls.exe', [path.join(dir, 'open'), '/grant', `${process.env.USERNAME ?? ''}:F`], { windowsHide: true });
+  // What an elevated administrator makes belongs to the Administrators, and a folder of somebody else's is refused.
+  await run('icacls.exe', [path.join(dir, 'open'), '/setowner', process.env.USERNAME ?? ''], { windowsHide: true });
   await privateDir(path.join(dir, 'open'));
   await root.privateWrite('private/file', Buffer.from('p'));
   const user = `${process.env.USERNAME ?? ''}:`.toLowerCase();
@@ -208,7 +210,7 @@ test('a memory folder replaces, publishes, discards and moves through held handl
   const dir = folder(t);
   using data = await openMemoryDirectory(path.join(dir, 'one', 'data'), { create: true });
   using parent = await openMemoryDirectory(dir, { relative: 'one' });
-  assert.equal(await parent.resolvedPath(), path.join(`\\\\?\\${dir}`, 'one'));
+  assert.equal(await parent.resolvedPath(), path.join(`\\\\?\\${realpathSync.native(dir)}`, 'one'));
   const write = async (name: string, text: string): Promise<void> => {
     using file = await data.file(name, true);
     await file.write(0, Buffer.from(text));
