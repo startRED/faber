@@ -2,7 +2,7 @@
 // spoken to in lines, and the comparator's fake CLIs behind it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
@@ -21,12 +21,16 @@ const slowly = (world: string, ms: number): void => {
   writeFileSync(file, CHAT.flatMap((line) => (line.includes('text_delta') ? [line, pause] : [line])).join('\n'));
   use(world, { file, any: true });
 };
+const CODEX = readFileSync(resolve(import.meta.dirname, '../../fixtures/codex/chat.jsonl'), 'utf8').trim().split('\n');
+const useOf = (world: string, vendor: string, how: unknown): void => writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ [vendor]: how }));
 /** The recorded chat, which stops after its first words until `release`. */
-const holding = (world: string): void => {
+const holding = (world: string, vendor = 'claude'): void => {
   const file = join(world, 'fake/holding.jsonl');
-  const at = CHAT.findIndex((line) => line.includes('text_delta')) + 1;
-  writeFileSync(file, [...CHAT.slice(0, at), JSON.stringify({ dir: 'out', msg: { faber_hold: true } }), ...CHAT.slice(at)].join('\n'));
-  use(world, { file, any: true });
+  const [lines, words] = vendor === 'claude' ? [CHAT, 'text_delta'] : [CODEX, 'agentMessage/delta'];
+  const at = lines.findIndex((line) => line.includes(words)) + 1;
+  rmSync(join(world, 'fake/release'), { force: true });
+  writeFileSync(file, [...lines.slice(0, at), JSON.stringify({ dir: 'out', msg: { faber_hold: true } }), ...lines.slice(at)].join('\n'));
+  useOf(world, vendor, { file, any: true });
 };
 const release = (world: string): void => writeFileSync(join(world, 'fake/release'), '');
 const use = (world: string, claude: unknown): void => writeFileSync(join(world, 'fake/use.json'), JSON.stringify({ claude }));
@@ -179,9 +183,11 @@ test('a process started while the person types still hears what was said before'
   assert.deepEqual(await engine.call('warm', request('', id)), { ok: null });
   await send(engine, 'And at sunset?', id);
   await engine.idle();
+  const answer = await lastOf(engine, id);
+  assert.deepEqual([answer.status, answer.error], ['done', undefined], engine.stderr);
+  const told = await engine.when(() => talks(world).flatMap(({ sent }) => sent.map((line) => JSON.stringify(line))).find((line) => line.includes('And at sunset?')), 'the message in the CLI');
+  assert.ok(told.includes(ASKED), 'the history went along');
   assert.equal(talks(world).length, 2, 'the warm process answered: one start for each engine');
-  const told = talks(world).at(-1)?.sent.map((line) => JSON.stringify(line)).join('') ?? '';
-  assert.ok(told.includes(ASKED) && told.includes('And at sunset?'), 'the history went along');
   const added = (await lastOf(engine, id)).sent.find((part: { kind: string }) => part.kind === 'before');
   assert.ok((await engine.call('sent_text', { id, text: added.text })).ok.includes(ASKED), 'and the reply shows that it did');
 
@@ -303,42 +309,145 @@ test('a message sent in a project works in its folder, with its start card', asy
   assert.equal((await inside('gone')).error, 'error.project.missing');
 });
 
-test('a reply stopped in a project is undone, in the project’s folder and in a copy of its own', async (t) => {
-  const world = worldOf('undone');
-  const git = (cwd: string, ...args: string[]): void => void execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' });
-  const projects = [false, true].map((separateCopies) => {
-    const path = join(world, separateCopies ? 'copied' : 'shared');
-    mkdirSync(path);
-    writeFileSync(join(path, 'a.txt'), 'before');
-    git(path, 'init', '-q');
-    git(path, 'add', '.');
-    git(path, 'commit', '-qm', 'first');
-    return { id: separateCopies ? 'copied' : 'shared', name: 'site', path, separateCopies };
-  });
-  writeFileSync(join(world, 'data/projects.json'), JSON.stringify(projects));
-  use(world, 'claude/interrupt.jsonl');
-  const engine = await started(world, t.after.bind(t));
-  for (const { id: projectId, path, separateCopies } of projects) {
-    const { ok: id, error } = await engine.call('send', { req: { ...request('Write a 600-word essay about the history of bread.').req, area: 'project', projectId } });
-    assert.equal(error, undefined);
-    await streaming(engine, id);
-    const folder = talks(world).at(-1)?.cwd as string;
-    assert.equal(folder.toLowerCase() === path.toLowerCase(), !separateCopies);
-    writeFileSync(join(folder, 'a.txt'), 'after');
-    writeFileSync(join(folder, 'new.txt'), 'made by the turn');
-    await engine.call('interrupt', { id });
-    await engine.idle();
-    assert.equal((await lastOf(engine, id)).status, 'stopped');
-    // The point closes once the process that may still write is gone or known to rest.
-    let point: { messageId: string; sealed: boolean } | undefined;
-    for (let left = 200; !point?.sealed; left -= 1) {
-      assert.ok(left > 0, `the point never closed: ${engine.stderr}`);
-      await new Promise((over) => setTimeout(over, 50));
-      [point] = (await engine.call('rewind_points', { id })).ok;
-    }
-    const undone = await engine.call('rewind_restore', { request: { conversationId: id, messageId: point.messageId, mode: 'files', savedVersions: [] } });
-    assert.deepEqual([undone.error, undone.ok?.failed, undone.ok?.partial], [undefined, [], false]);
-    assert.deepEqual([readFileSync(join(folder, 'a.txt'), 'utf8'), existsSync(join(folder, 'new.txt'))], ['before', false]);
-    assert.equal(readFileSync(join(path, 'a.txt'), 'utf8'), 'before');
+const git = (cwd: string, ...args: string[]): void => void execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' });
+/** A repository with one saved file, known to Faber under its name. */
+const repository = (world: string, name: string, separateCopies: boolean) => {
+  const path = join(world, name);
+  mkdirSync(path);
+  writeFileSync(join(path, 'a.txt'), 'before');
+  git(path, 'init', '-q');
+  git(path, 'add', '.');
+  git(path, 'commit', '-qm', 'first');
+  return { id: name, name, path, separateCopies };
+};
+const textOf = (file: string): string | null => (existsSync(file) ? readFileSync(file, 'utf8') : null);
+const read = (folder: string, name = 'a.txt'): string | null => textOf(join(folder, name));
+/** The point of the last message, once nothing that began before it may still write. */
+const closedPoint = async (engine: Engine, id: string): Promise<{ messageId: string }> => {
+  for (let left = 400; ; left -= 1) {
+    const point = (await engine.call('rewind_points', { id })).ok?.at(-1);
+    if (point?.sealed) return point;
+    assert.ok(left > 0, `the point never closed: ${engine.stderr}`);
+    await new Promise((over) => setTimeout(over, 50));
   }
-});
+};
+const restore = async (engine: Engine, id: string, mode: 'files' | 'both'): Promise<void> => {
+  const { messageId } = await closedPoint(engine, id);
+  const { ok, error } = await engine.call('rewind_restore', { request: { conversationId: id, messageId, mode, savedVersions: [] } });
+  assert.deepEqual([error, ok?.failed, ok?.kept, ok?.partial, ok?.recovery], [undefined, [], [], false, false]);
+};
+
+for (const vendor of ['claude', 'codex']) {
+  test(`what a turn changed in a project is shown and undone, whatever ended it (${vendor})`, async (t) => {
+    const world = worldOf(`undone-${vendor}`);
+    // Each AI works in the project's folder and in a copy of its own.
+    const projects = [repository(world, 'shared', false), repository(world, 'copied', true)];
+    writeFileSync(join(world, 'data/projects.json'), JSON.stringify(projects));
+    // Work that was cut would go on by itself 20 seconds after a start.
+    writeFileSync(join(world, 'data/settings.json'), JSON.stringify({ resumeInterrupted: false }));
+    let engine = await started(world, t.after.bind(t), [vendor]);
+    const says = async (projectId: string, conversationId?: string): Promise<string> => {
+      const { ok, error } = await engine.call('send', { req: { ...request(ASKED, conversationId).req, area: 'project', projectId, choice: { vendor } } });
+      assert.equal(error, undefined);
+      await streaming(engine, ok);
+      return ok;
+    };
+    /** Where the AI was told to work: Codex runs every thread's process in one place and names the folder. */
+    const folderOf = (words: string): string => {
+      const call = calls(world).findLast(({ sent }) => sent.some((line) => JSON.stringify(line).includes(words)));
+      const thread = call?.sent.findLast(({ in: { method } }) => method === 'thread/start' || method === 'thread/resume')?.in.params.cwd;
+      return (thread ?? call?.cwd) as string;
+    };
+    /** What the turn writes, from its own folder. */
+    const writes = (): string => {
+      const folder = folderOf('sky blue');
+      writeFileSync(join(folder, 'a.txt'), 'after');
+      writeFileSync(join(folder, 'new.txt'), 'made by the turn');
+      return folder;
+    };
+    for (const { id: projectId, path, separateCopies } of projects) {
+      // It ends well: the answer shows its files, and both the files and the messages go back.
+      holding(world, vendor);
+      const id = await says(projectId);
+      const folder = writes();
+      assert.equal(folder.toLowerCase() === path.toLowerCase(), !separateCopies);
+      release(world);
+      await engine.idle();
+      assert.equal((await lastOf(engine, id)).status, 'done');
+      const { messageId } = await closedPoint(engine, id);
+      const { ok: changes, error: unshown } = await engine.call('answer_changes', { id, messageId, offset: 0 });
+      assert.equal(unshown, undefined);
+      // The rules Faber writes in the project's folder at a first turn count too, as in the reference; a copy gets none.
+      const written = ['a.txt', 'new.txt', ...(separateCopies ? [] : ['.faber/rules.md'])].sort();
+      assert.deepEqual(changes.files.map((file: { path: string }) => file.path).sort(), written);
+      await restore(engine, id, 'both');
+      assert.deepEqual([read(folder), read(folder, 'new.txt'), read(path)], ['before', null, 'before']);
+      assert.deepEqual((await engine.call('open', { id })).ok.messages, []);
+
+      // Only its files go back: the AI is told with the next message, once.
+      holding(world, vendor);
+      await says(projectId, id);
+      writes();
+      release(world);
+      await engine.idle();
+      await restore(engine, id, 'files');
+      assert.equal(read(folder), 'before');
+      const { rewindSummary: undone } = JSON.parse(readFileSync(join(world, 'data/conversations', `${id}.json`), 'utf8'));
+      assert.match(undone, /restored the files/);
+      const told = (): number => calls(world).flatMap((call) => call.sent).filter((line) => JSON.stringify(line).includes(JSON.stringify(undone).slice(1, -1))).length;
+      assert.equal(told(), 0);
+      await says(projectId, id);
+      await engine.idle();
+      assert.equal(told(), 1);
+
+      // While another conversation's program is open in the folder, a changed file has no certain author.
+      writeFileSync(join(world, `fake/die-${vendor}`), '');
+      await closedPoint(engine, id);
+
+      // The person stops it.
+      useOf(world, vendor, `${vendor}/interrupt.jsonl`);
+      const stopped = (await engine.call('send', { req: { ...request('Write a 600-word essay about the history of bread.').req, area: 'project', projectId, choice: { vendor } } })).ok;
+      await streaming(engine, stopped);
+      const itsFolder = folderOf('history of bread');
+      writeFileSync(join(itsFolder, 'a.txt'), 'after');
+      await engine.call('interrupt', { id: stopped });
+      await engine.idle();
+      assert.equal((await lastOf(engine, stopped)).status, 'stopped');
+      await restore(engine, stopped, 'files');
+      assert.equal(read(itsFolder), 'before');
+
+      writeFileSync(join(world, `fake/die-${vendor}`), '');
+      // Its CLI dies.
+      holding(world, vendor);
+      const died = await says(projectId);
+      const broken = writes();
+      writeFileSync(join(world, `fake/die-${vendor}`), '');
+      await engine.idle();
+      assert.equal((await lastOf(engine, died)).status, 'error');
+      await restore(engine, died, 'files');
+      assert.deepEqual([read(broken), read(broken, 'new.txt')], ['before', null]);
+    }
+
+    // Faber is ended by force in the middle: nothing is lost, and the next start can still undo it.
+    holding(world, vendor);
+    const cut = await says('shared');
+    const folder = writes();
+    // The words are saved a moment after they are shown.
+    const file = join(world, 'data/conversations', `${cut}.json`);
+    await engine.when(() => JSON.parse(textOf(file) ?? '{"messages":[{"text":""}]}').messages.at(-1).text !== '', 'the saved words');
+    const over = new Promise((done) => engine.child.once('exit', done));
+    engine.child.kill();
+    await over;
+    release(world);
+    engine = await started(world, t.after.bind(t), [vendor]);
+    const [question, reply] = (await engine.call('open', { id: cut })).ok.messages;
+    assert.deepEqual([reply.status, reply.closed, reply.text === ''], ['stopped', true, false]);
+    assert.equal(read(folder), 'after', 'a start undoes nothing by itself');
+    // The turn has no end to compare with: its files stay until the person picks them, and one it made is not known. The answer says so.
+    const undo = async (savedVersions: string[]) => (await engine.call('rewind_restore', { request: { conversationId: cut, messageId: question.id, mode: 'files', savedVersions } })).ok;
+    const kept = await undo([]);
+    assert.deepEqual([kept.kept.includes('a.txt'), kept.restored, kept.partial, read(folder)], [true, [], true, 'after']);
+    const picked = await undo(['a.txt']);
+    assert.deepEqual([picked.restored, picked.partial, read(folder), read(folder, 'new.txt')], [['a.txt'], true, 'before', 'made by the turn']);
+  });
+}

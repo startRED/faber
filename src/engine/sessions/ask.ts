@@ -5,6 +5,7 @@ import type { Services, SideQuestion } from '../../contract/ports.ts';
 import { freshPrice } from '../../core/usage.ts';
 import { unlessMissing } from '../not_ported.ts';
 import { byteLength } from '../../lib/text.ts';
+import type { WorkerMemory } from '../worker_memory.ts';
 
 const NO_TOOLS: ToolDelivery = {
   manifestStacks: [], catalogReady: true, servers: [], disabledServers: [], own: { servers: [], folder: '' }, guide: { kind: 'off' }, agentOverrides: [], ownConfig: true, release: () => {},
@@ -23,7 +24,7 @@ export interface Asker {
   /** Ends what is being asked: each answers null. */
   close(): void;
 }
-export const asker = (s: Services, ready: (vendor: SideQuestion['vendor']) => Promise<void>): Asker => {
+export const asker = (s: Services, ready: (vendor: SideQuestion['vendor']) => Promise<void>, owns: WorkerMemory['owns']): Asker => {
   const under = new Set<() => void>();
   const talk = (question: SideQuestion): Promise<string | null> => {
     const { vendor, model, part, conversation } = question;
@@ -34,6 +35,7 @@ export const asker = (s: Services, ready: (vendor: SideQuestion['vendor']) => Pr
     let words = '';
     let counted = false;
     let session: Session | undefined;
+    let disown = (): void => {};
     const count = (event: EngineEvent | undefined): void => {
       const { cost, incomplete } = event ? freshPrice(event, model) : { cost: null, incomplete: true };
       if (!counted) s.routing.spent({ part, vendor, model, startedAt, ...(cost === null ? {} : { costUsd: cost }), incomplete });
@@ -49,6 +51,7 @@ export const asker = (s: Services, ready: (vendor: SideQuestion['vendor']) => Pr
       question.stop?.removeEventListener('abort', stop);
       resolve(answer);
       session?.close();
+      disown();
     };
     /** Its call is counted at once; a price that still comes is added to the conversation. */
     const stop = (): void => {
@@ -91,6 +94,7 @@ export const asker = (s: Services, ready: (vendor: SideQuestion['vendor']) => Pr
         }
       },
     });
+    disown = owns(session);
     session.send({ text: question.text, ...(question.images && { images: question.images }) });
     return promise;
   };

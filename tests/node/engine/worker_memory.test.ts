@@ -147,3 +147,32 @@ test('a reply is unattended when Faber or an agent began it, never when the pers
   assert.ok(!unattended({ messages: later('wake.approvedPlan'), startedBy: 'parent' }, 'later'), 'an approval is the person\'s own');
   assert.ok(!unattended({ messages: later('wake.asked') }, 'missing'));
 });
+
+test('a session counts from the moment its process runs until the process is gone, also after it was let go', async () => {
+  const clock = testClock();
+  const news = eventBus<EngineNews>((_name, e) => assert.fail(String(e)));
+  const read: number[] = [];
+  const native = {
+    residentBytes: async (all: readonly { pid: number }[]) => (read.push(...all.map(({ pid }) => pid)), all.map(() => 1)),
+    processes: async () => [],
+  };
+  const memory = workerMemory({ clock, news, native: native as never }, { measured: true });
+  const look = async (): Promise<number[]> => {
+    const stop = new AbortController();
+    memory.room('one', 'owner', stop.signal).catch(() => {});
+    await settled();
+    stop.abort();
+    return read.splice(0);
+  };
+  const root = { pid: 7, created: 1n };
+  let members = [root];
+  const session: { tree?: unknown } = {};
+  const disown = memory.owns(session as never);
+  assert.deepEqual(await look(), [], 'its CLI does not run yet');
+  session.tree = { root, retired: false, members: () => members, activeCount: () => members.length };
+  assert.deepEqual(await look(), [7]);
+  disown();
+  assert.deepEqual(await look(), [7], 'it still ends');
+  members = [];
+  assert.deepEqual([await look(), await look()], [[], []]);
+});

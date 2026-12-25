@@ -1,7 +1,7 @@
 // Auto: the table's pick for a request, on the quota of this moment, and what stands when nobody judged it.
 import type { Services } from '../contract/ports.ts';
 import type { Permissions } from '../contract/driver.ts';
-import { familyOf, profileM, stepOk } from '../core/budget.ts';
+import { familyOf, profileM, type Snap, stepOk } from '../core/budget.ts';
 import { supportsAntigravity } from '../core/model.ts';
 import { type Asked, candidates, choosePacedScoped, type Factor, lifted, lighterRead, limitNote, NEUTRAL, pick as pickOf, type Profile, readCost, type Reading, readingOf, type Routed, usual, weakerThan } from '../core/route.ts';
 import { pickModel } from '../core/router.ts';
@@ -35,6 +35,8 @@ export interface Auto {
   /** The rows that may run now. */
   profiles(only: Vendor | undefined, guarded: boolean): readonly Profile[];
   table(verdict: Asked, ask: TableAsk): Routed | null;
+  /** What a row costs the quota of this moment, as the table prices it; for who chooses among rows of its own. */
+  factor(profile: Profile): Factor;
   /** A pick for the choice, before anyone judged the request. Throws the key of why nobody answers. */
   fallback(choice: Choice, area: Area, project?: string): Pick;
   /** The same before the table was asked: the everyday default, for `unjudged`. */
@@ -65,18 +67,29 @@ export const autoOf = (s: Services, accounts: Accounts): Auto => {
   const profiles: Auto['profiles'] = (only, without) =>
     candidates(among(only, without), codexIds()).filter((p) => accounts.gate(p.vendor, familyOf(p.model), ALONE) === null);
 
+  /** Many rows of one account are priced on one look at it. */
+  const pricing = (offset: number, now: number): ((p: Profile) => Factor) => {
+    const known = new Map<Vendor, { readonly snap: Snap; readonly shape: ReturnType<typeof shape>; readonly weights: Readonly<Record<string, number>> }>();
+    return (p) => {
+      let its = known.get(p.vendor);
+      if (!its) {
+        const account = accounts.account(p.vendor);
+        its = { snap: accounts.snap(p.vendor), shape: shape(account), weights: account.saved.weights.w };
+        known.set(p.vendor, its);
+      }
+      return { m: profileM(its.snap, familyOf(p.model), its.shape, offset, now), w: its.weights[p.model] ?? 1, stepOk: stepOk(its.snap, now), read: 0 };
+    };
+  };
+
   const table: Auto['table'] = (verdict, { only, project, reading = NOTHING_READ, learned = false, guarded: without = false }) => {
     const [now, offset] = [accounts.now(), accounts.offset()];
     const asked = candidates(among(only, without), codexIds()).map((p) => ({ p, why: accounts.gate(p.vendor, familyOf(p.model), ALONE) }));
     const usable = asked.filter(({ why }) => why === null).map(({ p }) => p);
     // What only the quota keeps out: an account whose billing nobody confirmed is no quota brake.
     const account = asked.filter(({ why }) => why !== 'billing').map(({ p }) => p);
-    const known = new Map([...new Set(usable.map((p) => p.vendor))].map((v) => [v, { snap: accounts.snap(v), shape: shape(accounts.account(v)), weights: accounts.account(v).saved.weights.w }]));
-    const factor = (p: Profile): Factor => {
-      const its = known.get(p.vendor);
-      if (!its) return NEUTRAL;
-      return { m: profileM(its.snap, familyOf(p.model), its.shape, offset, now), w: its.weights[p.model] ?? 1, stepOk: stepOk(its.snap, now), read: readCost(p, reading) };
-    };
+    const priced = pricing(offset, now);
+    const open = new Set(usable.map((p) => p.vendor));
+    const factor = (p: Profile): Factor => (open.has(p.vendor) ? { ...priced(p), read: readCost(p, reading) } : NEUTRAL);
     const { kind, difficulty, check, scope, confidence } = verdict;
     const chosen = choosePacedScoped(kind, difficulty, check, scope, confidence, project, usable, factor);
     if (!chosen) return null;
@@ -118,6 +131,7 @@ export const autoOf = (s: Services, accounts: Accounts): Auto => {
 
   return {
     vendors, codexIds, recommended, antigravityReady, guarded, profiles, table, plain, unjudged,
+    factor: (profile) => pricing(accounts.offset(), accounts.now())(profile),
     fallback: (choice, area, project) => unjudged(area, plain(choice, area, project), { text: '', attached: 0, guarded: without(area, project) }),
     offAntigravity(level, pick) {
       if (pick.vendor !== 'gemini' || antigravityReady(level)) return pick;

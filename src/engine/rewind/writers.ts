@@ -119,23 +119,33 @@ export const writersOf = (s: Services, capturing: (conversation: string) => bool
     const own = [place(id) ?? null, ...ownSessions(id).map((session) => session.folder)].filter((path) => path !== null);
     return own.length === 0 ? undefined : own.some((path) => overlap(path, folder));
   };
+  /** The project's checks go by folder, whoever started them: one that was stopped may still be ending, and one whose end nobody
+   * could confirm counts for ever. */
+  const checking = (folder: string): { readonly unknown: boolean } | null => {
+    const verifier = unlessMissing(() => s.checks.verifier, null);
+    return verifier?.activeIn(folder) ? { unknown: verifier.unknownIn(folder) } : null;
+  };
   /** What runs over any part of the folder. Only inside `located`. `but`: the conversation whose turn is about to begin. */
-  const running = (folder: string, but?: string): RewindRunning[] =>
-    owners().flatMap((id) => {
+  const running = (folder: string, but?: string): RewindRunning[] => {
+    const checks = checking(folder);
+    const found = owners().flatMap((id) => {
       const now = activity(id, id === but);
-      if (!writes(now)) return [];
       const here = inside(id, folder);
-      return here === false ? [] : [{ conversationId: id, writers: [...now.writers], unknown: now.unknown || here === undefined }];
+      const checked = checks !== null && here === true;
+      if (here === false || !(writes(now) || checked)) return [];
+      return [{ conversationId: id, writers: checked ? [...new Set([...now.writers, 'checks'])] : [...now.writers], unknown: now.unknown || here === undefined || (checked && checks.unknown) }];
     });
+    return checks && found.length === 0 ? [{ conversationId: '', writers: ['checks'], unknown: checks.unknown }] : found;
+  };
   /** Changes whenever anything began or ended over the folder. */
   const revision = (folder: string): string => {
     const here = owners().filter((id) => inside(id, folder) !== false).sort();
     here.forEach(observe);
-    return here.map((id) => `${id}:${revisions.get(id) ?? 0}`).join(' ');
+    return [checking(folder) ? 'checks' : '', ...here.map((id) => `${id}:${revisions.get(id) ?? 0}`)].join(' ');
   };
 
   return {
-    place, locate, located, running, revision, observe, bump, deleted,
+    place, locate, located, running, checking, revision, observe, bump, deleted,
     active: (id: string): boolean => writes(activity(id)),
     writing: (id: string): boolean => ownSessions(id).some((session) => session.active.length > 0 || session.unknown || (s.sessions.live(id)?.sid === session.sid && s.sessions.live(id)?.model === undefined && !session.ended)),
     started: (conversation: string, sid: number): void => {

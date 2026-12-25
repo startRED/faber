@@ -5,6 +5,7 @@ import test from 'node:test';
 import { Fail } from '../../../src/shared/failure.ts';
 import { newLedger, of, newBooks } from '../../../src/store/ledger.ts';
 import { load, startUnbounded } from '../../../src/store/project_budget.ts';
+import { PROFILES, type Profile } from '../../../src/core/route.ts';
 import { DAY, NOW, routingDesk, settle } from './support/routing_desk.ts';
 
 const AUTO = { vendor: 'auto' } as const;
@@ -41,6 +42,20 @@ test('Auto starts on the usual row of the area, on an account it may spend on', 
   d.subscribe('claude');
   d.port.quota('codex', { window: 'seven_day', used: 0.995, resetsAt: NOW + DAY });
   assert.equal(d.port.fallback(AUTO, 'project', 'p').vendor, 'claude', 'Codex has no room left');
+});
+
+test('a row of the table is priced on what its account and its model cost now', async () => {
+  const ledger = newLedger();
+  const row = PROFILES.find((p) => p.vendor === 'codex') as Profile;
+  of(newBooks(ledger), 'codex').saved.weights.w[row.model] = 1.5;
+  const d = await routingDesk({ ledger });
+  d.subscribe('codex', 0);
+  const early = d.port.factor(row);
+  assert.deepEqual([early.w, early.stepOk, early.read], [1.5, true, 0]);
+  d.port.quota('codex', { window: 'seven_day', used: 0.96, resetsAt: NOW + 3 * DAY });
+  const late = d.port.factor(row);
+  assert.ok(late.m > early.m, 'a week nearly spent costs more');
+  assert.equal(late.stepOk, false);
 });
 
 test('Antigravity stays out of Auto where publishing waits for the person', async () => {
