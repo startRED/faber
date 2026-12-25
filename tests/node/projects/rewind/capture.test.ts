@@ -328,3 +328,25 @@ test('the turn of the AI\'s own session goes on the point only for the session t
   const natives = readdirSync(join(s.store, 'points')).map((name) => json(join(s.store, 'points', name))).sort((a, b) => a.sequence - b.sequence).map((point) => point.saved.native);
   assert.deepEqual(natives, [{ thread: 'thread', before_turn: 'native-turn' }, undefined]);
 });
+
+test('a link to a folder above it, where git goes round for ever, does not keep a message from being saved', async () => {
+  const s = await Desk.start();
+  s.write('src/[a] b/one', 'before');
+  symlinkSync(s.folder, s.path('src/[a] b/up'), 'junction');
+  s.git.names = ['src/[a] b/one'];
+  s.git.prefix = 'apps/mine/\n';
+  s.git.lostWithout = '--exclude=/apps/mine/src/\\[a] b/up/';
+  assert.deepEqual((await s.capture('m1', 1)).coverage, { saved: 1, skipped: 0, unavailable: false, incomplete: false });
+  s.write('src/[a] b/one', 'after');
+  // From now on git is asked without the link at once, for as long as it is one.
+  const from = performance.now();
+  await s.seal(2);
+  assert.ok(performance.now() - from < 1_900);
+  assert.equal((await s.restore('m1', 'both', 3)).restored.length, 1);
+  assert.equal(s.read('src/[a] b/one'), 'before');
+  rmSync(s.path('src/[a] b/up'));
+  s.write('src/[a] b/up/two', 'a file of the project');
+  s.git.lostWithout = '';
+  await s.capture('m2', 4);
+  assert.deepEqual(s.git.leftOut, []);
+});

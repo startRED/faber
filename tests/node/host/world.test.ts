@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import fs, { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { Vendor } from '../../../src/shared/model.ts';
+import { temporaryFolder } from '../temp.ts';
+
+const windows = process.platform === 'win32';
+const named = (name: string): string => (windows ? `${name}.exe` : name);
+
+test('a check looks for the CLIs without asking the disk on the main loop, and only a test run finds one in the data folder', async (t) => {
+  const [home, onPath, data] = [temporaryFolder('home'), temporaryFolder('path'), temporaryFolder('data')];
+  for (const name of Object.keys(process.env)) if (name.startsWith('FABER_')) delete process.env[name];
+  Object.assign(process.env, { PATH: onPath, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, FABER_DATA_DIR: data });
+  const asked = t.mock.method(fs, 'statSync');
+  syncBuiltinESMExports();
+  t.after(() => (asked.mock.restore(), syncBuiltinESMExports()));
+  const { launcher } = await import('../../../src/host/world.ts');
+  const changes: (readonly Vendor[])[] = [];
+  const app = await launcher({ standIns: false, changed: (vendors) => void changes.push(vendors) });
+  const run = await launcher({ standIns: true, changed: () => {} });
+  assert.equal(app.cli('codex'), undefined);
+  writeFileSync(join(onPath, named('codex')), '');
+  mkdirSync(join(data, 'bin'));
+  for (const name of ['codex', 'claude']) writeFileSync(join(data, 'bin', named(name)), '');
+  await Promise.all([app.refresh(), app.refresh(), run.refresh()]);
+  assert.deepEqual([app.cli('codex')?.command, app.cli('claude')], [join(onPath, named('codex')), undefined]);
+  assert.deepEqual([run.cli('codex')?.command, run.cli('local')?.command], [join(data, 'bin', named('codex')), join(data, 'bin', named('claude'))]);
+  rmSync(join(onPath, named('codex')));
+  await app.refresh();
+  assert.deepEqual([app.cli('codex'), changes, asked.mock.callCount()], [undefined, [['codex'], ['codex']], 0]);
+});

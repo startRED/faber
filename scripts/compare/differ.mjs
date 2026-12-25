@@ -1,5 +1,6 @@
 // The differences between two transcripts, each with the place it is at, and the ones explained.json accepts.
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 
 /** The first place two texts part, with a little of both. */
 function parted(a, b) {
@@ -13,8 +14,17 @@ function parted(a, b) {
 const GUIDES = /^\/files\/data\/(guide(-plugin)?|conversations|faber-trust)\//;
 const plain = (text) => text.replaceAll('\r\n', '\n');
 
+/**
+ * Rust reads a number of 16 or 17 digits without its last bits (serde_json without `float_roundtrip`), so a cost the CLI
+ * reports ends in another digit there. The first 14 digits have to be the same.
+ */
+const near = (a, b) => Math.abs(a - b) <= Math.abs(a) * 1e-14;
+const shortened = (text) => text.replace(/(?<![\w.])\d+\.\d{14,}(?:e-?\d+)?(?![\w.])/g, (digits) => String(Number(Number(digits).toPrecision(14))));
+
 export function differences(a, b, where = '', out = []) {
-  if (out.length > 400 || Object.is(a, b)) return out;
+  if (out.length > 400 || Object.is(a, b) || (typeof a === 'number' && typeof b === 'number' && near(a, b))) return out;
+  if (typeof a === 'string' && typeof b === 'string' && a !== b) [a, b] = [shortened(a), shortened(b)];
+  if (a === b) return out;
   if (typeof a === 'string' && typeof b === 'string' && GUIDES.test(where) && plain(a) === plain(b)) return out;
   if (typeof a === 'string' && typeof b === 'string') {
     const [left, right] = parted(a, b);
@@ -57,6 +67,8 @@ function openText(a, b) {
       text = own < 0 ? text.slice(0, mine).replace(/,$/, '') + text.slice(end) : text.slice(0, mine) + a.slice(own, valueEnd(a, own + field.length)) + text.slice(end);
     }
   }
+  // Whether something else wrote while the files were read: for Rust its own AI did, by that console.
+  if (a.startsWith('{"info":') && text.startsWith('{"info":') && a.endsWith(',"unknown_author":true}')) text = text.replace(/,"unknown_author":false\}$/, ',"unknown_author":true}');
   return text;
 }
 const only = (one, wanted) => Object.entries(wanted).every(([name, value]) => one[name] === value);
@@ -79,6 +91,19 @@ function waitingAsRust(a, b) {
   const { running, files, conflicts, replacements, recreations, removals } = a;
   return { ...b, running, files, conflicts, replacements, recreations, removals };
 }
+/** What the fake CLI notes of a stop that found it idle, between two turns. */
+const IDLE = 'sent control_request interrupt, recorded (no input expected)';
+/**
+ * A stop while the AI only waits: Rust takes its console for work under way and sends it an interrupt. Null when that is not the
+ * one thing more that Rust sent.
+ */
+function idleAsRust(a, b) {
+  const own = b.mismatches ?? [];
+  if (!Array.isArray(a.sent) || !Array.isArray(b.sent) || a.sent.length !== b.sent.length + 1 || a.mismatches?.length !== own.length + 1) return null;
+  const at = a.sent.findIndex((one, i) => one.request?.subtype === 'interrupt' && isDeepStrictEqual(a.sent.toSpliced(i, 1), b.sent));
+  const noted = a.mismatches.indexOf(IDLE);
+  return at < 0 || noted < 0 || !isDeepStrictEqual(a.mismatches.toSpliced(noted, 1), own) ? null : { ...b, sent: a.sent, mismatches: a.mismatches };
+}
 /**
  * `b` with the saved points open that `a`, Rust's, left open. Rust counts the console Windows gives every AI process
  * (`conhost.exe`) as a program that may still write, so while an AI only waits for its next message no point closes there. Here
@@ -89,6 +114,7 @@ export function openAsRust(a, b) {
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return b;
   const waiting = waitingAsRust(a, b);
   if (waiting) return waiting;
+  b = idleAsRust(a, b) ?? b;
   if (Array.isArray(b)) return b.map((one, i) => openAsRust(a[i], one));
   const out = Object.fromEntries(Object.entries(b).map(([name, one]) => [name, openAsRust(a[name], one)]));
   return a.sealed === false && b.sealed === true && a.cursor && b.cursor ? { ...out, sealed: false, cursor: a.cursor } : out;

@@ -15,6 +15,7 @@ import { portHolders } from './local/port.ts';
 import { localServer, sameRun, type ServerParts, serverParts } from './local/server.ts';
 import { localTrial } from './local/trial.ts';
 import { localUse } from './local/usage.ts';
+import { testSource } from './tools/test_source.ts';
 
 /** contract-request: these belong on `Local`. */
 export interface LocalPlus extends Local {
@@ -30,7 +31,7 @@ export interface LocalParts extends FetchParts, ServerParts {}
 const ownParts = (s: Services): LocalParts => {
   let read: ReturnType<LocalParts['pc']> | undefined;
   // The loopback server that stands for every source in the tests of the whole app.
-  const source = process.env['FABER_SETUP_SOURCE'];
+  const source = testSource(s);
   return {
     ...serverParts,
     holders: portHolders(s.programs, s.dataDir),

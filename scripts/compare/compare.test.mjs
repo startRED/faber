@@ -67,6 +67,14 @@ test('a reply sent in other pieces is the same reply, and other words are not', 
   assert.throws(() => say(words('One'), words(' two', 'streaming', 9)), /after the 3 characters/);
 });
 
+test('the last bits of a long number are forgiven, on their own and inside a file, and nothing before them', () => {
+  assert.ok(same({ costUsd: 0.0011591900000000005 }, { costUsd: 0.0011591900000000003 }));
+  assert.ok(same({ file: '{"total":0.0011591900000000005,"n":2}' }, { file: '{"total":0.0011591900000000003,"n":2}' }));
+  assert.ok(!same({ costUsd: 0.0011591905 }, { costUsd: 0.0011591903 }));
+  assert.ok(!same({ file: '{"total":0.0011591900000000005,"n":2}' }, { file: '{"total":0.0011591900000000003,"n":3}' }));
+  assert.ok(!same({ n: 1 }, { n: 2 }));
+});
+
 test('line ends are forgiven in guides and seeded conversations, never in a project', () => {
   const at = (name, text) => ({ files: { [name]: text } });
   const parted = (name, b = 'a\nb') => differences(at(name, 'a\r\nb'), at(name, b)).length;
@@ -91,17 +99,27 @@ test('what each engine writes in its own way is one form, and any other differen
   const row = (title, count) => ({ file: 'c.json', index: { message_count: count, row: { title } } });
   assert.ok(same('data/conversation-list.json', { build: 'a', rows: [row('Bread', 1), row('', 0)] }, { build: 'b', rows: [row('Bread', 1)] }));
   assert.ok(!same('data/conversation-list.json', { build: 'a', rows: [row('Bread', 1)] }, { build: 'a', rows: [] }));
+  assert.ok(same('data/budget.json', { claude: { spent: 0.0011172999999999999 } }, { claude: { spent: 0.0011173 } }));
+  assert.ok(!same('data/budget.json', { claude: { spent: 0.0011173 } }, { claude: { spent: 0.0011174 } }));
   assert.ok(!same('data/settings.json', { userName: 'Ana' }, { userName: 'Bia' }));
 });
 
-test('the settings are what the last event says, and only sizes that depend on the moment are forgiven', () => {
-  const settings = (...names) => alike({ says: { everywhere: names.map((userName) => ({ kind: 'settings', settings: { userName } })) } });
-  assert.equal(differences(settings('Ana', 'Bia'), settings('Bia')).length, 0);
-  assert.equal(differences(settings('Ana', 'Bia'), settings('Bia', 'Ana')).length, 1);
+test('every settings event counts but for the switch the reference turns late, and only sizes that depend on the moment are forgiven', () => {
+  const settings = (...all) => alike({ says: { everywhere: all.map((one) => ({ kind: 'settings', settings: one })) } });
+  const [off, on, next] = [{ previews: false, autostart: false }, { autostart: true, previews: false }, { previews: true, autostart: false }];
+  assert.equal(differences(settings(off, on, next), settings(off, on, off, next)).length, 0);
+  assert.notEqual(differences(settings(off, next), settings(next)).length, 0);
+  assert.notEqual(differences(settings(off, next), settings(next, off)).length, 0);
+  const ran = (vendor, state) => alike({ says: { chat: [{ kind: 'background <id 9>', item: { vendor, state } }, { kind: 'running', item: null }] } });
+  assert.deepEqual(ran('codex', 'done'), alike({ says: { chat: [{ kind: 'running', item: null }] } }), 'whether the list was drawn in time is chance');
+  assert.notDeepEqual(ran('claude', 'done'), ran('claude', 'running'));
   const usage = (conversations, copies = 0) => alike({ steps: [{ command: 'storage_usage', ok: { byKind: { conversations, copies } } }] });
   assert.equal(differences(usage(3395), usage(3677)).length, 0);
   assert.equal(differences(usage(3395), usage(0)).length, 1);
   assert.equal(differences(usage(3395, 1), usage(3395)).length, 1);
+  const typed = (...ok) => alike({ steps: [{ command: 'prompt_history', ok }] });
+  assert.equal(differences(typed('Hi', 'Go'), typed('Go', 'Hi')).length, 0);
+  assert.equal(differences(typed('Hi', 'Go'), typed('Go')).length, 1);
   const report = (system, shell) => alike({ steps: [{ command: 'problem_report', ok: { environment: `Operating system: windows ${system}\nShell: ${shell}`, url: `Operating+system%3A+windows+${system}%0AShell` } }] });
   assert.equal(differences(report(1126200, 'a'), report(1126100, 'a')).length, 0);
   assert.equal(differences(report(1126200, 'a'), report(1126200, 'b')).length, 1);
@@ -143,6 +161,18 @@ test('a saved point that Rust alone left open is accepted, and nothing else abou
   assert.equal(openAsRust(page(open), page(closed)), page(open));
 });
 
+test('a point that Rust alone left open is accepted in the record of its chat too, once both records have one form', () => {
+  const point = (sealed, entry, saved = 6) => ({ id: '<id 4>', coverage: { saved }, sealed, cursor: { entry, turn: null } });
+  const chat = (info, space) => ({ steps: [], says: {}, calls: [], files: { 'data/conversations/<id 1>.json': JSON.stringify({ id: '<id 1>', title: 'One', messages: [{ id: '<id 3>', role: 'user', rewind: info }] }, null, space) } });
+  const found = (rust, ts) => {
+    const [a, own] = [rust, ts].map(alike);
+    return differences(a, openAsRust(a, own)).map(({ where }) => where.replace(/^.*\.json/, ''));
+  };
+  assert.deepEqual(found(chat(point(false, null)), chat(point(true, '<cursor 1>'), 2)), []);
+  assert.deepEqual(found(chat(point(false, null)), chat(point(true, '<cursor 1>', 5), 2)), ['/messages/0/rewind/coverage/saved']);
+  assert.deepEqual(found(chat(point(true, '<cursor 1>')), chat(point(false, null), 2)), ['/messages/0/rewind/sealed', '/messages/0/rewind/cursor/entry']);
+});
+
 test('a preview that Rust alone fills because the AI waits is accepted, and any other is not', () => {
   const file = (path, action, conflict = false) => ({ path, action, conflict, unavailable: false });
   const preview = (files, running = []) => ({
@@ -161,6 +191,24 @@ test('a preview that Rust alone fills because the AI waits is accepted, and any 
   assert.notEqual(found(rust, preview([file('a', 'recreate')])), 0);
   assert.notEqual(found(rust, preview([file('a', 'replace'), file('c', 'replace')])), 0, 'a file Rust did not save');
   assert.notEqual(found(preview([file('a', 'replace', true), file('gone', 'recreate', true)], waits), preview([file('a', 'replace')])), 0, 'a file that has to come back');
+});
+
+test('what Rust takes its console for is accepted: another author, and a stop sent to an AI that only waits', () => {
+  const found = (a, b) => differences(a, openAsRust(a, b)).length;
+  const record = (unknown, id = 1) => `{"info":{"id":"<id ${id}>"},"writers":["turn:<id 5>"],"unknown_author":${unknown}}`;
+  assert.equal(found(record(true), record(false)), 0);
+  assert.notEqual(found(record(false), record(true)), 0, 'never the other way round');
+  assert.notEqual(found(record(true), record(false, 2)), 0);
+  const [words, stop] = [{ type: 'user', text: 'Hi' }, { type: 'control_request', request_id: 'faber-1', request: { subtype: 'interrupt' } }];
+  const idle = 'sent control_request interrupt, recorded (no input expected)';
+  const call = (sent, ...mismatches) => ({ calls: [{ sent, ...(mismatches.length ? { mismatches } : {}) }] });
+  assert.equal(found(call([words, stop], idle), call([words])), 0);
+  assert.equal(found(call([words, stop], 'x', idle), call([words], 'x')), 0);
+  assert.notEqual(found(call([words, stop]), call([words])), 0, 'the AI was at work');
+  assert.notEqual(found(call([words]), call([words, stop], idle)), 0, 'never the other way round');
+  assert.notEqual(found(call([words, stop], idle), call([])), 0, 'something else was not sent');
+  assert.notEqual(found(call([words, stop], idle, 'x'), call([words])), 0);
+  assert.notEqual(found(call([words, { ...stop, request: { subtype: 'set_model' } }], idle), call([words])), 0);
 });
 
 test('the place of the AI in a saved point moves no other id', () => {
@@ -185,4 +233,10 @@ test('an accepted difference covers its place alone', () => {
   const accepted = [{ name: /^chats/, place: /^\/steps\/1\//, used: 0 }];
   assert.deepEqual(unexplained('chats/a', [{ where: '/steps/1/ok' }, { where: '/steps/2/ok' }], accepted), [{ where: '/steps/2/ok' }]);
   assert.equal(unexplained('turns/a', [{ where: '/steps/1/ok' }], accepted).length, 1);
+});
+
+test('a folder number is left out on a disk whose number is short, and a date is not one', () => {
+  const rules = new Normal("F:/w/world", Date.now());
+  assert.equal(rules.text('{"root":"cc43b5e-40000-2908"}'), '{"root":"<folder number>"}');
+  assert.equal(rules.text('{"day":"2026-12-25"}'), '{"day":"2026-12-25"}');
 });
