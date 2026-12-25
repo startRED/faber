@@ -25,7 +25,8 @@ import { titleOf } from './conversations/title.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
 import { around, sentTexts } from './sent.ts';
-import { interrupted } from './agy.ts';
+import { TURN_START_FAILURE } from '../drivers/codex.ts';
+import { interrupted, reasonHeard } from './agy.ts';
 import { SILENT, saidOf } from './silence.ts';
 import { turnWatch } from './stuck_watch.ts';
 import type { RoutingPlus } from './routing.ts';
@@ -49,6 +50,7 @@ import { saveAttachments } from './conversations/attachments.ts';
 import { checkResearch, planResearch } from './research.ts';
 import { contextOf, type WithHooks } from './compact.ts';
 import { computerOf } from './computer.ts';
+import { hasOpenPermission } from './wait/rules.ts';
 import { unattended } from './worker_memory.ts';
 import type { WithAgain, WithCommands, WithFirst, WithGoal, WithReplaced } from './sessions.ts';
 import { researchQuestion } from './turns/research.ts';
@@ -668,10 +670,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     }
     // An update leaves a running process on the old version: the next message starts the updated program.
     if (why === 'reason.fail.cliTooOld') s.sessions.retire(conversation, true);
+    if (!ok && !byPerson && moveBroke(turn, limit)) return;
     if (limit) return limited(turn, event.reason);
     if (ended) s.sessions.retire(conversation, true);
     finish(turn);
   };
+  /** It had moved here from another AI, and its reply is ended as it was there. */
+  const moveBroke = (turn: Turn, limit: boolean): boolean => soft('routing.moveBroke', () => router().moveBroke?.(turn, limit) ?? false, false);
   /** The plan's limit ended it: it moves to another vendor, waits for the reset, or says that it cannot go on. */
   const limited = (turn: Turn, words: string): void => {
     const { conversation, reply } = turn;
@@ -742,7 +747,13 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       delete m.openingSession;
       delete m.finishedAt;
     });
-    finish(turn);
+    // A start that was refused says nothing about the account, whatever its words are.
+    const limit = !lost && !event.message.startsWith(TURN_START_FAILURE) && planLimit(words);
+    if (!stopped && moveBroke(turn, limit)) return;
+    if (!limit) return finish(turn);
+    // What it was handed and never took in died with its process: it waits in the queue again.
+    if (unsend(conversation, turn)) showQueue(conversation);
+    limited(turn, words);
   };
 
   // ---- What the session says while the turn runs ----
@@ -936,7 +947,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
         return void change(turn, (m) => delete m.sent);
       case 'reason':
         turn.why = event.key;
-        return;
+        return soft('routing.limited', () => reasonHeard(s, replyOf(turn)?.vendor ?? live?.vendor ?? 'claude', event.key), undefined);
       case 'parked':
         return soft('approvals.parked', () => s.approvals.parked(refOf(turn), event), undefined);
       case 'injected':
@@ -1577,13 +1588,43 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
       await (cut ? cutIn : sendQueued)(id, turnId);
     },
   };
+  /** Closing Faber cuts what still answers. That is not the person's Stop: the next start offers to go on, and says it was cut. */
+  const cutByClosing = (c: Read): void => {
+    const last = c.messages.at(-1);
+    if (!last) return;
+    // The answer to a request on its reply may still change things: what the wait brings goes after the person's own word.
+    if (hasOpenPermission(c) && c.queued?.some((q) => q.wake?.why === 'wake.wait')) {
+      s.conversations.edit(c.id, 'turns', (r) => {
+        r.queued = (r.queued ?? []).map((q) => (q.wake?.why === 'wake.wait' ? { ...q, wake: { ...q.wake, waitRestart: { needsSend: { after: last.id } } } } : q));
+      });
+    }
+    if (last.status !== 'streaming') return;
+    // contract-request: the leader hears of it at the next start, which `siblings` does.
+    if (!c.stopped && c.startedBy !== undefined && !c.keepGoing) s.conversations.edit(c.id, 'siblings', (r) => void (r.pendingParentReport = true));
+    s.conversations.message(c.id, last.id, (m) => {
+      if (!c.stopped) m.closed = true;
+      m.status = 'stopped';
+      for (const name of ['overloadRetry', 'openingSession', 'waitUntil', 'error', 'recovery', 'permissions'] as const) delete m[name];
+    });
+    screen.show(c.id, last.id, true);
+    s.news.say('work', { conversation: c.id });
+  };
   return {
     port,
     handlers,
     tools: viewTools(s),
     async stop() {
       closing = true;
-      for (const turn of open.values()) turn.steering.length = 0;
+      for (const turn of open.values()) {
+        turn.steering.length = 0;
+        const reply = replyOf(turn);
+        // What it spent is not known any more. Its session may be closed by now: what had one was asked for something.
+        const vendor = turn.sid > 0 ? reply?.vendor : undefined;
+        if (reply && vendor) soft('routing.spent', () => s.routing.spent({ part: 'main', vendor, model: reply.model ?? '', startedAt: reply.at, incomplete: true }), undefined);
+      }
+      open.clear();
+      ending.clear();
+      for (const c of [...s.conversations.loaded()]) soft('the cut of a reply', () => cutByClosing(c), undefined);
       await Promise.all([...recording, ...scratch.values(), pages.settled()]);
     },
   };

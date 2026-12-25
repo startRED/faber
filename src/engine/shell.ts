@@ -97,9 +97,18 @@ async function setChatFolder(s: Services, id: string | null, path: string | null
   return { ...shown, messages: [] };
 }
 
+/** The window answers these itself (src/desktop/main.ts): one that comes here was sent where there is none. */
+const noWindow = (): never => {
+  throw new Fail('error.host.noWindow');
+};
+
 export const shell: LeafFactory<'shell'> = (s) => ({
   handlers: {
     ...mediaOf(s).handlers,
+    screen_ready: noWindow,
+    visual_open: noWindow,
+    visual_page: noWindow,
+    visual_close: noWindow,
     async open_folders({ paths }) {
       const opened: Project[] = [];
       let why: unknown = new Fail('error.environment.folders');

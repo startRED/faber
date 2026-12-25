@@ -116,8 +116,8 @@ test('a start still under way when Faber closes starts no server after it', both
   assert.equal(desk.starts.length, 0);
 }, ['local']));
 
-test('a message whose session went between its start and the sending goes to a new one, once; a second time the reply says so', async (t) => {
-  const d = await openDesk({ folder: temporaryFolder(t) });
+test('a message whose session went between its start and the sending goes to a new one, once; a second time the reply says so', async () => {
+  const d = await openDesk({ folder: temporaryFolder('stopped-start') });
   const start = d.s.sessions.start;
   let lost = 1;
   Object.assign(d.s.sessions, { start: async (...asked: Parameters<typeof start>) => {

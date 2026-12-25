@@ -72,8 +72,8 @@ const waiting = async (d: World): Promise<string> => {
 const left = ({ status, waitUntil, error, recovery, permissions, openingSession }: Readonly<Message>) => ({ status, waitUntil, error, recovery, permissions, openingSession });
 const STOPPED = { status: 'stopped', waitUntil: undefined, error: undefined, recovery: undefined, permissions: undefined, openingSession: undefined };
 
-test('Stop ends a reply that waits for its quota: nothing goes at the reset, and what is typed next goes at once', async (t) => {
-  const d = await world(temporaryFolder(t));
+test('Stop ends a reply that waits for its quota: nothing goes at the reset, and what is typed next goes at once', async () => {
+  const d = await world(temporaryFolder('stop-waiting'));
   const id = await waiting(d);
   const ended: string[] = [];
   d.s.news.on('turnEnded', (e) => void ended.push(`${e.reply}:${e.stopped}`));
@@ -89,8 +89,8 @@ test('Stop ends a reply that waits for its quota: nothing goes at the reset, and
   assert.match(texts(d)[0] ?? '', /something else$/);
 });
 
-test('a second Stop, and one on a reply that ended for its quota, leave no way for it to go on', async (t) => {
-  const d = await world(temporaryFolder(t));
+test('a second Stop, and one on a reply that ended for its quota, leave no way for it to go on', async () => {
+  const d = await world(temporaryFolder('stop-waiting'));
   const id = chat(d);
   out(d, 'claude', NOW + HOUR);
   await send(d, id, 'expensive');
@@ -122,8 +122,8 @@ const stopsTheMove = async (d: World, id: string): Promise<void> => {
   assert.deepEqual(left(d.lastOf(id)), STOPPED);
   assert.equal(texts(d).length, sent);
 };
-test('Stop while the summary for another AI is written: the writer is let go and the other AI gets nothing', async (t) => {
-  const d = await world(temporaryFolder(t));
+test('Stop while the summary for another AI is written: the writer is let go and the other AI gets nothing', async () => {
+  const d = await world(temporaryFolder('stop-waiting'));
   const id = chat(d, before());
   out(d, 'claude', NOW + HOUR);
   await send(d, id, 'expensive');
@@ -131,8 +131,8 @@ test('Stop while the summary for another AI is written: the writer is let go and
   await settled();
   await stopsTheMove(d, id);
 });
-test('the same for a reply that was cut in the middle, whose turn is still open', async (t) => {
-  const d = await world(temporaryFolder(t));
+test('the same for a reply that was cut in the middle, whose turn is still open', async () => {
+  const d = await world(temporaryFolder('stop-waiting'));
   const id = chat(d, before());
   // Paid credits stand behind the plan, so it is cut at once.
   d.routing.signals('claude', { paidFallback: true });
@@ -145,8 +145,8 @@ test('the same for a reply that was cut in the middle, whose turn is still open'
   await stopsTheMove(d, id);
 });
 
-test('Faber closed after that Stop: the reply is stopped on the disk too, and nothing brings it back', async (t) => {
-  const folder = temporaryFolder(t);
+test('Faber closed after that Stop: the reply is stopped on the disk too, and nothing brings it back', async () => {
+  const folder = temporaryFolder('stop-waiting');
   const d = await world(folder);
   const id = await waiting(d);
   await d.call('interrupt', { id });

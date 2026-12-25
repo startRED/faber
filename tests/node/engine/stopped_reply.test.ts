@@ -279,7 +279,7 @@ test('a second message that was in the input of a process that died goes out wit
 }));
 
 for (const waited of ['answers', 'fails'] as const) {
-  test(`closing Faber while an agent starts leaves the reply as it is, so the next start offers to go on: what it waited for ${waited}`, both(async (w, _desk, vendor) => {
+  test(`closing Faber while an agent starts cuts the reply without an error, so the next start offers to go on: what it waited for ${waited}`, both(async (w, _desk, vendor) => {
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     let reached = false;
     w.during.settings = () => ((reached = true), promise);
@@ -290,7 +290,7 @@ for (const waited of ['answers', 'fails'] as const) {
     else reject(new Fail('error.localModel.stopped'));
     await closed;
     await settled();
-    assert.deepEqual([w.last().status, w.last().error, w.agents.length], ['streaming', undefined, 0], vendor);
+    assert.deepEqual([w.last().status, w.last().closed, w.last().error, w.agents.length], ['stopped', true, undefined, 0], vendor);
   }));
 }
 

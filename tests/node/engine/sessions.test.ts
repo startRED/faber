@@ -41,10 +41,12 @@ const withSession = async (ceiled = false) => {
       if (command.kind !== 'contextUsage') done.push(`${command.kind}${of}`);
     });
   }, close: async () => {} };
+  const checks: { tools: Record<string, { version: string }> } = { tools: {} };
+  const toolChecks = { now: () => checks, change: async (change: (now: typeof checks) => typeof checks) => Object.assign(checks, change(checks)) };
   const record = { id: 'x', area: 'chat', title: '', messages: [{ id: 'r', role: 'assistant', text: '', at: 0, status: 'done' }], sessions: {} };
   const port = (made: object) => (() => ({ port: made })) as never;
   const { services, handlers } = buildModules(
-    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] } } } as never,
+    { news: eventBus<EngineNews>(() => {}), clock, newId: () => 'row', log: () => {}, tell: () => {}, launcher: { cli: () => ({ command: 'c', prefix: [] }) }, drivers: { claude: driver }, store: { settings: { now: () => ({}) }, groups: { now: () => [] }, toolChecks } } as never,
     {
       sessions,
       routing: port({ codexModels: () => [] }),
@@ -59,7 +61,7 @@ const withSession = async (ceiled = false) => {
     },
   );
   await services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
-  return { done, pass, say: (event: EngineEvent) => sink(event), sinks, services, handlers };
+  return { done, pass, say: (event: EngineEvent) => sink(event), sinks, checks, services, handlers };
 };
 
 test('an idle process closes after two minutes', async () => {
@@ -135,6 +137,8 @@ test('a process another replaced still stops its command and says its end, and o
   assert.deepEqual([listed(at), at.services.sessions.background('x')], [[], null]);
   at.sinks[0]?.(STARTED);
   assert.deepEqual(listed(at), [], 'a process that is gone starts nothing');
+  at.sinks[0]?.({ type: 'startReport', seen: { vendor: 'claude', version: '2.1.400' } });
+  assert.equal(at.checks.tools.claude?.version, '2.1.400', 'what a CLI said it loaded is about the CLI, whichever process said it');
   assert.ok(at.services.sessions.live('x'));
 });
 
@@ -208,7 +212,7 @@ const starting = async (vendor: string, rules: { mode?: () => string; paused?: b
       approvals: port({ mode: rules.mode ?? (() => 'ask') }),
       projects: port({ paused: () => rules.paused ?? false, asksToPublish: () => rules.toPublish ?? false }),
       tools: port({ tuning: async () => ({ ...rules.tuning }), own: async () => rules.own, standing: async () => ({ own: rules.own, all: `${rules.own} ${rules.switches}` }), delivery }),
-      turns: port({ busy: () => true, current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),
+      turns: port({ busy: () => rules.first !== 'prepare', current: () => undefined, heard: () => {}, compacting: { betweenSteps: () => false } }),
       changes: port({ writers: () => {}, blocked: () => rules.blocked ?? false }),
     },
   );
