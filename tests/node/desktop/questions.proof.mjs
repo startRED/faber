@@ -1,6 +1,7 @@
 // What Faber asks for a page of its browser, in the real Electron with the real views, off-screen, on pages this script serves:
 // the messages of a page, a certificate, a sign-in and the rest of `src/desktop/pane`. No certificate of this Windows is read:
 // the list is this script's own. Run by hand: `node tests/node/desktop/questions.proof.mjs`.
+// `--first` ends after the first question of a fresh start and says how long its card took.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -17,7 +18,7 @@ if (!process.versions.electron) {
   // A certificate no computer trusts, made for this run (Git for Windows brings openssl).
   execFileSync(process.env.OPENSSL ?? 'C:/Program Files/Git/mingw64/bin/openssl.exe', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
     '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', path.join(place, 'key.pem'), '-out', path.join(place, 'cert.pem')], { stdio: 'ignore', env: { SystemRoot, OPENSSL_CONF: 'C:/Program Files/Git/mingw64/etc/ssl/openssl.cnf' } });
-  const child = spawn(path.resolve(import.meta.dirname, '../../../node_modules/electron/dist/electron.exe'), [import.meta.filename], {
+  const child = spawn(path.resolve(import.meta.dirname, '../../../node_modules/electron/dist/electron.exe'), [import.meta.filename, ...process.argv.slice(2)], {
     stdio: 'inherit', env: { SystemRoot, PATH: path.join(SystemRoot, 'System32'), TEMP: place, TMP: place, FABER_PROOF_DIR: path.dirname(place) },
   });
   const late = setTimeout(() => {
@@ -118,13 +119,22 @@ async function proof() {
   const run = (source) => page.executeJavaScript(`(async () => { try { return await (${source}); } catch (error) { return 'threw ' + error; } })()`);
 
   // Messages.
+  const from = performance.now();
   const alerted = run('alert("Faber needs your <b>password</b>"), "went on"');
-  const first = await asked('alert');
+  const first = await asked('alert').catch((error) => {
+    // Whether the card's page is stuck, or the computer never ran it.
+    const pages = webContents.getAllWebContents().filter((one) => one.getURL() === 'about:blank' || one.getURL() === '');
+    const work = new Map(app.getAppMetrics().map(({ pid, cpu, memory }) => [pid, `${cpu.cumulativeCPUUsage} s of processor, ${memory.workingSetSize} KB`]));
+    for (const one of pages) console.error(`a card: loading ${one.isLoading()}, crashed ${one.isCrashed()}, process ${one.getOSProcessId()}: ${work.get(one.getOSProcessId())}`);
+    throw error;
+  });
+  console.log(`the first card: ${Math.round(performance.now() - from)} ms`);
   assert.match(first.text, new RegExp(`${host} says`));
   assert.match(first.text, /needs your <b>password<\/b>/, 'words of a page are never markup');
   assert.equal(await first.run('!!document.querySelector("input[type=checkbox]")'), false);
   await press('ok');
   assert.equal(await alerted, 'went on');
+  if (process.argv.includes('--first')) return;
   const answered = run('confirm("sure?")');
   await press('ok');
   assert.equal(await answered, true);
