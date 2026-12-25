@@ -38,8 +38,8 @@ Native addon (native/ over winproc/): process jobs, user-only pipes, protected f
   check that before any command runs. The command line reaches the running Faber over a local channel (`src/channel/`: a
   user-only named pipe on Windows or Unix socket, guarded by a per-run secret in `<data>/channel/secret` and
   per-conversation tokens) ([command line](cli.md)).
-- **A memory budget.** Faber itself (window open, no CLI running) stays under 500 MB when it is complete, and a screen
-  scenario fails above 400 MB (R125). The limit is a safety net: each change still aims at the lightest and most responsive
+- **A memory budget.** Faber itself (window open, no CLI running) stays under 625 MB when it is complete, and a screen
+  scenario fails above 500 MB, or above 320 MB with a warm CLI (R630). The limit is a safety net: each change still aims at the lightest and most responsive
   result it can reach. Anything that keeps a process or a large DOM alive needs a reason and a measurement. Closing the
   window to the tray destroys it, which frees the screen's memory; the engine keeps running. Only the last messages of a
   long conversation are drawn, a streaming reply sends the screen only what changed (`src/host/feed.ts`), and the engine

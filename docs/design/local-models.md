@@ -161,7 +161,7 @@ Nothing is asked of any site before the person presses a button, no account is u
 
 Nothing until a local model is used: no process and no timer. When the app starts it reads one small file, the names in the model
 folders and the first bytes of files it has not seen. A download is one task and about 1 MB while it runs. In use, the server is
-the model itself, outside Faber's 500 MB (R125): with the 34 GB model above, 12.2 GB of memory and 7.1 GB on the graphics card, given
+the model itself, outside Faber's 625 MB (R630): with the 34 GB model above, 12.2 GB of memory and 7.1 GB on the graphics card, given
 back when it ends. Faber adds one task that reads its log.
 
 ## Limits
