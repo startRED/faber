@@ -20,9 +20,9 @@ export async function setArchived(s: Services, id: string, on: boolean): Promise
     c.archivedAt = now;
     delete c.waitingOn;
     delete c.pinnedAt;
-    // What Faber queued by itself (a report, a question, Keep going) never wakes an archived conversation.
-    if (c.queued) c.queued = c.queued.filter((q) => q.sending || !q.wake);
   });
+  // What Faber queued by itself (a report, a question, Keep going) never wakes an archived conversation.
+  if (on) s.conversations.edit(id, 'turns', (c) => void (c.queued && (c.queued = c.queued.filter((q) => q.sending || !q.wake))));
   if (followed) s.conversations.message(id, followed.id, (m: Message) => void (m.follow && (m.follow = { ...m.follow, kept: true })));
   await s.conversations.saved(id);
   if (on) {
