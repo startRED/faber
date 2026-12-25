@@ -783,6 +783,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   const port: Sessions = {
     ...takenBack,
     takeDraft: warmth.takeDraft,
+    returnDraft: warmth.returnDraft,
     dropDraft: warmth.dropDraft,
     live: (conversation) => open.get(conversation),
     first(conversation, text, images) {

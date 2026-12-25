@@ -290,6 +290,8 @@ export interface Sessions {
   readonly advertised: ReadonlyMap<Vendor, readonly AdvertisedCommand[]>;
   /** The blank conversation started while the person typed, for the message that begins it. It is theirs from then on. */
   takeDraft(area: Area): string | undefined;
+  /** Its first message could not be saved: it waits for the next try, with its process. False when it cannot: it is the caller's to remove. */
+  returnDraft(id: string): boolean;
   /** The blank conversation goes, and the process started for it. */
   dropDraft(): void;
   /** Work waits for that room: an install nobody asked for would cut it. */

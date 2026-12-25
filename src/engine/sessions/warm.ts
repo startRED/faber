@@ -55,6 +55,12 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
     letGo();
     return id;
   };
+  const returnDraft: Sessions['returnDraft'] = (id) => {
+    const c = s.conversations.get(id);
+    if (closing || draft || !c || c.area !== 'chat' || c.messages.length > 0) return false;
+    draft = { id, letGo: s.conversations.hold(id) };
+    return true;
+  };
   const dropDraft = (): void => {
     if (!draft) return;
     const { id, letGo } = draft;
@@ -90,6 +96,8 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
     if (where === 'project') {
       if (project === undefined) return;
       await s.projects.folder(project);
+      // The history of changes opens now, not after the message is sent. contract-request: `Changes.ready`.
+      (s.changes as Partial<{ ready(): void }>).ready?.();
     }
     if (closing || held()) return;
     if (auto && !c?.messages.length) return readyRouter();
@@ -121,6 +129,7 @@ export const warming = (s: Services, { idle, prepare, rest, askReady }: WarmPart
   });
   return {
     takeDraft,
+    returnDraft,
     dropDraft,
     /** It never fails the typing. */
     warm: (req: WarmRequest): Promise<void> => warm(req).catch((e: unknown) => s.log(`a session could not be prepared: ${e instanceof Fail ? e.key : 'unknown'}`)),

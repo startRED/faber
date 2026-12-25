@@ -39,7 +39,7 @@ test('the first save of a conversation already has its title, and a save that fa
   const desk = await deskOf(t);
   desk.failing.saves = true;
   assert.equal(await keyOf(desk.s.turns.send(asks('Plan the garden'))), 'error.chat.saveFailed');
-  assert.deepEqual(desk.s.conversations.listed(), []);
+  assert.deepEqual([desk.s.conversations.listed(), [...desk.s.conversations.loaded()]], [[], []]);
   desk.failing.saves = false;
   const id = await desk.s.turns.send(asks('Plan the garden'));
   // The clock stands still, so nothing but the first save has reached the disk.

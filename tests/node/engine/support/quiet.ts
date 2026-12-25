@@ -129,6 +129,7 @@ export const quietSessions: Omit<Sessions, 'live' | 'start' | 'retire'> = {
   commands: quietCommands,
   advertised: new Map(),
   takeDraft: () => undefined,
+  returnDraft: () => false,
   dropDraft: () => {},
   workWaits: () => false,
   owns: () => () => {},
