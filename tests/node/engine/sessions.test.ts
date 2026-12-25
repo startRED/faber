@@ -143,7 +143,7 @@ test('a process another replaced still stops its command and says its end, and o
   const at = await withSession();
   at.say(STARTED);
   at.services.sessions.retire('x', false);
-  await at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');
+  await at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
   await at.handlers.stop_background?.({ id: 'row' }, { outside: false, checkRevoked: () => {} });
   assert.deepEqual(at.done, ['retire', 'stopBackground']);
   at.sinks[0]?.(ENDED);
@@ -161,7 +161,7 @@ test('a process another replaced still stops its command and says its end, and o
 
 const another = (at: Awaited<ReturnType<typeof withSession>>) => {
   at.services.sessions.retire('x', false);
-  return at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'current' in turns ? 'turn' : 'prepare');
+  return at.services.sessions.start('x', { vendor: 'claude', model: null, effort: null, reason: '' } as never, 'prepare');
 };
 test('Stop reaches every process another replaced, until each is known to be gone', async () => {
   const at = await withSession();
