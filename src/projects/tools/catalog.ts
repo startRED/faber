@@ -3,34 +3,29 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Codec, def, json, list, req, str, struct } from '../../shared/codec/codec.ts';
-import { decode, encode, fromWire } from '../../shared/codec/json.ts';
+import { decode, fromWire } from '../../shared/codec/json.ts';
 import { pluginDefinition, toolItem } from '../../shared/codec/projects.ts';
 import { isRecord } from '../../lib/json.ts';
 import type { PluginDefinition, ToolItem } from '../../shared/projects.ts';
+import type { GoalKit } from '../toolbox/search.ts';
 import { expand, itemOf } from './plugins.ts';
 import { validateRuntime } from './runtime/pins.ts';
 import { COMPUTER, isComputer } from './kits/store.ts';
 
-/** A goal and the catalog items that help with it, in recommended order. contract-request: `ToolKit` in `src/shared`. */
-export interface GoalKit {
-  id: string;
-  for: string;
-  items: string[];
-}
 export interface Catalog {
   readonly items: readonly ToolItem[];
   readonly kits: readonly GoalKit[];
   readonly plugins: readonly PluginDefinition[];
 }
 interface CatalogFile {
-  kits: GoalKit[];
+  kits: { id: string; for: string; items: string[] }[];
   skills: ToolItem[];
   servers: ToolItem[];
   plugins: PluginDefinition[];
   runtimes: unknown[];
 }
 const catalogFile: Codec<CatalogFile> = struct<CatalogFile>({
-  kits: req(list(struct<GoalKit>({ id: req(str), for: req(str), items: req(list(str)) }, { strict: true }))),
+  kits: req(list(struct<CatalogFile['kits'][number]>({ id: req(str), for: req(str), items: req(list(str)) }, { strict: true }))),
   skills: req(list(toolItem)),
   servers: def(list(toolItem), () => []),
   plugins: def(list(pluginDefinition), () => []),
@@ -56,7 +51,7 @@ export function parseCatalog(source: string): Catalog {
   const items = [...skills.filter((item) => item.server === undefined), ...servers.filter((item) => item.server !== undefined), ...plugins.map(itemOf), ...runtimes.map(runtimeItem)];
   const known = new Set(items.map(({ id }) => id));
   for (const kit of kits) for (const id of kit.items) if (!known.has(id)) throw new Error(`Unknown catalog item ${id} in kit ${kit.id}`);
-  return { items, kits, plugins };
+  return { items, plugins, kits: kits.map(({ id, for: purpose, items: ids }) => ({ id, purpose, items: ids })) };
 }
 
 let loaded: Catalog | undefined;
@@ -89,4 +84,3 @@ export function home({ runtime, repo, commit, path }: ToolItem): string {
   if (!runtime) return `https://github.com/${repo}/tree/${commit}/${path}`;
   return repo.startsWith('kenney.nl/') ? `https://kenney.nl/assets/${repo.slice('kenney.nl/'.length)}` : `https://github.com/${repo}`;
 }
-export const sameItem = (a: ToolItem, b: ToolItem): boolean => encode(toolItem, a) === encode(toolItem, b);
