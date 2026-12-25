@@ -1,8 +1,8 @@
 // The engine with no window: one JSON request in each line of the standard input, and answers, events and what a shell would
 // be asked, one in each line of the output (channel/examples/reference.rs speaks the same). The input's end closes Faber.
-import { createInterface } from 'node:readline';
 import type { ShellCalls } from '../contract/events.ts';
 import type { Shell } from '../contract/ports.ts';
+import { lineCutter } from '../lib/jsonl.ts';
 import { Fail, failureOnWire } from '../shared/failure.ts';
 import { awakePolicy, keepInStep } from './awake.ts';
 import type { Host, HostParts, HostStart } from './run.ts';
@@ -63,13 +63,15 @@ const shellOf = (order: (order: Order) => void): Shell => {
 
 const failureOf = (e: unknown): unknown => (e instanceof Fail ? failureOnWire(e) : 'error.host.badReply');
 
+/** Far above the largest message with its files. */
+const MAX_REQUEST = 256 * 1024 * 1024;
+
 export const serveLines = async (start: HostStart, parts: HostParts): Promise<void> => {
   const say = (line: unknown): void => void process.stdout.write(`${JSON.stringify(line)}\n`);
   // A reader that went away takes no answer, and the input's end follows.
   process.stdout.on('error', () => {});
   const host: Host = await startHost(start, parts, { shell: shellOf((order) => say({ order })), tell: (event) => say({ event }), show: () => {} });
   say({ ready: true });
-  const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const answer = async (line: string): Promise<void> => {
     let request: { id?: unknown; command?: unknown; args?: unknown; by?: unknown };
     try {
@@ -85,8 +87,12 @@ export const serveLines = async (start: HostStart, parts: HostParts): Promise<vo
       say({ id, error: failureOf(e) });
     }
   };
-  input.on('line', (line) => void (line.trim() !== '' && answer(line)));
-  await new Promise<void>((closed) => input.once('close', closed));
+  // Not Node's readline: it also cuts at U+2028, which JSON allows inside a message.
+  const cutter = lineCutter(MAX_REQUEST, () => say({ id: null, error: 'error.host.badRequest' }));
+  const hear = (lines: string[]): void => lines.forEach((line) => void (line.trim() !== '' && answer(line)));
+  process.stdin.on('data', (chunk: Buffer) => hear(cutter.push(chunk)));
+  await new Promise<void>((closed) => process.stdin.once('end', closed).once('close', closed));
+  hear(cutter.end());
   await host.stop();
   await new Promise<void>((written) => process.stdout.write('', () => written()));
 };

@@ -212,7 +212,7 @@ test('the account and the models are read from a server of their own, which then
   const wire = at(wires, 0);
   await greet(wire);
   wire.reply(await wire.expect('model/list'), { data: [{ id: 'a' }, { id: 'b', isDefault: true }, { id: 'c', hidden: true }] });
-  assert.deepEqual(await models, { listed: ['a', 'b'], recommended: 'b' });
+  assert.deepEqual((await models)?.map(({ id, isDefault }) => [id, isDefault]), [['a', false], ['b', true]]);
   assert.equal(wire.kills, 1);
 
   const account = driver.readAccount?.();
@@ -224,7 +224,7 @@ test('the account and the models are read from a server of their own, which then
   assert.ok((await account)?.some(({ type }) => type === 'signals'));
 
   const none = bench({ launcher: launcherOf(() => new FakeServer(), []) }).driver;
-  assert.deepEqual([await none.models?.(), await none.readAccount?.()], [{ listed: [] }, []]);
+  assert.deepEqual([await none.models?.(), await none.readAccount?.()], [[], []]);
   const { heard } = open(none);
   await flush();
   assert.equal(heard.fatal.length, 1, 'an open says that Codex is missing');

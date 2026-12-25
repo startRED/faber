@@ -244,9 +244,15 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       }
     },
     sweep() {
-      if (s.git.missing() || !allowed() || !sweeps.begin(s.clock.steady())) return;
-      sweeping = sweepAll({ s, git: executorOf(s.git), needs: needs(), storage, allowed, making: (id) => making.has(id), state })
-        .catch((e: unknown) => s.log(`the copy sweep stopped: ${e instanceof Fail ? e.key : (e as Error).name}`)).finally(() => sweeps.finish());
+      const stopped = (e: unknown): void => s.log(`the copy sweep stopped: ${e instanceof Fail ? e.key : (e as Error).name}`);
+      // It runs from a timer and after a turn: nothing it meets may end the engine or the turn.
+      try {
+        if (s.git.missing() || !allowed() || !sweeps.begin(s.clock.steady())) return;
+        sweeping = sweepAll({ s, git: executorOf(s.git), needs: needs(), storage, allowed, making: (id) => making.has(id), state })
+          .catch(stopped).finally(() => sweeps.finish());
+      } catch (e) {
+        stopped(e);
+      }
     },
   };
 

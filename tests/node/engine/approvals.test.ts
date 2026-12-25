@@ -539,6 +539,17 @@ test('approving a plan names the card that was clicked, and starts the work in t
   assert.equal(d.live.get(id)?.permissions, 'ask', 'the work runs in the approved mode');
 });
 
+test('a plan never starts on an AI that the project’s publishing rule leaves out', async () => {
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working('project', { choice: { vendor: 'auto' } });
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  await d.s.projects.edit('p', (p) => ({ ...p, limits: { requirePublishApproval: true } }));
+  d.around.vendors = ['gemini'];
+  assert.equal(await approve(d, id, turn.reply, 'plan', 'ask'), 'error.noSubscription');
+  assert.deepEqual([d.answers(), d.waiting(id)], [[], ['plan']], 'the card stays, and planning goes on');
+  assert.equal(d.around.askedFor.at(-1), 'p');
+});
+
 test('a plan card without its revision, or made before another mode was picked, cannot approve but can keep planning', async () => {
   const d = await desk({ settings: { permissions: 'plan' } });
   const { id, turn } = await d.working();
