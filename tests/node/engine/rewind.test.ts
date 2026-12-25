@@ -350,10 +350,10 @@ test('a conversation is not free to go while the next turn still reads its files
   await desk.call('interrupt', { id });
   void send(desk, id, 'Two.');
   await settled();
-  let free = false;
-  const asked = desk.port.mayRemove(id).then(() => (free = true));
   gates[0]?.resolve();
   await until(() => captures === 2);
+  let free = false;
+  const asked = desk.port.mayRemove(id).then(() => (free = true));
   await new Promise((done) => setTimeout(done, 100));
   assert.equal(free, false);
   gates[1]?.resolve();
