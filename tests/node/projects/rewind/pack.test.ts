@@ -74,30 +74,29 @@ test('empty and compressed entries, as another writer may make them, are read', 
   assert.ok(readEntry(Buffer.concat([Buffer.from([0xb0, 0x80, 0x80, 0x08]), deflateSync(contents, { level: 1 })]), contents.length).equals(contents));
 });
 
-test('a write that failed leaves no entry, and the pack is only finished when nothing is left after it', async () => {
-  const [file, path] = await newFile();
+test('a pack that could not be written whole is never finished, not even when the disk has room again', async () => {
+  const [[one], [two]] = [await newFile(), await newFile()];
   let fail = false;
   // The disk took part of it, then was full.
-  const flaky = new Proxy(file, {
+  const flaky = (file: HeldFile): HeldFile => new Proxy(file, {
     get: (target, name) => {
       if (name === 'write' && fail) return async (at: number, bytes: Uint8Array) => (await target.write(at, bytes.subarray(0, 10)), Promise.reject(new Error('full')));
       const value = Reflect.get(target, name, target) as unknown;
       return typeof value === 'function' ? (value as () => unknown).bind(target) : value;
     },
   });
-  const batch = await Batch.start(flaky);
-  const a = await batch.add(Buffer.from('first'));
+  const [early, late] = [await Batch.start(flaky(one)), await Batch.start(flaky(two))];
+  await early.add(Buffer.from('first'));
+  await late.add(Buffer.from('first'));
   fail = true;
-  await assert.rejects(batch.add(Buffer.alloc(5000, 'b')));
+  await assert.rejects(early.add(Buffer.alloc(2 * 1024 * 1024, 'b')));
+  await assert.rejects(late.finish(), 'what was waiting did not fit');
   fail = false;
-  assert.equal(batch.count, 1);
-  await assert.rejects(batch.finish(), 'bytes of the failed entry may stand after the hash');
-  await batch.add(Buffer.alloc(6000, 'c'));
-  const { checksum } = await batch.finish();
-  file.close();
-  const packed = readFileSync(path);
-  assert.equal(packed.toString('hex', packed.length - 32), checksum);
-  assert.equal(readEntry(packed.subarray(a.offset), 5).toString(), 'first');
+  await assert.rejects(early.add(Buffer.from('second')));
+  await assert.rejects(early.finish());
+  await assert.rejects(late.finish());
+  one.close();
+  two.close();
 });
 
 test('a file or a pack past its limit is refused', async () => {

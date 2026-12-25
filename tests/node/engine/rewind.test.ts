@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
@@ -252,6 +252,50 @@ test('without git, or while the history is busy, the turn goes on and its point 
   assert.equal(preview, 'error.rewind.unavailable');
 });
 
+test('a turn whose end could not be read says so, now and after a restart, and an older point stays good', async () => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  const desk = await bench({ folder, disk });
+  const { id, message } = await worked(desk);
+  await desk.s.turns.sendByItself(id, 'More.', { why: 'wake.asked' });
+  await until(() => desk.s.turns.current(id)?.sid);
+  desk.git.fail = true;
+  desk.done(id);
+  await until(() => desk.point(id)?.coverage.unavailable);
+  const states = async (one: Bench): Promise<unknown> => ((await one.call('rewind_points', { id })) as RewindPoint[]).map((point) => [point.messageId === message, point.sealed, point.coverage.unavailable]);
+  assert.deepEqual(await states(desk), [[true, true, false], [false, false, true]]);
+  await desk.engine.stop();
+  assert.deepEqual(await states(await bench({ folder, disk })), [[true, true, false], [false, false, true]]);
+});
+
+test('a point that was saved stays good when tidying up fails, and only new points are refused', async () => {
+  const desk = await bench();
+  desk.write('a.txt', 'before');
+  const { id } = desk.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
+  await desk.s.turns.sendByItself(id, 'Work.', { why: 'wake.asked' });
+  await until(() => desk.s.turns.current(id)?.sid);
+  // The name of a saved file, on a folder: only the cleaning meets it.
+  const history = readdirSync(join(desk.dataDir, 'rewind')).find((entry) => entry.length === 64) ?? '';
+  mkdirSync(join(desk.dataDir, 'rewind', history, 'objects', '00', '0'.repeat(62)), { recursive: true });
+  desk.done(id);
+  await desk.sealed(id);
+  const [point] = (await desk.call('rewind_points', { id })) as RewindPoint[];
+  assert.deepEqual([point?.sealed, point?.coverage.unavailable], [true, false]);
+  await desk.s.turns.sendByItself(id, 'More.', { why: 'wake.asked' });
+  await until(() => desk.s.turns.current(id)?.sid);
+  assert.equal(desk.point(id)?.coverage.unavailable, true);
+});
+
+test('a chat keeps the files of its own folder too', async () => {
+  const desk = await bench();
+  desk.git.names = [];
+  const { id } = await desk.working('chat');
+  await until(() => desk.s.turns.current(id)?.sid);
+  assert.deepEqual([desk.point(id)?.coverage.unavailable, desk.point(id)?.sealed], [false, false]);
+  desk.done(id);
+  await desk.sealed(id);
+});
+
 test('a temporary chat leaves nothing in the history', async () => {
   const desk = await bench();
   const { id } = await desk.working('chat', { temporary: true });
@@ -362,6 +406,7 @@ test('a journal nobody can read keeps every turn from starting', async () => {
   assert.deepEqual(row, { id: '', messageId: '', mode: 'both', expiresAt: 0, recovery: true });
   assert.equal(((await next.call('rewind_redo_preview', { request: { conversationId: id, id: '', savedVersions: [] } })) as RewindPreview).recovery, true);
   assert.equal(await keyOf(next.call('rewind_recover', { id })), 'error.rewind.recovery');
+  assert.equal(await keyOf(next.port.mayRemove(id)), 'error.rewind.deleteRecovery', 'what cannot be read may name this conversation');
   assert.equal(await keyOf(next.s.turns.sendByItself(id, 'Go on.', { why: 'wake.asked' })).then((key) => key === 'ok' && next.live.has(id)), false);
   writeFileSync(path, text);
   await next.call('rewind_recover', { id });

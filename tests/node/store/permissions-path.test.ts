@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { canonicalize, fullPath, linkTarget, reached } from '../../../src/store/permissions/disk.ts';
+import { canonicalize, exists, fullPath, isDir, isFile, linkTarget, reached } from '../../../src/store/permissions/disk.ts';
 import { ancestors, besideIt, isAbsolute, join, parent, parts, relative } from '../../../src/store/permissions/path.ts';
 
 const windows = { skip: process.platform !== 'win32' };
@@ -82,6 +82,12 @@ test('the null device is only there in a folder that is', windows, () => {
   for (const name of ['none\\nul', 'none/x/Nul .', 'dir\\none\\nul:', 'a|b\\nul']) assert.equal(answer(`${dir}\\${name}`), 'missing', name);
   // Without a drive and a root in the text, or when it is long, Rust asks for the full form first, and that is the device.
   for (const at of ['nul', 'no-such-folder\\nul', `${dir.slice(2)}\\none\\nul`, `${dir.slice(0, 2)}no-such-folder\\nul`, `${dir}\\${'x'.repeat(250)}\\nul`]) assert.deepEqual(canonicalize(at), { ok: false, why: 'failed' }, at);
+});
+
+test('a file named as a folder is not there', windows, () => {
+  const file = path.join(dir, 'a.txt');
+  assert.ok(isFile(file) && exists(file) && isDir(`${path.join(dir, 'dir')}\\`));
+  for (const end of ['\\', '/']) assert.deepEqual([isFile(file + end), exists(file + end)], [false, false], end);
 });
 
 test('a link says where it leads, and a plain folder says it is none', windows, () => {

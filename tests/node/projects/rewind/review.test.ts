@@ -135,7 +135,7 @@ test('small diffs give both versions back with the fewest edits', () => {
   const sequences = Array.from({ length: 6 }, (_, length) => Array.from({ length: 1 << length }, (_, bits) => Array.from({ length }, (_, bit) => (bits & (1 << bit) ? 'b\n' : 'a\n')))).flat();
   for (const old of sequences) {
     for (const now of sequences) {
-      const common = Array.from({ length: old.length + 1 }, () => new Array<number>(now.length + 1).fill(0));
+      const common = Array.from({ length: old.length + 1 }, () => Array.from({ length: now.length + 1 }, () => 0));
       const at = (i: number, j: number): number => common[i]?.[j] ?? 0;
       old.forEach((a, i) => now.forEach((b, j) => void ((common[i + 1] as number[])[j + 1] = a === b ? at(i, j) + 1 : Math.max(at(i, j + 1), at(i + 1, j)))));
       const edits = shortestEdits(old, now, DIFF_WORK) ?? [];

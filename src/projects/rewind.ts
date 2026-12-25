@@ -22,6 +22,9 @@ export { gitNames, type Names } from './rewind/names.ts';
 
 /** How long listing and reading one project may take. What is left by then counts as not saved. */
 const SCAN_MS = 10_000;
+/** How many files are opened before their turn, and up to what size they are also read. */
+const AHEAD = 16;
+const SMALL = 256 * 1024;
 /** The most a capture can need: every file, its record, and the pack's index and rounding. */
 const CAPTURE_ROOM = BASELINE_LIMIT + RECOVERY_RESERVE / 2 + 4 * 1024 * 1024;
 
@@ -130,14 +133,22 @@ export class History extends Reviewer {
         break;
       }
     }
+    const ordered = [...paths].sort(byteOrder).slice(0, PATH_LIMIT);
+    const scan: Scan = { folder, reader, policy, snapshot, cached: previous?.files };
+    // One file at a time would spend the whole time limit waiting on the disk. They are still taken in the order of their names.
+    const ahead: Promise<Opened | null>[] = [];
+    const open = (path: string): Promise<Opened | null> => {
+      const opened = performance.now() < deadline ? this.#openFile(path, scan) : Promise.resolve(null);
+      opened.catch(() => undefined);
+      return opened;
+    };
+    for (const path of ordered.slice(0, AHEAD)) ahead.push(open(path));
     let size = 0;
-    for (const path of [...paths].sort(byteOrder).slice(0, PATH_LIMIT)) {
-      if (performance.now() >= deadline) {
-        snapshot.complete = false;
-        snapshot.skipped.add(path);
-        continue;
-      }
-      const image = await this.#saveFile(path, { folder, reader, policy, snapshot, cached: previous?.files.get(path), left: BASELINE_LIMIT - size });
+    for (const [at, path] of ordered.entries()) {
+      const first = ahead.shift();
+      const image = await this.#saveFile(path, scan, first ?? open(path), BASELINE_LIMIT - size);
+      const next = ordered[at + AHEAD];
+      if (next !== undefined) ahead.push(open(next));
       if (!image) continue;
       size += image.bytes;
       snapshot.files.set(path, image);
@@ -145,11 +156,17 @@ export class History extends Reviewer {
     return snapshot;
   }
   /** Saves one file, or notes in the snapshot why not. One that changes while it is read gets a second try. */
-  async #saveFile(path: string, scan: Scan): Promise<Image | null> {
+  async #saveFile(path: string, scan: Scan, first: Promise<Opened | null>, left: number): Promise<Image | null> {
     const { snapshot, reader } = scan;
     for (let tries = 0; tries < 2; tries++) {
+      let opened: Opened | null;
       try {
-        const image = await this.#readFile(path, scan);
+        opened = await (tries === 0 ? first : this.#openFile(path, scan));
+        if (opened === null) {
+          snapshot.complete = false;
+          break;
+        }
+        const image = await this.#keep(opened, scan, left);
         if (image) return image;
         snapshot.excluded.add(path);
         return null;
@@ -168,26 +185,47 @@ export class History extends Reviewer {
     snapshot.skipped.add(path);
     return null;
   }
-  /** Null: the name led to a file the history may not read. */
-  async #readFile(path: string, { folder, reader, policy, cached, left }: Scan): Promise<Image | null> {
+  /** What reading ahead does: everything but writing, and the bytes of a small file only, so little waits in memory. */
+  async #openFile(path: string, { reader, policy, cached: saved }: Scan): Promise<Opened> {
     const { file, fingerprint, token: mark, protection: security, size } = await reader.openCaptured(path);
+    let held = false;
     try {
-      if (size > FILE_LIMIT || size > left) throw new Fail('error.rewind.tooLarge');
+      if (size > FILE_LIMIT) throw new Fail('error.rewind.tooLarge');
       const [identity, protection, token] = [bytesOf(fingerprint), bytesOf(security), mark ? bytesOf(mark) : undefined];
+      const about = { size, identity, protection, token };
+      const cached = saved?.get(path);
       const unchanged = cached !== undefined && token !== undefined && cached.token === token && cached.identity === identity && cached.protection === protection && cached.bytes === size;
-      if (!(unchanged && policy.canReuseAdmission(path)) && !(await policy.allowsFile(path, file))) return null;
-      if (unchanged) {
+      if (!(unchanged && policy.canReuseAdmission(path)) && !(await policy.allowsFile(path, file))) return { ...about, found: 'refused' };
+      if (unchanged) return { ...about, found: 'unchanged', image: cached };
+      const read = async (): Promise<Buffer> => {
+        const bytes = await file.readStable(fingerprint, size + 1);
+        if (bytes.length !== size) throw new Fail('error.rewind.storage');
+        return bytes;
+      };
+      if (size <= SMALL) return { ...about, found: 'read', bytes: await read() };
+      held = true;
+      return { ...about, found: 'large', read, close: () => file.close() };
+    } finally {
+      if (!held) file.close();
+    }
+  }
+  /** Null: the name led to a file the history may not read. */
+  async #keep(opened: Opened, { folder }: Scan, left: number): Promise<Image | null> {
+    const { size, identity, protection, token } = opened;
+    try {
+      if (size > left) throw new Fail('error.rewind.tooLarge');
+      if (opened.found === 'refused') return null;
+      if (opened.found === 'unchanged') {
         this.work.filesReused++;
-        return cached;
+        return opened.image;
       }
-      const bytes = await file.readStable(fingerprint, size + 1);
-      if (bytes.length !== size) throw new Fail('error.rewind.storage');
+      const bytes = opened.found === 'read' ? opened.bytes : await opened.read();
       this.work.filesRead++;
       this.work.bytesRead += size;
       const place = await this.writeCaptureBlob(folder, bytes);
       return { ...place, bytes: size, protection, identity, ...(token === undefined ? {} : { token }) };
     } finally {
-      file.close();
+      if (opened.found === 'large') opened.close();
     }
   }
 
@@ -274,10 +312,15 @@ interface Scan {
   readonly reader: ProtectedRoot;
   readonly policy: CapturePolicy;
   readonly snapshot: Snapshot;
-  readonly cached: Image | undefined;
-  /** The bytes this capture may still take. */
-  readonly left: number;
+  readonly cached: ReadonlyMap<string, Image> | undefined;
 }
+/** A file as it was found, before anything of it is written. */
+type Opened = { readonly size: number; readonly identity: string; readonly protection: string; readonly token: string | undefined } & (
+  | { readonly found: 'refused' }
+  | { readonly found: 'unchanged'; readonly image: Image }
+  | { readonly found: 'read'; readonly bytes: Buffer }
+  | { readonly found: 'large'; readonly read: () => Promise<Buffer>; readonly close: () => void }
+);
 /** The names of a listing. One that is no text makes the snapshot incomplete: nothing can name that file later. */
 function* namesIn(listing: Uint8Array, snapshot: Snapshot): Generator<string> {
   for (let at = 0; at < listing.length; ) {

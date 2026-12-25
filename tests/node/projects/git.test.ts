@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { gitService, installDirs, locate, onlyThese } from '../../../src/host/git.ts';
@@ -9,6 +11,7 @@ import {
 } from '../../../src/projects/project/git.ts';
 import { maintenanceCall } from '../../../src/projects/project/maintenance.ts';
 import { resolveCli } from '../../../src/store/cli.ts';
+import { temporaryFolder } from '../temp.ts';
 
 const windows = process.platform === 'win32';
 const failsAs = (why: GitError['why']) => (e: unknown): boolean => e instanceof GitError && e.why === why;
@@ -210,10 +213,28 @@ test("the person's save has their environment, its last words and an end", async
 test('housekeeping has its memory limited, and a program that does not start is a process error', async () => {
   const { git, started } = service((_, program) => program.exit(0));
   await git.maintain('r');
-  assert.equal(started[1]?.options.memoryCap, 256 * 1024 * 1024);
-  assert.deepEqual(started[1]?.options.args, maintenanceCall('r').args);
+  assert.equal(started[2]?.options.memoryCap, 256 * 1024 * 1024);
+  assert.deepEqual(started[2]?.options.args, maintenanceCall('r').args);
   const broken = gitService({ find: () => EXE, spawn: () => Promise.reject(new Error('no')) });
   await assert.rejects(broken.execute(invocation('w', ['status'])), failsAs('process'));
+});
+
+test('housekeeping stopped at its limit takes its own lock back, and never one that was there', async () => {
+  const lock = join(temporaryFolder('git-lock'), 'maintenance.lock');
+  const pc = computer((args, program) => {
+    if (isQuery(args)) return program.exit(1);
+    if (!args.includes('maintenance')) {
+      program.out.write(`${lock}\n`);
+      return program.exit(0);
+    }
+    if (!existsSync(lock)) writeFileSync(lock, 'ours');
+  });
+  const git = gitService({ spawn: pc.spawn, find: () => EXE, env: {}, housekeeping: 30 });
+  await assert.rejects(git.maintain('r'), failsAs('command'));
+  assert.equal(existsSync(lock), false);
+  writeFileSync(lock, 'theirs');
+  await assert.rejects(git.maintain('r'), failsAs('command'));
+  assert.equal(readFileSync(lock, 'utf8'), 'theirs');
 });
 
 test('a git that is missing is looked for again only when asked to', async () => {

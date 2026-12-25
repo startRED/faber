@@ -246,7 +246,11 @@ export function linkTarget(path: string): Asked<string | null> {
   });
 }
 const followed = (path: string): Stats | null => {
-  const found = ask(path, (full) => statSync(full));
+  const found = ask(path, (full) => {
+    const there = statSync(full);
+    if (asFolder(full) && !there.isDirectory()) throw new Error('not a folder');
+    return there;
+  });
   return found.ok ? found.value : null;
 };
 export const isFile = (path: string): boolean => followed(path)?.isFile() ?? false;

@@ -22,6 +22,8 @@ const world = async ({ vendor = 'claude', area = 'project' as Area }: { vendor?:
     if (state.on instanceof Error) throw state.on;
     return state.on;
   } });
+  // `turns` calls it from here.
+  Object.assign(d.s.tools, { computer });
   const { id } = await d.working(area);
   const hold = (one = id): void => void d.live.set(one, { ...(d.live.get(one) as LiveSession), given: [{ kind: 'server', name: SERVER, text: 'python.exe' }] });
   hold();

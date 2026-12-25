@@ -64,7 +64,7 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
   const shell: Shell = (name, args) => link.call(name, args) as never;
 
   const begin = (start: EngineStart): void => {
-    host = startHost({ dataDir: start.dataDir, test: start.test, version: start.version, installedDataDir: start.installedDataDir }, parts, {
+    host = startHost({ dataDir: start.dataDir, test: start.test, version: start.version, installedDataDir: start.installedDataDir, windowsPid: start.windowsPid }, parts, {
       shell,
       quit: quit.signal,
       tell: heard.tell,

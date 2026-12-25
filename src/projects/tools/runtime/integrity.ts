@@ -3,8 +3,8 @@
 import { createHash } from 'node:crypto';
 import { lstat, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
+import { setImmediate as breathe } from 'node:timers/promises';
 import { revision } from '../../../lib/ids.ts';
-import { byteOrder } from '../../../shared/codec/codec.ts';
 import { encode } from '../../../shared/codec/json.ts';
 import { toolItem } from '../../../shared/codec/projects.ts';
 import type { ToolItem } from '../../../shared/projects.ts';
@@ -15,7 +15,7 @@ import { tarEntries } from '../unpack/tar.ts';
 import { openZip } from '../unpack/zip.ts';
 import { type Bundle, bundleOf, launchFiles, type Platform, platformOf, wheelFiles } from './bundles.ts';
 import { interpreterState } from './interpreter.ts';
-import { addEntry, Damaged, each, ENV_LIMIT, failureOf, fileIs, type Integrity, integrityOf, pathsOf, stampOf, textIs, treeDigest } from './walk.ts';
+import { addEntry, Damaged, each, ENV_LIMIT, failureOf, fileIs, inByteOrder, type Integrity, integrityOf, pathsOf, stampOf, textIs, treeDigest } from './walk.ts';
 import { commandOf, instructionsOf } from './words.ts';
 
 export const SITE = process.platform === 'win32' ? '.venv/Lib/site-packages' : '.venv/lib/python3.12/site-packages';
@@ -54,7 +54,7 @@ export async function isUnpackedZip(archive: string, folder: string): Promise<bo
   const zip = await openZip(archive);
   const hash = createHash('sha256');
   try {
-    for (const entry of zip.entries.filter(({ name }) => !name.endsWith('/')).toSorted((a, b) => byteOrder(a.name, b.name))) await addEntry(hash, entry.name, entry.size, zip.pieces(entry));
+    for (const entry of await inByteOrder(zip.entries.filter(({ name }) => !name.endsWith('/')), ({ name }) => name)) await addEntry(hash, entry.name, entry.size, zip.pieces(entry));
   } finally {
     await zip.close();
   }
@@ -74,12 +74,16 @@ async function isUnpackedTar(archive: string, folder: string): Promise<boolean> 
   for (const [rel, [digest, size]] of expected) if (!(await fileIs(join(folder, rel), digest, size))) return false;
   return true;
 }
+/** So many names are looked at before the engine answers others. */
+const NAMES = 500;
 /** What an installer writes beside the files of a package. */
 const GENERATED = /\.dist-info\/(?:RECORD|INSTALLER|REQUESTED|direct_url\.json|uv_cache\.json)$/;
 /** Whether the packages' folder holds these files and, but for what the installer notes, no other. */
 export async function packagesAre(site: string, expected: ReadonlyMap<string, string>): Promise<boolean> {
   if (!(await each([...expected], ([rel, digest]) => fileIs(join(site, rel), digest))).every(Boolean)) return false;
+  let seen = 0;
   for (const { rel, kind } of await pathsOf(site)) {
+    if (++seen % NAMES === 0) await breathe();
     if (kind === 'folder' || GENERATED.test(rel) || rel === '.gitignore') continue;
     if (kind === 'link' || !expected.has(rel)) throw new Damaged('Unpinned executable package file');
   }
@@ -89,7 +93,9 @@ export async function sitePackagesAre(folder: string, { wheels }: Platform, comp
   const expected = new Map<string, string>();
   for (const files of await wheelFiles(wheels.map(({ sha256 }) => sha256))) {
     if (!files || Object.keys(files).length === 0) return false;
+    await breathe();
     for (const [rel, digest] of Object.entries(files)) {
+      if (expected.size % NAMES === 0) await breathe();
       if (!portablePath(rel) || !isPin(digest) || (expected.get(rel) ?? digest) !== digest) return false;
       expected.set(rel, digest);
     }
