@@ -6,11 +6,10 @@ import { automatic } from '../core/automations.ts';
 import type { AllHandlers } from '../contract/handlers.ts';
 import type { EngineNews } from '../contract/news.ts';
 import type { ModuleFactory, PortName, Shell } from '../contract/ports.ts';
-import type { Store } from '../contract/store.ts';
 import { drivers } from '../drivers/index.ts';
 import type { ClaudeParts } from '../drivers/claude/open.ts';
 import * as persona from '../drivers/persona.ts';
-import { buildEngine, type Engine, type World } from '../engine/build.ts';
+import { buildEngine, buildModules, type Engine, LEAVES, PORTS, type World } from '../engine/build.ts';
 import { notPorted } from '../engine/not_ported.ts';
 import { eventBus } from '../lib/bus.ts';
 import { systemClock } from '../lib/clock.ts';
@@ -22,6 +21,7 @@ import { askBook } from './asks.ts';
 import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
 import { familyRoot } from './reach.ts';
+import { hostStore } from './store.ts';
 import { chatDirOf, launcher, programs } from './world.ts';
 
 /** What this run is asked to be. */
@@ -33,7 +33,6 @@ export interface HostStart {
 }
 /** What the engine needs from outside, and what a test puts in the place of a module. */
 export interface HostParts {
-  readonly store: (dataDir: string) => Promise<Store>;
   /** The parts of the Claude driver that other modules bring: the words of its tools and the short form of a test run. */
   readonly claude: Pick<ClaudeParts, 'shorten' | 'originalSkills'> & { readonly definitions: ClaudeParts['server']['definitions'] };
   readonly replaced?: { readonly [N in PortName]?: ModuleFactory<N> };
@@ -66,7 +65,8 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   await mkdir(dataDir, { recursive: true });
   const chatDir = chatDirOf(dataDir);
   await mkdir(chatDir, { recursive: true });
-  const store = await parts.store(dataDir);
+  const pool = workers();
+  const store = await hostStore(dataDir, pool);
   const news = eventBus<EngineNews>((name, e) => log(`somebody failed over the news ${name}: ${e instanceof Fail ? e.key : e instanceof Error ? e.stack : 'unknown'}`));
   const screen = feed();
   const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
@@ -76,7 +76,6 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   };
   const clis = launcher({ standIns: test, changed: (vendors) => news.say('clis', { vendors }) });
   const newId = (): string => randomUUID();
-  const pool = workers();
   const world: World = {
     dataDir,
     chatDir,
@@ -107,10 +106,22 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     }),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };
-  const engine = buildEngine(world, parts.replaced);
+  const engine = parts.replaced ? buildModules(world, { ...PORTS, ...parts.replaced } as typeof PORTS, Object.values(LEAVES)) : buildEngine(world);
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const run = dispatcher({ handlers: { ...engine.handlers, ...parts.handlers?.(engine) }, access: accessOf(engine), asks: askBook(() => systemClock.steady(), () => newId().slice(0, 8)), announce: tell, testHooks: test, crashed });
-  await engine.start();
+  const close = async (): Promise<void> => {
+    try {
+      await engine.stop();
+    } finally {
+      await store.close().finally(() => pool.close());
+    }
+  };
+  try {
+    await engine.start();
+  } catch (e) {
+    await close().catch(() => log('the engine that could not start did not close well'));
+    throw e;
+  }
   return {
     engine,
     // The screen takes a whole conversation or the whole state: every reply under way goes whole once more after it.
@@ -119,9 +130,6 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       if (caller.kind === 'screen' && (command === 'open' || command === 'state')) screen.forget();
       return answer;
     },
-    async stop() {
-      await engine.stop();
-      await pool.close();
-    },
+    stop: close,
   };
 };
