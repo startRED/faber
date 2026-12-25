@@ -4,8 +4,8 @@
 // Left out: the ones on the running list's revision and on commit receipts, conclusions and steering in that file (they are of
 // lane turn), `the_engine_is_not_blocked…` (there is no lock), `r160_explicit_send_…` and `r160_stop_holds…` (the queue's own).
 import assert from 'node:assert/strict';
-import { mkdirSync, rmdirSync, symlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import type { Delivery } from '../../../src/contract/driver.ts';
@@ -531,6 +531,73 @@ test('a yes is only for where the files led when the card was drawn: a folder th
     assert.equal(await answer(d, id, turn.reply, 'plain', true, true), 'ok');
     assert.equal(d.waiting(id).includes('two'), to !== undefined);
     if (then === 'card') assert.ok(d.answers().includes('one:yes'), 'the new card is answered as any other');
+  }
+});
+
+test('what git runs by itself is asked every time, for each CLI and wherever a repository keeps it', { skip: process.platform !== 'win32' }, async (t) => {
+  const at = join(root, 'gits');
+  const work = join(at, 'work');
+  const file = (path: string, text = ''): void => {
+    mkdirSync(dirname(join(at, path)), { recursive: true });
+    writeFileSync(join(at, path), text);
+  };
+  const repository = (path: string, config = ''): void => {
+    file(`${path}/HEAD`, 'ref: refs/heads/main');
+    file(`${path}/config`, config);
+    mkdirSync(join(at, path, 'objects'), { recursive: true });
+  };
+  // The person's own settings, for the hooks of every repository.
+  file('person', '[Core]\n\thooksPath = "own-hooks" ; for all\n[include]\n  path = more/shared\n');
+  file('more/shared', `[core] HooksPath=${join(at, 'shared-hooks').replaceAll('\\', '\\\\')}\n[user]\n hooksPath = src`);
+  const before = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = join(at, 'person');
+  t.after(() => (before === undefined ? delete process.env.GIT_CONFIG_GLOBAL : (process.env.GIT_CONFIG_GLOBAL = before)));
+  repository('work/.git', '[core]\n\tbare = false\n\thooksPath = .husky/_\n[includeIf "gitdir:x"]\n\tpath = ../team.gitconfig\n');
+  file('work/team.gitconfig', '[core]\nhooksPath = tools\\\\hooks');
+  // A submodule, a worktree of a bare repository, and one whose folder is elsewhere.
+  repository('work/.git/modules/sub', '[core]\n hooksPath = checks');
+  file('work/sub/.git', 'gitdir: ../.git/modules/sub\n');
+  repository('store', '[core]\nhooksPath = ci');
+  file('store/worktrees/tree/commondir', '../..\n');
+  file('store/worktrees/tree/HEAD', 'x');
+  file('tree/.git', `gitdir: ${join(at, 'store', 'worktrees', 'tree')}\n`);
+  for (const [name, to] of [['way', '.git/hooks'], ['conf', '.husky/_']] as const) {
+    mkdirSync(join(work, to), { recursive: true });
+    symlinkSync(join(work, to), join(work, name), 'junction');
+  }
+  const every = async (path: string, folder: string): Promise<boolean[]> =>
+    Promise.all([
+      everyTime('fileChange', patch(path), folder),
+      everyTime('fileChange', patch('a.md', { kind: { type: 'update', move_path: path } }), folder),
+      ...['Edit', 'Write', 'MultiEdit', 'write_file', 'replace_file_content'].map((tool) => everyTime(tool, { file_path: path }, folder)),
+      everyTime('NotebookEdit', { notebook_path: path }, folder),
+    ]);
+  const asked: [string, string[]][] = [
+    [work, [
+      '.git/hooks/pre-commit', '.git/config', '.GIT/config', '.git./config', '.git::$INDEX_ALLOCATION/config', 'src/../.git/hooks/new/x', '.git', 'new/.git', 'way/pre-commit', 'way/new/x', 'conf/pre-commit',
+      '.husky/_/pre-commit', 'tools/hooks/pre-push', 'team.gitconfig', 'own-hooks/x', 'sub/.git', 'sub/checks/pre-commit', '.git/modules/sub/hooks/x', join(work, '.git', 'config'), `\\\\?\\${join(work, 'way', 'x')}`,
+      '../shared-hooks/pre-commit', '../person', '../more/shared', '../store/hooks/pre-commit', '../store/config',
+    ]],
+    [join(work, 'src'), ['../.git/hooks/x', '../.husky/_/x', '../tools/hooks/x']],
+    [join(at, 'tree'), ['.git', 'ci/pre-commit', '../store/hooks/x', '../store/worktrees/tree/config.worktree']],
+    [join(at, 'plain'), ['../shared-hooks/x', '../work/.husky/_/x']],
+  ];
+  for (const [folder, paths] of asked) for (const path of paths) assert.deepEqual(await every(path, folder), Array(8).fill(true), `${folder}: ${path}`);
+  for (const path of ['a.md', '.github/workflows/ci.yml', '.gitignore', '.gitattributes', '.husky/pre-commit', 'src/hooks/use.ts', 'tools/a.ts', 'sub/a.ts', 'my.git/x', 'hooks/pre-commit', 'HEAD', 'config']) {
+    assert.deepEqual(await every(path, work), Array(8).fill(false), path);
+  }
+  assert.ok(!(await everyTime('Read', { file_path: '.git/config' }, work)));
+  // Settings nobody can read whole say nothing of the hooks.
+  file('work/team.gitconfig', '#'.repeat(1_000_001));
+  assert.ok(await everyTime('Edit', { file_path: 'a.md' }, work));
+  // The card comes past an Always, and one of a plain file does not.
+  file('work/team.gitconfig');
+  for (const [vendor, tool, input] of [['codex', 'fileChange', patch], ['claude', 'Edit', (path: string) => ({ file_path: path })], ['gemini', 'Write', (path: string) => ({ file_path: path })]] as const) {
+    const d = await desk({ vendor });
+    const { id } = await d.working('chat', { allowAlways: [tool] });
+    await d.asks(id, 'hook', tool, input(join(work, '.husky', '_', 'pre-commit')));
+    await d.asks(id, 'plain', tool, input(join(work, 'a.md')));
+    assert.deepEqual([d.waiting(id), d.answers()], [['hook'], ['plain:yes']], vendor);
   }
 });
 

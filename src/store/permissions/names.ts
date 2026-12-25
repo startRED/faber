@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { trim, trimStart } from '../../lib/text.ts';
 import { canonicalize, realOr } from './disk.ts';
 import { isDevice, lander, misread, onNetwork, realPlace, throughParents } from './links.ts';
+import { gitPlaces } from './git_places.ts';
 import { leadsInto } from './lookup.ts';
 import { WINDOWS, besideIt } from './path.ts';
 import {
@@ -277,20 +278,29 @@ export function pathTexts(value: unknown, isPath: boolean): string[] {
 }
 /** Where the files of an edit lead, as its card was judged. */
 export interface Landing {
-  /** One of them is a file a CLI loads by itself, by its name or by where its links lead: Claude Code reads these again while it
-   * runs. So is one nobody can tell the place of. */
+  /** One of them is a file a CLI loads or git runs by itself, by its name or by where its links lead: Claude Code reads these
+   * again while it runs, and git its hooks and settings. So is one nobody can tell the place of. */
   readonly loaded: boolean;
   /** The digest of all their places: another one means that a link on the way changed. */
   readonly at: string;
 }
-const LOADED: readonly string[] = ['.claude', '.mcp.json', '.codex', '.agents'];
-export function landing(asked: readonly string[], cwd: string | null): Landing {
+const LOADED: readonly string[] = ['.claude', '.mcp.json', '.codex', '.agents', '.git'];
+/** `edits` is false for a request that only reads: nothing runs because of it, so it is never `loaded`. */
+export function landing(asked: readonly string[], cwd: string | null, edits: boolean = true): Landing {
   const paths = asked.flatMap((path) => spellings(path, cwd));
   // Windows opens `.Claude`, `.claude.` and `.claude::$INDEX_ALLOCATION` as the same folder.
   const loaded = (path: string): boolean => path.split(/[/\\:]/).some((part) => LOADED.includes(trimEndOf(part, '. ').toLowerCase()));
   const places = paths.map(lander(cwd));
   const at = createHash('sha256').update(JSON.stringify(places.map((place) => place && normal(place)))).digest('hex');
-  return { loaded: paths.some(loaded) || places.some((place) => loaded(place ?? '.claude')), at };
+  const byGit = (): boolean => {
+    try {
+      const git = gitPlaces(cwd, (word, from) => placesOf(word, from), environment);
+      return places.some((place) => place !== null && git.runs(place)) || paths.some((path) => placesOf(path, cwd).some(git.names));
+    } catch {
+      return true;
+    }
+  };
+  return { loaded: edits && (paths.some(loaded) || places.some((place) => loaded(place ?? '.claude')) || byGit()), at };
 }
 /** The paths one request may name in its fields; a request that names more is not looked through. */
 const MOST_PATHS = 256;

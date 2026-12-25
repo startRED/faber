@@ -72,7 +72,7 @@ export function permissionDescription(permission: Permission) {
     // The tool's name does not say what is asked, so no "Always" answers it (engine `asked_every_time`).
     everyTime: (tool === 'command' && i.outsideSandbox === true) || tool === 'permissions' || tool === 'call_mcp_tool' || tool.endsWith('__elicitation')
       || (tool === 'fileChange' && alwaysAsked(i))
-      || (file && (tool === 'fileChange' ? changedPaths(i) : [i.file_path, i.path, i.notebook_path]).some((p) => /(^|[\\/])(\.claude|\.mcp\.json|\.codex|\.agents)[. ]*([\\/]|$)/i.test(text(p)))),
+      || (file && (tool === 'fileChange' ? changedPaths(i) : [i.file_path, i.path, i.notebook_path]).some((p) => /(^|[\\/])(\.claude|\.mcp\.json|\.codex|\.agents|\.git)[. ]*([\\/]|$)/i.test(text(p)))),
   };
 }
 
