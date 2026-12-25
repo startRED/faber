@@ -250,6 +250,28 @@ describe('the index', () => {
     await search.settled();
   });
 
+  test('one saved while another waited is read when its own time is over', async (t) => {
+    const { directory, store } = fresh();
+    const [first, second] = [chat('first', ['one']), chat('second', ['two'])];
+    for (const c of [first, second]) await store.saveChecked(c);
+    const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+    const heard = Promise.withResolvers<void>();
+    let read = 0;
+    const search = searchOf(directory, { ...STORE_JOBS, wordsOf: (...asked) => (++read === 4 && heard.resolve(), STORE_JOBS.wordsOf(...asked)) }, 1000);
+    await search.start();
+    const waits = t.mock.method(globalThis, 'setTimeout');
+    search.saved(first, false);
+    await pause(400);
+    search.saved(second, false);
+    const up = setTimeout(() => heard.reject(new Error('they were never read')), 10_000);
+    await heard.promise;
+    clearTimeout(up);
+    const asked = waits.mock.calls.map(({ arguments: [, ms] }) => ms!).filter((ms) => ms !== 400 && ms !== 10_000);
+    assert.ok(asked.length >= 2 && asked.slice(1).every((ms) => ms <= 700), `waited ${asked.join(', ')} ms`);
+    search.stop();
+    await search.settled();
+  });
+
   test('reads a conversation saved many times over once, and a failed save changes nothing', async () => {
     const { root, directory, store } = fresh();
     let read = 0;

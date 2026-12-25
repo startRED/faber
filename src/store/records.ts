@@ -46,6 +46,7 @@ interface Home {
 export interface Known {
   parts: readonly RecordPart[];
   homes: WeakMap<Message, Home>;
+  texts?: Texts;
 }
 export const nothingKnown = (): Known => ({ parts: [], homes: new WeakMap() });
 
@@ -91,18 +92,22 @@ const listed = (all: readonly Pieces[]): Buffer[] => all.flatMap((pieces, i) => 
 
 /**
  * The bytes of what can no longer change: a settled message, a finished step (`freezeTools`). A reply at work is saved ten
- * times a second, and each save would make the text of every step before the new one again. Forgotten when the saves stop.
+ * times a second, and each save would make the text of every step before the new one again. Forgotten when the saves of that
+ * conversation stop, and once a message lies in a part, which no later save writes again.
  */
-let texts: { messages: WeakMap<Message, Pieces>; steps: WeakMap<ToolUse, Buffer> } | undefined;
-let forgetting: NodeJS.Timeout | undefined;
+interface Texts {
+  readonly messages: WeakMap<Message, Pieces>;
+  readonly steps: WeakMap<ToolUse, Buffer>;
+  readonly forgetting: NodeJS.Timeout;
+}
 const KEPT_FOR = 5_000;
-const kept = (): NonNullable<typeof texts> => {
-  if (forgetting) forgetting.refresh();
+const kept = (known: Known): Texts => {
+  if (known.texts) known.texts.forgetting.refresh();
   else {
-    forgetting = setTimeout(() => (texts = forgetting = undefined), KEPT_FOR);
-    forgetting.unref();
+    known.texts = { messages: new WeakMap(), steps: new WeakMap(), forgetting: setTimeout(() => delete known.texts, KEPT_FOR) };
+    known.texts.forgetting.unref();
   }
-  return (texts ??= { messages: new WeakMap(), steps: new WeakMap() });
+  return known.texts;
 };
 
 /**
@@ -119,7 +124,9 @@ const unchanged = (step: ToolUse, bytes: Buffer): void => {
   });
 };
 
-/** A message ready for text. A reply with many steps has them apart: they are written a step at a time. */
+/** A reply with this many steps has them apart: they are written a step at a time. Under the guard each one has, to be compared. */
+const apart = (): number => (guard.steps ? 1 : 8);
+/** A message ready for text. */
 interface Written {
   readonly message: Ready;
   /** A step that can still change was made ready at once; a frozen one is itself. */
@@ -127,20 +134,20 @@ interface Written {
 }
 const written = (m: Message): Written => {
   const { tools } = m;
-  if (!tools || tools.length < 8) return { message: made(messageCodec, m) };
+  if (!tools || tools.length < apart()) return { message: made(messageCodec, m) };
   // One step stays, so that the message still has its list and the place of it.
   return { message: made(messageCodec, { ...m, tools: tools.slice(0, 1) }), steps: tools.map((step) => (Object.isFrozen(step) ? { step } : { step, now: made(toolUse, step) })) };
 };
-const messagePieces = async ({ message, steps }: Written, rest: Rest): Promise<Pieces> => {
+const messagePieces = async ({ message, steps }: Written, known: Known, rest: Rest): Promise<Pieces> => {
   if (!steps) return [Buffer.from(encode(ready, message))];
   const [before, after] = around(message, 'tools');
   const pieces: Buffer[] = [Buffer.from(before)];
   for (const [i, { step, now }] of steps.entries()) {
-    const known = kept().steps;
-    const saved = now ? undefined : known.get(step);
+    const texts = kept(known).steps;
+    const saved = now ? undefined : texts.get(step);
     const bytes = saved ?? Buffer.from(now ? encode(ready, now) : encode(toolUse, step));
     if (guard.steps && saved) unchanged(step, saved);
-    if (!now) known.set(step, bytes);
+    if (!now) texts.set(step, bytes);
     if (i) pieces.push(COMMA);
     pieces.push(bytes);
     const wait = rest();
@@ -149,10 +156,10 @@ const messagePieces = async ({ message, steps }: Written, rest: Rest): Promise<P
   pieces.push(Buffer.from(after));
   return pieces;
 };
-const settledPieces = async (m: Message, rest: Rest): Promise<Pieces> => {
-  const known = kept().messages;
-  const pieces = known.get(m) ?? (await messagePieces(written(m), rest));
-  known.set(m, pieces);
+const settledPieces = async (m: Message, known: Known, rest: Rest): Promise<Pieces> => {
+  const texts = kept(known).messages;
+  const pieces = texts.get(m) ?? (await messagePieces(written(m), known, rest));
+  texts.set(m, pieces);
   return pieces;
 };
 
@@ -270,7 +277,7 @@ export const prepare = async (disk: Disk, directory: string, frozen: Frozen, kno
       }
       const m = frozen.messages[at]!;
       const changing = frozen.changing.get(m);
-      await writer.add(m, await (changing ? messagePieces(changing, rest) : settledPieces(m, rest)), at < last);
+      await writer.add(m, await (changing ? messagePieces(changing, known, rest) : settledPieces(m, known, rest)), at < last);
       at++;
       const wait = rest();
       if (wait) await wait;
@@ -282,6 +289,10 @@ export const prepare = async (disk: Disk, directory: string, frozen: Frozen, kno
       // Only what had settled when it was frozen has a home. One that ended since then lies there as it was before its end.
       for (const { file, messages } of writer.written) {
         messages.forEach((m, index) => (frozen.changing.has(m) ? known.homes.delete(m) : known.homes.set(m, { file, index })));
+        for (const m of messages) {
+          known.texts?.messages.delete(m);
+          for (const step of m.tools ?? []) known.texts?.steps.delete(step);
+        }
       }
     };
     return { main, done, undo };
