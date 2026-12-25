@@ -284,7 +284,7 @@ async function waitForOlder(): Promise<void> {
 async function alone(): Promise<refusal.Refusal | null> {
   if (!sharedWith2(process.platform, dataDir, dataFolder({}, app.getPath('appData')))) return null;
   try {
-    place = await holdPlace({ id: BUNDLE, front: comeForward });
+    place = await holdPlace({ id: BUNDLE, front: comeForward, hears: app.whenReady() });
   } catch (error) {
     return { why: null, path: null, detail: error instanceof Error ? error.message : 'unknown' };
   }
