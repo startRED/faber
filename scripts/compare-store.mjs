@@ -214,11 +214,8 @@ const interchange = async (world) => {
 
 // ---- The small files ----
 
-/** The parts other modules bring; none of them changes what these files say. */
-const PARTS = {
-  checkBudgets() {}, sanitizeLedger: (l) => l, sanitizedLearned: (l) => l, async forgetMethods() {}, trimLessons: (l) => [...l],
-  refreshRules: () => Promise.reject(new Error('not asked')), readAdoptedSource: () => Promise.reject(new Error('not asked')), readAdoptedTasks: () => Promise.reject(new Error('not asked')),
-};
+/** The rules of the ledger change nothing here. */
+const PARTS = { sanitizeLedger: (l) => l };
 const smallFiles = async (world) => {
   const data = path.join(world, 'data');
   const folders = ['one', 'two'].map((name) => path.join(world, name));

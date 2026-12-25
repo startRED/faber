@@ -3,15 +3,8 @@
 //
 // This file only puts the parts together; each part is a file of this folder and keeps its own state.
 //
-// Open connections: what this store calls and other lanes own. Each comes in as an argument, with the name it has there.
-//   checkBudgets(ledger)                 project_budget.ts  `load`, which throws for budgets that cannot be right
-//   sanitizeLedger(ledger)               ledger rules       `Ledger::sanitize`
-//   sanitizedLearned(learned, seconds)   auto_learned.ts    `sanitized`
-//   forgetMethods(dataDir, projects)     method_log.ts      `forget`
-//   trimLessons(lessons)                 lessons.ts         `trim`
-//   refreshRules(folder, before)         project_rules.ts   `refresh_cached`
-//   readAdoptedSource(root, target)      project_memory/adopted.ts
-//   readAdoptedTasks(root, target)       project_memory/adopted.ts
+// Open connection, a piece another lane owns that comes in as an argument:
+//   sanitizeLedger(ledger)   `Ledger::sanitize` of the ledger rules (engine-core/src/ledger.rs)
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ConversationFiles, Store as StoreContract, Version } from '../contract/store.ts';
@@ -26,31 +19,34 @@ import { ownServer, project as projectCodec, sentinelChecks } from '../shared/co
 import { autoLearned, localModels, recents as recentsCodec } from '../shared/codec/store.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, OwnServer, Project, SentinelChecks, Settings } from '../shared/model.ts';
-import type { AutoLearned, LocalModels, Recents } from '../shared/store.ts';
+import type { AutoLearned, Ledger, LocalModels, Recents } from '../shared/store.ts';
 import { type Archive, CONVERSATIONS_DIR, openArchive } from './archive.ts';
-import { type LedgerFile, type LedgerRules, ledgerFile } from './budget.ts';
+import { sanitized as sanitizedLearned } from './auto_learned.ts';
+import { type LedgerFile, ledgerFile } from './budget.ts';
 import { fault, plainId } from './fault.ts';
 import { type Groups, groupsFile, moveChatToProject } from './groups.ts';
 import type { StoreJobs } from './jobs.ts';
 import { type KeptFile, type KeptOptions, keptFile, readKept, writeKept } from './kept.ts';
+import { forget as forgetMethods } from './method_log.ts';
 import type { Stamp } from './plain.ts';
 import { bounded } from './recents.ts';
 import { protectDataFolder } from './roots.ts';
 import type { Search } from './search.ts';
 import { settingsFile } from './settings.ts';
-import { type ProjectReaders, type Trust, trustFiles } from './trust.ts';
+import { type Trust, trustFiles } from './trust.ts';
+
+export { CONVERSATIONS_DIR };
 
 const CACHE_HEALTH_MAX = 1_000_000;
 /** A file that failed once may be one a scanner holds: it is looked at again after this. */
 const SECOND_LOOK_MS = 300;
 
-export interface StoreParts<Facts, Tasks> extends LedgerRules, ProjectReaders<Facts, Tasks> {
-  sanitizedLearned(learned: AutoLearned, nowSeconds: number): AutoLearned;
-  /** Forgets what was counted of the projects that are not named. */
-  forgetMethods(dataDir: string, projects: readonly string[]): Promise<void>;
+export interface StoreParts {
+  /** The ledger with what a hand edit or an older Faber left out of range put right. */
+  sanitizeLedger(ledger: Ledger): Ledger;
 }
-export interface StoreOptions<Facts, Tasks> {
-  parts: StoreParts<Facts, Tasks>;
+export interface StoreOptions {
+  parts: StoreParts;
   /** Tests pass one that fails like a full disk. */
   disk?: Disk;
   clock?: Clock;
@@ -60,7 +56,7 @@ export interface StoreOptions<Facts, Tasks> {
   jobs?: StoreJobs;
 }
 
-export interface Store<Facts = unknown, Tasks = unknown> extends StoreContract, Omit<Trust<Facts, Tasks>, 'lessons' | 'decisions'> {
+export interface Store extends StoreContract, Omit<Trust, 'lessons' | 'decisions'> {
   readonly settings: KeptFile<Settings>;
   /** Kept without what each folder says at the moment. A list that cannot be read is empty and takes no change: grants are in it. */
   readonly projects: KeptFile<readonly Project[]>;
@@ -70,8 +66,8 @@ export interface Store<Facts = unknown, Tasks = unknown> extends StoreContract, 
   readonly localModels: KeptFile<LocalModels>;
   readonly ledger: LedgerFile;
   readonly learned: KeptFile<AutoLearned>;
-  readonly lessons: Trust<Facts, Tasks>['lessons'];
-  readonly decisions: Trust<Facts, Tasks>['decisions'];
+  readonly lessons: Trust['lessons'];
+  readonly decisions: Trust['decisions'];
   /** What each tool's last version broke of Faber's. */
   readonly toolChecks: KeptFile<SentinelChecks>;
   /** Everything a saved conversation can be asked, of which `conversations` is the short form. */
@@ -156,7 +152,7 @@ const conversationFiles = ({ rows, search, ...saved }: Archive): ConversationFil
 });
 
 /** Opens the data folder. Damaged files never stop it: each says by itself what it means. */
-export const openStore = async <Facts, Tasks>(dataDir: string, { parts, disk = realDisk, clock = systemClock, build, jobs }: StoreOptions<Facts, Tasks>): Promise<Store<Facts, Tasks>> => {
+export const openStore = async (dataDir: string, { parts, disk = realDisk, clock = systemClock, build, jobs }: StoreOptions): Promise<Store> => {
   const unprotect = protectDataFolder(dataDir);
   const locks = tracked();
   const inside = (name: string): string => join(dataDir, name);
@@ -193,14 +189,15 @@ export const openStore = async <Facts, Tasks>(dataDir: string, { parts, disk = r
       small<readonly Project[]>('projects.json', stored, () => [], {
         async write(projects) {
           await writeKept(disk, inside('projects.json'), stored, projects.map(withoutFolderNow));
-          await parts.forgetMethods(dataDir, projects.map((p) => p.id)).catch(() => {});
+          // A project that left the list takes the count of its methods with it.
+          await forgetMethods(dataDir, projects.map((p) => p.id)).catch(() => {});
         },
       }),
       light('recents.json', recentsCodec, () => ({ folders: [], environments: [] }), bounded),
       small('faber-trust/own-mcp/servers.json', list(ownServer) as Codec<readonly OwnServer[]>, () => []),
       small('local-models.json', localModels, () => localModels.read({}, '')),
-      ledgerFile(dataDir, disk, locks, parts),
-      light('auto-learned.json', autoLearned, () => autoLearned.read({}, ''), (l) => parts.sanitizedLearned(l, Math.floor(clock.now() / 1000))),
+      ledgerFile(dataDir, disk, locks, parts.sanitizeLedger),
+      light('auto-learned.json', autoLearned, () => autoLearned.read({}, ''), (l) => sanitizedLearned(l, Math.floor(clock.now() / 1000))),
       light('tool-checks.json', sentinelChecks, () => sentinelChecks.read({}, ''), sanitizedChecks),
       archive.branchLinks(),
     ]);
@@ -213,7 +210,7 @@ export const openStore = async <Facts, Tasks>(dataDir: string, { parts, disk = r
       await refresh();
     }
 
-    const { lessons, decisions, ...trust } = trustFiles(dataDir, disk, locks, parts);
+    const { lessons, decisions, ...trust } = trustFiles(dataDir, disk, locks);
     const named = (name: string): string => {
       if (!name.split('/').every((part) => /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(part))) throw fault('read');
       return join(dataDir, name);

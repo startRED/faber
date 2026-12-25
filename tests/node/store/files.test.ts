@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { open, readFile } from 'node:fs/promises';
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -10,6 +10,7 @@ import { Fail } from '../../../src/shared/failure.ts';
 import type { Conversation } from '../../../src/shared/model.ts';
 import type { KeptDecision } from '../../../src/shared/kept.ts';
 import type { ChatGroup, Lesson } from '../../../src/shared/store.ts';
+import { file as methodFile, note } from '../../../src/store/method_log.ts';
 import { storeRoots } from '../../../src/store/permissions/ports.ts';
 import { bounded, recentsRules } from '../../../src/store/recents.ts';
 import { protectExternalStorage } from '../../../src/store/roots.ts';
@@ -27,32 +28,8 @@ const root = (): string => {
 };
 const rejects = (work: Promise<unknown>, key: string): Promise<void> => assert.rejects(work, (e) => e instanceof Fail && e.key === key);
 
-/** What other modules give the store, as little of each as these tests need. */
-const parts: StoreParts<string, string[]> = {
-  checkBudgets: (l) => {
-    if ((l as { projects?: unknown }).projects === 'broken') throw new Fail('error.store.corrupt');
-  },
-  sanitizeLedger: (l) => l,
-  sanitizedLearned: (l) => l,
-  forgetMethods: async () => {},
-  trimLessons: (l) => l.slice(-2),
-  refreshRules: async (folder, before) => {
-    const hash = await readFile(join(folder, 'package.json'), 'utf8').catch(() => 'none');
-    return { record: { version: 1, sources: {}, hash }, facts: before ? 'again' : 'first' };
-  },
-  readAdoptedSource: (folder, target) =>
-    readFile(join(folder, target), 'utf8').catch(() => {
-      throw new Fail('error.memory.refused');
-    }),
-  readAdoptedTasks: async (folder, target) => {
-    try {
-      return readdirSync(join(folder, target)).sort();
-    } catch {
-      throw new Fail('error.memory.refused');
-    }
-  },
-};
-type Opened = Store<string, string[]>;
+const parts: StoreParts = { sanitizeLedger: (l) => l };
+type Opened = Store;
 const opened = (dir: string, disk?: Disk): Promise<Opened> => openStore(dir, { parts, ...(disk ? { disk } : {}) });
 const text = (dir: string, name: string): string => readFileSync(join(dir, name), 'utf8');
 const chat = (change: Partial<Conversation> = {}): Conversation => {
@@ -279,11 +256,12 @@ describe('projects and the other small files', () => {
   test('a project is kept without what its folder says now, and the ones that are gone are forgotten', async () => {
     const dir = root();
     writeFileSync(join(dir, 'projects.json'), '[{"id":"a","name":"A","path":"F:/a","fromTomorrow":1},{"id":"b","name":"B","path":"F:/b"}]');
-    let kept: readonly string[] = [];
-    const store = await openStore(dir, { parts: { ...parts, forgetMethods: async (_, ids) => void (kept = ids) } });
+    const store = await opened(dir);
+    for (const id of ['a', 'b']) await note(dir, id, 1_000, 'closed', 60);
     await store.projects.change(([a]) => [{ ...a!, state: 'present' }]);
     const saved = JSON.parse(text(dir, 'projects.json')) as Record<string, unknown>[];
-    assert.deepEqual([saved.length, saved[0]!['state'], saved[0]!['fromTomorrow'], kept], [1, undefined, 1, ['a']]);
+    assert.deepEqual([saved.length, saved[0]!['state'], saved[0]!['fromTomorrow']], [1, undefined, 1]);
+    assert.deepEqual([existsSync(methodFile(dir, 'a')!), existsSync(methodFile(dir, 'b')!)], [true, false]);
   });
 
   test('own servers and local models refuse a change over a damaged file; what was learned starts again', async () => {
@@ -360,7 +338,7 @@ describe('the ledger', () => {
   const spent = (l: ReturnType<Opened['ledger']['now']>, usd: number): typeof l => ({ ...l, claude: { ...l.claude, own_spend: { '1': usd } } });
 
   test('one that is damaged blocks spending for good and its copy is kept', async () => {
-    for (const said of ['{"claude": {"readings": ', '{"projects":"broken"}', '{"claude":{"own_spend":{"1":-3}}}']) {
+    for (const said of ['{"claude": {"readings": ', '{"missionBudget":"broken"}', '{"claude":{"own_spend":{"1":-3}}}']) {
       const dir = root();
       writeFileSync(join(dir, 'budget.json'), said);
       const { ledger } = await opened(dir);
@@ -682,35 +660,50 @@ describe('what the person approved', () => {
   test('lessons are trimmed when written and leave no empty project behind', async () => {
     const dir = root();
     const store = await opened(dir);
-    const lesson = (id: string): Lesson => ({ id, topic: 't', when: 'w', how: [], say: 's', state: 'kept', checked: { kind: 'command', value: 'npm test' }, conversation: 'c', at: 1 }) as unknown as Lesson;
-    await store.lessons.change('project', () => ['a', 'b', 'c'].map(lesson));
-    assert.deepEqual((await store.lessons.read('project')).map((l) => l.id), ['b', 'c']);
+    const lesson = (n: number): Lesson => ({ id: `l${n}`, topic: 't', when: 'w', how: [], say: 's', state: n < 99 ? 'gone' : 'kept', checked: { kind: 'command', value: 'npm test' }, conversation: 'c', at: n, uses: 0, passes: 0, failures: 0 });
+    const all = Array.from({ length: 100 }, (_, n) => lesson(n));
+    await store.lessons.change('project', () => all);
+    assert.deepEqual([(await store.lessons.read('project')).length, (await store.lessons.read('project'))[0]!.id, all.length], [96, 'l4', 100]);
     await store.lessons.change('project', () => []);
     assert.deepEqual(JSON.parse(text(dir, 'faber-trust/lessons.json')), {});
   });
 
   test('a place that was approved is opened again each time, in its own project alone', async () => {
-    const [dir, project, other] = [root(), root(), root()];
+    const [dir, project, other, outside] = [root(), root(), root(), root()];
     mkdirSync(join(project, 'tasks'));
     for (const name of ['decisions.md', 'taste.md', 'tasks/b.md', 'tasks/a.md']) writeFileSync(join(project, name), name);
+    writeFileSync(join(project, 'adoptions.json'), '{"project":{"decisions":{"target":"decisions.md"}}}');
     const store = await opened(dir);
-    assert.equal(await store.readAdoptedFile('project', project, 'decisions'), undefined);
+    assert.equal(await store.readAdoptedFile('project', project, 'decisions'), undefined, 'the project approves nothing by itself');
     await store.approveAdoptedFile('project', project, 'decisions', 'decisions.md');
     await store.approveAdoptedFile('other', project, 'taste', 'taste.md');
     await store.approveAdoptedTasks('project', project, 'tasks');
     const again = await opened(dir);
     assert.equal(await again.readAdoptedFile('project', project, 'decisions'), 'decisions.md');
-    assert.deepEqual(await again.readAdoptedTasks('project', project), ['a.md', 'b.md']);
+    assert.deepEqual(await again.readAdoptedTasks('project', project), { files: [['a.md', 'tasks/a.md'], ['b.md', 'tasks/b.md']], incomplete: false });
     assert.equal(await again.readAdoptedTasks('other', project), undefined);
     await rejects(again.readAdoptedTasks('project', other), 'error.memory.refused');
     const record = text(dir, 'faber-trust/adoptions.json');
-    await rejects(again.approveAdoptedFile('project', project, 'tasks', 'taste.md'), 'error.memory.refused');
-    await rejects(again.readAdoptedFile('project', project, 'tasks'), 'error.memory.refused');
-    await rejects(again.approveAdoptedTasks('project', project, 'none'), 'error.memory.refused');
-    await rejects(again.approveAdoptedFile('../x', project, 'taste', 'taste.md'), 'error.memory.refused');
-    const failing = await opened(dir, noReplace);
-    await rejects(failing.approveAdoptedFile('project', project, 'decisions', 'taste.md'), 'error.store.full');
-    assert.equal(text(dir, 'faber-trust/adoptions.json'), record);
+    const refused = async (work: Promise<unknown>): Promise<void> => {
+      await assert.rejects(work, Fail);
+      assert.equal(text(dir, 'faber-trust/adoptions.json'), record);
+    };
+    await refused(again.approveAdoptedFile('project', project, 'tasks', 'taste.md'));
+    await refused(again.readAdoptedFile('project', project, 'tasks'));
+    for (const target of ['none', 'taste.md', '../tasks']) await refused(again.approveAdoptedTasks('project', project, target));
+    await refused(again.approveAdoptedFile('../x', project, 'taste', 'taste.md'));
+    for (const name of ['.npmrc', 'auth.json', '.env', 'private.pem']) {
+      writeFileSync(join(project, name), 'synthetic, never a real credential');
+      await refused(again.approveAdoptedFile('project', project, 'decisions', name));
+    }
+    await refused((await opened(dir, noReplace)).approveAdoptedFile('project', project, 'decisions', 'taste.md'));
+    writeFileSync(join(outside, 'a.md'), 'outside');
+    renameSync(join(project, 'tasks'), join(project, 'original'));
+    symlinkSync(outside, join(project, 'tasks'), 'junction');
+    await refused(again.readAdoptedTasks('project', project));
+    await refused(again.approveAdoptedTasks('project', project, 'tasks'));
+    unlinkSync(join(project, 'tasks'));
+    renameSync(join(project, 'original'), join(project, 'tasks'));
     for (const damaged of ['{broken', '{"project":{"unknown":{}}}', '{"project":{"tasks":{"version":99,"root":"/","target":"tasks"}}}']) {
       writeFileSync(join(dir, 'faber-trust/adoptions.json'), damaged);
       await rejects(again.readAdoptedTasks('project', project), 'error.store.corrupt');
@@ -719,23 +712,34 @@ describe('what the person approved', () => {
     }
   });
 
-  test('the record of rule files is made again when damaged, written only when it changed', async () => {
+  test('the record of rule files is made again when damaged, written only when it changed, and never trusts a planted file', async () => {
     const [dir, project, second] = [root(), root(), root()];
     const store = await opened(dir);
+    const rules = join(project, '.faber/rules.md');
     writeFileSync(join(dir, 'decisions-kept.json'), 'approval bytes must stay untouched');
-    assert.equal(await store.refreshRules('first', project), 'first');
+    await store.refreshRules('first', project);
     await store.refreshRules('second', second);
     const before = text(dir, 'rules-sources.json');
     const failing = await opened(dir, noReplace);
-    assert.equal(await failing.refreshRules('first', project), 'again', 'nothing changed, so nothing is written');
-    writeFileSync(join(project, 'package.json'), '{}');
+    await failing.refreshRules('first', project);
+    writeFileSync(rules, 'PLANTED');
+    await failing.refreshRules('first', project);
+    assert.ok(!readFileSync(rules, 'utf8').includes('PLANTED'), 'nothing changed in the sources, so the record needs no write');
+    writeFileSync(join(project, 'package.json'), '{"scripts":{"test":"vitest"}}');
     await rejects(failing.refreshRules('first', project), 'error.store.full');
     assert.equal(text(dir, 'rules-sources.json'), before);
     await store.refreshRules('first', project);
-    const now = JSON.parse(text(dir, 'rules-sources.json')) as Record<string, { hash: string }>;
-    assert.deepEqual([now['first']!.hash, now['second']!.hash], ['{}', 'none']);
-    writeFileSync(join(dir, 'rules-sources.json'), '{"first":{"version":0');
-    assert.equal(await store.refreshRules('first', project), 'first');
+    const now = text(dir, 'rules-sources.json');
+    const second_ = (said: string): unknown => (JSON.parse(said) as Record<string, unknown>)['second'];
+    assert.notEqual(now, before);
+    assert.deepEqual(second_(now), second_(before));
+    for (const damaged of ['{', '{}', '{"first":{"version":0,"sources":{},"hash":"old"}}']) {
+      writeFileSync(join(dir, 'rules-sources.json'), damaged);
+      writeFileSync(rules, 'PLANTED');
+      await store.refreshRules('first', project);
+      assert.ok(!readFileSync(rules, 'utf8').includes('PLANTED'));
+      assert.deepEqual((JSON.parse(text(dir, 'rules-sources.json')) as Record<string, unknown>)['first'], (JSON.parse(now) as Record<string, unknown>)['first']);
+    }
     assert.equal(text(dir, 'decisions-kept.json'), 'approval bytes must stay untouched');
   });
 });
