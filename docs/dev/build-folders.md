@@ -1,6 +1,6 @@
 # Build folders
 
-Build-cache cleanup and preserving proof artifacts. See [Testing](testing.md) for running checks and build slots.
+Build-cache cleanup and preserving proof artifacts. See [Testing](testing-rust.md) for running checks and build slots.
 
 Local compiling commands use `node scripts/cargo.mjs <arguments>` (or `npm run cargo -- <arguments>`). The existing
 `cargo t` alias still works, but direct Cargo bypasses storage management. `npm run dev` and `npm run dist` use the
