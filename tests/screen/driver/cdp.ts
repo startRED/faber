@@ -16,6 +16,7 @@ const KEYS: Record<string, [code: string, virtual: number, text?: string]> = {
 };
 
 function keyInfo(key: string): { key: string; code: string; virtual: number; text: string | undefined } {
+  if (key === 'Space') return keyInfo(' ');
   const known = KEYS[key];
   if (known) return { key, code: known[0], virtual: known[1], text: known[2] };
   if (/^[a-z]$/i.test(key)) return { key, code: `Key${key.toUpperCase()}`, virtual: key.toUpperCase().charCodeAt(0), text: key };
