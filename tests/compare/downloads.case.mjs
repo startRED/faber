@@ -24,6 +24,13 @@ const hub = () => ({
 });
 /** An engine the person chose, so none is fetched before a model: which build that would be depends on the graphics card. */
 const chosen = { files: { 'engine/llama-server.exe': 'not run', 'data/local-models.json': { engine: '$world\\engine\\llama-server.exe' } } };
+/** The same with a program that answers, and a model of the person's own. */
+const served = {
+  files: { 'models/tiny.gguf': { $base64: MODEL.toString('base64') }, 'data/local-models.json': { engine: '$world\\fake\\engine\\llama-server.exe' } },
+  programs: { 'fake/engine/llama-server.exe': 'tests/compare/programs/llama-server.mjs' },
+};
+const saved = (more) => ({ cmd: 'save_local_model', args: { model: (held) => ({ ...held.model, ...more }) } });
+const tested = (more) => ({ cmd: 'test_local_model', args: { id: '$id' }, ...more });
 const releases = (origin) => ({
   '/releases/latest': { tag_name: 'rust-v0.162.1', draft: false, prerelease: false, assets: [{ name: 'codex-x86_64-pc-windows-msvc.exe.zip', size: ZIP.length, browser_download_url: `${origin}/codex.zip`, digest: `sha256:${sum(ZIP)}` }] },
   '/codex.zip': ZIP,
@@ -39,6 +46,12 @@ export default [
     steps: [{ cmd: 'search_local_models', args: { words: 'tiny' } }, { cmd: 'local_model_versions', args: { repo: 'maker/Tiny-1B-GGUF' } }, { cmd: 'local_model_versions', args: { repo: 'maker/Closed-GGUF' }, ...bad }, { cmd: 'local_model_versions', args: { repo: 'maker/None-GGUF' }, ...bad },
       { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'none' }, ...bad }, { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'Q4_K_M' } },
       { cmd: 'local_models', until: (view) => view.models.length === 1 && !view.downloads.length }, { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'Q4_K_M' }, ...bad }, { restart: true, engine: 'other' }, { cmd: 'local_models' }],
+  },
+  {
+    // With twice the context that fits, then as it was left; with one that never uses its tools, and one that answers nothing.
+    name: 'local-model-tested', seed: served, slow: 1,
+    steps: [{ cmd: 'add_local_model', args: { path: '$world\\models\\tiny.gguf' }, save: { model: 'model', id: 'model.id' } }, saved({ context: 131072 }), tested(), { cmd: 'local_models' }, tested(), { cmd: 'stop_local_model' },
+      saved({ context: 32768, extra: '--seed 1' }), tested(), saved({ context: 32768, extra: '--seed 2' }), tested(bad), { cmd: 'local_models' }, { cmd: 'stop_local_model' }, tested({ args: { id: 'none' }, ...bad }), { restart: true, engine: 'other' }, { cmd: 'local_models' }],
   },
   {
     name: 'local-model-refused', site: hub, seed: chosen,

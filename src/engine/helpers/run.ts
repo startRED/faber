@@ -48,6 +48,8 @@ export interface Run {
   readonly web: WebSearch;
   readonly session: Session;
   readonly startedAt: number;
+  /** Its cost was counted. */
+  readonly paid: () => void;
   readonly reviewer: boolean;
   /** Lets go of its prepared files. */
   readonly release: () => void;

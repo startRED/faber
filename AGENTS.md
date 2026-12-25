@@ -56,8 +56,8 @@ All exit 0 before shipping; inside Faber use its `verify` tool.
 npm run proof
 ```
 
-It runs lint, types, docs, the screen build, the check of the committed native binary and the tests of what changed
-(`npm test`; `npm run test:all` runs them all). `npm run dev` builds the screen and opens the app; `npm run dist` builds
+It runs lint, types, docs, the screen build, the check of the committed native binary, the lane claim, the unshown-text
+check and the tests of what changed (`npm test`; `npm run test:all` runs them all). `npm run dev` builds the screen and opens the app; `npm run dist` builds
 the Windows installer. Screen scenarios and the comparison with the Rust engine are not part of it
 ([testing](docs/dev/testing.md)). A command over two minutes runs in the background: wait for its notice, never a `sleep`
 or `until` loop, never poll CI. Only a change to `native/`, `winproc/` or the Rust crates needs Rust: compile through
