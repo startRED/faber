@@ -46,11 +46,11 @@ async function saveCopy(source: string, target: string): Promise<void> {
   }
 }
 
-/** The folder a chat's own files are in; null for a conversation that is gone or works in a project. */
+/** The folder of a conversation's file cards: a chat's own, also after it moved to a project. Null for one that is gone. */
 async function chatFiles(s: Services, id: string): Promise<string | null> {
   try {
-    if ((await s.conversations.open(id)).area !== 'chat') return null;
-    return await s.conversations.folder(id);
+    const { area, workingFolder } = await s.conversations.open(id);
+    return area === 'chat' ? await s.conversations.folder(id) : await checkedFolder(workingFolder ?? join(s.chatDir, id));
   } catch (error) {
     if (error instanceof Fail && error.key !== 'error.host.notPorted') return null;
     throw error;
