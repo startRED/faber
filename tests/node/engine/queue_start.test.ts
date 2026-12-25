@@ -77,13 +77,15 @@ test('words the person changed in the queue reach the running reply only once th
   await d.s.conversations.saved(id);
   d.failing.saves = true;
   await d.call('edit_queued', { id, turnId, text: 'as it is now' });
+  const steps: unknown[] = [];
   // A step ends, twice: the disk refuses both times.
   for (let step = 0; step < 2; step++) {
     d.says(id, { type: 'mainIdle' } as never);
     await settled();
-    assert.deepEqual([given(d).length, queued(d, id).map((q) => [q.text, q.sending ?? false])], [1, [['as it is now', false]]]);
+    steps.push([given(d).length, queued(d, id).map((q) => [q.text, q.sending ?? false])]);
   }
   d.failing.saves = false;
+  assert.deepEqual(steps, Array(2).fill([1, [['as it is now', false]]]));
   d.says(id, { type: 'mainIdle' } as never);
   assert.equal(given(d).length, 1, 'not before the save ended');
   await settled();

@@ -68,6 +68,13 @@ test("the test measures the model, and keeps the person's way unless another is 
   }
 });
 
+test('a model without experts is measured once: there is no other way to run it', async () => {
+  const desk = await scripted({ cached: 60 });
+  const tested = await desk.call('test_local_model', { id: desk.model('first').id });
+  assert.deepEqual([tested.faster, desk.starts.length], [false, 1]);
+  await desk.over();
+});
+
 test('a model that does not fit gets a smaller context, and one that cannot use tools says so', async () => {
   const desk = await scripted({ most: 16_384, noTools: true });
   const model = desk.model('first', { context: 65_536 }, EXPERTS);

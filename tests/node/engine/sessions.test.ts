@@ -84,6 +84,22 @@ test('a CLI updated in its place is asked again what it can do, before the next 
   assert.equal(probes(), 2);
 });
 
+test('a CLI updated in its place ends what only got ready with the old one, and never what already talked', async () => {
+  for (const vendor of ['claude', 'codex'] as const) for (const talked of [false, true]) {
+    const program = join(temporaryFolder('sessions-old-cli'), 'cli.exe');
+    writeFileSync(program, 'one');
+    const { start, done, sinks, services } = await withSession(false, {}, vendor, program);
+    if (talked) (services.sessions as unknown as WithFirst).first('x', 'Hello', []);
+    await start();
+    assert.deepEqual([done, sinks.length], [[], 1], 'the same program keeps it');
+    writeFileSync(program, 'another');
+    await start();
+    // Codex's threads share a process: they stay on it, as in the first engine.
+    const ends = vendor === 'claude' && !talked;
+    assert.deepEqual([done, sinks.length], ends ? [['close'], 2] : [[], 1], `${vendor}, talked: ${talked}`);
+  }
+});
+
 test('the commands a CLI names are known to every new chat, whatever becomes of the conversation that heard them', async () => {
   const { say, services, pass } = await withSession();
   say({ type: 'commands', commands: [{ name: 'review', skill: false }] } as unknown as EngineEvent);
@@ -142,6 +158,39 @@ test('an idle session that changed settings left behind closes after the same wh
     assert.deepEqual(at.done, [], 'its goal may be about to go on');
     at.pass(120_000);
     assert.deepEqual([at.done, at.services.sessions.live('x')], [['close'], undefined], vendor);
+  }
+});
+
+test('a Codex thread left open with a goal closes once the person changes a setting, or when a chat that shares its process leaves it', async () => {
+  for (const [why, change] of [
+    ['the setting', (at) => at.services.news.say('settings', { before: {}, after: { webSearch: 'off' } } as never)],
+    ['its peer', async (at) => {
+      const start = () => at.services.sessions.start('y', { vendor: 'codex', model: null, effort: null, reason: '' } as never, 'turn');
+      await start();
+      Object.assign(at.record, { messages: [{ id: 'q', role: 'user', text: '/research x', at: 0 }, { id: 'p', role: 'user', text: '', at: 0, wake: { why: 'wake.approvedPlan' } }] });
+      await start();
+    }],
+  ] as [string, (at: Awaited<ReturnType<typeof idleCodex>>) => unknown][]) {
+    const at = await idleCodex();
+    at.releases[0]?.retry();
+    at.pass(10_000);
+    at.releases[1]?.retry();
+    at.pass(600_000);
+    assert.ok(at.open(), 'nobody asks any more');
+    await change(at);
+    assert.ok(at.open(), why);
+    at.pass(120_000);
+    assert.equal(at.open(), false, why);
+  }
+});
+
+test('a Codex thread is let go of on its old process before another takes it up, unless something of it still works there', async () => {
+  for (const [vendor, working, end] of [['codex', false, 'close'], ['codex', true, 'retire'], ['claude', false, 'retire']] as const) {
+    const at = await withSession(false, { current: () => undefined }, vendor);
+    if (working) at.say({ type: 'writers', active: ['native-command:1'], unknown: false });
+    Object.assign(at.services.approvals, { mode: () => 'plan' });
+    await at.start();
+    assert.deepEqual(at.done, [end], vendor);
   }
 });
 

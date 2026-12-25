@@ -182,6 +182,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const from = cli ? stamp(cli) : '';
     const last = probed.get(vendor);
     if (last?.from === from) return last.read;
+    if (last) outdated(vendor);
     const read = s.drivers[vendor].probe();
     probed.set(vendor, { from, read });
     return read;
@@ -234,6 +235,13 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     });
     held.cancelIdle = off;
   };
+  /** It keeps settings the person changed. Its goal may be about to go on, so it still has the while of an idle one, but no longer. */
+  const leave = (conversation: string, held: Held): void => {
+    if (held.retiring) return;
+    held.retiring = true;
+    held.cancelIdle?.();
+    waitIdle(conversation, held, IDLE, false);
+  };
   /** An idle process closes after a while, and at once when it was only waiting to be replaced. */
   const rest = (conversation: string): void => {
     const held = open.get(conversation);
@@ -242,6 +250,15 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     delete held.cancelIdle;
     if (held.retiring) return void (atRest(conversation, held) && retire(conversation, true));
     if (held.vendor === 'codex' ? idleThread(conversation, held) !== undefined : atRest(conversation, held)) waitIdle(conversation, held, IDLE, true);
+  };
+  /** What only got ready before its CLI was updated in place still is the old version, and has no work to lose. */
+  const outdated = (vendor: Vendor): void => {
+    if (vendorDriver(vendor) !== 'claude') return;
+    for (const [id, held] of open) {
+      if (!held.prepared || vendorDriver(held.vendor) !== 'claude') continue;
+      held.retiring = true;
+      rest(id);
+    }
   };
   /** Codex's threads share their processes, so closing one frees next to nothing. */
   const makeRoom = (keep: string): void => {
@@ -409,7 +426,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     queueMicrotask(() => {
       if (closing || open.get(conversation) !== held) return;
       const record = s.conversations.get(conversation);
-      if (s.turns.current(conversation)?.sid !== held.sid && !record?.compacting) return rest(conversation);
+      // Nobody waits for its answer. One whose end nobody confirms holds back no message either: the next takes a new process.
+      if (s.turns.current(conversation)?.sid !== held.sid && !record?.compacting) return retire(conversation, true);
       // A Stop may end a server while the next message is on its way to it: that message was never read.
       const stopped = record?.stopped ?? false;
       if (!stopped && !record?.compacting && (s.turns as Partial<WithAgain>).startAgain?.(conversation)) return;
@@ -488,7 +506,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   /** Research changes what a thread is told, and one still loaded would keep the old words: its peers move to a new process too. */
   const leaveShared = ({ permissions, userHooks }: Held, area: Area): void => {
     for (const [id, peer] of open) {
-      if (peer.vendor === 'codex' && peer.permissions === permissions && peer.userHooks === userHooks && s.conversations.get(id)?.area === area) peer.retiring = true;
+      if (peer.vendor === 'codex' && peer.permissions === permissions && peer.userHooks === userHooks && s.conversations.get(id)?.area === area) leave(id, peer);
     }
     s.drivers.codex.retireServer?.({ area, userHooks, permissions });
   };
@@ -637,7 +655,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (same && !again && has) return reused(held);
     if (!('all' in before)) return begin(conversation, asked, mode, stands, rounds, true);
     if (held && (!again || vendor === 'codex')) {
-      retire(conversation, false);
+      // A saved thread of Codex works in one process at a time: only closing lets go of it on the old one.
+      retire(conversation, held.vendor === 'codex' && !leftAtWork(conversation, held));
       if (held.vendor === 'codex' && held.research !== wanted.research) leaveShared(held, record.area);
     }
     if (!cli) throw new Fail('error.notConnected');
@@ -722,7 +741,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   // What runs goes on as it began; the next turn of each starts with the new settings.
   s.news.on('settings', ({ before, after }) => {
     const areas = staleAreas(before, after);
-    for (const [id, held] of open) if (areas.some((area) => s.conversations.get(id)?.area === area)) held.retiring = true;
+    for (const [id, held] of open) if (areas.some((area) => s.conversations.get(id)?.area === area)) leave(id, held);
     for (const key of serversIn(areas)) s.drivers.codex.retireServer?.(key);
   });
   s.news.on('clis', ({ vendors }) => {
