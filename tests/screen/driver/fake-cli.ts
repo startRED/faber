@@ -30,6 +30,11 @@ async function session(entries: Entry[], options: { models?: string; waits: bool
   let replay = new Replay(entries);
   let selected = !options.waits;
   let all = entries;
+  // The app keeps what a CLI says to itself and ends it at will, so a failed scenario reads this instead: what came in,
+  // what was not expected and how much went back.
+  const trace = (line: string) => { if (state) appendFileSync(path.join(state, 'cli.log'), `${process.pid} ${line.slice(0, 400)}\n`); };
+  trace(`started ${args.join(' ').slice(0, 80)}`);
+  let told = 0;
   for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue;
     const msg = JSON.parse(line) as Message;
@@ -58,6 +63,9 @@ async function session(entries: Entry[], options: { models?: string; waits: bool
       selected = true;
       out = replay.feed(msg) as Message[];
     }
+    trace(`in ${line}`);
+    for (; told < replay.mismatches.length; told++) trace(`MISMATCH ${replay.mismatches[told]}`);
+    trace(`out ${out.length}: ${out.map((o) => (o as { type?: string; method?: string }).type ?? (o as { method?: string }).method ?? 'answer').join(' ')}`);
     for (const answer of out) {
       if ('faber_hold' in answer) {
         // The scenario writes `release` in the state folder; a minute at most.
@@ -93,8 +101,8 @@ async function setup(file: string): Promise<number> {
       return say('Fake sign-in complete'), 0;
     }
     const folder = path.dirname(file);
-    return await session(entriesOf(path.join(folder, spec.chat)), {
-      ...(spec.models ? { models: path.join(folder, spec.models) } : {}), waits: !claude, connected: existsSync(marker), strict: true,
+    return await session(entriesOf(path.resolve(folder, spec.chat)), {
+      ...(spec.models ? { models: path.resolve(folder, spec.models) } : {}), waits: !claude, connected: existsSync(marker), strict: true,
     });
   } finally {
     note({ exited: process.pid, born });

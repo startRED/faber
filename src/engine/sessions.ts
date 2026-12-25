@@ -15,7 +15,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Conversation, Image, Pick, Vendor } from '../shared/model.ts';
 import type { ChatGroup } from '../shared/store.ts';
 import { groupFiles } from './groups.ts';
-import { withAttachments } from './turns/history.ts';
+import { isCliCommand, withAttachments } from './turns/history.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
@@ -23,6 +23,7 @@ import { compaction, type CompactHooks, type WithContext, type WithHooks } from 
 import type { KitDelivery } from './mcp_servers.ts';
 import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
+import type { WithWindow } from './tools.ts';
 import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
@@ -369,6 +370,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const project = area === 'project';
     const full = permissions === 'dontAsk';
     const local = pick.vendor === 'local';
+    // Codex keeps the tools of its first turn for the whole thread: it has these in every mode, and each call asks the mode of now.
+    const fullTools = project && (full || pick.vendor === 'codex');
     const helper = project ? 'offers' : 'off';
     const request = record.messages.findLast((m) => m.role === 'user')?.text ?? '';
     const delivery: KitDelivery = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
@@ -395,10 +398,10 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
       ...(research === undefined ? {} : { research }),
-      browse: !local && project && full,
+      browse: !local && fullTools && !(s.tools as WithWindow).windowless,
       conversations: !local && project,
       leads: !local && project && record.startedBy === undefined && record.goalFix === undefined,
-      verify: project && full,
+      verify: fullTools,
       progress: !local && project,
       faber: !local,
     };
@@ -439,7 +442,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const { permissions, userHooks } = level;
     // The folder is checked at every turn: a link in its path may lead elsewhere since the last one.
     const folder = await s.conversations.folder(conversation).catch((e: unknown) => {
-      if (mode !== 'prepare' || stands()) retire(conversation, true);
+      // One given up meanwhile may have left its place to another start.
+      if (stands()) retire(conversation, true);
       throw e;
     });
     await known(vendor);
@@ -566,16 +570,29 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         delete held.giveBack;
       };
       delete held.unsent;
+      // A command of the CLI's own goes alone: what this session was not told waits for the next message.
+      if (isCliCommand(held.vendor, text)) return { ahead: '', body: text, images };
       held.untold = false;
       held.prepared = false;
       delete held.files;
       const ahead = firstOf(held.kit, text);
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
-    start(conversation, pick, mode, wanted = () => true) {
+    start(conversation, pick, mode, stands = () => true) {
       // What is only got ready never replaces a process at work. A turn with no session yet (0) waits for this very start.
-      const stands = mode === 'prepare' ? (): boolean => wanted() && (!s.turns.busy(conversation) || s.turns.current(conversation)?.sid === 0) : wanted;
-      return starts.run(conversation, async () => (stands() ? begin(conversation, pick, mode, stands) : null));
+      const free = (): boolean => mode !== 'prepare' || !s.turns.busy(conversation) || s.turns.current(conversation)?.sid === 0;
+      // Given up once is given up: the next start may be under way already.
+      let over = false;
+      const wanted = (): boolean => !(over ||= closing || !stands() || !free());
+      return starts.run(conversation, async () => {
+        if (!wanted()) return null;
+        // A start given up while it waits for something that never answers holds back nobody: it opens nothing any more.
+        const gone = Promise.withResolvers<null>();
+        const off = s.news.on('work', (e) => {
+          if (e.conversation === conversation && !wanted()) gone.resolve(null);
+        });
+        return Promise.race([begin(conversation, pick, mode, wanted), gone.promise]).finally(off);
+      });
     },
     died(conversation, sid, why) {
       const held = open.get(conversation);

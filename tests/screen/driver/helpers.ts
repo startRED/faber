@@ -96,3 +96,16 @@ export function seedProject(ctx: Ctx, name: string): string {
   writeFileSync(path.join(ctx.sandbox.data, 'projects.json'), JSON.stringify([{ id: 'demo', name, path: folder }]));
   return folder;
 }
+
+/** A saved conversation with one question and its answer. */
+export function seedConversation(ctx: Ctx, id: string, title: string, project: string | undefined, at: number): void {
+  const folder = path.join(ctx.sandbox.data, 'conversations');
+  mkdirSync(folder, { recursive: true });
+  const messages = [
+    { id: `${id}-u`, role: 'user', text: `${title}: the question`, at },
+    { id: `${id}-a`, role: 'assistant', text: `${title}: the answer`, at: at + 1, vendor: 'claude', model: 'claude-haiku-5-5', status: 'done' },
+  ];
+  writeFileSync(path.join(folder, `${id}.json`), JSON.stringify({
+    id, title, area: project ? 'project' : 'chat', ...(project ? { projectId: project } : {}), sessions: {}, createdAt: at, updatedAt: at, messages,
+  }));
+}

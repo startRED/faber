@@ -108,8 +108,11 @@ export class Engine {
     });
   }
 
-  /** Waits until `done()` holds, looked at with every line heard. */
-  when(done, what, timeout = this.lacking ? 6_000 : 60_000) {
+  /**
+   * Waits until `done()` holds, looked at with every line heard. With a command still to be written it may never hold, but the
+   * engine's own waits still end by themselves: the longest one, a helper told to stop, is given 10 s.
+   */
+  when(done, what, timeout = this.lacking ? 15_000 : 60_000) {
     return new Promise((resolve, reject) => {
       const look = () => {
         const found = done();
