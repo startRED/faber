@@ -142,3 +142,42 @@ check('opening: events reach the screen once per frame, in order, in one batch',
   feed.push(5);
   equal(asked, 3, 'one frame asked for however many events wait');
 });
+
+check('opening: what a person presses while a reply streams is drawn before the reply goes on', () => {
+  const heard: number[] = [];
+  let next: (() => void) | undefined;
+  const draw = () => { const run = next; next = undefined; run?.(); };
+  const feed = createFrameFeed<number>((n) => heard.push(n), (run) => { next = run; return 1; }, () => (next = undefined));
+  feed.press();
+  feed.push(1);
+  draw();
+  deepEqual(heard, [1], 'with nothing streaming, the answer to a press comes in its first frame');
+  feed.push(2);
+  feed.press();
+  feed.push(3);
+  draw();
+  deepEqual(heard, [1], 'the frame after a press is the press’s own');
+  draw();
+  deepEqual(heard, [1, 2, 3], 'the reply goes on in the next one, in order');
+  feed.press();
+  feed.push(4);
+  draw();
+  deepEqual(heard, [1, 2, 3], 'a reply that has just moved is still streaming');
+  draw();
+  deepEqual(heard, [1, 2, 3, 4], 'one press takes one frame');
+});
+
+check('opening: a key held down does not hold a reply', async () => {
+  const heard: number[] = [];
+  let next: (() => void) | undefined;
+  const feed = createFrameFeed<number>((n) => heard.push(n), (run) => { next = run; return 1; }, () => (next = undefined));
+  feed.push(1);
+  for (const until = performance.now() + 400; performance.now() < until && !heard.length;) {
+    feed.press();
+    const run = next;
+    next = undefined;
+    run?.();
+    await new Promise((done) => setTimeout(done, 5));
+  }
+  deepEqual(heard, [1], 'it goes on within its limit');
+});

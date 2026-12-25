@@ -52,6 +52,7 @@ const frame = createFrameFeed<AppEvent>((e) => {
   else if (e.type === 'running') store.offer({ revision: e.revision, items: e.items });
   else inbox.push(e);
 });
+for (const press of ['pointerdown', 'click', 'keydown']) window.addEventListener(press, frame.press, { capture: true, passive: true });
 const hold = createHold(frame.push);
 onQuiet(hold.hold);
 await api.on(hold.push);
