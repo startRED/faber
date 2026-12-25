@@ -153,3 +153,16 @@ test('the AI that already helped still counts in the request’s team after it l
     assert.deepEqual(hired, [other, 'codex', other], vendor);
   }
 });
+
+test('a helper works in its lead’s folder, its copy open to it, under every path the lead may never touch', async (t) => {
+  const d = await crewDesk(t, { vendor: 'codex', on: 'claude' });
+  const guard = { branches: ['faber/kit'] };
+  Object.assign(d.s, { copies: { ...d.s.copies, guarded: () => guard } });
+  const { id } = await d.working('project');
+  // What the lead started with, whatever its copy's own list says by now.
+  Object.assign(d.live.get(id) as object, { tuning: { protected: ['legacy'] } });
+  const { start } = await d.hire(id, 'h0', { job: 'build', title: 'Piece', brief: BRIEF, difficulty: 'easy' });
+  assert.equal(start.launch.cwd, d.live.get(id)?.folder);
+  assert.deepEqual(start.launch.tuning.protected, ['legacy']);
+  assert.equal((start as { copy?: unknown }).copy, guard);
+});
