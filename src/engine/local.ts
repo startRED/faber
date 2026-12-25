@@ -11,6 +11,7 @@ import { loopbackOrigin } from '../store/install.ts';
 import { pcFrom } from '../store/local_models/pc.ts';
 import { type FetchParts, localFetches } from './local/fetch.ts';
 import { localList, valid } from './local/list.ts';
+import { portHolders } from './local/port.ts';
 import { localServer, sameRun, type ServerParts, serverParts } from './local/server.ts';
 import { localTrial } from './local/trial.ts';
 import { localUse } from './local/usage.ts';
@@ -32,6 +33,7 @@ const ownParts = (s: Services): LocalParts => {
   const source = process.env['FABER_SETUP_SOURCE'];
   return {
     ...serverParts,
+    holders: portHolders(s.programs, s.dataDir),
     home: os.homedir() || null,
     // Read once: neither its memory nor its card changes while Faber runs.
     pc: () => (read ??= s.native.graphicsCards().catch(() => []).then((cards) => pcFrom(os.totalmem(), cards))),

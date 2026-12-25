@@ -51,7 +51,7 @@ export interface EngineStart {
   test: boolean;
   version: string;
   commit: string;
-  /** The installed Faber's data folder, or null for a run that must not look at it. */
+  /** The installed Faber's data folder (`Services.installedDataDir`: read only), or null for a run that must not look at it. */
   installedDataDir: string | null;
   /** The process that owns Faber's windows, which no AI may operate. */
   windowsPid: number;

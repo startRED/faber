@@ -78,6 +78,7 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
   };
   const world = {
     dataDir: data,
+    installedDataDir: null,
     clock: systemClock,
     newId: () => crypto.randomUUID(),
     store,

@@ -92,7 +92,7 @@ export const routingDesk = async (options: RoutingDeskOptions = {}) => {
     },
   });
   const services = {
-    dataDir: 'data', clock, logged,
+    dataDir: 'data', installedDataDir: null, clock, logged,
     log: (line: string) => void logged.push(line),
     tell: (event: AppEvent) => void told.push(event),
     news: eventBus<EngineNews>((name, e) => logged.push(`${name}: ${String(e)}`)),
