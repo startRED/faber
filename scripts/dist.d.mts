@@ -9,5 +9,7 @@ export function stageApp(to: string, version: string, screen?: string, edition?:
 export function packedFor(entries: string[], staged: string): string[];
 /** The files the installer puts in place, in their order. */
 export function fileList(files: string[]): string[];
+/** Fixed manifests for the two installers that did not write one. */
+export const previousFiles: { one: string[]; two: string[] };
 /** Joins the app's scripts in `staged` into a few files: which were written, and the modules inside them. */
 export function joinApp(staged: string): Promise<{ files: string[]; modules: string[] }>;

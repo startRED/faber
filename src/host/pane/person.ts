@@ -12,7 +12,7 @@ import { type Clip, picked, pickExpression, sameDocument } from './pick.ts';
 import { CALL, checked, fitScale, MAX_RADIUS, metrics, roundSource } from './rules.ts';
 import { bringIn, clearData, dropHeld } from './signins.ts';
 import { holds, type Pane, type TabStep } from './state.ts';
-import { within } from './wait.ts';
+import { LATE, within } from './wait.ts';
 
 export interface Box {
   x: number;
@@ -162,8 +162,11 @@ export async function stepTabs(pane: Pane, conversation: string, step: TabStep):
     const { tab, made } = pane;
     if (tab && holds(pane, conversation, tab) && (step.kind === 'close' ? step.tab === tab : step.tab !== tab)) {
       if (step.kind === 'closeOthers' && !(await pane.home.tabs(conversation))?.tabs.some((t) => t.id === step.tab)) return null;
-      const leaving = pane.home.shell('paneCall', { view: pane.view, method: 'Faber.leave', params: {} });
-      const left = await within(pane.home.clock, CALL, leaving).catch(() => false);
+      delete pane.checkingLeave;
+      const leaving = pane.home.shell('paneCall', { view: pane.view, method: 'Faber.leave', params: {} }).catch(() => false);
+      let left = await within(pane.home.clock, CALL, leaving);
+      // The desktop's renderer deadline pauses in the native question. The engine clock keeps running.
+      if (left === LATE && pane.checkingLeave && pane.made === made) left = await within(pane.home.clock, 5 * 60_000, leaving);
       if ((left !== true && left !== 'timeout') || pane.made !== made || !holds(pane, conversation, tab)) return null;
       const changed = await tabStep(pane, conversation, step);
       if (!changed || pane.made !== made || !holds(pane, conversation, tab)) return changed;

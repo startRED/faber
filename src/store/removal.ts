@@ -1,9 +1,9 @@
 // Deleting a folder of Faber's own that an AI, or a program it started, could write in. Node's `rm` is not for those: where
 // Windows refuses to delete a link it goes through it and deletes what is behind, and its retries are counted again at each
 // level of the tree, so one file in use holds it for minutes.
-import { realpath } from 'node:fs/promises';
+import { realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { codeOf, missing } from '../lib/files.ts';
+import { codeOf, missing, retryBusy } from '../lib/files.ts';
 import { keyedMutex } from '../lib/mutex.ts';
 import { openMemoryDirectory, openRemoval } from '../native/index.ts';
 import type { NativeFailure, Removal } from '../native/types.ts';
@@ -57,6 +57,20 @@ const unlessClosing = (part: Promise<void>, left: () => number): Promise<void> =
  */
 export const removeFolder = (path: string, limit = LIMIT, quiet = false, before?: () => Promise<void>): Promise<void> =>
   removing(() => openRemoval(path), limit, quiet, before);
+
+/** `removeFolder` for a name that may be a file as well, which `removeFolder` refuses. A file is only unlinked: should a
+ * folder or a link stand there by then, a folder stays, and of a link only the link goes. */
+export const removeEntry = async (path: string, limit = LIMIT): Promise<void> => {
+  try {
+    await removeFolder(path, limit);
+  } catch (error) {
+    if (codeOf(error) !== 'NotADirectory') throw error;
+    const pause = (): Promise<void> => new Promise((done) => setTimeout(done, AGAIN));
+    await retryBusy(() => unlink(path), { waits: Math.ceil(limit / AGAIN), wait: pause }).catch((refusal: unknown) => {
+      if (!missing(refusal)) throw refusal;
+    });
+  }
+};
 
 /**
  * `removeFolder` for `inside` (with `/`) of a folder that others may write in: a link anywhere below `root`, also one put there

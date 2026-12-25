@@ -11,7 +11,7 @@ import type { Vendor } from '../shared/model.ts';
 import { findCliSoon } from '../store/cli.ts';
 import { putBackCut } from '../store/install/place.ts';
 import type { Cli } from '../shared/store.ts';
-import { LATE, within } from './pane/wait.ts';
+import { within } from './pane/wait.ts';
 
 const agentSpawn = onBudget(spawn);
 
@@ -38,9 +38,7 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
   const look = async (vendor: Vendor): Promise<Cli | undefined> => {
     const given = standIns ? named(vendor) : undefined;
     if (given !== undefined) return given ?? undefined;
-    // Leave time for the channel to open within the command line's ten-second startup wait.
-    const cli = await within(systemClock, 8_000, findCliSoon(COMMANDS[vendor], bin));
-    return cli === LATE ? undefined : cli ?? undefined;
+    return (await findCliSoon(COMMANDS[vendor], bin)) ?? undefined;
   };
   // Where Faber puts Codex and Antigravity (engine/tools/setup.ts). A test run looks at the person's own folders in nothing but its
   // search.
@@ -48,14 +46,22 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
   const own = [join(person, '.local', 'bin'), join(process.env['LOCALAPPDATA'] || join(person, 'AppData', 'Local'), 'agy', 'bin')];
   const placed = bin !== undefined ? [bin] : standIns || process.platform !== 'win32' ? [] : own;
   let putting: Promise<unknown> | undefined;
+  let found = new Map<Vendor, Cli | undefined>();
   const lookAll = async (): Promise<Map<Vendor, Cli | undefined>> => {
     // One an install was killed over is found again, and its half copies go. Looks at the same time share it: the second would
     // find the folder locked, look before the program is back and answer last.
     putting ??= Promise.all(placed.map(putBackCut)).finally(() => (putting = undefined));
     await putting;
-    return new Map(await Promise.all(vendors.map(async (vendor) => [vendor, await look(vendor)] as const)));
+    const now = new Map<Vendor, Cli | undefined>();
+    // Leave time for the channel to open. Late answers update only the map that asked for them.
+    await Promise.all(vendors.map((vendor) => within(systemClock, 8_000, look(vendor).then((cli) => {
+      if (found === now && JSON.stringify(now.get(vendor)) === JSON.stringify(cli)) return;
+      now.set(vendor, cli);
+      if (found === now) changed([vendor]);
+    }))));
+    return now;
   };
-  let found = await lookAll();
+  found = await lookAll();
   let [asked, shown] = [0, 0];
   return {
     cli: (vendor) => found.get(vendor),
@@ -65,6 +71,8 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
       // One that began later has already answered, and knows more.
       if (mine < shown) return;
       shown = mine;
+      // A timeout keeps the latest answer, including one that arrived during this check. A completed miss clears it.
+      for (const [vendor, cli] of found) if (!now.has(vendor)) now.set(vendor, cli);
       const moved = vendors.filter((vendor) => JSON.stringify(now.get(vendor)) !== JSON.stringify(found.get(vendor)));
       found = now;
       if (moved.length > 0) changed(moved);

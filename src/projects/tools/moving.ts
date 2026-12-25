@@ -18,7 +18,7 @@ import { linked, plainFolder } from '../tool_inventory.ts';
 import { smallFile } from './kits/files.ts';
 import { external, locationUnavailable, type Place, record, recordOf, sourceRoot } from './location.ts';
 import { FOLDER, HELD, JOURNAL, OLD, PAYLOADS, placeIn, recover, STAGING } from './moving/recovery.ts';
-import { mayDelete } from './fate.ts';
+import { mayDelete, setAside } from './fate.ts';
 import { settledReceipt } from './replacement.ts';
 import { copyTree, exists, hashFile, makeDirs, type Manifest, type MoveDisk, moveDisk, mustBePlainRoot, readTree, removeDurable, removeTree, sameTree, type Tick, treeBytes, writeDurable } from './moving/tree.ts';
 import { isPin, validId } from './names.ts';
@@ -157,8 +157,20 @@ async function moveOne({ place, target, to, attempt, disk, step }: Run, { id, fo
   // Before the switch every failure leaves the original where it was and removes what this tool made.
   const undo = (reason: string, made = false) => async (): Promise<Refusal> => {
     await removeTree(staged).catch(() => {});
-    const gone = !made || (await removeTree(published).then(() => true, () => false));
-    const there = gone && (await stat(target).then((own) => own.isDirectory(), () => false));
+    try {
+      if (made && (await exists(published))) {
+        const unchanged = await readTree(to, published, checking).then((tree) => sameTree(tree, expected), (e: unknown) => {
+          if (e instanceof Stopped) throw e;
+          return false;
+        });
+        if (unchanged) await removeTree(published);
+        else await setAside(to, published, id);
+      }
+    } catch (e) {
+      if (e instanceof Stopped) throw e;
+      return new Refusal(UNREACHABLE, true);
+    }
+    const there = await stat(target).then((own) => own.isDirectory(), () => false);
     return there ? new Refusal(reason, false) : new Refusal(UNREACHABLE, true);
   };
   const restore = async (): Promise<Refusal> => {
@@ -337,12 +349,14 @@ async function namesIn(folder: string): Promise<string[]> {
 async function holdWhatStays(place: Place, old: string): Promise<void> {
   for (const attempt of await namesIn(old)) {
     for (const parent of PAYLOADS) {
-      for (const id of (await listed(join(old, attempt, parent))) ?? []) {
+      for (const id of await namesIn(join(old, attempt, parent))) {
         const path = join(old, attempt, parent, id);
         if (await mayDelete(place, id, place.root, path)) continue;
         const held = join(place.data, FOLDER, HELD, parent, id);
-        // One already held keeps its place: this removal is refused rather than lose the other.
-        if (await exists(held)) throw new Error('An original of this tool is already held');
+        if (await exists(held)) {
+          await setAside(place.root, path, id);
+          continue;
+        }
         await mkdir(dirname(held), { recursive: true });
         await retryBusy(() => rename(path, held));
       }

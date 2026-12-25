@@ -44,19 +44,25 @@ export const creativeJudges = (s: Services): CallAnswerer => {
     const judges = judgesOf(able, s.plans.economy(conversation));
     if (!judges) return refuse('Two distinct connected models must be allowed within subscription limits before a comparison starts.');
     const over = new AbortController();
-    const ready: (() => void)[] = [];
+    const ready: { send: () => void; live: () => boolean }[] = [];
     const failed = Promise.withResolvers<null>();
-    const cancel = s.clock.after(WITHIN, () => failed.resolve(null));
-    const off = s.news.on('turnEnded', (ended) => {
-      if (ended.conversation !== conversation) return;
+    const fail = (): void => {
       over.abort();
       failed.resolve(null);
+    };
+    const cancel = s.clock.after(WITHIN, fail);
+    let ended = false;
+    const off = s.news.on('turnEnded', (event) => {
+      if (event.conversation !== conversation) return;
+      ended = true;
+      fail();
     });
-    const dispatch = (send: () => void): void => {
-      ready.push(send);
+    const dispatch = (send: () => void, live: () => boolean): void => {
+      ready.push({ send, live });
+      if (over.signal.aborted || !active() || ready.some((one) => !one.live())) return fail();
       if (ready.length !== judges.length) return;
       cancel();
-      for (const start of ready) start();
+      for (const one of ready) one.send();
     };
     under.add(conversation);
     try {
@@ -65,14 +71,14 @@ export const creativeJudges = (s: Services): CallAnswerer => {
         judges.map(async ({ vendor, model, effort }, i) => {
           const swapped = i === 1;
           const said = await s.sessions.ask({ vendor, model, effort, instructions: INSTRUCTIONS, text: prompt(request, swapped), part: 'creativeJudge', withinMs: WITHIN, conversation, stop: over.signal, dispatch });
-          if (ready.length !== judges.length) failed.resolve(null);
+          if (ready.length !== judges.length) fail();
           const read = said === null ? null : parseScore(said);
           const score: Revealed | null = read && reveal(read, swapped);
           return { vendor, model, a_is: swapped ? 'second' : 'first', score, error: score ? null : INVALID };
         }),
       );
       const results = await Promise.race([answers, failed.promise]);
-      if (over.signal.aborted || !active()) return;
+      if (ended || !active()) return;
       if (!results || ready.length !== judges.length) return refuse('A judge could not start; no comparison was dispatched.');
       const complete = results.every((r) => r.score !== null);
       const receipt = await s.store

@@ -115,7 +115,7 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
   let read = false;
   let stopped = false;
   /** Another program wrote the file, and it was not read yet. */
-  let behind = false;
+  let behind: T | undefined;
   let seen = -Infinity;
   let again: NodeJS.Timeout | undefined;
   let wait = AGAIN_MS;
@@ -131,7 +131,7 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
   };
   const look = async (anew = false, left = 3): Promise<void> => {
     const at = await stampOf(path);
-    if (read && !anew && !behind && error === undefined && at === stamp) return;
+    if (read && !anew && behind === undefined && error === undefined && at === stamp) return;
     try {
       value = (await o.read()) ?? o.none();
       error = undefined;
@@ -142,27 +142,28 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
     [stamp, read] = [at, true];
     // Reading can write: words of an older Faber, a move that was cut. Then what counts is the file as it is after that.
     if (left && error === undefined && (await stampOf(path)) !== at) return look(true, left - 1);
-    behind = false;
+    behind = undefined;
     lookLater();
     o.took?.(value);
   };
   const now = (): T => {
     // Who holds the lock is looking at the file or writing it.
-    if (!stopped && !behind && !isFault(error, 'read') && !locks.busy(key) && (path === key || !locks.busy(path)) && performance.now() - seen >= SEEN_MS) {
+    if (!stopped && behind === undefined && !isFault(error, 'read') && !locks.busy(key) && (path === key || !locks.busy(path)) && performance.now() - seen >= SEEN_MS) {
       seen = performance.now();
-      if (o.meanwhile?.(value) === undefined) {
+      const cautious = o.meanwhile?.(value);
+      if (cautious === undefined) {
         void locks.run(path, async () => {
           if ((await stampOf(path)) === stamp || stopped) return;
           if (path === key) await look();
           else await locks.run(key, () => look());
         });
       } else if (stampNow(path) !== stamp) {
-        // Settings must withhold grants immediately when their file changes.
-        behind = true;
+        // Automatic permissions need the first stamp check synchronously. Only metadata, at most once per SEEN_MS.
+        behind = cautious;
         void locks.run(key, () => look());
       }
     }
-    return behind ? o.meanwhile?.(value) ?? value : value;
+    return behind === undefined ? value : behind;
   };
   const put = async (next: T): Promise<void> => {
     if (isFault(error, 'corrupt')) await o.overDamage?.();
@@ -191,6 +192,7 @@ export const keptFile = async <T>(o: KeptOptions<T>): Promise<KeptFile<T>> => {
       const blocked = isFault(error, 'read') ? error : undefined;
       const until = performance.now() + READ_RETRY_MS;
       return locks.run(key, async () => {
+        if (error !== blocked && isFault(error, 'read')) throw error;
         if (blocked && performance.now() >= until) throw blocked;
         if (o.before) {
           await o.before();

@@ -9,12 +9,13 @@ import { chmod, copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm,
 import path from 'node:path';
 import type { Conversation } from '../../shared/model.ts';
 import { CONVERSATIONS_DIR, openArchive } from '../../store/archive.ts';
-import { removeFolder } from '../../store/removal.ts';
-import { touches } from '../../edition.ts';
+import { removeEntry, removeFolder } from '../../store/removal.ts';
+import { type Edition, isOwn, NotItsFolder, touches } from '../../edition.ts';
 
-/** What comes along of the data folder. Not: tools, models, work copies, schedules, goals, permissions given and sign-ins. */
+/** What comes along of the data folder. Not: tools, models, work copies, schedules, goals, permissions given and sign-ins.
+ * `decisions-kept.json` says which of a project's "never touch" rules the person kept: without it they protect nothing. */
 const FOLDERS = [CONVERSATIONS_DIR, 'child-transcripts', 'attachments', 'side-chats', 'sent', 'chat-groups'] as const;
-const FILES = ['chat-groups.json', 'projects.json', 'settings.json'] as const;
+const FILES = ['chat-groups.json', 'projects.json', 'settings.json', 'decisions-kept.json'] as const;
 /** The files the chats made. In a data folder no Faber opened yet, the engine takes them from here (store/workspace). */
 const CHATS = 'chat';
 const ALL: readonly string[] = [...FOLDERS, ...FILES, CHATS];
@@ -149,18 +150,23 @@ export interface Bringing {
   readonly data: string;
   /** Every folder of the installed Faber. */
   readonly installed: readonly string[];
+  readonly edition: Edition;
 }
+/** Where the copy is made whole: in the data folder, so nothing beside it is ever the copy's to remove. */
+const HALF = 'bringing';
 
-/** Takes away what an earlier try left. Only before an engine opens the data for the first time. */
-export async function clean(data: string): Promise<void> {
-  await removeFolder(`${data}-bringing`);
-  for (const name of ALL) await removeFolder(path.join(data, name));
+/** Takes away what an earlier try left. Only before an engine opens the data for the first time, and only in a folder the edition
+ * marked as its own: in any other these are somebody's conversations. */
+export async function clean(edition: Edition, data: string): Promise<void> {
+  if (!isOwn(edition, data)) throw new NotItsFolder(data);
+  await removeFolder(path.join(data, HALF));
+  for (const name of ALL) await removeEntry(path.join(data, name));
 }
 
 /** Copies the conversations at `from` into `data`, all or none. The caller keeps every other Faber out of `from` meanwhile. */
-export async function bring({ from, data, installed }: Bringing): Promise<Brought> {
-  await clean(data);
-  const half = `${data}-bringing`;
+export async function bring({ from, data, installed, edition }: Bringing): Promise<Brought> {
+  await clean(edition, data);
+  const half = path.join(data, HALF);
   try {
     const found: Found[] = [];
     const place = async (name: string, source: string): Promise<void> => {

@@ -78,7 +78,7 @@ export const roomFor = (): Room => {
   return {
     round: () => (last = last.then(() => new Promise((next) => void setImmediate(next)))),
     commands: placesFor(MAX_OF_CALLER, MAX_OF_AIS),
-    interrupts: placesFor(1),
+    interrupts: placesFor(MAX_OF_CALLER),
     mayKeep: (mine) => mine < EVENT_CHARS_EACH || events < EVENT_CHARS_KEPT,
     kept: (chars) => void (events += chars),
   };

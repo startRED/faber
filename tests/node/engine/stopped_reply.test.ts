@@ -365,8 +365,8 @@ test('two conversations stopped, cut, lowered and left idle at any moment mix no
         if (next(3) > 0) await settled();
       }
       const busy = (): boolean => ids.some((id) => d.s.turns.current(id) !== undefined);
-      for (let i = 0; i < 400; i += 1) {
-        // A start looks at the real disk.
+      for (let [i, until] = [0, Date.now() + 30_000]; Date.now() < until; i += 1) {
+        // A start looks at the real disk, which is slow on a busy PC.
         await sleep(2);
         await settled();
         if (i > 3 && !busy()) break;

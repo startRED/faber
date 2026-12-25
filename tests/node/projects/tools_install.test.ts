@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
+import { realDisk } from '../../../src/lib/files.ts';
 import { tools } from '../../../src/projects/tools.ts';
 import { catalog, find } from '../../../src/projects/tools/catalog.ts';
 import { InstallRefused } from '../../../src/projects/tools/kits/installer.ts';
@@ -181,6 +182,16 @@ test('what was planted or changed leaves the folders sessions read', async () =>
   assert.equal(existsSync(join(data, 'tools/plugin/skills/careful')), false);
 });
 
+test('pruning saves a changed copy on another drive', async () => {
+  const { data, item } = await shelf();
+  const external = join(data, 'Faber-storage');
+  put(join(external, '.faber-owner'), data);
+  put(join(external, 'tools/plugin/skills/careful/notes'), 'mine');
+  const store = open(data, { items: [item], newStorage: external });
+  assert.deepEqual([...(await store.prune())!], ['careful']);
+  assert.equal(read(external, 'tools/forgotten/careful/notes'), 'mine');
+});
+
 test('a link in the place of a folder is never followed', async () => {
   const { data, root, store } = await shelf();
   const elsewhere = join(data, 'workspace');
@@ -214,6 +225,44 @@ test('a ledger too large is never written over, and a damaged one is kept aside 
   await store.installFrom(item, sources);
   const kept = names(root).filter((name) => name.startsWith('installed.json.damaged-'));
   assert.deepEqual([kept.length, read(root, kept[0]!), [...(await store.installed()).keys()]], [1, 'not a ledger', ['careful']]);
+});
+
+test('a failed first ledger write sets the published install aside', async () => {
+  const data = fresh();
+  const { item, sources } = await skill(data);
+  const store = open(data, { items: [item] });
+  const free = refuseWrites('installed.json');
+  try {
+    await assert.rejects(store.installFrom(item, sources), /Could not publish the catalog ledger/);
+  } finally {
+    free();
+  }
+  assert.equal(read(data, 'tools/forgotten/careful/SKILL.md'), SKILL);
+});
+
+test('a failed reinstall drops only its unchanged publication', async () => {
+  for (const changed of [false, true]) {
+    const data = fresh();
+    const { item, sources } = await skill(data);
+    const ledger = join(data, 'tools/installed.json');
+    put(ledger, '{}');
+    if (!changed) put(join(data, 'tools/locations/careful.forgotten'), '');
+    const store = open(data, { items: [item] });
+    const rename = realDisk.rename;
+    const blocked = mock.method(realDisk, 'rename', async (from: string, to: string) => {
+      if (to !== ledger) return rename(from, to);
+      if (changed) put(join(data, 'tools/plugin/skills/careful/SKILL.md'), 'mine');
+      throw new Error('disk full');
+    });
+    try {
+      await assert.rejects(store.installFrom(item, sources), /Could not publish the catalog ledger/);
+    } finally {
+      blocked.mock.restore();
+    }
+    if (changed) assert.equal(read(data, 'tools/forgotten/careful/SKILL.md'), 'mine');
+    else assert.deepEqual(names(data, 'tools/forgotten'), []);
+    await store.installFrom(item, sources);
+  }
 });
 
 test('an install that cannot write the ledger takes its files out again', async () => {
@@ -329,6 +378,22 @@ test('the drive for new tools may change while the store is open', async () => {
   assert.deepEqual([...(await store.hasCopies())], ['careful', 'other']);
   await store.remove('careful', 'person');
   assert.deepEqual([...(await store.hasCopies())], ['other']);
+});
+
+test('a ledger flush failure keeps the listed install on its drive', async (t) => {
+  const data = fresh();
+  const external = join(fresh(), 'Faber-storage');
+  put(join(external, '.faber-owner'), data);
+  const { item, sources } = await skill(data);
+  const store = open(data, { items: [item], newStorage: external });
+  const root = join(data, 'tools');
+  t.mock.method(realDisk, 'flush', async (folder: string) => {
+    if (folder === root && existsSync(join(root, 'installed.json'))) throw new Error('flush failed');
+  });
+  await assert.rejects(store.installFrom(item, sources), /Could not publish the catalog ledger/);
+  assert.deepEqual(JSON.parse(read(root, 'installed.json')), { careful: item.commit });
+  assert.equal(await store.sourceRoot(item.id), join(external, 'tools'));
+  assert.equal(read(external, 'tools/plugin/skills/careful/SKILL.md'), SKILL);
 });
 
 test('a first install that fails forgets the drive it was meant for', async () => {
