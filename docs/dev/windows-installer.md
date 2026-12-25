@@ -47,9 +47,35 @@ place the README and the uninstaller already cover.
 
 After going back to 2.0, drafts written in the new Faber stay in the new one.
 
+## 2.0 and this Faber at once
+
+Both keep their data in the same folder. A 2.0 that finds `budget.lock` taken only closes Projects and goes on saving
+conversations over the other's, so two open at once lose messages. A released 2.0 cannot change, but it looks for an open
+Faber before it reads anything: a mutex (`<id>-sim`) and a hidden window (class `<id>-sic`, title `<id>-siw`). This Faber holds
+both (`src/desktop/older.ts`, `winproc/src/instance.rs`) before its engine opens the data and until its process ends. A 2.0
+opened then sends its arguments to that window and ends. This Faber takes them only as "come to the front".
+
+With 2.0 open first, this Faber waits three seconds for its place, then says another Faber is open and ends without starting
+its engine. A 2.0 that quits gives its place back before it saves. Its process holds the data folder against deletion until it
+ends, so this Faber goes on only once no `faber.exe` of another folder runs while the folder is held. After a second and a half
+it says that the older one is still saving, and it opens by itself.
+
+The engine is another process than the one that holds the place. Windows ends both together when the main process dies, busy
+engine or not, with what the last save left. The drafts move only after the engine has the data and 2.0's browser is closed.
+
+A start with Windows that names a 2.0 in another folder is pointed at this Faber.
+
+Not covered: a data folder set with `FABER_DATA_DIR`, for which 2.0 looks for nobody; the same Windows user signed in twice at
+once, because both names belong to one session; and macOS and Linux.
+
 ## Proof
+
+`dist.mjs` reads the packed scripts and fails when a file they import or open is not in the package
+(`scripts/package-files.mjs`). `node scripts/prove-package.mjs --work <empty folder>` opens the unpacked app in folders of its
+own and holds a conversation in it.
 
 Never run a Faber installer on a PC with a real Faber: both share the keys above. `--product <Name>` builds one with keys of
 its own for a sandbox folder. The real proof runs on a hosted Windows when a branch `check/ts-installer-<n>` is pushed
-(`.github/workflows/installer-proof.yml`, `scripts/prove-install.mjs`). It signs with a key made in the run and changes the
-public key inside its installed copy of the public 2.0.0, so it does not prove the owner's signature on a real release.
+(`.github/workflows/installer-proof.yml`, `scripts/prove-install.mjs`), with the real app and a stand-in for the AI CLI. It
+signs with a key made in the run and changes the public key inside its installed copy of the public 2.0.0 and inside the new
+packages, so it does not prove the owner's signature on a real release.

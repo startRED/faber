@@ -2,7 +2,7 @@
 // screen never computes a colour. The tokens come from `themes.json` (docs/design/looks.md).
 import { open, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import themesFile from '../../src-tauri/src/themes.json' with { type: 'json' };
+import themesFile from '../../assets/themes.json' with { type: 'json' };
 import { newEpoch } from '../lib/ids.ts';
 import { byCodePoint, charCount } from '../lib/text.ts';
 import { type Codec, f64, jsonMap, map, opt, req, some, str, struct, u64 } from '../shared/codec/codec.ts';

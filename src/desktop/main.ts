@@ -1,6 +1,6 @@
 // Faber's desktop shell: one window, a tray icon, Faber's browser, and the engine in a process of its own. Nothing here
 // decides what a person sees; the commands and their rules are the engine's (`src/host`). This file joins the parts.
-import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, net, powerSaveBlocker, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, MessageChannelMain, Menu, powerSaveBlocker, session, shell } from 'electron';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AUTOSTART_FLAG, createsWindow, fakeAutostart } from '../host/autostart.ts';
@@ -9,11 +9,12 @@ import type { PickFilter, ShellCalls } from '../contract/events.ts';
 import type { Settings } from '../shared/model.ts';
 import { brief } from '../host/tray/decide.ts';
 import { gameNow } from '../host/tray/front.ts';
-import { windowsAutostart } from './autostart.ts';
+import { adoptAutostart, windowsAutostart } from './autostart.ts';
 import { type EngineProcess, startEngine } from './engine.ts';
 import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
 import { frontReads } from './native.ts';
+import { holdPlace, olderGone, sharedWith2 } from './older.ts';
 import { isolatedData } from './pane/app-rules.ts';
 import { createAppView } from './pane/app-view.ts';
 import { createLot } from './pane/lot.ts';
@@ -82,6 +83,16 @@ let engine: EngineProcess | null = null;
 let tray: FaberTray | null = null;
 let pendingConversation: string | null = null;
 let quitting: 'no' | 'stopping' | 'done' = 'no';
+/** What keeps a Faber 2.0 from opening this data (older.ts): held before the engine opens it and until this process ends. */
+let place: { close(): void } | null = null;
+/** Whether the start is over. */
+let opened = false;
+/** Whether it ended in a refusal. */
+let refused = false;
+/** Whether the engine opened the data: its first word. */
+const engineUp = Promise.withResolvers<boolean>();
+/** Somebody asked to see Faber when it could not show itself: still starting, or already closing. */
+let wanted = false;
 const pages = createPages();
 const autostart = testmode.sandboxed ? fakeAutostart() : windowsAutostart(process.execPath);
 const holds = new Map<number, () => void>();
@@ -128,7 +139,8 @@ const updates = desktopUpdates({
   packaged: app.isPackaged,
   hidden: testmode.hidden,
   customData: !!process.env.FABER_DATA_DIR,
-  fetch: (url, init) => net.fetch(url, init),
+  // In a session of its own: the screen's lets nothing but a drawn page reach the network (screen.ts).
+  fetch: (url, init) => session.fromPartition('faber-updates').fetch(url, init),
   previews: () => settings.previews === true,
   engine: () => engine?.link ?? null,
   window: () => {
@@ -214,6 +226,26 @@ async function pick(mode: 'folder' | 'file' | 'save', filter: PickFilter | null,
   }
 }
 
+/** Another start asks to see Faber. */
+function comeForward(): void {
+  if (opened && quitting === 'no') void window.show();
+  else wanted = true;
+}
+
+/** Waits until a 2.0 that is closing has saved, saying so when it takes long. Closing the message gives the start up. */
+async function waitForOlder(): Promise<void> {
+  const over = new AbortController();
+  const waiting = () => {
+    log(dataDir, 'waiting', 'an older Faber is still closing');
+    if (testmode.hidden) return;
+    const said = words();
+    void dialog.showMessageBox({ type: 'info', title: 'Faber', message: said.closing ?? '', buttons: [said.close ?? ''], noLink: true, signal: over.signal })
+      .then(() => over.signal.aborted || app.exit(1));
+  };
+  await olderGone({ dataDir, exe: process.execPath, waiting });
+  over.abort();
+}
+
 /** How this Faber was started, without the flag of a start with the system. */
 const startArgs = (): string[] => process.argv.slice(1).filter((arg) => arg !== AUTOSTART_FLAG);
 
@@ -241,20 +273,29 @@ function endNow(): void {
 /** The engine would not open: Faber says why, and stays only until the person closes the message. Opening the folder brings
  * the message back, since it holds the steps to follow there. */
 async function giveUp(why: refusal.Refusal, reopen: boolean): Promise<void> {
+  refused = true;
+  engineUp.resolve(false);
   log(dataDir, reopen ? 'engine' : 'refused', why.why === null ? why.detail : `${why.why} ${path.basename(why.path ?? '')}`);
   console.error('Faber did not start:', why.detail);
   if (testmode.hidden) return app.exit(1);
   const said = words();
   const message = refusal.message(said, why, dataDir);
-  // The one instance goes too: opening Faber again is a new try, not a call to this one.
+  // The one instance goes too: opening Faber again is a new try, not a call to this one. First the engine is gone, so nothing
+  // writes once another Faber may open.
+  await engine?.stop(0);
+  place?.close();
+  place = null;
   app.releaseSingleInstanceLock();
   if (!reopen) window.current()?.destroy();
   tray?.destroy();
   tray = null;
-  const buttons = reopen ? [loadedTexts().open, said.close ?? ''] : [said.open ?? '', said.close ?? ''];
+  // Another Faber is no folder to look at.
+  const folder = why.why !== refusal.RUNNING;
+  const buttons = reopen ? [loadedTexts().open, said.close ?? ''] : [...(folder ? [said.open ?? ''] : []), said.close ?? ''];
+  const close = buttons.length - 1;
   for (;;) {
-    const { response } = await dialog.showMessageBox({ type: 'error', title: 'Faber', message, buttons, defaultId: 0, cancelId: 1, noLink: true });
-    if (response === 1) return app.exit(1);
+    const { response } = await dialog.showMessageBox({ type: 'error', title: 'Faber', message, buttons, defaultId: 0, cancelId: close, noLink: true });
+    if (response === close) return app.exit(1);
     if (reopen) {
       session.defaultSession.flushStorageData();
       return relaunch();
@@ -271,7 +312,7 @@ function loadedTexts() {
 /** What the engine asks of this process (`ShellCalls`). */
 const shellHandlers: HandlersOf<ShellCalls> = {
   ...views.handlers,
-  ready: () => {},
+  ready: () => engineUp.resolve(true),
   refused: (why) => {
     quitting = 'done';
     engine?.kill();
@@ -382,11 +423,11 @@ function listenToScreen(): void {
 }
 
 app.on('second-instance', (_event, argv) => {
-  if (createsWindow(argv)) void window.show();
+  if (createsWindow(argv)) comeForward();
 });
 // Closing the window frees the screen but keeps Faber in the tray, so running answers finish; only Quit ends it.
 app.on('window-all-closed', () => {});
-app.on('activate', () => void window.show());
+app.on('activate', comeForward);
 app.on('before-quit', (event) => {
   if (quitting === 'done') return;
   event.preventDefault();
@@ -397,6 +438,8 @@ app.on('before-quit', (event) => {
     quitting = 'done';
     tray?.destroy();
     window.current()?.destroy();
+    // Opened again while it was closing: that start ended for this one, so this one does it.
+    if (wanted) app.relaunch({ args: startArgs() });
     app.quit();
   });
 });
@@ -406,6 +449,15 @@ void app.whenReady().then(async () => {
     engine ? engine.link.call('mediaRead', { token, range }) : Promise.resolve({ error: 'error.media.closed', length: null }), window.current);
   session.defaultSession.registerPreloadScript({ type: 'frame', id: 'visual-guard', filePath: path.join(import.meta.dirname, 'visual-guard.cjs') });
   listenToScreen();
+  if (sharedWith2(process.platform, dataDir, dataFolder({}, app.getPath('appData')))) {
+    try {
+      place = await holdPlace({ id: BUNDLE, front: comeForward });
+    } catch (error) {
+      return giveUp({ why: null, path: null, detail: error instanceof Error ? error.message : 'unknown' }, false);
+    }
+    if (!place) return giveUp({ why: refusal.RUNNING, path: null, detail: 'another Faber has its place' }, false);
+    await waitForOlder();
+  }
   engine = startEngine({
     // The package holds plain scripts: the engine's ends as this one does.
     entry: testmode.engineEntry(path.join(root, 'src', 'host', `main${path.extname(import.meta.filename)}`)),
@@ -426,11 +478,12 @@ void app.whenReady().then(async () => {
     },
   });
   // Before the screen loads for the first time, and once: what it never sent, and its layout.
-  await moveFrom2(oldDrafts());
+  await moveFrom2(oldDrafts(), engineUp.promise);
+  if (refused) return;
   if (!testmode.hidden) {
     tray = createTray({
       dataDir,
-      icons: path.join(root, 'src-tauri', 'icons'),
+      icons: path.join(root, 'assets'),
       window: window.current,
       show: () => void window.show(),
       showConversation: (id) => void showConversation(id).catch(() => {}),
@@ -438,7 +491,11 @@ void app.whenReady().then(async () => {
     });
     lastTexts = tray.texts();
   }
-  if (createsWindow(args)) await window.show();
+  opened = true;
+  const asked = wanted;
+  wanted = false;
+  if (createsWindow(args) || asked) await window.show();
   else if (testmode.checksOut) (await import('node:fs')).writeFileSync(testmode.checksOut, JSON.stringify({ windowCount: 0 }));
   updates.keep();
+  if (process.platform === 'win32' && app.isPackaged && !testmode.sandboxed) await adoptAutostart(process.execPath).catch(() => {});
 });

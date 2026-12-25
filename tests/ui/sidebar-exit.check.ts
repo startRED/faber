@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js';
 import { render } from 'solid-js/web';
-import themes from '../../src-tauri/src/themes.json';
+import themes from '../../assets/themes.json';
 import { api, type AppState, type AppEvent, type Conversation } from '../../ui/api.ts';
 import { createInbox } from '../../ui/inbox.ts';
 import { App } from '../../ui/App.tsx';

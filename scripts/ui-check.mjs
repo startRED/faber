@@ -52,7 +52,7 @@ export function shell(look) {
 
 /** The default look the stand-in answers with at the start. */
 export function standInLook() {
-  const themes = JSON.parse(readFileSync(join(root, 'src-tauri/src/themes.json'), 'utf8'));
+  const themes = JSON.parse(readFileSync(join(root, 'assets/themes.json'), 'utf8'));
   const effects = { ambient: false, texture: false, glow: false };
   const appearance = { base: 'sala', ground: 'sala', accent: '#f3f0e8', textFont: 'archivo', headingFont: 'narrow', textSize: 14, density: 1, corners: 1, motion: 'full', effects };
   return { vars: themes.css.base, scheme: 'dark', motion: 'full', effects, checks: [], notices: [], appearance };
