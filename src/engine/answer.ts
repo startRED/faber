@@ -218,17 +218,18 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
   const answer: Answering['answer'] = async (id, reply, request, given) => {
     const clicked = cards.known(id, reply, request);
     const folder = await folderOf(s, id);
+    if (clicked && isBoundary(clicked.card) && given.allow) {
+      if (!sessionOf(id, clicked.reply) || cards.known(id, clicked.reply, request) !== clicked || s.conversations.get(id)?.stopped) throw stale();
+      await sayContract(id, clicked);
+    }
+    const alike = clicked && given.allow && given.always ? await alikeOf(id, clicked, folder, true) : [];
+    // The last look, with nothing to wait for before the yes: the other cards of an "Always" may take a while.
     if (clicked && given.allow && !clicked.answering && (await moved(clicked.card, clicked.landing, folder))) {
       const turn = sessionOf(id, clicked.reply)?.turn;
       const { requestId, tool, input } = clicked.card;
       if (turn?.sid === clicked.sid && cards.known(id, clicked.reply, request) === clicked && !clicked.answering) askAnew(id, turn, { requestId, tool, input });
       throw stale();
     }
-    if (clicked && isBoundary(clicked.card) && given.allow) {
-      if (!sessionOf(id, clicked.reply) || cards.known(id, clicked.reply, request) !== clicked || s.conversations.get(id)?.stopped) throw stale();
-      await sayContract(id, clicked);
-    }
-    const alike = clicked && given.allow && given.always ? await alikeOf(id, clicked, folder, true) : [];
     const handed = prepare(id, clicked, folder, given, alike);
     const results = await delivered(handed.answers);
     try {

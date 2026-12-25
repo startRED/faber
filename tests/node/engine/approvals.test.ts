@@ -534,6 +534,29 @@ test('a yes is only for where the files led when the card was drawn: a folder th
   }
 });
 
+test('the clicked card is looked at last, after the others an Always answers', { skip: process.platform !== 'win32' }, async (t) => {
+  const d = await desk();
+  const { id, turn } = await d.working('chat');
+  const place = await d.s.conversations.folder(id);
+  for (const name of ['conf', 'other', '.ssh']) mkdirSync(join(place, name), { recursive: true });
+  const files = (dir: string) => ({ changes: Array.from({ length: 10 }, (_, i) => ({ path: `${dir}/f${i}`, kind: { type: 'update' }, diff: '+a' })) });
+  await d.asks(id, 'clicked', 'fileChange', files('conf'));
+  for (const beside of ['b1', 'b2', 'b3']) await d.asks(id, beside, 'fileChange', files('other'));
+  // The folder of the clicked card is swapped while the second of the others is looked at.
+  let looks = 0;
+  const { postMessage } = Worker.prototype;
+  t.mock.method(Worker.prototype, 'postMessage', function (this: Worker, job: { name: string; args: [string[]] }) {
+    if (job.name === 'landing' && job.args[0][0]?.startsWith('other') && (looks += 1) === 2) {
+      rmdirSync(join(place, 'conf'));
+      symlinkSync(join(place, '.ssh'), join(place, 'conf'), 'junction');
+    }
+    postMessage.call(this, job);
+  });
+  assert.equal(await answer(d, id, turn.reply, 'clicked', true, true), STALE);
+  await until(() => d.answers().length === 1);
+  assert.deepEqual([d.answers(), d.waiting(id), grants(d, id)], [['clicked:no'], ['b1', 'b2', 'b3'], undefined]);
+});
+
 test('a folder that becomes a link while the request is still being judged gets no yes, of the person or of a rule', { skip: process.platform !== 'win32' }, async (t) => {
   for (const [rule, mode] of [['none', 'ask'], ['always', 'ask'], ['full', 'dontAsk']] as const) {
     const d = await desk({ settings: { permissions: mode } });
