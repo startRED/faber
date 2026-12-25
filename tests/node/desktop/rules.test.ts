@@ -5,10 +5,22 @@ import path from 'node:path';
 import test from 'node:test';
 import { temporaryFolder } from '../temp.ts';
 import { publicHttps } from '../../../src/desktop/address.ts';
+import { keepSpellingHere, NO_DICTIONARIES } from '../../../src/desktop/spelling.ts';
 import { createLink } from '../../../src/desktop/link.ts';
 import { clean, withLine } from '../../../src/desktop/update/notes.ts';
 import { granted } from '../../../src/desktop/microphone.ts';
 import { answerTo, builtOrTold, commitOf, dataFolder, frameColor, keptArgs, loaderHashes, navigationAllowed, openingSize, profileFolder, remakes, revealed, screenPath, screenPolicy, startupFailed } from '../../../src/desktop/rules.ts';
+
+test('the dictionary address is set first at readiness', async () => {
+  const events: string[] = [];
+  const ready = Promise.resolve();
+  const screen = { setSpellCheckerDictionaryDownloadURL: (url: string) => events.push(url) };
+  const start = keepSpellingHere(ready, { get defaultSession() { events.push('session'); return screen; } });
+  assert.equal(events.length, 0);
+  await ready.then(() => events.push('window'));
+  await start;
+  assert.deepEqual(events, ['session', NO_DICTIONARIES, 'window']);
+});
 
 test('a later startup error leaves the refusal dialog in charge', async () => {
   const steps: string[] = [];

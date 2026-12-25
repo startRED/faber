@@ -171,6 +171,19 @@ test('steps are for the agent of a project alone, within its project, and withou
   for (const command of ['conversation_steps', 'conversation_command_results']) for (const by of [undefined, null, ' ']) await assert.rejects(world.call(command, { by, id: 'child', from: 1 }), { key: 'error.session.agentOnly' });
 });
 
+test('old steps sharing an id open their own details', async (t) => {
+  const world = await opened(t, [base('chat')]);
+  const large = { content: 'x'.repeat(5000) };
+  const text = JSON.stringify(large);
+  const pages = await world.store.archive.transcripts.appendDetail('chat', 'call', text);
+  const detail = { pages, bytes: text.length, hash: inputHash(large) };
+  const tools = [{ id: 'call', name: 'Write', input: { content: 'short' } }, { id: 'call', name: 'Write', input: {}, detail }];
+  world.save({ ...base('chat'), messages: [{ id: 'r', role: 'assistant', text: '', at: 1, tools }] });
+  const reply = (await world.open('chat')).messages[0]!;
+  assert.deepEqual(await world.call('tool_detail', { id: 'chat', callId: reply.tools![0]!.id }), tools[0]!.input);
+  assert.deepEqual(await world.call('tool_detail', { id: 'chat', callId: reply.tools![1]!.id }), large);
+});
+
 test('tool detail verifies 2.0 decimal spelling', async (t) => {
   const text = `{"content":"${'x'.repeat(5000)}","n":1.0}`;
   const world = await opened(t, [base('chat')]);

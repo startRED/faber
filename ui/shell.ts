@@ -13,8 +13,7 @@ interface ElectronShell {
   /** The page's own storage changed: it goes to the disk soon. */
   stored(): void;
   spelling: {
-    onCorrections(listener: (words: string[]) => void): void;
-    correct(word: string): void;
+    onCorrections(listener: (word: string, words: string[]) => void): void;
   };
   window: {
     minimize(): void;

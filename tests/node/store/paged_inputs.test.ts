@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { Services } from '../../../src/contract/ports.ts';
 import { longInputs } from '../../../src/engine/turns/inputs.ts';
 import { realDisk } from '../../../src/lib/files.ts';
-import type { Conversation, ToolUse } from '../../../src/shared/model.ts';
+import type { Conversation, Message, ToolUse } from '../../../src/shared/model.ts';
 import { openArchive } from '../../../src/store/archive.ts';
 import { transcriptStore } from '../../../src/store/transcript.ts';
 import { temporaryFolder } from '../temp.ts';
@@ -30,6 +30,39 @@ test('when the record cannot be replaced after its inputs were paged, the old re
   changed.messages[1]!.tools = [{ ...tool, input: kept.input as ToolUse['input'], detail: kept.detail }];
   await assert.rejects(store.saveChecked(changed));
   assert.deepEqual(await openArchive(dir).get('paged'), withInput());
+});
+
+test('old steps sharing an id survive paging and saving', { timeout: 10_000 }, async () => {
+  const dir = temporaryFolder('duplicate');
+  const original = ['a', 'b'].map((letter) => step('call', { name: 'Write', input: long(letter) }));
+  const c: Conversation = { id: 'paged', title: 'old', area: 'chat', sessions: {}, createdAt: 1, updatedAt: 1,
+    messages: [{ id: 'reply', role: 'assistant', at: 1, text: '', tools: original }] };
+  const store = openArchive(dir);
+  await store.saveChecked(c);
+  const read = (await store.get('paged'))!;
+  const tools = read.messages[0]!.tools!;
+  assert.notEqual(tools[0]!.id, tools[1]!.id);
+  assert.deepEqual((await store.historyPage('paged', 0, 1))!.messages[0]!.tools, tools);
+  const done = Promise.withResolvers<void>();
+  const inputs = longInputs({
+    store: { archive: store },
+    conversations: {
+      get: () => read, leaving: () => false, hold: () => done.resolve,
+      message: (_id: string, _reply: string, change: (m: Message) => void) => change(read.messages[0]!),
+    },
+    turns: { current: () => undefined },
+    log: (line: string) => assert.fail(line),
+  } as unknown as Services);
+  inputs.shrink('paged');
+  await done.promise;
+  await inputs.settled();
+  await store.saveChecked(read);
+  const again = (await openArchive(dir).get('paged'))!;
+  assert.equal(again.messages[0]!.tools!.length, 2);
+  for (const [i, tool] of again.messages[0]!.tools!.entries()) {
+    const { pages, bytes } = tool.detail!;
+    assert.deepEqual(JSON.parse(await store.transcripts.readDetail('paged', tool.id, pages, bytes)), original[i]!.input);
+  }
 });
 
 test('removal drains a live input save', async () => {

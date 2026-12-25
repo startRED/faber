@@ -33,8 +33,7 @@ if (process.isMainFrame) {
     stored: () => ipcRenderer.send('faber:window', 'stored'),
     spelling: {
       /** After a right-click the page let through: the words Windows would put in place of the one under it, or none. */
-      onCorrections: (listener) => void ipcRenderer.on('faber:corrections', (_event, words) => listener(words)),
-      correct: (word) => ipcRenderer.send('faber:correct', word),
+      onCorrections: (listener) => void ipcRenderer.on('faber:corrections', (_event, word, words) => listener(word, words)),
     },
     window: {
       minimize: () => ipcRenderer.send('faber:window', 'minimize'),
