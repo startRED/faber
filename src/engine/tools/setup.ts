@@ -22,7 +22,6 @@ export interface TerminalCommand {
 }
 /** What other lanes bring. Without all of it the guide's commands say they are not in this version. */
 export interface SetupParts {
-  // contract-request: lane routing (`check`, `antigravity_account` and `login_args` of engine-drivers/src/account.rs).
   readonly accounts: {
     /** Asks the CLI; the verdict and the plan are kept, everything else it printed is dropped. */
     check(vendor: Vendor, withinMs: number): Promise<AccountStatus>;
@@ -33,11 +32,10 @@ export interface SetupParts {
     /** The arguments of the CLI's own interactive sign-in. */
     loginArgs(vendor: Vendor): readonly string[];
   };
-  // contract-request: core/sentinels.ts with the start reports of the drivers.
+  /** From the start reports the store keeps. */
   readonly breaks: (vendor: Vendor) => ToolBreak[];
-  // contract-request: `open` of host/src/terminal.rs, lane leaves. It refuses a piece with a character a shell acts on.
+  /** Refuses a piece with a character a shell acts on. */
   readonly terminal: (command: TerminalCommand) => Promise<void>;
-  // contract-request: the network of the desktop, and the person's PATH in `src/native`.
   readonly install: Pick<InstallPorts, 'fetch' | 'download' | 'register'> & {
     /** Tests: the one loopback server every download comes from. */
     readonly source?: string;
@@ -75,7 +73,8 @@ export function setup(s: Services, { accounts, breaks, terminal, install, window
       const account = await accounts.check(vendor, SIGN_IN_TIMEOUT);
       if (account === 'signedIn') {
         await accounts.signedIn(vendor);
-        s.tell({ type: 'list' });
+        // Antigravity's own check has told it.
+        if (vendor !== 'gemini') s.tell({ type: 'list' });
       }
       const broken = breaks(vendor);
       return { vendor, installed: true, account, canInstall: windows, ...(broken.length > 0 ? { broken } : {}) };
