@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { plan, recover, removeOld, run } from '../../../src/projects/tools/moving.ts';
 import { fresh, open, put, read, shelf, skill } from '../projects/support/tool_depot.ts';
+import { SKILL } from '../projects/support/tool_files.ts';
 
 const NOTES = 'plugin/skills/careful';
 const disk = { free: async () => Infinity, flush: async () => {} };
@@ -160,4 +161,63 @@ test('at every step of a move, with its place then taken or free and the drive h
       }
     }
   }
+});
+
+test('a list written again names a tool on a drive that is away, and its folder is there when the drive returns', async () => {
+  for (const others of [1, 2]) {
+    const f = await installed();
+    await run(f.data, f.target, undefined, disk);
+    const extra = await Promise.all(['other', 'third'].slice(0, others).map((id) => skill(join(f.data, id), { id })));
+    const store = (): ReturnType<typeof open> => open(f.data, { items: [f.item, ...extra.map((e) => e.item)], newStorage: f.target });
+    for (const e of extra) await open(f.data, { items: [f.item, ...extra.map((x) => x.item)] }).installFrom(e.item, e.sources);
+    put(join(f.copy, 'mine.txt'), 'the person\'s');
+    rmSync(join(f.root, 'installed.json'));
+    renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+    await store().prune();
+    assert.equal((JSON.parse(read(f.root, 'installed.json')) as Record<string, string>)['careful'], 'unknown');
+    renameSync(`${dirname(f.target)}.away`, dirname(f.target));
+    await store().prune();
+    assert.ok(existsSync(join(f.copy, 'mine.txt')), `${others} at home`);
+  }
+});
+
+test('a list written again judges a tool where its record says it lives', async () => {
+  const f = await installed();
+  const { item: other, sources } = await skill(join(f.data, 'two'), { id: 'other' });
+  await open(f.data, { items: [f.item, other] }).installFrom(other, sources);
+  put(join(f.original, 'SKILL.md'), 'changed by the person');
+  put(join(f.copy, 'SKILL.md'), SKILL);
+  rmSync(join(f.root, 'installed.json'));
+  await open(f.data, { items: [f.item, other], newStorage: f.target }).prune();
+  assert.equal(read(f.original, 'SKILL.md'), 'changed by the person');
+});
+
+test('nothing is listed while a shelf cannot be read', async () => {
+  const f = await installed();
+  rmSync(join(f.root, 'installed.json'));
+  put(join(f.root, 'servers'), 'not a folder');
+  assert.equal(await f.store().prune(), undefined);
+  assert.ok(!existsSync(join(f.root, 'installed.json')) && existsSync(join(f.original, 'SKILL.md')));
+});
+
+test('a held original stays held when the list is lost and written again', async () => {
+  const f = await stranded();
+  await recover(f.data, disk);
+  rmSync(join(f.root, 'installed.json'));
+  await f.store().prune();
+  await recover(f.data, disk);
+  await removeOld(f.data).catch(() => {});
+  assert.ok(existsSync(join(f.original, 'SKILL.md')) || existsSync(f.held));
+});
+
+test('with no list, a move cut before its switch still puts the original back', async () => {
+  const f = await installed();
+  await assert.rejects(run(f.data, f.target, (step) => {
+    if (step.at === 'retired') throw new Error('crash');
+  }, disk), /crash/);
+  rmSync(join(f.root, 'installed.json'));
+  renameSync(dirname(f.target), `${dirname(f.target)}.away`);
+  await recover(f.data, disk);
+  await removeOld(f.data).catch(() => {});
+  assert.ok(existsSync(join(f.original, 'SKILL.md')));
 });
