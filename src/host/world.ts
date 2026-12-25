@@ -42,9 +42,12 @@ export const launcher = async ({ standIns, changed }: LauncherOptions): Promise<
   const person = process.env['USERPROFILE'] || homedir();
   const own = [join(person, '.local', 'bin'), join(process.env['LOCALAPPDATA'] || join(person, 'AppData', 'Local'), 'agy', 'bin')];
   const placed = bin !== undefined ? [bin] : standIns || process.platform !== 'win32' ? [] : own;
+  let putting: Promise<unknown> | undefined;
   const lookAll = async (): Promise<Map<Vendor, Cli | undefined>> => {
-    // One an install was killed over is found again, and its half copies go.
-    await Promise.all(placed.map(putBackCut));
+    // One an install was killed over is found again, and its half copies go. Looks at the same time share it: the second would
+    // find the folder locked, look before the program is back and answer last.
+    putting ??= Promise.all(placed.map(putBackCut)).finally(() => (putting = undefined));
+    await putting;
     return new Map(await Promise.all(vendors.map(async (vendor) => [vendor, await look(vendor)] as const)));
   };
   let found = await lookAll();
