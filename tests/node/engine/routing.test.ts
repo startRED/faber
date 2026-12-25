@@ -4,13 +4,17 @@ import type { Signals } from '../../../src/contract/driver.ts';
 import type { Services } from '../../../src/contract/ports.ts';
 import { accountsOf } from '../../../src/engine/routing/books.ts';
 import { testClock } from '../../../src/lib/clock.ts';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Message } from '../../../src/shared/model.ts';
 import test from 'node:test';
 import { Fail } from '../../../src/shared/failure.ts';
 import { newLedger, of, newBooks } from '../../../src/store/ledger.ts';
 import { load, startUnbounded } from '../../../src/store/project_budget.ts';
 import { PROFILES, type Profile } from '../../../src/core/route.ts';
-import { CODEX, DAY, NOW, routingDesk, settle } from './support/routing_desk.ts';
+import { CODEX, DAY, NOW, routingDesk, settle, until } from './support/routing_desk.ts';
 
 const AUTO = { vendor: 'auto' } as const;
 const verdict = (kind: string, difficulty: string): string => JSON.stringify({ kind, difficulty, check: 'glance', scope: 'tight', confidence: 0.9 });
@@ -82,6 +86,17 @@ test('Antigravity stays out of Auto where publishing waits for the person', asyn
   assert.equal(keyOf(() => d.port.fallback(AUTO, 'project')), 'error.antigravity.publishApproval', 'without the project, any that asks counts');
   assert.equal(d.port.fallback(AUTO, 'project', 'q').vendor, 'gemini');
   assert.equal(d.port.fallback(AUTO, 'chat').vendor, 'gemini');
+});
+
+test('a person coming back gets one check of the Antigravity that is installed, and a first run none', async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'faber-routing-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  // The check keeps its empty session in a folder of Faber's own.
+  const checked = join(dataDir, 'agy-check');
+  await routingDesk({ installed: ['gemini'], dataDir });
+  assert.equal(existsSync(checked), false, 'the first-run cards ask for themselves');
+  await routingDesk({ installed: ['gemini'], dataDir, settings: { setup: {} as never } });
+  await until('the check of a person coming back', () => existsSync(checked));
 });
 
 test('the gate names why an account may not serve', async () => {
