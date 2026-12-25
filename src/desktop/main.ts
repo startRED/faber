@@ -162,6 +162,7 @@ const updates = desktopUpdates({
   },
   shutDown: windDown,
   exit: () => endNow(),
+  wanted: () => wanted,
   relaunch: (inTray) => {
     app.relaunch({ args: [...startArgs(), ...(inTray ? [AUTOSTART_FLAG] : [])] });
     endNow();

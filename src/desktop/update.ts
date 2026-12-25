@@ -59,6 +59,8 @@ export interface UpdateHost {
   shutDown: () => Promise<void>;
   /** Ends every process of this Faber now. */
   exit: () => void;
+  /** Somebody opened Faber while it was closing: it comes back with its window. */
+  wanted: () => boolean;
   /** Starts Faber again and ends this one. */
   relaunch: (tray: boolean) => void;
   announce: (shown: Shown) => void;
@@ -230,7 +232,7 @@ export function createUpdater(host: UpdateHost): Updater {
       await host.shutDown();
       const held = await holdUnchanged(chosen.folder, INSTALLER, chosen.sha256);
       try {
-        await launch(path.join(chosen.folder, INSTALLER), command);
+        await launch(path.join(chosen.folder, INSTALLER), (host.wanted() && (await line('window'))) || command);
       } finally {
         held.close();
       }
@@ -240,7 +242,7 @@ export function createUpdater(host: UpdateHost): Updater {
       const reason: Reason = reasonOf(error);
       note('install-failed', messageOf(error));
       noteFailed(host.dataDir, version, reason);
-      host.relaunch(who === 'later');
+      host.relaunch(who === 'later' && !host.wanted());
     }
     return true;
   };
