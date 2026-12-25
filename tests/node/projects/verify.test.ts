@@ -6,7 +6,7 @@ import { testClock } from '../../../src/lib/clock.ts';
 import { type Local, codexTool, failed, levelOf, mcpTool, NAME, ok, readLocal, text, type VerifierOptions, verifier } from '../../../src/projects/verify.ts';
 import { journal } from '../../../src/projects/verify/journal.ts';
 import { ledger } from '../../../src/projects/verify/ledger.ts';
-import { result } from '../../../src/projects/verify/outcome.ts';
+import { MOVED, result } from '../../../src/projects/verify/outcome.ts';
 import { LOCAL_FILE, localVars, resultVariable, toolchain } from '../../../src/projects/verify/plan.ts';
 import { GUARD_EVERY, type Runner, type Started } from '../../../src/projects/verify/run.ts';
 import { UNKNOWN_FOLDER_LIMIT } from '../../../src/projects/verify.ts';
@@ -207,17 +207,62 @@ test('a failing check is never recorded and takes back what passed on the same c
   assert.deepEqual(runner.started, [DOCS]);
 });
 
+const docsAt = (hash: string) => async () => ({ base: '2'.repeat(40), files: [['docs/a.md', hash]] as [string, string][] });
 test('a pass counts only for content that stayed as it was while the checks ran', async () => {
   const dir = folder();
   const runner = passing();
   const { v } = made_(runner);
   const asked = request(dir, 'fast', { 'docs/a.md': 'h1' }, only);
-  await verify(v, { ...asked, again: async () => ({ base: '2'.repeat(40), files: [['docs/a.md', 'h2']] }) });
   await verify(v, { ...asked, again: async () => undefined });
-  await verify(v, { ...asked, again: async () => asked.changed });
-  assert.equal(runner.started.length, 3, 'neither of the first two is remembered');
+  await verify(v, { ...asked, again: docsAt('h1') });
+  assert.equal(runner.started.length, 2, 'the first is not remembered');
   await verify(v, asked);
-  assert.equal(runner.started.length, 3, 'the third is');
+  assert.equal(runner.started.length, 2, 'the second is');
+});
+
+test('a check whose files changed while it ran runs once more on what is there now', async () => {
+  const dir = folder();
+  const runner = passing({ [DOCS]: ['broken\n', 1] });
+  runner.once[DOCS] = ['docs ok', 0];
+  const { v } = made_(runner);
+  const asked = request(dir, 'fast', { 'docs/a.md': 'h1' }, only);
+  const out = await verify(v, { ...asked, again: docsAt('h2') });
+  assert.deepEqual([verdicts(out), runner.started], [[`${DOCS}: failed`], [DOCS, DOCS]]);
+  assert.ok(!ok(out));
+  assert.match(readFileSync(join(dir, out.log ?? ''), 'utf8'), /docs ok[^]*broken/, 'both runs are in the log');
+  // Good again on the new content: that is what is remembered.
+  runner.script[DOCS] = ['docs ok', 0];
+  const good = await verify(v, { ...asked, again: docsAt('h2') });
+  assert.ok(ok(good) && !text(good).includes(MOVED));
+  runner.started.length = 0;
+  await verify(v, { ...asked, changed: await docsAt('h2')() });
+  assert.deepEqual(runner.started, []);
+});
+
+test('a check that writes the files it reads runs twice at most, says so and is not remembered', async () => {
+  const dir = folder();
+  const runner = passing();
+  const { v } = made_(runner);
+  let hash = 1;
+  const asked = request(dir, 'fast', { 'docs/a.md': 'h1' }, { ...only, again: () => docsAt(`h${++hash}`)() });
+  const out = await verify(v, asked);
+  assert.equal(runner.started.length, 2);
+  assert.ok(ok(out));
+  assert.ok(text(out).includes(`; ${MOVED}`), text(out));
+  await verify(v, { ...asked, changed: await docsAt(`h${hash}`)(), again: docsAt(`h${hash}`) });
+  assert.equal(runner.started.length, 3);
+});
+
+test('a question about a game that is never answered holds no check for long, and never a stop', async () => {
+  const dir = folder();
+  const runner = passing();
+  const { v, clock } = made_(runner, { guard: () => new Promise(() => {}) });
+  const stopped = verify(v, request(dir, 'fast', { 'docs/a.md': 'h1' }, only), 'me');
+  await pass(clock, 1000);
+  assert.deepEqual(runner.started, []);
+  assert.ok(v.stop(dir, 'me'));
+  assert.equal((await stopped).reason, 'reason.verify.stopped');
+  assert.ok(ok(await ended(clock, verify(v, request(dir, 'fast', { 'docs/a.md': 'h1' }, only)))));
 });
 
 test("a tool's upgrade changes what names it", async () => {

@@ -17,6 +17,13 @@ type Why = typeof STOPPED | typeof NO_CHECKS | typeof NOTHING_CHANGED;
 
 export const nothing = (level: VerifyLevel, reason: Why): VerifyOutcome => ({ level, checks: [], millis: 0, reason });
 
+/** Said of a pass whose files changed while it ran, and again when it ran once more. */
+export const MOVED = 'files it reads changed while it ran, so this pass may not cover the last change';
+const NOT_RUN = 'not run';
+/** A check that cannot start here, so nothing in the work can fix it. */
+export const neverRan = ({ verdict, summary }: VerifyCheck): boolean => verdict === 'notFinished' && summary === NOT_RUN;
+export const unstarted = (command: string, why: string): VerifyCheck => ({ command, verdict: 'notFinished', millis: 0, failures: [`${why}\n`], summary: NOT_RUN });
+
 const bad = ({ verdict }: VerifyCheck): boolean => verdict === 'failed' || verdict === 'notFinished';
 /** How many checks failed or did not finish. */
 export const failed = (outcome: VerifyOutcome): number => outcome.checks.filter(bad).length;
@@ -49,8 +56,8 @@ export function text({ level, checks, millis, log, reason }: VerifyOutcome): str
   });
   let out = `${RAN}${level} checks of this folder in ${seconds(millis)}: ${tally.join(', ')}.\n`;
   for (const check of checks.filter(bad)) out += `\nFAILED ${check.command} (${seconds(check.millis)}): ${check.summary ?? ''}\n${(check.failures ?? []).join('')}`;
-  const rest = checks.flatMap(({ verdict, command, millis: took }) => {
-    if (verdict === 'passed') return [`passed: ${command} (${seconds(took)})\n`];
+  const rest = checks.flatMap(({ verdict, command, millis: took, summary }) => {
+    if (verdict === 'passed') return [`passed: ${command} (${seconds(took)})${summary?.endsWith(MOVED) ? `; ${MOVED}` : ''}\n`];
     if (verdict === 'unchanged') return [`unchanged since it passed: ${command}\n`];
     return verdict === 'leftOut' ? [`left out: ${command}\n`] : [];
   });
@@ -72,7 +79,7 @@ export function text({ level, checks, millis, log, reason }: VerifyOutcome): str
  * with 0 passed: one that was cut, ran out of time or never started did not finish. */
 export function result(command: string, ran: Ran, root: string): VerifyCheck {
   const { millis, refused } = ran;
-  if (refused !== undefined) return { command, verdict: 'notFinished', millis, failures: [`It could not start: ${refused}.\n`], summary: 'not run' };
+  if (refused !== undefined) return { ...unstarted(command, `It could not start: ${refused}.`), millis };
   const report = read(ran.output, ran.exit ?? undefined, root, { passingTests });
   const verdict = ran.exit === null || ran.timedOut ? 'notFinished' : ran.exit === 0 ? 'passed' : 'failed';
   const summary = ran.timedOut ? `did not finish in ${DEADLINE / 60_000} minutes` : report.summary;

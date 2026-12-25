@@ -357,6 +357,29 @@ test('a verify the agent did not wait for ends with its turn, however the turn e
   await until(() => d.runner.ended === 1);
 });
 
+test('a check that cannot start here goes to the person at once, never back to the agent', async () => {
+  const rules = { rules: RULES.replace('npm test', 'npm test\n./gradlew test\npytest') };
+  const d = await open({ 'npm test': GOOD }, rules);
+  const { id, turn } = await d.working('project');
+  d.concludes(turn);
+  await until(() => !d.s.checks.running(id));
+  const { checks, wrapUp, proofAsks } = d.reply(turn);
+  assert.equal(d.s.turns.current(id), undefined, 'no turn was sent to fix it');
+  assert.equal(proofAsks, undefined);
+  assert.deepEqual([checks?.state, checks?.passed, checks?.failed?.map((f) => f.command)], ['needsYou', 1, ['./gradlew test', 'pytest']]);
+  assert.match(checks?.failed?.[1]?.lines?.join(' ') ?? '', /not run It could not start/);
+  assert.ok(wrapUp?.done === false && wrapUp.proof?.labelled && !wrapUp.proof.failed, 'not verified, and not said to have failed');
+
+  // Beside a real failure, only that one is sent back.
+  const both = await open({ 'npm test': BAD }, rules);
+  const other = await both.working('project');
+  both.concludes(other.turn);
+  await until(() => both.s.turns.current(other.id));
+  const sent = both.s.conversations.get(other.id)?.messages.find((m) => m.wake?.why === 'wake.checksFixing');
+  assert.deepEqual(sent?.wake?.checks, ['npm test']);
+  assert.ok(sent?.text.includes('expected number') && !sent.text.includes('pytest') && !sent.text.includes('gradlew'));
+});
+
 test('a project with no checks is said to have none, and only when the automation is on', async () => {
   const d = await open({}, { rules: '', automatic: [] });
   const one = await d.working('project');
