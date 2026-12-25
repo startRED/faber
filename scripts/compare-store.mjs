@@ -22,6 +22,7 @@ const option = (name) => (process.argv.includes(name) ? process.argv[process.arg
 const { openArchive } = await import('../src/store/archive.ts');
 const { openStore } = await import('../src/store/store.ts');
 const { editable } = await import('../src/store/messages.ts');
+const { sanitizeLedger } = await import('../src/store/ledger.ts');
 const { markdown, Paths } = await import('../src/store/export.ts');
 
 // ---- The Rust engine, one command per line ----
@@ -217,8 +218,7 @@ const interchange = async (world) => {
 
 // ---- The small files ----
 
-/** The rules of the ledger change nothing here. */
-const PARTS = { sanitizeLedger: (l) => l };
+const PARTS = { sanitizeLedger };
 const smallFiles = async (world) => {
   const data = path.join(world, 'data');
   const folders = ['one', 'two'].map((name) => path.join(world, name));
