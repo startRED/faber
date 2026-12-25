@@ -192,11 +192,12 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
    * leaves out those the plan does not cover. */
   const alikeOf = async (id: string, { reply, card }: Known, folder: string | null, covered: boolean): Promise<Known[]> => {
     const found: Known[] = [];
-    for (const { requestId, tool } of cards.waiting(id, reply)) {
-      const known = tool === card.tool && requestId !== card.requestId ? cards.known(id, reply, requestId) : undefined;
-      if (!known || byHandOnly(id, known.card, folder, known.landing?.loaded)) continue;
+    // A message that joins the turn meanwhile gives them another reply.
+    const waiting = cards.waiting(id, reply).flatMap(({ requestId, tool }) => (tool === card.tool && requestId !== card.requestId ? (cards.known(id, reply, requestId) ?? []) : []));
+    for (const known of waiting) {
+      if (byHandOnly(id, known.card, folder, known.landing?.loaded)) continue;
       await new Promise((done) => setImmediate(done));
-      if ((!covered || planAllows(s, id, tool, known.card.input, folder)) && !(await moved(known, folder))) found.push(known);
+      if ((!covered || planAllows(s, id, card.tool, known.card.input, folder)) && !(await moved(known, folder))) found.push(known);
     }
     return found;
   };
