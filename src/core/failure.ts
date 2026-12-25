@@ -3,7 +3,7 @@
 // apart keeps the generic `reason.failed` or `reason.other` (rule 6 of docs/product/models.md).
 import { familyOf } from './budget.ts';
 import { field, isRecord } from '../lib/json.ts';
-import { byCodePoint } from './text.ts';
+import { byCodePoint } from '../lib/text.ts';
 
 export type Failure =
   | 'limit' // the plan's usage is spent

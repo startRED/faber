@@ -4,7 +4,7 @@
 // (R236), and nothing of a site's own data: cookies and sign-ins stay in the pane and end at quit (R308, R370).
 import type { SiteTab, SiteTabs } from '../../shared/model.ts';
 import { checkedUrl, MAX_TITLE, MAX_URL } from '../browser.ts';
-import { count, take, words } from '../text.ts';
+import { charCount as count, takeChars as take, words } from '../../lib/text.ts';
 
 /** The most tabs a conversation keeps; the oldest one that is neither in front nor the agent's goes first. */
 export const MAX_TABS = 16;
