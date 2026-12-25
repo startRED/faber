@@ -51,7 +51,6 @@ const MAX_AGAIN = 5;
 
 type GroupFiles = Awaited<ReturnType<typeof groupFiles>>;
 interface Held extends LiveSession, WithSubagents {
-  /** What was asked for; `model` is what the CLI said it runs. */
   readonly asked: string | null;
   model?: string;
   retiring: boolean;

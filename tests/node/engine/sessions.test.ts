@@ -9,6 +9,7 @@ import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
 import { sessions } from '../../../src/engine/sessions.ts';
 import type { WithCommands, WithFirst, WithGoal, WithReplaced, WithReset } from '../../../src/engine/sessions.ts';
+import { heldBy } from '../../../src/engine/auto/held.ts';
 import { settle } from '../drivers/replay.ts';
 import { eventBus } from '../../../src/lib/bus.ts';
 import type { BackgroundList, Conversation } from '../../../src/shared/model.ts';
@@ -82,6 +83,20 @@ test('a CLI updated in its place is asked again what it can do, before the next 
   await start();
   await start();
   assert.equal(probes(), 2);
+});
+
+test('the next message of Auto asks for the model as before, whatever spelling the CLI answered, and stays in its process', async () => {
+  const at = await withSession(false, { current: () => undefined });
+  const pick = { vendor: 'claude', model: 'claude-sonnet-5-6', effort: 'high', reason: '', pace: null } as const;
+  await at.services.sessions.start('x', pick, 'turn');
+  const opened = at.sinks.length;
+  at.say({ type: 'started', sessionId: 's', model: 'claude-sonnet-5-6[1m]' });
+  const live = at.services.sessions.live('x');
+  assert.equal(live?.model, 'claude-sonnet-5-6[1m]', 'the reply shows what runs');
+  const held = heldBy([{ id: 'a', role: 'assistant', text: 'Hi', at: 1, vendor: 'claude', model: 'claude-sonnet-5-6[1m]', effort: 'high' }], live);
+  assert.deepEqual([held?.model, held?.effort], ['claude-sonnet-5-6', 'high']);
+  await at.services.sessions.start('x', { ...pick, ...held }, 'turn');
+  assert.equal(at.sinks.length, opened);
 });
 
 test('an idle process closes after two minutes', async () => {
