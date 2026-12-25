@@ -16,6 +16,7 @@ import type { decisionLog } from '../approvals/decision_log.ts';
 import type { ComputerUse } from '../kits.ts';
 import type { Shop } from '../toolbox.ts';
 import { whileInstalling } from './install_hold.ts';
+import { saysPlugins } from './plugins.ts';
 
 type CatalogCommands = Pick<HandlersOf<'tools'>, 'tools_list' | 'tools_install' | 'tools_prepare_replacement' | 'tools_replace' | 'tools_remove' | 'tools_set_enabled' | 'tools_restore' | 'tools_clear_removed'>;
 
@@ -120,7 +121,7 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
     log(changeLine({ at: s.clock.now(), kind, item, how: 'catalog', result: kind === 'install' ? 'installed' : 'removed', conversation: '' }));
   const pause = (ms: number): Promise<void> => new Promise((done) => void s.clock.after(ms, done));
 
-  const row = async (item: ToolItem, all: { statuses: Map<string, string>; installed: ReadonlyMap<string, string>; disabled: readonly string[]; by: Map<string, InstallOrigin>; nodeAvailable: boolean; uvAvailable: boolean; memory: number | null }): Promise<ToolRow> => {
+  const row = async (item: ToolItem, all: { statuses: Map<string, string>; installed: ReadonlyMap<string, string>; disabled: readonly string[]; by: Map<string, InstallOrigin>; nodeAvailable: boolean; uvAvailable: boolean; claudePlugins: boolean | undefined; memory: number | null }): Promise<ToolRow> => {
     const { id, runtime } = item;
     const plugin = partOf(store.plugins, id);
     const installed = all.installed.has(id);
@@ -137,7 +138,7 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
       version: item.server?.version ?? item.commit,
       nodeAvailable: all.nodeAvailable,
       server: serves(item),
-      // contract-request: `claudePluginsAvailable`, from what the Claude driver read of `--help` (`--plugin-dir`).
+      ...(plugin && all.claudePlugins !== undefined ? { claudePluginsAvailable: all.claudePlugins } : {}),
       ...(plugin ? { pluginParts: plugin.parts.map((part) => ({ id: part.id, kind: part.kind })) } : {}),
       requiresNode: requiresNode(item, plugin),
       runtime: runtime ?? null,
@@ -154,7 +155,7 @@ export function catalogCommands(s: Services, { kits, installer, vram, node }: Sh
       or('error.tools.read', async () => {
         const needsMemory = store.items.some(({ runtime }) => runtime?.min_vram_mb !== undefined);
         const [statuses, installed, { disabled }, by, uvAvailable, program, memory] = await Promise.all([kits.statuses(), store.installed(), kits.selection(), installOrigins(s.dataDir), installer.uvAvailable(), node(), needsMemory ? vram() : null]);
-        const all = { statuses, installed, disabled, by, uvAvailable, memory, nodeAvailable: program !== undefined };
+        const all = { statuses, installed, disabled, by, uvAvailable, claudePlugins: saysPlugins(s, 'claude'), memory, nodeAvailable: program !== undefined };
         return Promise.all(store.items.map((item) => row(item, all)));
       }),
     /** New sessions get it; the ones that run keep what they have. */
