@@ -50,6 +50,7 @@ test('a start after an unclean end says so once, with the build that ended', asy
   await startRun(dir, '1.0.0', 'aaa', 100);
   assert.equal(await startRun(dir, '1.0.1', 'bbb', 200), true);
   assert.deepEqual(kept(dir), [{ at: 200, kind: 'unclean-exit', version: '1.0.0', commit: 'aaa', started: 100 }]);
+  assert.equal(readFileSync(join(dir, CRASHES), 'utf8'), '{"at":200,"commit":"aaa","kind":"unclean-exit","started":100,"version":"1.0.0"}\n', 'the names in the order of the first engine');
   assert.deepEqual(await takeUnclean(dir), { at: 200, started: 100, panic: false, panicOnly: false });
   assert.equal(await takeUnclean(dir), null, 'told once');
   endRun(dir);

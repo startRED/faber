@@ -652,7 +652,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     start(conversation, pick, mode, stands = () => true) {
       // What is only got ready never replaces a process at work. A turn with no session yet (0) waits for this very start.
       const free = (): boolean => mode !== 'prepare' || !s.turns.busy(conversation) || s.turns.current(conversation)?.sid === 0;
-      const wanted = (): boolean => !closing && stands() && free();
+      // Given up once is given up: the next start may be under way already.
+      let over = false;
+      const wanted = (): boolean => !(over ||= closing || !stands() || !free());
       return starts.run(conversation, async () => {
         if (!wanted()) return null;
         // A start given up while it waits for something that never answers holds back nobody: it opens nothing any more.

@@ -342,6 +342,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     m.model = model;
     const asked = pick === undefined ? null : available(s, pick).model;
     if (asked !== null && !sameModel(asked, model)) m.askedModel = asked;
+    // Antigravity says its own model first and the one it was asked for right after.
+    else delete m.askedModel;
     delete m.openingSession;
   };
 

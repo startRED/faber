@@ -63,6 +63,13 @@ test('branch here keeps the messages up to the answer, without what belongs to t
   await assert.rejects(branch(s, { conversationId: 'c', messageId: 'gone', text: 'x', choice: { vendor: 'auto' } }, false), { key: 'error.messageGone' });
 });
 
+test('a branch of a chat in no folder leaves the folders of chats alone', async () => {
+  const { w, s } = await world();
+  s.conversations.create({ id: 'c', area: 'chat', title: 'Trip', messages: [said('q', 'user'), answered('a')] });
+  await branchHere(s, 'c', 'a');
+  assert.ok(!existsSync(join(w.dataDir, 'chat-groups.json')));
+});
+
 test('an edit keeps what is before it and sends the new words with the files of the old message', async () => {
   const { w, s } = await world();
   s.conversations.create({ id: 'c', area: 'chat', title: 'Trip', messages: [said('q', 'user'), answered('a'), said('q2', 'user', { attachments: ['plan.txt'] })] });

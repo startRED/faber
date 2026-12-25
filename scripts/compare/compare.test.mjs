@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { alike } from './alike.mjs';
 import { differences, judge, openAsRust, unexplained } from './differ.mjs';
 import { ROOT } from './engine.mjs';
 import { eachLine } from './lines.mjs';
@@ -20,6 +21,16 @@ test('ids and times of a run are forgiven, which id is which is not', () => {
   assert.ok(!same({ id: ID[0], replyTo: ID[0] }, { id: ID[0], replyTo: ID[1] }));
   assert.ok(!same({ at: 1700000000000 }, { at: 1700000000001 }), 'a time the case wrote has to stay');
   assert.ok(!same({ at: now }, { at: null }));
+});
+
+test("Faber's own program is one, whether it is Rust's file or Node on its script, and another script is another", () => {
+  const server = (command, ...args) => ({ name: 'faber', command, args });
+  const flag = '--faber-conversation-mcp';
+  const script = path.join(ROOT, 'src/cli/main.ts');
+  const rust = seen(1, { ...server('x', flag, '5000'), command: '<engine>' });
+  assert.deepEqual(seen(2, server(process.execPath, script, flag, '6000')), rust);
+  assert.notDeepEqual(seen(2, server(process.execPath, path.join(ROOT, 'other.ts'), flag, '6000')), rust);
+  assert.notDeepEqual(seen(2, server(process.execPath, script, 'status')), rust);
 });
 
 test('the folder of a run is forgiven however it is written, another folder is not', () => {
@@ -63,6 +74,37 @@ test('line ends are forgiven in guides and seeded conversations, never in a proj
   assert.equal(parted('data/conversations/work.json'), 0);
   assert.equal(parted('data/conversations/work.json', 'a\nc'), 1);
   assert.equal(parted('repo/index.html'), 1);
+});
+
+test('what each engine writes in its own way is one form, and any other difference stays', () => {
+  const same = (name, a, b) => differences(...[a, b].map((text) => alike({ files: text === undefined ? {} : { [name]: typeof text === 'string' ? text : JSON.stringify(text) } }))).length === 0;
+  const record = { id: 'c', title: 'Bread', messages: [{ id: 'm', text: 'Hi', took: 5 }] };
+  const file = 'data/conversations/c.json';
+  assert.ok(same(file, '{"id":"c","title":"Bread","sessions":{},"messages":[{"id":"m","text":"Hi","took":<took>}]}', JSON.stringify({ ...record, fromTheFuture: [1] }, null, 2)));
+  assert.ok(!same(file, record, { ...record, sessions: { claude: 's' } }));
+  assert.ok(!same(file, record, { ...record, messages: [] }));
+  assert.ok(!same(file, record, undefined), 'a conversation with words has to be on the disk');
+  assert.ok(same(file, { id: 'c', title: '', messages: [] }, undefined));
+  assert.ok(same('data/budget.json', { claude: { spans: [], since: 0, plan: null } }, undefined));
+  assert.ok(!same('data/budget.json', { claude: { spans: [{ usd: 1 }], since: 0 } }, undefined));
+  assert.ok(!same('data/budget.json', '{"claude":', undefined), 'a damaged ledger is no empty one');
+  const row = (title, count) => ({ file: 'c.json', index: { message_count: count, row: { title } } });
+  assert.ok(same('data/conversation-list.json', { build: 'a', rows: [row('Bread', 1), row('', 0)] }, { build: 'b', rows: [row('Bread', 1)] }));
+  assert.ok(!same('data/conversation-list.json', { build: 'a', rows: [row('Bread', 1)] }, { build: 'a', rows: [] }));
+  assert.ok(!same('data/settings.json', { userName: 'Ana' }, { userName: 'Bia' }));
+});
+
+test('the settings are what the last event says, and only sizes that depend on the moment are forgiven', () => {
+  const settings = (...names) => alike({ says: { everywhere: names.map((userName) => ({ kind: 'settings', settings: { userName } })) } });
+  assert.equal(differences(settings('Ana', 'Bia'), settings('Bia')).length, 0);
+  assert.equal(differences(settings('Ana', 'Bia'), settings('Bia', 'Ana')).length, 1);
+  const usage = (conversations, copies = 0) => alike({ steps: [{ command: 'storage_usage', ok: { byKind: { conversations, copies } } }] });
+  assert.equal(differences(usage(3395), usage(3677)).length, 0);
+  assert.equal(differences(usage(3395), usage(0)).length, 1);
+  assert.equal(differences(usage(3395, 1), usage(3395)).length, 1);
+  const report = (system, shell) => alike({ steps: [{ command: 'problem_report', ok: { environment: `Operating system: windows ${system}\nShell: ${shell}`, url: `Operating+system%3A+windows+${system}%0AShell` } }] });
+  assert.equal(differences(report(1126200, 'a'), report(1126100, 'a')).length, 0);
+  assert.equal(differences(report(1126200, 'a'), report(1126200, 'b')).length, 1);
 });
 
 test('each command is told by the worst that became of it', () => {
