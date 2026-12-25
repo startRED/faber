@@ -18,14 +18,24 @@ async function installed() {
   return { ...made, target, store, copy: join(target, 'tools', NOTES), original: join(made.root, NOTES) };
 }
 
-test('a list that is gone, with more than one tool on the shelves, deletes nothing', async () => {
-  const { data, root, item } = await installed();
-  const { item: other, sources } = await skill(join(data, 'two'), { id: 'other' });
-  const store = open(data, { items: [item, other] });
-  await store.installFrom(other, sources);
-  rmSync(join(root, 'installed.json'));
-  assert.equal(await store.prune(), undefined);
-  assert.deepEqual([existsSync(join(root, NOTES)), existsSync(join(root, 'plugin/skills/other'))], [true, true]);
+test('a list that is gone is written again from the tools, whichever change asks first, and nothing is deleted', async () => {
+  for (const first of ['prune', 'remove', 'install'] as const) {
+    const { data, root, item } = await installed();
+    const { item: other, sources } = await skill(join(data, 'two'), { id: 'other' });
+    const { item: third, sources: more } = await skill(join(data, 'three'), { id: 'third' });
+    const store = open(data, { items: [item, other, third] });
+    await store.installFrom(other, sources);
+    writeFileSync(join(root, NOTES, 'SKILL.md'), 'changed');
+    rmSync(join(root, 'installed.json'));
+    if (first === 'remove') await store.remove('other', 'person');
+    if (first === 'install') await store.installFrom(third, more);
+    await store.prune();
+    assert.equal(read(root, NOTES, 'SKILL.md'), 'changed', first);
+    const listed = JSON.parse(read(root, 'installed.json')) as Record<string, string>;
+    assert.equal(listed['careful'], 'unknown', 'one that does not match its pin is kept');
+    if (first !== 'remove') assert.equal(listed['other'], other.commit);
+    await store.replaceFrom(await store.capture('careful'), (await skill(join(data, 'again'))).sources);
+  }
 });
 
 test('a moved tool whose record was lost keeps its copy and gets the record back, and a wrong one stays too', async () => {
