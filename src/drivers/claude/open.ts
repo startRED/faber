@@ -27,7 +27,11 @@ export interface ClaudeParts {
 
 const HELP_MS = 10_000;
 const env = (name: string): string | undefined => process.env[name];
-const paths: PermissionPaths = { relocatedCredentials, relocatedSignIns, claudeRulePath, storeEditRules, childEnv };
+const paths: PermissionPaths = {
+  relocatedCredentials: (read) => relocatedCredentials((name) => read(name) ?? null),
+  relocatedSignIns: (read) => relocatedSignIns((name) => read(name) ?? null),
+  claudeRulePath, storeEditRules, childEnv,
+};
 
 /** The rules of src/store/permissions.ts, asked the way the driver asks: null there and undefined here both refuse. */
 const checks: PermissionChecks = {
