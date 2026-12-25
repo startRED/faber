@@ -16,7 +16,7 @@ const first = { ...mine('open'), save: { u: (view) => view.messages.find((messag
 /** The first turn changes the price and makes a file. */
 const turn = [
   { use: { claude: 'claude/chat-held.jsonl' } }, work(SKY), { held: true }, { wait: { event: { type: 'commands' } }, fromStart: true },
-  { write: { 'site/src/price.js': 'export const price = () => 1;\n', 'site/made.txt': 'made' } }, { release: true }, idle, ...closed,
+  { write: { 'site/src/price.js': 'export const price = () => 1;\n', 'site/made.txt': 'made' } }, { release: true }, { titled: '$c' }, ...closed,
 ];
 const another = [{ use: { claude: { file: 'claude/chat.jsonl', any: true } } }, work(PONG, { conversationId: '$c' }), idle, ...closed];
 

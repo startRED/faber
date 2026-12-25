@@ -36,6 +36,7 @@ outside `fake/`, so it is compared. `env` adds names to the engines' environment
 | `until: (answer) => ...` | Asks again until it holds |
 | `skip: 'reason'` | The answer is not compared |
 | `{ idle: true }` | No turn at work, no CLI at work, nothing said for a moment |
+| `{ titled: id }` | The same, once the conversation has the title its first answer gives it. A title job still starting looks like rest: every case that gets one has this before it reads the conversation |
 | `{ wait: { event: {...} } }` | An event with these fields; `fromStart` looks at the whole run |
 | `{ asked: id }` | The conversation asks the person; its ids are kept as `$turn` and `$request` |
 | `{ use: { claude: 'claude/chat.jsonl' } }` | The recording of the CLI's next process; `{ file, any: true }` answers any words |
