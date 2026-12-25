@@ -75,7 +75,7 @@ const tuned = (tuning: Tuning): Json => {
 };
 
 /** Developer instructions sit beside Codex's own, so a project keeps its default prompt. */
-const developerWords = (area: Area, t: CodexThread, words: WordRules): string => {
+export const developerWords = (area: Area, t: CodexThread, words: WordRules): string => {
   const tuning = t.tuning;
   const input = {
     tuning,

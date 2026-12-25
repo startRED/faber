@@ -88,6 +88,8 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   let brokenRoots: readonly string[] = [];
   const broken = (folder: string | null): boolean => folder !== null && brokenRoots.some((root) => overlap(root, folder));
   const held = new Map<string, Held>();
+  /** Conversations that may go although a restore of theirs is not finished: its folder is gone for good. */
+  const apart = new Set<string>();
   const waitsFor = (id: string, folder: string | null): Fail | null => {
     if (state.recovering) return new Fail('error.rewind.recovery');
     const over = held.get(id) ?? [...held.values()].find(({ roots }) => folder !== null && roots.some((root) => overlap(root, folder)));
@@ -355,7 +357,10 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     async mayRemove(id) {
       if (admitted(id)) throw new Fail('error.rewind.busy');
       const now = historyThere(s.dataDir) ? await history() : null;
-      if (now ? broken(brokenRoots.length > 0 ? await writers.locate(id).catch(() => writers.about(id)) : null) || (await now.call('pending', id)) : state.recovering) throw new Fail('error.rewind.deleteRecovery');
+      if (now ? broken(brokenRoots.length > 0 ? await writers.locate(id).catch(() => writers.about(id)) : null) : state.recovering) throw new Fail('error.rewind.deleteRecovery');
+      if (!now || !(await now.call('pending', id))) return;
+      if (!(await now.call('lostFolder', id))) throw new Fail('error.rewind.deleteRecovery');
+      apart.add(id);
     },
     writers(conversation, sid, active, unknown) {
       writers.reported(conversation, sid, active, unknown);
@@ -400,6 +405,9 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     asked.delete(conversation);
     steers.gone(conversation);
     if (!removed) return writers.forget(conversation);
+    held.delete(conversation);
+    // One that fails here is found again at the next start.
+    if (apart.delete(conversation)) void history().then((now) => now?.call('setApart', conversation)).catch((error: unknown) => s.log(`a restore was not set apart: ${wordsOf(error)}`));
     writers.remove(conversation);
     queueMicrotask(() => settle(conversation));
   });

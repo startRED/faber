@@ -329,8 +329,8 @@ export interface Routing {
   limited(vendor: Vendor, words: string): void;
   /** The turn died with its vendor: moves it, waits for the reset, or answers false. */
   recover(conversation: string, reply: string): Promise<boolean>;
-  /** Counts work in the ledger. */
-  spent(work: { readonly part: UsagePart; readonly vendor: Vendor; readonly model: string; readonly startedAt: number; readonly costUsd?: number; readonly incomplete: boolean }): void;
+  /** Counts work in the ledger. `conversation`: whose turn it was, for the turns of its own session. */
+  spent(work: { readonly conversation?: string; readonly part: UsagePart; readonly vendor: Vendor; readonly model: string; readonly startedAt: number; readonly costUsd?: number; readonly incomplete: boolean }): void;
 }
 export type UsagePart = 'main' | 'router' | 'clarify' | 'title' | 'plan' | 'compact' | 'review' | 'helper' | 'secondOpinion' | 'aside' | 'creativeJudge' | 'recovery' | 'lesson' | 'watcher';
 

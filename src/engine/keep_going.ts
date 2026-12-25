@@ -252,7 +252,7 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
     if (!c) return;
     let [text, why] = [repairOf(c, reply), 'wake.conclusion'];
     if (text === undefined) {
-      const gate = others.dryGate(id);
+      const gate = others.dry.gate(id);
       if (gate === 'halt') return halt(id, reply, 'reason.keepGoing.stuck');
       if (gate === 'go') [text, why] = [onThisPc(c as Conversation) ? CONTINUE_ON_THIS_PC : CONTINUE, 'wake.keepGoing'];
       else [text, why] = [gate.ask, 'wake.stuck'];
@@ -264,7 +264,7 @@ export const keepGoing = (s: Services, t: Tools, room: Room, others: Others) => 
     moves.delete(id);
     const [said, wakes]: [string, Wake] = [text, { why }];
     // An ask that never went out has not been made: the next end of a turn asks again.
-    send(id, reply, () => t.send(id, said, wakes), () => void (why === 'wake.stuck' && others.unask(id)));
+    send(id, reply, () => t.send(id, said, wakes), () => void (why === 'wake.stuck' && others.dry.unask(id)));
   };
   /** After the queue went out. A message still waiting after a failure is the next turn once the rest ends. */
   const after = (id: string, reply: string): void => {

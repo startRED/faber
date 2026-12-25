@@ -4,6 +4,7 @@ import type { EngineCalls, EngineScreen, EngineStart, EngineWatch, ScreenMessage
 import type { Services, Shell } from '../contract/ports.ts';
 import { createLink } from '../desktop/link.ts';
 import { mediaOf } from '../engine/media.ts';
+import { askSystem } from '../lib/public_request.ts';
 import { NativeError } from '../native/index.ts';
 import { askedLanguages } from '../projects/guide.ts';
 import { network } from '../projects/visual.ts';
@@ -67,6 +68,7 @@ export const serveDesktop = (parent: Port, parts: HostParts): void => {
 
   const begin = (start: EngineStart): void => {
     askedLanguages(start.languages ?? []);
+    askSystem((url) => shell('proxyFor', { url }));
     host = startHost({ dataDir: start.dataDir, test: start.test, version: start.version, commit: start.commit, installedDataDir: start.installedDataDir, windowsPid: start.windowsPid }, parts, {
       shell,
       quit: quit.signal,

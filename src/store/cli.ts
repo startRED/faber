@@ -1,6 +1,7 @@
 // Finding the official CLIs on the user's computer, always as a program that starts without a shell.
 import { readFileSync, statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import { posix, win32 } from 'node:path';
 import { withoutLast } from '../lib/text.ts';
 import type { Cli } from '../shared/store.ts';
 
@@ -40,7 +41,8 @@ function behindShim(dir: string, shim: string, dirs: readonly string[], { exists
  * Faber reads the shim and runs what it points to. */
 export function resolveCli(name: string, pathVar: string, computer: Computer): Cli | null {
   const { windows, exists } = computer;
-  const dirs = pathVar.split(windows ? ';' : ':').filter(Boolean);
+  // A relative one (`.`) would find a program in whatever folder is the current one, a project's included.
+  const dirs = pathVar.split(windows ? ';' : ':').filter((dir) => (windows ? win32 : posix).isAbsolute(dir));
   for (const dir of dirs) {
     const path = `${withoutLast(dir, windows ? '\\' : '/')}${windows ? '\\' : '/'}${name}`;
     if (!windows) {
@@ -85,17 +87,19 @@ const thisComputer: Computer = {
     }
   },
 };
-const findOn = (name: string, computer: Computer): Cli | null => findIn(name, process.env.PATH ?? '', (variable) => process.env[variable], computer);
+const findOn = (name: string, computer: Computer, first?: string): Cli | null =>
+  findIn(name, [...(first === undefined ? [] : [first]), process.env.PATH ?? ''].join(computer.windows ? ';' : ':'), (variable) => process.env[variable], computer);
 /** Looks the CLI up on this computer. */
 export const findCli = (name: string): Cli | null => findOn(name, thisComputer);
 
 const isFile = (path: string): Promise<boolean> => stat(path).then((own) => own.isFile(), () => false);
-/** The same without holding the main loop: PATH is often long, and every place on it is asked of the disk at once. */
-export async function findCliSoon(name: string): Promise<Cli | null> {
+/** The same without holding the main loop: PATH is often long, and every place on it is asked of the disk at once. `first` is a
+ * folder looked in before it. */
+export async function findCliSoon(name: string, first?: string): Promise<Cli | null> {
   const places = new Set<string>();
-  findOn(name, { ...thisComputer, exists: (path) => (places.add(path), false) });
+  findOn(name, { ...thisComputer, exists: (path) => (places.add(path), false) }, first);
   const found = new Map(await Promise.all([...places].map(async (path) => [path, await isFile(path)] as const)));
-  return findOn(name, { ...thisComputer, exists: (path) => found.get(path) ?? thisComputer.exists(path) });
+  return findOn(name, { ...thisComputer, exists: (path) => found.get(path) ?? thisComputer.exists(path) }, first);
 }
 /** Where a program is, remembered while it stays there. One that is missing is looked for each time: the person may just have
  * installed it. */

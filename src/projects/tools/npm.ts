@@ -4,7 +4,7 @@ import { mkdir, open, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Fail } from '../../shared/failure.ts';
 import type { NpmPackage, ToolServer } from '../../shared/projects.ts';
-import { DownloadError, digestOf, IDLE_TIMEOUT, type Reach, userAgent, validVersion } from '../../store/install.ts';
+import { DownloadError, digestOf, IDLE_TIMEOUT, type Reach, requestOf, userAgent, validVersion } from '../../store/install.ts';
 import { type TemporaryCopy, temporaryCopy } from './kits/files.ts';
 import { portableName, portablePath } from './names.ts';
 import { parsedJson } from './npm/file.ts';
@@ -94,7 +94,7 @@ async function bring(url: string, path: string, reach: Reach, room: number): Pro
       clearTimeout(timer);
     }
   };
-  const response = await heard((reach.request ?? fetch)(url, { headers: { 'user-agent': userAgent(reach.version), 'accept-encoding': 'identity' }, redirect: 'manual', signal }));
+  const response = await heard(requestOf(reach)(url, { headers: { 'user-agent': userAgent(reach.version), 'accept-encoding': 'identity' }, redirect: 'manual', signal }));
   const body = response.body?.getReader();
   try {
     if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) throw fail('host');
