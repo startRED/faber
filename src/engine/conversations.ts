@@ -305,6 +305,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};
     let folders: Leaving | undefined;
+    let draft = false;
     try {
       putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
@@ -313,8 +314,11 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       leaving.add(id);
       await mayRemove();
       if (copy && !copy.stands()) throw new Fail('error.copy.unsaved');
+      // An unsaved draft has no record to restore. Its pending start must see it gone before folder cleanup waits.
+      draft = head?.area === 'chat' && !head.temporary && head.title === '' && head.messages.length === 0 && memory.get(id)?.kept === false;
+      if (draft) forget(id, true);
       // Its process goes first: a turn still running would write the record again.
-      s.sessions.retire(id, true);
+      else s.sessions.retire(id, true);
       await saves.drop(id);
       if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
       // Written down before the record goes: from then on nothing else names its folders, and Faber may end at any moment.
@@ -333,7 +337,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       listed(id);
       throw e instanceof Fail && KEPT_WHY.has(e.key) ? e : new Fail('error.chat.deleteFailed');
     }
-    forget(id, true);
+    if (!draft) forget(id, true);
     leaving.delete(id);
     copy?.drop();
     await keepFamily(s, id, head?.branchOf);
@@ -500,7 +504,9 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     },
     title(id, title, why) {
       const record = memory.get(id)?.record;
-      if (!record || title === record.title || (why !== 'first' && !record.titledByFaber)) return;
+      if (!record || (why !== 'first' && !record.titledByFaber)) return;
+      if (why === 'router' && title !== '') s.news.say('titled', { conversation: id });
+      if (title === record.title) return;
       change(id, () => {
         record.title = title;
         record.titledByFaber = true;

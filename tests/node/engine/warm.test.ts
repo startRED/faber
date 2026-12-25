@@ -124,9 +124,15 @@ test('a blank chat given up while its process starts opens none, and one already
   assert.equal(w.agents.length, 0);
   await type(w);
   assert.equal(open(w), 1);
+  const [draft] = blanks(w);
+  let loadedAtClose: boolean | undefined;
+  w.d.s.news.on('sessionEnded', ({ conversation }) => {
+    if (conversation === draft) loadedAtClose = w.d.s.conversations.get(conversation) !== undefined;
+  });
   // It was begun with the old name.
   w.d.s.news.say('settings', { before: {}, after: { userName: 'Ana' }, picked: ['userName'] });
   await until('it closes', () => open(w) === 0);
+  assert.equal(loadedAtClose, false);
   assert.deepEqual(blanks(w), []);
 }, CLAUDE));
 

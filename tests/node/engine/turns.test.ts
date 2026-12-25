@@ -279,6 +279,17 @@ const PICK = { vendor: 'claude', model: 'claude-opus-5-6', effort: 'medium', rea
 /** The stand-in for the routing with some of its answers changed. */
 const routed = (more: Partial<Routing>): ModuleFactory<'routing'> => (s) => ({ port: { ...(standIns.routing as ModuleFactory<'routing'>)(s).port, ...more } });
 
+test('history notices follow the routed account', async (t) => {
+  const desk = await deskOf(t, { replaced: { routing: routed({ fallback: () => ({ ...PICK, vendor: 'codex', model: null }), route: async () => PICK }) } });
+  for (const vendor of ['claude', 'codex'] as const) {
+    const { id } = desk.s.conversations.create({ area: 'chat', choice: { vendor: 'auto' } });
+    desk.s.conversations.append(id, [newMessage('q', 'user', 'Garden', 1), { ...newMessage('a', 'assistant', 'Roses', 2), vendor, status: 'done' }]);
+    await desk.s.turns.send(asks('And the pond?', { conversationId: id, choice: { vendor: 'auto' } }));
+    await settled();
+    assert.equal(desk.lastOf(id).note, vendor === 'claude' ? 'note.historyResent' : undefined);
+  }
+});
+
 test('Auto is asked for every turn, not only the first, and picks for the project of the conversation', async (t) => {
   const asked: string[] = [];
   const projects: unknown[] = [];

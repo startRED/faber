@@ -110,7 +110,9 @@ export const projectLimits = (s: Services) => {
         if (!paused) delete (next as Project).paused;
         return next;
       });
-      if (paused) for (const { id } of inProject(project)) if (s.turns.busy(id)) s.turns.interrupt(id, true);
+      if (paused) for (const { id, compacting } of inProject(project)) {
+        if (s.turns.current(id) || compacting || s.helpers.running(id).length > 0 || s.checks.running(id)) s.turns.interrupt(id, true);
+      }
       return updated;
     },
     setLimits: (project: string, limits: ProjectLimits) => setLimits(project, () => limits),
