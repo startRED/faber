@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { closure, importsOf, select } from './test-changed.mjs';
+import { atOnce, closure, importsOf, select } from './test-changed.mjs';
 
 const files = {
   'tests/node/a.test.ts': "import { a } from '../../src/a.ts';",
@@ -41,4 +41,10 @@ test('the screen asks for the screen checks, pages for nothing', () => {
   const manifest = select(['package.json'], graph);
   assert.equal(manifest.node.length, 2);
   assert.equal(manifest.screen, true);
+});
+
+test('files at once follow the free memory, within the processors', () => {
+  assert.equal(atOnce(100 * 2 ** 30, 16), 15);
+  assert.equal(atOnce(3 * 2 ** 30, 16), 10);
+  assert.equal(atOnce(0, 16), 2);
 });

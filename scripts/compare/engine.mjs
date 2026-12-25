@@ -28,6 +28,8 @@ export function environment(world, clis, site) {
     APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
     TEMP: path.join(world, 'tmp'), TMP: path.join(world, 'tmp'), TMPDIR: path.join(world, 'tmp'),
     FABER_DATA_DIR: path.join(world, 'data'), FABER_HIDDEN: '1',
+    // Node's compiled files, when the caller keeps them (scripts/test-changed.mjs).
+    ...(process.env.NODE_COMPILE_CACHE && { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }),
     // The case's own site, or a loopback address nothing listens on: a download that slips through goes nowhere.
     FABER_SETUP_SOURCE: site ?? 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1', HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', ALL_PROXY: 'http://127.0.0.1:1',
     GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z',

@@ -8,13 +8,16 @@ as the reference have [their own runner](testing-rust.md).
 ```bash
 npm test            # only what changed since origin/dev, uncommitted files included
 npm run test:all    # every Node test, every script test, the screen checks
-npm run proof       # lint, types, docs, screen build, the native binary, then npm test
+npm run proof       # lint, types, docs, build, native binary, lane claim, unshown texts, then npm test
 ```
 
 `npm test` (`scripts/test-changed.mjs`) picks the tests that import a changed file, directly or through other files.
 `-- --base <ref>` compares with another point and `-- --list` only says what would run. A changed file that tests may read
 by path (data beside the code, fixtures) picks every Node test, since no import says who reads it. A change in `ui/` or
 `tests/ui/` adds the screen checks. It does not run the screen scenarios or the comparison below.
+
+It runs as many test files at once as the free memory holds, ends naming the five slowest and, unlike `test:node` and
+CI, skips the flush to disk (`scripts/test-no-fsync.mjs`).
 
 ## The four kinds
 
