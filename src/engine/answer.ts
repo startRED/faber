@@ -34,9 +34,9 @@ const PLAN = 'ExitPlanMode';
 const isQuestion = (tool: string): boolean => tool === QUESTION || tool === PLAN;
 /** Names only Faber draws a card under: a CLI's request that uses one is never shown. */
 const isFabers = (tool: string): boolean => tool.startsWith('faber.');
-/** Marks only Faber puts on a question or a plan. Any other tool's card shows its request whole: it runs whole. */
-/** The landing of a request that edits no file. */
+/** The landing of a request that names no file. */
 const NOWHERE: Landing = { loaded: false, at: '' };
+/** Marks only Faber puts on a question or a plan. Any other tool's card shows its request whole: it runs whole. */
 const MARKS = new Set(['bigger', 'planBoundary', 'shown']);
 const withoutMarks = (tool: string, input: unknown): unknown => (isQuestion(tool) && isRecord(input) ? Object.fromEntries(Object.entries(input).filter(([name]) => !MARKS.has(name))) : input);
 /** The most text one request may carry. No model writes that much in one call, and reading it would hold the whole engine for seconds. */
@@ -65,7 +65,8 @@ interface Handed {
   /** "Always allow" holds for the tool: not in Plan, which takes no remembered grant. */
   readonly remember: boolean;
   readonly epoch: string | undefined;
-  readonly folder: string | null;
+  /** `Levels.forgets` when it was clicked. */
+  readonly forgets: number;
   /** Every one it answers. The CLI may take one back and a message may join the turn meanwhile: each is known by itself. */
   readonly known: readonly Known[];
   /** The one the person clicked comes first. */
@@ -138,7 +139,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     const hand = (requests: readonly string[], remember: boolean, answerOf: (id: string) => Receiver<Delivery>): Handed => {
       const known = requests.flatMap((one) => cards.known(id, reply, one) ?? []);
       for (const one of known) one.answering = true;
-      return { card: clicked, known, remember, epoch, folder, answers: requests.map((one) => [one, answerOf(one)]) };
+      return { card: clicked, known, remember, epoch, forgets: levels.forgets(id, card.tool), answers: requests.map((one) => [one, answerOf(one)]) };
     };
     // What Stop interrupted gets no yes any more.
     if (allow && s.conversations.get(id)?.stopped) throw stale();
@@ -155,7 +156,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
    * that was replaced is stale and changes nothing. A card goes when the CLI took the answer or no longer waits for it; one
    * that was not delivered stays, to be answered again.
    */
-  const settle = (id: string, { card: { sid, card: { tool } }, known, remember, epoch }: Handed, results: readonly Result[]): string => {
+  const settle = (id: string, { card: { sid, card: { tool } }, known, remember, epoch, forgets }: Handed, results: readonly Result[]): string => {
     for (const one of known) one.answering = false;
     // One that still waits went with its turn when a message joined it. The next turn of the same process is not its turn.
     const turn = known.map((one) => sessionOf(id, one.reply)?.turn).find((now) => now?.sid === sid);
@@ -166,7 +167,7 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     const mine = (request: string): boolean => known.some((one) => one === cards.known(id, reply, request));
     cards.drop(id, reply, results.filter(([request, delivery]) => (delivery === 'delivered' || delivery === 'unknown') && mine(request)).map(([request]) => request));
     // The grants changed while the card waited (a stricter mode): this answer let one request through and remembers nothing.
-    if (remember && clicked === 'delivered' && epoch === levels.epoch(id)) levels.remember(id, tool);
+    if (remember && clicked === 'delivered' && epoch === levels.epoch(id) && forgets === levels.forgets(id, tool)) levels.remember(id, tool);
     if (clicked === 'unknown') throw stale();
     if (clicked !== 'delivered') throw new Fail(UNDELIVERED);
     return reply;
@@ -185,17 +186,19 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
       card.answering = false;
     }
   };
-  /** The files the card named lead elsewhere by now: what the person read is not what a yes would allow. */
-  const moved = async ({ card: { tool, input }, landing }: Known, folder: string | null): Promise<boolean> => landing !== undefined && (await landingOf(tool, input, folder)).at !== landing.at;
+  /** The files a request named lead elsewhere by now: what was judged, and what the person read, is not what a yes would allow. */
+  const moved = async ({ tool, input }: Pick<Permission, 'tool' | 'input'>, landing: Landing | undefined, folder: string | null): Promise<boolean> =>
+    landing !== undefined && (await landingOf(tool, input, folder)).at !== landing.at;
   /** The cards an "Always" answers beside the clicked one. Each is looked at again, in a turn of the loop of its own. `covered`
    * leaves out those the plan does not cover. */
   const alikeOf = async (id: string, { reply, card }: Known, folder: string | null, covered: boolean): Promise<Known[]> => {
     const found: Known[] = [];
-    for (const { requestId, tool } of cards.waiting(id, reply)) {
-      const known = tool === card.tool && requestId !== card.requestId ? cards.known(id, reply, requestId) : undefined;
-      if (!known || byHandOnly(id, known.card, folder, known.landing?.loaded)) continue;
+    // A message that joins the turn meanwhile gives them another reply.
+    const waiting = cards.waiting(id, reply).flatMap(({ requestId, tool }) => (tool === card.tool && requestId !== card.requestId ? (cards.known(id, reply, requestId) ?? []) : []));
+    for (const known of waiting) {
+      if (byHandOnly(id, known.card, folder, known.landing?.loaded)) continue;
       await new Promise((done) => setImmediate(done));
-      if ((!covered || planAllows(s, id, tool, known.card.input, folder)) && !(await moved(known, folder))) found.push(known);
+      if ((!covered || planAllows(s, id, card.tool, known.card.input, folder)) && !(await moved(known.card, known.landing, folder))) found.push(known);
     }
     return found;
   };
@@ -217,17 +220,18 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
   const answer: Answering['answer'] = async (id, reply, request, given) => {
     const clicked = cards.known(id, reply, request);
     const folder = await folderOf(s, id);
-    if (clicked && given.allow && !clicked.answering && (await moved(clicked, folder))) {
-      const turn = sessionOf(id, clicked.reply)?.turn;
-      const { requestId, tool, input } = clicked.card;
-      if (turn?.sid === clicked.sid && cards.known(id, clicked.reply, request) === clicked && !clicked.answering) askAnew(id, turn, { requestId, tool, input });
-      throw stale();
-    }
     if (clicked && isBoundary(clicked.card) && given.allow) {
       if (!sessionOf(id, clicked.reply) || cards.known(id, clicked.reply, request) !== clicked || s.conversations.get(id)?.stopped) throw stale();
       await sayContract(id, clicked);
     }
     const alike = clicked && given.allow && given.always ? await alikeOf(id, clicked, folder, true) : [];
+    // The last look, with nothing to wait for before the yes: the other cards of an "Always" may take a while.
+    if (clicked && given.allow && !clicked.answering && (await moved(clicked.card, clicked.landing, folder))) {
+      const turn = sessionOf(id, clicked.reply)?.turn;
+      const { requestId, tool, input } = clicked.card;
+      if (turn?.sid === clicked.sid && cards.known(id, clicked.reply, request) === clicked && !clicked.answering) askAnew(id, turn, { requestId, tool, input });
+      throw stale();
+    }
     const handed = prepare(id, clicked, folder, given, alike);
     const results = await delivered(handed.answers);
     try {
@@ -408,10 +412,14 @@ export const answering = (s: Services, levels: Levels, cards: Cards): Answering 
     if (isQuestion(tool)) return decide(turn, live, request, null, false, NOWHERE);
     deciding.set(id, open.set(requestId, request));
     const folder = await folderOf(s, id);
+    // Before the check, which may take a while: a link that changes meanwhile must not pass for the place it judged. The card
+    // keeps it, to know at the person's yes whether one changed since.
+    const landing = await landingOf(tool, request.input, folder);
+    const full = live.permissions === 'dontAsk';
     // A check that fails refuses, never allows.
-    const refused = await forbidden(tool, withoutMarks(tool, request.input), folder, live.permissions === 'dontAsk').catch(() => true);
-    // The last look before a yes by a rule. The card keeps it, to know at the person's yes whether a link changed since.
-    const landing = refused ? NOWHERE : await landingOf(tool, request.input, folder);
+    let refused = await forbidden(tool, withoutMarks(tool, request.input), folder, full).catch(() => true);
+    // A yes by a rule comes with no look of its own, so this is the last one.
+    if (!refused && (full || (s.conversations.get(id) && levels.stands(id, tool)))) refused = await moved({ tool, input: request.input }, landing, folder);
     const stillAsked = open.get(requestId) === request && open.delete(requestId);
     if (open.size === 0 && deciding.get(id) === open) deciding.delete(id);
     if (!stillAsked) return;

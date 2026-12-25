@@ -38,8 +38,12 @@ export const SIGN_IN_VARIABLES: readonly string[] = [...RELOCATED.map(([name]) =
 
 export const absolute = (path: string): boolean => path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path);
 
-/** `\\?\` or `\\.\` taken off a path with forward slashes; `//?/UNC/host/share` is `//host/share`. */
-export function withoutDevice(path: string): string {
+/** What stands before the drive or `UNC` of a path in the system's own form (`\??\F:\a`), alone or below a device. */
+const SYSTEM_FORM = /^(?:\/{2}[?.]\/+|\/{1,2}\?\?\/+)(?:(?:globalroot\/+)?(?:\?\?|global\?\?|dosdevices|global)\/+)*(?=[a-z]:|unc\/)/i;
+/** `\\?\`, `\\.\` or `\??\` taken off a path with forward slashes; `//?/UNC/host/share` is `//host/share`. */
+export function withoutDevice(given: string): string {
+  const system = SYSTEM_FORM.exec(given)?.[0];
+  const path = system === undefined ? given : `//?/${given.slice(system.length)}`;
   if (!path.startsWith('//?/') && !path.startsWith('//./')) return path;
   const rest = path.slice(4);
   return sameAscii(rest.slice(0, 4), 'unc/') ? `//${rest.slice(4)}` : rest;

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import {
   absolute, administrativeShare, claudeRulePath, credentialPiece, inside, leavesFolder, normal, relocatedCredentials, relocatedSignIns, resolve, secret, unified,
 } from '../../../src/store/permissions/places.ts';
-import { deniesDataWrite, editsOwnCopy, namesProtected, namesRecord, storeEditRules, touchesCredentials, touchesSignIn } from '../../../src/store/permissions/names.ts';
+import { deniesDataWrite, editsOwnCopy, landing, namesProtected, namesRecord, storeEditRules, touchesCredentials, touchesSignIn } from '../../../src/store/permissions/names.ts';
 import { lander, landsAt } from '../../../src/store/permissions/links.ts';
 import { connectStoreRoots } from '../../../src/store/permissions/ports.ts';
 import { words } from '../../../src/store/permissions/words.ts';
@@ -130,6 +130,20 @@ test('full access keeps one refusal: the sign-in files themselves', () => {
   assert.ok(touchesSignIn({ file_path: 'sub/../auth.json' }, 'C:/Users/me/.codex/x/..', none));
   assert.ok(!touchesSignIn({ file_path: 'a.md', content: 'see ~/.codex/auth.json' }, null, none), 'what is written opens nothing');
   assert.ok(touchesSignIn({ changes: { '/home/me/.codex/auth.json': { diff: '' } } }, null, none), 'a key names a file too');
+});
+
+test('full access gives no leave to write in a folder that holds a sign-in', windows, (t) => {
+  const root = folder(t);
+  const [me, work, moved] = [make(root, 'me'), make(root, 'work'), make(root, 'moved')];
+  for (const name of ['.codex', '.claude', '.gemini', 'docs']) make(me, name);
+  make(me, '.codex', 'skills');
+  link(path.join(me, '.codex'), path.join(work, 'way'));
+  link(path.join(me, 'docs'), path.join(work, 'docs'));
+  const read = (name: string): string | null => ({ USERPROFILE: me, CLAUDE_CONFIG_DIR: moved })[name] ?? null;
+  const asks = (grantRoot: unknown): boolean => touchesSignIn({ changes: [{ path: path.join(work, 'a.txt') }], grantRoot }, work, read, 'fileChange');
+  const codex = path.join(me, '.codex');
+  for (const at of [codex, `${codex}\\`, codex.toUpperCase(), `${codex}.`, `\\??\\${codex}`, ` ${codex}`, path.join(codex, 'skills', '..'), '~/.codex', '.codex', 'way', path.join(me, '.claude'), path.join(me, '.gemini'), moved, me, root, path.parse(root).root, '/', 3]) assert.ok(asks(at), String(at));
+  for (const at of [undefined, null, work, 'src', 'docs', path.join(me, 'docs'), path.join(codex, 'skills'), `${codex}x`, '//nas/share']) assert.ok(!asks(at), String(at));
 });
 
 test('Faber\'s records are refused by name in every mode', () => {
@@ -295,6 +309,42 @@ test("a grant or a change keyed by its path is refused in Faber's data, by a dev
   }
   for (const fileSystem of leave(work)) assert.ok(!namesProtected('item/permissions/requestApproval', { permissions: { fileSystem } }, work, [closed]));
   for (const [tool, input] of asks(path.join(work, 'src/a.txt'))) assert.ok(!deniesDataWrite('ask', tool, input, work), JSON.stringify(input));
+});
+
+test("a command that names a closed place in the system's own form is refused, and `??` alone is no path", windows, (t) => {
+  const root = folder(t);
+  const [data, work, closed, plainFolder] = [make(root, 'data'), make(root, 'work'), make(root, 'closed'), make(root, 'open')];
+  stores(t, { profiles: [data] });
+  const forms = (at: string): string[] => [at, `\\\\?\\${at}`, ...['\\??\\', '\\\\?\\GLOBALROOT\\??\\', '\\\\.\\GLOBALROOT\\DosDevices\\', '\\\\?\\Global\\', '/??/'].map((start) => start + at)];
+  const commands = (at: string): string[] => [`Set-Content ${at}\\a.txt x`, `Set-Content -Path '${at}\\a.txt' x`, `echo x>"${at}\\a b.txt"`];
+  const refused = (tool: string, command: string): boolean => namesProtected(tool, { command }, work, [closed]) || deniesDataWrite('ask', tool, { command }, work);
+  for (const tool of ['Bash', 'PowerShell']) {
+    for (const command of [closed, data].flatMap(forms).flatMap(commands)) assert.ok(refused(tool, command), `${tool} ${command}`);
+    for (const command of forms(plainFolder).flatMap(commands)) assert.ok(!refused(tool, command), `${tool} ${command}`);
+    for (const command of ['$a ?? $b', 'node -e "x ??= y"', 'ls src/??/a.ts', 'dir ??', 'git log -- "??/a"', 'rg "a\\??b"', 'cat /??/a', 'echo "why??"', 'grep -E "\\??\\w" a.ts', 'node -e "a??\'b\'"']) assert.ok(!refused(tool, command), command);
+  }
+  assert.equal(unified('\\??\\UNC\\host\\share'), '//host/share');
+});
+
+test('a closed place is known as Cygwin and WSL write its drive', windows, (t) => {
+  const root = folder(t);
+  const [data, work, closed] = [make(root, 'data'), make(root, 'work'), make(root, 'closed')];
+  for (const name of ['.ssh', '.codex', '.agents', 'open']) make(root, name);
+  for (const [name, to] of [['keys', '.ssh'], ['conf', '.codex'], ['ag', '.agents']] as const) link(path.join(root, to), path.join(root, name));
+  stores(t, { profiles: [data] });
+  const change = 'item/fileChange/requestApproval';
+  const below = root.slice(2).replaceAll('\\', '/');
+  for (const start of ['/f', '/cygdrive/f', '/cygdrive/F', '/proc/cygdrive/f', '/mnt/f', '/mnt/F'].map((way) => way.replace(/f$/i, (last) => (last === 'f' ? root.charAt(0).toLowerCase() : root.charAt(0))))) {
+    const at = (name: string): string => `${start}${below}/${name}`;
+    const writes = (file: string): [string, unknown][] => [['Write', { file_path: file }], ['Bash', { command: `cp a "${file}"` }], ['Bash', { command: `cp a ${file}` }], [change, { changes: [{ path: file }] }]];
+    for (const [tool, input] of writes(at('closed/x'))) assert.ok(namesProtected(tool, input, work, [closed]), JSON.stringify(input));
+    for (const [tool, input] of writes(at('data/x'))) assert.ok(deniesDataWrite('ask', tool, input, work), JSON.stringify(input));
+    for (const [tool, input] of writes(at('open/x'))) assert.ok(!namesProtected(tool, input, work, [closed]) && !deniesDataWrite('ask', tool, input, work) && !touchesCredentials(input, work, none), JSON.stringify(input));
+    assert.ok(touchesCredentials({ file_path: at('keys/id') }, work, none), start);
+    assert.ok(touchesSignIn({ file_path: at('conf/auth.json') }, work, none), start);
+    assert.ok(landing([at('ag/s.md')], work).loaded && !landing([at('open/s.md')], work).loaded, start);
+  }
+  for (const other of ['/mnt/data/x', '/mnt', '/cygdrive', '/mnt/ff/x']) assert.ok(!namesProtected('Write', { file_path: other }, work, [closed]), other);
 });
 
 test('a word that names a place outside the folder is told apart', () => {
