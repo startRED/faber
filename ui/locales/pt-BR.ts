@@ -1735,6 +1735,7 @@ export const ptBR: Messages = {
   'error.rewind.message': 'Esta mensagem não está mais disponível.',
   'error.rewind.path': 'Não dá pra restaurar este arquivo com segurança.',
   'error.rewind.recovery': 'A restauração foi interrompida. Conclua antes de continuar.',
+  'error.rewind.recoveryFolder': 'O Faber não consegue concluir esta restauração: a pasta {detail} foi movida ou trocada. Coloque-a de volta no lugar e tente de novo.',
   'error.rewind.running': 'Ainda há trabalho em andamento. Pare antes de voltar.',
   'error.rewind.space': 'Falta espaço livre no disco pras cópias dos arquivos.',
   'error.rewind.stopUnconfirmed': 'O Faber ainda não confirmou que esse trabalho parou. Espere e verifique de novo.',

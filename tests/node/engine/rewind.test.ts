@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
@@ -460,7 +460,7 @@ test('a restore has its folder to itself', async () => {
   assert.deepEqual([desk.port.blocked(id), desk.port.blocked(other)], [false, false]);
 });
 
-test('a restore whose end was not saved holds everything until it is finished', async () => {
+test('a restore whose end was not saved holds its folder until it is finished', async () => {
   let fails = true;
   const desk = await bench({
     open: around(async (name, run) => {
@@ -507,6 +507,48 @@ test('the next start finishes a restore that was cut, before anything goes on', 
   assert.equal(redo?.recovery ?? false, false);
   assert.equal(((await next.call('rewind_redo', { request: { conversationId: id, id: redo?.id ?? '', savedVersions: [] } })) as RewindResult).recovery, false);
   assert.equal(next.read('a.txt'), 'after');
+});
+
+test('a restore that cannot be finished holds its own project and no other, and names the folder that is missing', async () => {
+  for (const instead of ['nothing', 'a file', 'another folder', 'a link'] as const) {
+    const folder = newFolder('desk');
+    const disk = new Map<string, Conversation>();
+    const cut = await bench({
+      folder, disk,
+      open: around(async (name, run) => {
+        if (name === 'acknowledge') throw new Fail('error.rewind.storage');
+        return run();
+      }),
+    });
+    const { id, message } = await worked(cut);
+    await cut.restore(id, message);
+    const { id: chat } = cut.s.conversations.create({ id: newId(), area: 'chat', choice: { vendor: 'claude' } });
+    assert.deepEqual([cut.port.blocked(id), cut.port.blocked(chat)], [true, false], 'the same before a restart');
+    await cut.engine.stop();
+    const away = `${cut.project}-moved`;
+    renameSync(cut.project, away);
+    // Another folder is there when Faber starts.
+    const next = await bench({ folder, disk });
+    if (instead !== 'another folder') rmSync(next.project, { recursive: true });
+    if (instead === 'a file') writeFileSync(next.project, '');
+    if (instead === 'a link') symlinkSync(folder, next.project, 'junction');
+    const elsewhere = await next.working('chat');
+    await until(() => next.point(elsewhere.id));
+    assert.deepEqual([next.port.blocked(elsewhere.id), next.point(elsewhere.id)?.coverage.unavailable, next.port.blocked(id)], [false, false, true], instead);
+    next.done(elsewhere.id);
+    await next.sealed(elsewhere.id);
+    await next.port.mayRemove(elsewhere.id);
+    const refused = await next.call('rewind_recover', { id }).then(() => null, (error: Fail) => error);
+    assert.equal(refused?.key, 'error.rewind.recoveryFolder', instead);
+    assert.equal(refused?.detail?.toLowerCase(), next.project.toLowerCase());
+    await next.call('rewind_recover', { id: elsewhere.id });
+    if (instead === 'another folder') rmSync(next.project, { recursive: true });
+    else if (instead !== 'nothing') unlinkSync(next.project);
+    renameSync(away, next.project);
+    await next.call('rewind_recover', { id });
+    assert.deepEqual([next.port.blocked(id), next.read('a.txt'), disk.get(id)?.messages], [false, 'before', []], instead);
+    await next.engine.stop();
+  }
 });
 
 test('a journal nobody can read keeps the turns of its own folder from starting, and no other', async () => {

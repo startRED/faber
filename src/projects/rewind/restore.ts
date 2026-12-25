@@ -170,9 +170,10 @@ export class Restorer extends Store {
   }
   /** Opens the folder a record was made in, only while it is still that very folder. */
   async #inFolder<T>(record: { readonly root: string; readonly root_identity: Bytes }, work: (root: ProtectedRoot) => Promise<T>): Promise<T> {
-    const root = await openRoot(record.root);
+    const changed = (): Fail => new Fail('error.rewind.folderChanged', record.root);
+    const root = await openRoot(record.root).catch(() => Promise.reject(changed()));
     try {
-      if (bytesOf(root.identity) !== record.root_identity) throw new Fail('error.rewind.folderChanged');
+      if (bytesOf(root.identity) !== record.root_identity) throw changed();
       return await work(root);
     } finally {
       root.close();
