@@ -7,7 +7,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Project, ProjectLimits } from '../shared/model.ts';
 import { stale } from './approvals/cards.ts';
 import { stopTurn } from './approvals/stop.ts';
-import type { WithClose } from './helpers.ts';
+import type { WithClose, WithWorkers } from './helpers.ts';
 
 export { publicationMode } from './approvals/access.ts';
 
@@ -126,8 +126,7 @@ export const projectLimits = (s: Services) => {
       if (!record) return null;
       const here = inProject(project).filter((c) => c.archivedAt === undefined);
       const works = (c: Read): boolean => s.turns.current(c.id) !== undefined || coming.has(c.id);
-      // contract-request: `helpers.running` should leave reviewers out, or say which ones they are.
-      const helpers = inProject(project).reduce((sum, c) => sum + s.helpers.running(c.id).length, 0);
+      const helpers = inProject(project).reduce((sum, c) => sum + (s.helpers as unknown as WithWorkers).workers(c.id), 0);
       const children = here.filter((c) => (c.startedBy !== undefined || c.goalFix !== undefined) && works(c)).length;
       // Finished children nobody opened yet.
       const pending = here.filter((c) => c.startedBy !== undefined && !works(c) && c.ended !== undefined).length;
