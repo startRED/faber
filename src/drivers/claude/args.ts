@@ -48,6 +48,7 @@ interface Settings {
   sandbox?: { autoAllowBashIfSandboxed: false };
   env?: Record<string, string>;
   disableAllHooks?: true;
+  skipWebFetchPreflight?: true;
 }
 
 /**
@@ -208,7 +209,11 @@ const settingsArgs = (launch: ClaudeLaunch, world: ClaudeWorld, servers: boolean
   const chatFull = tuning.local && launch.area === 'chat' && permissions === 'dontAsk';
   // Only what Faber hands over: the definitions of the person's other integrations would fill a small context.
   if (strict || chatFull) args.push('--strict-mcp-config');
-  return [...args, '--settings', JSON.stringify({ ...settings, ...(Object.keys(env).length > 0 && { env }) })];
+  // Before a page is read the CLI asks its maker about the name of the site, whoever answers the conversation and whatever the
+  // environment says (code.claude.com/docs/en/data-usage, 2026-12-23). This setting takes that question away and only that: what
+  // goes with it is the maker's list of dangerous sites. A model on this PC tells nobody what it reads.
+  const quiet = tuning.local && { skipWebFetchPreflight: true as const };
+  return [...args, '--settings', JSON.stringify({ ...settings, ...quiet, ...(Object.keys(env).length > 0 && { env }) })];
 };
 
 /** What Faber says to a project's own agent, a helper or a reviewer, after the persona. */

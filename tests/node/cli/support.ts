@@ -43,7 +43,7 @@ export const serve = async (answers: Answers = {}, commands: unknown = exportedC
     missed: () => {},
     watchRunning: () => () => {},
   };
-  const serving = await serveChannel(data, { backend, secret, clock: systemClock });
+  const serving = await serveChannel(data, { backend, secret, clock: systemClock, log: () => {} });
   return {
     data,
     secret,

@@ -51,7 +51,7 @@ export interface EngineStart {
   test: boolean;
   version: string;
   commit: string;
-  /** The installed Faber's data folder, or null for a run that must not look at it. */
+  /** The installed Faber's data folder (`Services.installedDataDir`: read only), or null for a run that must not look at it. */
   installedDataDir: string | null;
 }
 /** A new screen: its port comes with this message (`ports[0]`). The port of an earlier screen is closed by then. */
