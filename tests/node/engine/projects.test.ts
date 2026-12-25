@@ -132,12 +132,27 @@ test('what the person said never to touch holds when its record cannot be read, 
   const copy = b.folder('copy', { 'secret/a.txt': 'a' });
   assert.deepEqual(await b.projects.neverTouch(id, copy), [join(copy, 'secret')]);
   assert.deepEqual(await b.projects.neverTouch(id, path), [join(path, 'secret')]);
+  const decisions = b.store.decisions as { checked: typeof b.store.decisions.checked };
+  const { checked } = decisions;
+  const [read, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  decisions.checked = async (of) => {
+    const kept = await checked.call(decisions, of);
+    read.resolve();
+    await go.promise;
+    return kept;
+  };
+  const before = b.projects.neverTouch(id, path);
+  await read.promise;
+  decisions.checked = checked;
   writeFileSync(join(b.data, 'decisions-kept.json'), '{"');
   assert.deepEqual(await b.projects.neverTouch(id, path), [join(path, 'secret')], 'a rule this run has seen');
   assert.equal(await refusal(b.projects.neverTouch('other', path)), 'error.store.corrupt', 'nothing says what is forbidden: no start');
   const asked = b.projects as unknown as WithFreshRules;
   assert.equal(await refusal(asked.neverTouch(id, path, true)), 'error.store.corrupt', 'after a change the rule seen before is not the answer');
   assert.equal(await refusal(b.projects.neverTouch(id, path)), 'error.store.corrupt', 'nor for the next start');
+  go.resolve();
+  assert.deepEqual(await before, [join(path, 'secret')]);
+  assert.equal(await refusal(b.projects.neverTouch(id, path)), 'error.store.corrupt', 'nor does one that was being read then become it');
 });
 
 test('removing a project waits for its work, ends its apps first and never touches the folder', async () => {

@@ -326,6 +326,30 @@ test('a session leaves for a change of its own area, and Codex threads only for 
   assert.deepEqual(left(), ['same', 'area'], 'the hooks of the person run only in Projects');
 });
 
+test('a Codex session that is to go waits for all that runs in it, and not for Keep going', async () => {
+  type At = Awaited<ReturnType<typeof withSession>>;
+  let current: object | undefined;
+  const ways: Readonly<Record<string, readonly [(at: At) => void, (at: At) => void]>> = {
+    'a turn': [() => void (current = {}), () => void (current = undefined)],
+    'a reply that begins': [(at) => void (at.record.messages[0]!.status = 'streaming'), (at) => void (at.record.messages[0]!.status = 'done')],
+    'a compaction': [(at) => void Object.assign(at.record, { compacting: true }), (at) => void Object.assign(at.record, { compacting: false })],
+    'a command': [(at) => at.say(STARTED), (at) => (at.say(ENDED), (at.services.sessions as unknown as WithCommands).commands.turnOver('x', at.services.sessions.live('x')?.sid ?? 0))],
+    'the checks': [(at) => void Object.assign(at.services.checks, { running: () => true }), (at) => void Object.assign(at.services.checks, { running: () => false })],
+    'a command the reply waits for': [(at) => void Object.assign(at.services.waits, { waitingCommand: () => 'npm test' }), (at) => void Object.assign(at.services.waits, { waitingCommand: () => null })],
+  };
+  for (const [name, [begins, ends]] of Object.entries(ways)) {
+    const at = await withSession(false, { current: () => current }, 'codex');
+    Object.assign(at.record, { sessions: { codex: 'thread' }, keepGoing: { turns: 1 } });
+    begins(at);
+    takenBack(at).wider('x');
+    at.services.news.say('work', { conversation: 'x' });
+    assert.notEqual(at.services.sessions.live('x'), undefined, name);
+    ends(at);
+    at.services.news.say('work', { conversation: 'x' });
+    assert.equal(at.services.sessions.live('x'), undefined, name);
+  }
+});
+
 const takenBack = (at: { services: Services }) => at.services.sessions as unknown as WithTakenBack;
 /** A conversation of a project whose session has these paths nobody may touch; `now` is what the person says. */
 const guarded = async () => {

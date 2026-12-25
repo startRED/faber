@@ -268,6 +268,9 @@ test('an agent that switches a server off, removes or replaces it has every sess
     assert.match(text, says);
   }
   assert.deepEqual(told, Array(3).fill([launchName({ id: 'pages' })]));
+  a.state.refusal = new InstallRefused('held', 'no');
+  assert.equal((await a.ask({ set_enabled: { id: 'pages', enabled: false } }))[0], false);
+  assert.equal(told.length, 3, 'it was not switched off');
 });
 
 // ---- Updates and repairs ----

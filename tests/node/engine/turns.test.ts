@@ -835,6 +835,22 @@ test('a new session hears why it gets the history: another AI answered, or Faber
   }
 });
 
+test('a message whose files are saved while something is taken back waits for a turn of its own', async (t) => {
+  for (const narrowed of [false, true]) {
+    const desk = await deskOf(t);
+    const { id } = await desk.working('chat');
+    const saving = Promise.withResolvers<void>();
+    Object.assign(desk.s.changes, { steer: () => saving.promise });
+    await desk.s.turns.send(asks('And tomorrow?', { conversationId: id }));
+    const queued = () => desk.s.conversations.get(id)?.queued ?? [];
+    await desk.call('send_queued', { id, turnId: queued()[0]?.id as string, cut: false });
+    Object.assign(desk.live.get(id) as object, { narrowed });
+    saving.resolve();
+    await settled();
+    assert.deepEqual([desk.commands.some(({ command }) => command.kind === 'steer'), queued().map((q) => q.sending)], [!narrowed, [narrowed ? undefined : true]]);
+  }
+});
+
 test('a turn that moved to another AI with the conversation in its text is told it once', async (t) => {
   for (const [whole, begins] of [[false, true], [true, true], [true, false]] as const) {
     let fresh: boolean = begins;
