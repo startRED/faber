@@ -14,7 +14,7 @@ import { Engine, ROOT, environment } from '../../../scripts/compare/engine.mjs';
 import { commits } from '../../../src/engine/commits.ts';
 import { copies } from '../../../src/engine/copies.ts';
 import { gitService } from '../../../src/host/git.ts';
-import { pending, recoverySnapshot, save } from '../../../src/projects/changes.ts';
+import { draftInput, pending, recoverySnapshot, save } from '../../../src/projects/changes.ts';
 import { cleanup, make, merged, remove, setAside, unsaved } from '../../../src/projects/project/copy.ts';
 import { tidy } from '../../../src/projects/project/maintenance.ts';
 import { failureOnWire } from '../../../src/shared/failure.ts';
@@ -182,13 +182,58 @@ async function savesOnlyTheChosen() {
   run(site, 'config', 'filter.trap.clean', start);
   run(site, 'config', 'core.fsmonitor', start);
   put(path.join(site, '.git/info/attributes'), '* filter=trap\n');
-  assert.equal((await save(service, copy, ['b.txt', 'a.txt'], 'feat: a and b\n\nBecause.')).files, 2);
-  assert.ok(!existsSync(trap), 'a filter of the repository never starts');
+  // A difference from the first engine, which stored the content as it was, in clear when the filter encrypts.
+  await assert.rejects(save(service, copy, ['b.txt', 'a.txt'], 'feat: a and b'), { key: 'error.commit.filter', detail: 'a.txt, b.txt' });
   rmSync(path.join(site, '.git/info/attributes'));
+  assert.equal((await save(service, copy, ['b.txt', 'a.txt'], 'feat: a and b\n\nBecause.')).files, 2);
+  assert.ok(!existsSync(trap), 'a program of the repository’s settings never starts');
   assert.equal(run(site, 'log', '-1', '--format=%an %B').trim(), 'Ana feat: a and b\n\nBecause.');
   assert.equal(run(site, 'show', '--name-only', '--format=', 'HEAD').trim(), 'a.txt\nb.txt');
   assert.equal(status(), 'A  c.txt\n');
   assert.deepEqual(await pending(service, copy), ['c.txt'], 'committed files leave the list');
+}
+
+/** Differences from the first engine, each a save that did not do what the person's own `git commit` does. */
+async function savesAsThePersonWould() {
+  const { site, home, run, real } = worldAt('person');
+  const service = serviceIn(real);
+  const copy = { path: site, branch: 'main', root: site };
+  const slash = (file) => file.replaceAll('\\', '/');
+  // Their hook looks for its files by a pattern, and may ask for a password or fetch.
+  const hook = path.join(site, '.git/hooks/pre-commit');
+  writeFileSync(hook, `#!/bin/sh\ngit diff --cached --name-only -- '*.txt' > '${slash(path.join(home, 'seen'))}'\ngit config --show-scope --get-regexp '^(credential|protocol)' | grep ^command > '${slash(path.join(home, 'network'))}'\nexit 0\n`, { mode: 0o755 });
+  // Their own filter, from their own settings, and what they ignore everywhere.
+  run(home, 'config', '--global', 'filter.mark.clean', 'sed s/new/marked/');
+  put(path.join(home, '.config/git/ignore'), '*.swp\n');
+  put(path.join(site, '.git/info/attributes'), 'a.txt filter=mark\n');
+  for (const name of ['a.txt', '[b].txt', 'b.txt', 'draft.swp']) put(path.join(site, name), 'new\n');
+  assert.deepEqual(await pending(service, copy), ['[b].txt', 'a.txt', 'b.txt'], 'what they ignore everywhere is not offered');
+  await save(service, copy, ['a.txt', '[b].txt'], 'feat: two');
+  assert.equal(run(site, 'show', '--name-only', '--format=', 'HEAD').trim(), '[b].txt\na.txt', 'a name is never a pattern');
+  assert.equal(readFileSync(path.join(home, 'seen'), 'utf8').trim(), '[b].txt\na.txt', 'the hook sees the files');
+  assert.equal(readFileSync(path.join(home, 'network'), 'utf8'), '');
+  assert.equal(run(site, 'show', 'HEAD:a.txt'), 'marked\n', 'their filter ran');
+  // Taken out of git and left on the disk: that staging stays theirs.
+  run(site, 'rm', '-q', '--cached', 'README.md');
+  await assert.rejects(save(service, copy, ['README.md'], 'feat: x'), { key: 'error.commit.partial' });
+  assert.match(run(site, 'status', '--porcelain'), /^D {2}README\.md$/m);
+  // A signed commit in the log, and settings that name a program to check it.
+  const trap = path.join(home, 'verified');
+  writeFileSync(path.join(home, 'gpg.sh'), `#!/bin/sh\necho ran >> '${slash(trap)}'\n`, { mode: 0o755 });
+  const raw = run(site, 'cat-file', 'commit', 'HEAD').replace('\n\n', '\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n');
+  writeFileSync(path.join(home, 'commit'), raw);
+  run(site, 'update-ref', 'HEAD', run(site, 'hash-object', '-t', 'commit', '-w', path.join(home, 'commit')).trim());
+  run(site, 'config', 'gpg.program', slash(path.join(home, 'gpg.sh')));
+  run(site, 'config', 'log.showSignature', 'true');
+  assert.match((await draftInput(service, copy, ['b.txt'])).recent, /^feat: two\nfirst$/);
+  assert.ok(!existsSync(trap), 'reading the last subjects starts nothing');
+  // On no branch, a save would be lost at the next checkout.
+  run(site, 'checkout', '-q', '--detach');
+  await assert.rejects(save(service, copy, ['b.txt'], 'feat: b'), { key: 'error.commit.branch' });
+  // Settings with a space in a name, or about hooks in general, stop nothing.
+  run(site, 'config', 'filter.my crypt.clean', 'false');
+  run(site, 'config', 'hook.jobs', '2');
+  assert.ok((await pending(service, copy)).includes('b.txt'));
 }
 
 async function seesAnInterruptedMerge() {
@@ -488,6 +533,7 @@ async function firstMessage() {
 clear();
 try {
   await step('a commit takes only the chosen files, after the repository’s own hook', savesOnlyTheChosen);
+  await step('a save does what the person’s own git would', savesAsThePersonWould);
   await step('an interrupted merge and rebase are seen in a linked worktree', seesAnInterruptedMerge);
   await step('a copy goes only when nothing is found in it alone', keepsWhatOnlyACopyHas);
   await step('two related copies deleted in a row never lose their work', keepsTheWorkOfRelatedCopies);

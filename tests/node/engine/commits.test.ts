@@ -36,6 +36,7 @@ const setup = (): Setup => {
       case 'rev-parse': return 'abc1234\n';
       case 'diff': return '1\t0\tsrc/a.ts\n';
       case 'log': return 'feat(ui): antes\n';
+      case 'symbolic-ref': return 'refs/heads/faber/test\n';
       case 'commit': return s.hook();
       default: return '';
     }

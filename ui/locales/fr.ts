@@ -1496,6 +1496,8 @@ export const fr: Messages = {
   'error.commit.busy': "L'IA travaille encore sur les fichiers. Enregistrez le commit quand sa réponse sera terminée.",
   'error.commit.unavailable': "Cette conversation n'a pas de copie séparée où faire le commit.",
   'error.commit.partial': "Certaines modifications de ces fichiers ont déjà été mises de côté pour un commit en dehors de ce cadre, et enregistrer ici les écraserait : {detail}. Décochez ces fichiers ici, ou demandez à l'IA de régler cela, puis enregistrez de nouveau. Rien n'a été enregistré.",
+  'error.commit.branch': "Cette copie n'est sur aucune branche Git en ce moment (un rebase s'est peut-être arrêté en route), et ce que vous enregistrez pourrait se perdre. Demandez à l'IA de le terminer ou de revenir sur la branche, puis enregistrez de nouveau. Rien n'a été enregistré.",
+  'error.commit.filter': "Ce projet fait passer ces fichiers par un programme avant que Git les conserve, pour les chiffrer par exemple. Faber ne lance pas ce programme, et enregistrer ici les conserverait tels quels : {detail}. Décochez-les ici et demandez à l'IA d'en faire le commit. Rien n'a été enregistré.",
   'error.commit.lock': "Un fichier de verrou de Git gêne : {detail} Si aucun Git ne tourne, supprimez-le vous-même, vérifiez avec git status s'il reste des fichiers indexés (staged) puis enregistrez de nouveau.",
   'error.commit.read': "Faber n'a pas pu lire la liste des fichiers modifiés (Git n'a pas répondu à temps, ou il y en a trop). Réessayez.",
   'error.commit.unsure': "Il a peut-être été enregistré : regardez l'historique du projet avant d'enregistrer de nouveau.",
