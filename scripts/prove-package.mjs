@@ -64,6 +64,8 @@ try {
   console.log('ok  Antigravity used a tool through the packed command line');
   console.log(`ok  with nobody reading it, the tool server ended ${await it.serverEnds('site', world, (cli) => process.kill(cli))} ms after its CLI`);
   await quit(first);
+  const listedBy = () => JSON.parse(readFileSync(path.join(data, 'conversation-list.json'), 'utf8')).build;
+  const program = listedBy();
 
   const second = await start();
   assert.deepEqual(it.read(id), said, 'the conversation after a restart');
@@ -73,6 +75,7 @@ try {
   const third = await start();
   console.log(`ok  and ${await it.serverEnds('site', world, () => third.kill())} ms after a Faber ended by force`);
   await eventually('A process stayed behind', () => it.processes().length === 0, 20_000);
+  assert.equal(listedBy(), program, 'each start took itself for another program and read every conversation again');
   console.log('ok  the conversation was still there after a restart, and went on');
   console.log(existsSync(path.join(data, 'startup.log')) ? readFileSync(path.join(data, 'startup.log'), 'utf8').trim() : 'no startup.log');
 } finally {

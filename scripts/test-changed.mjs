@@ -36,6 +36,25 @@ export const DURABILITY = new Set([
   'tests/node/engine/resume_cut.test.ts', 'tests/node/native/files.test.ts',
 ]);
 
+/** Tests that open files by path and import none of them: the graph cannot see what they read, so each names it here. */
+export const READERS = {
+  'tests/node/slow_patterns.test.ts': /^src\//,
+  'tests/node/desktop/package.test.ts': /^(src|installer)\//,
+  'tests/node/build.test.ts': /^src\/engine\//,
+  'tests/node/engine/act_why.test.ts': /^(src\/|ui\/locales\/)/,
+  'tests/node/engine/look.test.ts': /^ui\/locales\//,
+  'tests/node/store/look_log.test.ts': /^ui\/locales\//,
+  'tests/node/store/permissions-isolated.test.ts': /^ui\/locales\//,
+  'tests/node/cli/cli.test.ts': /^ui\/locales\//,
+  'tests/node/projects/tool_catalog.test.ts': /^(ui\/locales\/|src\/projects\/tools\/tools\.json$)/,
+  'tests/node/projects/product_map.test.ts': /^(ui\/[^/]+$|docs\/product-map\.md$)/,
+  'tests/node/style_rules.test.ts': /^ui\/.*\.css$/,
+  'tests/node/core/router.test.ts': /^ui\/api\.ts$/,
+  'tests/node/host/running_host.test.ts': /^ui\/api\.ts$/,
+  'tests/node/desktop/rules.test.ts': /^ui\/shell\.ts$/,
+  'tests/node/desktop/visual_loader.test.ts': /^ui\/visual-page-runtime\.js$/,
+};
+
 /** The files of this repository that `text`, at `file`, names in an import or in `new URL`. */
 export function importsOf(file, text) {
   return [...text.matchAll(IMPORT)].map((found) => posix.join(posix.dirname(file), found[2]));
@@ -87,6 +106,11 @@ export function select(changed, graph) {
     }
     const readByPath = !imported && !file.startsWith('tests/ui/') && /^(src|tests|assets|native)\/|^tsconfig\.node\.json$/.test(file);
     if (readByPath) all(node, 'tests/');
+    for (const [test, reads] of Object.entries(READERS)) {
+      if (!graph.has(test) || !reads.test(file)) continue;
+      node.add(test);
+      distance.set(test, Math.min(1, distance.get(test) ?? Infinity));
+    }
   }
   return { node: [...node].sort(), scripts: [...scripts].sort(), screen, distance };
 }

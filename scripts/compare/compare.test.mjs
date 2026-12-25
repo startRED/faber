@@ -1,14 +1,16 @@
 // The comparator must not hide a difference: each rule forgives its own case and nothing beside it.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { alike } from './alike.mjs';
 import { differences, judge, openAlike, openAsRust, unexplained } from './differ.mjs';
 import { ROOT } from './engine.mjs';
-import { load, Replay, Threads } from './fake-cli.mjs';
+import { load, Replay, Threads, TITLE } from './fake-cli.mjs';
 import { eachLine } from './lines.mjs';
 import { folded, Normal } from './normal.mjs';
+import { cases } from './run.mjs';
 import { table } from './table.mjs';
 
 const world = (run) => path.join(ROOT, `../compare/00000${run}/chats`);
@@ -323,4 +325,30 @@ test('a folder number is left out on a disk whose number is short, and a date is
   const rules = new Normal("F:/w/world", Date.now());
   assert.equal(rules.text('{"root":"cc43b5e-40000-2908"}'), '{"root":"<folder number>"}');
   assert.equal(rules.text('{"day":"2026-12-25"}'), '{"day":"2026-12-25"}');
+});
+
+test('no stored answer was read between the first answer of a chat and the name that follows it', async () => {
+  const golden = path.join(ROOT, 'tests/compare/golden');
+  const text = (digest) => readFileSync(path.join(golden, 'texts', `${digest}.txt`), 'utf8');
+  const named = [];
+  const early = [];
+  const look = (name, value) => {
+    if (typeof value?.$text === 'string') return look(name, text(value.$text));
+    if (typeof value?.$value === 'string') return look(name, JSON.parse(text(value.$value)));
+    // The file of a chat is one text, with its times hidden.
+    if (typeof value === 'string' && value.startsWith('{"id":') && value.includes('"messages":')) return look(name, JSON.parse(value.replace(/:<[\w ]+>/g, ':0')));
+    if (!value || typeof value !== 'object') return;
+    if (value.titledByFaber && Array.isArray(value.messages) && !value.branchOf && !value.startedBy) {
+      const [asked, answered] = value.messages.map((message) => (message.$value ? JSON.parse(text(message.$value)) : message));
+      if (value.title === TITLE) named.push(name);
+      else if (answered?.status === 'done' && answered.vendor !== 'gemini' && asked.text.startsWith(value.title)) early.push(name);
+    }
+    for (const held of Object.values(value)) look(name, held);
+  };
+  for (const { name } of await cases()) {
+    const { steps, files } = JSON.parse(readFileSync(path.join(golden, `${name.replaceAll('/', '--')}.json`), 'utf8'));
+    look(name, [steps, files]);
+  }
+  assert.ok(new Set(named).size > 20, `${new Set(named).size} cases have a named chat`);
+  assert.deepEqual([...new Set(early)], [], 'these cases need `titled` before they read the chat');
 });

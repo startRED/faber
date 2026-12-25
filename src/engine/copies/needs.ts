@@ -33,7 +33,7 @@ export interface CopyNeeds {
     seeding(folder: string): boolean;
     sweepLeftovers(data: string, erase?: Erase): Promise<void>;
   };
-  /** What deletes the folders of a sweep, when not the background thread. */
+  /** What deletes the folders of a sweep, when not a removal with rests. */
   readonly erase?: Erase;
   /** Bytes free where the folder is; null when nobody can say. */
   room(folder: string): Promise<number | null>;

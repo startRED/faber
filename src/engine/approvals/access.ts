@@ -32,6 +32,8 @@ export interface Levels {
   stands(id: string, tool: string): boolean;
   remember(id: string, tool: string): void;
   forget(id: string, tool: string): Promise<void>;
+  /** How often this grant was taken back: an "Always" on its way when it moves is not kept. */
+  forgets(id: string, tool: string): number;
   /** The mode before the person chose Plan, once: the next plan card offers it. */
   takeBeforePlan(id: string): PermissionMode | undefined;
   /** `undefined` follows the default again. It only changes the record. */
@@ -54,6 +56,7 @@ export const stopLooserHelpers = (s: Services, web: WebSearch): void => {
 export const levels = (s: Services): Levels => {
   /** The last request to take back each grant: an earlier one that failed does not give it again. */
   const takingBack = new Map<string, symbol>();
+  const forgets = new Map<string, number>();
   const record = (id: string) => {
     const c = s.conversations.get(id);
     if (!c) throw new Fail('error.conversationGone');
@@ -168,11 +171,13 @@ export const levels = (s: Services): Levels => {
       });
       tell(id);
     },
+    forgets: (id, tool) => forgets.get(JSON.stringify([id, tool])) ?? 0,
     async forget(id, tool) {
       const { access, allowAlways, allowAlwaysEpochs } = await s.conversations.open(id);
       const [had, made] = [allowAlways?.includes(tool) ?? false, allowAlwaysEpochs && Object.hasOwn(allowAlwaysEpochs, tool) ? allowAlwaysEpochs[tool] : undefined];
       const [key, mine] = [JSON.stringify([id, tool]), Symbol('taking back')];
       takingBack.set(key, mine);
+      forgets.set(key, (forgets.get(key) ?? 0) + 1);
       s.conversations.edit(id, 'approvals', (c) => {
         const left = (c.allowAlways ?? []).filter((t) => t !== tool);
         if (left.length) c.allowAlways = left;

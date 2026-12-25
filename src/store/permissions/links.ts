@@ -1,7 +1,7 @@
 // Where a path really leads, before anything is allowed in it: no network, no stream, no link out of the folder.
 import { MAX_PATH, NUL, canonicalize, fullPath, linkStat, linkTarget, literally, reached, realOr, type Asked } from './disk.ts';
 import { WINDOWS, isAbsolute, join, parent, parts, relative, samePath, spelled } from './path.ts';
-import { absolute, inside, normal, onThisPc, secret, unified } from './places.ts';
+import { absolute, inside, normal, onDriveOf, onThisPc, secret, unified } from './places.ts';
 import { storeRoots } from './ports.ts';
 import { asciiLower, bare, sameAscii, trimEndOf, unspaced } from './text.ts';
 
@@ -104,7 +104,7 @@ export function realPlace(path: string, trips: number = MAX_TRIPS): string | nul
 export function landsAt(path: string, folder: string | null, trips: number = MAX_TRIPS): string | null {
   const text = unified(path);
   if (!absolute(text) && folder === null) return null;
-  const whole = absolute(text) ? text : `${unified(folder ?? '')}/${text}`;
+  const whole = absolute(text) ? onDriveOf(folder, text) : `${unified(folder ?? '')}/${text}`;
   const away = onNetwork(whole);
   if (away === false || trips === 0) return null;
   if (away !== null) {
@@ -124,7 +124,7 @@ export function lander(folder: string | null): (path: string) => string | null {
   const base = folder === null ? null : unified(folder);
   return (path) => {
     const text = unified(path);
-    const whole = absolute(text) || base === null ? text : `${trimEndOf(base, '/')}/${text}`;
+    const whole = absolute(text) || base === null ? onDriveOf(base, text) : `${trimEndOf(base, '/')}/${text}`;
     const cut = whole.lastIndexOf('/');
     const name = whole.slice(cut + 1);
     if (!absolute(whole) || whole.startsWith('//') || cut < 3 || !/^[\w-](?:[\w. -]*[\w-])?$/.test(name) || NUL.test(name)) return landsAt(path, folder);

@@ -100,12 +100,13 @@ function moduleOf(name, file, staged) {
  * The files `entries` need, following what each script imports and names. `source` is the repository: a folder whose files are
  * only chosen when the app runs must be packed whole, and only the repository says what whole is. `elsewhere` holds the places
  * looked for beside the code that the package keeps in another place on purpose, `bundled` the ones whose scripts a bundler
- * already followed.
+ * already followed. `started` are the scripts named by their place and not by an import: a thread, another process.
  */
 export function needsOf(entries, { staged, source, elsewhere = [], bundled = [] }) {
   const packed = new Set(walk(staged));
   const needed = new Set();
   const missing = [];
+  const started = new Set();
   const queue = [];
   const made = (at) => bundled.some((place) => `${at}/`.startsWith(place));
   const need = (file, by) => {
@@ -118,7 +119,10 @@ export function needsOf(entries, { staged, source, elsewhere = [], bundled = [] 
   const home = (at) => (made(at) ? [staged] : [source, staged]).map((root) => path.join(root, at)).find((place) => existsSync(place) && statSync(place).isDirectory());
   const needPlace = ({ at, open }, by) => {
     if (at.startsWith('../') || elsewhere.some((place) => at.startsWith(place))) return;
-    if (!open && packed.has(at)) return need(at, by);
+    if (!open && packed.has(at)) {
+      if (at.endsWith('.js') && !made(at)) started.add(at);
+      return need(at, by);
+    }
     const folder = at.endsWith('/') ? at.slice(0, -1) : home(at) ? at : null;
     // A join that is only the root of further joins names no file.
     if (folder === '.' && !open) return;
@@ -128,7 +132,11 @@ export function needsOf(entries, { staged, source, elsewhere = [], bundled = [] 
     // A script beside others is an import's matter, except when it is started by its name.
     const whole = home(within) ? walk(home(within)).filter((file) => file.startsWith(start) && (start || !/\.tsx?$/.test(file))) : [];
     if (!whole.length && !folder) return need(at, by);
-    for (const file of whole) need(`${within}/${file.replace(/\.ts$/, '.js')}`, by);
+    for (const file of whole) {
+      const script = `${within}/${file.replace(/\.ts$/, '.js')}`;
+      if (script.endsWith('.js') && !made(script)) started.add(script);
+      need(script, by);
+    }
   };
   for (const entry of entries) need(entry, 'the start');
   while (queue.length) {
@@ -142,5 +150,5 @@ export function needsOf(entries, { staged, source, elsewhere = [], bundled = [] 
     }
     for (const place of places) needPlace(place, file);
   }
-  return { needed: [...needed].sort(), missing };
+  return { needed: [...needed].sort(), started: [...started].sort(), missing };
 }
