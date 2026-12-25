@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { automatic } from '../core/automations.ts';
 import { tuningOf } from '../core/model.ts';
+import { channelHost, withTokens } from '../channel/host.ts';
+import { freshSecret } from '../channel/secret.ts';
+import { serveChannel } from '../channel/server.ts';
 import type { AllHandlers } from '../contract/handlers.ts';
 import type { EngineNews } from '../contract/news.ts';
 import type { ModuleFactory, PortName, Services, Shell } from '../contract/ports.ts';
@@ -85,11 +88,15 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   });
   const news = eventBus<EngineNews>((name, e) => log(`somebody failed over the news ${name}: ${e instanceof Fail ? e.key : e instanceof Error ? e.stack : 'unknown'}`));
   const screen = feed();
+  // Before the engine: a conversation that goes on by itself already gives its AI a token.
+  const secret = freshSecret();
+  const channel = channelHost({ version, testHooks: test, dispatch: (...asked) => run(...asked), feed: feed() });
   const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
   const tell = (event: AppEvent): void => {
     if (event.type === 'running') toShell('running', event);
     outside.tell(screen.shrink(event));
     outside.overheard?.(event);
+    channel.tell(event);
   };
   const clis = launcher({ standIns: test, changed: (vendors) => news.say('clis', { vendors }) });
   const newId = (): string => randomUUID();
@@ -115,7 +122,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     news,
     log,
     store,
-    drivers: drivers({
+    drivers: withTokens(drivers({
       launcher: clis,
       programs,
       words,
@@ -126,14 +133,17 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       dataDir,
       codex: codexParts(() => tuningOf(store.settings.now()).apps ?? false),
       originalSkills: ORIGINAL_SKILLS,
-    }),
+    }), secret),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };
   const engine = buildEngine(world, parts.replaced);
   const crashed = (command: string, e: unknown): void => log(`${command} broke: ${e instanceof Error ? e.stack : 'unknown'}`);
   const run = dispatcher({ handlers: { ...engine.handlers, ...parts.handlers?.(engine) }, access: accessOf(engine), asks, announce: tell, testHooks: test, crashed });
+  let serving: Promise<{ close(): void } | undefined> | undefined;
   const close = async (): Promise<void> => {
     try {
+      // First: nobody outside starts work in an engine that ends.
+      (await serving)?.close();
       await engine.stop();
     } finally {
       await store.close().finally(() => pool.close()).finally(() => held.close());
@@ -149,6 +159,8 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
   const gate = installGate(services, (id) => services.waits.resumeQueued(id));
   // What the last update cut is worth a try, never a Faber that does not open.
   await gate.resumeAfterUpdate().catch(() => log('the work an update cut could not be read'));
+  // Without it Faber works, only the command line and what the AIs send through it find nobody.
+  serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock }).catch((e: unknown) => void log(`the command line's channel did not open: ${e instanceof Error ? e.message : 'unknown'}`));
   return {
     engine,
     install: installCalls(gate),

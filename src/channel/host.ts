@@ -1,7 +1,9 @@
 // The channel over Faber's own command table, for the process that runs the engine.
-import type { AppEvent } from '../shared/screen.ts';
+import type { ConversationIdentity, Driver } from '../contract/driver.ts';
 import { exportedCommands, specOf } from '../contract/info.ts';
 import { Fail } from '../shared/failure.ts';
+import type { AppEvent } from '../shared/screen.ts';
+import type { Secret } from './secret.ts';
 import type { Backend, Heard, Who } from './server.ts';
 
 export interface Door {
@@ -71,4 +73,36 @@ export const channelHost = ({ version, testHooks, dispatch, feed }: Door): Chann
       for (const heard of all) heard(notice);
     },
   };
+};
+
+/**
+ * The drivers, giving each session that acts for a conversation a token of its own: with it the commands its AI sends are
+ * that conversation's. It ends with the session, and at once when the session does not start.
+ */
+export const withTokens = <D extends Readonly<Record<string, Driver>>>(drivers: D, secret: Pick<Secret, 'token' | 'revoke'>): D => {
+  const named = ({ id, revoke }: ConversationIdentity): ConversationIdentity => {
+    const token = secret.token(id);
+    return {
+      id,
+      token,
+      revoke() {
+        secret.revoke(token);
+        revoke();
+      },
+    };
+  };
+  const speaking = (driver: Driver): Driver => ({
+    ...driver,
+    open(start) {
+      if (!start.identity) return driver.open(start);
+      const identity = named(start.identity);
+      try {
+        return driver.open({ ...start, identity });
+      } catch (e) {
+        identity.revoke();
+        throw e;
+      }
+    },
+  });
+  return Object.fromEntries(Object.entries(drivers).map(([vendor, driver]) => [vendor, speaking(driver)])) as D;
 };

@@ -26,7 +26,9 @@ const linesOf = async (parts: readonly (string | Buffer)[], limit = 1000): Promi
   const source = async function* () {
     for (const part of parts) yield Buffer.from(part as string);
   };
-  return Array.fromAsync(readLines(source(), limit));
+  const lines: string[] = [];
+  for await (const line of readLines(source(), limit)) lines.push(line);
+  return lines;
 };
 test('lines end at a line feed, drop the carriage return and keep the last one without an end', async () => {
   assert.deepEqual(await linesOf(['one\r\ntwo\nthr', 'ee']), ['one', 'two', 'three']);
