@@ -317,6 +317,11 @@ test('a copy a program still holds is tried again a few times', { skip: !WINDOWS
   release.drop();
   await until(() => waits.length > 0);
   assert.deepEqual(waits, [500]);
+  // A CLI that does not listen is ended only after five seconds, and holds the folder until then.
+  for (let tries = waits.length; tries <= 10; tries += 1) {
+    s.clock.tick(500);
+    await until(() => waits.length > tries);
+  }
   free();
   assert.ok(existsSync(copy.path), 'not before a moment passed');
   s.clock.tick(500);

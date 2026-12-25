@@ -357,6 +357,47 @@ test('closing Faber while a check runs changes no goal', async () => {
   assert.deepEqual([b.w.sent.length, b.notices().length, saved(b).items[0]?.state], [0, 0, 'holding']);
 });
 
+test('a check that never ends holds the closing three seconds, and its goal stays as it was', async () => {
+  const b = await goalsBench();
+  await once(b);
+  const before = saved(b).items;
+  const begun = Promise.withResolvers<void>();
+  const end = Promise.withResolvers<void>();
+  b.w.during = () => (begun.resolve(), end.promise);
+  b.clock.tick(601_000);
+  await b.goals.idle();
+  b.clock.tick(30_000);
+  await begun.promise;
+  const at = b.clock.now();
+  let closed = false;
+  const stopped = b.engine.stop().then(() => void (closed = true));
+  b.clock.tick(2_900);
+  await setTimeout(20);
+  assert.equal(closed, false, 'a check about to end is waited for');
+  b.clock.tick(100);
+  await stopped;
+  assert.equal(b.clock.now() - at, 3_000);
+  // The check ends after all: nobody is there to judge it.
+  end.resolve();
+  await b.goals.idle();
+  assert.deepEqual([b.w.sent.length, b.notices().length], [0, 0]);
+  assert.deepEqual(saved(b).items, before);
+});
+
+test('what fixes cost and a stopped fix as Faber closes are on the disk when it has closed', async () => {
+  const b = await goalsBench();
+  const { id } = await b.broken();
+  const { usd } = saved(b).day;
+  const reply = b.s.conversations.get(id)?.messages.at(-1)?.id ?? '';
+  // Each waits for the one before it: closing must not see only the first.
+  b.goals.spent(b.project, 1);
+  b.goals.spent(b.project, 2);
+  for (let i = 0; i < 15; i += 1) b.goals.reviewed(b.project);
+  b.s.news.say('turnEnded', { conversation: id, reply, sid: 1, ok: false, stopped: true, end: 'done' });
+  await b.engine.stop();
+  assert.deepEqual([saved(b).day.usd - usd, saved(b).day.reviewed, saved(b).items[0]?.state], [3, 15, 'paused']);
+});
+
 // ---- The crash file as a goal's source ----
 
 test('new crash lines break a crash goal after two looks, and the copy starts at the build that crashed', async () => {

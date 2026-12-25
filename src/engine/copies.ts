@@ -15,8 +15,9 @@ import { NONE, given, type CopyNeeds } from './copies/needs.ts';
 import { storageOf } from './copies/storage.ts';
 import { type CopyState, inBackground, sealingIn, sweepAll } from './copies/sweep.ts';
 
-/** A CLI just closed may hold its files for a moment, so a removal is tried again a few times. */
-const TRIES = 10;
+/** A CLI just closed holds its folder until it ends, and one that does not listen is ended after five seconds: a removal is
+ * tried again for well over that. */
+const TRIES = 24;
 const TRY_AFTER = 500;
 const CLOSING = 3_000;
 /** A copy being made when Faber closes gets longer: cut short, it has to be made again. */

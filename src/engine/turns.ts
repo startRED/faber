@@ -1752,6 +1752,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     open.delete(conversation);
     ending.delete(conversation);
     names.forget(conversation);
+    // Deleted in the middle of a reply: the folder still held would keep its copy on the disk until Faber closes.
+    written.letGo(conversation);
     watch.over(conversation);
     writers.delete(conversation);
     undone.delete(conversation);
