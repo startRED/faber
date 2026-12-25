@@ -1,5 +1,5 @@
 // The tasks a conclusion leaves for later: written to the project's task folder, offered on the row, and removed once done.
-import { join } from 'node:path';
+import { sep } from 'node:path';
 import type { FollowUpTask, Project } from '../../shared/model.ts';
 import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
@@ -150,7 +150,7 @@ export const offers = (s: Services): Offers => {
         if (busy(id) || find() !== task) throw changed();
         put({ ...task, sent: true });
         try {
-          await s.turns.send({ conversationId: id, area, ...(project.id === undefined ? {} : { projectId: project.id }), text: `${task.title}\n\n${join(project.path, task.file)}`, images: [], files: [], choice });
+          await s.turns.send({ conversationId: id, area, ...(project.id === undefined ? {} : { projectId: project.id }), text: `${task.title}\n\n${project.path.replace(/[\\/]$/, '')}${sep}${task.file}`, images: [], files: [], choice });
         } catch (e) {
           put(task);
           await s.conversations.saved(id);

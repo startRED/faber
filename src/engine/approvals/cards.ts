@@ -56,10 +56,7 @@ export const cards = (s: Services): Cards => {
     const left = waiting(id, reply).filter((p) => !requests.includes(p.requestId));
     const found = left.length < waiting(id, reply).length;
     if (found) {
-      s.conversations.message(id, reply, (m) => {
-        if (left.length) m.permissions = left;
-        else delete m.permissions;
-      });
+      s.conversations.message(id, reply, (m) => void (m.permissions = left));
       s.turns.show(id, reply, true);
     }
     return found;

@@ -164,7 +164,7 @@ export const localTrial = (s: Services, parts: Pick<ServerParts, 'ask'>, models:
     server.forgive();
     await models.change((saved) => {
       const now = models.named(saved, model.id);
-      return same(now, base) ? { ...saved, models: saved.models.map((m) => (m === now ? { ...model, name: now.name } : m)) } : saved;
+      return same(now, base) ? { ...saved, models: saved.models.map((m) => (m === now ? { ...model, name: now.name, briefOnly: now.briefOnly ?? false } : m)) } : saved;
     });
   };
 

@@ -9,6 +9,8 @@ import type { BackgroundWait, Conversation, EndKind, KeepWait, RunningItem } fro
 
 /** What the record alone does not say. */
 export interface Around {
+  /** Its project is paused, which is why it waits. */
+  readonly paused: boolean;
   /** The approved plan of a reply that is done waits to go on in the same turn. */
   readonly resumesPlan: boolean;
   /** The reply waits for a background command it left, until then. */
@@ -64,7 +66,7 @@ export const runningItem = (c: Read, around: Around): RunningItem | null => {
     ...(c.plan ? { plan: planCount(c.plan) } : {}),
     ...(streaming && reply.now !== undefined ? { now: reply.now } : {}),
   };
-  const diagnosis = diagnoseRunning(c as Conversation, item, false);
+  const diagnosis = diagnoseRunning(c as Conversation, item, around.paused);
   return diagnosis ? { ...item, stallDiagnosis: diagnosis } : item;
 };
 

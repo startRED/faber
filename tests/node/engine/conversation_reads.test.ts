@@ -189,3 +189,11 @@ test('the card shown is the one of the session that is there now', async (t) => 
   const { call } = await opened(t, [project('same', 's1'), project('later', 's2'), project('chat', 's1', 'chat')]);
   assert.deepEqual([await call('start_card', { id: 'same' }), await call('start_card', { id: 'later' }), await call('start_card', { id: 'chat' }), await call('start_card', { id: 'none' })], ['The card', null, null, null]);
 });
+
+test('opening one that cannot be read shows nothing, as one that is gone', async (t) => {
+  const world = await opened(t, []);
+  writeFileSync(join(root, `w${worlds}`, 'conversations/broken.json'), '{"id":"broken","title":"Dam');
+  assert.equal(await world.call('open', { id: 'broken' }), null);
+  assert.equal(await world.call('open', { id: 'gone' }), null);
+  await assert.rejects(world.call('conversation', { id: 'broken' }), { key: 'error.conversationGone' });
+});
