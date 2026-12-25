@@ -50,6 +50,8 @@ export interface HostStart {
   /** A run with a data folder of its own, or without a window: it may name stand-ins for the CLIs. */
   readonly test: boolean;
   readonly version: string;
+  /** `Services.installedDataDir`. A test gets null whatever is said here. */
+  readonly installedDataDir: string | null;
 }
 /** What the engine needs from outside, and what a test puts in the place of a module. */
 export interface HostParts {
@@ -76,8 +78,10 @@ export interface Host {
 }
 
 const words: ClaudeParts['words'] = persona.WORDS;
+/** The last word on it, where the world is made: a test never learns where the person's real data is. */
+export const installedOf = (test: boolean, folder: string | null): string | null => (test ? null : folder);
 
-export const startHost = async ({ dataDir, test, version }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
+export const startHost = async ({ dataDir, test, version, installedDataDir }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
   await mkdir(dataDir, { recursive: true });
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
@@ -119,6 +123,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     dataDir,
     chatDir,
     test,
+    installedDataDir: installedOf(test, installedDataDir),
     version,
     clock: systemClock,
     newId,
