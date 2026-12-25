@@ -48,6 +48,24 @@ async function bench(options: Parameters<typeof projectsBench>[0] = {}): Promise
   };
 }
 
+test('the first copy waits for Git before choosing the project folder', async () => {
+  const b = await bench();
+  const id = b.sent();
+  const lookup = Promise.withResolvers<void>();
+  let waiting = false;
+  b.s.git.missing = () => undefined;
+  b.s.git.refresh = () => {
+    waiting = true;
+    return lookup.promise;
+  };
+  const copy = b.s.copies.ready(id, 'reply');
+  assert.ok(waiting);
+  b.s.git.missing = () => true;
+  lookup.resolve();
+  assert.equal(await copy, null);
+  assert.equal(b.s.conversations.get(id)?.copy, undefined);
+});
+
 test('a new copy starts at the commit its goal says and from the build folders of its project', async () => {
   const b = await bench();
   b.goal.at = CRASHED;

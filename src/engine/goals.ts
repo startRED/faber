@@ -183,6 +183,7 @@ export const goalsWith = (more: (services: Services) => Partial<GoalNeeds>): Mod
     }
     // Also with nothing due: `watched` answers from it.
     if (!(await noGame())) return;
+    if (due.length && s.git.missing() === undefined) await s.git.refresh();
     due.sort((a, b) => a.at - b.at || (a.goal.id < b.goal.id ? -1 : 1));
     const open = ({ project }: (typeof due)[number]): boolean =>
       limits.admit(project.id, 'standingGoal') === null && !s.git.missing() && nobodyIn(project.id) && s.routing.vendors().some((v) => s.waits.whyNoRoom(v) === null);

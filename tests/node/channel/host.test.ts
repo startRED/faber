@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { Worker } from 'node:worker_threads';
 import type { Driver, SessionOpen } from '../../../src/contract/driver.ts';
 import { type Client, connect } from '../../../src/channel/client.ts';
+import { MAX_PER_HOUR } from '../../../src/channel/guard.ts';
 import { channelHost, withTokens } from '../../../src/channel/host.ts';
 import { pipeOf, secretFile } from '../../../src/channel/place.ts';
 import { freshSecret, writeSecret } from '../../../src/channel/secret.ts';
@@ -37,6 +38,7 @@ const host = (recovered = async (): Promise<void> => {}) => {
       return {};
     },
     interrupt: async (given: unknown) => void ran.push(['interrupt', given]),
+    remove_queued: async (given: unknown) => void ran.push(['remove_queued', given]),
     start_conversation: async (given: { by?: string }) => (ran.push(['start_conversation', given]), 'new'),
   };
   const dispatch = dispatcher({ handlers: answers as never, access: STRICT, asks: askBook(() => 0, () => `r${++requests}`), announce: () => {}, crashed: () => {} });
@@ -67,7 +69,7 @@ test('the channel answers reads while writes wait for recovery', async () => {
   const ready = Promise.withResolvers<void>();
   const { backend, ran } = host(() => ready.promise);
   const person = { kind: 'person' } as const;
-  const write = backend.dispatch(person, 'interrupt', { id: 'c1' });
+  const write = backend.dispatch(person, 'remove_queued', { id: 'c1', turnId: 'q' });
   const read = backend.dispatch(person, 'projects', {});
   await settled();
   assert.equal(ran.length, 0);
@@ -75,6 +77,14 @@ test('the channel answers reads while writes wait for recovery', async () => {
   ready.resolve();
   await write;
   assert.equal(ran.length, 1);
+});
+
+test('recovery leaves Stop available and costs no AI turns', async () => {
+  const { backend } = host(async () => { throw new Fail('error.channel.busy'); });
+  const channel = channelOver(backend);
+  assert.equal(await errorOf(await channel.greet(), 'interrupt', { id: 'c1' }), undefined);
+  const agent = await channel.greet({ token: channel.secret.token('c1') });
+  for (let n = 0; n <= MAX_PER_HOUR; n++) assert.deepEqual(await errorOf(agent, 'start_conversation'), { key: 'error.channel.busy' });
 });
 
 test('an AI is held to its own conversation, asks for the rest, and speaks in no other name', async () => {

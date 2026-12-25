@@ -78,6 +78,7 @@ export const schedulesOf = (s: Services, { quiet, held, admit }: ScheduleParts) 
   const look = async (project: Project, book: ScheduleBook, mayLaunch: boolean): Promise<Launch | null> => {
     const now = s.clock.now();
     if (!book.entries.some((e) => busy(e) || dueOf(e, now))) return null;
+    if (mayLaunch && s.git.missing() === undefined) await s.git.refresh();
     const theirs = await conversationsOf(book);
     const may = mayLaunch && !s.git.missing() && project.separateCopies !== false && admit(project.id) && (await quiet(project.id)) && !held();
     let launch: Launch | null = null;
