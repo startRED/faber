@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as handover from '../../../src/core/handover.ts';
-import type { Message } from '../../../src/core/pending_a.ts';
+import type { Message } from '../../../src/shared/model.ts';
 
-const message = (role: 'user' | 'assistant', text: string, rest: Partial<Message> = {}): Message => ({ role, text, at: 1, ...rest });
+const message = (role: 'user' | 'assistant', text: string, rest: Partial<Message> = {}): Message => ({ id: 'm', role, text, at: 1, ...rest });
 
 test('the transcript names who spoke, cuts results by characters and keeps an unfinished helper brief', () => {
   const reply = message('assistant', 'done', {
     wrapUp: { recap: 'Recap', ask: 'Ship?', actions: ['yes', 'no'] },
     tools: [
       { id: '1', name: 'Bash', input: {}, ok: true, output: '😀'.repeat(201) },
-      { id: '2', name: 'Agent', input: { prompt: 'full brief' }, output: null },
+      { id: '2', name: 'Agent', input: { prompt: 'full brief' }, },
     ],
   });
   const all = handover.transcript([message('user', 'hi'), reply]);

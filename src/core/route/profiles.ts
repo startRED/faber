@@ -1,5 +1,5 @@
 // Auto's measured table and the router's instructions, generated once from engine-core/src/route.rs.
-import type { Vendor } from '../pending_a.ts';
+import type { Effort, Vendor } from '../../shared/model.ts';
 
 /**
  * One way to run a model, from Artificial Analysis Intelligence Index v5.1 (read 2026-12-21), one scale for every vendor:
@@ -9,14 +9,14 @@ import type { Vendor } from '../pending_a.ts';
 export interface Profile {
   vendor: Vendor;
   model: string;
-  effort: string;
+  effort: Effort;
   iq: number;
   agent: number;
   secs: number;
   cost: number;
 }
 
-const p = (vendor: Vendor, model: string, effort: string, iq: number, agent: number, secs: number, cost: number): Profile =>
+const p = (vendor: Vendor, model: string, effort: Effort, iq: number, agent: number, secs: number, cost: number): Profile =>
   Object.freeze({ vendor, model, effort, iq, agent, secs, cost });
 
 export const PROFILES: readonly Profile[] = [

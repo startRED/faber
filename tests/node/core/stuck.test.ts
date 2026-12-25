@@ -1,14 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { Child, edits, FAILS, key, MAIN_REPEATS, QUIET, QUIET_COMMAND, REPEATS, root } from '../../../src/core/stuck.ts';
-import { inputHash, type ToolUse } from '../../../src/core/pending_a.ts';
+import { inputHash } from '../../../src/core/pending_a.ts';
+import type { ToolUse } from '../../../src/shared/model.ts';
 
-const step = (id: string, name: string, input: unknown, parent: string | null = 'call'): ToolUse => ({ id, name, input, parent });
+const step = (id: string, name: string, input: unknown, parent: string | null = 'call'): ToolUse => ({ id, name, input, ...(parent !== null && { parent }) });
 const ended = (tool: ToolUse, ok: boolean): ToolUse => ({ ...tool, ok });
 
 test('large inputs compare using the full input hash, whatever the key order', () => {
   const full = { content: 'x'.repeat(5000) };
-  const preview = { ...step('a', 'Write', { content: 'x'.repeat(256) }), detail: { hash: inputHash(full) } };
+  const preview = { ...step('a', 'Write', { content: 'x'.repeat(256) }), detail: { pages: 1, bytes: 5000, hash: inputHash(full) } };
   assert.equal(key(preview), key(step('b', 'Write', full)));
   assert.notEqual(key(preview), key(step('b', 'Write', { content: `${'x'.repeat(4999)}y` })));
   assert.equal(inputHash({ b: 1, a: [2] }), inputHash({ a: [2], b: 1 }));
@@ -102,4 +104,9 @@ test("a step of a subagent's own helper counts for the first call", () => {
   const tools = [call, step('h', 'Helper', {}), deep];
   assert.equal(root(tools, deep), 'call');
   assert.equal(root(tools, call), null);
+});
+
+test('the input hash writes numbers as serde does', () => {
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+  assert.equal(inputHash({ n: [1, 1.5, 0.000001, -0, 1e300] }), sha('{"n":[1,1.5,1e-6,-0.0,1e+300]}'));
 });

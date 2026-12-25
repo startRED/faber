@@ -1,32 +1,8 @@
 // A line saying what Faber did by itself.
-import { byCodePoint, type KitReport, type Vendor, type Wake } from './pending_a.ts';
-import type { Pick } from './router.ts';
+import type { ActChange, ActKind, Actor, ActorRole, FaberAct, KitReport, Pick, Vendor, Wake } from '../shared/model.ts';
+import { byCodePoint } from './pending_a.ts';
 
-export type ActKind =
-  | 'route'
-  | 'kit'
-  | 'wake'
-  | 'recovery'
-  | 'helper'
-  /** The person saved a local commit from the Changes tab. */
-  | 'commit'
-  /** An agent's `Ask` command ran without the person's yes, because the conversation is in Full Access (R587). */
-  | 'reach';
-
-export type ActorRole = 'router' | 'helper';
-export type Actor = { who: 'faber' } | { who: 'ai'; vendor: Vendor; model?: string; role: ActorRole };
-export type ActChange = 'composerModel' | 'keepGoing' | 'toolKit' | 'checks' | 'settings';
-
-export interface FaberAct {
-  kind: ActKind;
-  actor: Actor;
-  what: string;
-  why?: string;
-  /** Kept in key order, as the engine writes it; absent when empty. */
-  params?: Record<string, string>;
-  change?: ActChange;
-  sent?: string;
-}
+export type { ActChange, ActKind, Actor, ActorRole, FaberAct };
 
 interface Extra {
   actor?: Actor;
@@ -45,7 +21,7 @@ function build(kind: ActKind, what: string, extra: Extra = {}): FaberAct {
     actor,
     what,
     ...(why != null && { why }),
-    ...(keys.length > 0 && { params: Object.fromEntries(keys.map((k) => [k, params[k]])) }),
+    ...(keys.length > 0 && { params: Object.fromEntries(Object.entries(params).sort(([a], [b]) => byCodePoint(a, b))) }),
     ...(change != null && { change }),
     ...(sent !== undefined && { sent }),
   };

@@ -16,7 +16,7 @@ export function clauses(text: string): string[][] {
   for (const raw of text.toLowerCase().replaceAll('’', "'").split(/\p{White_Space}+/u)) {
     if (raw === '') continue;
     const word = raw.replace(/^[^\p{Alphabetic}\p{N}]+|(?<![^\p{Alphabetic}\p{N}])[^\p{Alphabetic}\p{N}]+$/gu, '');
-    if (word !== '') all[all.length - 1].push(word);
+    if (word !== '') all.at(-1)?.push(word);
     if (/[,;.!?:]$/.test(raw)) all.push([]);
   }
   return all;

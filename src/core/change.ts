@@ -1,19 +1,10 @@
 // What an edit step changed, read from its own input with no model call (R161 step 9): how many lines it added and
 // removed, and the first changed lines. The engine keeps this on the step so the screen never needs the whole input.
+import { at } from './at.ts';
+import type { Change, ChangedLine } from '../shared/model.ts';
 import { byCodePoint, field, isRecord } from './pending_a.ts';
 
-/** A line an edit step added or removed. */
-export interface ChangedLine {
-  added: boolean;
-  text: string;
-}
-
-/** The counts cover every changed line; `lines` keeps only the first `KEPT`. */
-export interface Change {
-  added: number;
-  removed: number;
-  lines: ChangedLine[];
-}
+export type { Change, ChangedLine };
 
 /** The screen shows four lines and counts the rest, so a few dozen is plenty. */
 export const KEPT = 40;
@@ -43,9 +34,10 @@ function replaced(before: string, after: string): ChangedLine[] {
   if (x.length > COMPARED || y.length > COMPARED) return [...x.map(removed), ...y.map(added)];
   // keep[i][j]: how many lines x[i..] and y[j..] keep in common.
   const keep = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0));
+  const kept = (i: number, j: number) => at(at(keep, i), j);
   for (let i = x.length - 1; i >= 0; i--) {
     for (let j = y.length - 1; j >= 0; j--) {
-      keep[i][j] = x[i] === y[j] ? keep[i + 1][j + 1] + 1 : Math.max(keep[i + 1][j], keep[i][j + 1]);
+      at(keep, i)[j] = x[i] === y[j] ? kept(i + 1, j + 1) + 1 : Math.max(kept(i + 1, j), kept(i, j + 1));
     }
   }
   const gone: ChangedLine[] = [];
@@ -56,10 +48,10 @@ function replaced(before: string, after: string): ChangedLine[] {
     if (i < x.length && j < y.length && x[i] === y[j]) {
       i++;
       j++;
-    } else if (j < y.length && (i === x.length || keep[i][j + 1] >= keep[i + 1][j])) {
-      came.push(added(y[j++]));
+    } else if (j < y.length && (i === x.length || kept(i, j + 1) >= kept(i + 1, j))) {
+      came.push(added(at(y, j++)));
     } else {
-      gone.push(removed(x[i++]));
+      gone.push(removed(at(x, i++)));
     }
   }
   // Removed lines read before the lines that replace them, as in a diff.

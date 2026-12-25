@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { at } from '../../../src/core/at.ts';
 import { readFileSync } from 'node:fs';
 import * as r from '../../../src/core/route.ts';
-import type { Vendor } from '../../../src/core/pending_a.ts';
+import type { Vendor } from '../../../src/shared/model.ts';
 import { LOW_M } from '../../../src/core/budget.ts';
 
 const claude = () => r.candidates(['claude'], []);
@@ -37,7 +38,7 @@ test('only an explicit ask names a model, in the five languages', () => {
   for (const [text, want] of [['use o opus', 'opus'], ['Use opus 5.5 high', 'opus'], ['não use o opus, use o sonnet', 'sonnet'],
     ['no projeto use o haiku', 'haiku'], ['mude para o sonnet', 'sonnet'], ['switch to haiku', 'haiku'], ['usa el opus', 'opus'],
     ['cambia a sonnet', 'sonnet'], ['passe à opus', 'opus'], ['utilise haiku', 'haiku'], ['wechsle zu sonnet', 'sonnet'],
-    ['nimm opus', 'opus'], ['modelo fable', 'fable']]) {
+    ['nimm opus', 'opus'], ['modelo fable', 'fable']] as const) {
     assert.equal(family(r.named(text, 'claude')), want, text);
   }
 });
@@ -105,7 +106,7 @@ test('the premium needs both scores, the price bound and the time cap, then brea
 });
 
 test('ties follow Rust: the strongest is the last, the cheapest the first', () => {
-  const a = r.PROFILES[0];
+  const a = at(r.PROFILES, 0);
   const b = { ...a, model: 'other' };
   assert.equal(r.strongest([a, b]), b);
   assert.equal(r.cheapest('chat', 'easy', [a, b], () => r.NEUTRAL, false, false)!.profile, a);
@@ -233,6 +234,12 @@ test('the profile table and the instructions match the Rust source', () => {
   const rust = readFileSync(new URL('../../../engine-core/src/route.rs', import.meta.url), 'utf8');
   const rows = [...rust.matchAll(/^    p\(Vendor::(\w+), "([^"]+)", "(\w+)", (\d+), (\d+), ([\d.]+), ([\d.]+)\),/gm)];
   assert.deepEqual(r.PROFILES.map((p) => [p.vendor, p.model, p.effort, p.iq, p.agent, p.secs, p.cost]),
-    rows.map((m) => [m[1].toLowerCase(), m[2], m[3], +m[4], +m[5], +m[6], +m[7]]));
+    rows.map((m) => [at(m, 1).toLowerCase(), m[2], m[3], Number(m[4]), Number(m[5]), Number(m[6]), Number(m[7])]));
   assert.ok(r.INSTRUCTIONS.startsWith("You classify a user's request for a router.") && r.INSTRUCTIONS.includes('one file or function'));
+});
+
+test("a router field written twice is no verdict, as serde refuses it; other repeats are not the router's", () => {
+  assert.equal(r.oneRead('{"difficulty":"easy","difficulty":"hard"}'), null);
+  assert.equal(r.oneRead('{"difficulty":"easy","kin\\u0064":"code","kind":"chat"}'), null);
+  assert.equal(r.oneRead('{"difficulty":"easy","x":1,"x":2,"y":{"kind":1,"kind":2},"question":"\\"kind\\": {"}')?.asked.difficulty, 'easy');
 });

@@ -1,8 +1,10 @@
 // From engine/tests/route.rs. Its message and next_rung cases belong to model.rs and nudge.rs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { at } from '../../../src/core/at.ts';
 import * as r from '../../../src/core/route.ts';
-import { RUNNABLE, type Vendor } from '../../../src/core/pending_a.ts';
+import { RUNNABLE } from '../../../src/core/pending_a.ts';
+import type { Vendor } from '../../../src/shared/model.ts';
 
 const BOTH: Vendor[] = ['claude', 'codex'];
 const NEW = ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'];
@@ -59,9 +61,9 @@ test('the effort ladder inside each conversation model', () => {
   const tasks = [verdict('chat', 'easy', 'tight', 'glance'), verdict('research', 'medium', 'tight', 'glance'), verdict('code', 'hard', 'tight', 'machine'),
     verdict('code', 'hard', 'open', 'machine'), verdict('code', 'hard', 'open', 'blind')];
   for (const [model, efforts] of [['claude-fable-5-2', 'medium medium medium medium high'], ['claude-opus-5-6', 'medium medium medium medium medium'],
-    ['claude-sonnet-5-6', 'low low high high xhigh'], ['gpt-6.2-sol', 'low low xhigh xhigh xhigh'], ['gpt-6.1-terra', 'low medium xhigh xhigh xhigh']]) {
+    ['claude-sonnet-5-6', 'low low high high xhigh'], ['gpt-6.2-sol', 'low low xhigh xhigh xhigh'], ['gpt-6.1-terra', 'low medium xhigh xhigh xhigh']] as const) {
     const current = row(model, model === 'claude-fable-5-2' ? 'medium' : 'low');
-    efforts.split(' ').forEach((effort, i) => assert.equal(of(r.chooseEffort(tasks[i], false, current)!.profile), `${model} ${effort}`, `${model} ${i}`));
+    efforts.split(' ').forEach((effort, i) => assert.equal(of(r.chooseEffort(at(tasks, i), false, current)!.profile), `${model} ${effort}`, `${model} ${i}`));
   }
 });
 
@@ -89,7 +91,7 @@ test('each task goes to the cheapest model that clears its bar', () => {
   assert.equal(picked('code', 'hard', 0.9, newer), sol);
   assert.ok(newer.some((p) => p.model === 'gpt-6.2-astra'));
   assert.ok(picked('code', 'hard', 0.9, r.candidates(['codex'], list.slice(2))).startsWith('gpt-6.1-sol '));
-  for (const [kind, level, want] of [['chat', 'easy', solLow], ['code', 'easy', solLow], ['writing', 'medium', solLow], ['code', 'medium', solLow], ['math', 'medium', sol], ['research', 'hard', sol], ['code', 'hard', sol]]) {
+  for (const [kind, level, want] of [['chat', 'easy', solLow], ['code', 'easy', solLow], ['writing', 'medium', solLow], ['code', 'medium', solLow], ['math', 'medium', sol], ['research', 'hard', sol], ['code', 'hard', sol]] as const) {
     assert.equal(picked(kind, level, 0.9, all()), want, `${kind} ${level}`);
   }
   const older = ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'];
@@ -113,16 +115,16 @@ test('the router sees no model or company name, and the guide names each level o
   for (const name of ['claude', 'anthropic', 'fable', 'opus', 'sonnet', 'haiku', 'gpt', 'openai', 'codex', 'chatgpt', 'sol', 'luna']) assert.ok(!seen.includes(name), name);
   const text = r.INSTRUCTIONS;
   assert.ok(Array.from(text).length < 2600);
-  const between = (from: string, to: string) => text.slice(text.indexOf(from) + from.length).split(to)[0];
+  const between = (from: string, to: string) => text.slice(text.indexOf(from) + from.length).split(to, 1).join('');
   for (const [level, next, examples] of [
     ['easy:', 'medium:', 'greeting|short fact|sorting|tagging|extracting|summarising text already given|finding a file|reading a log|one-line rewrite|rename|simple arithmetic'],
     ['medium:', 'hard:', 'everyday document|email|slide|spreadsheet|translation|well-scoped code|named bug|one function or file|clear spec|small script|routine investigation|review|explanation'],
     ['hard:', 'scope:', 'engineering across several files|bug with no known cause|feature that touches several parts|reviewing a large change|reading many screenshots|operating a computer|financial model|document built from many sources|proof|subtle mistake is costly|concurrency|security|legal|medical|money'],
-  ]) {
+  ] as const) {
     for (const example of examples.split('|')) assert.ok(between(level, next).includes(example), `${level} ${example}`);
   }
   for (const words of ['judge what the work is, not how long the message is', 'When two levels fit, choose the harder one', 'writing (texts, emails, documents, slides, spreadsheets', 'A clear spec does not make a migration or a major refactor tight']) assert.ok(text.includes(words), words);
-  const [tight, open] = between('scope:', 'check:').split('open (');
+  const [tight = '', open = ''] = between('scope:', 'check:').split('open (');
   for (const w of ['stated in one sentence', 'clear steps to reproduce', 'one file or function', 'spec', 'one deliverable', 'already decided']) assert.ok(tight.includes(w), w);
   for (const w of ['explore and decide', 'choices nobody has written down', 'milestones', 'migration', 'major refactor', 'deep research']) assert.ok(open.includes(w), w);
   assert.ok(!open.includes('many files'));
@@ -134,7 +136,7 @@ test('the answer names the reason, a verdict is required, and a conversation nev
   assert.equal(r.read('I think it is easy', all()), null);
   assert.equal(r.read('{"kind":"chat","difficulty":"trivial","confidence":1}', all()), null);
   const chat = r.choose('chat', 'easy', 'glance', 0.9, r.candidates(['codex'], ['gpt-6.2-sol', 'gpt-6-luna']))!;
-  const current = (model: string, effort: string) => ({ vendor: 'codex' as const, model, effort, reason: '', pace: null });
+  const current = (model: string, effort: 'medium' | 'high') => ({ vendor: 'codex' as const, model, effort, reason: '', pace: null });
   assert.ok(r.weakerThan(chat, current('gpt-6.2-sol', 'high')));
   assert.ok(!r.weakerThan(chat, current('gpt-6-luna', 'medium')) && !r.weakerThan(chat, current('gpt-6.1-astra', 'medium')));
 });
@@ -168,7 +170,7 @@ test('open medium work starts on the everyday model and well-defined work on the
     ['research', 'tight', 'glance', solLow, sonnet, solLow], ['research', 'open', 'glance', sol, opus, sol],
     ['research', 'open', 'blind', opus, opus, sol], ['other', 'open', 'glance', sol, opus, sol],
     ['chat', 'tight', 'glance', solLow, sonnet, solLow], ['chat', 'open', 'glance', solLow, sonnet, solLow],
-  ]) {
+  ] as const) {
     sets.forEach((set, i) => assert.equal(of(r.chooseScoped(kind, 'medium', check, scope, 0.9, false, set)!.profile), want[i], `${kind} ${scope} ${i}`));
   }
   for (const set of sets) {

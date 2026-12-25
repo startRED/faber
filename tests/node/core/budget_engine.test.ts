@@ -19,8 +19,9 @@ const m = (s: b.Snap) => b.vendorM(s, flat, 0, NOW);
 const price = (w: b.Window, ok = true, shape = flat, now = NOW) => b.windowM(w, now, shape, 0, ok);
 
 test('the multiplier follows the projection', () => {
-  for (const [p, left, want, tolerance] of [[0.7, 1, 1], [0.5, 1, 0.36], [0.4, 1, 0.25], [0.2, 1, 0.140625], [0.94, 1, 25, 1e-6],
-    [1, 1, 25], [3, 0.2, 75], [0.45, 1 / 7, 0.1], [0.887, 1 / 7, 1, 0.02], [0.95, 1 / 7, 5.1, 0.1], [NaN, 1, 1], [-4, 1, 0.1]]) {
+  const rows: [number, number, number, number?][] = [[0.7, 1, 1], [0.5, 1, 0.36], [0.4, 1, 0.25], [0.2, 1, 0.140625], [0.94, 1, 25, 1e-6],
+    [1, 1, 25], [3, 0.2, 75], [0.45, 1 / 7, 0.1], [0.887, 1 / 7, 1, 0.02], [0.95, 1 / 7, 5.1, 0.1], [NaN, 1, 1], [-4, 1, 0.1]];
+  for (const [p, left, want, tolerance] of rows) {
     near(b.mOf(p, left), want, tolerance);
   }
 });

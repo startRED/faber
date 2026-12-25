@@ -56,7 +56,7 @@ export function fromCodex(info: unknown): Failure | null {
     if (word !== undefined) status = field(info[word], 'httpStatusCode');
   }
   if (word === undefined) return null;
-  if (!CODEX_CONNECTION.includes(word)) return Object.hasOwn(CODEX, word) ? CODEX[word] : null;
+  if (!CODEX_CONNECTION.includes(word)) return (Object.hasOwn(CODEX, word) ? CODEX[word] : null) ?? null;
   if (status === 401) return 'signIn';
   if (status === 429) return 'rateLimit';
   if (status === 400 || status === 403 || status === 404) return 'rejected';

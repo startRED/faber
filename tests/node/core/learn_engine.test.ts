@@ -2,13 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as l from '../../../src/core/learn.ts';
+import { at as nth } from '../../../src/core/at.ts';
 import { uniform } from '../../../src/core/budget.ts';
 import { apiPrice } from '../../../src/core/pending_a.ts';
 
 const MONDAY = 345_600;
 const HOUR = 3600;
 const DAY = 86_400;
-const near = (got: number, want: number) => assert.ok(Math.abs(got - want) <= 1e-9, `${got} is not ${want}`);
+const near = (got: number | undefined, want: number) => assert.ok(got !== undefined && Math.abs(got - want) <= 1e-9, `${got} is not ${want}`);
 const at = (t: number, points: number, resets: number): l.Point => ({ at: t, used: points / 100, resets_at: resets });
 const span = (start: number, end: number, model: string, cost: number | null): l.Span => ({ start, end, model, cost, incomplete: false });
 const sum = (v: readonly number[]) => v.reduce((a, b) => a + b, 0);
@@ -44,12 +45,12 @@ test('two weeks of weekday use teach the shape, a little data only a little', ()
     }
   }
   const shape = l.shape(x);
-  assert.ok(shape[10] > 4 * shape[5 * 24 + 10] && shape[10] > 4 * shape[3]);
+  assert.ok(nth(shape, 10) > 4 * nth(shape, 5 * 24 + 10) && nth(shape, 10) > 4 * nth(shape, 3));
   near(sum(shape), 1);
   const y = l.learned();
   l.add(y, at(MONDAY, 0, 1), at(MONDAY + HOUR, 8, 1), 0);
   const little = l.shape(y);
-  assert.ok(little[0] > 1 / 168 && little[0] < 2 / 168);
+  assert.ok(nth(little, 0) > 1 / 168 && nth(little, 0) < 2 / 168);
   near(sum(little), 1);
 });
 
@@ -85,13 +86,13 @@ test('what is and is not a stretch', () => {
   for (const s of found) near(s.ppd, 6);
   assert.equal(l.stretches(points, spans.slice(1)).length, 7);
   const week = Array.from({ length: 8 }, (_, i) => at(MONDAY + i * HOUR, i * 5, 9));
-  week[2].used = week[1].used + 0.005;
-  week[4].used = week[3].used + 0.005;
+  nth(week, 2).used = nth(week, 1).used + 0.005;
+  nth(week, 4).used = nth(week, 3).used + 0.005;
   const s = (from: number, to: number, model: string, cost: number | null) => span(MONDAY + from * HOUR, MONDAY + to * HOUR, model, cost);
   for (const spans of [[s(2.1, 2.6, 'a', 0.5), s(2.4, 2.9, 'a', 0.5)], [s(2.1, 2.3, 'a', 0.5), s(2.4, 2.9, 'b', 0.5)], [s(2.1, 2.5, 'a', null)], [s(2.1, 2.5, 'a', 0)]]) {
     assert.deepEqual(l.stretches(week, spans), []);
   }
-  week[3].used = week[2].used + 0.02;
+  nth(week, 3).used = nth(week, 2).used + 0.02;
   assert.deepEqual(l.stretches(week, [s(2.1, 2.5, 'a', 0.5)]), []);
 });
 
@@ -110,7 +111,7 @@ test('weights', () => {
   const spread = l.weights([...run('a', [5, 5, 12, 12, 13, 13, 14, 14]), ...run('b', of(10))]);
   assert.deepEqual(Object.keys(spread.w), ['b']);
   near(l.weights(run('a', [...of(100, 30), ...of(10, 20)])).capacity!, 10);
-  assert.deepEqual([[10, 25], [10, 4], [10, 19], [10, 6], [0, 6]].map(([a, b]) => l.capacityChanged(a, b)), [true, true, false, false, false]);
+  assert.deepEqual(([[10, 25], [10, 4], [10, 19], [10, 6], [0, 6]] as const).map(([a, b]) => l.capacityChanged(a, b)), [true, true, false, false, false]);
   const old = l.weights(run('haiku', of(50)));
   const more = l.weights([...run('haiku', of(50)), ...run('sonnet', of(10)), ...run('opus', of(12))]);
   assert.ok(l.capacityChanged(old.capacity!, more.capacity!) && !l.sameModelsChanged(old, more));
@@ -121,7 +122,7 @@ test('a foreign drop on a shared account does not teach weights', () => {
   const reset = MONDAY + 5 * HOUR;
   const points = Array.from({ length: 9 }, (_, i): l.Point => ({ at: MONDAY + i * 60, used: 0.01 + i * 0.03, resets_at: reset }));
   const measured = apiPrice('gpt-6.1-sol', 100_000, 10_000, 0, 0, 0)!;
-  const spans = points.slice(1).map((p, i) => span(points[i].at, p.at, 'gpt-6.1-sol', measured));
+  const spans = points.slice(1).map((p, i) => span(nth(points, i).at, p.at, 'gpt-6.1-sol', measured));
   const honest = l.stretches(points, spans);
   assert.equal(honest.length, 8);
   const last = points.at(-1)!;

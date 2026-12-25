@@ -2,7 +2,8 @@
 // process or model call: a test turned off or weakened, a test file deleted, a stub left in code, files changed outside the
 // plan. These are facts shown with a done conclusion, never a block.
 import { of as changeOf, type ChangedLine } from './change.ts';
-import { asText, command, edited, field, isRecord, isSource, nativePowershell, program, segments, byCodePoint, type Plan, type ToolUse } from './pending_a.ts';
+import type { Plan, ToolUse } from '../shared/model.ts';
+import { asText, byCodePoint, command, edited, field, isRecord, isSource, nativePowershell, program, segments } from './pending_a.ts';
 
 /** One thing Faber noticed. `file` is the path as the agent's tool named it, shortened to the project for the screen. */
 export type Fact =
@@ -43,7 +44,8 @@ const KEPT = 8;
 export function isTest(path: string): boolean {
   const p = path.replaceAll('\\', '/').toLowerCase();
   const name = p.slice(p.lastIndexOf('/') + 1);
-  const stem = name.split('.')[0];
+  const dot = name.indexOf('.');
+  const stem = dot < 0 ? name : name.slice(0, dot);
   return (
     ['/test/', '/tests/', '/__tests__/', '/spec/', '/e2e/'].some((d) => `/${p}`.includes(d)) ||
     ['.test.', '.spec.', '_test.', '_tests.', '_spec.'].some((m) => name.includes(m)) ||
@@ -84,7 +86,7 @@ function changedLines(tool: ToolUse): [string, ChangedLine[]][] {
   const paths = edited(tool);
   if (paths.length === 1) {
     const change = changeOf(tool.name, tool.input);
-    return change ? [[paths[0], change.lines]] : [];
+    return change && paths[0] !== undefined ? [[paths[0], change.lines]] : [];
   }
   // Codex: one change per path, each read on its own.
   return changes(tool.input).flatMap(([path, v]): [string, ChangedLine[]][] => {

@@ -5,7 +5,7 @@ import { simple } from '../../../../src/core/route/simple.ts';
 import type { Asked } from '../../../../src/core/route/words.ts';
 import { BENCH, HELD_OUT, ROUTED, TUNED, type Labelled } from '../../../../src/core/route/labelled.ts';
 import { candidates, chooseScoped, lighterRead, usual } from '../../../../src/core/route.ts';
-import type { Vendor } from '../../../../src/core/pending_a.ts';
+import type { Vendor } from '../../../../src/shared/model.ts';
 
 test('each request is read as what it plainly is', () => {
   const small: [string, string][] = [

@@ -4,7 +4,7 @@
 // Faber reads when it starts and then every 15 minutes; a vendor with a turn running, or still counting Faber's own use
 // for `FAST_FOR` after one, is read once its reading is older than its gap instead. Events in between (a request ended,
 // the window gained focus, the PC woke up) may ask for an earlier reading, but all of them share ONE debounce per vendor.
-import type { Vendor } from './pending_a.ts';
+import type { Vendor } from '../shared/model.ts';
 
 /** How often the loop looks at the clock. */
 export const TICK = 30;

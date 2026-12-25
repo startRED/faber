@@ -1,11 +1,21 @@
 // A range of local usage. Saved reply counters already include their helpers, so a reply contributes exactly once.
-import type { ActKind, Actor, FaberAct } from './act.ts';
-import { apiPrice, byCodePoint, cacheShare, USAGE_PARTS, VENDOR_ORDER, type PartTotals, type Role, type UsagePart, type Vendor } from './pending_a.ts';
+import type {
+  Message,
+  UsagePart,
+  UsagePartRow as PartRow,
+  UsagePartTotals as PartTotals,
+  UsageReport as Report,
+  UsageRow,
+  UsageTotals as Totals,
+  UsageWindow as Window,
+  Vendor,
+} from '../shared/model.ts';
+import { apiPrice, byCodePoint, cacheShare, USAGE_PARTS, VENDOR_ORDER } from './pending_a.ts';
+
+export type { PartRow, Report, Totals, UsageRow, Window };
 
 const HOUR = 3_600_000;
 const HOURS = { '24h': 24, '7d': 7 * 24, '30d': 30 * 24, '90d': 90 * 24 } as const;
-
-export type Window = keyof typeof HOURS;
 
 export const start = (window: Window, now: number): number => Math.max(0, now - HOURS[window] * HOUR);
 
@@ -16,67 +26,20 @@ export interface SavedUsage {
   messages: ReplyUsage[];
 }
 
-export interface ReplyUsage {
-  role: Role;
+const COUNTERS = [
+  'vendor', 'model', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'cacheWrite1hTokens', 'costUsd', 'incomplete',
+] as const;
+
+export type ReplyUsage = Pick<Message, 'role' | (typeof COUNTERS)[number]> & {
   at?: number;
-  vendor?: Vendor | null;
-  model?: string | null;
-  inputTokens?: number | null;
-  outputTokens?: number | null;
-  cacheReadTokens?: number | null;
-  cacheWriteTokens?: number | null;
-  cacheWrite1hTokens?: number | null;
-  costUsd?: number | null;
-  incomplete?: boolean | null;
-  acts?: { kind: ActKind; actor: Actor }[];
-}
+  acts?: Pick<NonNullable<Message['acts']>[number], 'kind' | 'actor'>[];
+};
 
 /** The same counters off a message held in memory: only the helpers' acts are kept. */
-export function fromMessage(message: Omit<ReplyUsage, 'acts'> & { acts?: FaberAct[] }): ReplyUsage {
-  const { role, at, vendor, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens, costUsd, incomplete } = message;
+export function fromMessage(message: Message): ReplyUsage {
+  const counters = Object.fromEntries(COUNTERS.flatMap((key) => (message[key] === undefined ? [] : [[key, message[key]]])));
   const acts = (message.acts ?? []).filter((a) => a.kind === 'helper').map(({ kind, actor }) => ({ kind, actor }));
-  return { role, at, vendor, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheWrite1hTokens, costUsd, incomplete, acts };
-}
-
-export interface Totals {
-  replies: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  apiValueUsd: number;
-  unpricedReplies: number;
-  partialReplies: number;
-  mixedReplies: number;
-  cacheHitShare: number | null;
-}
-
-export interface UsageRow {
-  /** null is unattributed usage, including older replies with blended providers. */
-  vendor: Vendor | null;
-  /** null is a conversation in Chat. */
-  projectId: string | null;
-  usage: Totals;
-}
-
-export interface PartRow {
-  part: UsagePart;
-  calls: number;
-  apiValueUsd: number;
-  unmetered: number;
-  overhead: boolean;
-}
-
-export interface Report {
-  start: number;
-  end: number;
-  total: Totals;
-  rows: UsageRow[];
-  unreadableConversations: number;
-  /** Per-part cost ledger (R602), sorted costliest first; absent when empty. */
-  parts?: PartRow[];
-  /** API-equivalent USD added by Faber's own auxiliary parts (everything except `main`). */
-  overheadUsd: number;
+  return { ...counters, role: message.role, at: message.at, acts };
 }
 
 /** Totals with the sums behind the cache share, which are not written. */
