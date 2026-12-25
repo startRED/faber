@@ -2,7 +2,10 @@
 // and answers less than it reads: a value that crosses back is copied, which costs about as much as parsing it did.
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { answer, scan } from '../core/map.ts';
 import { roomsOf } from '../engine/rooms.ts';
+import { cleanPart } from '../projects/verify/clean.ts';
+import { result } from '../projects/verify/outcome.ts';
 import { exportJob } from '../store/export.ts';
 import { STORE_JOBS } from '../store/jobs.ts';
 import { searchNotes } from '../projects/memory_search.ts';
@@ -26,6 +29,12 @@ export const JOBS = {
   exportJob,
   /** The rooms of a project's folder, whose every source file is read and taken apart. */
   rooms: roomsOf,
+  /** A part of what a check printed, without its secrets. */
+  cleanPart,
+  /** What a check printed, read into its short form. */
+  checkResult: result,
+  /** The project's map for the agent, from every file of its folder. */
+  projectMap: async (folder: string, input: unknown): Promise<[boolean, string]> => answer(await scan(folder), input),
 };
 export type Jobs = typeof JOBS;
 export type JobName = keyof Jobs;

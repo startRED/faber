@@ -5,7 +5,7 @@ export { ENGINE_NOTES, FABER_RECORDS, claudeRulePath, credentialPiece, leavesFol
 export { planBoundary, planPaths, planProbe, type Boundary, type Demand, type Why } from './permissions/boundary.ts';
 export { deniesDataWrite, editsOwnCopy, namesProtected, namesRecord, storeEditRules, touchesCredentials, touchesSignIn } from './permissions/names.ts';
 export { hostWriteAllowed } from './permissions/links.ts';
-export { checkedFolder, cleanTmp, forbiddenFolder, prepareTmp, unattendedRoot, workingRoot } from './permissions/folders.ts';
+export { checkedFolder, cleanTmp, forbiddenFolder, hasTmp, prepareTmp, unattendedRoot, workingRoot } from './permissions/folders.ts';
 export { childEnv, dataSandboxConfig, keepReadOnly, managedCopyConfig, sandboxConfig } from './permissions/sandbox.ts';
 export { guardedCommandArgv, guardedCopyInput, guardedInput, type Approved, type OwnCopy, type Resolve } from './permissions/guarded.ts';
 export { allows, checkedInput, commandArgv, faberCommand, type Checked } from './permissions/commands.ts';

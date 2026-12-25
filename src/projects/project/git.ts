@@ -1,6 +1,5 @@
 // How Faber asks git: a fixed list of arguments that switches the repository's own programs off, and who runs it.
 // Nothing here starts a process: src/host/git.ts does.
-import type { Git } from '../../contract/ports.ts';
 import { lines } from '../../lib/text.ts';
 import { Fail } from '../../shared/failure.ts';
 import { byteOrder } from '../../shared/codec/codec.ts';

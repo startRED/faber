@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { installGate, installHold, RESUME_WAIT } from '../../../src/engine/install_gate.ts';
-import type { QueuedTurn } from '../../../src/shared/model.ts';
+import type { Message, QueuedTurn } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type DeskOptions, openDesk, settled } from './support/desk.ts';
 
@@ -111,7 +111,7 @@ test('a message that comes while the saved wait is looked at keeps the update ou
   await d.s.conversations.saved(id);
   const next = await desk({ disk: d.disk, files: new Map([[FILE, [[id, d.lastOf(id).id]]]]) });
   const wait = async (one: string): Promise<null> => {
-    next.s.conversations.edit(one, 'turns', (c) => void c.messages.push({ id: 'mine', role: 'user', text: 'Leave it.', at: 1 }));
+    next.s.conversations.append(one, [{ id: 'mine', role: 'user', text: 'Leave it.', at: 1 } as Message]);
     return null;
   };
   await installGate(next.s, wait).resumeAfterUpdate();

@@ -122,10 +122,11 @@ export function read(output: string, exit: number | undefined, root: string, dep
  * The output with every line the secret scanner flags replaced, so neither the log nor a role ever holds a printed secret.
  * A line is scanned as printed and without its colour codes (which could split a token), and a private key is withheld
  * from its header to its footer, or to the end when the footer never comes. The scanner is `scan_secrets` of the proof.
+ * `state` carries an open key from one part of an output to the next.
  */
-export function withheld(output: string, hasSecret: (text: string) => boolean): string {
+export function withheld(output: string, hasSecret: (text: string) => boolean, state = { inKey: false }): string {
   let text = '';
-  let inKey = false;
+  let { inKey } = state;
   for (const line of output.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
     const bare = plain(line, '');
     const key = (marker: string) => bare.includes(marker) && bare.includes('PRIVATE KEY-----');
@@ -135,6 +136,7 @@ export function withheld(output: string, hasSecret: (text: string) => boolean): 
     else text += line;
     inKey &&= !key('-----END');
   }
+  state.inKey = inKey;
   return text;
 }
 
