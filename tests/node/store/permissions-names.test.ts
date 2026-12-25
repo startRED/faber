@@ -94,6 +94,7 @@ test('the storage choice is refused by path as well as by name', windows, (t) =>
   const write = (file: string): boolean => deniesDataWrite('ask', 'Write', { file_path: file }, path.join(root, 'work'));
   assert.ok(write('way/Faber/settings.json'), 'through a link');
   assert.ok(write('../faber/new/deep/a.json'));
+  assert.ok(write('way/faber/new/nul'), 'no null device in a folder that is not there');
   assert.ok(write('\\\\?\\' + path.join(data, 'x')));
   assert.ok(!write('way/other.txt') && !write('../Faber2/a') && !write('a.txt'));
   const run = (command: string, cwd = root): boolean => deniesDataWrite('auto', 'Bash', { command }, cwd);
