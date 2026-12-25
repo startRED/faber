@@ -118,6 +118,13 @@ const appState = async (s: Services, since: number): Promise<AppState> => {
   };
 };
 
+const PATCHED: readonly (keyof Settings)[] = [
+  'defaultModel', 'blockedHosts', 'appearance', 'userHooks', 'permissions', 'webSearch', 'reasoningSummary', 'replyStyle', 'replyStyleText', 'notifications',
+  'notificationSound', 'language', 'setup', 'experience', 'tutorialDone', 'userName', 'keepAwake', 'resumeInterrupted', 'strongerWhenStuck', 'automationsOff',
+  'autostart', 'previews', 'faberTrust', 'seeOtherWindows', 'programsOutOfReach', 'showAssumptions', 'mcpApps', 'dictation', 'terminalShell',
+  'terminalFontSize', 'terminalScrollback', 'extensionDevMode', 'extensionReload', 'profile',
+];
+
 /** What the person saves of the settings; fields left out keep what they were. Refuses what the first engine refused. */
 export const merged = (before: Settings, patch: Settings): Settings => {
   let hosts: string[] | undefined;
@@ -128,9 +135,8 @@ export const merged = (before: Settings, patch: Settings): Settings => {
   }
   const out: Settings = { ...before };
   const given = { ...patch } as Record<string, unknown>;
-  // Only Faber writes these.
-  for (const own of ['grantsEpoch', 'beforePlan', 'permissionsRevision', 'browserExtensions']) delete given[own];
-  for (const [name, value] of Object.entries(given)) if (value !== undefined && value !== null) (out as unknown as Record<string, unknown>)[name] = value;
+  // What the person may change, and nothing else: not what only Faber writes, nor a name this version does not know.
+  for (const name of PATCHED) if (given[name] !== undefined && given[name] !== null) (out as unknown as Record<string, unknown>)[name] = given[name];
   if (hosts) out.blockedHosts = hosts;
   if (patch.replyStyleText !== undefined) out.replyStyleText = cleanReplyStyleText(patch.replyStyleText);
   if (patch.userName !== undefined) {
