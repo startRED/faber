@@ -9,7 +9,7 @@ import { keyedMutex } from '../../lib/mutex.ts';
 import { background } from '../../lib/background.ts';
 import { realPath } from '../../projects/project/lease.ts';
 import { claimFolder } from '../../store/budget.ts';
-import { type OnStep, oldBytes, plan, type PlannedMove, recover, removeOld as removeOriginals, run, Stopped } from '../../projects/tools/moving.ts';
+import { heldBytes, type OnStep, oldBytes, plan, type PlannedMove, recover, removeOld as removeOriginals, run, Stopped } from '../../projects/tools/moving.ts';
 import { storageMoveOutcome } from '../../shared/codec/projects.ts';
 import { decode, encode } from '../../shared/codec/json.ts';
 import { Fail } from '../../shared/failure.ts';
@@ -43,15 +43,17 @@ export interface Mover {
   recover(data: string): Promise<StorageMoveOutcome | undefined>;
   run(data: string, target: string, step: OnStep): Promise<StorageMoveOutcome>;
   oldBytes(data: string): Promise<number | undefined>;
+  heldBytes(data: string): Promise<number | undefined>;
   removeOld(data: string): Promise<void>;
 }
 /** The first engine's own steps (src/projects/tools/moving.ts). */
-export const realMover: Mover = { plan, recover, run, oldBytes, removeOld: removeOriginals };
+export const realMover: Mover = { plan, recover, run, oldBytes, heldBytes, removeOld: removeOriginals };
 /** The same, with what only looks and what deletes old copies in the background. The move itself has the person waiting. */
 const quietMover: Mover = {
   ...realMover,
   plan: (data, target) => background('storage').run('plannedMove', data, target),
   oldBytes: (data) => background('storage').run('oldToolBytes', data),
+  heldBytes: (data) => background('storage').run('heldToolBytes', data),
   removeOld: (data) => background('storage').run('removeOldTools', data),
 };
 
@@ -239,12 +241,14 @@ const targetNow = (data: string, choice: Choice): string | undefined => {
 export async function moveStatus(data: string, choice: Choice, moves: boolean, mover: Mover = quietMover): Promise<StorageMove> {
   const target = moves ? targetNow(data, choice) : undefined;
   const planned = target !== undefined ? await mover.plan(data, target).catch(() => []) : [];
+  const held = await mover.heldBytes(data).catch(() => undefined);
   return {
     movable: planned.length,
     movableBytes: planned.reduce((sum, item) => sum + item.bytes, 0),
     pending: await exists(join(folder(data), REQUEST)),
     oldBytes: (await mover.oldBytes(data).catch(() => undefined)) ?? null,
     last: await lastOutcome(data),
+    ...(held ? { heldBytes: held } : {}),
   };
 }
 

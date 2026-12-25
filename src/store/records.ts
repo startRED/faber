@@ -15,9 +15,9 @@ import { join } from 'node:path';
 import { type Disk, missing, replaceFile, writeFault } from '../lib/files.ts';
 import { type Codec, type Writing, parseJson } from '../shared/codec/codec.ts';
 import { decode, encode, encodeSorted, fromWire } from '../shared/codec/json.ts';
-import { conversation as conversationCodec, message as messageCodec } from '../shared/codec/model.ts';
+import { conversation as conversationCodec, message as messageCodec, toolUse } from '../shared/codec/model.ts';
 import { recordEarlier } from '../shared/codec/store.ts';
-import type { Conversation, Message } from '../shared/model.ts';
+import type { Conversation, Message, ToolUse } from '../shared/model.ts';
 import type { RecordPart } from '../shared/store.ts';
 import { fault, readFault, utf8 } from './fault.ts';
 import { KEPT, settle, settled } from './messages.ts';
@@ -46,6 +46,7 @@ interface Home {
 export interface Known {
   parts: readonly RecordPart[];
   homes: WeakMap<Message, Home>;
+  texts?: Texts;
 }
 export const nothingKnown = (): Known => ({ parts: [], homes: new WeakMap() });
 
@@ -84,18 +85,82 @@ const around = ({ value, ordered }: Ready, key: string): [string, string] => {
   return [before + (before === '{' ? '' : ',') + name, after === '{}' ? ']}' : `],${after.slice(1)}`];
 };
 
-/** A message's JSON. A reply with many steps is written a step at a time. */
-const messageText = async (written: Ready, rest: Rest): Promise<string> => {
-  const { tools } = written.value as { tools?: unknown[] };
-  if (!tools || tools.length < 8) return encode(ready, written);
-  const [before, after] = around(written, 'tools');
-  const texts: string[] = [];
-  for (const tool of tools) {
-    texts.push(encode(ready, { value: tool, ordered: written.ordered }));
+type Pieces = readonly Buffer[];
+const [OPEN, COMMA, CLOSE] = ['[', ',', ']'].map((c) => Buffer.from(c)) as [Buffer, Buffer, Buffer];
+const lengthOf = (pieces: Pieces): number => pieces.reduce((sum, piece) => sum + piece.length, 0);
+const listed = (all: readonly Pieces[]): Buffer[] => all.flatMap((pieces, i) => (i ? [COMMA, ...pieces] : pieces));
+
+/**
+ * The bytes of what can no longer change: a settled message, a finished step (`freezeTools`). A reply at work is saved ten
+ * times a second, and each save would make the text of every step before the new one again. Forgotten when the saves of that
+ * conversation stop, and once a message lies in a part, which no later save writes again.
+ */
+interface Texts {
+  readonly messages: WeakMap<Message, Pieces>;
+  readonly steps: WeakMap<ToolUse, Buffer>;
+  readonly forgetting: NodeJS.Timeout;
+}
+const KEPT_FOR = 5_000;
+const kept = (known: Known): Texts => {
+  if (known.texts) known.texts.forgetting.refresh();
+  else {
+    known.texts = { messages: new WeakMap(), steps: new WeakMap(), forgetting: setTimeout(() => delete known.texts, KEPT_FOR) };
+    known.texts.forgetting.unref();
+  }
+  return known.texts;
+};
+
+/**
+ * A finished step is frozen, but what it holds is not: changed in there after a save, it would go on being saved as it was, and
+ * nobody would be told. Under the test runner its kept bytes are compared with what it says now, and a difference ends the test.
+ */
+export const guard = { steps: process.env.NODE_TEST_CONTEXT !== undefined };
+const unchanged = (step: ToolUse, bytes: Buffer): void => {
+  if (bytes.equals(Buffer.from(encode(toolUse, step)))) return;
+  const error = new Error(`the step ${step.id} changed in place after it was saved: put a new one in its place`);
+  // Apart from the save, whose failures the engine tells the person and goes on from.
+  setImmediate(() => {
+    throw error;
+  });
+};
+
+/** A reply with this many steps has them apart: they are written a step at a time. Under the guard each one has, to be compared. */
+const apart = (): number => (guard.steps ? 1 : 8);
+/** A message ready for text. */
+interface Written {
+  readonly message: Ready;
+  /** A step that can still change was made ready at once; a frozen one is itself. */
+  readonly steps?: readonly { readonly step: ToolUse; readonly now?: Ready }[];
+}
+const written = (m: Message): Written => {
+  const { tools } = m;
+  if (!tools || tools.length < apart()) return { message: made(messageCodec, m) };
+  // One step stays, so that the message still has its list and the place of it.
+  return { message: made(messageCodec, { ...m, tools: tools.slice(0, 1) }), steps: tools.map((step) => (Object.isFrozen(step) ? { step } : { step, now: made(toolUse, step) })) };
+};
+const messagePieces = async ({ message, steps }: Written, known: Known, rest: Rest): Promise<Pieces> => {
+  if (!steps) return [Buffer.from(encode(ready, message))];
+  const [before, after] = around(message, 'tools');
+  const pieces: Buffer[] = [Buffer.from(before)];
+  for (const [i, { step, now }] of steps.entries()) {
+    const texts = kept(known).steps;
+    const saved = now ? undefined : texts.get(step);
+    const bytes = saved ?? Buffer.from(now ? encode(ready, now) : encode(toolUse, step));
+    if (guard.steps && saved) unchanged(step, saved);
+    if (!now) texts.set(step, bytes);
+    if (i) pieces.push(COMMA);
+    pieces.push(bytes);
     const wait = rest();
     if (wait) await wait;
   }
-  return before + texts.join(',') + after;
+  pieces.push(Buffer.from(after));
+  return pieces;
+};
+const settledPieces = async (m: Message, known: Known, rest: Rest): Promise<Pieces> => {
+  const texts = kept(known).messages;
+  const pieces = texts.get(m) ?? (await messagePieces(written(m), known, rest));
+  texts.set(m, pieces);
+  return pieces;
 };
 
 // ---- Saving ----
@@ -110,19 +175,19 @@ export interface Frozen {
   /** The fields of a main file with parts, which has them in the order of their names. */
   readonly sortedHead: Ready;
   readonly messages: readonly Message[];
-  readonly changing: ReadonlyMap<Message, Ready>;
+  readonly changing: ReadonlyMap<Message, Written>;
 }
 export const freezeRecord = (c: Conversation): Frozen => {
   settle(c.messages);
-  const changing = new Map<Message, Ready>();
-  for (const m of c.messages) if (!settled(m)) changing.set(m, made(messageCodec, m));
+  const changing = new Map<Message, Written>();
+  for (const m of c.messages) if (!settled(m)) changing.set(m, written(m));
   const head = { ...c, messages: [] };
   return { id: c.id, head: made(conversationCodec, head), sortedHead: made(conversationCodec, head, true), messages: [...c.messages], changing };
 };
 
 /** A save about to happen: its main file, and what is known once that file is on the disk. */
 export interface Prepared {
-  readonly main: Uint8Array;
+  readonly main: readonly Uint8Array[];
   /** The main file is on the disk: the parts it names are the ones known now. */
   done(): void;
   /** The save did not happen: what it wrote goes, so tries that fail never pile up. */
@@ -134,7 +199,7 @@ class PartWriter {
   readonly written: { file: string; messages: Message[] }[] = [];
   readonly #disk: Disk;
   readonly #folder: string;
-  #waiting: { message: Message; text: string; bytes: number }[] = [];
+  #waiting: { message: Message; text: Pieces; bytes: number }[] = [];
   #size = 0;
   /** Whether part of the messages after the last part kept already went to a part: then all of them do but the newest. */
   #sealing = false;
@@ -144,8 +209,8 @@ class PartWriter {
     this.#folder = folder;
   }
 
-  async add(message: Message, text: string, mayGo: boolean): Promise<void> {
-    const bytes = Buffer.byteLength(text);
+  async add(message: Message, text: Pieces, mayGo: boolean): Promise<void> {
+    const bytes = lengthOf(text);
     this.#size += bytes + (this.#waiting.length ? 1 : 0);
     this.#waiting.push({ message, text, bytes });
     if (mayGo && this.#size >= PART) await this.#seal(this.#waiting.length);
@@ -159,23 +224,23 @@ class PartWriter {
   }
 
   /** The messages that stay in the main file, as the inside of a list. */
-  async finish(): Promise<Buffer> {
+  async finish(): Promise<Pieces> {
     if (this.#waiting.length > KEPT && (this.#sealing || this.#size > SPLIT)) await this.#seal(this.#waiting.length - KEPT);
-    return Buffer.from(this.#waiting.map((w) => w.text).join(','));
+    return listed(this.#waiting.map((w) => w.text));
   }
 
   async #seal(count: number): Promise<void> {
     const going = this.#waiting.splice(0, count);
     this.#size = this.#waiting.reduce((sum, w) => sum + w.bytes + 1, -1) + (this.#waiting.length ? 0 : 1);
     this.#sealing = true;
-    const bytes = Buffer.from(`[${going.map((w) => w.text).join(',')}]`);
+    const bytes = [OPEN, ...listed(going.map((w) => w.text)), CLOSE];
     const file = `${randomUUID().replaceAll('-', '')}.json`;
     await mkdir(this.#folder, { recursive: true }).catch((e: unknown) => {
       throw writeFault(e);
     });
     this.written.push({ file, messages: going.map((w) => w.message) });
     await replaceFile(this.#disk, join(this.#folder, file), bytes);
-    this.parts.push({ file, count: going.length, bytes: bytes.length });
+    this.parts.push({ file, count: going.length, bytes: lengthOf(bytes) });
   }
 }
 
@@ -211,7 +276,8 @@ export const prepare = async (disk: Disk, directory: string, frozen: Frozen, kno
         continue;
       }
       const m = frozen.messages[at]!;
-      await writer.add(m, await messageText(frozen.changing.get(m) ?? made(messageCodec, m), rest), at < last);
+      const changing = frozen.changing.get(m);
+      await writer.add(m, await (changing ? messagePieces(changing, known, rest) : settledPieces(m, known, rest)), at < last);
       at++;
       const wait = rest();
       if (wait) await wait;
@@ -223,6 +289,10 @@ export const prepare = async (disk: Disk, directory: string, frozen: Frozen, kno
       // Only what had settled when it was frozen has a home. One that ended since then lies there as it was before its end.
       for (const { file, messages } of writer.written) {
         messages.forEach((m, index) => (frozen.changing.has(m) ? known.homes.delete(m) : known.homes.set(m, { file, index })));
+        for (const m of messages) {
+          known.texts?.messages.delete(m);
+          for (const step of m.tools ?? []) known.texts?.steps.delete(step);
+        }
       }
     };
     return { main, done, undo };
@@ -232,15 +302,15 @@ export const prepare = async (disk: Disk, directory: string, frozen: Frozen, kno
   }
 };
 
-const mainText = (frozen: Frozen, parts: RecordPart[], newest: Buffer): Uint8Array => {
+const mainText = (frozen: Frozen, parts: RecordPart[], newest: Pieces): Pieces => {
   if (!parts.length) {
     const [before, after] = around(frozen.head, 'messages');
-    return Buffer.concat([Buffer.from(before), newest, Buffer.from(after)]);
+    return [Buffer.from(before), ...newest, Buffer.from(after)];
   }
   const { messages: _, ...fields } = frozen.sortedHead.value as Json;
   const head = encodeSorted(ready, { value: fields, ordered: false });
-  const before = `${MARK}${encode(recordEarlier, { newest: newest.length, parts })},${head.slice(1, -1)},${NEWEST}`;
-  return Buffer.concat([Buffer.from(before), newest, Buffer.from(']}')]);
+  const before = `${MARK}${encode(recordEarlier, { newest: lengthOf(newest), parts })},${head.slice(1, -1)},${NEWEST}`;
+  return [Buffer.from(before), ...newest, Buffer.from(']}')];
 };
 
 /**

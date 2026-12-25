@@ -80,7 +80,6 @@ export const library: LeafFactory<'library'> = (s) => {
       void (searchOf(s) as Search | undefined)?.start();
       archive.start();
     },
-    // contract-request: `pulls` calls `autoArchive(s).finished(id)` through its `archiveFinished`.
     async stop() {
       archive.stop();
     },
