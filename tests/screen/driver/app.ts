@@ -103,6 +103,25 @@ export class Ctx {
     return (await this.#record(this.#of(app))).reduce((sum, p) => sum + p.privateMb, 0);
   }
 
+  /** The same, for a budget that is only proven when the screen's own renderer is in the sample. */
+  async screenMemoryMb(app: Opened): Promise<number> {
+    const now = await this.#record(this.#of(app));
+    if (!now.some((p) => p.renderer)) throw new Error('the memory sample has no renderer process');
+    return now.reduce((sum, p) => sum + p.privateMb, 0);
+  }
+
+  /** Every ended app and what it started is gone, and nothing was written outside the sandbox. */
+  async gone(within = 15_000): Promise<void> {
+    const seen = this.#live.filter((live) => live.child.exitCode !== null || live.child.signalCode !== null).flatMap((live) => live.seen);
+    for (const deadline = Date.now() + within; ; await sleep(100)) {
+      const left = (await processes()).filter((p) => seen.some((old) => same(old, p)));
+      if (!left.length) break;
+      if (Date.now() >= deadline) throw new Error(`still running after the app closed: ${left.map((p) => `${p.name}#${p.pid}`).join(', ')}`);
+    }
+    const problems = this.sandbox.audit();
+    if (problems.length) throw new Error(`audit: ${problems.join('; ')}`);
+  }
+
   /** The processor time the app and its tree have used so far; two readings give the cost of what ran between them. */
   async cpuMs(app: Opened): Promise<number> {
     return (await this.#record(this.#of(app))).reduce((sum, p) => sum + p.cpuMs, 0);
