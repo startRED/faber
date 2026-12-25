@@ -48,7 +48,7 @@ for (let i = 0; ; i += 1) {
     }
     before = now;
   } catch (error) { note(`look failed: ${error}`); }
-  if (!sending && Date.now() - last > 1500) {
+  if (!sending && Date.now() - last > 3500) {
     last = Date.now();
     sending = true;
     void send('live').finally(() => { sending = false; });
