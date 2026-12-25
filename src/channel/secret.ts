@@ -12,6 +12,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { retryBusy } from '../lib/files.ts';
 import { writeUserOnly } from '../native/index.ts';
 import { secretFile } from './place.ts';
 
@@ -100,7 +101,8 @@ export const writeSecret = async (data: string, { hex }: Secret): Promise<void> 
   await rm(part, { force: true });
   try {
     await writeUserOnly(part, Buffer.from(hex));
-    await rename(part, file);
+    // A command line that waits for this start reads the old one again and again, and Windows moves nothing over an open file.
+    await retryBusy(() => rename(part, file));
   } catch (e) {
     await rm(part, { force: true });
     throw e;

@@ -199,7 +199,8 @@ const begin = async (opts: AgyOptions, servers: readonly ServerLaunch[], undo: U
       target: (path) => realPath(opts.cwd, path),
       ...(model !== undefined && { model }),
       ...(resume !== undefined && { resume }),
-      ...(relay && { builtin: relay.builtin, secret: relay.bridge.secret }),
+      ...(relay && { builtin: relay.builtin }),
+      secrets: [relay?.bridge.secret, opts.identity?.token].filter((secret) => secret !== undefined),
       ...(readOnly && { readOnly }),
     },
   };
@@ -229,7 +230,7 @@ export const startAntigravity = (opts: AgyOptions, servers: readonly ServerLaunc
       return fail(error instanceof Fail ? error.key : STOPPED, true);
     }
     const { process: child, parts } = started;
-    const sink = parts.secret === undefined ? onEvent : redactSink(onEvent, parts.secret);
+    const sink = parts.secrets.reduce(redactSink, onEvent);
     const emit: EventSink = (event) => {
       // What the process could still read stays until it is known to be gone.
       if (event.type === 'writerExit' && event.confirmed) void undo.run();

@@ -25,3 +25,9 @@ export const scripted = (says: (args: readonly string[], cwd: string, call: Invo
   };
   return { ...executorOver(execute, maintenanceCall), calls };
 };
+/** Works in the folder as a program would: Windows then removes what is in it but not the folder. Ends with what is returned. */
+export const workIn = (folder: string): (() => void) => {
+  const before = process.cwd();
+  process.chdir(folder);
+  return () => process.chdir(before);
+};

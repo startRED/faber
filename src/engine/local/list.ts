@@ -12,7 +12,6 @@ import { answers, type Header, of as headerOf } from '../../store/local_models/g
 import { engineFiles, ownEngine, type Runner } from '../../store/local_models/pc.ts';
 import { argumentsOf, checked, filesOf, isEngine, isModel, MAX_MODELS, modelOf, suited } from '../../store/local_models.ts';
 import { found, imported, lmStudioModels, runnerFor } from './found.ts';
-import { GONE } from './server.ts';
 
 export interface PcParts {
   /** The person's own folder, where LM Studio keeps its own; null when it cannot be known, and in tests. */
@@ -78,7 +77,7 @@ export const localList = (s: Services, parts: PcParts) => {
   };
   const named = (saved: LocalModels, id: string | undefined): LocalModel => {
     const model = saved.models.find((m) => m.id === id);
-    if (!model) throw new Fail(GONE);
+    if (!model) throw new Fail('error.localModel.gone');
     return model;
   };
   return {

@@ -1,30 +1,23 @@
 // What the Codex driver needs of this computer and of the rest of Faber.
 import { homedir } from 'node:os';
 import * as faberTool from '../drivers/faber_tool.ts';
+import * as helper from '../drivers/helper.ts';
 import type { DriverParts } from '../drivers/index.ts';
+import * as sibling from '../drivers/sibling.ts';
 import * as native from '../native/index.ts';
 import { codexFolders } from '../projects/project_settings.ts';
 import * as toolbox from '../projects/toolbox.ts';
 import * as verify from '../projects/verify.ts';
-import { Fail } from '../shared/failure.ts';
 
 type CodexParts = NonNullable<DriverParts['codex']>;
 type Offered = CodexParts['tools'];
 
-/** Its name is known, so that a call of it reads right, but its words are not here: a session that needs it does not start. */
-const waiting = (NAME: string, TOOL: string) => ({
-  NAME,
-  TOOL,
-  codexTool: (): never => {
-    throw new Fail('error.host.notPorted', `the tool ${NAME}`);
-  },
-});
 const VIEWS: Readonly<Record<string, string>> = { show_view: 'ShowView', view_guide: 'ViewGuide' };
 
-/** contract-request: the words of these tools, from src/drivers/{helper,sibling,show_view}.ts. */
+/** contract-request: the words of `showView`, from src/drivers/show_view.ts. */
 const tools: Offered = {
-  helper: { ...waiting('helper', 'Helper'), TEAM_NAME: 'team', teamCodexTool: waiting('team', 'Team').codexTool },
-  sibling: waiting('conversation', 'Conversation'),
+  helper,
+  sibling,
   verify,
   faberTool,
   toolbox,

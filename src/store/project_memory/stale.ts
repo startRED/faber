@@ -2,28 +2,30 @@
 import type { KeptDecision } from '../../shared/kept.ts';
 import type { MemoryEntry, MemoryFile } from '../../shared/store.ts';
 import { Fail } from '../../shared/failure.ts';
+import { type NoteMarks, namesIn } from './edit.ts';
 import { STALE } from './entries.ts';
-import { edit, namesIn } from './edit.ts';
-import { Project, holdsFile, orNone, plainRelative } from './folder.ts';
-import { keptMatches, keptOf } from './kept.ts';
-import { listFaber, readNote } from './scan.ts';
+import { Project, holdsFile, isReference } from './folder.ts';
+import { type MovedKept, keptMatches, keptOf } from './kept.ts';
+import { listFaber } from './scan.ts';
 
 /** How many names one closing checks. */
 const MAX_PROBES = 200;
-const FILES = new Set('rs ts tsx js jsx mjs md json toml yaml yml txt py go html css luau lua'.split(' '));
-/** Whether a name between backticks is a file of the project: a word alone needs a known ending, so a setting is no file. */
-const isReference = (name: string): boolean => {
-  if (/[\s`$|<>"?*]/u.test(name) || !plainRelative(name)) return false;
-  const ending = /[^/]\.([^./]*)$/.exec(name)?.[1];
-  return ending !== undefined && (FILES.has(ending) || name.includes('/'));
-};
 const wordsOf = (entry: MemoryEntry): string => entry.body ?? entry.text;
 
-/** Checks the notes' files and marks what changed. Words the person kept as theirs are never rewritten: `kept` takes the mark. */
-export const refreshStale = async (path: string, kept: KeptDecision[]): Promise<void> => {
+/** What the files of one note say. */
+export interface StaleNote extends NoteMarks {
+  /** The records that need no new words in the note: those of the person's own, which are never rewritten. */
+  told: MovedKept[];
+  /** The records that follow each of `marks`. */
+  moved: MovedKept[][];
+}
+
+/** Checks the files the notes name. Nothing is written: `refreshStale` does it, a note at a time. */
+export const staleNotes = async (path: string, records: readonly KeptDecision[]): Promise<StaleNote[]> => {
   using project = await Project.open(path);
   const identity = await project.identity();
   const { files } = await listFaber(path);
+  const kept = [...records];
   // The same words twice, once the person's and once the AI's, must not move the person's record.
   const own = files
     .flatMap((file) => file.entries)
@@ -46,39 +48,70 @@ export const refreshStale = async (path: string, kept: KeptDecision[]): Promise<
     }
     return found;
   };
-  /** Marks one entry. Answers the note's new revision, or undefined when someone else changed it: their words win. */
-  const settle = async (file: MemoryFile, revision: string, entry: MemoryEntry, gone: boolean): Promise<string | undefined> => {
+  const settle = (note: StaleNote, entry: MemoryEntry, gone: boolean): void => {
     const body = wordsOf(entry);
     const old = keptOf(body);
     const plain = body.endsWith(STALE) ? body.slice(0, -STALE.length) : body;
     const next = own.some((item) => keptMatches(item, old)) ? body : gone ? plain + STALE : plain;
-    if (next !== body) {
-      const change = { path: file.path, revision, start: entry.start, end: entry.end, text: next + entry.text.slice(body.length) };
-      try {
-        await edit(path, change);
-      } catch (e) {
-        if (e instanceof Fail) return undefined;
-        throw e;
-      }
-    }
+    const moved: MovedKept[] = [];
     for (const [i, record] of kept.entries()) {
       if (!keptMatches(record, old)) continue;
       const held = typeof record === 'string' ? undefined : record.files;
       kept[i] = { ...keptOf(next), ...(held?.length ? { files: held } : {}), ...(gone ? { stale: true } : {}) };
+      moved.push([record, kept[i]]);
     }
-    if (next === body) return revision;
-    const updated = await orNone(project.beside(file.path, (dir, name) => readNote(dir, name, file.path, 'faber')));
-    return updated && `${identity}:${updated.revision}`;
+    if (next === body) return void note.told.push(...moved);
+    note.marks.push({ start: entry.start, end: entry.end, text: next + entry.text.slice(body.length) });
+    note.moved.push(moved);
   };
 
+  const notes: StaleNote[] = [];
   for (const file of files) {
     if (file.path === '.faber/rules.md' || file.path.startsWith('.faber/tasks/') || !file.revision.startsWith(`${identity}:`)) continue;
-    let revision: string | undefined = file.revision;
+    const note: StaleNote = { path: file.path, revision: file.revision, marks: [], told: [], moved: [] };
     // From the end, so the places of the entries above stay true.
-    for (const [entry, gone] of (await probe(file)).reverse()) {
-      revision = await settle(file, revision, entry, gone);
-      if (revision === undefined) break;
-    }
+    for (const [entry, gone] of (await probe(file)).reverse()) settle(note, entry, gone);
+    if (note.marks.length || note.told.length) notes.push(note);
     if (left === 0) break;
+  }
+  return notes;
+};
+
+/** Where the notes are read and written: the engine does both off its own loop. */
+export interface StaleWork {
+  find(): Promise<StaleNote[]>;
+  /** `markNote`: how many of the note's marks were written. */
+  mark(note: NoteMarks): Promise<number>;
+  /** The records that follow what a note says now. */
+  move(moved: readonly MovedKept[]): Promise<unknown>;
+}
+/**
+ * Marks what changed, one write a note, and tells the records right after each. It stops between two notes when `stop` says
+ * so; the next closing goes on.
+ */
+export const refreshStale = async ({ find, mark, move }: StaleWork, stop?: AbortSignal): Promise<void> => {
+  for (const { path, revision, marks, told, moved } of (await unlessStopped(find(), stop)) ?? []) {
+    if (stop?.aborted) return;
+    let done = 0;
+    try {
+      if (marks.length) done = await mark({ path, revision, marks });
+    } catch (e) {
+      // Someone else changed it: their words win.
+      if (!(e instanceof Fail)) throw e;
+    }
+    const all = [...told, ...moved.slice(0, done).flat()];
+    if (all.length) await move(all);
+  }
+};
+/** The answer, or undefined once `stop` says so: looking writes nothing, so nobody waits for its end. */
+const unlessStopped = async <T>(work: Promise<T>, stop?: AbortSignal): Promise<T | undefined> => {
+  const stopped = Promise.withResolvers<undefined>();
+  const end = (): void => stopped.resolve(undefined);
+  stop?.addEventListener('abort', end);
+  if (stop?.aborted) end();
+  try {
+    return await Promise.race([work, stopped.promise]);
+  } finally {
+    stop?.removeEventListener('abort', end);
   }
 };

@@ -7,7 +7,7 @@ import { byteLength, isBlank, trim, trimEnd, withoutLineEnd } from '../../lib/te
 import type { HeldFile } from '../../native/index.ts';
 import { Fail } from '../../shared/failure.ts';
 import { MAX_ENTRIES, STALE, entries, isDecisions, mark, source, unmarked } from './entries.ts';
-import { CHANGED, MAX_BYTES, Project, READ, READ_ONLY, REFUSED, holdsFile, orFail, privateRoots, readUpTo, refused, textOf } from './folder.ts';
+import { CHANGED, MAX_BYTES, Project, READ, READ_ONLY, holdsFile, isReference, opened, orFail, privateRoots, readUpTo, refused, textOf } from './folder.ts';
 import { keptOf } from './kept.ts';
 import { codeSpans } from '../../lib/markdown.ts';
 import { codexFile } from './scan.ts';
@@ -23,11 +23,15 @@ export const learningAt = (path: string): LearningKind | undefined => (['taste',
 /** The names a text writes between backticks, with forward slashes. */
 export const namesIn = (body: string): string[] => codeSpans(body).map((name) => name.replaceAll('\\', '/'));
 
-/** The record of a decision the person keeps, with the files it names that are there. */
+/** The record of a decision the person keeps, with the files it names that are there; stale from the start when one is not. */
 const keptItem = async (project: Project, body: string): Promise<KeptDecision> => {
   const files: string[] = [];
-  for (const name of [...new Set(namesIn(body))].sort(byteOrder)) if (await holdsFile(project, name)) files.push(name);
-  return { ...keptOf(body), ...(files.length ? { files } : {}), ...(trimEnd(body).endsWith(STALE) ? { stale: true } : {}) };
+  let stale = trimEnd(body).endsWith(STALE);
+  for (const name of [...new Set(namesIn(body))].sort(byteOrder)) {
+    if (await holdsFile(project, name)) files.push(name);
+    else stale ||= isReference(name);
+  }
+  return { ...keptOf(body), ...(files.length ? { files } : {}), ...(stale ? { stale } : {}) };
 };
 
 /** The new words with the line ends of the note, and the entry's own last one. */
@@ -35,23 +39,26 @@ const replacement = (bytes: Buffer, entry: MemoryEntry, text: string): string =>
   const old = bytes.toString('utf8', entry.start, entry.end);
   const first = /^[^\n]*\n/.exec(old)?.[0] ?? /^[^\n]*\n/.exec(bytes.toString('utf8'))?.[0];
   const words = text.replaceAll('\r\n', '\n').replaceAll('\n', first?.endsWith('\r\n') ? '\r\n' : '\n');
-  return withoutLineEnd(words) + (/\r?\n$/.exec(old)?.[0] ?? '');
+  return withoutLineEnd(words) + (/(?:\r\n?|\n)$/.exec(old)?.[0] ?? '');
 };
 const checkText = (text: string): void => {
   if (isBlank(text) || text.includes('\0') || byteLength(text) > MAX_BYTES) throw refused();
 };
-const entryOf = (bytes: Buffer, edit: MemoryEdit): MemoryEntry => {
+const entryOf = (bytes: Buffer, edit: Pick<MemoryEdit, 'start' | 'end'>): MemoryEntry => {
   textOf(bytes);
   const entry = entries(bytes, MAX_ENTRIES).find((e) => e.start === edit.start && e.end === edit.end);
   if (!entry) throw refused();
   return entry;
 };
 /** The bytes of the note as the person saw it. */
-const seen = async (file: HeldFile, edit: MemoryEdit, identity: string): Promise<Buffer> => {
+const seen = async (file: HeldFile, edit: Pick<MemoryEdit, 'revision'>, identity: string): Promise<Buffer> => {
   const bytes = await orFail(READ, readUpTo(file, MAX_BYTES));
   if (bytes.length > MAX_BYTES || `${identity}:${revision(bytes)}` !== edit.revision) throw new Fail(CHANGED);
   return bytes;
 };
+/** The note with other words in the place of an entry. */
+const spliced = (bytes: Buffer, { start, end }: Pick<MemoryEdit, 'start' | 'end'>, words: string): Buffer =>
+  Buffer.concat([bytes.subarray(0, start), Buffer.from(words), bytes.subarray(end)]);
 
 export const editWith = (path: string, edit: MemoryEdit, places: readonly string[]): Promise<KeptDecision | undefined> =>
   writing(async () => {
@@ -63,7 +70,7 @@ export const editWith = (path: string, edit: MemoryEdit, places: readonly string
     if (!edit.revision.startsWith(`${identity}:`)) throw new Fail(CHANGED);
     return await project.beside(edit.path, async (dir, name) => {
       const bytes = await (async () => {
-        using file = await orFail(REFUSED, dir.file(name, false));
+        using file = await opened(dir, name);
         if ((await orFail(READ, file.metadata())).readOnly && !edit.keep) throw new Fail(READ_ONLY);
         const folder = edit.path.slice(0, -name.length - 1);
         if (from === 'codex' && (await codexFile(project, dir, folder)) !== name) throw new Fail(CHANGED);
@@ -79,7 +86,7 @@ export const editWith = (path: string, edit: MemoryEdit, places: readonly string
       }
       if (typeof edit.text === 'string') checkText(edit.text);
       const words = typeof edit.text === 'string' ? replacement(bytes, entry, edit.text) : '';
-      const next = Buffer.concat([bytes.subarray(0, entry.start), Buffer.from(words), bytes.subarray(entry.end)]);
+      const next = spliced(bytes, entry, words);
       const kind = learningAt(edit.path);
       const over = typeof edit.text === 'string' && !edit.overTarget && kind !== undefined && next.length > LEARNING[kind].target;
       if (next.length > MAX_BYTES || over) throw refused();
@@ -91,6 +98,38 @@ export const editWith = (path: string, edit: MemoryEdit, places: readonly string
   });
 /** Applies one change. For `keep` nothing is written: the answer is the decision's record, for Faber to store. */
 export const apply = (project: string, edit: MemoryEdit): Promise<KeptDecision | undefined> => editWith(project, edit, privateRoots());
+/** The new words of some entries of one note, the last entry first. */
+export interface NoteMarks extends Pick<MemoryEdit, 'path' | 'revision'> {
+  marks: (Pick<MemoryEdit, 'start' | 'end'> & { text: string })[];
+}
+/** Changes these entries in one write, as many as the note has room for. Answers how many. */
+export const markNote = (path: string, { path: note, revision: expected, marks }: NoteMarks): Promise<number> =>
+  writing(async () => {
+    using project = await Project.open(path);
+    if (project.private(note)) throw refused();
+    const identity = await project.identity();
+    return await project.beside(note, async (dir, name) => {
+      const bytes = await (async () => {
+        using file = await opened(dir, name);
+        if ((await orFail(READ, file.metadata())).readOnly) throw new Fail(READ_ONLY);
+        return await seen(file, { revision: expected }, identity);
+      })();
+      const found = new Map(entries(bytes, MAX_ENTRIES).map((entry) => [entry.start, entry]));
+      const kind = learningAt(note);
+      const limit = kind ? LEARNING[kind].target : MAX_BYTES;
+      let [next, done] = [bytes, 0];
+      for (const { start, end, text } of marks) {
+        const entry = found.get(start);
+        if (entry?.end !== end) throw refused();
+        const marked = spliced(next, entry, replacement(bytes, entry, text));
+        if (marked.length > limit) break;
+        next = marked;
+        done++;
+      }
+      if (done > 0) await replaceNote(dir, name, next, expected.slice(identity.length + 1));
+      return done;
+    });
+  });
 export const edit = async (project: string, change: MemoryEdit): Promise<void> => void (await apply(project, change));
 
 export type RemovedReview = { decision: KeptDecision } | { kind: LearningKind; hash: string };
@@ -110,7 +149,7 @@ export const removes = async (path: string, edit: MemoryEdit): Promise<RemovedRe
   if (project.private(edit.path)) throw refused();
   const identity = await project.identity();
   const bytes = await project.beside(edit.path, async (dir, name) => {
-    using file = await orFail(REFUSED, dir.file(name, false));
+    using file = await opened(dir, name);
     if ((await orFail(READ, file.metadata())).readOnly) throw new Fail(READ_ONLY);
     return await seen(file, edit, identity);
   });

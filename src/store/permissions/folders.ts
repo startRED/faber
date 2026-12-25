@@ -1,8 +1,8 @@
 // The folders work happens in: which are refused, how the chosen one is spelled, and Faber's scratch folder inside it.
-import { readdir, rmdir, unlink, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { NativeError, openMemoryDirectory, type MemoryDirectory } from '../../native/index.ts';
-import { canonicalizeLater, linkStat, literally, realOf, realOr } from './disk.ts';
+import { NativeError, openMemoryDirectory, removeTree, type MemoryDirectory } from '../../native/index.ts';
+import { canonicalizeLater, linkStat, realOf, realOr } from './disk.ts';
 import { target } from './links.ts';
 import { WINDOWS, ancestors, join, parent } from './path.ts';
 import { administrativeShare, credentialFolder, environment, insideAny, normal, relocatedCredentials } from './places.ts';
@@ -137,23 +137,14 @@ async function scratchIn(folder: MemoryDirectory, base: string): Promise<boolean
   return (await tried(folder.under(SCRATCH))) === null;
 }
 
-/** Only Faber's scratch temporary directory is disposable. Never follow a substituted link during cleanup. */
+/** Only Faber's scratch temporary directory is disposable. Never follow a substituted link during cleanup: a program the AI
+ * left running can put one in a folder's place while this runs, so the folders are removed through open handles. */
 export async function cleanTmp(root: string): Promise<void> {
-  const path = join(root, SCRATCH);
-  const plain = [join(root, '.faber'), path].every((folder) => {
+  if (hasTmp(root) && target(root, SCRATCH, true, true) !== null) await removeTree(join(root, SCRATCH)).catch(() => {});
+}
+/** Whether there is anything to clean: two quick looks, for a turn's end, which most of the time has nothing to wait for. */
+export const hasTmp = (root: string): boolean =>
+  [join(root, '.faber'), join(root, SCRATCH)].every((folder) => {
     const own = linkStat(folder);
     return own.ok && !own.value.isSymbolicLink();
   });
-  if (plain && target(root, SCRATCH, true, true) !== null) await removeTree(path).catch(() => {});
-}
-/** Deletes a folder and what is in it. Any link goes by itself: Node's own `rm` takes a mounted drive for a plain folder and
- * would empty it. */
-async function removeTree(path: string): Promise<void> {
-  const dir = literally(path);
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const inner = join(dir, entry.name);
-    if (entry.isDirectory() && !entry.isSymbolicLink()) await removeTree(inner);
-    else await unlink(inner).catch(() => rmdir(inner));
-  }
-  await rmdir(dir);
-}
