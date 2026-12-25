@@ -90,6 +90,14 @@ async function settledDom(page: Page): Promise<Dom> {
   throw new Error(`closed DOM did not stabilize after five collections; last counts ${previous}`);
 }
 
+/** Asks every process to give back what it only caches, as the system does when memory runs short, and waits for it. Chromium
+ * does that in its own time, one big step in each app, so a reading taken before it in one app and after it in the other
+ * measures the step. What is still held after it is what something keeps. */
+async function reclaim(page: Page): Promise<void> {
+  await page.cdp.call('Memory.simulatePressureNotification', { level: 'critical' });
+  await pause(3);
+}
+
 async function wheelToStart(page: Page): Promise<void> {
   await page.waitFor('reply tail and viewport settle', `(async () => {
     const t = document.querySelector('.thread');
@@ -196,6 +204,13 @@ async function measure(ctx: Ctx, app: App, id: string, media: boolean): Promise<
     else await page.cdp.call('HeapProfiler.collectGarbage');
     if (checkpoint === CYCLES) final = dom;
     if (checkpoint === 10) midpoint = dom;
+    // Both ends of the compared window.
+    if (checkpoint === CYCLES - 9 || checkpoint === CYCLES) {
+      const held = await totalMb(app);
+      await reclaim(page);
+      await page.cdp.call('HeapProfiler.collectGarbage');
+      ctx.notes.push(`${label} cycle ${cycle}: reclaim took ${(held - (await totalMb(app))).toFixed(1)} MiB`);
+    }
     const heap = ((await page.cdp.call('Runtime.getHeapUsage')) as { usedSize: number }).usedSize / 1_048_576;
     const now = await sample(app);
     const drawing = now.find((p) => p.pid === gpu);
