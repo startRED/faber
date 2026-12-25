@@ -51,7 +51,7 @@ export interface StoreParts {
 export interface StoreOptions {
   parts: StoreParts;
   /**
-   * Takes the folder for this engine until `close`, and removes what one that was cut left in it. Throws `error.store.write` when
+   * Takes the folder for this engine until `close`, and removes what one that was cut left in it. Throws `error.store.otherFaber` when
    * another engine has it. Every engine passes true; without it the store only borrows the folder, as a test or a script does.
    */
   claim?: boolean;

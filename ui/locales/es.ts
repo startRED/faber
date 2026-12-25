@@ -2147,6 +2147,7 @@ export const es: Messages = {
   'site.extensions.version': 'v{version}',
   'site.extensions.reloaded': 'v{version} · recargada',
   'site.extensions.remove': 'Quitar {name}',
+  'site.extensions.missing': 'Puede que una parte no funcione. El navegador de Faber no tiene: {list}.',
   'site.pick.stop': 'Dejar de señalar',
   'site.pick.hint': 'Haz clic en algo de la página para preguntar por ello. Esc termina.',
   'site.pick.noComposer': 'No se añadió nada: el cuadro de mensaje de esta conversación no está abierto.',

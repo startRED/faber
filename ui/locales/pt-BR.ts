@@ -2144,6 +2144,7 @@ export const ptBR: Messages = {
   'site.extensions.version': 'v{version}',
   'site.extensions.reloaded': 'v{version} · recarregada',
   'site.extensions.remove': 'Remover {name}',
+  'site.extensions.missing': 'Parte dela pode não funcionar. O navegador do Faber não tem: {list}.',
   'site.pick.stop': 'Parar de apontar',
   'site.pick.hint': 'Clique em algo na página para perguntar sobre isso. Esc encerra.',
   'site.pick.noComposer': 'Nada foi adicionado: a caixa de mensagem desta conversa não está aberta.',

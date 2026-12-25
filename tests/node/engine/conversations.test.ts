@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { setTimeout as pause } from 'node:timers/promises';
 import type { EngineNews } from '../../../src/contract/news.ts';
 import type { ModuleFactory } from '../../../src/contract/ports.ts';
 import { buildModules } from '../../../src/engine/build.ts';
@@ -52,7 +53,9 @@ const busy = (): Promise<never> => Promise.reject(new Fail('error.store.write'))
 /** The notes of the deletions whose folders still go. */
 const noted = (dataDir: string): string[] => (existsSync(join(dataDir, 'attachments')) ? readdirSync(join(dataDir, 'attachments')).filter((name) => name.startsWith('.removing-')) : []);
 const until = async (what: () => unknown): Promise<void> => {
-  for (let i = 0; i < 400 && !what(); i++) await new Promise((done) => setTimeout(done, 5));
+  // On the real clock: a test here puts its own in place of `setTimeout`, and a busy machine needs the time.
+  const end = performance.now() + 10_000;
+  while (!what() && performance.now() < end) await pause(5);
   assert.ok(what(), 'it never came');
 };
 
@@ -131,9 +134,13 @@ test('Faber ends in the middle of a deletion: before the record goes nothing is 
   const never = new Promise<never>(() => {});
   // Stopped with the record still there, and the other one with it gone and the branches not looked at.
   const { remove, branches } = files;
-  files.remove = () => never;
+  let reached = false;
+  files.remove = () => {
+    reached = true;
+    return never;
+  };
   void port.remove(one);
-  await until(() => noted(dataDir).includes(`.removing-${one}`));
+  await until(() => reached && noted(dataDir).includes(`.removing-${one}`));
   files.remove = remove;
   files.branches = () => { throw new Error('ended here'); };
   await port.remove(two).catch(() => {});

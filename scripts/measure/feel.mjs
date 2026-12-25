@@ -175,9 +175,9 @@ function hands(page) {
     await page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
   };
   /** Clicks and says when the page first changed and when `done` held. */
-  const click = async (target, done, button) => {
+  const click = async (target, done, button, mark) => {
     const at = await place(target);
-    await page.run(`window.__feel.watch('pointerdown', ${done ? `() => ${done}` : 'null'})`);
+    await page.run(`window.__feel.watch('pointerdown', ${done ? `() => ${done}` : 'null'}, ${mark ? `() => ${mark}` : 'null'})`);
     await press(at, button);
     const said = await page.run('window.__feelResult');
     if (said.failed) throw new Error(said.failed);
@@ -271,8 +271,11 @@ async function measure(which, note, { rounds, trace }) {
 
   const clicks = async (name, targets) => {
     for (const [target, done, button, after] of targets) {
-      const { first, done: whole } = await click(target, done, button);
+      // A chat's row says it is the open one.
+      const mark = !button && target.includes('.crow') ? `${target}?.getAttribute('aria-current') === 'true'` : undefined;
+      const { first, done: whole, marked } = await click(target, done, button, mark);
       add(`${name}: first change (ms)`, first);
+      if (mark) add(`${name}: its row is marked (ms)`, marked);
       if (done) add(`${name}: shown whole (ms)`, whole);
       await settle(400);
       if (after) { await after(); await settle(300); }

@@ -1981,6 +1981,7 @@ export const fr: Messages = {
   'site.extensions.version': 'v{version}',
   'site.extensions.reloaded': 'v{version} · rechargée',
   'site.extensions.remove': 'Retirer {name}',
+  'site.extensions.missing': 'Une partie peut ne pas fonctionner. Le navigateur de Faber n’a pas : {list}.',
   'site.pick.stop': 'Arrêter de désigner',
   'site.pick.hint': 'Cliquez sur un élément de la page pour poser une question à son sujet. Échap arrête.',
   'site.pick.noComposer': 'Rien n’a été ajouté : la zone de message de cette conversation n’est pas ouverte.',
