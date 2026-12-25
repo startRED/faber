@@ -27,6 +27,7 @@ if (process.isMainFrame) {
       ipcRenderer.on(channel, handler);
       return () => void ipcRenderer.removeListener(channel, handler);
     },
+    stored: () => ipcRenderer.send('faber:window', 'stored'),
     window: {
       minimize: () => ipcRenderer.send('faber:window', 'minimize'),
       toggleMaximize: () => ipcRenderer.send('faber:window', 'toggleMaximize'),
