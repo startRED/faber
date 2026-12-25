@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, CLI, packedFor, stageApp } from '../../../scripts/dist.mjs';
+import { APP, CLI, fileList, packedFor, stageApp } from '../../../scripts/dist.mjs';
 import { needsOf, readsOf } from '../../../scripts/package-files.mjs';
 
 const folder = mkdtempSync(path.join(tmpdir(), 'faber-package-'));
@@ -31,6 +31,11 @@ test('the package holds everything the app and the command line open', () => {
   }
   const cli = packedFor([CLI], staged);
   assert.ok(cli.length < app.length / 2, `the command line carries ${cli.length} files`);
+});
+
+test('the installer puts the command line in place after the program it starts, and that one after all else', () => {
+  assert.deepEqual(fileList(['faber.exe', 'bin/faber.exe', 'resources/app.asar', 'a.dll']).slice(-3), ['uninstall.exe', 'faber.exe', 'bin\\faber.exe']);
+  assert.throws(() => fileList(['faber.exe']), /bin/);
 });
 
 test('a file that is not packed is named, whatever opens it', () => {
