@@ -67,3 +67,15 @@ test('a launch while the help is still being read uses exactly the arguments of 
   assert.deepEqual(withHelpPending, await started(false));
   assert.ok(!withHelpPending.includes('--autocompact') && !withHelpPending.includes('--plugin-dir'), withHelpPending.join(' '));
 });
+
+// Measured 2026-11-13 and after the rules of one kind of work moved into guides: room is left for one short sentence.
+test('the largest prompt Faber appends, a lead\'s and a chat\'s, stays within its byte budget', () => {
+  const tuning = { replyStyle: 'own', replyStyleText: 'x'.repeat(400), assumptions: true } as const;
+  const appended = (changes: Parameters<typeof launch>[1], area: 'chat' | 'project') => {
+    const args = claudeArgs(launch(area, { userName: 'Erick', tuning, ...changes }), { ...world, words: WORDS });
+    return args[args.indexOf('--append-system-prompt') + 1]!;
+  };
+  const [lead, chat] = [appended({ helper: 'offers', progress: true, leads: true }, 'project'), appended({}, 'chat')];
+  assert.ok(Buffer.byteLength(lead) <= 9300 && Buffer.byteLength(chat) <= 3900, `lead ${Buffer.byteLength(lead)}, chat ${Buffer.byteLength(chat)}`);
+  assert.ok(lead.includes('xxxx') && chat.includes('xxxx'), `the prompt is the whole one: lead ${lead.length}, chat ${chat.length}`);
+});
