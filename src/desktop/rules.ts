@@ -1,6 +1,7 @@
 // What the window may be and where it may go, as plain functions a test runs with no Electron.
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { BUNDLE } from './legacy_drafts.ts';
 import themes from '../../src-tauri/src/themes.json' with { type: 'json' };
 
 export const SCREEN_SCHEME = 'faber';
@@ -117,9 +118,13 @@ export function dataFolder(env: NodeJS.ProcessEnv, config: string): string {
   return env.FABER_DATA_DIR || path.join(config, 'Faber');
 }
 
-/** Chromium's own profile, beside the data. Never `webview` (an Electron Faber of 2026 and hidden runs of Faber 2.0 kept
- * theirs there) nor `webview-tauri2`: Faber 2.0 must still find its own after this one ran. */
-export const PROFILE = 'webview-electron';
+/** Chromium's own profile: the words never sent, and the layout. It lives in the folder the uninstaller's "Delete the
+ * application data" clears and the README names, beside 2.0's own (`EBWebView`), never in it: a 2.0 that comes back must find
+ * its own as it was. A run with a data folder of its own keeps it in there, and a hidden one never shares the person's. */
+export function profileFolder(env: NodeJS.ProcessEnv, localAppData: string): string {
+  if (env.FABER_DATA_DIR) return path.join(env.FABER_DATA_DIR, 'webview-electron');
+  return path.join(localAppData, BUNDLE, env.FABER_HIDDEN === '1' ? 'window-hidden' : 'window');
+}
 
 /** What Faber answers when asked what it is, before anything starts; null for a normal start. */
 export function answerTo(args: readonly string[], version: string): string | null {

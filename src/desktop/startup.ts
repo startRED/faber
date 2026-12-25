@@ -1,6 +1,8 @@
 // How long this start took to show its window: one line in `startup.log`, the file Faber 2.0 keeps, so a slow start can be
 // explained afterwards. Only the first window of a run is written down.
-import { logTo, STARTUP_LOG } from './log.ts';
+import { logTo } from './update/notes.ts';
+
+const STARTUP_LOG = 'startup.log';
 
 let built = 0;
 let written = false;

@@ -1,0 +1,339 @@
+// The orders an attacker or a slow disk may put the approvals in, from the second security review: another card under the id
+// that was clicked, a yes after Stop, ids used twice, and every look that is taken again after a wait.
+import assert from 'node:assert/strict';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { LiveSession, ModuleFactory } from '../../../src/contract/ports.ts';
+import { CONTRACT } from '../../../src/engine/answer.ts';
+import type { PermissionMode, Settings } from '../../../src/shared/model.ts';
+import { temporaryFolder } from '../temp.ts';
+import { covered, type Desk, type DeskOptions, keyOf, openDesk, settled, until } from './support/desk.ts';
+import { standIns } from './support/modules.ts';
+
+const STALE = 'error.permission.stale';
+const root = temporaryFolder('approvals-orders');
+let desks = 0;
+const desk = (options: Partial<DeskOptions> = {}): Promise<Desk> => openDesk({ folder: join(root, String((desks += 1))), settings: { permissions: 'ask' }, ...options });
+/** One whose plan holds what it does not cover, until the test says that it covers it. */
+const planned = async (options: Partial<DeskOptions> = {}) => {
+  const plan = { holds: true };
+  const d = await desk({ ...options, replaced: { plans: (s) => ({ port: { ...(standIns.plans as ModuleFactory<'plans'>)(s).port, holds: () => plan.holds } }) } });
+  return { d, plan };
+};
+const answer = (d: Desk, id: string, turnId: string, requestId: string, allow = true, always = false) => keyOf(d.call('answer', { id, turnId, requestId, allow, always }));
+const change = async (d: Desk, next: Settings): Promise<void> => {
+  const before = d.s.store.settings.now();
+  const after = await d.s.store.settings.change((now) => ({ ...now, ...next }));
+  d.s.news.say('settings', { before, after });
+};
+const replaceSession = (d: Desk, id: string, more: Partial<LiveSession>): void => void d.live.set(id, { ...(d.live.get(id) as LiveSession), ...more });
+/** The folder of a conversation is looked at only when the test says so, one look at a time. */
+const holdFolders = (d: Desk) => {
+  const conversations = d.s.conversations as { folder: typeof d.s.conversations.folder };
+  const { folder } = conversations;
+  const looks: (() => void)[] = [];
+  conversations.folder = async (id) => {
+    await new Promise<void>((done) => looks.push(done));
+    return folder(id);
+  };
+  return {
+    looks,
+    async let(at: number): Promise<void> {
+      looks[at]?.();
+      for (let n = 0; n < 5; n += 1) await new Promise((done) => setTimeout(done, 5));
+    },
+    back: () => void (conversations.folder = folder),
+  };
+};
+const rm = { command: 'rm -rf src' };
+
+test('a click on the plan contract never allows the action that comes back under its id', async () => {
+  for (const command of ['answer', 'answer_question'] as const) {
+    for (const first of ['click', 'action']) {
+      const { d, plan } = await planned();
+      const { id, turn } = await d.working('project');
+      await d.asks(id, 'x', 'Bash', rm);
+      assert.ok(d.card(id, 'x')?.tool === 'AskUserQuestion');
+      const folders = holdFolders(d);
+      const click = command === 'answer' ? answer(d, id, turn.reply, 'x') : keyOf(d.call(command, { id, turnId: turn.reply, requestId: 'x', answers: {} }));
+      await until(() => folders.looks.length === 1);
+      plan.holds = false;
+      d.s.conversations.edit(id, 'plans', (c) => void Object.assign(c, covered));
+      d.approvals.again(id);
+      await until(() => folders.looks.length === 2);
+      await folders.let(first === 'click' ? 0 : 1);
+      await folders.let(first === 'click' ? 1 : 0);
+      assert.equal(await click, STALE);
+      assert.deepEqual(d.answers(), []);
+      assert.deepEqual([d.card(id, 'x')?.tool, d.card(id, 'x')?.input], ['Bash', rm], 'the action asks for itself');
+      folders.back();
+      assert.equal(await answer(d, id, turn.reply, 'x'), 'ok');
+      assert.deepEqual(d.answers(), ['x:yes']);
+    }
+  }
+});
+
+test('what the plan covers now is decided again, by the same rules', async () => {
+  const { d, plan } = await planned();
+  const { id } = await d.working('project', { allowAlways: ['Bash'] });
+  await d.asks(id, 'granted', 'Bash', rm);
+  await d.asks(id, 'asks', 'Write', { file_path: '../other/a.txt' });
+  assert.deepEqual(d.answers(), [], 'a grant answers nothing the plan does not cover');
+  assert.deepEqual(d.waiting(id), ['granted', 'asks']);
+  plan.holds = false;
+  d.s.conversations.edit(id, 'plans', (c) => void Object.assign(c, covered));
+  d.approvals.again(id);
+  await until(() => d.heard.length === 1 && d.card(id, 'asks')?.tool === 'Write');
+  assert.deepEqual(d.answers(), ['granted:yes']);
+  assert.deepEqual(d.waiting(id), ['asks']);
+  d.s.turns.interrupt(id, true);
+  d.approvals.again(id);
+  await settled();
+  assert.deepEqual(d.answers(), ['granted:yes'], 'after Stop nothing is decided again');
+});
+
+test('an action the plan no longer covers is not allowed by its card, nor with the others of an Always', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working('project', covered);
+  await d.asks(id, 'far', 'Bash', rm);
+  await d.asks(id, 'near', 'Bash', { command: 'npm test' });
+  d.s.conversations.edit(id, 'plans', (c) => delete c.plan);
+  assert.equal(await answer(d, id, turn.reply, 'far'), STALE);
+  await answer(d, id, turn.reply, 'near', true, true);
+  assert.ok(!d.answers().includes('far:yes'));
+  assert.equal(await answer(d, id, turn.reply, 'far', false), 'ok', 'a no needs no plan');
+});
+
+test('in Full access the missing contract goes back to the agent once a turn, and again after a write that failed', async () => {
+  const { d } = await planned({ settings: {} });
+  const { id } = await d.working('project');
+  await d.asks(id, 'one', 'Bash', rm);
+  await until(() => d.waiting(id).length === 0);
+  assert.deepEqual(d.heard.map(({ id: request, allow, reply }) => [request, allow, reply]), [['one', false, { planContract: CONTRACT }]]);
+  await d.asks(id, 'two', 'Bash', rm);
+  await settled();
+  assert.deepEqual(d.waiting(id), ['two'], 'the second one waits for the person');
+  assert.equal(d.heard.length, 1);
+
+  const failed = (await planned({ settings: {} })).d;
+  const again = await failed.working('project');
+  failed.script.delivery = 'writeFailed';
+  await failed.asks(again.id, 'one', 'Bash', rm);
+  await until(() => failed.heard.length === 1);
+  await settled();
+  assert.deepEqual(failed.waiting(again.id), ['one']);
+  failed.script.delivery = 'delivered';
+  failed.clock.tick(600_000);
+  await until(() => failed.heard.length === 2);
+  await settled();
+  assert.deepEqual([failed.answers(), failed.waiting(again.id)], [['one:no', 'one:no'], []]);
+});
+
+test('after Stop no rule answers yes, before the CLI hears of it', async () => {
+  const cases: [string, Settings, object][] = [['Full access', {}, {}], ['an Always', { permissions: 'ask' }, { allowAlways: ['Bash'] }], ['a card', { permissions: 'ask' }, {}]];
+  for (const [name, settings, more] of cases) {
+    const d = await desk({ settings });
+    const { id } = await d.working('chat', more);
+    d.s.turns.interrupt(id, true);
+    await d.asks(id, 'x', 'Bash', rm);
+    assert.deepEqual([d.answers(), d.waiting(id)], [['x:no'], []], name);
+  }
+  const { d } = await planned();
+  const held = await d.working('project');
+  d.s.turns.interrupt(held.id, true);
+  await d.asks(held.id, 'x', 'Bash', rm);
+  assert.deepEqual([d.answers(), d.waiting(held.id)], [['x:no'], []], 'nor does it ask for a contract');
+});
+
+test('a request that came in while an Always travelled gets a no when Stop came first', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Bash', { command: 'npm test' });
+  d.script.delivery = undefined;
+  const call = answer(d, id, turn.reply, '0', true, true);
+  await until(() => d.heard.length === 1);
+  await d.asks(id, 'late', 'Bash', rm);
+  d.s.turns.interrupt(id, true);
+  d.heard[0]?.ack.send('delivered');
+  assert.equal(await call, 'ok');
+  assert.deepEqual(d.answers(), ['0:yes', 'late:no']);
+});
+
+test('ids used again while the first is being decided never draw a request nobody waits for', async () => {
+  const thrice = await desk();
+  const one = await thrice.working();
+  for (const command of ['npm test', 'npm run a', 'npm run b']) thrice.says(one.id, { type: 'permission', requestId: 'x', tool: 'Bash', input: { command } });
+  await until(() => thrice.waiting(one.id).length > 0 || thrice.heard.length > 2);
+  await settled();
+  assert.deepEqual(thrice.card(one.id, 'x')?.input, { command: 'npm run b' });
+  const taken = await desk();
+  const two = await taken.working();
+  void taken.approvals.asked(two.turn, { requestId: 'x', tool: 'Bash', input: { command: 'npm test' } });
+  taken.approvals.withdrawn(two.id, 'x');
+  void taken.approvals.asked(two.turn, { requestId: 'x', tool: 'Bash', input: rm });
+  await until(() => taken.waiting(two.id).length > 0);
+  await settled();
+  assert.deepEqual(taken.card(two.id, 'x')?.input, rm);
+});
+
+test('a tool’s own arguments are shown whole, whatever their names', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  const input = { shown: 'DROP TABLE users', bigger: true, planBoundary: { tool: 'x' } };
+  await d.approvals.asked(turn, { requestId: 'x', tool: 'mcp__db__run', input });
+  assert.deepEqual(d.card(id, 'x')?.input, input);
+  assert.equal(await answer(d, id, turn.reply, 'x'), 'ok', 'and it is the CLI’s card, not one of Faber’s own');
+  assert.deepEqual(d.answers(), ['x:yes']);
+});
+
+test('a yes by a grant that was taken back, ended or replaced on its way never becomes a card', async () => {
+  const cases: [string, (d: Desk, id: string) => void][] = [
+    ['withdrawn', (d, id) => d.says(id, { type: 'permissionWithdrawn', requestId: '7' })],
+    ['another process', (d, id) => replaceSession(d, id, { sid: 99 })],
+    ['the CLI waits no more', (d) => void d.heard[0]?.ack.send('unknown')],
+    ['the turn ended', (d, id) => d.done(id)],
+  ];
+  for (const [name, make] of cases) {
+    const d = await desk();
+    const { id, turn } = await d.working('chat', { allowAlways: ['Write'] });
+    d.script.delivery = undefined;
+    await d.asks(id, '7', 'Write');
+    make(d, id);
+    d.clock.tick(5_000);
+    await settled();
+    assert.deepEqual(d.waiting(id, turn.reply), [], name);
+  }
+});
+
+test('a grant counts only under the epoch it was made in, and never in Plan', async () => {
+  const d = await desk({ settings: { permissions: 'ask', grantsEpoch: 'now' } });
+  const { id } = await d.working('chat', { allowAlways: ['Write', 'Edit', 'Bash'], allowAlwaysEpochs: { Write: 'old', Bash: 'now' } });
+  for (const tool of ['Write', 'Edit']) {
+    await d.asks(id, tool, tool);
+    assert.equal(d.approvals.granted(id, tool), false, tool);
+  }
+  await d.asks(id, 'Bash', 'Bash', { command: 'npm test' });
+  assert.deepEqual([d.waiting(id), d.answers()], [['Write', 'Edit'], ['Bash:yes']]);
+  assert.equal(d.approvals.granted(id, 'Bash'), true);
+  const plan = await desk({ settings: { permissions: 'plan' } });
+  const planning = await plan.working('chat', { allowAlways: ['Bash'] });
+  assert.equal(plan.approvals.granted(planning.id, 'Bash'), false);
+});
+
+test('grants that were revoked while an Always travelled are not given again', async () => {
+  const d = await desk();
+  const { id, turn } = await d.working();
+  await d.asks(id, '0', 'Write');
+  d.script.delivery = undefined;
+  const call = answer(d, id, turn.reply, '0', true, true);
+  await until(() => d.heard.length === 1);
+  await change(d, { grantsEpoch: 'another' });
+  d.heard[0]?.ack.send('delivered');
+  assert.equal(await call, 'ok');
+  assert.equal(d.s.conversations.get(id)?.allowAlways, undefined);
+});
+
+test('a process of a looser level gets no yes once a stricter one was picked', async () => {
+  const d = await desk();
+  const { id } = await d.working('chat', { allowAlways: ['Bash'] });
+  replaceSession(d, id, { permissions: 'dontAsk' });
+  await d.asks(id, 'x', 'Bash', { command: 'npm test' });
+  assert.deepEqual([d.answers(), d.waiting(id)], [['x:no'], []]);
+});
+
+test('in Full access a command that works inside a sign-in folder is refused', async () => {
+  const d = await desk({ settings: {}, vendor: 'codex' });
+  const { id } = await d.working();
+  await d.asks(id, 'x', 'command', { command: 'cat auth.json', cwd: join(homedir(), '.codex') });
+  assert.deepEqual([d.answers(), d.waiting(id)], [['x:no'], []]);
+});
+
+test('a plan of Codex outside Plan draws no card', async () => {
+  const d = await desk({ vendor: 'codex' });
+  const { id } = await d.working();
+  d.says(id, { type: 'permission', requestId: 'x', tool: 'ExitPlanMode', input: { plan: 'x' } });
+  await d.asks(id, 'later', 'command', { command: 'npm test' });
+  assert.deepEqual([d.waiting(id), d.answers()], [['later'], []]);
+});
+
+test('a stricter default reaches a child with a looser level of its own', async () => {
+  const d = await desk({ settings: {} });
+  const lead = await d.working();
+  const child = await d.working('chat', { startedBy: lead.id });
+  const stranger = await d.working();
+  for (const { id } of [child, stranger]) await d.call('set_access', { id, level: 'dontAsk' });
+  await change(d, { permissions: 'ask', grantsEpoch: 'new' });
+  await settled();
+  assert.deepEqual([d.approvals.mode(child.id), d.s.turns.current(child.id)], ['ask', undefined]);
+  assert.equal(d.approvals.mode(stranger.id), 'dontAsk');
+});
+
+test('a level whose save failed never undoes the one picked after it', async () => {
+  const d = await desk();
+  const { id } = await d.working();
+  await d.s.conversations.saved(id);
+  const store = d.s.store.conversations as { write: typeof d.s.store.conversations.write };
+  const { write } = store;
+  let fail = (): void => {};
+  store.write = async () => {
+    store.write = write;
+    await new Promise<void>((_, no) => (fail = () => no(new Error('disk'))));
+  };
+  const first = keyOf(d.call('set_access', { id, level: 'acceptEdits' }));
+  await settled();
+  const second = keyOf(d.call('set_access', { id, level: 'plan' }));
+  await settled();
+  fail();
+  assert.equal(await first, 'error.settings.saveFailed');
+  assert.equal(await second, 'ok');
+  assert.equal(d.approvals.mode(id), 'plan');
+});
+
+test('a card of Faber’s own needs its turn and process, and its Always the grants it was drawn under', async () => {
+  const heard: { allow: boolean; always: boolean }[] = [];
+  const card = (requestId: string) => ({ requestId, tool: 'faber.tools.install', input: { id: 'x' }, answered: (a: { allow: boolean; always: boolean }) => void heard.push(a) });
+  const stopped = await desk();
+  const one = await stopped.working();
+  assert.equal(stopped.approvals.own(one.turn, card('a')), true);
+  stopped.s.turns.interrupt(one.id, true);
+  assert.equal(stopped.approvals.own(one.turn, card('b')), false);
+  assert.equal(await answer(stopped, one.id, one.turn.reply, 'a'), STALE);
+  const other = await desk();
+  const two = await other.working();
+  assert.equal(other.approvals.own(two.turn, card('a')), true);
+  replaceSession(other, two.id, { sid: 99 });
+  assert.equal(other.approvals.own(two.turn, card('b')), false);
+  assert.equal(await answer(other, two.id, two.turn.reply, 'a'), STALE);
+  assert.deepEqual(heard, []);
+  const epoch = await desk();
+  const three = await epoch.working();
+  epoch.approvals.own(three.turn, card('a'));
+  await change(epoch, { grantsEpoch: 'another' });
+  assert.equal(await answer(epoch, three.id, three.turn.reply, 'a', true, true), 'ok');
+  const plan = await desk({ settings: { permissions: 'plan' } });
+  const four = await plan.working();
+  plan.approvals.own(four.turn, card('a'));
+  assert.equal(await answer(plan, four.id, four.turn.reply, 'a', true, true), 'ok');
+  assert.deepEqual(heard, [{ allow: true, always: false }, { allow: true, always: false }]);
+});
+
+test('a plan is not approved on a process that replaced its own, nor while a no to it travels', async () => {
+  const approve = (d: Desk, id: string, turnId: string, mode: PermissionMode) => keyOf(d.call('approve_plan', { id, turnId, requestId: 'plan', mode, plan: null }));
+  const d = await desk({ settings: { permissions: 'plan' } });
+  const { id, turn } = await d.working();
+  await d.asks(id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  replaceSession(d, id, { sid: 99 });
+  assert.equal(await approve(d, id, turn.reply, 'ask'), STALE);
+  assert.deepEqual([d.approvals.mode(id), d.answers()], ['plan', []]);
+  const busy = await desk({ settings: { permissions: 'plan' } });
+  const two = await busy.working();
+  await busy.asks(two.id, 'plan', 'ExitPlanMode', { plan: 'x' });
+  busy.script.delivery = undefined;
+  const no = answer(busy, two.id, two.turn.reply, 'plan', false);
+  await until(() => busy.heard.length === 1);
+  assert.equal(await approve(busy, two.id, two.turn.reply, 'ask'), STALE);
+  busy.heard[0]?.ack.send('delivered');
+  assert.equal(await no, 'ok');
+  assert.deepEqual([busy.approvals.mode(two.id), busy.answers()], ['plan', ['plan:no']]);
+});

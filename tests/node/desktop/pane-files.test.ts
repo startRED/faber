@@ -231,7 +231,10 @@ const open = (folder: string): DatabaseSync => {
 };
 const insert = (db: DatabaseSync, rows: Row[]) => {
   const add = db.prepare('INSERT INTO moz_cookies (host, name, value, path, expiry, isSecure, sameSite, originAttributes, isHttpOnly) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)');
+  // One write to the disk, not one per row: a busy one took half a minute.
+  db.exec('BEGIN');
   for (const [host, name, value, at, expiry, secure, sameSite, origin = ''] of rows) add.run(host, name, value, at, expiry, secure, sameSite, origin);
+  db.exec('COMMIT');
 };
 const profile = (folder: string): Profile => ({ id: 'firefox/p.default', name: 'default', lastUsed: true, db: path.join(folder, 'cookies.sqlite'), candidate: true, modified: 0 });
 const fixture = (rows: Row[]): Profile => {
