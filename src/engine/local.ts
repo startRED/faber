@@ -170,7 +170,7 @@ export const localWith =
       handlers,
       async start() {
         // What it finds joins the list by itself; nothing else waits for it.
-        void list.find().catch((e: unknown) => s.log(`the models on this PC could not be looked for: ${e instanceof Fail ? e.key : 'unknown'}`));
+        void list.find(true).catch((e: unknown) => s.log(`the models on this PC could not be looked for: ${e instanceof Fail ? e.key : 'unknown'}`));
       },
       stop: () => port.stop(),
     };

@@ -75,11 +75,15 @@ export const asker = (s: Services, known: (vendor: SideQuestion['vendor']) => Pr
     const { promise, resolve } = Promise.withResolvers<string | null>();
     let words = '';
     let counted = false;
+    let priced = false;
     let paid = (): void => {};
     let session: Session | undefined;
     let disown = (): void => {};
     const count = (event: EngineEvent | undefined): void => {
       const { cost, incomplete } = event ? freshPrice(event, model) : { cost: null, incomplete: true };
+      // A price is added once, however often the CLI says it.
+      if (priced) return;
+      priced = cost !== null;
       if (!counted) {
         counted = true;
         s.routing.spent({ part, vendor, model, startedAt, ...(cost === null ? {} : { costUsd: cost }), incomplete });

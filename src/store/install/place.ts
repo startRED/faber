@@ -114,8 +114,8 @@ async function undo(root: string, { id, files }: Swap, waits?: number): Promise<
 }
 
 /** Undoes a swap whose note says nothing. An empty place tells that one was cut: the newest program put aside from an empty place
- * is of that swap, and all it put aside goes back, so no old program is left with new helpers. Any other empty place takes the
- * newest of its own. What the swap added where nothing was is not known, and stays. */
+ * is of that swap, and all it put aside goes back, so no old program is left with new helpers. One put aside before the note was
+ * written is an earlier install's, and never goes over what stands there. Any other empty place takes the newest of its own. What the swap added where nothing was is not known, and stays. */
 async function undoDamaged(root: string, waits?: number): Promise<void> {
   const olds: { from: string; to: string; id: string; at: number; empty: boolean; folder: boolean }[] = [];
   for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
@@ -131,9 +131,11 @@ async function undoDamaged(root: string, waits?: number): Promise<void> {
   }
   olds.sort((a, b) => b.at - a.at);
   const cut = olds.find(({ empty }) => empty)?.id;
+  // Not `ctime`: whatever damaged the note may have changed it.
+  const since = (await lstat(join(root, NOTE))).birthtimeMs;
   // The empty places last: while one is, the next look still sees the cut.
-  for (const { from, to, id, empty, folder } of olds) {
-    if (id !== cut || empty || folder) continue;
+  for (const { from, to, id, at, empty, folder } of olds) {
+    if (id !== cut || empty || folder || at < since) continue;
     await move(to, freshOf(to, id), waits);
     await move(from, to, waits);
     await drop(freshOf(to, id));

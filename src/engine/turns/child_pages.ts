@@ -3,9 +3,10 @@
 // found again beside the call at the next start.
 import type { Services } from '../../contract/ports.ts';
 import type { Read } from '../../contract/state.ts';
-import type { ToolUse } from '../../shared/model.ts';
+import type { Message, ToolUse } from '../../shared/model.ts';
 import type { TranscriptEntry } from '../../shared/store.ts';
 import { splitText, type TranscriptStore } from '../../store/transcript.ts';
+import { messageLater } from '../conversations/later.ts';
 import { changeTool, toolIn } from './reply.ts';
 
 export interface ChildPages {
@@ -51,7 +52,10 @@ export const childPages = (s: Services): ChildPages => {
     }
     // Held in memory until here, so it is gone only when it was deleted: a page written meanwhile goes too.
     if (!s.conversations.get(conversation)) return pages().removeConversation(conversation);
-    s.conversations.message(conversation, message, (m) => changeTool(m, call, (tool) => ({ ...tool, transcript: { ...tool.transcript, pages: page, failed } })));
+    const count = (m: Message): void => changeTool(m, call, (tool) => ({ ...tool, transcript: { ...tool.transcript, pages: page, failed } }));
+    // That the history is not whole is said at once.
+    if (failed && !known.failed) s.conversations.message(conversation, message, count);
+    else messageLater(s, conversation, message, count);
     s.turns.show(conversation, message);
   };
 
