@@ -57,6 +57,7 @@ export async function askRust(world, mode, cwd, cases, { tools = [], minutes = 2
     if (aside) {
       // A question on the side runs in the isolated mode, which answers by itself.
       command(1, 'open', { id: 'fuzz' });
+      await until(() => heard.some((line) => line.includes('"id":1,')), 'the conversation', 60_000);
       command(2, 'ask_aside', { id: 'fuzz', question: 'go', model: null });
     } else command(1, 'send', { req: { area: 'chat', conversationId: 'fuzz', text: 'go', choice: { vendor: 'claude' } } });
     // On a PC short of memory the engine may give up before it starts the CLI: say so now, not after the whole wait.

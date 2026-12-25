@@ -6,8 +6,7 @@ export interface PathValue {
   text: string;
   kind: 'plain' | 'expand';
 }
-/** contract-request: `src/native` should offer these two over `HKEY_CURRENT_USER\Environment`, value `Path` (the `winreg` calls
- * of `default_register_path`). Node reaches the registry only by starting another program. */
+/** `readUserPath` and `writeUserPath` of src/native, over the person's own key. */
 export interface UserPath {
   /** Null when there is none. Rejects for one that cannot be read, is of another kind or is not valid text. */
   read(): Promise<PathValue | null>;

@@ -135,18 +135,19 @@ test('the work of an approved plan has the project tools that Plan does not have
   plays(world, 'claude', 'approve-plan-run', lists('list'));
   assert.deepEqual(await claude.click('dontAsk'), { ok: null });
   await engine.idle();
-  const gated = ['verify', 'map', 'browse'];
+  // `browse` needs a window, which this program has not.
+  const gated = ['verify', 'map'];
   const offered = talks(world, 'claude').map(({ sent }) => {
     const tools: Loose[] = sent.map(({ in: line }) => line.response).find((line) => line?.request_id === 'list')?.response.mcp_response.result.tools ?? [];
     return gated.filter((name) => tools.some((tool) => tool.name === name));
   });
-  assert.deepEqual(offered, [[], gated]);
+  assert.deepEqual(offered, [[], windowless]);
 
   // Codex cannot be given tools when a thread goes on, so its Plan thread has them, and each call is refused.
   const asks = (turn: string, tools: readonly string[]) => (lines: { dir: string; msg: Loose }[]): void => {
     const at = lines.findIndex(({ msg }) => msg.method === 'item/completed');
     const both = tools.flatMap((tool, n) => [
-      { dir: 'out', msg: { id: 100 + n, method: 'item/tool/call', params: { threadId: 'plan-thread', turnId: turn, callId: `${turn}-${tool}`, tool, arguments: tool === 'browse' ? { url: 'https://example.org/' } : {} } } },
+      { dir: 'out', msg: { id: 100 + n, method: 'item/tool/call', params: { threadId: 'plan-thread', turnId: turn, callId: `${turn}-${tool}`, tool, arguments: {} } } },
       { dir: 'in', msg: { id: 100 + n, result: {} } },
     ]);
     lines.splice(at, 0, ...both);

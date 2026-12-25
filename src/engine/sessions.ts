@@ -15,7 +15,7 @@ import { Fail } from '../shared/failure.ts';
 import type { Conversation, Image, Pick, Vendor } from '../shared/model.ts';
 import type { ChatGroup } from '../shared/store.ts';
 import { groupFiles } from './groups.ts';
-import { withAttachments } from './turns/history.ts';
+import { isCliCommand, withAttachments } from './turns/history.ts';
 import { notPorted, unlessMissing } from './not_ported.ts';
 import { offersServers } from '../drivers/claude/launch.ts';
 import { researchPhase } from './research.ts';
@@ -23,10 +23,12 @@ import { compaction, type CompactHooks, type WithContext, type WithHooks } from 
 import type { KitDelivery } from './mcp_servers.ts';
 import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
+import type { WithWindow } from './tools.ts';
 import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
+import { warming, type WithDraft } from './sessions/warm.ts';
 import type { WaitsPlus } from './waits.ts';
 import { type MemoryParts, type WithWorkWaits, workerMemory } from './worker_memory.ts';
 import { type BackgroundWork, backgroundWork } from './waits/background.ts';
@@ -396,7 +398,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
       ...(research === undefined ? {} : { research }),
-      browse: !local && fullTools,
+      browse: !local && fullTools && !(s.tools as WithWindow).windowless,
       conversations: !local && project,
       leads: !local && project && record.startedBy === undefined && record.goalFix === undefined,
       verify: fullTools,
@@ -440,7 +442,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const { permissions, userHooks } = level;
     // The folder is checked at every turn: a link in its path may lead elsewhere since the last one.
     const folder = await s.conversations.folder(conversation).catch((e: unknown) => {
-      retire(conversation, true);
+      // One given up meanwhile may have left its place to another start.
+      if (stands()) retire(conversation, true);
       throw e;
     });
     await known(vendor);
@@ -549,8 +552,11 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   });
 
   const waiting = notPorted<Sessions>('sessions');
-  const asides = asker(s, known, memory.owns);
-  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits = {
+  const asides = asker(s, known, memory.owns, IDLE);
+  const warmth = warming(s, { idle: IDLE, rest, askReady: asides.ready, prepare: (id, pick, stands) => port.start(id, pick, 'prepare', stands) });
+  const port: Sessions & WithContext & WithFirst & WithCommands & WithWorkWaits & WithDraft = {
+    takeDraft: warmth.takeDraft,
+    dropDraft: warmth.dropDraft,
     live: (conversation) => open.get(conversation),
     first(conversation, text, images) {
       const held = open.get(conversation);
@@ -564,13 +570,26 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
         delete held.giveBack;
       };
       delete held.unsent;
+      // A command of the CLI's own goes alone: what this session was not told waits for the next message.
+      if (isCliCommand(held.vendor, text)) return { ahead: '', body: text, images };
       held.untold = false;
       held.prepared = false;
       delete held.files;
       const ahead = firstOf(held.kit, text);
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };
     },
-    start: (conversation, pick, mode, stands = () => true) => starts.run(conversation, async () => (stands() ? begin(conversation, pick, mode, stands) : null)),
+    start(conversation, pick, mode, stands = () => true) {
+      const wanted = (): boolean => !closing && stands();
+      return starts.run(conversation, async () => {
+        if (!wanted()) return null;
+        // A start given up while it waits for something that never answers holds back nobody: it opens nothing any more.
+        const gone = Promise.withResolvers<null>();
+        const off = s.news.on('work', (e) => {
+          if (e.conversation === conversation && !wanted()) gone.resolve(null);
+        });
+        return Promise.race([begin(conversation, pick, mode, wanted), gone.promise]).finally(off);
+      });
+    },
     died(conversation, sid, why) {
       const held = open.get(conversation);
       if (held?.sid === sid) held.sink({ type: 'error', message: why, fatal: true });
@@ -607,22 +626,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     ...background.handlers,
     compact_now: ({ id }) => context.now(id),
     context_parts: ({ id }) => context.parts(id),
-    /** The person started to type: the CLI starts now, so the first words come sooner. It never fails the typing. */
-    async warm({ req }) {
-      const { area, projectId, choice, conversationId } = req;
-      if (choice.vendor === 'auto' || area === 'project' || projectId) return;
-      const id = conversationId ?? undefined;
-      if (id === undefined || s.turns.busy(id)) return;
-      const record = await s.conversations.open(id).catch(() => undefined);
-      if (!record) return;
-      try {
-        const pick = s.routing.fallback(choice, record.area, record.projectId);
-        // Gigabytes of memory wait for a message, not for a choice in the list.
-        if (pick.vendor !== 'local') await port.start(id, pick, 'prepare');
-      } catch (e) {
-        s.log(`a session could not be prepared: ${e instanceof Fail ? e.key : 'unknown'}`);
-      }
-    },
+    warm: ({ req }) => warmth.warm(req),
   };
   return {
     port,
@@ -633,6 +637,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     },
     async stop() {
       closing = true;
+      warmth.close();
       memory.close();
       context.stop();
       asides.close();
