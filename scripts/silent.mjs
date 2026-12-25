@@ -1,6 +1,6 @@
 // TEMPORARY, only on a check branch: one part of the repeated update at a time, again and again, until this machine goes silent.
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync, rmSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, openSync, readFileSync, rmSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 const { APPDATA, LOCALAPPDATA, RUNNER_TEMP, PART } = process.env;
 const did = (text) => appendFileSync(path.join(RUNNER_TEMP, 'tries.log'), `${new Date().toISOString()} did: ${text}\n`);
@@ -14,7 +14,9 @@ const clear = () => { for (const [folder, mine] of [[APPDATA, /^Faber/], [LOCALA
 const open = () => spawn(exe, ['--autostart'], { detached: true, stdio: 'ignore' }).unref();
 const holds = path.join(RUNNER_TEMP, 'holders.log');
 const powershell = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.resolve('scripts/holders.ps1'), '-File', exe];
-if (PART !== 'restart') { spawn('powershell.exe', [...powershell, '-Out', holds], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); await wait(4000); }
+if (PART !== 'restart') { spawn('powershell.exe', [...powershell, '-Out', holds], { stdio: ['ignore', openSync(path.join(RUNNER_TEMP, 'watcher.txt'), 'a'), openSync(path.join(RUNNER_TEMP, 'watcher.txt'), 'a')], windowsHide: true }).unref();
+  for (let i = 0; !existsSync(holds) && i < 600; i += 1) await wait(100);
+  did(`the watcher: ${existsSync(holds) ? 'works' : readFileSync(path.join(RUNNER_TEMP, 'watcher.txt'), 'utf8')}`); }
 /** Until nobody has had Faber's program open for a while. */
 const free = async () => {
   for (let since = null, i = 0; i < 1200; i += 1) {

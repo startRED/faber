@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [holder-1, watch-1, wait-1, watch-2, wait-2, watch-3, wait-3, wait-4]
+        machine: [holder-1, watch-1, wait-1, watch-2, wait-2, watch-3, wait-3]
     runs-on: windows-latest
     timeout-minutes: 16
     env:
