@@ -3,17 +3,18 @@ import assert from 'node:assert/strict';
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { openMemoryDirectory } from '../../../../src/native/index.ts';
-import { apply, edit, hasNotesIndex, listFaber, removes, revision, writeFaberFile } from '../../../../src/store/project_memory.ts';
+import { type HeldFile, openMemoryDirectory } from '../../../../src/native/index.ts';
+import { appendApproved, apply, edit, hasNotesIndex, keptForCard, listFaber, readAdoptedSource, removes, revision, writeFaberFile } from '../../../../src/store/project_memory.ts';
 import { editWith } from '../../../../src/store/project_memory/edit.ts';
 import { noteTarget } from '../../../../src/store/project_memory/entries.ts';
-import { normal } from '../../../../src/store/project_memory/folder.ts';
+import { Project, checkOpened, normal, readUpTo } from '../../../../src/store/project_memory/folder.ts';
 import { scan } from '../../../../src/store/project_memory/scan.ts';
-import { replaceNote } from '../../../../src/store/project_memory/write.ts';
+import { createNote, replaceNote } from '../../../../src/store/project_memory/write.ts';
 import { temporaryFolder } from '../../temp.ts';
 import { DECISIONS, change, fails, keep, link, listed, project, put, text } from './support.ts';
 
 const [REFUSED, CHANGED] = [fails('error.memory.refused'), fails('error.memory.changed')];
+const windows = { skip: process.platform !== 'win32' };
 const BROKEN = Uint8Array.of(0xff, 0x00);
 const all = (root: string, places: string[] = []) => scan(root, places, false);
 const notes = (root: string) => scan(root, [], true);
@@ -268,4 +269,77 @@ test("a file of Faber's is written once, and again only when it differs", async 
   mkdirSync(join(root, '.faber/taste.md'));
   await assert.rejects(writeFaberFile(root, 'taste.md', Buffer.from('x')), REFUSED);
   assert.equal(existsSync(join(root, '.faber/taste.md')), true);
+});
+
+test('a note another program has open for a moment is saved and listed all the same', windows, async () => {
+  const root = project({ [DECISIONS]: '- One [by AI]\n' });
+  const file = await listed(root);
+  using faber = await openMemoryDirectory(join(realpathSync(root), '.faber'));
+  const reader = await faber.file('decisions.md', false);
+  setTimeout(() => reader.close(), 80);
+  await edit(root, change(file, 0, { text: '- Two [by AI]' }));
+  assert.equal(text(root, DECISIONS), '- Two [by AI]\n');
+  // Made and still being written: nobody else may open it.
+  const writer = await faber.file('taste.md', true);
+  setTimeout(() => writer.close(), 80);
+  assert.deepEqual(paths(await all(root)), [DECISIONS, '.faber/taste.md']);
+});
+
+test('a line end that is a lone CR stays between two entries', async () => {
+  const root = project({ [DECISIONS]: '- One\r- Two\r' });
+  await edit(root, change(await listed(root), 0, { text: '- Other' }));
+  assert.equal(text(root, DECISIONS), '- Other\r- Two\r');
+});
+
+test('a private place inside the project is not listed, opened for an edit, read for the card or adopted', async (t) => {
+  const root = project({ [DECISIONS]: '- One [by AI]\n', 'docs/a.md': 'words', 'sub/CLAUDE.md': BROKEN, 'CLAUDE.md': 'Mine.\n' });
+  assert.deepEqual(paths(await all(root, [normal(join(root, 'sub/CLAUDE.md'))])), [DECISIONS, 'CLAUDE.md']);
+  const file = await listed(project({ [DECISIONS]: '- One [by AI]\n' }));
+  const before = process.env.CODEX_HOME;
+  t.after(() => (before === undefined ? delete process.env.CODEX_HOME : (process.env.CODEX_HOME = before)));
+  process.env.CODEX_HOME = join(root, '.faber');
+  await assert.rejects(removes(root, change(file, 0, {})), REFUSED);
+  await assert.rejects(keptForCard(root, ['any']), REFUSED);
+  process.env.CODEX_HOME = join(root, 'docs');
+  await assert.rejects(readAdoptedSource(root, 'docs/a.md'), REFUSED);
+});
+
+test('an open file counts only where it really is inside the project and private to nobody', async () => {
+  const root = project({ 'a.md': '' });
+  using held = await Project.open(root, [normal(join(root, 'closed'))]);
+  checkOpened(held, join(held.root, 'a.md'));
+  for (const place of [null, `${held.root}x`, join(held.root, '..', 'a.md'), join(held.root, '.git', 'a.md'), join(held.root, '.env'), join(held.root, 'closed', 'a.md')])
+    assert.throws(() => checkOpened(held, place), REFUSED, String(place));
+});
+
+test('the walk skips what tools build, folders too deep, and stops at four megabytes of text', async (t) => {
+  t.mock.method(performance, 'now', () => 0);
+  const deep = (n: number): string => `${'a/'.repeat(n)}CLAUDE.md`;
+  const root = project({ 'node_modules/x/CLAUDE.md': '- a\n', 'target/CLAUDE.md': '- a\n', [deep(64)]: '- a\n', [deep(65)]: '- a\n' });
+  assert.deepEqual(paths(await all(root)), [deep(64)]);
+  const size = 250 * 1024;
+  const long = project(Object.fromEntries(Array.from({ length: 18 }, (_, i) => [`.faber/notes/${i}.md`, 'x'.repeat(size)])));
+  const found = await notes(long);
+  const texts = found.files.flatMap((file) => file.entries).reduce((sum, entry) => sum + entry.text.length, 0);
+  assert.deepEqual([texts, found.incomplete], [size * 16, true]);
+});
+
+test('a file that grows while it is read is read to its limit and one byte more', async () => {
+  const bytes = Buffer.from('0123456789');
+  const grown = { metadata: async () => ({ size: 2 }), read: async (at: number, count: number) => bytes.subarray(at, at + count) } as unknown as HeldFile;
+  assert.equal((await readUpTo(grown, 5)).length, 6);
+});
+
+test('lines approved at the same moment are all kept', async () => {
+  const root = project();
+  await Promise.all(Array.from({ length: 12 }, (_, i) => appendApproved(root, 'lessons', `Line ${i}.`, false)));
+  assert.equal((await listed(root, '.faber/lessons.md')).entries.length, 12);
+});
+
+test('a new file has its name only once its words are on the disk', async () => {
+  const root = project({ 'taken.md': 'theirs' });
+  using dir = await openMemoryDirectory(realpathSync(root));
+  await createNote(dir, 'new.md', Buffer.from('words'), (stage) => assert.ok(!existsSync(join(root, 'new.md')), stage));
+  await assert.rejects(createNote(dir, 'taken.md', Buffer.from('ours')), CHANGED);
+  assert.deepEqual([text(root, 'new.md'), text(root, 'taken.md'), readdirSync(root).toSorted()], ['words', 'theirs', ['new.md', 'taken.md']]);
 });
