@@ -577,6 +577,8 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     (s.sessions as Partial<WithCommands>).commands?.turnOver?.(conversation, turn.sid);
     const reply = replyOf(turn);
     if (!reply) return void open.delete(conversation);
+    // A reply a fatal error cut still has the words that were held back for a closing block.
+    flush(turn, false);
     const ok = reply.status === 'done';
     soft('helpers', () => (ok ? s.helpers.settle(conversation) : s.helpers.stop(conversation)), undefined);
     soft('approvals.turnOver', () => s.approvals.turnOver(conversation), undefined);

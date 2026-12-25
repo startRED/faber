@@ -11,17 +11,18 @@ import type { Message } from '../../../src/shared/model.ts';
 const judged = () => {
   const spent: { costUsd?: number }[] = [];
   const conversation: number[] = [];
-  let [closed, covered] = [0, true];
+  let [closed, covered, unbounded] = [0, true, 0];
+  let timeUp = (): void => {};
   let sink: (event: EngineEvent) => void = () => {};
   const services = {
-    news: { on: () => {} }, clock: { now: () => 0, after: () => () => {} }, log: () => {}, dataDir: 'F:/x', launcher: { cli: () => ({}) },
+    news: { on: () => {} }, clock: { now: () => 0, after: (ms: number, then: () => void) => ((ms === 1000 && (timeUp = then)), () => {}) }, log: () => {}, dataDir: 'F:/x', launcher: { cli: () => ({}) },
     drivers: { claude: { open: (start: { sink: typeof sink }) => ((sink = start.sink), sessionFrom((c) => void (c.kind === 'close' && (closed += 1)))) } },
-    routing: { whyNot: () => (covered ? null : 'billing'), signals: () => void (covered = false), quota: () => {}, spent: (row: { costUsd?: number }) => void spent.push(row) },
+    routing: { whyNot: () => (covered ? null : 'billing'), signals: () => void (covered = false), quota: () => {}, paying: () => ((unbounded += 1), () => void (unbounded -= 1)), spent: (row: { costUsd?: number }) => void spent.push(row) },
     conversations: { get: () => ({}) }, plans: { spend: (_: string, usd: number) => void conversation.push(usd) },
   } as unknown as Services;
-  const port = asker(services, async () => {}, () => () => {}, 1000);
+  const port = asker(services, async () => {}, () => () => {}, 5000);
   const question: SideQuestion = { vendor: 'claude', model: 'claude-sonnet-5-6', effort: 'medium', instructions: '', text: 'Compare.', part: 'creativeJudge', withinMs: 1000, conversation: 'x' };
-  return { answer: port.ask(question), say: (event: object) => sink(event as EngineEvent), spent, conversation, closed: () => closed };
+  return { answer: port.ask(question), say: (event: object) => sink(event as EngineEvent), spent, conversation, closed: () => closed, unbounded: () => unbounded, timeUp: () => timeUp() };
 };
 const done = { type: 'done', ok: true, reason: 'done', costTotalUsd: 0.25, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, incomplete: false };
 
@@ -46,6 +47,15 @@ test('news that the account is no longer covered closes the question and gives n
   at.say({ type: 'signals', signals: { billing: 'usageBilled' } });
   assert.equal(await at.answer, null);
   assert.equal(at.closed(), 1);
+});
+
+test('a judge that takes too long is closed, gives no answer and holds no count of a cost still unknown', async () => {
+  const at = judged();
+  await new Promise((next) => setImmediate(next));
+  assert.equal(at.unbounded(), 1);
+  at.timeUp();
+  assert.equal(await at.answer, null);
+  assert.deepEqual([at.closed(), at.unbounded()], [1, 0]);
 });
 
 test('Auto asks again for what the live process was asked for, also when that was the default', () => {
