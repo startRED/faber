@@ -265,7 +265,8 @@ test('the point of a line handed to a turn under way may know how full the AI is
   assert.equal(found(record(none), record(full)), 0);
   assert.notEqual(found(record(full), record(none)), 0, 'never the other way round');
   assert.notEqual(found(record(full), record('{"used":3121,"window":1000000}')), 0, 'another gauge');
-  assert.notEqual(found(record(none), record(full, false)), 0, 'the point of a turn of its own');
+  assert.equal(found(record(none), record(full, false)), 0, 'a message right after a Stop, whose author is known here');
+  assert.notEqual(found(record(none, false), record(full, false)), 0, 'the point of a turn of its own');
   assert.notEqual(found(record(none), record(full, true, '{}')), 0, 'the rest of the point is compared');
 });
 

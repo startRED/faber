@@ -213,14 +213,15 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   const stands = (turn: Pick<TurnRef, 'conversation' | 'reply'>): boolean => (open.get(turn.conversation) ?? ending.get(turn.conversation))?.reply === turn.reply;
   const replyOf = (turn: Turn): Readonly<Message> | undefined => s.conversations.get(turn.conversation)?.messages.findLast((m) => m.id === turn.reply);
   const change = (turn: Turn, make: (m: Message) => void): boolean => s.conversations.message(turn.conversation, turn.reply, make);
-  /** A stop ends the reply it finds. What an earlier one had finished stays, unless the conversation or Faber goes: `all`. */
-  const cancelCloses = (turn: Turn | undefined, all = false): void => {
+  /** Every closing save under way, by conversation: one may outlive its turn, and ends with the conversation or with Faber. */
+  const closings = new Map<string, Set<() => void>>();
+  const cancelClosings = (conversation: string): void => {
+    for (const cancel of [...(closings.get(conversation) ?? [])]) cancel();
+  };
+  /** A stop ends the reply it finds. What an earlier one had finished stays. */
+  const cancelCloses = (turn: Turn | undefined): void => {
     if (!turn?.closes) return;
-    for (const [reply, cancel] of [...turn.closes]) {
-      if (!all && reply !== turn.reply) continue;
-      turn.closes.delete(reply);
-      cancel();
-    }
+    turn.closes.get(turn.reply)?.();
     delete turn.closing;
   };
   const show = (turn: Turn, now = false): void => screen.show(turn.conversation, turn.reply, now);
@@ -814,14 +815,20 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const controller = new AbortController();
     const saved = soft('plans.closed', () => s.plans.closed(refOf(turn), block, controller.signal), undefined);
     const closes = (turn.closes ??= new Map<string, () => void>());
+    const over = (): void => {
+      closes.delete(reply);
+      const all = closings.get(conversation);
+      if (all?.delete(abort) && all.size === 0) closings.delete(conversation);
+    };
     const abort = (): void => {
+      over();
       cancel();
       controller.abort();
       if (reply !== turn.reply && s.conversations.get(conversation)) screen.show(conversation, reply, true);
     };
     const close = (ok: boolean): void => {
       if (controller.signal.aborted) return;
-      closes.delete(reply);
+      over();
       cancel();
       if (!ok) controller.abort();
       const c = s.conversations.get(conversation);
@@ -837,6 +844,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     const cancel = s.clock.after(30_000, () => close(false));
     if (!saved) return close(true);
     closes.set(reply, abort);
+    closings.set(conversation, (closings.get(conversation) ?? new Set()).add(abort));
     void saved.then(() => close(true), () => close(false));
   };
   /** It had moved here from another AI, and its reply is ended as it was there. */
@@ -1910,7 +1918,7 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
   s.news.on('projects', screen.refresh);
   s.news.on('sessionEnded', ({ conversation, sid }) => cutOver(conversation, sid));
   s.news.on('gone', ({ conversation, removed }) => {
-    cancelCloses(open.get(conversation), true);
+    cancelClosings(conversation);
     cuts.get(conversation)?.end();
     cuts.delete(conversation);
     open.delete(conversation);
@@ -2054,8 +2062,9 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     tools: viewTools(s),
     async stop() {
       closing = true;
+      for (const conversation of [...closings.keys()]) cancelClosings(conversation);
       for (const turn of open.values()) {
-        cancelCloses(turn, true);
+        delete turn.closing;
         turn.steering.length = 0;
         // The words that waited to be known as none of a closing block are the reply's.
         soft('the words held back', () => flush(turn, false), undefined);

@@ -144,6 +144,8 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       if (pieces) throw gone();
       return;
     }
+    // A conversation being deleted is not written any more: whoever asked must not go on as if it were.
+    if (dropping.has(id)) throw gone();
     if (pieces) return inOrder(id, async () => {
       if (memory.get(id) !== entry || dropping.has(id)) throw gone();
       const previous = entry.record.pieceValues;
@@ -172,7 +174,6 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       saveFailed(id, e);
       throw new Fail(saveKey(e));
     }
-    // A conversation being deleted is not written any more: whoever asked must not go on as if it were.
     if (dropping.has(id)) throw gone();
   };
 
