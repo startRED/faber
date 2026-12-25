@@ -279,3 +279,13 @@ test('git installed meanwhile is found when the person comes back, and only then
   await focus(d);
   assert.equal(lists() - before, 1, 'nothing changed: the list is not drawn again');
 });
+
+test('only gaining the focus tells the others that the window came to the front', async () => {
+  const d = await routingDesk();
+  let told = 0;
+  d.s.news.on('focused', () => void (told += 1));
+  await focus(d, true, false);
+  assert.equal(told, 0);
+  await focus(d);
+  assert.equal(told, 1);
+});
