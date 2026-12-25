@@ -48,6 +48,11 @@ export class PathCheck {
     own.set(path, answer);
     return answer;
   }
+  /** The same of the name as written, wherever it leads. */
+  named(root: string, path: string): boolean {
+    const joined = join(root, path);
+    return safe(path) && !secret(joined, true) && !credential(written(joined), this.#moved);
+  }
   #check(root: string, path: string): boolean {
     const joined = join(root, path);
     if (!safe(path) || secret(joined, true)) return false;

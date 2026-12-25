@@ -393,3 +393,24 @@ test('a link into a folder that nobody may read takes no point away at the next 
   assert.deepEqual((await s.restore('m1', 'files', 4)).restored, ['file']);
   assert.equal(s.read('file'), 'before');
 });
+
+test('a saved folder that was moved into a protected one, with a link in its place, takes no point or restore away', async () => {
+  const s = await Desk.start();
+  s.write('skills/one', 'before');
+  s.write('file', 'before');
+  s.git.names = ['file', 'skills/one'];
+  await s.capture('m1', 1);
+  for (const name of s.git.names) s.write(name, 'after');
+  await s.seal(2);
+  const { id } = await s.restore('m1', 'files', 3);
+  await s.history.acknowledge(id);
+  const outside = newFolder('outside');
+  mkdirSync(join(outside, '.ssh'));
+  renameSync(s.path('skills'), join(outside, '.ssh', 'skills'));
+  symlinkSync(join(outside, '.ssh', 'skills'), s.path('skills'), 'junction');
+  await s.reopen(4);
+  assert.deepEqual([s.history.points.size, s.history.journals.size, s.history.brokenRoots()], [1, 1, []]);
+  // The file behind the link is still never touched.
+  const redone = await s.redo(id, 5, ['skills/one']);
+  assert.deepEqual([redone.restored, redone.failed, s.read('file'), readFileSync(join(outside, '.ssh', 'skills', 'one'), 'utf8')], [['file'], ['skills/one'], 'after', 'before']);
+});

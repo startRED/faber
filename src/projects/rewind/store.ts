@@ -169,9 +169,10 @@ export class Store {
     let damaged = false;
     const checked = (record: Point | Journal, { folder, id }: Listed, own: string, paths: Iterable<string>): void => {
       if (own !== id || record.folder !== folder || !uuidName(record.conversation)) throw outside();
-      // What a name leads to depends on the computer as it is now: tomorrow it may be allowed again.
+      // By its name alone: what it leads to now may be a link into a folder nobody may read. Nothing opens or writes a file
+      // before asking that too. Where credentials are can change, and tomorrow the name may be allowed again.
       damaged = false;
-      for (const path of paths) if (!check.allowed(record.root, path)) throw outside();
+      for (const path of paths) if (!check.named(record.root, path)) throw outside();
     };
     for (const one of listed) {
       damaged = false;
