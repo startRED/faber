@@ -23,6 +23,15 @@ export default defineConfig({
       }
     },
   }, {
+    // Each check file says its own name first, so `scripts/ui-suite.mjs --files` can run some of them.
+    name: 'check-files',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      const name = /\/tests\/ui\/([\w-]+)\.check\.ts$/.exec(id.replaceAll('\\', '/'))?.[1];
+      return name === undefined ? undefined : { code: `import { fromFile } from './check.ts';fromFile('${name}');${code}`, map: null };
+    },
+  }, {
     name: 'visual-runtime',
     transformIndexHtml: {
       order: 'post',

@@ -4,8 +4,10 @@ export function shardOf<T>(list: readonly T[], part: number, of: number): T[] {
   return list.slice(Math.floor((list.length * (part - 1)) / of), Math.floor((list.length * part) / of));
 }
 
-/** The words of a filter and, when it ends with `@shard 1/4`, the part asked for. */
-export function readFilter(filter: string | undefined): { words: string | undefined; part: [number, number] | undefined } {
-  const [, words, part, of] = /^(.*?)@shard (\d+)\/(\d+)$/s.exec(filter ?? '') ?? [];
-  return words === undefined ? { words: filter, part: undefined } : { words: words || undefined, part: [Number(part), Number(of)] };
+/** The words of a filter and, at its end, the check files asked for (`@files pin,commit`) and the part (`@shard 1/4`). */
+export function readFilter(filter: string | undefined): { words: string | undefined; files: string[] | undefined; part: [number, number] | undefined } {
+  const [, sharded, part, of] = /^(.*?)@shard (\d+)\/(\d+)$/s.exec(filter ?? '') ?? [];
+  const rest = sharded ?? filter ?? '';
+  const [, narrowed, files] = /^(.*?)@files ([\w,.-]+)$/s.exec(rest) ?? [];
+  return { words: (narrowed ?? rest) || undefined, files: files?.split(','), part: of === undefined ? undefined : [Number(part), Number(of)] };
 }

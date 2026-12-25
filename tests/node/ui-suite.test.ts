@@ -12,9 +12,9 @@ test('every check is in exactly one part, in its order', () => {
 });
 
 test('a part travels in the filter beside the words, and a filter without one is left alone', () => {
-  assert.deepEqual(readFilter(pageFilter(undefined, 2, 4)), { words: undefined, part: [2, 4] });
-  assert.deepEqual(readFilter(pageFilter('mcp apps', 1, 2)), { words: 'mcp apps', part: [1, 2] });
-  assert.deepEqual(readFilter(pageFilter('mcp apps', 1, 1)), { words: 'mcp apps', part: undefined });
+  assert.deepEqual(readFilter(pageFilter(undefined, 2, 4)), { words: undefined, files: undefined, part: [2, 4] });
+  assert.deepEqual(readFilter(pageFilter('mcp apps', 1, 2)), { words: 'mcp apps', files: undefined, part: [1, 2] });
+  assert.deepEqual(readFilter(pageFilter('mcp apps', 1, 1)), { words: 'mcp apps', files: undefined, part: undefined });
 });
 
 test('one failed check, no check at all and a check outside the filter each fail the run', () => {
@@ -44,4 +44,9 @@ test('a CI job asks for one part of many', () => {
   const run = options(['--shard', '3/4', '--jobs', '1']);
   assert.deepEqual([run.shards, run.parts, run.jobs], [4, [3], 1]);
   assert.throws(() => options(['--shard', '5/4']));
+});
+
+test('a run asked for some check files says them beside the words and the part', () => {
+  assert.deepEqual(readFilter(pageFilter(undefined, 1, 2, 'pin,commit')), { words: undefined, files: ['pin', 'commit'], part: [1, 2] });
+  assert.deepEqual(readFilter(pageFilter('mcp apps', 1, 1, 'pin')), { words: 'mcp apps', files: ['pin'], part: undefined });
 });

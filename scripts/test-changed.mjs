@@ -3,14 +3,16 @@
 //   npm test                      only what changed since `origin/dev`, uncommitted files included
 //   npm test -- --base <ref>      only what changed since <ref>
 //   npm test -- --list            says what would run and runs nothing
-//   npm test -- --no-budget       every test the change asks for, however long they take
+//   npm test -- --no-budget       every test the change asks for, however long they take, and the whole screen suite
 //   npm run test:all              every Node test, every script test and the screen checks
 //
 // A test is picked when it imports a changed file, directly or through other files. A changed file that tests may read
 // by path (data beside the code, fixtures, manifests) picks every test, since no import says who reads it.
 //
-// A file at the center of the code picks most of the suite, more than a proof can wait for. Then the Node tests nearest to
-// the change run first, the fastest first, for about 50 s, and the run says which files it left out: never as "passed".
+// A proof answers in about a minute, whatever was changed. The tests nearest to the change in imports run first, the
+// slowest of those first, beside the screen checks near it; what does not fit is named with the command that runs it,
+// and the run is called partial: never "passed". The durability tests and the ones that read sources by path are never
+// left out. CI runs everything on every landed commit, so a test left out here is run later, not lost.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -21,13 +23,23 @@ import { parseArgs } from 'node:util';
 
 const NODE_TESTS = 'tests/node/**/*.test.ts';
 const SCRIPT_TESTS = 'scripts/**/*.test.mjs';
+const CHECK_FILES = 'tests/ui/*.check.ts';
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\(\s*|\bnew URL\(\s*)(['"])(\.{1,2}\/[^'"\n]+)\1/g;
 /** The words a run that left tests out says, which `ship.mjs` and `proof.mjs` look for. */
 export const PARTIAL = 'NOT ALL TESTS RAN';
-/** How long the Node tests of a central file may take. */
-const BUDGET_S = 50;
+/** A test file is not started once it would end after this many seconds, and one still running at `CUT_S` is ended. */
+const BUDGET_S = 40;
+const CUT_S = 48;
 /** What a file nobody measured yet is taken to need. */
 const UNKNOWN_S = 3;
+/** Seconds of checks a window may take, what one check is taken to need, and the windows ui-suite opens. */
+const SCREEN_S = 30;
+const CHECK_S = 0.3;
+const WINDOWS = 2;
+/** The checks of what every language must keep, asked by any change to the words. */
+export const LOCALE_RULES = ['tests/ui/i18n.check.ts', 'tests/ui/mojibake.check.ts'];
+/** A check that reaches the change only through the whole app, or not by imports at all. */
+const FAR = 99;
 /** The tests about what survives a cut or a failing disk: they keep the real flush to disk. */
 export const DURABILITY = new Set([
   'tests/node/lib.test.ts', 'tests/node/store/conversations.test.ts', 'tests/node/store/workspace.test.ts',
@@ -115,32 +127,95 @@ export function select(changed, graph) {
   return { node: [...node].sort(), scripts: [...scripts].sort(), screen, distance };
 }
 
-/** The nearest to the change first, and among those the fastest. */
-export function ordered(files, distance, times) {
-  const rank = (file) => [distance.get(file) ?? Number.MAX_SAFE_INTEGER, times[file] ?? UNKNOWN_S];
-  return [...files].sort((a, b) => rank(a)[0] - rank(b)[0] || rank(a)[1] - rank(b)[1] || a.localeCompare(b));
+/** The ones that are never left out first, then the nearest to the change; the slowest first among equals. */
+export function ordered(files, distance, times, must = new Set()) {
+  const rank = (file) => [must.has(file) ? 0 : 1, must.has(file) ? 0 : distance.get(file) ?? Number.MAX_SAFE_INTEGER, -(times[file] ?? UNKNOWN_S)];
+  return [...files].sort((a, b) => rank(a)[0] - rank(b)[0] || rank(a)[1] - rank(b)[1] || rank(a)[2] - rank(b)[2] || a.localeCompare(b));
+}
+
+/**
+ * The check files a change asks for: the ones it may never skip and, for the rest, how many imports away from it each is.
+ * `graph` maps each check file to what it imports; `sources` the screen's files to their text; `keys` are the words whose
+ * text changed.
+ */
+export function screenChecks(changed, graph, sources = new Map(), keys = []) {
+  const must = new Set();
+  const distance = new Map();
+  const near = (file, far) => distance.set(file, Math.min(far, distance.get(file) ?? Infinity));
+  const sample = () => [...graph.keys()].forEach((check) => near(check, FAR));
+  const reached = (file) => {
+    let any = false;
+    for (const [check, files] of graph) {
+      if (!files.has(file)) continue;
+      any = true;
+      near(check, files.get(file));
+    }
+    return any;
+  };
+  for (const file of changed) {
+    if (graph.has(file)) must.add(file);
+    else if (file.startsWith('ui/locales/')) {
+      LOCALE_RULES.filter((check) => graph.has(check)).forEach((check) => must.add(check));
+      // Who says one of these words: the checks that name it, and the ones that draw a file that does.
+      const says = (text) => keys.some((key) => text.includes(`'${key}'`) || text.includes(`"${key}"`) || text.includes(`\`${key}\``));
+      let any = false;
+      for (const [path, text] of sources) {
+        if (path.startsWith('ui/locales/') || !says(text)) continue;
+        if (graph.has(path)) {
+          near(path, 0);
+          any = true;
+        } else any = reached(path) || any;
+      }
+      if (!any) sample();
+    } else if (/^(ui|tests\/ui)\//.test(file) || /^(package(-lock)?\.json|vite\.config\.ts|tsconfig\.json)$/.test(file)) {
+      if (!reached(file)) sample();
+    }
+  }
+  for (const check of must) distance.delete(check);
+  return { must: [...must], distance };
+}
+
+/** The check files that fit in the windows' time: every `must`, then the nearest, the biggest first; the rest is left. */
+export function planScreen({ must, distance }, cost, budget = SCREEN_S * WINDOWS) {
+  const files = [...must];
+  let spent = files.reduce((sum, file) => sum + cost(file), 0);
+  const left = [];
+  for (const file of [...distance.keys()].sort((a, b) => distance.get(a) - distance.get(b) || cost(b) - cost(a) || a.localeCompare(b))) {
+    if (files.length && spent + cost(file) > budget) left.push(file);
+    else {
+      files.push(file);
+      spent += cost(file);
+    }
+  }
+  return { files: files.sort(), left: left.sort() };
 }
 
 /** How many test files run at once: as many as the free memory holds, at most one per processor but one, at least two. */
 export const atOnce = (free, processors) => Math.max(2, Math.min(processors - 1, Math.floor(free / (300 * 2 ** 20))));
 
 /**
- * Runs `files` in order, `width` at a time. With a `budget` in seconds, a file that would end after it is not started.
- * `run` answers whether a file passed; `clock` answers seconds.
+ * Runs `files` in order, `width` at a time. With a `budget` in seconds, a file that would end after it is not started, and
+ * one still running at `cut` is ended and counts as left out; a file of `must` is neither. `run` answers whether a file
+ * passed, or 'cut' after the `limit` seconds it was given; `clock` answers seconds.
  */
-export async function pool(files, { width, budget = Infinity, times = {}, run, clock = () => Date.now() / 1000 }) {
+export async function pool(files, { width, budget = Infinity, cut = budget, must = new Set(), times = {}, run, clock = () => Date.now() / 1000 }) {
   const began = clock();
   const queue = [...files];
   const done = { ran: [], failed: [], left: [] };
   const worker = async () => {
     for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
       const start = clock();
-      if (start - began + (budget === Infinity ? 0 : times[file] ?? UNKNOWN_S) > budget) {
+      const free = budget === Infinity || must.has(file);
+      if (!free && start - began + (times[file] ?? UNKNOWN_S) > budget) {
         done.left.push(file);
         continue;
       }
-      const passed = await run(file);
+      const passed = await run(file, free ? undefined : Math.max(1, cut - (start - began)));
       times[file] = Math.round((clock() - start) * 10) / 10;
+      if (passed === 'cut') {
+        done.left.push(file);
+        continue;
+      }
       done.ran.push(file);
       if (!passed) done.failed.push(file);
     }
@@ -151,9 +226,10 @@ export async function pool(files, { width, budget = Infinity, times = {}, run, c
 }
 
 /** What a run says about what it left out; nothing when it ran all. */
-export function leftOut(left, total) {
-  if (!left.length) return '';
-  return `${PARTIAL}: ${left.length} of ${total} Node test files were left out by the ${BUDGET_S} s budget. The hosted suite runs them; \`npm test -- --no-budget\` runs them here.\n${left.map((file) => `  ${file}`).join('\n')}`;
+export function leftOut(left, total, checks = [], allChecks = 0) {
+  if (!left.length && !checks.length) return '';
+  const part = (files, of, what) => (files.length ? `${files.length} of ${of} ${what} were left out:\n${files.map((file) => `  ${file}`).join('\n')}\n` : '');
+  return `${PARTIAL}: this run is partial, to answer in about a minute.\n${part(left, total, 'test files')}${part(checks, allChecks, 'screen check files')}CI runs them on every landed commit. Here: \`npm run test:all\`, or \`npm test -- --no-budget\` for what this change asks for.`;
 }
 
 const root = resolve(import.meta.dirname, '..');
@@ -165,6 +241,14 @@ function changedSince(base) {
   // Without renames both the old and the new path are listed, so a test of the old place runs too.
   const tracked = names(git('diff', '--name-only', '--no-renames', '-z', ancestor));
   return [...new Set([...tracked, ...names(git('ls-files', '--others', '--exclude-standard', '-z'))])];
+}
+
+/** The names of the words whose lines changed in the languages' files. */
+function changedKeys(base, files) {
+  const locales = files.filter((file) => file.startsWith('ui/locales/'));
+  if (!locales.length) return [];
+  const diff = git('diff', '-U0', git('merge-base', base, 'HEAD').trim(), '--', ...locales);
+  return [...new Set([...diff.matchAll(/^[+-]\s*'([\w.-]+)'\s*:/gm)].map((found) => found[1]))];
 }
 
 function readOrNull(path) {
@@ -181,73 +265,102 @@ function graphOf() {
     if (!texts.has(file)) texts.set(file, existsSync(join(root, file)) && dirname(file) !== file ? readOrNull(join(root, file)) : null);
     return texts.get(file);
   };
-  const tests = [NODE_TESTS, SCRIPT_TESTS].flatMap((pattern) => globSync(pattern, { cwd: root })).map((file) => file.replaceAll('\\', '/'));
-  return new Map(tests.map((test) => [test, closure(test, read)]));
+  const of = (patterns) => new Map(patterns.flatMap((pattern) => globSync(pattern, { cwd: root })).map((file) => file.replaceAll('\\', '/')).map((file) => [file, closure(file, read)]));
+  return { tests: of([NODE_TESTS, SCRIPT_TESTS]), checks: of([CHECK_FILES]), read };
 }
 
 const cache = (...parts) => join(root, 'node_modules', '.cache', ...parts);
 // Node keeps what it compiled of each file for the next process, the test files' and the ones they start.
 const environment = () => ({ ...process.env, NODE_COMPILE_CACHE: cache('node-compile') });
 
+/** Runs one Node program of this repository beside whatever else runs, and shows what it said when it ends. */
+function start(args, { env = environment(), limit } = {}) {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, args, { cwd: root, env, windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    let cut = false;
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (text) => (output = (output + text).slice(-8000)));
+    const timer = limit === undefined ? undefined : setTimeout(() => {
+      cut = true;
+      // Its own children go with it.
+      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+      else child.kill('SIGKILL');
+    }, limit * 1000);
+    child.on('error', (error) => done({ code: 1, output: error.message, cut }));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      done({ code, output, cut });
+    });
+  });
+}
+
 async function nodeTests(files, distance, budget) {
   const stored = cache('faber-test-times.json');
   const times = JSON.parse(readOrNull(stored) ?? '{}');
   const noFsync = pathToFileURL(join(root, 'scripts', 'test-no-fsync.mjs')).href;
-  const run = (file) => new Promise((done) => {
-    const args = [...(DURABILITY.has(file) ? [] : ['--import', noFsync]), file];
-    const child = spawn(process.execPath, args, { cwd: root, env: environment(), windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
-    let output = '';
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', (text) => (output = (output + text).slice(-8000)));
-    child.on('error', () => done(false));
-    child.on('close', (code) => {
-      if (code !== 0) console.log(`FAILED ${file}\n${output}`);
-      done(code === 0);
-    });
-  });
+  const must = new Set(files.filter((file) => DURABILITY.has(file) || file in READERS));
+  const run = async (file, limit) => {
+    // The durability tests keep the flush to disk, and the scripts' tests are as `npm run test:scripts` runs them.
+    const args = [...(DURABILITY.has(file) || file.startsWith('scripts/') ? [] : ['--import', noFsync]), file];
+    const { code, output, cut } = await start(args, { limit });
+    if (cut) return 'cut';
+    if (code !== 0) console.log(`FAILED ${file}\n${output}`);
+    return code === 0;
+  };
   const began = Date.now();
-  const done = await pool(ordered(files, distance, times), { width: atOnce(freemem(), availableParallelism()), budget, times, run });
+  const done = await pool(ordered(files, distance, times, must), { width: atOnce(freemem(), availableParallelism()), budget, cut: budget + CUT_S - BUDGET_S, must, times, run });
   mkdirSync(cache(), { recursive: true });
   writeFileSync(stored, JSON.stringify(times));
-  console.log(`Node tests: ${done.ran.length} files ran in ${((Date.now() - began) / 1000).toFixed(0)} s, ${done.failed.length} failed.`);
+  console.log(`Tests: ${done.ran.length} files ran in ${((Date.now() - began) / 1000).toFixed(0)} s, ${done.failed.length} failed.`);
   const slowest = [...done.ran].sort((a, b) => times[b] - times[a]).slice(0, 5);
   if (slowest.length) console.log(`Slowest test files: ${slowest.map((file) => `${file} ${times[file]} s`).join(', ')}`);
   return done;
 }
 
-/** Runs one Node program of this repository, says how long it took and whether it passed. */
-function passes(name, args) {
+async function screenTests(files) {
+  if (!files) return true;
   const began = Date.now();
-  const passed = spawnSync(process.execPath, args, { cwd: root, env: environment(), stdio: 'inherit', windowsHide: true, shell: false }).status === 0;
-  console.log(`${name}: ${((Date.now() - began) / 1000).toFixed(0)} s`);
-  return passed;
+  const asked = files.length ? ['--files', files.map((file) => file.slice('tests/ui/'.length, -'.check.ts'.length)).join(',')] : [];
+  const { code, output } = await start(['scripts/ui-suite.mjs', ...asked]);
+  console.log(`${output}\nScreen checks: ${((Date.now() - began) / 1000).toFixed(0)} s`);
+  return code === 0;
 }
 
 async function main(argv) {
   const { values } = parseArgs({ args: argv, options: { all: { type: 'boolean' }, list: { type: 'boolean' }, 'no-scripts': { type: 'boolean' }, 'no-budget': { type: 'boolean' }, base: { type: 'string', default: 'origin/dev' } } });
   const graph = graphOf();
-  const every = [...graph.keys()].filter((test) => test.startsWith('tests/')).sort();
+  const every = [...graph.tests.keys()].filter((test) => test.startsWith('tests/')).sort();
   // The script tests are the list `npm run test:scripts` names, so a file it leaves out is left out here too.
   const listed = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['test:scripts'].split(' ').filter((word) => word.endsWith('.test.mjs'));
-  const chosen = values.all ? { node: every, scripts: listed, screen: true, distance: new Map() } : select(changedSince(values.base), graph);
+  const changed = values.all ? [] : changedSince(values.base);
+  const chosen = values.all ? { node: every, scripts: listed, screen: true, distance: new Map() } : select(changed, graph.tests);
   // A caller that runs `npm run test:scripts` itself leaves them out here.
   chosen.scripts = values['no-scripts'] ? [] : chosen.scripts.filter((test) => listed.includes(test));
-  console.log(`Chosen: ${chosen.node.length} Node test files, ${chosen.scripts.length} script test files, screen checks ${chosen.screen ? 'yes' : 'no'}.`);
+  const whole = values.all || values['no-budget'];
+  // Null: no screen check. None named: the whole suite.
+  let screen = chosen.screen ? { files: [], left: [] } : null;
+  if (screen && !whole) {
+    const sources = new Map([...globSync('ui/**/*.{ts,tsx}', { cwd: root }).map((file) => file.replaceAll('\\', '/')), ...graph.checks.keys()].map((file) => [file, graph.read(file) ?? '']));
+    const cost = (file) => (sources.get(file)?.match(/\bcheck\(/g)?.length ?? 1) * CHECK_S;
+    screen = planScreen(screenChecks(changed, graph.checks, sources, changedKeys(values.base, changed)), cost);
+    if (!screen.files.length) screen = null;
+  }
+  const checks = !screen ? 'none' : screen.files.length ? `${screen.files.length} of ${graph.checks.size} files` : 'all';
+  console.log(`Chosen: ${chosen.node.length} Node test files, ${chosen.scripts.length} script test files, screen checks ${checks}.`);
   if (values.list) {
-    for (const test of [...chosen.node, ...chosen.scripts]) console.log(test);
+    for (const test of [...chosen.node, ...chosen.scripts, ...(screen?.files ?? [])]) console.log(test);
     return 0;
   }
-  // Only a change that reaches most of the suite is cut: any other runs all it asks for.
-  const budget = !values.all && !values['no-budget'] && chosen.node.length > every.length / 2 ? BUDGET_S : Infinity;
-  const node = chosen.node.length ? await nodeTests(chosen.node, chosen.distance, budget) : { failed: [], left: [] };
-  // Two at a time: some of them measure time. Every part runs, so one go tells all that failed.
-  const others = [
-    chosen.scripts.length === 0 || passes('Script tests', ['--test', '--test-concurrency=2', ...chosen.scripts]),
-    !chosen.screen || passes('Screen checks', ['scripts/ui-suite.mjs']),
-  ];
-  const passed = node.failed.length === 0 && others.every(Boolean);
-  const partial = leftOut(node.left, chosen.node.length);
+  const files = [...chosen.node, ...chosen.scripts];
+  // The screen's run is the slowest, so it starts first; the rest goes beside it.
+  const [checked, node] = await Promise.all([
+    screenTests(screen?.files),
+    files.length ? nodeTests(files, chosen.distance, whole ? Infinity : BUDGET_S) : { failed: [], left: [] },
+  ]);
+  const passed = node.failed.length === 0 && checked;
+  const partial = leftOut(node.left, files.length, screen?.left, graph.checks.size);
   if (partial) console.log(partial);
-  console.log(!passed ? 'Tests FAILED.' : partial ? `Only the tests that ran passed: ${PARTIAL}.` : 'Every chosen test passed.');
+  console.log(!passed ? 'Tests FAILED.' : partial ? `Partial: only the tests that ran passed, ${PARTIAL}.` : 'Every chosen test passed.');
   return passed ? 0 : 1;
 }
 
