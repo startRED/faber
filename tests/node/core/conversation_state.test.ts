@@ -26,6 +26,15 @@ test('the progress line is the last words outside fences, cut by characters', ()
   assert.equal(s.progressLine([reply({ status: 'streaming', now: 'Fixing it', text: 'x' })]), 'Fixing it');
   assert.equal(s.progressLine([reply({ text: '😀'.repeat(161) })]), `${'😀'.repeat(160)}…`);
   assert.equal(s.progressLine([reply({ text: '' })]), null);
+  const { from } = Array;
+  let read = 0;
+  Array.from = ((...asked: Parameters<typeof from>) => ((read += 1), from(...asked))) as typeof from;
+  try {
+    assert.equal(s.progressLine([reply({ text: `${'One line.\n'.repeat(5_000)}The last.\n- \n` })]), 'The last.');
+  } finally {
+    Array.from = from;
+  }
+  assert.ok(read <= 3, 'it reads a long reply from its end');
   assert.equal(s.firstSentence('  a.b  é? yes'), 'a.b é?');
   assert.equal(s.line(' a \n b c ', 3), 'a b…');
 });
