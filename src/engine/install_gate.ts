@@ -6,6 +6,7 @@
 import type { Services } from '../contract/ports.ts';
 import type { Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
+import type { WithWorkWaits } from './worker_memory.ts';
 import { cutWhileResumingWait, needsSend } from './wait/rules.ts';
 
 /** The conversations to bring back after the restart, in the data folder: each with its last message. */
@@ -68,7 +69,8 @@ export const installGate = (s: Services, resumeWait: (id: string) => Promise<boo
   return {
     admit() {
       const queued = [...s.conversations.loaded()].some((c) => c.queued?.length);
-      if (held || s.tools.busy() || s.turns.running().items.length > 0 || queued) throw refused();
+      const forMemory = (s.sessions as WithWorkWaits).workWaits?.() ?? false;
+      if (held || s.tools.busy() || s.turns.running().items.length > 0 || queued || forMemory) throw refused();
       return close();
     },
     admitStopping() {
