@@ -56,6 +56,8 @@ export interface Rewinding {
 export interface RewindPort extends Changes, Steers, Pick<AnswerReads, 'answerChanges' | 'answerChangePatch'> {
   /** Where the AI's own session was before this turn, and the thread it belongs to: a restore can then cut that one. */
   cursor(turn: TurnRef, cursor: RewindPoint['cursor'], thread: string | undefined): void;
+  // contract-request: `warm` asks this in `Changes`, while the person types in a project.
+  ready(): void;
   // contract-request: the copies ask this before they remove a folder (`CopyNeeds.inUse`).
   sealingIn(folder: string): boolean;
   // contract-request: `conversations.remove` asks this in the place of `blocked`. It waits for the baseline of its turn and for a
@@ -388,6 +390,9 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     steered: steers.steered,
     forgetSteer: steers.forgetSteer,
     capture,
+    ready() {
+      if (!closing && gitOf(s)) void history();
+    },
     seal(id) {
       writers.observe(id);
       seal(id);
