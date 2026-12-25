@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SideQuestion } from '../../../src/contract/ports.ts';
 import { temporaryFolder } from '../temp.ts';
-import { settled } from './support/desk.ts';
+import { settled, until } from './support/desk.ts';
 import { quotaDesk, type QuotaDesk } from './support/quota_desk.ts';
 
 const READ = { kind: 'chat', difficulty: 'medium', check: 'glance', scope: 'tight', confidence: 0.95, size: 'small', risk: 'low' };
@@ -13,12 +13,15 @@ const chat = async (): Promise<{ d: QuotaDesk; id: string; next: (text: string, 
   const d = await quotaDesk(temporaryFolder('new-subject'));
   for (const name of ['title', 'readDraft']) d.around.automatic.add(name);
   let said: object = { ...READ, title: 'Fix the login page' };
-  Object.assign(d.s.sessions, { ask: async (question: SideQuestion) => (question.part === 'title' ? null : JSON.stringify(said)) });
+  let reads = 0;
+  Object.assign(d.s.sessions, { ask: async (question: SideQuestion) => (question.part === 'title' ? null : ((reads += 1), JSON.stringify(said))) });
   const id = d.chat({ choice: { vendor: 'auto' } });
   const next = async (text: string, read: object): Promise<string | undefined> => {
     said = { ...READ, ...read };
     // A later message waits for nobody: it is read while the person types it.
+    const before = reads;
     await d.call('route_draft', { req: { conversationId: id, area: 'chat', projectId: null, choice: { vendor: 'auto' } }, text } as never);
+    await until(() => reads > before);
     await settled();
     await d.send(id, text, 'auto');
     d.done(id);
