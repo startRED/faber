@@ -38,7 +38,7 @@ export async function consoles() {
   const lines = () => out.split(/\r?\n/).filter((line) => line && line !== 'ready');
   return {
     async seen() { looking.stdin.end('stop\n'); await ended; return lines(); },
-    /** Until one shows up: a machine's first console may take a while. */
+    /** Until one shows up. */
     one: () => eventually('The look saw no console window', () => lines().length > 0, 60_000),
   };
 }

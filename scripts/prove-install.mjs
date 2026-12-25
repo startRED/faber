@@ -910,10 +910,10 @@ async function prove() {
       assert.equal(run('reg.exe', ['add', 'HKCU\\Console\\%%Startup', '/v', name, '/d', '{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}', '/f']).status, 0);
     }
     let look = await consoles();
-    run('cmd.exe', ['/d', '/c', 'start "" cmd.exe /d /c ping -n 20 127.0.0.1']);
+    run('cmd.exe', ['/d', '/s', '/c', '"start "" cmd.exe /d /c ping -n 4 127.0.0.1"'], { windowsVerbatimArguments: true });
     await look.one();
     await look.seen();
-    await pause(20_000);
+    await pause(5000);
     here.open();
     await answers(NEXT);
     look = await consoles();
