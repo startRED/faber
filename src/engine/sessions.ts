@@ -370,6 +370,8 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const project = area === 'project';
     const full = permissions === 'dontAsk';
     const local = pick.vendor === 'local';
+    // Codex keeps the tools of its first turn for the whole thread: it has these in every mode, and each call asks the mode of now.
+    const fullTools = project && (full || pick.vendor === 'codex');
     const helper = project ? 'offers' : 'off';
     const request = record.messages.findLast((m) => m.role === 'user')?.text ?? '';
     const delivery: KitDelivery = await s.tools.delivery({ conversation, vendor: pick.vendor, permissions, folder, request, helper });
@@ -396,10 +398,10 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
       ...(record.userName === undefined ? {} : { userName: record.userName }),
       ...(group === '' ? {} : { groupInstructions: group }),
       ...(research === undefined ? {} : { research }),
-      browse: !local && project && full && !(s.tools as WithWindow).windowless,
+      browse: !local && fullTools && !(s.tools as WithWindow).windowless,
       conversations: !local && project,
       leads: !local && project && record.startedBy === undefined && record.goalFix === undefined,
-      verify: project && full,
+      verify: fullTools,
       progress: !local && project,
       faber: !local,
     };

@@ -1,5 +1,6 @@
 // A helper from its start to its end: what it may be, how it can end, who stops it, and that its lead always hears of it once.
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { BackgroundUpdate, EngineEvent } from '../../../src/contract/driver.ts';
 import type { WithReleased } from '../../../src/engine/helpers.ts';
@@ -7,8 +8,9 @@ import { toldNote } from '../../../src/drivers/helper.ts';
 import { newMessage } from '../../../src/core/model.ts';
 import { snap } from '../../../src/core/budget.ts';
 import type { Settings, Vendor } from '../../../src/shared/model.ts';
+import { transcriptStore } from '../../../src/store/transcript.ts';
 import { keyOf, settled, until } from './support/desk.ts';
-import { type CrewDesk, crewDesk, type CrewOptions, type Helper } from './support/helpers.ts';
+import { type CrewDesk, crewDesk, type CrewOptions, type Helper, realRouting } from './support/helpers.ts';
 
 const LEADS: readonly (readonly [lead: Vendor, helper: Vendor])[] = [['claude', 'codex'], ['codex', 'claude']];
 const forBoth = (name: string, count: number, story: (d: CrewDesk, id: string, ...team: Helper[]) => Promise<void>, options: CrewOptions = {}): void => {
@@ -220,24 +222,33 @@ test("what it does is shown under its call, and what it cost counts in the lead'
   assert.equal(d.lastOf(id).acts?.[0]?.what, 'act.helper.started');
 });
 
-test('what a helper says is kept in the pages of its call, in order and once', async (t) => {
+test('what a helper says and does is on the disk, in the pages of its call, in order and once', async (t) => {
   const d = await crewDesk(t);
-  const kept: unknown[] = [];
-  Object.assign(d.s.turns, { keepChild: (...page: unknown[]) => void kept.push(page) });
+  const transcripts = transcriptStore(join(d.dataDir, 'transcripts'));
+  Object.assign(d.s.store, { archive: { transcripts } });
+  const kept = async (id: string, count: number) => {
+    await until(() => d.tool(id, 'h0')?.transcript?.pages === count);
+    await settled();
+    assert.deepEqual(d.tool(id, 'h0')?.transcript, { pages: count, failed: false });
+    return (await Promise.all(Array.from({ length: count }, (_, page) => transcripts.readPage(id, 'h0', page)))).flatMap((page) => (page ?? []).map((entry) => [entry.kind, entry.text]));
+  };
   const { id, team: [h0] } = await d.crew(1);
   h0?.says({ type: 'text', text: 'I read ' });
   h0?.says({ type: 'text', text: 'the parser.' });
-  assert.deepEqual(kept, []);
   h0?.says({ type: 'tool', id: 'step', name: 'Bash', input: { command: 'cargo test' } });
+  h0?.says({ type: 'toolResult', id: 'step', ok: true, declined: false, text: 'all pass', parts: [] });
   h0?.says({ type: 'break', finalAnswer: true });
   h0?.says({ type: 'text', text: 'It is fixed.' });
   h0?.done();
-  assert.deepEqual(kept, [[id, 'h0', 'text', 'I read the parser.'], [id, 'h0', 'text', 'It is fixed.']]);
+  assert.deepEqual(await kept(id, 4), [['text', 'I read the parser.'], ['tool', ''], ['result', 'all pass'], ['text', 'It is fixed.']]);
   const { id: other, team: [long] } = await d.crew(1);
   long?.says({ type: 'text', text: 'x'.repeat(9000) });
-  assert.equal(kept.length, 3, 'a long answer is not held whole');
+  await until(() => (d.tool(other, 'h0')?.transcript?.pages ?? 0) > 0);
+  const held = d.tool(other, 'h0')?.transcript?.pages ?? 0;
+  assert.equal((await kept(other, held)).map(([, text]) => text).join(''), 'x'.repeat(9000), 'a long answer is not held whole');
   long?.says(died);
-  assert.equal(kept.length, 3, String(other));
+  await settled();
+  assert.equal(d.tool(other, 'h0')?.transcript?.pages, held, 'nor kept twice');
 });
 
 test("the result a CLI gives for a call of a helper is not the helper's own word", async (t) => {
@@ -386,6 +397,18 @@ test('a helper ends as soon as its AI may bill beyond the plan', async (t) => {
   assert.match(d.replies()[0]?.[2] ?? '', /would be billed beyond its subscription/);
 });
 
+test('paid credit of its AI that goes away ends a helper', async (t) => {
+  const d = await crewDesk(t, { replaced: { routing: realRouting } });
+  for (const vendor of ['claude', 'codex'] as const) d.s.routing.signals(vendor, { billing: 'subscription', creditBalance: 100 });
+  const { id, team: [h0] } = await d.crew(1);
+  assert.equal(h0?.vendor, 'codex');
+  d.s.routing.signals('codex', { creditBalance: 100 });
+  assert.deepEqual(d.atWork(id), ['Piece 0'], 'the same credit was not spent');
+  d.s.routing.signals('codex', { creditBalance: 90 });
+  assert.equal(h0?.closed, true);
+  assert.match(d.replies()[0]?.[2] ?? '', /would be billed beyond its subscription/);
+});
+
 test('Faber closing keeps the return of a lead that had ended, and sends nothing', async (t) => {
   const d = await crewDesk(t);
   const { id, team: [h0] } = await d.crew(1);
@@ -399,6 +422,21 @@ test('Faber closing keeps the return of a lead that had ended, and sends nothing
   assert.match(saved?.messages.flatMap((m) => m.tools ?? []).find((one) => one.id === 'h0')?.output ?? '', /the engine is shutting down/);
   assert.deepEqual([saved?.waitingOn?.note, saved?.waitingOn?.until], [before?.note, before?.until]);
   assert.deepEqual(saved?.queued ?? [], []);
+});
+
+test('Faber closing keeps the long text of a helper, at work or with its report still being written', async (t) => {
+  const d = await crewDesk(t);
+  const { id, team: [h0, h1] } = await d.crew(2);
+  const long = 'What it found so far. '.repeat(500);
+  h0?.says({ type: 'text', text: long });
+  h1?.report(long);
+  assert.equal(d.tool(id, 'h1')?.ok, undefined, 'its file is still being written');
+  await d.engine.stop();
+  const [first, second] = ['h0', 'h1'].map((call) => d.disk.get(id)?.messages.flatMap((m) => m.tools ?? []).find((one) => one.id === call));
+  assert.deepEqual([first?.ok, first?.team?.state, second?.ok, second?.team?.state], [false, 'ended', true, 'ended']);
+  assert.match(first?.output ?? '', /^What it found so far[^]*Failure reason: the engine is shutting down/);
+  assert.ok((first?.output?.length ?? 0) > 3500, 'as much of it as the call keeps');
+  assert.match(second?.output ?? '', /^What it found so far/);
 });
 
 // ---- What it may be ----

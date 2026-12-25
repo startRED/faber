@@ -70,12 +70,12 @@ export const planCards = (s: Services, levels: Levels, cards: Cards, answers: An
       await s.turns.sendByItself(id, words, { why: 'wake.approvedPlan' }, message);
     } catch (e) {
       const c = s.conversations.get(id);
-      const taken = c?.messages.some((m) => m.id === message) || c?.queued?.some((q) => q.id === message);
-      if (!taken) {
-        change.undo();
-        s.conversations.message(id, reply, (m) => void (m.error = e instanceof Fail ? e.key : 'error.settings.saveFailed'));
-      }
-      throw e;
+      if (c?.messages.some((m) => m.id === message) || c?.queued?.some((q) => q.id === message)) throw e;
+      // Nothing was approved: a save that failed had the level in it.
+      const why = e instanceof Fail && !e.key.startsWith('error.chat.save') ? e : new Fail('error.settings.saveFailed');
+      change.undo();
+      s.conversations.message(id, reply, (m) => void (m.error = why.key));
+      throw why;
     } finally {
       if (s.conversations.get(id)) {
         // The turn that runs by now began under this level.
