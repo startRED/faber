@@ -12,6 +12,9 @@ import type { Ctx } from './app.ts';
 /** The asset the engine looks for on Windows x86-64. */
 const ASSET = 'codex-x86_64-pc-windows-msvc.exe.zip';
 
+/** Where Antigravity's manifest sends the download, inside the folder the engine accepts. */
+export const AGY_PROGRAM = '/antigravity-public/antigravity-cli/1.0.0-replay/windows-x64/cli_windows_x64.exe';
+
 const LAUNCHER = (node: string, script: string) => `using System;
 using System.Diagnostics;
 using System.IO;
@@ -98,8 +101,10 @@ export async function serveRelease(ctx: Ctx): Promise<Release> {
     const asked = request.url ?? '/';
     requests.push(asked);
     const release = JSON.stringify({ tag_name: 'setup-replay', assets: [{ name: ASSET, browser_download_url: `${origin}/codex.zip`, digest: `sha256:${digest}` }] });
-    const body = asked === '/releases/latest' || asked === '/' ? release : asked === '/codex.zip' ? archive : undefined;
-    response.writeHead(body === undefined ? 404 : 200, { 'content-type': asked === '/codex.zip' ? 'application/zip' : 'application/json', connection: 'close' });
+    const manifest = JSON.stringify({ version: '1.0.0-replay', url: `${origin}${AGY_PROGRAM}`, sha512: createHash('sha512').update(payload).digest('hex') });
+    const body = asked === '/releases/latest' || asked === '/' ? release : asked === '/codex.zip' ? archive
+      : /^\/manifests\/windows_(amd64|arm64)\.json$/.test(asked) ? manifest : asked === AGY_PROGRAM ? payload : undefined;
+    response.writeHead(body === undefined ? 404 : 200, { 'content-type': asked === '/codex.zip' || asked === AGY_PROGRAM ? 'application/octet-stream' : 'application/json', connection: 'close' });
     response.end(body ?? 'not found');
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
