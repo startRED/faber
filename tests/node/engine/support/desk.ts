@@ -125,7 +125,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   const heard: Heard[] = [];
   const commands: { readonly sid: number; readonly command: SessionCommand }[] = [];
   /** What each answer gets. Undefined leaves it waiting. */
-  const script: { delivery: Delivery | undefined | ((id: string) => Delivery | undefined) } = { delivery: 'delivered' };
+  const script: { delivery: Delivery | undefined | ((id: string) => Delivery | undefined); report: Delivery | undefined } = { delivery: 'delivered', report: 'delivered' };
   const live = new Map<string, LiveSession>();
   let sid = 0;
   const mode: { now?: Permissions } = {};
@@ -134,6 +134,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     const mine = sid;
     const session = sessionFrom((command) => {
       commands.push({ sid: mine, command });
+      if (command.kind === 'helperReply' && script.report) command.ack?.send(script.report);
       if (command.kind !== 'answer') return;
       heard.push({ id: command.requestId, allow: command.allow, ...(command.reply === undefined ? {} : { reply: command.reply }), ack: command.ack });
       const delivery = typeof script.delivery === 'function' ? script.delivery(command.requestId) : script.delivery;
@@ -194,7 +195,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
     siblings: (s) => {
       const report = (id: string): void => void (s.conversations.get(id)?.keepGoing || s.turns.current(id) || around.reports.push(id));
       s.news.on('turnEnded', ({ conversation }) => report(conversation));
-      return { port: { report, start: async () => '', stop: async () => {}, working: () => [] } };
+      return { port: { stalled: () => {}, looked: () => {}, report, start: async () => '', stop: async () => {}, working: () => [] } };
     },
     copies: () => ({ port: { ready: async () => null, guarded: () => null, folder: () => null, storage: () => null, release: async () => ({ stands: () => true, drop: () => {} }), branched: async (_source, _branch, create) => create(null), sweep: () => {} } }),
     goals: () => ({ port: { watched: () => null, reviewed: () => {}, outOfMoney: () => around.capped, spent: () => {}, goalRunning: () => around.checkingGoal } as Pick<GoalsPlus, 'watched' | 'reviewed' | 'outOfMoney' | 'spent' | 'goalRunning'> }),

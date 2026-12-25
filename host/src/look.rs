@@ -38,7 +38,7 @@ fn token(pointer: &str) -> &'static Value {
     static TOKENS: OnceLock<Value> = OnceLock::new();
     // The file stays beside the shell, whose screen imports it too; it moves to a shared place with phase 7 (the shell's removal).
     TOKENS
-        .get_or_init(|| serde_json::from_str(include_str!("../../src-tauri/src/themes.json")).expect("themes.json is valid JSON"))
+        .get_or_init(|| serde_json::from_str(include_str!("../../assets/themes.json")).expect("themes.json is valid JSON"))
         .pointer(pointer)
         .unwrap_or_else(|| panic!("themes.json has no {pointer}"))
 }

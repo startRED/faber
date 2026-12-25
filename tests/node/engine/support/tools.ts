@@ -82,6 +82,7 @@ export async function toolsBench(parts: ToolsParts = {}, projects: Partial<Proje
     clock: systemClock,
     newId: () => crypto.randomUUID(),
     store,
+    workers: pool,
     news: eventBus<EngineNews>((_, e) => {
       throw e;
     }),

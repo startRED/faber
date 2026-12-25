@@ -17,8 +17,9 @@ export type Entry = VerifyJournalEntry;
 export const KEPT = 50;
 /** The checks kept: past it, the one with the oldest result goes. */
 const MAX_CHECKS = 512;
-/** Lines read before the engine gets its turn again. */
+/** Lines read or written before the engine gets its turn again. */
 const SLICE = 500;
+const breathe = (): Promise<void> => new Promise((go) => setImmediate(go));
 
 /** What the journal knows of one check. */
 export interface Known {
@@ -81,7 +82,7 @@ export function journal(file?: string): Journal {
     // Ends the torn line, so the next result starts a line of its own.
     if (text !== '' && !text.endsWith('\n')) await appendFile(file, '\n').catch(() => {});
     for (const [at, line] of lines(text).entries()) {
-      if (at % SLICE === SLICE - 1) await new Promise((go) => setImmediate(go));
+      if (at % SLICE === SLICE - 1) await breathe();
       const entry = entryOf(line);
       if (!entry) continue;
       written++;
@@ -99,7 +100,12 @@ export function journal(file?: string): Journal {
     all.sort((a, b) => a.at - b.at);
     written = all.length;
     const temporary = `${path.replace(/\.[^.\\/]*$/, '')}.jsonl.tmp`;
-    await writeFile(temporary, all.map((e) => `${encode(verifyJournalEntry, e)}\n`).join(''));
+    let text = '';
+    for (const [at, e] of all.entries()) {
+      if (at % SLICE === SLICE - 1) await breathe();
+      text += `${encode(verifyJournalEntry, e)}\n`;
+    }
+    await writeFile(temporary, text);
     await rename(temporary, path);
   };
   /** One at a time, after the file was read. */

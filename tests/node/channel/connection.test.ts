@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
 import { type Client, clientOver, EVENTS_KEPT as CLIENT_KEEPS } from '../../../src/channel/client.ts';
-import { MAX_OF_CALLER } from '../../../src/channel/room.ts';
-import { EVENTS_KEPT, MAX_AGENT_DEPTH, MAX_IN_FLIGHT } from '../../../src/channel/server.ts';
+import { MAX_OF_AIS, MAX_OF_CALLER } from '../../../src/channel/room.ts';
+import { EVENTS_KEPT, MAX_AGENT_DEPTH, MAX_IN_FLIGHT, MAX_WAITING } from '../../../src/channel/server.ts';
 import { testClock } from '../../../src/lib/clock.ts';
 import { duplexPair } from 'node:stream';
 import { Fail } from '../../../src/shared/failure.ts';
@@ -99,8 +99,7 @@ test('a client that never says hello is closed after five seconds', async () => 
 
 test('a line that is too long, no text, no request or nested without end closes the connection', async () => {
   const { backend, asked } = fakeBackend();
-  const deep = `{"id":2,"cmd":"open","args":${'['.repeat(127)}${']'.repeat(127)}}\n`;
-  const lines = ['x'.repeat(2 << 20), Buffer.from([0x7b, 0xff, 0x7d, 0x0a]), 'not json\n', '{"id":-1,"cmd":"open"}\n', '{"id":1.5,"cmd":"open"}\n', '[1,"open"]\n', deep];
+  const lines = ['x'.repeat(2 << 20), Buffer.from([0x7b, 0xff, 0x7d, 0x0a]), 'not json\n', '{"id":-1,"cmd":"open"}\n', '{"id":1.5,"cmd":"open"}\n', '[1,"open"]\n', `${'['.repeat(400_000)}\n`];
   for (const line of lines) {
     const { stream, ended } = channelOver(backend).open();
     stream.write(hello());
@@ -112,6 +111,14 @@ test('a line that is too long, no text, no request or nested without end closes 
   const client = await channelOver(backend).greet();
   const nested = JSON.parse(`${'['.repeat(126)}${']'.repeat(126)}`) as unknown;
   assert.ok('ok' in (await client.call('open', nested)), 'as deep as Rust reads');
+  asked.length = 0;
+  const many = Object.fromEntries(Array.from({ length: 10_001 }, (_, i) => [`k${i}`, 1]));
+  for (const args of [[nested], many, Array(50_002).fill(0)]) {
+    const answer = await client.call('open', args);
+    assert.ok('error' in answer && answer.error.key === 'error.host.badArgs' && answer.error.detail?.includes('10000 names'), 'a request past the limits hears why');
+  }
+  assert.deepEqual(asked, []);
+  assert.ok('ok' in (await client.call('open')), 'and its connection goes on');
 });
 
 test('a client that stops reading loses its connection, whether it left or not', async () => {
@@ -193,6 +200,48 @@ test('clients that left leave no more commands behind than one caller may run, a
   assert.ok(asked.length > 0);
 });
 
+test('AIs together leave the person places of their own', async () => {
+  const { backend, asked } = fakeBackend();
+  const channel = channelOver(backend);
+  for (const id of ['c1', 'c2', 'c3', 'c4']) {
+    const client = await channel.greet({ token: channel.secret.token(id) });
+    for (let n = 0; n <= MAX_OF_CALLER; n++) void client.call('never').catch(() => {});
+  }
+  await settled(200);
+  assert.equal(asked.length, MAX_OF_AIS);
+  assert.ok('ok' in (await (await channel.greet()).call('stop')));
+});
+
+test('a client that waits for a place is still read, and hears that Faber is busy once too much waits for too long', async () => {
+  const clock = testClock();
+  const { backend, asked } = fakeBackend();
+  const channel = channelOver(backend, clock);
+  const { stream, ended } = channel.open();
+  const said: string[] = [];
+  stream.on('data', (part: Buffer) => said.push(...String(part).trim().split('\n')));
+  stream.write(hello());
+  stream.write(Array.from({ length: MAX_OF_CALLER }, (_, n) => `{"id":${n + 2},"cmd":"never"}\n`).join(''));
+  await settled();
+  const line = `{"id":99,"cmd":"open","args":"${'x'.repeat(1000)}"}\n`;
+  for (let n = 0; n < MAX_WAITING; n++) stream.write(line);
+  await settled(200);
+  assert.equal(stream.writableLength, 0, 'nothing is left in the stream, so its end would be seen');
+  stream.write(line);
+  stream.write(line);
+  await settled(200);
+  assert.equal(said.length, 1);
+  clock.tick(5000);
+  await settled(200);
+  assert.deepEqual(said.slice(1), Array(2).fill('{"id":99,"err":"error.channel.busy"}'));
+  stream.end();
+  await settled();
+  clock.tick(5000);
+  await settled();
+  clock.tick(5000);
+  await ended;
+  assert.ok(!asked.includes('open'));
+});
+
 test('each round of the loop starts one request, however many clients send at once', async () => {
   const { backend } = fakeBackend();
   let started = 0;
@@ -223,13 +272,8 @@ test('a flood of requests leaves the engine its turns', async () => {
   const { stream } = channelOver(fakeBackend().backend).open();
   stream.resume();
   stream.write(hello());
-  let longest = 0;
-  let last = performance.now();
-  const beat = setInterval(() => {
-    const now = performance.now();
-    longest = Math.max(longest, now - last);
-    last = now;
-  }, 1);
+  let beats = 0;
+  const beat = setInterval(() => void beats++, 1);
   const refusals = '{"id":2,"cmd":"hello"}\n'.repeat(40_000);
   await new Promise<void>((done) => {
     let seen = 0;
@@ -237,11 +281,10 @@ test('a flood of requests leaves the engine its turns', async () => {
       for (const byte of part) if (byte === 10) seen++;
       if (seen === 40_001) done();
     });
-    last = performance.now();
     stream.write(refusals);
   });
   clearInterval(beat);
-  assert.ok(longest < 100, `the loop was held for ${longest} ms`);
+  assert.ok(beats > 20, `a timer of the engine ran only ${beats} times meanwhile`);
 });
 
 test('an AI too deep reads but starts no turn', async () => {

@@ -4,7 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const REMOVED = ['FABER_', 'CLAUDE', 'CODEX', 'OPENAI', 'ANTHROPIC', 'GEMINI', 'GOOGLE_API', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'WEBVIEW2_', 'ELECTRON_'];
+// The app gets an environment written here, never the person's: theirs holds keys, and a CLI or a tool could read them.
+const SYSTEM = ['SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATHEXT', 'OS', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE',
+  'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'ALLUSERSPROFILE', 'PUBLIC', 'COMPUTERNAME', 'USERNAME', 'USERDOMAIN',
+  'DISPLAY', 'XAUTHORITY', 'LANG'];
 const DEAD_ORIGIN = 'http://127.0.0.1:1';
 const FAKE_CLI = path.join(import.meta.dirname, 'fake-cli.ts');
 
@@ -43,21 +46,21 @@ export class Sandbox {
     writeFileSync(path.join(this.scenario, 'outside-sandbox', 'untouched.txt'), 'No installation or login may write here.');
   }
 
-  env(launch: Launch, port: number): Record<string, string> {
+  env(launch: Launch, port?: number): Record<string, string> {
     const env: Record<string, string> = {};
-    for (const [name, value] of Object.entries(process.env)) {
-      const upper = name.toUpperCase();
-      if (value !== undefined && upper !== 'PATH' && upper !== 'TEMP' && upper !== 'TMP' && !REMOVED.some((prefix) => upper.startsWith(prefix))) env[name] = value;
+    for (const name of SYSTEM) {
+      const value = process.env[name];
+      if (value !== undefined) env[name] = value;
     }
     Object.assign(env, {
       HOME: this.profile, USERPROFILE: this.profile, APPDATA: path.join(this.profile, 'AppData/Roaming'), LOCALAPPDATA: path.join(this.profile, 'AppData/Local'),
       TEMP: this.tmp, TMP: this.tmp, PATH: this.pathDir, CODEX_HOME: path.join(this.profile, 'fake-home'),
       WEBVIEW2_USER_DATA_FOLDER: this.webview, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--disable-component-update',
-      FABER_HIDDEN: '1', FABER_DATA_DIR: this.data, FABER_FAKE_STATE_DIR: this.state, FABER_SETUP_SOURCE: DEAD_ORIGIN, FABER_CDP_PORT: String(port),
+      FABER_HIDDEN: '1', FABER_DATA_DIR: this.data, FABER_FAKE_STATE_DIR: this.state, FABER_SETUP_SOURCE: DEAD_ORIGIN, ...(port === undefined ? {} : { FABER_CDP_PORT: String(port) }),
       HTTP_PROXY: DEAD_ORIGIN, HTTPS_PROXY: DEAD_ORIGIN, ALL_PROXY: DEAD_ORIGIN, NO_PROXY: '127.0.0.1,localhost',
     });
     if (launch.recording) env.FABER_FAKE_RECORDING = launch.recording;
-    for (const [name, slot, recording] of [['FABER_CLI_CLAUDE', launch.claude ?? 'off', launch.claudeRecording], ['FABER_CLI_CODEX', launch.codex ?? 'off', launch.codexRecording]] as const) {
+    for (const [name, slot, recording] of [['FABER_CLI_CLAUDE', launch.claude ?? 'off', launch.claudeRecording], ['FABER_CLI_CODEX', launch.codex ?? 'off', launch.codexRecording], ['FABER_CLI_GEMINI', 'off', undefined]] as const) {
       if (slot === 'off') env[name] = '';
       if (slot === 'fake') env[name] = JSON.stringify({ command: process.execPath, prefix: [FAKE_CLI, ...(recording ? ['--faber-recording', recording] : [])] });
     }

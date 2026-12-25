@@ -23,7 +23,7 @@ import { compaction, type CompactHooks, type WithContext, type WithHooks } from 
 import type { KitDelivery } from './mcp_servers.ts';
 import { supported } from './native_fork.ts';
 import { serverPart } from './sent.ts';
-import { firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
+import { beforeFirst, firstOf, kitCompacted, type Planned, saveDigests, saveKit, type SessionKit, sessionKit } from './sessions/kit.ts';
 import { asker } from './sessions/ask.ts';
 import { type Level, levelOf, looking } from './sessions/level.ts';
 import { available } from './turns/pick.ts';
@@ -64,6 +64,10 @@ interface Held extends LiveSession {
   unsaved?: string;
   /** The CLI has heard nothing of this conversation yet: the first turn brings the history along. */
   untold: boolean;
+  /** Puts back what the message on its way took along: it never left the driver. */
+  giveBack?: () => void;
+  /** That happened, and no message went out since: the end of its turn shows nothing of the session. */
+  unsent?: boolean;
   /** Something it started may still write: a background command, or a worker of its own. */
   writing: boolean;
   used: number;
@@ -313,7 +317,12 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     const held = open.get(conversation);
     if (held?.sid !== sid) return;
     if (forkLost(conversation, held, event)) return;
-    saveSession(conversation, held, event);
+    if (event.type === 'unsent') {
+      held.giveBack?.();
+      held.unsent = true;
+      return s.turns.heard(conversation, sid, event);
+    }
+    if (event.type !== 'done' || !held.unsent) saveSession(conversation, held, event);
     if (held.kit.unread && READ_IT.has(event.type)) {
       held.kit.unread = false;
       s.conversations.edit(conversation, 'sessions', (c) => saveDigests(c, held.kit));
@@ -414,8 +423,9 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
   /** Whether the history goes with this turn. The session owes it until a message is handed to it (`first`). */
   const heardFirst = (held: Held, record: Read): boolean => held.untold && contextMessages(read(record)).length > 0;
   type Started = Awaited<ReturnType<Sessions['start']>>;
-  /** `stands`: whoever asked still wants it. It is asked again after every wait: a stopped reply loads no model and opens nothing. */
-  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0): Promise<Started> => {
+  /** `stands`: whoever asked still wants it. It is asked again after every wait: a stopped reply loads no model and opens nothing.
+   * `opens`: no open session goes on, so what the project's files say is read at once. */
+  const begin = async (conversation: string, asked: Pick, mode: StartMode, stands: () => boolean, rounds = 0, opens = !open.has(conversation)): Promise<Started> => {
     if (rounds > MAX_AGAIN) {
       s.log('a session did not start: its settings changed at every look');
       throw new Fail('error.driverStopped');
@@ -438,7 +448,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     if (seen.moved(level)) return afresh();
     // Its server first: another address or another size of context is another session, as any other setting is.
     const tuning = vendor === 'local' ? { ...settings, local: await s.local.serve(conversation, pick.model ?? undefined) } : settings;
-    const before = await seen.standing(permissions);
+    const before = opens ? await seen.standing(permissions) : { own: await seen.own(permissions) };
     if (!stands()) return null;
     if (seen.moved(level)) return afresh();
     const record = s.conversations.get(conversation);
@@ -456,6 +466,7 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     // One that was only prepared did not know the words yet: its tools are chosen again. Codex keeps those a thread began with.
     const again = same && held.prepared && mode === 'turn';
     if (same && !again) return reused(held);
+    if (!('all' in before)) return begin(conversation, asked, mode, stands, rounds, true);
     if (held && (!again || vendor === 'codex')) retire(conversation, false);
     if (!cli) throw new Fail('error.notConnected');
     const forked = record.nativeFork;
@@ -542,9 +553,17 @@ export const sessionsWith = (parts: Partial<MemoryParts> = {}): ModuleFactory<'s
     first(conversation, text, images) {
       const held = open.get(conversation);
       if (!held) return { ahead: '', body: text, images };
+      const { files, untold } = held;
+      const kit = beforeFirst(held.kit);
+      held.giveBack = () => {
+        kit();
+        held.untold = untold;
+        if (files) held.files = files;
+        delete held.giveBack;
+      };
+      delete held.unsent;
       held.untold = false;
       held.prepared = false;
-      const { files } = held;
       delete held.files;
       const ahead = firstOf(held.kit, text);
       return files ? { ahead, body: withAttachments(text, 'chat', files.paths), images: [...files.images, ...images] } : { ahead, body: text, images };

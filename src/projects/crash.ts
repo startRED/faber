@@ -127,17 +127,25 @@ const placeOf = (error: unknown): string => {
   const frame = error instanceof Error ? /^ +at (?:.*\()?(?:file:\/\/\/?)?([^()\n]+:\d+:\d+)\)?$/m.exec(error.stack ?? '')?.[1] : undefined;
   return frame ?? '';
 };
-/** Makes every crash of this process leave a line in `dir`, then end as it would have. Answers what takes the hook off. Throws
- * for a data folder behind a link: nothing is written through one. */
+/** Makes every crash of this process leave a line in `dir`, then end, or live on, as it would have: where somebody handles an
+ * error nobody caught (src/host/serve.ts) the run goes on, and its marker stays. Answers what takes the hook off. Throws for a
+ * data folder behind a link: nothing is written through one. */
 export function installHook(dir: string, version: string, commit: string): () => void {
   realPathNow(dir);
   const home = process.env[process.platform === 'win32' ? 'USERPROFILE' : 'HOME'] ?? '';
   const hook = (error: unknown): void => {
     // Nothing may fail in here: a second error would hide the first.
-    tryNow(() => recordCrash(dir, crashLine({ at: Date.now(), version, commit, thread: isMainThread ? 'main' : 'worker', message: saidBy(error), location: placeOf(error), home }), started));
+    tryNow(() => recordCrash(dir, crashLine({ at: Date.now(), version, commit, thread: isMainThread ? 'main' : 'worker', message: saidBy(error), location: placeOf(error), home }), started && process.listenerCount('uncaughtException') === 0));
   };
   process.on('uncaughtExceptionMonitor', hook);
-  return () => void process.off('uncaughtExceptionMonitor', hook);
+  // A promise nobody waited for comes as an exception too, unless somebody handles those apart. To listen for them where
+  // nobody does would keep alive a process that was to end.
+  const apart = process.listenerCount('unhandledRejection') > 0;
+  if (apart) process.on('unhandledRejection', hook);
+  return () => {
+    process.off('uncaughtExceptionMonitor', hook);
+    process.off('unhandledRejection', hook);
+  };
 }
 
 // ----- Reading the record -----

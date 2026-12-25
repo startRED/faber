@@ -19,9 +19,9 @@ pub(super) const WAIT_PERSON: Duration = Duration::from_secs(30);
 /// After a click, typing or going back, how long a new page has to start loading before the same page is read again.
 pub(super) const NAVIGATES: Duration = Duration::from_millis(1_500);
 /// The agent's actions, run inside the page: the function `act.js` exports, which the screen's checks import as it is.
-const ACT: &str = include_str!("act.js");
+const ACT: &str = include_str!("../../../src/host/pane/act.js");
 /// The page's rounded corners and thin scrollbars, drawn in a world of Faber's own on every document.
-pub(super) const ROUND: &str = include_str!("round.js");
+pub(super) const ROUND: &str = include_str!("../../../src/host/pane/round.js");
 /// How long a call for the page's corners may take before the corners wait for the next placing.
 pub(super) const LOOK_CALL: Duration = Duration::from_secs(3);
 /// The roundest corner a page takes, in logical pixels: a look's card is never rounder.

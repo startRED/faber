@@ -11,6 +11,8 @@ export interface Door {
   readonly testHooks: boolean;
   /** The one way a command comes in (src/host/dispatch.ts), with the rule of who may send it. */
   dispatch(caller: { kind: 'person' } | { kind: 'agent'; conversation: string | null }, command: string, args: unknown, sending: { revoked?: AbortSignal }): Promise<unknown>;
+  /** Whether this is a chat that is kept nowhere. Its words are for the person alone. */
+  isPrivate(conversation: string): boolean;
   /** What the subscribers hear of a reply that streams: only what changed since the last time (src/host/feed.ts). */
   readonly feed: { shrink(event: AppEvent): AppEvent; forget(): void };
 }
@@ -22,8 +24,9 @@ export interface ChannelHost {
 
 const callerOf = (who: Who) => (who.kind === 'agent' ? { kind: who.kind, conversation: who.conversation } : { kind: who.kind });
 
-export const channelHost = ({ version, testHooks, dispatch, feed }: Door): ChannelHost => {
-  const all = new Set<(event: Heard) => void>();
+export const channelHost = ({ version, testHooks, dispatch, isPrivate, feed }: Door): ChannelHost => {
+  const persons = new Set<(event: Heard) => void>();
+  const agents = new Set<(event: Heard) => void>();
   const states = new Set<(event: Heard) => void>();
   const runs = new Set<(ids: readonly string[]) => void>();
   let running: readonly string[] = [];
@@ -32,6 +35,12 @@ export const channelHost = ({ version, testHooks, dispatch, feed }: Door): Chann
   const join = <T>(listeners: Set<T>, heard: T): (() => void) => {
     listeners.add(heard);
     return () => void listeners.delete(heard);
+  };
+  const withoutPrivate = (event: AppEvent): AppEvent | undefined => {
+    if ('conversationId' in event && isPrivate(event.conversationId)) return undefined;
+    if (event.type === 'running') return { ...event, items: event.items.filter((item) => !isPrivate(item.conversationId)) };
+    if (event.type === 'background') return { ...event, items: event.items.filter((item) => !isPrivate(item.conversationId)) };
+    return event;
   };
   const backend: Backend = {
     version,
@@ -43,10 +52,10 @@ export const channelHost = ({ version, testHooks, dispatch, feed }: Door): Chann
       if (specOf(command)?.kind === 'window') throw new Fail('error.host.noWindow');
       return dispatch(callerOf(who), command, args, revoked ? { revoked } : {});
     },
-    subscribe(heard, stateOnly) {
+    subscribe(heard, stateOnly, who) {
       if (stateOnly) return join(states, heard);
       feed.forget();
-      return join(all, heard);
+      return join(who.kind === 'person' ? persons : agents, heard);
     },
     missed: () => feed.forget(),
     watchRunning(heard) {
@@ -57,6 +66,8 @@ export const channelHost = ({ version, testHooks, dispatch, feed }: Door): Chann
   return {
     backend,
     tell(event) {
+      // What the person's own terminal prints is for the window alone: keys and passwords show there.
+      if (event.type === 'terminal' || event.type === 'terminalExit') return;
       if (event.type === 'running') {
         running = event.items.map((item) => item.conversationId);
         for (const heard of runs) heard(running);
@@ -65,12 +76,17 @@ export const channelHost = ({ version, testHooks, dispatch, feed }: Door): Chann
         const notice: Heard = { type: event.type, text: () => `{"type":"${event.type}"}` };
         for (const heard of states) heard(notice);
       }
-      if (all.size === 0) return;
+      if (persons.size + agents.size === 0) return;
       // The feed counts what was heard, so it goes through also when everybody is behind.
       const shown = feed.shrink(event);
-      let text: string | undefined;
-      const notice: Heard = { type: event.type, text: () => (text ??= JSON.stringify(shown)) };
-      for (const heard of all) heard(notice);
+      const say = (listeners: ReadonlySet<(event: Heard) => void>, told: AppEvent): void => {
+        let text: string | undefined;
+        const notice: Heard = { type: event.type, text: () => (text ??= JSON.stringify(told)) };
+        for (const heard of listeners) heard(notice);
+      };
+      say(persons, shown);
+      const forAgents = agents.size > 0 ? withoutPrivate(shown) : undefined;
+      if (forAgents) say(agents, forAgents);
     },
   };
 };

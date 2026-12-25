@@ -16,6 +16,7 @@ import type { Aside } from '../shared/engine.ts';
 import { Fail } from '../shared/failure.ts';
 import type { Conversation, Message, Vendor } from '../shared/model.ts';
 import type { Store as OpenStore } from '../store/store.ts';
+import { counted } from './helpers/run.ts';
 import { withLanguageNote } from './reply_language.ts';
 
 /** The turns the side thread keeps, and what a question carries of its last answered ones. */
@@ -184,7 +185,8 @@ export const asides = (s: Services) => {
       let ready = false;
       const session = s.drivers[vendor].open({ launch, sink: (event) => void (ready ? hear(id, event) : early.push(event)) });
       given = true;
-      asking.set(id, { conversation, vendor, session, release: () => tools.release(), startedAt: s.clock.now(), model, newBlock: false, unsent: false });
+      const disown = counted(s, session);
+      asking.set(id, { conversation, vendor, session, release: () => (disown(), tools.release()), startedAt: s.clock.now(), model, newBlock: false, unsent: false });
       const turns = threads.get(conversation) ?? [];
       turns.push({ id, question: words, answer: '', vendor, model, state: 'running', error: null });
       threads.set(conversation, turns.slice(-KEPT));

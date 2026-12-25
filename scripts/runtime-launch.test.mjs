@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-const launcher = path.resolve(import.meta.dirname, '../engine-projects/src/runtime-launch.py');
+const launcher = path.resolve(import.meta.dirname, '../src/projects/tools/runtime/audio-launch.py');
 const python = (process.platform === 'win32' ? ['python', 'python3'] : ['python3', 'python'])
   .find(command => spawnSync(command, ['-I', '-B', '-c', 'import sys; assert sys.version_info >= (3, 10)'],
     { windowsHide: true, timeout: 5000 }).status === 0);

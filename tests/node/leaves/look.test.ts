@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import themes from '../../../src-tauri/src/themes.json' with { type: 'json' };
+import themes from '../../../assets/themes.json' with { type: 'json' };
 import { appearanceMap, hueBlock, lookOf, parseAppearance, parseThemeFile, preview, storedLook, themeFileText, usableAppearance, validated } from '../../../src/host/look.ts';
 import { Fail } from '../../../src/shared/failure.ts';
 import type { Look } from '../../../src/shared/host.ts';

@@ -2808,6 +2808,7 @@ export const fr: Messages = {
   "error.ownServer.address": "Utilisez une adresse https, ou http seulement pour cet ordinateur.",
   "error.ownServer.variable": "Un nom de variable n’accepte que des lettres, des chiffres et _.",
   "error.ownServer.header": "Un nom ou une valeur d’en-tête contient des caractères interdits.",
+  "error.ownServer.again": "Le serveur est maintenant sur un autre site. Saisissez à nouveau les valeurs de ses en-têtes, pour que celles enregistrées n’y soient pas envoyées.",
   "error.ownServer.tooMuch": "C’est trop pour être enregistré. Supprimez un serveur ou raccourcissez les valeurs.",
   'error.tools.node': 'Cet outil a besoin de Node.js 20.19 ou plus récent. Installez-le depuis nodejs.org, puis réactivez l’outil.',
   'error.setup.check': 'Impossible de vérifier l’état de l’abonnement. Réessayez ; si l’échec persiste, faites un clic droit sur l’icône de Faber près de l’horloge, choisissez Quitter Faber, puis rouvrez Faber.',

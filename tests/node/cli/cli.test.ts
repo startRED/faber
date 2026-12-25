@@ -148,6 +148,23 @@ test('a person reads words, a program reads JSON, and --human wins', windows, as
   assert.equal((await once(answers, ['export', 'c1', '--human'])).stdout, '# Example\n');
 });
 
+test('what an AI wrote cannot steer the person\'s terminal', windows, async () => {
+  const evil = 'a\x1b[2J\x1b]52;c;eA==\x07\x9b1m\u202eb\rc';
+  const mark = '\ufffd';
+  const safe = `a${mark}[2J${mark}]52;c;eA==${mark}${mark}1m${mark}b${mark}c`;
+  const answers: Answers = {
+    conversations: () => [{ id: 'c1', title: evil }],
+    conversation_markdown: () => ({ markdown: `${evil}\r\n\tend\n` }),
+    search_messages: () => ({ ready: true, hits: [{ conversationId: 'c1', title: evil, snippet: 's' }] }),
+    pin: refuse('error.session.refused', evil),
+  };
+  assert.ok((await once(answers, ['list', '--human'])).stdout.includes(`: ${safe}\n`));
+  assert.equal((await once(answers, ['export', 'c1', '--human'])).stdout, `${safe}\r\n\tend\n`);
+  assert.ok((await once(answers, ['search', 'x', '--human'])).stdout.includes(`c1  ${safe}  s\n`));
+  assert.ok((await once(answers, ['call', 'pin', '{"id":"c1","on":false}', '--human'])).stderr.includes(`${safe}\n`));
+  assert.equal(JSON.parse((await once(answers, ['export', 'c1'])).stdout).markdown, `${evil}\r\n\tend\n`, 'a program gets the text as it is');
+});
+
 test('a started conversation says who the child is first, in both modes', windows, async () => {
   const answers: Answers = { start_conversation: () => 'c1' };
   for (const args of [['start', 'Work', 'brief'], ['call', 'start_conversation', '{"title":"Work","brief":"brief"}']]) {

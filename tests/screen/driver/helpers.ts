@@ -1,5 +1,6 @@
 // What the scenarios share (testkit/src/screen/mod.rs).
 import { setTimeout as sleep } from 'node:timers/promises';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Ctx, fixtures } from './app.ts';
 import { css, type Page } from './page.ts';
@@ -84,4 +85,14 @@ export async function selectModel(page: Page, model: string): Promise<void> {
 export async function setSize(page: Page, width: number, height: number): Promise<void> {
   await page.cdp.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   await page.waitFor('the screen to follow the new width', `(document.querySelector('.side-toggle')?.getAttribute('aria-haspopup') === 'dialog') === ${width < 900}`);
+}
+
+export const TWO_WRITES = "Create a.txt containing 'one'. Then create b.txt containing 'two'. Use the Write tool for each, one at a time.";
+
+/** A project named `name`, its folder inside the sandbox. */
+export function seedProject(ctx: Ctx, name: string): string {
+  const folder = path.join(ctx.sandbox.dir, 'demo');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(ctx.sandbox.data, 'projects.json'), JSON.stringify([{ id: 'demo', name, path: folder }]));
+  return folder;
 }

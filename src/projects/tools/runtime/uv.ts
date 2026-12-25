@@ -4,17 +4,17 @@ import { isAbsolute } from 'node:path';
 import type { NativeChild, SpawnOptions } from '../../../native/types.ts';
 import { Fail } from '../../../shared/failure.ts';
 import type { ToolRuntime } from '../../../shared/projects.ts';
-import { findCli } from '../../../store/cli.ts';
+import { findCliSoon, remembered } from '../../../store/cli.ts';
 import { commandOf } from './words.ts';
 
 export const UV_TIMEOUT = 300_000;
 const KEPT = new Set(['PATH', 'SYSTEMROOT', 'TEMP', 'TMP', 'USERPROFILE', 'HOME', 'LOCALAPPDATA', 'APPDATA']);
 
 /** uv on this computer: the program itself, never a script around it. */
-export function findUv(): string | undefined {
-  const cli = findCli('uv');
+export const findUv = remembered(async () => {
+  const cli = await findCliSoon('uv');
   return cli && cli.prefix.length === 0 && isAbsolute(cli.command) ? cli.command : undefined;
-}
+});
 /** The two steps: the environment, then the packages, offline and only with the hashes of the lock. */
 export function uvArguments(root: string, runtime: ToolRuntime): [environment: string[], packages: string[]] {
   // With a version of its own, uv fetches exactly that Python and checks it against the hash it ships with.

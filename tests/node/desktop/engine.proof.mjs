@@ -15,7 +15,7 @@ const [roaming, local] = ['Roaming', 'Local'].map((name) => path.join(home, 'App
 rmSync(home, { recursive: true, force: true });
 rmSync(`${data}-chat-work`, { recursive: true, force: true });
 for (const folder of [work, roaming, local]) mkdirSync(folder, { recursive: true });
-writeFileSync(path.join(work, 'dot.png'), readFileSync(path.join(root, 'src-tauri/icons/32x32.png')));
+writeFileSync(path.join(work, 'dot.png'), readFileSync(path.join(root, 'assets/tray-32.png')));
 const system = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
 const env = {
   FABER_ENGINE_ENTRY: '', FABER_TEST_DIST: path.join(root, 'tests/node/desktop/fixture-screen'),

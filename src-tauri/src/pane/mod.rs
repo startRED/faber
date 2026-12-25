@@ -62,7 +62,7 @@ const WAIT_PERSON: Duration = Duration::from_secs(30);
 /// After a click, typing or going back, how long a new page has to start loading before the same page is read again.
 const NAVIGATES: Duration = Duration::from_millis(1_500);
 /// The page's rounded corners and thin scrollbars, drawn in a world of Faber's own on every document (`round`).
-const ROUND: &str = include_str!("round.js");
+const ROUND: &str = include_str!("../../../src/host/pane/round.js");
 /// How long a call for the page's corners may take before the corners wait for the next placing.
 const LOOK_CALL: Duration = Duration::from_secs(3);
 /// The roundest corner a page takes, in logical pixels: a look's card is never rounder.

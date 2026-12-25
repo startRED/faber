@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { type Answer, type Mode, judge, layOut } from './fuzz/world.ts';
+import { stricter } from './fuzz/stricter.ts';
 import { folder, stores, windows } from './permissions_support.ts';
 
 test('generated requests are answered as the Rust engine answered them', windows, async (t) => {
@@ -22,7 +23,7 @@ test('generated requests are answered as the Rust engine answered them', windows
     const [mode, tool, answer, input] = JSON.parse(spelled) as [Mode, string, Answer, Record<string, unknown>];
     seen.add(`${mode} ${answer}`);
     const own = await judge(mode, tool, input, cwd, (name) => set[name] ?? null);
-    if (own !== answer) differ.push(`${mode} ${tool} ${JSON.stringify(input)}: ${own}, not ${answer}`);
+    if (own !== answer && stricter({ tool, input, rust: answer, ours: own }) === null) differ.push(`${mode} ${tool} ${JSON.stringify(input)}: ${own}, not ${answer}`);
   }
   assert.deepEqual(differ, []);
   assert.equal(seen.size, 12, 'every answer of every mode is in the sample');

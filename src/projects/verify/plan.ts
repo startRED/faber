@@ -98,7 +98,8 @@ export const onNode = ({ tokens }: Planned): boolean => !ELSEWHERE.includes(prog
 
 // ----- What a pass depends on -----
 
-/** The content a check read: the base, the command, the PC's additions and every changed file it reads with its hash.
+/** The content a check read: the base, the command, the PC's additions and every changed file it reads with its hash, and
+ * what git ignores and still counts.
  * Undefined when a file it reads has no hash, so nothing cuts off on a guess. */
 export function inputKey(check: Planned, local: Local, changed: Changed): string | undefined {
   let text = `${changed.base}\n${check.command}\n${JSON.stringify([local.env, local.path])}\n`;
@@ -107,6 +108,7 @@ export function inputKey(check: Planned, local: Local, changed: Changed): string
     if (hash === null) return undefined;
     text += `${path}\0${hash}\n`;
   }
+  for (const [name, mark] of changed.ignored ?? []) text += `ignored ${name}\0${mark}\n`;
   return revision(text);
 }
 

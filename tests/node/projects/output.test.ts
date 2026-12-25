@@ -112,7 +112,7 @@ test('long reports and long lines are cut', () => {
   assert.ok(text(`src/a.ts(1,1): error TS1: ${'x'.repeat(1000)}`, 2).split('\n')[0]?.endsWith('x...'));
   assert.ok(text(`src/a.ts(1,1): error TS1: ${'😀'.repeat(250)}`, 2).split('\n')[0]?.endsWith('😀'));
   const message = Array.from({ length: 12 }, (_, n) => `line ${n}`).join('\n');
-  const report = { failures: [{ message } as Failure], measurements: [], summary: '', fallback: false };
+  const report = { disagrees: false, failures: [{ message } as Failure], measurements: [], summary: '', fallback: false };
   assert.ok(reportText(report).includes('    line 7\n    (4 more lines in the log)'));
 });
 

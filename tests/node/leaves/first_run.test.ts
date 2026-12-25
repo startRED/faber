@@ -17,7 +17,7 @@ test('a new person short of space is asked where storage goes, though the start 
   fs.promises.statfs = (async () => ({ bavail: 1, bsize: 4096 })) as unknown as typeof real;
   syncBuiltinESMExports();
   try {
-    const host = await startHost({ dataDir: data, test: false, version: '0.0.0', installedDataDir: null }, { claude: { definitions: () => [], shorten: async () => undefined } }, { shell: (async () => false) as never, tell: () => {}, show: () => {} });
+    const host = await startHost({ dataDir: data, test: false, version: '0.0.0', commit: 'c', installedDataDir: null }, { claude: { definitions: () => [], shorten: async () => undefined } }, { shell: (async () => false) as never, tell: () => {}, show: () => {} });
     const choice = (await host.dispatch({ kind: 'screen' }, 'storage_choice', {})) as { ask: boolean };
     await host.stop();
     assert.equal(choice.ask, true);

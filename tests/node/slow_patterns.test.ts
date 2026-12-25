@@ -8,8 +8,6 @@ import { test } from 'node:test';
 import { parseSync } from 'vite';
 
 const SRC = join(import.meta.dirname, '../../src');
-/** Known ones, by file and pattern. contract-request: lane git owns `copy.ts`; the entry goes away with its fix. */
-const KNOWN = new Set(['projects/project/copy.ts /\\/+$/']);
 
 /** What a run may be made of: signs, blanks, a digit, letters, and each fixed text the pattern itself repeats. */
 const SIGNS = [...' \t\n\r/\\.,;:"\'`()[]{}*_#-=0aA!?&<>|@$%+~\0\u00e9\u201c'];
@@ -67,7 +65,6 @@ test('no pattern of the engine takes quadratic time on a long run', () => {
   const found = files.flatMap((file) => patternsIn(file, readFileSync(join(SRC, file), 'utf8')));
   assert.ok(found.length > 500, 'the patterns are read');
   const slow = found.flatMap(({ file, line, source, flags }) => {
-    if (KNOWN.has(`${file} /${source}/${flags}`)) return [];
     const run = slowRun(source, flags);
     return run === undefined ? [] : [`src/${file}:${line} /${source}/${flags} on ${JSON.stringify(run)}: use withoutLast or withoutEnds of src/lib/text.ts, or start it with (?<!...)`];
   });
