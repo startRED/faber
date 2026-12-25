@@ -54,14 +54,15 @@ export class FakeServer implements ServerProcess {
   /** Everything that went out, torn lines included. */
   bytes = '';
   kills = 0;
-  /** What ending it answers: whether everything it started is confirmed gone. */
-  killConfirms = true;
+  /** What ending it answers: whether everything it started is confirmed gone. Nothing vouches for a server without a tree. */
+  killConfirms: boolean;
   error = '';
   /** Told of every complete line, for a replay. */
   onWrite: (message: Message) => void = () => {};
   private refused = 0;
   private torn = 0;
   private broken = false;
+  private stalled = false;
   private over = false;
   private read = 0;
   private readonly sent: Message[] = [];
@@ -71,6 +72,7 @@ export class FakeServer implements ServerProcess {
 
   constructor(tree?: OwnedTree) {
     if (tree) this.tree = tree;
+    this.killConfirms = tree !== undefined;
   }
   readonly stdin = {
     write: async (line: string): Promise<void> => {
@@ -79,6 +81,7 @@ export class FakeServer implements ServerProcess {
         throw new WriteError(false);
       }
       if (this.broken || this.over) throw new WriteError(false);
+      if (this.stalled) await new Promise(() => {});
       if (this.torn > 0) {
         this.bytes += line.slice(0, this.torn);
         this.broken = true;
@@ -114,6 +117,10 @@ export class FakeServer implements ServerProcess {
   /** The next write lets only its first bytes out. */
   tearNext(bytes: number): void {
     this.torn = bytes;
+  }
+  /** No write ends any more, as with a full pipe nobody reads. */
+  stall(): void {
+    this.stalled = true;
   }
   /** The process ends by itself. */
   close(): void {
@@ -380,3 +387,26 @@ export const play = async (
 /** The words the recording's person sent first. */
 export const firstWords = (entries: readonly Entry[]): string =>
   entries.find((entry) => entry.msg['method'] === 'turn/start')?.msg['params'].input[0].text as string;
+
+// -------------------------------------------------------------------------------------------------------------- shortcuts
+
+export interface Conversation {
+  readonly session: Session;
+  readonly heard: Heard;
+}
+/** A conversation already open on a greeted server, its thread named `id`. */
+export const conversation = async ({ open, wire }: Bench, id: string, thread: CodexThread): Promise<Conversation> => {
+  const one = open(thread);
+  await openAs(wire, id);
+  return one;
+};
+/** Sends a message and lets the server name its turn. */
+export const work = async (wire: FakeServer, { session }: Conversation, thread: string, turn = thread): Promise<Message> => {
+  session.send({ text: turn });
+  const asked = await wire.expect('turn/start');
+  assert.equal(asked['params'].threadId, thread);
+  wire.reply(asked, { turn: { id: turn } });
+  wire.emit(turnStarted(thread, turn));
+  await flush();
+  return asked;
+};
