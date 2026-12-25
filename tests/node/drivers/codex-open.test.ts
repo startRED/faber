@@ -303,6 +303,16 @@ test('a yes belongs to the files the card showed: when they change, the card goe
   await cards();
   wire.emit({ method: 'serverRequest/resolved', params: { threadId: 'thread', requestId: 3 } });
   assert.deepEqual(await cards(), [[], ['3#2']], 'Codex takes its request back by its own id');
+
+  request(7);
+  request(8);
+  await cards();
+  update(change('f.txt'));
+  assert.deepEqual(await cards(), [[['7#2', { changes: change('f.txt') }], ['8#2', { changes: change('f.txt') }]], ['7', '8']], 'each request that waits for it');
+  wire.emit({ method: 'item/completed', params: { threadId: 'thread', turnId: 'turn', item: { type: 'fileChange', id: 'item', changes: change('f.txt'), status: 'completed' } } });
+  assert.deepEqual(await cards(), [[], []]);
+  start(change('g.txt'));
+  assert.deepEqual(await cards(), [[['7#3', { changes: change('g.txt') }], ['8#3', { changes: change('g.txt') }]], ['7#2', '8#2']], 'the item started again under its cards');
   wire.emit({ method: 'item/started', params: { threadId: 'thread', turnId: 'turn', item: { type: 'fileChange', id: '', changes: change('a.txt') } } });
   for (const [id, itemId] of [[4, ''], [5, 7], [6, null]] as const) request(id, itemId);
   assert.deepEqual((await cards())[0], [['4', {}], ['5', {}], ['6', {}]], 'an item with no name lends its files to none');

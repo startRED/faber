@@ -162,13 +162,14 @@ const approval = async (svc: Service, t: Thread | undefined, method: string, ask
   show(t, id, tool, withFolder(input, str(at(params, 'cwd')), t.params.cwd), reply, times);
 };
 
-/** A patch's news. When its files change while its card waits, that card goes and the new list is judged and asked instead. */
+/** A patch's news. When its files change while its cards wait, those cards go and the new list is judged and asked instead. */
 export const patchNews = async (svc: Service, method: string, params: unknown): Promise<void> => {
-  const asked = noteChange(svc.patches, method, params);
-  if (!asked) return;
+  const changed = noteChange(svc.patches, method, params);
+  if (changed.length === 0) return;
   for (const t of [...svc.threads.values()]) {
     for (const [requestId, id] of [...t.asks.approvals]) {
-      if (idText(id) !== idText(asked.id)) continue;
+      const asked = changed.find((one) => idText(one.id) === idText(id));
+      if (!asked) continue;
       t.asks.approvals.delete(requestId);
       t.sink({ type: 'permissionWithdrawn', requestId });
       await approval(svc, accepts(t), FILE_CHANGE, { ...asked, times: asked.times + 1 });
