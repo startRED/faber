@@ -133,6 +133,8 @@ export const historyCalls = (history: History) => {
     acknowledge: (id: string) => history.acknowledge(id),
     recoveries: () => history.recoveryConversations().map((conversation) => ({ conversation, journals: history.pending(conversation).map((journal) => ({ id: journal.id, root: history.redoRoot(journal.id) })) })),
     pending: (conversation: string) => history.recoveryFor(conversation),
+    lostFolder: (conversation: string) => history.lostFolder(conversation),
+    setApart: (conversation: string) => history.setApart(conversation),
     async recover(id: string, handed: Handed): Promise<Back | null> {
       const before = handedOver(id, handed);
       const after = await history.recoverConversation(before);

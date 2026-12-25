@@ -13,7 +13,7 @@ import { message as messageCodec } from '../../shared/codec/model.ts';
 import { Fail } from '../../shared/failure.ts';
 import type { Message, RewindCoverage, RewindPoint } from '../../shared/model.ts';
 import type { RewindPreview, RewindRedoInfo, RewindRedoRequest, RewindRequest, RewindResult, RewindSavedConversation } from '../../shared/projects.ts';
-import { FILE_LIMIT, RETENTION } from './budget.ts';
+import { FILE_LIMIT, RETENTION, isKey } from './budget.ts';
 import { CapturePolicy, PathCheck, allowed } from './policy.ts';
 import { type Bytes, type FileOperation, type Image, type Journal, type Point, type Snapshot, bytesOf, excludes, known, rawOf, sameBytes } from './records.ts';
 import { Store, notFound, using } from './store.ts';
@@ -714,12 +714,36 @@ export class Restorer extends Store {
   cleanupRoots(): string[] {
     return [...new Set([...this.points.values(), ...this.journals.values()].map(({ root }) => root))].sort();
   }
+  /** Every restore of it that is not finished moved files in a folder that is no longer there: it can never be finished. */
+  async lostFolder(conversation: string): Promise<boolean> {
+    const pending = this.pending(conversation);
+    for (const journal of pending) {
+      if (journal.operations.length === 0) return false;
+      if (!(await this.#inFolder(journal, async () => false).catch((error: unknown) => isKey(error, 'folderChanged')))) return false;
+    }
+    return pending.length > 0;
+  }
+  /** The conversation is gone, so nothing waits for these restores any more. What they saved stays as long as that of any other,
+   * and `cleanupProject` puts the files right if the folder comes back: only they are not done. */
+  async setApart(conversation: string): Promise<void> {
+    for (const journal of this.pending(conversation)) await this.#commit({ ...copyOf(journal), conversation_done: true });
+  }
+  async #finishApart(path: string, identity: Bytes): Promise<void> {
+    for (const one of [...this.journals.values()]) {
+      if (!one.conversation_done || one.files_done || one.root !== path || one.root_identity !== identity) continue;
+      const journal = copyOf(one);
+      await this.#recoverTemporaries(journal);
+      journal.files_done = true;
+      await this.#commit(journal);
+    }
+  }
   /** Only once nobody writes in the folder. */
   async cleanupProject(path: string): Promise<void> {
     const root = await openRoot(path).catch(() => null);
     if (!root) return;
     try {
       const identity = bytesOf(root.identity);
+      await this.#finishApart(path, identity);
       if ([...this.points.values(), ...this.journals.values()].some((one) => one.root === path && one.root_identity === identity)) await root.recoverCleanupTree();
     } finally {
       root.close();

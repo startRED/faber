@@ -551,6 +551,67 @@ test('a restore that cannot be finished holds its own project and no other, and 
   }
 });
 
+test('a conversation whose cut restore lost its folder for good can be deleted, and its record waits for nobody', async () => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  let fails = true;
+  const desk = await bench({
+    folder, disk,
+    open: around(async (name, run) => {
+      if (name === 'acknowledge' && fails) throw new Fail('error.rewind.storage');
+      return run();
+    }),
+  });
+  const { id, message } = await worked(desk);
+  const { id: journal } = await desk.restore(id, message);
+  assert.equal(await keyOf(desk.port.mayRemove(id)), 'error.rewind.deleteRecovery', 'the folder is there, so it can be finished');
+  const [name = ''] = readdirSync(join(desk.dataDir, 'rewind')).filter((entry) => entry.length === 64);
+  const path = join(desk.dataDir, 'rewind', name, 'journals', `${journal}.json`);
+  const record = () => JSON.parse(readFileSync(path, 'utf8')) as { files_done: boolean; conversation_done: boolean; operations: { path: string }[] };
+  // As if it had been cut while the file was being replaced.
+  await desk.engine.stop();
+  const cut = record();
+  writeFileSync(path, JSON.stringify({ ...cut, files_done: false }));
+  const away = `${desk.project}-moved`;
+  renameSync(desk.project, away);
+  fails = false;
+  const next = await bench({ folder, disk });
+  await next.port.mayRemove(id);
+  await next.s.conversations.remove(id);
+  assert.equal(next.s.conversations.get(id), undefined);
+  await until(() => record().conversation_done);
+  assert.deepEqual([record().files_done, record().operations.length], [false, cut.operations.length], 'what it saved is still named');
+  const { id: other } = next.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
+  assert.equal(next.port.blocked(other), false, 'the new folder of that name waits for nothing');
+  await next.engine.stop();
+  // The folder comes back: its files are put right, and nobody waits.
+  rmSync(next.project, { recursive: true });
+  renameSync(away, next.project);
+  const last = await bench({ folder, disk });
+  assert.equal(last.port.blocked(id), false);
+  await until(() => record().files_done);
+  assert.equal(last.read('a.txt'), 'before');
+});
+
+test('a cut restore of a conversation that is gone holds nothing', async () => {
+  const folder = newFolder('desk');
+  const disk = new Map<string, Conversation>();
+  const cut = await bench({
+    folder, disk,
+    open: around(async (name, run) => {
+      if (name === 'acknowledge') throw new Fail('error.rewind.storage');
+      return run();
+    }),
+  });
+  const { id, message } = await worked(cut);
+  await cut.restore(id, message);
+  await cut.engine.stop();
+  disk.delete(id);
+  const next = await bench({ folder, disk });
+  const { id: other } = next.s.conversations.create({ id: newId(), area: 'project', projectId: 'p', choice: { vendor: 'claude' } });
+  assert.deepEqual([next.port.blocked(other), next.read('a.txt')], [false, 'before']);
+});
+
 test('a journal nobody can read keeps the turns of its own folder from starting, and no other', async () => {
   const folder = newFolder('desk');
   const disk = new Map<string, Conversation>();
