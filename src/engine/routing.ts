@@ -118,11 +118,11 @@ export const routingWith = (parts: AccountParts = {}) => (s: Services): Omit<Bui
   const expiring = expiringQuota(s, { accounts, vendors: auto.vendors });
 
   const spent: Routing['spent'] = (work) => {
-    if (work.part === 'main') flight.settled(work.vendor, work.startedAt);
+    if (work.part === 'main' && work.conversation !== undefined) flight.settled(work.vendor, work.conversation);
     accounts.spent(work);
     tellUsage();
   };
-  const flight = unbounded(s, accounts, (vendor, at, model) => spent({ part: 'main', vendor, model, startedAt: at, incomplete: true }));
+  const flight = unbounded(s, accounts, (vendor, at, model, conversation) => spent({ part: 'main', conversation, vendor, model, startedAt: at, incomplete: true }));
 
   const quota: Routing['quota'] = (vendor, reading) => {
     if (!accounts.quota(vendor, reading)) return;

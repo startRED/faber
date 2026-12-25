@@ -328,6 +328,8 @@ export const compaction = (s: Services, hooks: CompactHooks) => {
       const h = held.get(id);
       if (h) delete h.plan;
     },
+    /** The agent asked for one, and it did not begin yet. */
+    planned: (id: string): boolean => held.get(id)?.plan !== undefined && !held.get(id)?.run,
     due,
     /** "Keep going" is about to send its next turn: a large context is compacted first, and its end sends that turn. */
     atBoundary(id: string, reply: string): boolean {
@@ -382,6 +384,8 @@ export const compaction = (s: Services, hooks: CompactHooks) => {
         case 'quota':
         case 'signals':
         case 'background':
+        // A turn it began by itself: `turns` takes it in or stops it.
+        case 'ownTurn':
           return false;
         case 'compactFinished':
           if (event.outcome === 'unconfirmed') unconfirmed(id);
