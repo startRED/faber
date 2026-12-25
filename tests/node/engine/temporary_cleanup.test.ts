@@ -34,7 +34,7 @@ const opened = async (t: TestContext, dataDir = join(root, `w${(worlds += 1)}`),
       tell: (event) => void told.push(event),
       log: () => {},
     },
-    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false, current: () => undefined }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {} }), changes: fixed({ mayRemove: async () => {}, blocked: () => false, writing: () => false }), ...more },
+    { conversations, turns: fixed({ busy: () => false, running: () => ({ items: [], revision: 0 }), needsYou: () => false, current: () => undefined }), sessions: fixed({ retire: () => {}, live: () => undefined }), helpers: fixed({ leave: () => {}, running: () => [], asking: () => false }), changes: fixed({ mayRemove: async () => {}, blocked: () => false, writing: () => false }), ...more },
   );
   let open = true;
   const stop = async (): Promise<void> => {

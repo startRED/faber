@@ -6,6 +6,7 @@ import type { EngineEvent } from '../../../src/contract/driver.ts';
 import { snap } from '../../../src/core/budget.ts';
 import { newMessage } from '../../../src/core/model.ts';
 import { PROFILES } from '../../../src/core/route.ts';
+import { projectLimits } from '../../../src/engine/project_guard.ts';
 import { carried, recordOf } from '../../../src/engine/aside.ts';
 import { judgesOf } from '../../../src/engine/creative_judges.ts';
 import type { WithAsking } from '../../../src/engine/helpers.ts';
@@ -108,6 +109,17 @@ test('two reviewers only read, and their word goes back once both answered', asy
   assert.deepEqual(d.cameBack(id), [], "a reviewer's words are not a helper's report");
 });
 
+test('a review holds no place in the limit of the project', async (t) => {
+  const d = await crewDesk(t);
+  const { id } = await d.working('project', { startedBy: undefined });
+  const limits = projectLimits(d.s);
+  await limits.setLimits('p', { maxConcurrent: 1 });
+  asksReview(d, id, 'r0');
+  await until(() => d.opened.length > 0);
+  assert.ok(d.atWork(id).length > 0);
+  assert.equal(limits.admit('p', 'childConversation'), null);
+});
+
 test('one reviewer without an answer is named, and none ends the review', async (t) => {
   const d = await crewDesk(t);
   d.around.vendors = ['claude', 'codex'];
@@ -190,6 +202,38 @@ test('a question on the side reads the record, changes nothing and stays out of 
   assert.equal((d.kept.side.get(id) as Aside[]).length, 1);
   await ask(id, 'And that one?');
   assert.match(d.opened[1]?.sent[0] ?? '', /Earlier in this side chat[^]*Answer: The limit\./);
+});
+
+test('a conversation nobody looks at stays in memory while a question on its side or its helper is at work, and leaves after', async (t) => {
+  const { d, talk, ask, thread } = await sideDesk(t);
+  // Longer than the person's last message keeps a conversation, shorter than a helper may work.
+  const aWhile = async () => {
+    for (let at = 0; at < 5; at += 1) (d.clock.tick(5 * 60_000), await settled());
+  };
+  const asked = talk('codex');
+  await ask(asked, 'What was wrong?');
+  await aWhile();
+  d.opened[0]?.says({ type: 'text', text: 'The limit.' });
+  d.opened[0]?.done(0.02);
+  assert.deepEqual((await thread(asked)).map((one) => [one.answer, one.state]), [['The limit.', 'done']]);
+
+  // Archived, with its own CLI closed: no list of what runs names it any more.
+  const { id: lead } = await d.working('project');
+  const helper = await d.hire(lead, 'h0', d.piece(0));
+  d.done(lead);
+  await settled();
+  await d.s.conversations.archive(lead, true);
+  d.live.delete(lead);
+  await aWhile();
+  assert.equal(helper.closed, false);
+  helper.report();
+  await settled();
+  assert.deepEqual([d.tool(lead, 'h0')?.ok, d.tool(lead, 'h0')?.output], [true, 'Changed the file; check passed.']);
+  const c = d.s.conversations.get(lead);
+  assert.ok(c?.archivedAt !== undefined, 'its report brings nothing back from the archive');
+  assert.deepEqual([d.cameBack(lead), d.s.turns.current(lead)], [[], undefined]);
+  await aWhile();
+  assert.deepEqual([d.s.conversations.get(asked), d.s.conversations.get(lead)], [undefined, undefined]);
 });
 
 test('a question on the side is in flight from its sending until its cost is counted, however it ends', async (t) => {
