@@ -64,7 +64,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
         if (!c || !now) throw new Fail('error.conversationGone');
         return await work(now, folder, c);
       } finally {
-        admission.delete(folder);
+        rewind.leave(folder);
         rewind.resume();
       }
     } finally {
@@ -143,7 +143,7 @@ export const rewindCommands = (s: Services, rewind: Rewinding) => {
       try {
         await now.call('cleanupProject', root).catch((error: unknown) => s.log(`the files of a cut restore were not tidied: ${error instanceof Fail ? error.key : String(error)}`));
       } finally {
-        admission.delete(root);
+        rewind.leave(root);
       }
     }
     // Each folder waits for its own restore alone, from the step on in which it is known which they are.
