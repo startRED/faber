@@ -56,7 +56,7 @@ export const standIns: Replaced = {
     },
   }),
   checks: () => ({ port: { running: () => false, stop: () => {}, holdsEnd: () => false, picture: () => {}, verifier: null } }),
-  changes: () => ({ port: { capture: async () => {}, seal: () => {}, blocked: () => false, writers: () => {}, writing: () => false, notice: () => null } }),
+  changes: () => ({ port: { capture: async () => {}, seal: () => {}, blocked: () => false, writers: () => {}, writing: () => false, notice: () => null, mayRemove: async () => {} } as never }),
 };
 
 /** The commands of modules that nothing calls, which `replaced` cannot reach. */

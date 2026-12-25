@@ -82,6 +82,7 @@ export async function projectsBench({ seed, more = {}, around = {}, test = true,
       }),
       sessions: fixed({ retire: (id: string, now: boolean) => void asked.push(`retire ${id} ${now}`), live: () => undefined }),
       helpers: fixed({ running: () => [], stop: (id: string) => void asked.push(`helpers ${id}`) }),
+      changes: fixed({ mayRemove: async () => {}, blocked: () => false }),
       ...more,
     },
   );
