@@ -11,7 +11,7 @@ import { WINDOWS, isAbsolute, join, relative } from './path.ts';
 import { deniesDataWrite } from './request.ts';
 import { sandboxConfig } from './sandbox.ts';
 import { readable } from './scan.ts';
-import { asciiLower, field, has, sameAscii, textField } from './text.ts';
+import { asciiLower, field, has, sameAscii, textField, unspaced } from './text.ts';
 import { literalWords, programOf, words } from './words.ts';
 
 /** The most different places one command may name. A program takes them in one line, and each is looked up on the disk. */
@@ -162,19 +162,24 @@ function unbraced(pattern: string): string[] | null {
   return done;
 }
 /** Whether a pattern finds files only below `folder`: it may start anywhere on the PC, step up, or go through a link. */
-function patternStays(root: string, folder: string, pattern: unknown): boolean {
+async function patternStays(root: string, folder: string, pattern: unknown): Promise<boolean> {
   if (typeof pattern !== 'string' || pattern.length > 4_000) return false;
   // A `\\` is a separator to some programs and an escape to others.
   const all = unbraced(pattern)?.flatMap((one) => (one.includes('\\') ? [one.replaceAll('\\', '/'), one.replaceAll('\\', '')] : [one]));
   const folders = new Set<string>();
   for (const one of all ?? ['/']) {
-    if (/^(?:[/~]|[A-Za-z]:)/.test(one) || one.trim() !== one || one.includes('..')) return false;
+    if (/^(?:[/~]|[A-Za-z]:)/.test(one) || unspaced(one) !== one || one.includes('..')) return false;
     const names = one.split('/').slice(0, -1);
     const magic = names.findIndex((name) => /[*?[\](!+@|]/.test(name));
     const plain = (magic < 0 ? names : names.slice(0, magic)).filter((name) => name !== '' && name !== '.');
     if (plain.length) folders.add(plain.join('/'));
   }
-  return [...folders].every((below) => target(root, join(folder, below), false, false) !== null);
+  const rest = rests();
+  for (const below of folders) {
+    await rest();
+    if (target(root, join(folder, below), false, false) === null) return false;
+  }
+  return true;
 }
 
 /** Whether an isolated session may use this tool so, without being asked. */

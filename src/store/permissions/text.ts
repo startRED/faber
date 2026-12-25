@@ -38,6 +38,14 @@ export function trimStartOf(text: string, chars: string): string {
   while (at < text.length && chars.includes(text.charAt(at))) at++;
   return at === 0 ? text : text.slice(at);
 }
+/** Without the white space around it, whichever program does the trimming: `trim` of Rust knows U+0085, JavaScript's U+FEFF. */
+export function unspaced(text: string): string {
+  const space = (char: string): boolean => /[\s\x85]/.test(char);
+  let [start, end] = [0, text.length];
+  while (start < end && space(text.charAt(start))) start++;
+  while (end > start && space(text.charAt(end - 1))) end--;
+  return text.slice(start, end);
+}
 /** What Windows drops from the end of a name. */
 export const bare = (name: string): string => trimEndOf(name, '. ');
 

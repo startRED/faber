@@ -3,8 +3,7 @@ import { MAX_PATH, canonicalize, fullPath, linkStat, linkTarget, literally, reac
 import { WINDOWS, isAbsolute, join, parent, parts, relative, samePath, spelled } from './path.ts';
 import { absolute, inside, normal, onThisPc, secret, unified } from './places.ts';
 import { storeRoots } from './ports.ts';
-import { asciiLower, bare, sameAscii } from './text.ts';
-import { trim } from '../../lib/text.ts';
+import { asciiLower, bare, sameAscii, unspaced } from './text.ts';
 
 /** What a place is a link to, or null: `linkTarget`, or a stand-in for it in a test. */
 export type Probe = (path: string) => Asked<string | null>;
@@ -109,7 +108,7 @@ function localTarget(root: string, value: string, { writing, strict, agent }: Re
   if (value === '' || /[\0*?[\]$`~]/.test(value) || !value.isWellFormed()) return null;
   if (WINDOWS && !(localPath(value) && localPath(root) && localLinks(root))) return null;
   // A CLI may drop the white space around a path, or open a name Windows reads as another: neither is the place judged here.
-  if (agent && (trim(value) !== value || value.trim() !== value)) return null;
+  if (agent && unspaced(value) !== value) return null;
   const named = parts(value);
   if (named.some((part) => part.kind === 'up' || (part.kind === 'name' && misread(part.text)))) return null;
   const base = canonicalize(root);

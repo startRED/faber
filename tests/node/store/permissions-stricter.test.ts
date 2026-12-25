@@ -1,6 +1,6 @@
 // What Rust let through and this engine refuses: each was found by attacking the checks.
 import assert from 'node:assert/strict';
-import fs, { mkdirSync, rmdirSync, symlinkSync } from 'node:fs';
+import fs, { rmdirSync, symlinkSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -93,7 +93,7 @@ test('a pattern finds files only below its folder', windows, async (t) => {
   link(outside, path.join(root, 'out'));
   const finds = (pattern: unknown, at?: string): Promise<boolean> => allows(root, 'Glob', { pattern, ...(at === undefined ? {} : { path: at }) });
   const out = [
-    'C:/Users/**/*', '../../**', '~/**', '/etc/*', '\\Users\\*', ' ../x', '\ufeff/x', 'a/../../b', '*/../../b', '*/{.,x}{.,y}/../b', '{a, /x}', '{a,C:/x}/**', '{.,x}{.,y}/**', '{,x}.{,y}./*', '{a,{b,/x}}*', '\\.\\./*', 'out/*',
+    'C:/Users/**/*', '../../**', '~/**', '/etc/*', '\\Users\\*', ' ../x', '\ufeff/x', 'a/../../b', '*/../../b', '*/{.,x}{.,y}/../b', '{a, /x}', ' C:*', '{a,C:/x}/**', '{.,x}{.,y}/**', '{,x}.{,y}./*', '{a,{b,/x}}*', '\\.\\./*', 'out/*',
     '{src,out}/*', './out/**', 'out\\*', '{a', 'a}', '{a,b}'.repeat(20), 'x'.repeat(5_000), 7, null, '.codex/*',
   ];
   for (const pattern of out) assert.equal(await finds(pattern), false, String(pattern).slice(0, 40));
@@ -107,7 +107,9 @@ test('a path with white space around it is not judged as it is written', windows
   const base = folder(t);
   const [root, data] = [make(base, 'work'), make(base, 'the data')];
   stores(t, { profiles: [data] });
+  link(data, path.join(root, 'my way'));
   for (const space of [' ', '\t', '\u00a0', '\u0085', '\ufeff']) {
+    assert.ok(ask({ file_path: `${space}my way/x` }, root), JSON.stringify(space));
     for (const at of ['../outside/key.txt', '/f/x/key.txt', '\\\\host\\share\\x', '.git/hooks/pre-commit', 'a.txt']) {
       for (const tool of FILE_TOOLS) assert.equal(await uses(root, tool, space + at), false, `${tool} ${JSON.stringify(space + at)}`);
     }
@@ -140,6 +142,7 @@ test('nothing an AI writes makes Faber ask a network', windows, (t) => {
     assert.ok(touchesCredentials({}, cwd, none) && touchesSignIn({}, cwd, none) && ask({}, cwd) && protect('Write', {}, cwd), cwd);
   }
   for (const at of ['\\\\host\\share', '//host/share/x', nas, `${nas}\\x`]) assert.ok(protect('item/permissions/requestApproval', wants(at)) === at.replaceAll('/', '\\').startsWith('\\\\'), at);
+  assert.ok(protect('permissions', wants(loop)), 'nobody can say what it opens');
   assert.ok(!protect('permissions', wants('\\\\host\\share\\proj\\x'), '\\\\host\\share\\proj'), 'where the person works');
   assert.ok(protect('permissions', wants('\\\\host\\share\\proj\\..\\x'), '\\\\host\\share\\proj'));
   for (const at of [`${nas}\\x`, `${chain}\\x`, '\\\\host\\share\\x']) {
@@ -204,9 +207,10 @@ test('a search in the sign-in folder itself is refused in full access too, by an
   const [root, home, moved] = [make(base, 'work'), make(base, 'home'), make(base, 'moved')];
   for (const name of ['.codex', '.claude']) make(home, name, 'skills');
   link(path.join(home, '.codex'), path.join(root, 'way'));
+  link(make(base, 'elsewhere'), path.join(home, '.gemini'));
   const read = (name: string): string | null => ({ USERPROFILE: home, CODEX_HOME: moved })[name] ?? null;
   const touches = (at: unknown, tool = 'Grep'): boolean => touchesSignIn({ path: at }, root, read, tool);
-  for (const at of ['..\\home\\.codex', '~/.codex', '~/.codex/', '~/.CLAUDE.', 'way', moved, ' ~/.codex', 'way/auth.json', ['a', '~/.codex']]) {
+  for (const at of ['..\\home\\.codex', '~/.codex', '~/.codex/', '~/.CLAUDE.', '~/.gemini', 'way', moved, ' ~/.codex', 'way/auth.json', ['a', '~/.codex']]) {
     assert.ok(touches(at), JSON.stringify(at));
   }
   for (const at of ['.codex', '.claude', '~/.claude/skills', '~', 'a', '', '../home']) assert.ok(!touches(at), at);
@@ -224,6 +228,11 @@ test('an isolated session reads no key, and no setting of git', windows, async (
   for (const at of ['.git/modules/a/config', '.git/config.worktree', '.git/credentials', '.netrc', '_netrc', 'keys/id_rsa', 'ID_ED25519', 'credentials.toml']) assert.equal(await uses(root, 'Read', at), false, at);
   for (const at of ['.git/HEAD', 'config', 'src/config.ts', 'id_rsa.pub', '.faber/verify.local.json']) assert.equal(await uses(root, 'Read', at), true, at);
   assert.equal(await uses(root, 'Write', '.faber/verify.local.json'), false);
+  link(make(root, 'one/.git/modules'), path.join(root, 'modules'));
+  link(make(root, 'plain'), path.join(root, 'two.git'));
+  link(path.join(root, 'plain'), path.join(make(root, 'three'), '.git'));
+  for (const at of ['modules/config', 'three/.git/config.worktree']) assert.equal(await uses(root, 'Read', at), false, `${at}, as written and as it resolves`);
+  assert.equal(await uses(root, 'Read', 'two.git/config'), true);
   assert.equal(await uses(root, 'Write', '.faber/verify.json'), true);
 });
 
@@ -272,7 +281,7 @@ test('a grant nobody knows and a command inside a protected folder are refused',
   const [root, kept] = [make(base, 'work'), make(base, 'work/kept')];
   const wants = (fileSystem: unknown): boolean => namesProtected('permissions', { permissions: { fileSystem } }, root, [kept]);
   assert.ok(wants({ anything: ['a'] }) && wants({ entries: 'all' }) && wants('all') && !wants({ read: [kept] }) && !wants({ write: [make(base, 'other')] }));
-  assert.ok(namesProtected('Bash', { command: 'node build.js' }, kept, [kept]) && !namesProtected('Bash', { command: 'node build.js' }, root, [kept]));
+  assert.ok(namesProtected('Bash', { command: 'C:\\node.exe C:\\build.js' }, kept, [kept]) && !namesProtected('Bash', { command: 'node build.js' }, root, [kept]));
   const own = process.env.COMPUTERNAME;
   process.env.COMPUTERNAME = 'FIXTUREPC';
   try {
@@ -325,17 +334,23 @@ test('a guarded command cannot change the checks of this PC, nor write where a S
   }
 });
 
-// The only slow one: ten thousand folders are made and removed.
 test('a folder too large to look through is not written by a build', async (t) => {
   stores(t);
   const root = folder(t);
-  const access = async (): Promise<unknown> => {
+  const { readdir } = fs.promises;
+  let count = 0;
+  const entries = (): unknown[] => Array.from({ length: count }, (_, n) => ({ name: `d${n}`, isSymbolicLink: () => false, isDirectory: () => true }));
+  fs.promises.readdir = (async (at: string) => (at === root ? entries() : [])) as unknown as typeof readdir;
+  syncBuiltinESMExports();
+  t.after(() => {
+    fs.promises.readdir = readdir;
+    syncBuiltinESMExports();
+  });
+  const access = async (folders: number): Promise<unknown> => {
+    count = folders;
     const options = await sandboxConfig(root, true);
     const { filesystem } = options[`permissions.${String(options.default_permissions)}`] as { filesystem: Record<string, Record<string, unknown>> };
     return filesystem[':workspace_roots']?.['.'];
   };
-  for (let n = 0; n < 9_999; n++) mkdirSync(path.join(root, `d${n}`));
-  assert.equal(await access(), 'write');
-  mkdirSync(path.join(root, 'more'));
-  assert.equal(await access(), 'read');
+  assert.deepEqual([await access(9_999), await access(10_000)], ['write', 'read']);
 });

@@ -13,7 +13,8 @@ function size(input: unknown, most: number, contents: boolean): number {
   const waiting = [input];
   while (count <= most && waiting.length) {
     const value = waiting.pop();
-    count++;
+    // Each may be a path the disk is asked about.
+    count += 20;
     if (typeof value === 'string') count += value.length;
     else if (typeof value === 'object' && value !== null) {
       for (const [name, inner] of Object.entries(value)) {

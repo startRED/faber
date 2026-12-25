@@ -10,7 +10,7 @@ import {
   unified, type Var,
 } from './places.ts';
 import { CHOICE_FILE, storeRoots, type Permissions } from './ports.ts';
-import { CUT, CUT_NAMES, CUT_PIECES, QUOTES, bare, commandLine, field, isCut, isObject, pieceIn, readings, textField, trimEndOf } from './text.ts';
+import { CUT, CUT_NAMES, CUT_PIECES, QUOTES, bare, commandLine, field, isCut, isObject, pieceIn, readings, textField, trimEndOf, unspaced } from './text.ts';
 import { READS, SHELLS, programOf, words } from './words.ts';
 
 /** The fields that hold what a request writes (a file's text, an edit's old and new strings, a patch), not what it acts on. */
@@ -66,7 +66,7 @@ function names(value: unknown, cwd: string | null, roots: readonly string[], fie
   };
   /** A path field as it is, and without the white space a CLI may drop. */
   const whole = (at: string, isPath: boolean): boolean => {
-    const cut = at.trim();
+    const cut = unspaced(at);
     return matches(at) || (cut !== at && matches(cut)) || (isPath && isDevice(cut));
   };
   /** The folder itself, written out between two cuts of the text. */
@@ -243,9 +243,17 @@ function plainPlaces(tool: string, input: unknown, here: string | null, moved: r
   const own = home(read);
   const homes = [...moved, ...(own === null ? [] : SIGN_IN_HOMES.map((name) => normal(`${unified(own)}/${name}`)))];
   const searched = (path: string): boolean => tool === 'Grep' && homes.includes(path);
-  const paths = [...new Set(pathTexts(input, false).map((path) => path.trim()).filter(Boolean))];
+  const paths = [...new Set(pathTexts(input, false).map(unspaced).filter(Boolean))];
   if (paths.length > MOST_PATHS) return null;
   const found: string[] = [];
+  const folders = new Map<string, string | null>();
+  const folderAt = (dir: string): string | null => {
+    const known = folders.get(dir);
+    if (known !== undefined) return known;
+    const real = realPlace(dir);
+    folders.set(dir, real);
+    return real;
+  };
   for (const path of paths) {
     if (isDevice(path)) return null;
     for (const place of placesOf(path, here, read).map((at) => full(normal(at)))) {
@@ -253,7 +261,7 @@ function plainPlaces(tool: string, input: unknown, here: string | null, moved: r
       if (!absolute(place)) continue;
       // The folder is asked by itself too: a file that is not there has no real place of its own.
       const at = place.lastIndexOf('/');
-      const [real, folder] = [realPlace(place), realPlace(place.slice(0, at + 1))];
+      const [real, folder] = [realPlace(place), folderAt(place.slice(0, at + 1))];
       if (real === null || folder === null) return null;
       const reals = [normal(real), `${trimEndOf(normal(folder), '/')}/${place.slice(at + 1)}`];
       if (reals.some(searched)) return null;
