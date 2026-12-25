@@ -1,16 +1,16 @@
 // The proof with the real git, outside the unit suite: throwaway repositories, no network and nothing of the person's.
 //
-//   node tests/node/projects/git.proof.mjs [folder] [--alone]
+//   node tests/node/projects/git.proof.mjs [folder]
 //   PROOF_ONLY=sweep: only the steps with that in their name
 //
 // The folder (`../ts-tmp/git/proof` beside the checkout) is emptied at the start and at the end. Every step first runs
-// here; those a command of the Rust engine reaches run there too (`../ts-refbin/reference.exe` or `FABER_REFERENCE`), on a
-// second world made the same way, and the answers and both repositories must be equal. `--alone` leaves that engine out.
+// here; those a command of the first engine (2.0, in Rust) reaches must answer and leave the repository as it did:
+// `git.golden.json` holds what it answered, written down from the last build of it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
 import path from 'node:path';
-import { Engine, ROOT, environment } from '../../../scripts/compare/engine.mjs';
+import { ROOT, environment } from '../../../scripts/compare/engine.mjs';
 import { commits } from '../../../src/engine/commits.ts';
 import { copiesWith } from '../../../src/engine/copies.ts';
 import { gitService } from '../../../src/host/git.ts';
@@ -21,7 +21,7 @@ import { failureOnWire } from '../../../src/shared/failure.ts';
 import { PROJECT, SITE } from './seeds.mjs';
 import { conversation, rest, world } from '../engine/git_support.ts';
 
-const alone = process.argv.includes('--alone');
+const GOLDEN = JSON.parse(readFileSync(path.join(import.meta.dirname, 'git.golden.json'), 'utf8'));
 const base = path.resolve(process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? path.join(ROOT, '../ts-tmp/git/proof'));
 const clear = () => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 const DATES = { GIT_AUTHOR_DATE: '2026-01-02T03:04:05Z', GIT_COMMITTER_DATE: '2026-01-02T03:04:05Z' };
@@ -81,7 +81,9 @@ const stateOf = ({ real, site, run }) => {
   const refs = run(site, 'for-each-ref', '--format=%(refname) %(contents:subject)');
   const logs = refs.trim().split('\n').map((line) => run(site, 'log', '--format=%an <%ae> %B', '--name-status', line.split(' ')[0]));
   const trees = run(site, 'worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('worktree ')).map((line) => path.resolve(line.slice(9)));
-  const status = trees.filter((tree) => existsSync(tree)).map((tree) => [tree, run(tree, 'status', '--porcelain=v1', '--untracked-files=all', '--ignored')]);
+  const status = trees.filter((tree) => existsSync(tree)).map((tree) => [tree, run(tree, 'status', '--porcelain=v1', '--untracked-files=all', '--ignored')
+    // An idle copy's build output may be freed at any moment, by either engine: its own step proves that.
+    .replace(/^!! target\/.*\n/gm, '')]);
   return placed(real, { refs, logs, status, trees, config: run(site, 'config', '--local', '--list') });
 };
 const placed = (real, value) => {
@@ -135,7 +137,7 @@ const equal = (here, there, what) => {
   const found = [];
   const walk = (a, b, at) => {
     if (a && b && typeof a === 'object' && typeof b === 'object') for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) walk(a[key], b[key], `${at}.${key}`);
-    else if (a !== b) found.push(`${at}: ${JSON.stringify(a)?.slice(0, 300)}\n    Rust: ${JSON.stringify(b)?.slice(0, 300)}`);
+    else if (a !== b) found.push(`${at}: ${JSON.stringify(a)?.slice(0, 300)}\n    first engine: ${JSON.stringify(b)?.slice(0, 300)}`);
   };
   walk(here, there, what);
   assert.ok(found.length === 0, `\n${found.join('\n')}`);
@@ -145,18 +147,8 @@ const both = async (name, projectMore, prepare, play) => {
   const mine = worldAt(`${name}-ts`, projectMore);
   prepare(mine);
   const answered = await play(mine, here(mine));
-  if (alone) return;
-  const theirs = worldAt(`${name}-rust`, projectMore);
-  prepare(theirs);
-  const engine = new Engine('rust', theirs.real, ['claude']);
-  try {
-    await engine.started();
-    const expected = await play(theirs, { engine, call: async (command, args) => { const t = Date.now(); const a = await engine.call(command, args); if (process.env.PROOF_TIMES) console.log(command, args.path ?? '', Date.now() - t, 'ms'); return a; }, sweep: async () => {} });
-    equal(placed(mine.real, answered), placed(theirs.real, expected), 'the answers');
-    equal(stateOf(mine), stateOf(theirs), 'the repositories');
-  } finally {
-    await engine.stop();
-  }
+  equal(placed(mine.real, answered), GOLDEN[name].answers, 'the answers');
+  equal(stateOf(mine), GOLDEN[name].state, 'the repositories');
 };
 
 // ---- Steps on this engine alone ----
@@ -633,33 +625,17 @@ const sweeps = () => both('sweep', {}, (w) => {
   return left;
 });
 
-/** The copy a first message makes. The first engine gives the conversation its id, which names the branch. */
+/** The copy a first message makes. The first engine gave the conversation its id, which names the branch. */
 async function firstMessage() {
   const mine = worldAt('first-ts', { separateCopies: true });
-  const theirs = worldAt('first-rust', { separateCopies: true });
-  const text = 'Fix the price of açaí bread, please';
-  const engine = new Engine('rust', theirs.real, ['claude']);
-  try {
-    await engine.started();
-    put(path.join(theirs.real, 'fake/use.json'), { claude: { file: 'claude/chat.jsonl', any: true } });
-    const { ok: id, error } = await engine.call('send', { req: { area: 'project', projectId: 'bakery', text, choice: { vendor: 'claude' } } });
-    assert.ok(id, JSON.stringify(error));
-    await until(async () => (await engine.call('open', { id })).ok?.copy?.root, 'the copy of the first engine');
-    await engine.idle();
-    const expected = (await engine.call('open', { id })).ok.copy;
-    const { s, port } = here(mine);
-    const record = conversation(s, id, { title: '', projectId: 'bakery' });
-    record.messages[0].text = text;
-    const made = await port.ready(id, record.messages[1].id);
-    rest(record);
-    assert.deepEqual(placed(mine.real, made), placed(theirs.real, expected));
-    // A whole turn also writes the project's brief in the folder of the project. That is the turn's work, not the copy's.
-    assert.ok(existsSync(path.join(theirs.site, '.faber/rules.md')), 'the brief of the project');
-    rmSync(path.join(theirs.site, '.faber'), { recursive: true });
-    assert.deepEqual(stateOf(mine), stateOf(theirs));
-  } finally {
-    await engine.stop();
-  }
+  const { id, answers, state } = GOLDEN.first;
+  const { s, port } = here(mine);
+  const record = conversation(s, id, { title: '', projectId: 'bakery' });
+  record.messages[0].text = 'Fix the price of açaí bread, please';
+  const made = await port.ready(id, record.messages[1].id);
+  rest(record);
+  assert.deepEqual(placed(mine.real, made), answers);
+  assert.deepEqual(stateOf(mine), state);
 }
 
 clear();
@@ -677,8 +653,8 @@ try {
   await step('commits only a submodule has keep the copy', keepsWhatASubmoduleHolds);
   await step('the Changes tab, the commit box and a deletion', readsAndSaves);
   await step('the sweep', sweeps);
-  if (!alone) await step('the copy of a first message', firstMessage);
-  console.log(`${done} steps${alone ? ', without the Rust engine' : ', equal to the Rust engine where it has a command'}`);
+  await step('the copy of a first message', firstMessage);
+  console.log(`${done} steps, equal to the first engine where it has a command`);
 } finally {
   if (!process.argv.includes('--keep')) clear();
 }
