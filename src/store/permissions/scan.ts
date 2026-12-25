@@ -62,6 +62,9 @@ interface Scan {
   inspect: (path: string, names: readonly string[]) => void;
 }
 const MAX_ENTRIES = 100_000;
+/** Whether a name reached this program whole. Windows allows half a character in one, which Node replaces: nothing is found
+ * under what it hands over, and the file or link there would count as gone. */
+export const readable = (name: string): boolean => !name.includes('\ufffd') && name.isWellFormed();
 const missing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ENOENT';
 
 /** The real places of the working copies and evidence that are links (the path rule must deny those as well), or null when
@@ -95,7 +98,7 @@ async function scan(data: string, how: Scan): Promise<boolean> {
       const path = join(dir.path, entry.name);
       const kind = how.look(names);
       if (kind === 'skip') continue;
-      if (how.left-- === 0) return false;
+      if (how.left-- === 0 || !readable(entry.name)) return false;
       // On Windows, Node says so of anything that is not plainly there: links, junctions, files kept in a cloud.
       if (entry.isSymbolicLink()) {
         if (kind === 'checkFiles') continue;
