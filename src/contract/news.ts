@@ -40,8 +40,8 @@ export interface EngineNews {
   /** The running list differs from the last one. `moved`: the conversations that entered, left or changed. */
   running: { items: readonly RunningItem[]; moved: readonly string[] };
 
-  /** A limit window was read, ran out or has room again. */
-  quota: { vendor: Vendor };
+  /** A limit window was read, ran out or has room again. `spent`: paid credit went away since the CLI last said how much is left. */
+  quota: { vendor: Vendor; spent?: boolean };
   /** An install or an update of Faber holds new work, or let it go. */
   held: { on: boolean };
   /** The files of the conversation's project folder may have changed. */

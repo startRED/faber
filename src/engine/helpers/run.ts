@@ -88,6 +88,7 @@ export interface Run {
 /** A call whose helper has no session yet: it waits for memory, or for its tools. */
 export interface Start {
   readonly conversation: string;
+  readonly call: string;
   readonly sid: number;
   readonly reviewer: boolean;
   readonly stop: AbortController;
@@ -96,16 +97,20 @@ export interface Start {
 }
 export interface Ending {
   readonly conversation: string;
+  readonly call: string;
   /** Hands the report over without waiting for its file. */
   readonly now: () => void;
   readonly written: Promise<void>;
 }
+/** A CLI may give two conversations the same call id: a helper is known by both. */
+export const keyOf = ({ conversation, call }: { readonly conversation: string; readonly call: string }): string => `${conversation}\n${call}`;
+/** Every map is by `keyOf`. */
 export interface Crew {
   readonly s: Services;
   readonly record: Records;
   readonly runs: Map<string, Run>;
   readonly starting: Map<string, Start>;
-  /** Ended, with a long report still being written down, by call. */
+  /** Ended, with a long report still being written down. */
   readonly ending: Map<string, Ending>;
   /** Faber closes. */
   closing: boolean;
@@ -118,7 +123,7 @@ export const counted = (s: Services, session: Session): (() => void) => (s.sessi
 
 export const runsIn = ({ runs }: Crew, conversation: string): Run[] => [...runs.values()].filter((run) => run.conversation === conversation);
 /** The same helper is still at work: asked again after any wait. */
-export const stands = ({ runs }: Crew, run: Run): boolean => runs.get(run.call) === run;
+export const stands = ({ runs }: Crew, run: Run): boolean => runs.get(keyOf(run)) === run;
 export const later = (crew: Crew, run: Run, ms: number, then: () => void): void => {
   const cancel = crew.s.clock.after(ms, () => {
     run.timers.delete(cancel);
