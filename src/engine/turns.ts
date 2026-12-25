@@ -25,6 +25,7 @@ import { heldBy } from './auto/held.ts';
 import { commandWakeText } from './command_wait.ts';
 import { available as forks, validPoint } from './native_fork.ts';
 import { titleOf } from './conversations/title.ts';
+import type { CopyPort } from './copies.ts';
 import { resolveLanguage, systemLanguages } from '../projects/guide.ts';
 import { withLanguageNote } from './reply_language.ts';
 import { around, sentTexts } from './sent.ts';
@@ -464,9 +465,12 @@ export const turnsWith = (watching: typeof turnWatch = turnWatch): ModuleFactory
     if (title !== undefined) s.conversations.title(id, title, 'first');
     // In the same write as the message, so research never runs with more access than Plan.
     const research = planResearch(s, id, asked.text);
+    // Not when Auto's route is back: the screen opens the conversation right after this and hears of no copy later.
+    const unname = soft('copies.name', () => (s.copies as Partial<CopyPort>).name?.(id), undefined);
     try {
       await s.conversations.appendSaved(id, [question, reply]);
     } catch (e) {
+      unname?.();
       research?.undo();
       if (open.get(id) === turn) open.delete(id);
       if (title !== undefined) s.conversations.title(id, '', 'first');

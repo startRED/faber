@@ -28,6 +28,11 @@ export interface CopyPort extends Copies {
   sweeping(): boolean;
   /** It will get a copy at its first message: nothing may start in the project's folder before. */
   due(conversation: string): boolean;
+  /**
+   * Names the copy its first turn will make, before that message is saved: the screen shows the branch from what `send` left,
+   * and a restart finds it. Answers how to take the name back, when it gave one.
+   */
+  name(conversation: string): (() => void) | undefined;
 }
 
 interface Making {
@@ -169,7 +174,16 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
     const root = copy ? storage.of(id, copy) : null;
     return root !== null && storage.available(root) ? root : null;
   };
+  /** A record without a repository (`root`) is only a name. */
+  const nameCopy = (id: string, plan: Making): void =>
+    void s.conversations.edit(id, 'projects', (c) => void (c.copy = { path: join(home(plan.data), id), branch: plan.branch, root: '' }));
   const port: CopyPort = {
+    name(id) {
+      const plan = closing || making.has(id) || s.git.missing() || s.conversations.get(id)?.copy ? null : planOf(id, '');
+      if (!plan) return undefined;
+      nameCopy(id, plan);
+      return () => void s.conversations.edit(id, 'projects', (c) => void delete c.copy);
+    },
     storage: storageNow,
     due: (id) => {
       const c = s.conversations.get(id);
@@ -189,11 +203,8 @@ export const copiesWith = (more: (services: Services) => Partial<CopyNeeds>): Mo
       const before = s.conversations.get(id)?.copy;
       if (!plan) return before ?? null;
       // Named before anything can go wrong: whatever happens meanwhile, a restart included, the next message makes this copy
-      // and nothing runs in the project's folder. A record without a repository (`root`) is only that name.
-      if (!before) {
-        const named: WorkCopy = { path: join(home(plan.data), id), branch: plan.branch, root: '' };
-        s.conversations.edit(id, 'projects', (c) => void (c.copy = named));
-      }
+      // and nothing runs in the project's folder.
+      if (!before) nameCopy(id, plan);
       const release = s.conversations.hold(id);
       return track(id, () => attach(id, plan).finally(release));
     },
