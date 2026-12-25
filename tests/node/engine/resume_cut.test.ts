@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { CONTINUE_CLOSED, CONTINUES } from '../../../src/engine/closed.ts';
-import { RESUME_WAIT } from '../../../src/engine/install_gate.ts';
-import type { BroughtBack } from '../../../src/engine/resume_cut.ts';
+import { installGate, RESUME_WAIT } from '../../../src/engine/install_gate.ts';
+import { type BroughtBack, resumeAtStart } from '../../../src/engine/resume_cut.ts';
 import type { Conversation, Message, QueuedTurn } from '../../../src/shared/model.ts';
 import { temporaryFolder } from '../temp.ts';
 import { type Desk, type DeskOptions, openDesk, settled } from './support/desk.ts';
@@ -151,4 +151,33 @@ test('one that cannot be read, or refuses its turn, keeps nobody else from going
   await paused.d.s.store.projects.change((all) => all.map((p) => ({ ...p, paused: true })));
   assert.deepEqual(await goes(paused.d, paused.id), []);
   assert.equal(paused.d.waits.closed.spent(paused.id), false);
+});
+
+test('at start each cut conversation goes on by one way only, and the list shows the cut at once', async () => {
+  const d = await desk();
+  const ids: string[] = [];
+  for (let n = 0; n < 3; n += 1) ids.push((await d.working('project')).id);
+  const [plain, updated, leader] = ids as [string, string, string];
+  for (const id of ids) await d.s.conversations.saved(id);
+  const files = new Map<string, unknown>([['resume-after-update.json', [[updated, d.lastOf(updated).id]]]]);
+  const next = await desk({ disk: d.disk, files, start: d.clock.now() });
+  const teams = new Map([[leader, ['member']]]);
+  Object.assign(next.s.siblings, { quietTeams: () => teams });
+  await resumeAtStart(next.s, installGate(next.s, async () => null));
+  assert.deepEqual([plain, leader].map((id) => next.s.conversations.get(id)?.ended?.kind), ['interrupted', 'interrupted']);
+  next.clock.tick(120_000);
+  for (let n = 0; n < 6; n += 1) await settled();
+  assert.deepEqual(ids.map((id) => wakes(next, id)), [['wake.resumed'], ['wake.updated'], ['wake.closed']]);
+});
+
+test('a list or a part that fails never keeps Faber from opening, nor the rest from going on', async () => {
+  const { d, id } = await cut();
+  Object.assign(d.s.siblings, { quietTeams: undefined });
+  await resumeAtStart(d.s, { resumeAfterUpdate: async () => Promise.reject(new Error('disk')) });
+  assert.equal(d.s.conversations.get(id)?.ended?.kind, 'interrupted');
+  d.waits.resumeCut = () => {
+    throw new Error('broken');
+  };
+  await resumeAtStart(d.s, { resumeAfterUpdate: async () => [] });
+  assert.ok(d.logged.some((line) => line.startsWith('the work closing Faber cut')));
 });
