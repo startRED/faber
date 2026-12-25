@@ -9,7 +9,7 @@ import type {
   RewindPoint as PointInfo,
   Vendor,
 } from '../shared/model.ts';
-import { vendorDriver } from './pending_a.ts';
+import { vendorDriver } from './model.ts';
 
 export type { Coverage, Cursor, NativeFork, NativePoint, NativeRewind, PointInfo };
 

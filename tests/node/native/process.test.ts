@@ -5,18 +5,9 @@ import { constants, getPriority } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createDesktop, processes, residentBytes, spawn, spawnDetached } from '../../../src/native/index.ts';
-import { alive, all, atEnd, eventually, folder, node, pause, until, windows } from './helpers.ts';
+import { alive, all, atEnd, eventually, folder, kidOf, node, parent, pause, until, windows } from './helpers.ts';
 
 const hash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
-/**
- * A child that starts a grandchild sharing its output, says the grandchild's pid, and then does `after`. Detached, so Node's
- * own job does not end the grandchild with its parent: only ours can.
- */
-const parent = (after: string): string => `
-  const { spawn } = require('node:child_process');
-  const kid = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit', detached: true });
-  kid.on('spawn', () => { process.stdout.write('kid ' + kid.pid + '\\n', () => { ${after} }); });`;
-const kidOf = (text: string): number => Number(/kid (\d+)/.exec(text)?.[1]);
 
 test('several megabytes cross input, output and error without losing a byte', async (t) => {
   const child = await node(t, `

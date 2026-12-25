@@ -13,10 +13,10 @@ import type { Workers } from '../lib/workers.ts';
 import type { DriverProcess } from '../drivers/process.ts';
 import type { NativeApi, ProcessTree } from '../native/types.ts';
 import type { SendRequest } from '../shared/engine.ts';
-import type { Area, BackgroundWait, Choice, Conversation, Effort, FollowUpTask, Message, Permission, PermissionMode, Pick as ModelPick, Plan, Project, RunState, RunningItem, ToolUse, Vendor, VendorUsage, Wake, WebSearch, WorkCopy, WrapUp } from '../shared/model.ts';
+import type { Area, BackgroundWait, Choice, Conversation, Effort, FollowUpTask, Message, Permission, PermissionMode, Pick as ModelPick, Plan, Project, RunState, RunningItem, Summary, ToolUse, Vendor, VendorUsage, Wake, WebSearch, WorkCopy, WrapUp } from '../shared/model.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import type { ModuleName } from './commands.ts';
-import type { CallEvent, CallType, Driver, EventSink, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, ToolDelivery, Tuning } from './driver.ts';
+import type { CallEvent, CallType, Driver, EngineEvent, EventSink, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, ToolDelivery, Tuning } from './driver.ts';
 import type { ShellCalls } from './events.ts';
 import type { HandlersOf } from './handlers.ts';
 import type { EngineNews } from './news.ts';
@@ -95,6 +95,8 @@ export interface Conversations {
   message(id: string, message: string, change: (message: Message) => void): boolean;
   tool(id: string, call: string, change: (tool: ToolUse) => void): boolean;
   append(id: string, messages: readonly Message[]): void;
+  /** On the disk when it settles, or not in the record at all: it throws the save's failure. */
+  appendSaved(id: string, messages: readonly Message[]): Promise<void>;
   /** What was changed so far is on the disk. Throws the save's own failure; the memory keeps the change either way. */
   saved(id: string): Promise<void>;
   create(first: { readonly area: Area; readonly projectId?: string; readonly id?: string } & Partial<Conversation>): Read;
@@ -106,6 +108,8 @@ export interface Conversations {
   title(id: string, title: string, why: 'first' | 'router' | 'newSubject'): void;
   /** The most recent state of its last turn, also for one not in memory. */
   state(id: string): RunState | null;
+  /** The rows of the sidebar: the store's, with what is newer in memory laid over them. No temporary or untitled ones. */
+  listed(): readonly Summary[];
 }
 
 // ---- Turns: sending, the queue, the reply as it streams, and what runs now ----
@@ -128,6 +132,11 @@ export interface Turns {
   drain(conversation: string): void;
   /** The reply ends with this error and never ran. */
   fail(turn: Pick<TurnRef, 'conversation' | 'reply'>, error: string): void;
+  /**
+   * What the conversation's own session reports, in order. `sessions` owns the sink: it keeps what is its own, drops what a
+   * replaced session still says, and gives a `done` the cost of that turn alone.
+   */
+  heard(conversation: string, sid: number, event: EngineEvent): void;
   /** The checks that held the end of this turn are over: the end goes on. */
   checked(turn: TurnRef): void;
   /** Starts the CLI on a reply already in the record (after a route, a copy, a move to another vendor). */
@@ -396,6 +405,8 @@ export interface Services {
   readonly dataDir: string;
   readonly chatDir: string;
   readonly test: boolean;
+  /** Faber's own version. */
+  readonly version: string;
   readonly clock: Clock;
   readonly newId: () => string;
   readonly native: NativeApi;
@@ -457,5 +468,5 @@ export interface Built<N extends PortName | ModuleName> {
   stop?(): Promise<void>;
 }
 export type ModuleFactory<N extends PortName> = (services: Services) => Built<N>;
-/** The same for a module nobody calls: it only answers commands (app, apps, dictation, lessons, shell, storage, terminals, testing). */
+/** The same for a module nobody calls: it only answers commands (app, apps, commits, dictation, library, memory, shell, storage, terminals, testing). */
 export type LeafFactory<M extends ModuleName> = (services: Services) => Omit<Built<M>, 'port'>;
