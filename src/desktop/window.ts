@@ -3,6 +3,7 @@
 import { app, BrowserWindow, screen } from 'electron';
 import path from 'node:path';
 import { BAR_STYLE, hearBar } from './bar.ts';
+import { hearSpelling } from './spelling.ts';
 import { log, setBuilt, shownOnce } from './startup.ts';
 import { builtOrTold, openingSize, remakes, SCREEN_ORIGIN } from './rules.ts';
 import { BLANK, guardNavigation } from './screen.ts';
@@ -65,7 +66,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
         sandbox: true,
         nodeIntegration: false,
         webviewTag: false,
-        spellcheck: false,
+        spellcheck: true,
         v8CacheOptions: 'code',
       },
     });
@@ -73,6 +74,7 @@ export function createFaberWindow(host: WindowHost): FaberWindow {
     guardNavigation(webContents);
     webContents.on('dom-ready', () => void webContents.insertCSS(BAR_STYLE).catch(() => {}));
     hearBar(window);
+    hearSpelling(window);
     const resized = () => webContents.send('faber:window-resized');
     for (const event of ['maximize', 'unmaximize', 'resize'] as const) window.on(event as 'resize', resized);
     webContents.on('did-start-navigation', (details) => {

@@ -205,7 +205,7 @@ Right-click menus:
 | An empty conversation after going back | Redo or recover from the notice menu. |
 | An answer | Copy, Copy with formatting marks, retry with the selected model or start a conversation from here. |
 | Selected text | Copy; words of an answer keep their formatting. |
-| A text field | Cut, Copy, Paste, Select all. |
+| A text field | Cut, Copy, Paste, Select all; on a misspelt word (underlined by Windows' own speller, in the language of Windows), its corrections first. `src/desktop/spelling.ts`, `tests/node/desktop/spelling.proof.mjs` |
 | A recent folder or environment | Remove from recents or remove the environment. |
 
 The floating Latest action in Subagent step stays centered when press feedback is disabled (`tests/ui/motion.check.ts`).
