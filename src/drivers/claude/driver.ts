@@ -177,7 +177,7 @@ export class ClaudeDriver implements Machine<Later> {
     if (!this.#closed) {
       const { code, stderr } = (yield { do: 'ended' }) as { code: string; stderr: string };
       const message = `${this.#exitDetail(confirmed)}Claude Code stopped (exit ${code}). ${stderr}`.trim();
-      this.#emit({ type: 'error', message, fatal: true });
+      this.#broken(message);
     }
     this.#finish();
   }
@@ -188,9 +188,14 @@ export class ClaudeDriver implements Machine<Later> {
       ? "The helper's writer exit was confirmed. The CLI stop cause is unknown. "
       : "The helper's writer exit is unconfirmed. ";
   }
+  /** The session cannot go on. A message that waited here for the end of a stop never reached the CLI. */
+  #broken(message: string): void {
+    if (this.#queued.length > 0) this.#emit({ type: 'unsent' });
+    this.#emit({ type: 'error', message, fatal: true });
+  }
   /** The session cannot go on: it is told why, and its process ends. */
   *#abandon(message: string): Steps {
-    this.#emit({ type: 'error', message, fatal: true });
+    this.#broken(message);
     yield* this.#wire.stop();
     this.#finish();
   }
@@ -230,7 +235,7 @@ export class ClaudeDriver implements Machine<Later> {
     const confirmed = yield* this.#wire.stop();
     this.#writers.shutdown(confirmed, this.#watch.active);
     this.#tellWriters();
-    this.#emit({ type: 'error', message: confirmed ? 'error.cli.interruptTimeout' : 'error.cli.stopUnconfirmed', fatal: true });
+    this.#broken(confirmed ? 'error.cli.interruptTimeout' : 'error.cli.stopUnconfirmed');
     this.#finish();
   }
   /** What the session's processes are doing, asked again in a while when any still runs. */

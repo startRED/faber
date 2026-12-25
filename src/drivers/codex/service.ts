@@ -11,7 +11,7 @@ import type { CodexDelivery, CodexRules } from './rules.ts';
 import type { CommandOutput, CommandRunner } from './runner.ts';
 import type { Subagents } from './subagents.ts';
 import { subagentsAtWork } from './subagents.ts';
-import { active, publishWriters, waitingOnTree } from './thread.ts';
+import { active, failed, publishWriters, waitingOnTree } from './thread.ts';
 import type { Thread } from './thread.ts';
 import { stoppable } from './turn-state.ts';
 
@@ -196,7 +196,7 @@ export const removeThread = (svc: Service, key: number): Thread | undefined => {
 /** The conversation could not go on, and nothing of it runs. */
 export const dropThread = (svc: Service, key: number, message: string): void => {
   const t = removeThread(svc, key);
-  t?.sink({ type: 'error', message, fatal: true });
+  if (t) failed(t, message);
   t?.sink({ type: 'writerExit', confirmed: true });
 };
 
