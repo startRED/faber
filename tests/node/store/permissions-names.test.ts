@@ -154,6 +154,37 @@ test('full access gives no leave to write in a folder that holds a sign-in', win
   assert.ok(!wants(null) && !wants({ read: [codex], write: null }) && !wants(entry(named(codex), 'read')) && !wants(entry({ type: 'special', value: { kind: 'tmpdir' } })));
 });
 
+test('a path without a drive is on the drive of the folder worked in, not of Faber', windows, (t) => {
+  const own = process.cwd().charAt(0);
+  // Nothing has to be there: at least one of the two is no drive Faber runs on.
+  const [far, other] = ['Q', 'R', 'S'].filter((name) => name !== own.toUpperCase()) as [string, string];
+  const read = (drive: string) => (name: string): string | null => ({ USERPROFILE: `${drive}:\\me`, GH_CONFIG_DIR: `${drive}:\\moved` })[name] ?? null;
+  // The same folders on a drive that is not Faber's and on Faber's own, asked for by an AI that works on either.
+  for (const drive of [far, own]) {
+    stores(t, { profiles: [`${drive}:\\faber-data`] });
+    const closed = [`${drive}:\\faber-keys`];
+    for (const work of [`${drive}:\\work`, `${other}:\\work`]) {
+      const same = work.startsWith(drive);
+      const said = (what: string): string => `${what} from ${work}, closed on ${drive}:`;
+      for (const at of ['/faber-keys/a', '\\faber-keys\\a', '\\FABER-KEYS\\new\\a', '/x/../faber-keys/a', '/../faber-keys']) {
+        assert.equal(namesProtected('Write', { file_path: at }, work, closed), same, said(at));
+        assert.equal(namesProtected('Bash', { command: `rm "${at}"` }, work, closed), same, said(`rm ${at}`));
+        assert.equal(namesProtected('permissions', { permissions: { fileSystem: { write: [at] } } }, work, closed), same || at.includes('..'), said(`leave for ${at}`));
+      }
+      assert.equal(deniesDataWrite('ask', 'Write', { file_path: '/faber-data/settings.json' }, work), same, said('/faber-data'));
+      assert.equal(touchesCredentials({ command: 'type \\moved\\x' }, work, read(drive)), same, said('type \\moved'));
+      assert.equal(touchesCredentials({ file_path: '/moved/x' }, work, read(drive)), same, said('/moved'));
+      for (const at of ['/me/.claude', '\\me', '/']) assert.equal(touchesSignIn({ grantRoot: at }, work, read(drive), 'fileChange'), same, said(`leave for ${at}`));
+      // Nobody can say where a file on a drive that is not there would land.
+      for (const land of [lander(work), (at: string) => landsAt(at, work)]) assert.equal(land('\\no-such\\b'), work.startsWith(own) ? `${own}:/no-such/b` : null);
+    }
+  }
+  // Without a folder it can only be this process's own.
+  assert.ok(namesProtected('Write', { file_path: '/faber-keys/a' }, null, [`${own}:\\faber-keys`]));
+  // In a share it is a place of that share.
+  assert.ok(namesProtected('Write', { file_path: '\\..\\..\\keys\\a' }, '//nas/work/app', ['//nas/work/keys']));
+});
+
 test('Faber\'s records are refused by name in every mode', () => {
   const input = { file_path: 'C:/Users/example/AppData/Roaming/Faber-storage.json' };
   assert.ok(deniesDataWrite('dontAsk', 'Write', input, null));
