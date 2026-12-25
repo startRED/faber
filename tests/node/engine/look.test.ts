@@ -46,7 +46,8 @@ const open = async () => {
       return { id, now: () => d.s.conversations.get(turn.conversation)?.messages.find((m) => m.id === reply) as Message };
     },
     events: (): unknown[] =>
-      (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []).map((line) => {
+      // What follows the last line's end is still being written.
+      (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1) : []).map((line) => {
         const { at, ...rest } = JSON.parse(line) as { at: number };
         assert.ok(at > 0);
         return rest;
