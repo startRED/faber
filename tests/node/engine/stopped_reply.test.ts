@@ -190,16 +190,21 @@ test('a second message that was in the input of a process that died goes out wit
   assert.ok(!w.asked()[1]?.[1]?.includes(MAYBE_READ), 'said once');
 }));
 
-test('closing Faber while an agent starts leaves the reply as it is, so the next start offers to go on', both(async (w, _desk, vendor) => {
-  const settings = held(w, 'settings');
-  void w.send('WRITE THE REPORT');
-  await until('the start waits', settings.reached);
-  const closed = w.d.engine.stop();
-  settings.go();
-  await closed;
-  await settled();
-  assert.deepEqual([w.last().status, w.last().error, w.agents.length], ['streaming', undefined, 0], vendor);
-}));
+for (const waited of ['answers', 'fails'] as const) {
+  test(`closing Faber while an agent starts leaves the reply as it is, so the next start offers to go on: what it waited for ${waited}`, both(async (w, _desk, vendor) => {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    let reached = false;
+    w.during.settings = () => ((reached = true), promise);
+    void w.send('WRITE THE REPORT');
+    await until('the start waits', () => reached);
+    const closed = w.d.engine.stop();
+    if (waited === 'answers') resolve();
+    else reject(new Fail('error.localModel.stopped'));
+    await closed;
+    await settled();
+    assert.deepEqual([w.last().status, w.last().error, w.agents.length], ['streaming', undefined, 0], vendor);
+  }));
+}
 
 /** Numbers that look random and are the same at every run. */
 const numbers = (seed: number) => (below: number): number => {
