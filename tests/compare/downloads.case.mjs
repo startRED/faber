@@ -38,7 +38,7 @@ export default [
     name: 'local-models', site: hub, seed: chosen,
     steps: [{ cmd: 'search_local_models', args: { words: 'tiny' } }, { cmd: 'local_model_versions', args: { repo: 'maker/Tiny-1B-GGUF' } }, { cmd: 'local_model_versions', args: { repo: 'maker/Closed-GGUF' }, ...bad }, { cmd: 'local_model_versions', args: { repo: 'maker/None-GGUF' }, ...bad },
       { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'none' }, ...bad }, { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'Q4_K_M' } },
-      { cmd: 'local_models', until: (view) => view.models.length === 1 }, { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'Q4_K_M' }, ...bad }, { restart: true, engine: 'other' }, { cmd: 'local_models' }],
+      { cmd: 'local_models', until: (view) => view.models.length === 1 && !view.downloads.length }, { cmd: 'download_local_model', args: { repo: 'maker/Tiny-1B-GGUF', version: 'Q4_K_M' }, ...bad }, { restart: true, engine: 'other' }, { cmd: 'local_models' }],
   },
   {
     name: 'local-model-refused', site: hub, seed: chosen,
@@ -56,8 +56,8 @@ export default [
   {
     name: 'a-tool-kept-from-before',
     seed: { files: { 'data/tools/installed.json': { stageshow: '0'.repeat(40) }, 'data/tools/plugin/skills/stageshow/SKILL.md': SKILL } },
-    steps: [{ cmd: 'tools_list', skip: 'the whole catalog, compared elsewhere' }, { cmd: 'tools_inventory', args: { projectId: null } }, tool('tools_set_enabled', { enabled: false }, either), tool('tools_set_enabled', { enabled: true }, either),
-      tool('tools_prepare_replacement', {}, { ...either, save: { plan: (held) => held?.plan ?? null } }), { cmd: 'tools_replace', args: (saved) => ({ plan: saved.plan }), ...bad }, tool('tools_install', {}, bad), { cmd: 'tools_install', args: { id: 'none' }, ...bad },
+    steps: [{ cmd: 'tools_list', skip: 'the whole catalog, compared elsewhere' }, { cmd: 'tools_inventory', args: { projectId: null } }, tool('tools_prepare_replacement', {}, { save: { plan: 'plan' } }), { cmd: 'tools_replace', args: (saved) => ({ plan: saved.plan }), ...bad },
+      tool('tools_set_enabled', { enabled: false }, either), tool('tools_set_enabled', { enabled: true }, either), tool('tools_install', {}, bad), { cmd: 'tools_install', args: { id: 'none' }, ...bad },
       tool('tools_remove', {}, either), tool('tools_restore', {}, either), { restart: true, engine: 'other' }, { cmd: 'tools_inventory', args: { projectId: null } }, { cmd: 'tools_clear_removed' }],
   },
   {

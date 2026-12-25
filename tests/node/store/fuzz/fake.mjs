@@ -50,6 +50,7 @@ function listen(line) {
   } else if (message.type === 'user') {
     say({ type: 'system', subtype: 'init', session_id: 'fuzz', model: 'haiku', tools: [] });
     if (cases.length) return;
+    writeFileSync(path.join(folder, 'started'), '');
     cases = readFileSync(path.join(folder, 'cases.jsonl'), 'utf8').split('\n').filter(Boolean).map((text) => JSON.parse(text));
     more();
   } else if (message.type === 'control_response') {
