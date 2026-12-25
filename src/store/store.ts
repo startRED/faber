@@ -206,7 +206,7 @@ export const openStore = async (dataDir: string, { parts, claim = false, claimed
     await mkdir(dataDir, { recursive: true });
     if (claim || owner) {
       owner ??= await claimFolder(dataDir);
-      await removeLeftovers(dataDir, CONVERSATIONS_DIR);
+      await removeLeftovers(dataDir, CONVERSATIONS_DIR, clock.now());
     }
     const groups = await groupsFile(dataDir, inside(CONVERSATIONS_DIR), disk, locks);
     const archive = openArchive(dataDir, { disk, clock, locks, around: { before: groups.settle, removeSideChat: (id) => locks.run(sideFile(id), () => removeSideChat(id)) }, ...(build === undefined ? {} : { build }), ...(jobs ? { jobs } : {}) });
