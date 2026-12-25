@@ -19,18 +19,20 @@ import type { WithInputs } from './turns.ts';
 import { moveToProject } from './move_chat.ts';
 import { keepFamily } from './versions.ts';
 import type { Changes, Conversations, ModuleFactory } from '../contract/ports.ts';
+import type { ConversationFiles } from '../contract/store.ts';
 import type { LiveConversation, Read } from '../contract/state.ts';
 import { Fail } from '../shared/failure.ts';
 import type { ConversationRow } from '../shared/host.ts';
 import type { Conversation, Message, RunState, Summary, ToolUse } from '../shared/model.ts';
 import { editable } from '../store/messages.ts';
+import type { Newest } from '../store/records.ts';
 import { checkedFolder } from '../store/permissions.ts';
 import { summary } from '../store/row.ts';
 import { appsOf } from './apps.ts';
 import { removeOwned } from './conversations/attachments.ts';
 import { LATER, type WithLater } from './conversations/later.ts';
-import { leftoversOf } from './conversations/leftovers.ts';
-import { afterReading, freezeTools } from './conversations/load.ts';
+import { type Leaving, leftoversOf } from './conversations/leftovers.ts';
+import { afterReading, atRest, freezeTools } from './conversations/load.ts';
 import { conversationReads, readRunState } from './conversations/reads.ts';
 import { rowsOf } from './conversations/rows.ts';
 import { typedTitle } from './conversations/title.ts';
@@ -101,7 +103,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   const installing = installHold(s);
   /** Deleted in this run. One that was being opened meanwhile must not come back without a file. */
   const removed = new Set<string>();
-  const leftovers = leftoversOf(s);
+  const leftovers = leftoversOf(s, () => [...memory.values()].map(({ record }) => record));
   let onScreen: string | undefined;
   /** The list as last built, with the last rows made of it, until something may have changed one. */
   let built: { readonly at: number; readonly list: readonly Summary[]; last?: { readonly asked: string; readonly rows: ConversationRow[] } } | undefined;
@@ -180,8 +182,10 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     });
   });
 
-  const read = async (id: string): Promise<Read> => {
-    const found = validId(id) ? await s.store.conversations.read(id) : null;
+  // contract-request: `ConversationFiles.read` with `newest`.
+  const files: { read(id: string, newest?: Newest): ReturnType<ConversationFiles['read']> } = s.store.conversations;
+  const read = async (id: string, newest?: Newest): Promise<Read> => {
+    const found = validId(id) ? await files.read(id, newest) : null;
     if (removed.has(id)) throw gone();
     // Made or read by someone else while the disk answered: there is only ever one record.
     const made = memory.get(id);
@@ -193,6 +197,12 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     memory.set(id, { record, holds: 0, kept: true });
     changed();
     return record;
+  };
+
+  const readOnce = (id: string, newest?: Newest): Promise<Read> => {
+    const under = reading.get(id) ?? read(id, newest).finally(() => reading.delete(id));
+    reading.set(id, under);
+    return under;
   };
 
   const change = (id: string, make: (entry: Entry) => boolean, wait?: number): boolean => {
@@ -294,6 +304,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     // Work found nowhere else but in its copy is never deleted without the person's word.
     const copy = head?.copy ? await s.copies.release(id, discard) : undefined;
     let putBack = async (): Promise<void> => {};
+    let folders: Leaving | undefined;
     try {
       putBack = await leaveGroups(id);
       // The app it runs has files open there, and may hold them for a moment after it was told to end.
@@ -306,9 +317,13 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
       s.sessions.retire(id, true);
       await saves.drop(id);
       if (head?.temporary) await removeOwned(s, memory.get(id)?.record ?? head);
+      // Written down before the record goes: from then on nothing else names its folders, and Faber may end at any moment.
+      // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
+      if (!head?.temporary) folders = await leftovers.leaving(id, head?.workingFolder);
       await s.store.conversations.remove(id);
     } catch (e) {
       leaving.delete(id);
+      await folders?.stay();
       await putBack().catch(() => {});
       // What was not saved yet when its mark was dropped still has to be.
       const entry = memory.get(id);
@@ -322,8 +337,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     leaving.delete(id);
     copy?.drop();
     await keepFamily(s, id, head?.branchOf);
-    // Another chat may work in a temporary chat's folder: only the files it listed as its own went, above.
-    if (!head?.temporary) leftovers.remove(id);
+    folders?.go();
     listed(id);
   };
   const closeTemporary = async (id: string): Promise<void> => {
@@ -373,11 +387,7 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
     closeOtherTemporary,
     get: (id) => memory.get(id)?.record,
     async open(id) {
-      const held = memory.get(id);
-      if (held) return held.record;
-      const under = reading.get(id) ?? read(id).finally(() => reading.delete(id));
-      reading.set(id, under);
-      return under;
+      return memory.get(id)?.record ?? readOnce(id);
     },
     *loaded() {
       for (const { record } of memory.values()) yield record;
@@ -502,7 +512,40 @@ export const conversations: ModuleFactory<'conversations'> = (s) => {
   };
 
   const needsYou = (id: string): boolean => s.turns.needsYou(id);
+  /** Long ones whose newest messages were shown and whose earlier ones then could not be read. */
+  const brokenEarlier = new Set<string>();
+  /** The newest messages of a long conversation, when they can be shown before the rest is read. */
+  const newestOf = async (id: string): Promise<Conversation | undefined> => {
+    if (memory.has(id) || reading.has(id) || brokenEarlier.has(id)) return undefined;
+    const { promise, resolve } = Promise.withResolvers<Conversation | undefined>();
+    // Read whole first, or not at all: `show` hears of that as if nobody had asked for less.
+    void readOnce(id, { count: PAGE, hear: (c) => resolve(atRest(c) ? c : undefined) }).then(() => resolve(undefined), () => resolve(undefined));
+    const newest = await promise;
+    if (!newest) return undefined;
+    await closeOtherTemporary(id);
+    // Read whole meanwhile, it may have changed since; and nobody changes it before that.
+    if (memory.has(id) || !reading.has(id)) return undefined;
+    onScreen = id;
+    void readOnce(id).then(
+      () => {
+        s.news.say('work', { conversation: id });
+        void letGo();
+        (s.turns as Partial<WithInputs>).shrink?.(id);
+      },
+      () => {
+        if (removed.has(id)) return;
+        // The screen asks again, and hears that it cannot be read.
+        brokenEarlier.add(id);
+        s.tell({ type: 'lagged' });
+      },
+    );
+    const shown = shownConversation(newest, PAGE, false);
+    const commands = commandsOf.get(id);
+    return { ...shown, ...(commands ? { commands } : {}), earlier: (newest.earlier ?? 0) + (shown.earlier ?? 0) };
+  };
   const show = async (id: string): Promise<Conversation | null> => {
+    const newest = await newestOf(id);
+    if (newest) return newest;
     const record = await port.open(id).catch((e: unknown) => {
       // One that cannot be read has a row of its own in the list, which says so and offers what to do.
       if (isGone(e) || (e instanceof Fail && e.key === 'error.conversationDamaged')) return undefined;

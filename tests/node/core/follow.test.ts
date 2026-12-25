@@ -136,3 +136,10 @@ test('looks grow apart while nothing changes', () => {
   assert.equal(f.delay(f.FIRST, false), 135_000);
   assert.equal(f.delay(500_000, false), f.LONGEST);
 });
+
+test('a line that cannot commit is never read word by word, and every spelling of one that can is', (t) => {
+  const reads = t.mock.method(Array, 'from');
+  for (const line of ['ls -la', 'git status --short', 'npm test && git push', `rg "gh pr create" ${'x'.repeat(5000)}`]) assert.equal(f.committed(line, ''), false, line);
+  assert.equal(reads.mock.callCount(), 0);
+  for (const line of ['git commit -m a', 'git "commit" -m a', `git com'mit' -m a`, 'pwsh -Command "git \\"commit\\" -m a"', `git 'c'"ommit"`]) assert.ok(f.commits(line), line);
+});
