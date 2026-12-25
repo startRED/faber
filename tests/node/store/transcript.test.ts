@@ -1,5 +1,7 @@
 // The pages of a helper's session and the whole input of a large step, kept beside the record.
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -150,6 +152,30 @@ describe('pages', () => {
 });
 
 describe('copies for a branch', () => {
+  test('a page added during the scan leaves its siblings intact', { skip: process.platform !== 'win32' }, async (t) => {
+    const root = temporaryFolder('late-page');
+    const store = transcriptStore(root);
+    const folder = join(root, 'chat');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'first'), 'private');
+    const real = fs.readdir;
+    t.mock.method(fs, 'readdir', (async (path: string, options: never) => {
+      const entries = await real(path, options);
+      if (path === folder) writeFileSync(join(folder, 'late'), 'private');
+      return entries;
+    }) as never);
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(store.removeConversation('chat', 'temporary'), (e) => isFault(e, 'write'));
+      assert.deepEqual(readdirSync(folder).sort(), ['first', 'late']);
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    await store.removeConversation('chat', 'temporary');
+    assert.ok(!existsSync(folder));
+  });
+
   test('failed temporary cleanup preserves the previous write state', async () => {
     const root = temporaryFolder('retry');
     const store = transcriptStore(root);

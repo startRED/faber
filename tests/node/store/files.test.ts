@@ -192,6 +192,25 @@ describe('settings', () => {
     assert.deepEqual([before.mock.callCount(), read.mock.callCount()], [0, 1]);
   });
 
+  test('a queued change shares the first failed read', async (t) => {
+    let reads = 0;
+    const path = join(root(), 'queued.json');
+    const file = await keptFile({
+      path, locks: keyedMutex(), none: () => false,
+      async read() {
+        if (++reads === 2) throw new Fail('error.store.read');
+        return true;
+      },
+      write: async () => assert.fail('the queued change reached the disk'),
+    });
+    t.after(file.stop);
+    writeFileSync(path, '{}');
+    const checking = rejects(file.checked(), 'error.store.read');
+    await rejects(file.change(() => false), 'error.store.read');
+    await checking;
+    assert.equal(reads, 2);
+  });
+
   test('a queued change cannot outlive a blocked read', async (t) => {
     let now = 0;
     t.mock.method(performance, 'now', () => now);
@@ -272,6 +291,23 @@ describe('settings', () => {
       stat.mock.restore();
       syncBuiltinESMExports();
       failed.stop();
+      await store.close();
+    }
+  });
+
+  test('an outside switch to Plan immediately stops automatic edits', async () => {
+    const dir = root();
+    const path = join(dir, 'settings.json');
+    writeFileSync(path, '{"permissions":"acceptEdits","grantsEpoch":"old","seeOtherWindows":true,"faberTrust":true}');
+    const store = await opened(dir);
+    try {
+      writeFileSync(path, '{"permissions":"plan"}');
+      const pending = store.settings.now();
+      assert.deepEqual([pending.permissions, pending.seeOtherWindows, pending.faberTrust], ['ask', false, false]);
+      assert.notEqual(pending.grantsEpoch, 'old');
+      await store.settled();
+      assert.equal(store.settings.now().permissions, 'plan');
+    } finally {
       await store.close();
     }
   });
