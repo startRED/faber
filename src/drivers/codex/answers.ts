@@ -1,7 +1,7 @@
 // Codex's answers to Faber's own requests, each by what it was asked for.
 import { appAnswer, refusedWith } from './args.ts';
-// contract-request: these two move to src/core/sentinels.ts and src/projects/mcp_servers.ts.
-import { cleanVersion, reported } from '../claude/reader.ts';
+import { cleanVersion } from '../../core/sentinels.ts';
+import { reported } from '../reported.ts';
 import { at, list, str } from '../json.ts';
 import { forkAnswered, goalAnswered, openThread, revertAnswered, threadAnswered, unsubscribed } from './opening.ts';
 import { releaseAnswered, restAnswered } from './release.ts';

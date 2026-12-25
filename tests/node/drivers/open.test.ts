@@ -1,0 +1,144 @@
+// Claude Code and Antigravity behind the engine's one driver shape: what a launch becomes, and the conversation's token, which
+// goes to its own process alone and never shows.
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { antigravityDriver, type AntigravityParts, toolsOf } from '../../../src/drivers/agy/open.ts';
+import { claudeDriver } from '../../../src/drivers/claude/open.ts';
+import type { Launch, SessionOpen } from '../../../src/drivers/contract.ts';
+import { drivers, type DriverParts } from '../../../src/drivers/index.ts';
+import { WORDS } from '../../../src/drivers/persona.ts';
+import type { EnvChanges } from '../../../src/native/types.ts';
+import { connectStoreRoots } from '../../../src/store/permissions.ts';
+import { folder, recording, server } from './agy_support.ts';
+import { identityOf, launcherOf, launchOf, NOTHING, type PlayedLauncher, TOKEN, toolServer } from './open_support.ts';
+import { FakeProcess, Heard, heldClock, type Loose, settle } from './replay.ts';
+
+connectStoreRoots({ dataRoots: () => [], profileDataRoots: () => [], externalDataRoots: () => [] });
+
+const envOf = ({ starts }: PlayedLauncher): EnvChanges => starts[0]?.env ?? assert.fail('nothing started');
+
+const plain = recording('plain');
+const answerOf = (id: number): Loose =>
+  plain.filter(({ dir }) => dir === 'stdout').map(({ msg }) => JSON.parse(msg)).find((msg) => msg.id === id && msg.method === undefined);
+
+const antigravity = (t: TestContext, launch: Partial<Launch>, more: Partial<SessionOpen> = {}, parts: Partial<AntigravityParts> = {}) => {
+  const [process, heard, identity] = [new FakeProcess(), new Heard(), identityOf()];
+  const launcher = launcherOf(() => process);
+  const driver = antigravityDriver({
+    launcher,
+    server,
+    dataDir: folder(t),
+    toolServer: { command: 'faber.exe', args: ['serve'] },
+    bringsOwnConfig: async () => false,
+    timers: heldClock(),
+    ...parts,
+  });
+  const session = driver.open({ launch: launchOf(launch), sink: heard.sink, identity, ...more });
+  t.after(async () => {
+    session.close();
+    await settle();
+  });
+  return { process, heard, identity, launcher, driver, session };
+};
+/** Answers the start and gives what it opened and the first prompt. */
+const prompted = async ({ process, session }: ReturnType<typeof antigravity>): Promise<{ readonly opened: Loose; readonly prompt: string }> => {
+  session.send({ text: 'REQUEST' });
+  assert.equal((await process.read()).method, 'initialize');
+  process.say(answerOf(1));
+  const opened = await process.read();
+  process.say({ ...answerOf(2), id: opened.id });
+  for (;;) {
+    const msg = await process.read();
+    if (msg.method === 'session/prompt') return { opened, prompt: msg.params.prompt[0].text };
+    process.say({ id: msg.id, result: {} });
+  }
+};
+
+test('a project session of Antigravity gets the persona, the group words, its tools and the servers of the launch', async (t) => {
+  const tools = { ...NOTHING, servers: [toolServer('faber-docs')], own: { servers: [toolServer('own-notes')], folder: '' } };
+  const played = antigravity(t, { tools, progress: true, leads: true, groupInstructions: 'GROUP WORDS', userName: 'Ana' });
+  const { opened, prompt } = await prompted(played);
+  const names = opened.params.mcpServers.map((one: Loose) => one.name.replace(/^faber[0-9a-f]{32}$/, '(relay)'));
+  assert.deepEqual(names, ['faber-docs', 'own-notes', '(relay)']);
+  for (const part of ['called Ana', "instructions for this chat group:\nGROUP WORDS", '# Leading a team', '# Helpers', 'REQUEST']) assert.ok(prompt.includes(part), part);
+  assert.deepEqual(opened.params.mcpServers.at(-1).args.slice(0, 1), ['serve']);
+});
+
+test('a helper on Antigravity hears only its job, and holds no server and no tool', async (t) => {
+  const tools = { ...NOTHING, servers: [toolServer('faber-docs')] };
+  const { opened, prompt } = await prompted(antigravity(t, { tools, helper: 'is', leads: true, progress: true }));
+  assert.deepEqual(opened.params.mcpServers, []);
+  assert.equal(prompt, 'REQUEST');
+});
+
+test('Chat draws and nothing else, and no session of Antigravity gets the team tool', () => {
+  const all = { browse: true, conversations: true, verify: true, progress: true, faber: true } as const;
+  const names = (launch: Launch): string[] => Object.entries(toolsOf(launch)).filter(([, on]) => on).map(([name]) => name);
+  assert.deepEqual(names(launchOf({ area: 'chat', ...all })), ['views']);
+  assert.deepEqual(names(launchOf(all)), ['helper', 'browse', 'conversation', 'verify', 'map', 'progress', 'faber', 'views']);
+});
+
+test("the conversation's token goes to its own process, never to the screen, and dies with it", async (t) => {
+  const played = antigravity(t, {});
+  await prompted(played);
+  const env = envOf(played.launcher);
+  assert.deepEqual([env['FABER_AGENT_TOKEN'], env['FABER_CONVERSATION'], env['CLAUDECODE'], env['GEMINI_API_KEY']], [TOKEN, 'conversation', null, null]);
+  played.process.say({ method: 'session/update', params: { sessionId: answerOf(2).result.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `it is ${TOKEN}.` } } } });
+  await settle();
+  assert.equal(played.heard.text, 'it is [redacted].');
+  assert.equal(played.identity.revoked, 0);
+  played.process.exit();
+  assert.equal((await played.heard.until('writerExit')).confirmed, true);
+  assert.ok(played.identity.revoked > 0);
+});
+
+test('what Antigravity cannot do is refused before anything starts', async (t) => {
+  const start = { launch: launchOf(), sink: new Heard().sink };
+  const { driver, launcher, process } = antigravity(t, {}, {}, { bringsOwnConfig: async () => true });
+  assert.throws(() => driver.open({ ...start, fork: { session: 's', cursor: {} } as Loose }), { key: 'error.sessionLost' });
+  assert.throws(() => driver.open({ ...start, beforeTurn: 'turn' }), { key: 'error.sessionLost' });
+  assert.throws(() => driver.open({ ...start, launch: launchOf({ instructions: 'route this' }) }), { key: 'error.notConnected' });
+  await process.read();
+  const waiting = antigravity(t, { tools: { ...NOTHING, ownConfig: false } }, {}, { bringsOwnConfig: async () => true });
+  await waiting.heard.until('writerExit');
+  assert.deepEqual(waiting.heard.of('error').map(({ message }) => message), ['error.projectSettings.waiting']);
+  assert.equal(launcher.starts.length + waiting.launcher.starts.length, 1, 'only the folder the person trusts started');
+});
+
+test('an Antigravity that is not installed says so in the reply', async (t) => {
+  const { heard } = antigravity(t, {}, {}, { launcher: launcherOf(() => new FakeProcess(), []) });
+  await heard.until('writerExit');
+  assert.deepEqual(heard.of('error').map(({ message }) => message), ['error.notConnected']);
+});
+
+const claudeParts = (process: FakeProcess): DriverParts & { readonly launcher: ReturnType<typeof launcherOf> } => ({
+  launcher: launcherOf(() => process),
+  programs: { run: async () => ({ code: 0, stdout: new Uint8Array(), stderr: new Uint8Array(), cut: false }) },
+  words: WORDS,
+  server,
+  shorten: async () => undefined,
+  dataRoots: () => [],
+  dataDir: 'data',
+  originalSkills: [],
+});
+
+test('Claude Code gets the same token, hidden and ended the same way', async () => {
+  const [process, heard, identity] = [new FakeProcess(), new Heard(), identityOf()];
+  const parts = claudeParts(process);
+  claudeDriver('claude', parts).open({ launch: launchOf({ area: 'chat', helper: 'off' }), sink: heard.sink, identity });
+  await settle();
+  const env = envOf(parts.launcher);
+  assert.deepEqual([env['FABER_AGENT_TOKEN'], env['FABER_AGENT_DEPTH'], env['CLAUDECODE']], [TOKEN, '1', null]);
+  process.ending = { code: '1', stderr: `bad ${TOKEN}` };
+  process.exit();
+  assert.equal((await heard.until('writerExit')).confirmed, true);
+  assert.ok(!JSON.stringify(heard.all).includes(TOKEN));
+  assert.ok(identity.revoked > 0);
+});
+
+test('a CLI whose parts are not here yet opens nothing and says why', () => {
+  const all = drivers(claudeParts(new FakeProcess()));
+  for (const vendor of ['codex', 'gemini'] as const) {
+    assert.throws(() => all[vendor].open({ launch: launchOf(), sink: () => {} }), { key: 'error.host.notPorted' });
+  }
+});

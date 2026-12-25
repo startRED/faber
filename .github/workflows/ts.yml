@@ -32,7 +32,9 @@ jobs:
       - run: npx tsc --noEmit -p tsconfig.node.json
       - run: npm run test:node
       - run: npm run docs
+        if: ${{ !cancelled() }}
       - run: npm run build
+        if: ${{ !cancelled() }}
 
   ui:
     name: Screen checks (${{ matrix.part }}/4)

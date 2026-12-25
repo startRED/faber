@@ -63,8 +63,8 @@ export const repository = (root: string): Repo => {
       return branches.has(last.slice('refs/heads/'.length)) && `${HEAD}\n`;
     }
     if (line.startsWith('worktree add')) {
-      const fresh = args[2] === '-b';
-      const [path = '', branch = ''] = fresh ? [args[5], args[3]] : [args[3], args[4]];
+      const rest = args.slice(args[2] === '--lock' ? 3 : 2);
+      const [path = '', branch = ''] = rest[0] === '-b' ? [rest[3], rest[1]] : [rest[1], rest[2]];
       mkdirSync(path, { recursive: true });
       writeFileSync(join(path, '.branch'), branch);
       branches.add(branch);
@@ -89,7 +89,7 @@ export const repository = (root: string): Repo => {
       branches.delete(last);
       return '';
     }
-    if (line === 'worktree prune' || args[0] === 'maintenance') return '';
+    if (line === 'worktree prune' || line.startsWith('worktree unlock') || args[0] === 'maintenance') return '';
     if (args[0] === 'ls-files') return repo.tracked;
     if (args[0] === 'check-ignore') return repo.ignored && '';
     throw new Error(`unexpected git command: ${line}`);

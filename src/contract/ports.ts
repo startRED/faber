@@ -16,7 +16,7 @@ import type { ModelInfo, SendRequest } from '../shared/engine.ts';
 import type { Area, BackgroundWait, Choice, Conversation, Effort, FollowUpTask, Message, Permission, PermissionMode, Pick as ModelPick, Plan, Project, RunState, RunningList, Summary, ToolUse, Vendor, VendorUsage, Wake, WebSearch, WorkCopy, WrapUp } from '../shared/model.ts';
 import type { AppEvent } from '../shared/screen.ts';
 import type { ModuleName } from './commands.ts';
-import type { CallEvent, CallType, Driver, EngineEvent, EventSink, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, ToolDelivery, Tuning } from './driver.ts';
+import type { CallEvent, CallType, Driver, EngineEvent, EventSink, Given, GuardedCopy, Helper, Image, LocalRun, Permissions, Reported, Session, Signals, ToolDelivery, Tuning } from './driver.ts';
 import type { ScreenEventName, ScreenEvents, ShellCalls } from './events.ts';
 import type { HandlersOf } from './handlers.ts';
 import type { EngineNews } from './news.ts';
@@ -167,6 +167,8 @@ export interface LiveSession {
   /** The mode the CLI really runs. */
   readonly runs: Permissions;
   readonly folder: string;
+  /** What it was started with, the same for each of its replies: the driver's parts, then `faberTools`, the servers and `mode`. */
+  readonly given: readonly Given[];
   readonly session: Session;
   /** It serves its present turn and takes no other. */
   readonly retiring: boolean;

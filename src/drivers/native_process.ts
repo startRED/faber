@@ -2,7 +2,7 @@
 // inside its own job and never through a shell.
 import type { Readable, Writable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { NativeChild } from '../native/types.ts';
+import type { NativeChild, ProcessIdentity, ProcessInfo } from '../native/types.ts';
 import { type DriverProcess, LineSplitter, WriteError } from './process.ts';
 
 /** The part of a native child this file uses. */
@@ -57,7 +57,34 @@ const readLines = (stdout: Readable, onLine: (line: string) => void, onEnd: () =
   stdout.on('close', end);
 };
 
-export const driverProcess = (child: Child): DriverProcess => {
+/**
+ * What the CLI started, without the console Windows gives every program that has none (`conhost.exe`): it does no work of its
+ * own and lives as long as the CLI, so a session that counted it would never be seen at rest. A process counts until its name
+ * is known; ending the tree ends the console too.
+ */
+const workersOf = (child: Child, processes: () => Promise<readonly ProcessInfo[]>): (() => readonly ProcessIdentity[]) => {
+  const key = ({ pid, created }: ProcessIdentity): string => `${pid}:${created}`;
+  const asked = new Set<string>();
+  const consoles = new Set<string>();
+  const ask = async (unknown: readonly string[]): Promise<void> => {
+    for (const one of unknown) asked.add(one);
+    try {
+      for (const found of await processes()) if (found.name.toLowerCase() === 'conhost.exe' && asked.has(key(found))) consoles.add(key(found));
+    } catch {
+      for (const one of unknown) asked.delete(one);
+    }
+  };
+  return () => {
+    const all = child.tree.descendants();
+    const unknown = all.map(key).filter((one) => !asked.has(one));
+    if (unknown.length > 0 && process.platform === 'win32') void ask(unknown);
+    return all.filter((member) => !consoles.has(key(member)));
+  };
+};
+
+/** Without `processes` every descendant counts as work. */
+export const driverProcess = (child: Child, processes: () => Promise<readonly ProcessInfo[]> = async () => []): DriverProcess => {
+  const workers = workersOf(child, processes);
   let stderr = '';
   let gone = false;
   const lineListeners: ((line: string) => void)[] = [];
@@ -102,7 +129,7 @@ export const driverProcess = (child: Child): DriverProcess => {
       return true;
     },
     ended: async () => ({ code: await code, stderr }),
-    descendants: () => (gone ? [] : child.tree.descendants()),
+    descendants: () => (gone ? [] : workers()),
     tree: child.tree,
   };
 };

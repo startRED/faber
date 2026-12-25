@@ -17,6 +17,7 @@ import { workers } from '../lib/workers.ts';
 import * as native from '../native/index.ts';
 import { Fail } from '../shared/failure.ts';
 import type { AppEvent } from '../shared/screen.ts';
+import { open as openChatFolder } from '../store/workspace/relocation.ts';
 import { askBook } from './asks.ts';
 import { type Access, type Dispatch, dispatcher } from './dispatch.ts';
 import { feed } from './feed.ts';
@@ -66,10 +67,14 @@ const words: ClaudeParts['words'] = persona.WORDS;
 export const startHost = async ({ dataDir, test, version }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
   await mkdir(dataDir, { recursive: true });
-  const chatDir = chatDirOf(dataDir);
-  await mkdir(chatDir, { recursive: true });
+  // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
+  const { path: chatDir, held } = await openChatFolder(dataDir, chatDirOf(dataDir));
   const pool = workers();
-  const store = await hostStore(dataDir, pool);
+  const store = await hostStore(dataDir, pool).catch(async (e: unknown) => {
+    held.close();
+    await pool.close();
+    throw e;
+  });
   const news = eventBus<EngineNews>((name, e) => log(`somebody failed over the news ${name}: ${e instanceof Fail ? e.key : e instanceof Error ? e.stack : 'unknown'}`));
   const screen = feed();
   const toShell = (name: 'running', args: Extract<AppEvent, { type: 'running' }>): void => void outside.shell(name, args).catch(() => log('the shell did not hear what runs'));
@@ -118,7 +123,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     try {
       await engine.stop();
     } finally {
-      await store.close().finally(() => pool.close());
+      await store.close().finally(() => pool.close()).finally(() => held.close());
     }
   };
   try {

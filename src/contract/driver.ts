@@ -2,7 +2,7 @@
 // a start is asked to be. A driver knows its CLI's protocol and nothing of conversations, the store or the screen.
 import { byteLength } from '../lib/text.ts';
 import type { Signals } from '../core/signals.ts';
-import type { AdvertisedCommand, Area, BackgroundState, ContextPart, Effort, Image, NativePoint, Part, PermissionMode, ReasoningSummary, ReplyStyle, RunsOn, Vendor, WebSearch } from '../shared/model.ts';
+import type { AdvertisedCommand, Area, BackgroundState, ContextPart, Effort, Image, NativePoint, Part, PermissionMode, ReasoningSummary, ReplyStyle, RunsOn, SentPart, Vendor, WebSearch } from '../shared/model.ts';
 import type { ModelInfo } from '../shared/engine.ts';
 import { valueText } from '../shared/codec/json.ts';
 import type { ProcessTree } from '../native/types.ts';
@@ -171,11 +171,28 @@ export interface ServerKey {
   readonly userHooks: boolean;
   readonly permissions: Permissions;
 }
+/**
+ * One thing Faber put in front of a CLI, as the reply lists it (`Message.sent`). `text` is whole: the engine cuts it and keeps it
+ * in a file. Never an address with its user or key, nor a server's arguments or environment.
+ */
+export interface Given {
+  readonly kind: SentPart['kind'];
+  readonly name?: string;
+  readonly text?: string;
+}
+/** What a driver itself hands over at the start; the rest is added by `sessions` and `turns`. */
+export type GivenAtStart = Given & { readonly kind: 'instructions' | 'card' | 'group' | 'projectFile' | 'skills' | 'guide' };
+
 /** One CLI. `src/drivers/index.ts` builds the four; the local models are driven by the `claude` one. */
 export interface Driver {
   readonly vendor: Vendor;
   /** Answers at once: the CLI starts behind it, and what is asked meanwhile waits. Whatever fails comes through the sink. */
   open(start: SessionOpen): Session;
+  /**
+   * What `open` would hand the CLI for this launch, read back from what it really passes, in the order it is listed. It starts
+   * nothing and never fails: a part that cannot be read is left out. Optional only until every driver has it.
+   */
+  given?(launch: Launch): Promise<readonly GivenAtStart[]>;
   /** Whether the installed CLI can go on from a point of another session. */
   canFork(): boolean;
   /** The mode the installed CLI really runs for one asked. */
