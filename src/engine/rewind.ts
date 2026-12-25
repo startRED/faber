@@ -39,6 +39,8 @@ export interface Rewinding {
   readonly writers: Writers;
   /** Folders a restore has to itself. */
   readonly admission: Set<string>;
+  /** The restore that had this folder is over. */
+  leave(folder: string): void;
   /** A restore was left half done and nobody looked at it yet: nothing may start before that. */
   recovering: boolean;
   /** By conversation, the restores that could not be finished: only their folders wait. */
@@ -56,8 +58,8 @@ export interface RewindPort extends Changes, Steers, Pick<AnswerReads, 'answerCh
   cursor(turn: TurnRef, cursor: RewindPoint['cursor'], thread: string | undefined): void;
   // contract-request: the copies ask this before they remove a folder (`CopyNeeds.inUse`).
   sealingIn(folder: string): boolean;
-  // contract-request: `conversations.remove` asks this in the place of `blocked`. Throws `error.rewind.busy` during a restore, and
-  // `error.rewind.deleteRecovery` for a conversation whose restore is not finished.
+  // contract-request: `conversations.remove` asks this in the place of `blocked`. It waits for the baseline of its turn and for a
+  // restore that has its folder. Throws `error.rewind.deleteRecovery` for a conversation whose restore is not finished.
   mayRemove(conversation: string): Promise<void>;
 }
 
@@ -67,6 +69,13 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   /** The last reply of each conversation that asked for a baseline: a turn that starts again keeps its first one. */
   const asked = new Map<string, string>();
   const admission = new Set<string>();
+  /** Settles when the next folder is given back. */
+  let left = Promise.withResolvers<void>();
+  const leave = (folder: string): void => {
+    admission.delete(folder);
+    left.resolve();
+    left = Promise.withResolvers();
+  };
   const sealing = new Set<string>();
   /** Folders with a point to close, or a failed one to tidy up after. */
   const unsealed = new Set<string>();
@@ -355,7 +364,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
     },
     blocked: (id) => stuck(id) || admitted(id),
     async mayRemove(id) {
-      if (admitted(id)) throw new Fail('error.rewind.busy');
+      while (capturing.has(id) || admitted(id)) await (capturing.get(id) ?? left.promise);
       const now = historyThere(s.dataDir) ? await history() : null;
       if (now ? broken(brokenRoots.length > 0 ? await writers.locate(id).catch(() => writers.about(id)) : null) : state.recovering) throw new Fail('error.rewind.deleteRecovery');
       if (!now || !(await now.call('pending', id))) return;
@@ -415,7 +424,7 @@ export const rewinding = (s: Services, open: OpenHistory = openHistory) => {
   return {
     port,
     rewinding: {
-      writers, admission, held, waitsFor, history, reopened,
+      writers, admission, leave, held, waitsFor, history, reopened,
       get recovering() {
         return state.recovering;
       },

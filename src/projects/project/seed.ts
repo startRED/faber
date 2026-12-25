@@ -427,13 +427,13 @@ export async function seedCopy(data: string, id: string, root: string, copy: str
  * Removes staging folders a seeding cut by a crash or a quit left beside the copies. While a seeding holds the lock, in this
  * Faber or another, nothing is removed; with no lock file no seeding ever ran, so nothing was left.
  */
-export async function sweepLeftovers(data: string): Promise<void> {
+export async function sweepLeftovers(data: string, erase: (path: string) => Promise<void> = native.removeTree): Promise<void> {
   const copies = home(data);
   const lock = await lockIn(copies, false);
   if (!lock) return;
   using _held = lock;
   for (const name of await readdir(copies).catch(() => [])) {
     const path = join(copies, name);
-    if (name.startsWith(STAGING) && validConversation(name.slice(STAGING.length)) && (await plainDir(path))) await native.removeTree(path).catch(() => {});
+    if (name.startsWith(STAGING) && validConversation(name.slice(STAGING.length)) && (await plainDir(path))) await erase(path).catch(() => {});
   }
 }
