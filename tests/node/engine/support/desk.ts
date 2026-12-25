@@ -160,7 +160,7 @@ export const openDesk = async ({ folder, settings = {}, vendor = 'claude', repla
   };
   let background: BackgroundWork | undefined;
   const world = {
-    dataDir, chatDir, test: true, version: '0', clock, store,
+    dataDir, chatDir, installedDataDir: null, test: true, version: '0', clock, store,
     newId: (() => {
       // Never one an earlier run gave.
       let n = Math.max(disk.size * 1000, ...[...JSON.stringify([...disk.values()]).matchAll(/"id-(\d+)"/g)].map((found) => Number(found[1])));

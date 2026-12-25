@@ -19,6 +19,8 @@ import { notPorted } from '../engine/not_ported.ts';
 import { resumeAtStart } from '../engine/resume_cut.ts';
 import { buildTools } from '../engine/tools.ts';
 import { ownShop } from '../engine/tools/shop.ts';
+import { STARTUP_LOG } from '../desktop/startup.ts';
+import { logTo } from '../desktop/update/notes.ts';
 import { eventBus } from '../lib/bus.ts';
 import { ORIGINAL_SKILLS } from '../projects/guide.ts';
 import { systemClock } from '../lib/clock.ts';
@@ -48,6 +50,8 @@ export interface HostStart {
   /** A run with a data folder of its own, or without a window: it may name stand-ins for the CLIs. */
   readonly test: boolean;
   readonly version: string;
+  /** `Services.installedDataDir`. A test gets null whatever is said here. */
+  readonly installedDataDir: string | null;
 }
 /** What the engine needs from outside, and what a test puts in the place of a module. */
 export interface HostParts {
@@ -74,8 +78,10 @@ export interface Host {
 }
 
 const words: ClaudeParts['words'] = persona.WORDS;
+/** The last word on it, where the world is made: a test never learns where the person's real data is. */
+export const installedOf = (test: boolean, folder: string | null): string | null => (test ? null : folder);
 
-export const startHost = async ({ dataDir, test, version }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
+export const startHost = async ({ dataDir, test, version, installedDataDir }: HostStart, parts: HostParts, outside: Outside): Promise<Host> => {
   const log = (line: string): void => console.error(`faber: ${line}`);
   await mkdir(dataDir, { recursive: true });
   // Chat works in a folder beside the data, known by its record: one somebody else made is refused, never adopted.
@@ -117,6 +123,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
     dataDir,
     chatDir,
     test,
+    installedDataDir: installedOf(test, installedDataDir),
     version,
     clock: systemClock,
     newId,
@@ -143,6 +150,7 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       dataDir,
       codex: codexParts(() => tuningOf(store.settings.now()).apps ?? false),
       originalSkills: ORIGINAL_SKILLS,
+      localEnvironment: (run) => engine.services.local.environment(run),
     }), secret),
     switches: { automatic: (automation) => automatic(store.settings.now(), automation as never), off: () => false },
   };
@@ -161,17 +169,22 @@ export const startHost = async ({ dataDir, test, version }: HostStart, parts: Ho
       await store.close().finally(() => pool.close()).finally(() => held.close()).finally(() => moving?.close());
     }
   };
+  const { services } = engine;
+  const gate = installGate(services, (id) => services.waits.resumeQueued(id));
   try {
     await engine.start();
+    await resumeAtStart(services, gate);
   } catch (e) {
     await close().catch(() => log('the engine that could not start did not close well'));
     throw e;
   }
-  const { services } = engine;
-  const gate = installGate(services, (id) => services.waits.resumeQueued(id));
-  await resumeAtStart(services, gate);
   // Without it Faber works, only the command line and what the AIs send through it find nobody.
-  serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock }).catch((e: unknown) => void log(`the command line's channel did not open: ${e instanceof Error ? e.message : 'unknown'}`));
+  serving = serveChannel(dataDir, { backend: channel.backend, secret, clock: systemClock, log }).catch((e: unknown) => {
+    const why = e instanceof Error ? e.message : 'unknown';
+    log(`the command line's channel did not open: ${why}`);
+    logTo(dataDir, STARTUP_LOG, 'channel', why);
+    return undefined;
+  });
   return {
     engine,
     install: installCalls(gate),

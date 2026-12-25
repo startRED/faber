@@ -10,6 +10,7 @@ import { conversations } from '../../../../src/engine/conversations.ts';
 import { projects } from '../../../../src/engine/projects.ts';
 import { eventBus } from '../../../../src/lib/bus.ts';
 import { type TestClock, testClock } from '../../../../src/lib/clock.ts';
+import type { Disk } from '../../../../src/lib/files.ts';
 import { newId } from '../../../../src/lib/ids.ts';
 import * as native from '../../../../src/native/index.ts';
 import { Fail } from '../../../../src/shared/failure.ts';
@@ -40,7 +41,7 @@ export interface ProjectsBench {
 const fixed = (port: object) => (() => ({ port })) as unknown as ModuleFactory<never>;
 
 /** `seed` writes the data folder before the store reads it; `more` are other modules, real or standing in. */
-export async function projectsBench({ seed, more = {}, around = {}, test = true }: { seed?: (data: string, base: string) => void; more?: { readonly [N in PortName]?: ModuleFactory<N> }; around?: Partial<Services>; test?: boolean } = {}): Promise<ProjectsBench> {
+export async function projectsBench({ seed, more = {}, around = {}, test = true, disk }: { seed?: (data: string, base: string) => void; more?: { readonly [N in PortName]?: ModuleFactory<N> }; around?: Partial<Services>; test?: boolean; disk?: Disk } = {}): Promise<ProjectsBench> {
   // Before the folder's own, which removes it: nothing may still write there.
   let close = async (): Promise<void> => {};
   after(() => close());
@@ -48,7 +49,7 @@ export async function projectsBench({ seed, more = {}, around = {}, test = true 
   const data = join(base, 'data');
   mkdirSync(data);
   seed?.(data, base);
-  const store = await openStore(data, { parts: { sanitizeLedger: (ledger) => ledger } });
+  const store = await openStore(data, { parts: { sanitizeLedger: (ledger) => ledger }, ...(disk && { disk }) });
   close = () => store.close();
   const [told, asked, picks] = [[] as AppEvent[], [] as string[], [] as (string | null)[]];
   const working = new Set<string>();
@@ -56,7 +57,7 @@ export async function projectsBench({ seed, more = {}, around = {}, test = true 
   const row = (id: string) => ({ conversationId: id, projectId: engine.services.conversations.get(id)?.projectId });
   const engine: Engine = buildModules(
     {
-      dataDir: data, chatDir: `${data}-chat`, test, version: '1', clock, newId, native, store,
+      dataDir: data, chatDir: `${data}-chat`, installedDataDir: null, test, version: '1', clock, newId, native, store,
       news: eventBus<EngineNews>((name, error) => { throw new Error(`the news ${name}`, { cause: error }); }),
       tell: (event) => void told.push(event),
       log: () => {},

@@ -45,8 +45,8 @@ export interface Served extends Channel {
   open(atLeast?: number): { readonly stream: Duplex; readonly ended: Promise<void> };
   greet(greeting?: Partial<Greeting>, atLeast?: number): Promise<Client>;
 }
-export const channelOver = (backend: Backend, clock: Clock = systemClock, secret = secretOfTests()): Served => {
-  const channel: Channel = { backend, clock, secret, guard: turnGuard() };
+export const channelOver = (backend: Backend, clock: Clock = systemClock, secret = secretOfTests(), log: Channel['log'] = () => {}): Served => {
+  const channel: Channel = { backend, clock, secret, guard: turnGuard(), log };
   const open: Served['open'] = (atLeast) => {
     const [ours, theirs] = duplexPair();
     return { stream: ours, ended: serveConnection(theirs, channel, atLeast) };
