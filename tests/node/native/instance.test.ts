@@ -2,11 +2,14 @@
 // would reach a Faber installed on this PC.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, before, test } from 'node:test';
-import { holdPlace, sharedWith2 } from '../../../src/desktop/older.ts';
-import { holdInstance } from '../../../src/native/index.ts';
+import { pathToFileURL } from 'node:url';
+import { holdPlace, olderGone, sharedWith2 } from '../../../src/desktop/older.ts';
+import { folderHeld, holdInstance, programsNamed } from '../../../src/native/index.ts';
 import type { Closable } from '../../../src/native/types.ts';
 import { atEnd, eventually, garbageCollector, pause, windows } from './helpers.ts';
 
@@ -58,6 +61,7 @@ test('no message closes the place, and none of the wrong kind or size is heard',
   atEnd(t, () => place?.close());
   for (const sent of ['send 7 20', 'send 1543 0', 'send 1543 131073', 'send 1543 8000000']) assert.equal(await tell(sent), 'True', sent);
   assert.equal(await tell('disturb'), 'True');
+  assert.equal(await tell('rename'), 'True', 'it keeps the name 2.0 looks for');
   await pause(200);
   assert.equal(fronts, 0);
   // Many at once are one.
@@ -91,6 +95,51 @@ test('while a 2.0 has the place this Faber gets none, and gets it when 2.0 close
   assert.ok(got);
   assert.equal(await holdInstance(ID, () => {}), null, 'and nobody else does');
   assert.equal(await tell('launch --autostart'), `handed ${process.pid}`);
+});
+
+test('a 2.0 that gave its place back and is still saving is waited for, and told of', only, async (t) => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'faber-older-'));
+  atEnd(t, () => rmSync(dataDir, { recursive: true, force: true }));
+  assert.equal(await folderHeld(dataDir), false);
+  assert.equal(await folderHeld(path.join(dataDir, 'not there')), false);
+  assert.equal(await tell(`hold ${dataDir}`), 'True');
+  assert.equal(await folderHeld(dataDir), true);
+  const exe = 'C:\\Apps\\Faber\\faber.exe';
+  let programs = ['C:\\Old\\Faber\\faber.exe'];
+  let [told, over] = [0, false];
+  const wait = olderGone({ dataDir, exe, waiting: () => { told += 1; }, named: async () => programs, tellAfterMs: 200 }).then(() => { over = true; });
+  await pause(600);
+  assert.deepEqual([told, over], [1, false], 'said once, and still waiting');
+  assert.equal(await tell('release'), 'True');
+  await wait;
+  // The folder alone is a terminal that stands in it; the programs alone, a 2.0 with other data.
+  assert.equal(await tell(`hold ${dataDir}`), 'True');
+  for (programs of [[], [exe.toUpperCase()], ['C:\\Old\\Faber\\bin\\faber.exe']]) await olderGone({ dataDir, exe, waiting: assert.fail, named: async () => programs });
+  assert.equal(await tell('release'), 'True');
+  programs = ['C:\\Old\\Faber\\faber.exe'];
+  await olderGone({ dataDir, exe, waiting: assert.fail, named: async () => programs });
+});
+
+test('other programs of a name are told by their paths', only, async () => {
+  assert.ok((await programsNamed('PowerShell.exe')).some((file) => /\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i.test(file)));
+  assert.deepEqual(await programsNamed('faber-no-such-program.exe'), []);
+});
+
+test('a child tied to this process ends with it, even busy, and what the child started goes on', only, async (t) => {
+  const native = pathToFileURL(path.resolve('src/native/index.ts')).href;
+  // The parent starts the child, ties it and waits; the child starts its own and then never looks up again.
+  const child = `const { spawn } = require('child_process'); const own = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { detached: true, stdio: 'ignore' }); process.stdout.write(own.pid + ' '); setTimeout(() => { for (;;); }, 300)`;
+  const parent = spawn(process.execPath, ['--input-type=module', '-e', `import { spawn } from 'node:child_process'; import { endWithThis } from ${JSON.stringify(native)};
+    const child = spawn(process.execPath, ['-e', ${JSON.stringify(child)}], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+    await endWithThis(child.pid); child.stdout.on('data', (pid) => console.log(child.pid, String(pid)));`], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+  const [tied = 0, free = 0] = await new Promise<number[]>((resolve) => { parent.stdout.once('data', (text) => resolve(String(text).trim().split(/\s+/).map(Number))); });
+  const lives = (pid: number) => { try { return process.kill(pid, 0); } catch { return false; } };
+  atEnd(t, () => { for (const pid of [tied, free]) if (lives(pid)) process.kill(pid); });
+  await pause(600);
+  assert.ok(lives(tied) && lives(free));
+  parent.kill();
+  await eventually(() => !lives(tied), 'the child ends');
+  assert.ok(lives(free));
 });
 
 test('a name Windows would cut or put elsewhere is refused', only, async () => {

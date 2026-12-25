@@ -55,8 +55,15 @@ Faber before it reads anything: a mutex (`<id>-sim`) and a hidden window (class 
 both (`src/desktop/older.ts`, `winproc/src/instance.rs`) before its engine opens the data and until its process ends. A 2.0
 opened then sends its arguments to that window and ends. This Faber takes them only as "come to the front".
 
-With 2.0 open first, this Faber waits three seconds for it to close, then says another Faber is open and ends without
-starting its engine.
+With 2.0 open first, this Faber waits three seconds for its place, then says another Faber is open and ends without starting
+its engine. A 2.0 that quits gives its place back before it saves. Its process holds the data folder against deletion until it
+ends, so this Faber goes on only once no `faber.exe` of another folder runs while the folder is held. After a second and a half
+it says that the older one is still saving, and it opens by itself.
+
+The engine is another process than the one that holds the place. Windows ends both together when the main process dies, busy
+engine or not, with what the last save left. The drafts move only after the engine has the data and 2.0's browser is closed.
+
+A start with Windows that names a 2.0 in another folder is pointed at this Faber.
 
 Not covered: a data folder set with `FABER_DATA_DIR`, for which 2.0 looks for nobody; the same Windows user signed in twice at
 once, because both names belong to one session; and macOS and Linux.

@@ -43,6 +43,13 @@ public static class Second {
     return PostMessageW(window, 0x10, IntPtr.Zero, IntPtr.Zero) & PostMessageW(window, 0x112, (IntPtr)0xF060, IntPtr.Zero) & PostThreadMessageW(thread, 0x12, IntPtr.Zero, IntPtr.Zero);
   }
   public static bool Take(string id) { mine = CreateMutexW(IntPtr.Zero, true, id + "-sim"); return Marshal.GetLastWin32Error() == 0; }
+  static IntPtr folder;
+  [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint how, uint flags, IntPtr template);
+  // The data folder as 2.0 keeps it from its start to the end of its process: read, and shared for reading and writing.
+  public static bool Hold(string path) { folder = CreateFileW(path, 0x80000000, 3, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero); return folder != (IntPtr)(-1); }
+  public static bool Release() { return CloseHandle(folder); }
+  public static bool Rename(string id) { IntPtr text = Marshal.StringToHGlobalUni("other"); SendMessageW(Find(id), 0x0C, IntPtr.Zero, text); Marshal.FreeHGlobal(text); return Find(id) != IntPtr.Zero; }
+  [DllImport("user32")] static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
   public static bool Leave() { return CloseHandle(mine); }
 }
 '@
@@ -55,6 +62,9 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     'disturb' { [Second]::Disturb($Id) }
     'take' { [Second]::Take($Id) }
     'leave' { [Second]::Leave() }
+    'rename' { [Second]::Rename($Id) }
+    'hold' { [Second]::Hold($rest) }
+    'release' { [Second]::Release() }
   }
   [Console]::Out.WriteLine("$answer")
 }

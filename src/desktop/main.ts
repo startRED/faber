@@ -14,7 +14,7 @@ import { type EngineProcess, startEngine } from './engine.ts';
 import { BUNDLE, draftsFrom1, moveFrom2, type Move } from './legacy_drafts.ts';
 import { type HandlersOf, refusalOf } from './link.ts';
 import { frontReads } from './native.ts';
-import { holdPlace, sharedWith2 } from './older.ts';
+import { holdPlace, olderGone, sharedWith2 } from './older.ts';
 import { isolatedData } from './pane/app-rules.ts';
 import { createAppView } from './pane/app-view.ts';
 import { createLot } from './pane/lot.ts';
@@ -227,6 +227,20 @@ function comeForward(): void {
   else wanted = true;
 }
 
+/** Waits until a 2.0 that is closing has saved, saying so when it takes long. Closing the message gives the start up. */
+async function waitForOlder(): Promise<void> {
+  const over = new AbortController();
+  const waiting = () => {
+    log(dataDir, 'waiting', 'an older Faber is still closing');
+    if (testmode.hidden) return;
+    const said = words();
+    void dialog.showMessageBox({ type: 'info', title: 'Faber', message: said.closing ?? '', buttons: [said.close ?? ''], noLink: true, signal: over.signal })
+      .then(() => over.signal.aborted || app.exit(1));
+  };
+  await olderGone({ dataDir, exe: process.execPath, waiting });
+  over.abort();
+}
+
 /** How this Faber was started, without the flag of a start with the system. */
 const startArgs = (): string[] => process.argv.slice(1).filter((arg) => arg !== AUTOSTART_FLAG);
 
@@ -435,6 +449,7 @@ void app.whenReady().then(async () => {
       return giveUp({ why: null, path: null, detail: error instanceof Error ? error.message : 'unknown' }, false);
     }
     if (!place) return giveUp({ why: refusal.RUNNING, path: null, detail: 'another Faber has its place' }, false);
+    await waitForOlder();
   }
   engine = startEngine({
     // The package holds plain scripts: the engine's ends as this one does.

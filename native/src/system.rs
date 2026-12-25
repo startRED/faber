@@ -67,7 +67,7 @@ mod windows {
     use crate::{Notify, fail};
     use faber_winproc::front::{self, Front};
     use napi::threadsafe_function::ThreadsafeFunctionCallMode::NonBlocking;
-    use std::path::Path;
+    use std::{io, path::Path};
 
     #[napi(object)]
     pub struct RawProcess {
@@ -121,6 +121,28 @@ mod windows {
             })?;
             Ok(held.map(|held| RawHold { held: Slot::new(Box::new(held)) }))
         }))
+    }
+
+    #[napi]
+    pub fn folder_held(folder: String) -> Later<bool> {
+        later(move || faber_winproc::folder_held(Path::new(&folder)))
+    }
+
+    #[napi]
+    pub fn programs_named(name: String) -> Later<Vec<String>> {
+        later(move || faber_winproc::programs_named(&name))
+    }
+
+    /// Ends the child process `pid` when this one ends, however it does. Only that one: what it starts is its own affair.
+    #[napi]
+    pub fn end_with_this(pid: u32) -> Later<RawHold> {
+        later(move || {
+            let mut limits = win32job::ExtendedLimitInfo::new();
+            limits.limit_kill_on_job_close().limit_silent_breakaway_ok();
+            let job = win32job::Job::create_with_limit_info(&limits).map_err(io::Error::other)?;
+            faber_winproc::assign_to_job(job.handle(), pid)?;
+            Ok(RawHold { held: Slot::new(Box::new(job)) })
+        })
     }
 
     #[napi]

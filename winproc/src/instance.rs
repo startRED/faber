@@ -5,21 +5,25 @@
 use crate::pipe::with_user_security;
 use std::cell::Cell;
 use std::io;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_CLASS_ALREADY_EXISTS, ERROR_SHARING_VIOLATION, GetLastError, HWND,
+    LPARAM, LRESULT, WPARAM,
 };
+use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{CreateMutexW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetWindowLongPtrW, MSG, PostMessageW,
-    RegisterClassExW, SetWindowLongPtrW, UnregisterClassW, WM_CLOSE, WM_COPYDATA, WM_NULL, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_OVERLAPPED,
+    ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW,
+    GetWindowLongPtrW, MSG, MSGFLT_ALLOW, PostMessageW, RegisterClassExW, SetWindowLongPtrW, UnregisterClassW, WM_CLOSE, WM_COPYDATA,
+    WM_NULL, WM_SETTEXT, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPED,
 };
 
 /// What a second 2.0 sends: its folder and its arguments, apart by NUL, or by `|` from an older plugin.
@@ -69,7 +73,8 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
             1
         }
         // Anyone may ask a window to close (`taskkill`, an installer), and the place must last as long as Faber.
-        WM_CLOSE => 0,
+        // Under another title a 2.0 would not find it.
+        WM_CLOSE | WM_SETTEXT => 0,
         // SAFETY: the arguments are the ones Windows gave.
         _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
@@ -115,6 +120,8 @@ fn serve(id: &str, front: Box<dyn Fn()>, stop: &AtomicBool, made: &SyncSender<io
             let _ = made.send(Err(io::Error::last_os_error()));
         } else {
             SetWindowLongPtrW(window, GWLP_USERDATA, &raw const listener as isize);
+            // So a 2.0 without administrator rights is also heard by a Faber that has them.
+            ChangeWindowMessageFilterEx(window, WM_COPYDATA, MSGFLT_ALLOW, std::ptr::null_mut());
             if made.send(Ok(window as isize)).is_ok() {
                 let mut message: MSG = std::mem::zeroed();
                 // Only `stop` ends it: a quit message may come from any program.
@@ -205,6 +212,45 @@ impl Instance {
         })?;
         Ok(mutex.map(|mutex| Self { _mutex: mutex, _window: window }))
     }
+}
+
+/// Whether some program holds `folder` open in the way every 2.0 does from its start until its process ends, long after its
+/// mutex is gone: letting others read and write there, not delete it. A program that only stands in the folder does so too.
+pub fn folder_held(folder: &Path) -> io::Result<bool> {
+    let opened = std::fs::OpenOptions::new()
+        .access_mode(DELETE)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(folder);
+    match opened {
+        Ok(_) => Ok(false),
+        Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// The full paths of the other programs that run under this file name; empty for one that cannot be asked.
+pub fn programs_named(name: &str) -> io::Result<Vec<String>> {
+    let own = std::process::id();
+    let others = crate::processes()?.into_iter().filter(|process| process.pid != own && process.name.eq_ignore_ascii_case(name));
+    Ok(others.map(|process| image_path(process.pid).unwrap_or_default()).collect())
+}
+
+fn image_path(pid: u32) -> Option<String> {
+    let mut name = [0u16; 1024];
+    let mut size = name.len() as u32;
+    // SAFETY: a handle opened and closed here; the call writes at most `size` units into `name` and says how many.
+    let found = unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let found = QueryFullProcessImageNameW(handle, 0, name.as_mut_ptr(), &mut size) != 0;
+        CloseHandle(handle);
+        found
+    };
+    found.then(|| String::from_utf16_lossy(&name[..size as usize]))
 }
 
 #[cfg(test)]
